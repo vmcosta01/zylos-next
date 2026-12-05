@@ -422,6 +422,8 @@ const MAX_RESULTADO_FATIA: usize = 4_000;
 /// falha da execução inteira (F40.1).
 pub fn eventos(e: &Execucao, f: &Fatia) -> Value {
     let mut resultados: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
+    let mut mascara =
+        zylos_egress::mascara::Mascara::nova(zylos_egress::varredura::Segredos::novo());
     for m in &e.mensagens {
         if let zylos_pensar::conversa::Mensagem::ResultadoFerramenta {
             id_chamada, partes, ..
@@ -476,7 +478,8 @@ pub fn eventos(e: &Execucao, f: &Fatia) -> Value {
             .as_str()
             .and_then(|id| resultados.get(id))
         {
-            v["resultado"] = json!(r);
+            // Chaves, tokens e afins que a ferramenta leu não saem crus pela API.
+            v["resultado"] = json!(mascara.mascarar(r));
         }
         eventos.push(v);
     }
@@ -638,7 +641,11 @@ mod tests {
             e.mensagens
                 .push(zylos_pensar::conversa::Mensagem::ResultadoFerramenta {
                     id_chamada: id,
-                    partes: vec![zylos_pensar::conversa::Parte::texto(format!("saida {k}"))],
+                    partes: vec![zylos_pensar::conversa::Parte::texto(if k == 4 {
+                        "cpf 529.982.247-25".to_string()
+                    } else {
+                        format!("saida {k}")
+                    })],
                     erro: k == 2,
                 });
         }
@@ -672,6 +679,7 @@ mod tests {
             },
         );
         assert_eq!(v["eventos"].as_array().unwrap().len(), 2);
+        assert_eq!(v["eventos"][1]["resultado"], "cpf [[CPF_1]]");
         assert!(v["proximo"].is_null());
         assert!(v["assinaturas"].is_array());
     }

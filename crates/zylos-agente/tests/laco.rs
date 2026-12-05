@@ -2715,6 +2715,7 @@ impl verificador::VerificadorFinal for VerificadorFixo {
         _: &Execucao,
         _: &str,
         _: &[objetivo::Evidencia],
+        _: &tokio_util::sync::CancellationToken,
     ) -> Option<objetivo::Veredito> {
         *self.chamadas.lock().unwrap() += 1;
         let ok = self.vereditos.lock().unwrap().pop_front()?;

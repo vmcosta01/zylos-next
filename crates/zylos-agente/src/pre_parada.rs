@@ -37,6 +37,18 @@ pub fn escreve(nome: &str) -> bool {
     crate::ganchos::ESCREVEM_ARQUIVO.contains(&nome) || TAMBEM_ESCREVEM.contains(&nome)
 }
 
+/// Grupos que escrevem só no controle de versão ou no GitHub, não no conteúdo testado.
+const NAO_MUDAM_CONTEUDO: &[&str] = &["git", "prs", "testes"];
+
+/// Como [`escreve`], mas também conta qualquer ferramenta com efeito `escrita_local` (plugins,
+/// MCP, ferramentas novas) fora dos grupos de versão (`git.*`, `prs.*`) e dos próprios testes.
+pub fn escreve_ferramenta(nome: &str, efeito: Option<zylos_ferramentas::Efeito>) -> bool {
+    let grupo = nome.split('.').next().unwrap_or(nome);
+    escreve(nome)
+        || (efeito == Some(zylos_ferramentas::Efeito::EscritaLocal)
+            && !NAO_MUDAM_CONTEUDO.contains(&grupo))
+}
+
 /// Quantas vezes a regra devolve o trabalho ao modelo antes de falhar a execução.
 pub const MAX_AVISOS: u32 = 3;
 
@@ -180,6 +192,22 @@ mod tests {
         let mut e = Estado::default();
         assert_eq!(decidir(&Config::default(), &mut e, true), Decisao::Encerrar);
         assert!(e.vazio());
+    }
+
+    #[test]
+    fn escrita_local_conta_fora_de_git_e_prs() {
+        use zylos_ferramentas::Efeito;
+        assert!(escreve_ferramenta(
+            "plugin.gravar",
+            Some(Efeito::EscritaLocal)
+        ));
+        assert!(!escreve_ferramenta(
+            "git.commit",
+            Some(Efeito::EscritaLocal)
+        ));
+        assert!(!escreve_ferramenta("prs.abrir", Some(Efeito::EscritaLocal)));
+        assert!(!escreve_ferramenta("busca.web", Some(Efeito::Rede)));
+        assert!(escreve_ferramenta("arquivos.escrever", None));
     }
 
     #[test]

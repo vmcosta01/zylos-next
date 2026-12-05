@@ -38,6 +38,7 @@ pub trait VerificadorFinal: Send + Sync {
         e: &Execucao,
         resposta: &str,
         evidencias: &[Evidencia],
+        cancelar: &CancellationToken,
     ) -> Option<Veredito>;
 }
 
@@ -53,7 +54,11 @@ pub fn precisa_verificar(evidencias: &[Evidencia]) -> bool {
 pub fn pedido(tarefa: &str, resposta: &str, evidencias: &[Evidencia]) -> String {
     let inicio = evidencias.len().saturating_sub(MAX_EVIDENCIAS);
     let ev = serde_json::to_string_pretty(&evidencias[inicio..]).unwrap_or_default();
-    let ev: String = ev.chars().take(MAX_CARACTERES).collect();
+    let mut ev: String = ev.chars().take(MAX_CARACTERES + 1).collect();
+    if ev.chars().count() > MAX_CARACTERES {
+        ev = ev.chars().take(MAX_CARACTERES).collect();
+        ev.push_str("\n[... evidências cortadas no limite; confira com as ferramentas de leitura]");
+    }
     let tarefa: String = tarefa.chars().take(4_000).collect();
     let resposta: String = resposta.chars().take(8_000).collect();
     format!(
@@ -107,6 +112,7 @@ impl VerificadorFinal for VerificadorSubagente {
         e: &Execucao,
         resposta: &str,
         evidencias: &[Evidencia],
+        cancelar: &CancellationToken,
     ) -> Option<Veredito> {
         if self.profundidade >= MAX_PROFUNDIDADE {
             return None;
@@ -131,7 +137,7 @@ impl VerificadorFinal for VerificadorSubagente {
                 return None;
             }
         };
-        let fim = self.delegador.esperar(&id, CancellationToken::new()).await;
+        let fim = self.delegador.esperar(&id, cancelar.clone()).await;
         let v = (fim.estado == EstadoExecucao::Concluida)
             .then(|| fim.resposta.as_deref().and_then(ler_veredito))
             .flatten();

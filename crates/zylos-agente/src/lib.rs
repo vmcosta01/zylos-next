@@ -1703,7 +1703,12 @@ impl Agente {
                     // F40.5: algo mudou? Um verificador separado confere antes de encerrar.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
                     if verificador::precisa_verificar(&ev) {
-                        if let Some(v) = vf.verificar(e, &texto, &ev).await {
+                        let veredito = vf.verificar(e, &texto, &ev, cancelar).await;
+                        if cancelar.is_cancelled() {
+                            // Cancelada durante a conferência: o topo do laço encerra.
+                            continue;
+                        }
+                        if let Some(v) = veredito {
                             let i = e.novo_passo(
                                 TipoPasso::Verificacao,
                                 json!({"juiz": vf.nome(), "resultado": v, "evidencias": ev.len()}),
@@ -1727,7 +1732,9 @@ impl Agente {
                                         .await;
                                 }
                                 e.mensagens.push(Mensagem::usuario(format!(
-                                    "{} Um verificador separado reprovou a conclusão: {}.                                      Corrija o que falta e confira, ou responda dizendo com                                      clareza o que não foi feito.",
+                                    "{} Um verificador separado reprovou a conclusão: {}. \
+                                     Corrija o que falta e confira, ou responda dizendo com \
+                                     clareza o que não foi feito.",
                                     objetivo::NOTA_VERIFICACAO,
                                     v.motivo()
                                 )));
@@ -2335,7 +2342,10 @@ impl Agente {
             if !cancelada {
                 e.pre_parada.registrar(
                     &c.nome,
-                    pre_parada::escreve(&c.nome),
+                    pre_parada::escreve_ferramenta(
+                        &c.nome,
+                        self.ferramentas.perfil(&c.nome).map(|p| p.efeito),
+                    ),
                     rodou,
                     erro,
                     passou_teste,
