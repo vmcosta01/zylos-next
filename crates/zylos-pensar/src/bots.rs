@@ -41,6 +41,67 @@ struct BotToml {
     egress: SecaoEgress,
     #[serde(default)]
     codigo_modo: SecaoCodigoModo,
+    #[serde(default)]
+    encerrar: SecaoEncerrar,
+    #[serde(default)]
+    contexto: SecaoContexto,
+}
+
+/// `[encerrar]` do `bot.toml` (F40.3): o que o agente precisa ter feito antes de dar a
+/// execução por concluída. A regra roda no laço, em código.
+///
+/// ```toml
+/// [encerrar]
+/// testar = true            # padrão: depois de mudar arquivos, só encerra com testes.rodar verde
+/// exigir_mudanca = false   # recusa "terminei" quando nenhum arquivo mudou
+/// verificar_coordenador = true  # F40.5: coordenador de projeto passa por um verificador
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoEncerrar {
+    #[serde(default = "verdadeiro")]
+    pub testar: bool,
+    #[serde(default)]
+    pub exigir_mudanca: bool,
+    #[serde(default = "verdadeiro")]
+    pub verificar_coordenador: bool,
+}
+
+fn verdadeiro() -> bool {
+    true
+}
+
+impl Default for SecaoEncerrar {
+    fn default() -> Self {
+        SecaoEncerrar {
+            testar: true,
+            exigir_mudanca: false,
+            verificar_coordenador: true,
+        }
+    }
+}
+
+/// `[contexto]` do `bot.toml` (F40.4): memória de trabalho e memória experiencial.
+///
+/// ```toml
+/// [contexto]
+/// observacoes_apos_turnos = 2  # resultado de ferramenta com 2+ respostas depois vira começo+fim (0 = desligado)
+/// experiencia = true           # guarda uma nota de experiência ao fim e lembra as parecidas no início
+/// catalogo_memoria = true      # F40.10: começa com os ids e títulos das notas da memória
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoContexto {
+    #[serde(default)]
+    pub observacoes_apos_turnos: u32,
+    #[serde(default)]
+    pub experiencia: bool,
+    #[serde(default)]
+    pub catalogo_memoria: bool,
+    /// F40.12: descreve ao agente os limites do ambiente no começo e liga
+    /// `ambiente.relatar_fragilidade` (relatar uma brecha em vez de usá-la).
+    #[serde(default)]
+    pub limites_ambiente: bool,
 }
 
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
@@ -225,6 +286,12 @@ pub struct SecaoAprovacao {
     /// `arquivos.escrever(caminho: src/**)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub negar: Vec<String>,
+    /// F40.7: chamadas que saem da máquina, não têm volta ou pedem aprovação por padrão
+    /// exigem que o agente declare `arriscada` (true/false) e por quê; as declaradas
+    /// arriscadas passam por um juiz limpo (o mesmo modelo, sem a conversa) antes da pessoa.
+    /// O juiz nunca libera: nega com o motivo ou manda para a pessoa. Desligado por padrão.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub juiz_risco: bool,
 }
 
 /// `[aprovacao] ao_expirar`.
@@ -329,6 +396,8 @@ pub struct ConfigAgente {
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
     pub codigo_modo: SecaoCodigoModo,
+    pub encerrar: SecaoEncerrar,
+    pub contexto: SecaoContexto,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -456,6 +525,8 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
             codigo_modo: cfg.codigo_modo,
+            encerrar: cfg.encerrar,
+            contexto: cfg.contexto,
         },
     })
 }
@@ -810,5 +881,86 @@ mod testes_agente {
         )
         .unwrap();
         assert!(carregar(d.path(), "cm").is_err());
+    }
+
+    #[test]
+    fn secao_encerrar() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("en");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        let bot = carregar(d.path(), "en").unwrap();
+        assert!(bot.agente.encerrar.testar);
+        assert!(!bot.agente.encerrar.exigir_mudanca);
+        assert!(bot.agente.encerrar.verificar_coordenador);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "en").unwrap();
+        assert!(!bot.agente.encerrar.testar);
+        assert!(bot.agente.encerrar.exigir_mudanca);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[encerrar]\ncompilar = true\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "en").is_err());
+    }
+
+    #[test]
+    fn secao_contexto() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("cx");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        let bot = carregar(d.path(), "cx").unwrap();
+        assert_eq!(bot.agente.contexto, SecaoContexto::default());
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[contexto]\nobservacoes_apos_turnos = 2\nexperiencia = true\ncatalogo_memoria = true\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "cx").unwrap();
+        assert_eq!(bot.agente.contexto.observacoes_apos_turnos, 2);
+        assert!(bot.agente.contexto.experiencia);
+        assert!(bot.agente.contexto.catalogo_memoria);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[contexto]\nturnos = 1\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "cx").is_err());
+    }
+
+    #[test]
+    fn aprovacao_juiz_risco() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("jr");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        assert!(
+            !carregar(d.path(), "jr")
+                .unwrap()
+                .agente
+                .aprovacao
+                .juiz_risco
+        );
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[aprovacao]\njuiz_risco = true\n",
+        )
+        .unwrap();
+        assert!(
+            carregar(d.path(), "jr")
+                .unwrap()
+                .agente
+                .aprovacao
+                .juiz_risco
+        );
     }
 }

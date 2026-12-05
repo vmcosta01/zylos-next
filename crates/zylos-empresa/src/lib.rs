@@ -19,6 +19,7 @@ pub mod checkins;
 pub mod enxame;
 pub mod personas;
 pub mod projeto;
+pub mod registro;
 pub mod worktree;
 
 use std::collections::{HashMap, HashSet};

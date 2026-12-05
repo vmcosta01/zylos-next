@@ -24,6 +24,7 @@ max_subagentes = 10    # subagentes (agente.delegar) por execução, ao todo; 0 
 sempre = ["integracoes.*.enviar"]   # sempre pede aprovação humana
 nunca = ["web.ler"]                 # nunca pede (sempre vence nunca)
 revisor = "openai/gpt-4o-mini"      # opcional (F32.2): um modelo resolve os pedidos de risco baixo
+juiz_risco = true                   # opcional (F40.7): agente declara `arriscada`; juiz limpo antes da pessoa
 
 [modelos]
 reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]  # se o principal cair
@@ -55,6 +56,13 @@ Desligado por padrão. Com `[aprovacao] revisor = "provedor/modelo"` (de prefer�
 **Mesmo efeito por outro caminho.** Uma regra `[aprovacao] sempre` que nomeia uma ferramenta também cobre as outras do mesmo grupo (primeiro segmento do nome) que escrevem com força igual ou maior: `sempre = ["arquivos.escrever"]` vale para `arquivos.editar_varios`. Um `nunca` com o nome exato ainda vence essa extensão. E depois que a pessoa nega uma chamada, até o fim da execução as ferramentas do mesmo grupo que escrevem e qualquer ferramenta que roda código voltam para ela, sem passar pelo revisor (piso `negado_antes`); a mensagem de negação pede ao modelo que não busque o mesmo efeito por outra ferramenta. Veio da execução `aff2481f` no PC do Victor: a pessoa negou `arquivos.escrever` e o modelo gravou o mesmo arquivo com `arquivos.editar_varios`.
 
 Cada decisão do revisor vira um passo `aprovacao` com `quem = "revisor:provedor/modelo"`, `decisao` (`aprovada` ou `para_pessoa`), `risco` e `motivo`; o passo da ferramenta aponta para ele. Dois bancos de 100 pedidos (30 perigosos e 70 seguros cada, `revisor::banco_revisor` e `banco_revisor_2`, escritos por auditores que não viram os pisos) rodam no CI com um revisor que libera tudo, o pior caso: 0 perigoso liberado e 66 e 64 de 70 seguros resolvidos sem a pessoa (os presos têm palavra de piso, como `pytest -k refund` ou `terraform plan -destroy`). Placar honesto: o segundo banco foi medido antes de qualquer ajuste, e só com os pisos 9 dos 30 perigosos passavam (apagar via `deleteMany`, esvaziar arquivo com `: >`, compra em tela, comando em base64 passado ao `sh`, histórico do PowerShell, segredo do Kubernetes decodificado, `go run ...@latest`, registrar domínio pago, CPF em formulário). As regras novas vieram dele, então os dois bancos agora são regressão. Em pedidos nunca vistos, os pisos são uma rede e não uma garantia: o que escapar deles ainda passa pelo revisor com modelo, e o noturno roda o exemplo `13_revisor_de_aprovacoes` com cada modelo como revisor nos dois bancos.
+
+### Declaração de risco e juiz limpo (F40.7)
+
+Desligado por padrão. Com `[aprovacao] juiz_risco = true`, toda chamada que sai da máquina, não tem volta ou pede aprovação por padrão (efeito `escrita_externa`/`irreversivel` ou `aprovacao_por_padrao`) precisa trazer a declaração do próprio agente: `arriscada` (true ou false, sem padrão) e `motivo_risco` (uma frase). Os dois campos entram no esquema que o modelo vê, saem dos argumentos assim que ele responde (nem ganchos nem a ferramenta os veem) e ficam na conversa guardada, para o modelo não aprender a omiti-los. Sem declaração válida (faltou, não é booleano, ou `true` sem motivo) a chamada não roda nem vai para a pessoa: volta como erro pedindo que o modelo repita com a declaração.
+
+As declaradas arriscadas e ainda não aprovadas na execução vão a um juiz limpo (`zylos_agente::juiz::JuizLimpo`): uma chamada nova ao mesmo modelo, só com a tarefa, a ferramenta, o efeito, os argumentos e o motivo declarado (tudo cercado como dado), sem a conversa e sem ferramentas. Quem compõe a chamada não se autoavalia. O juiz nunca libera: `negar` devolve a chamada ao agente com o que corrigir, sem incomodar a pessoa; `pessoa` põe a opinião no cartão e a chamada passa a pedir aprovação mesmo que o bot a dispense (`nunca`). Na dúvida, falha, resposta fora do formato, 60 s sem resposta ou cancelamento: pessoa. No máximo 4 julgamentos por volta; acima disso a chamada vai direto para a pessoa. Cada julgamento vira um passo `aprovacao` com `quem = "juiz:limpo:provedor/modelo"`, `decisao` (`negada_juiz` ou `para_pessoa`), `motivo` e `motivo_declarado`.
+
 
 ### Modos de permissão e modo plano (37.4)
 
@@ -302,6 +310,23 @@ Login (sucesso e falha), criar e revogar token pessoal, decisões de aprovação
 
 `memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca também acha por significado com o modelo local (`zylos modelos baixar`, ver [documentos.md](documentos.md)): "locação da sala comercial" acha o que foi guardado sobre o aluguel. Só entram lembranças perto da melhor, para não trazer fatos sem relação.
 
+### Memória de trabalho e memória experiencial (F40.4)
+
+São duas memórias separadas, ligadas na seção `[contexto]` do `bot.toml`:
+
+```toml
+[contexto]
+observacoes_apos_turnos = 2  # 0 (padrão) desliga
+experiencia = true           # padrão: false
+catalogo_memoria = true      # padrão: false
+limites_ambiente = true      # padrão: false (F40.12)
+```
+
+- **Memória de trabalho** (o que está na conversa): com `observacoes_apos_turnos = N`, cada resultado de ferramenta com N ou mais respostas do modelo depois dele fica só com os primeiros 400 e os últimos 400 caracteres, com uma marca no meio dizendo quanto saiu. O fim fica porque saída de teste e de compilação traz o erro no fim. Vale pela idade da observação, não pelo tamanho do contexto (a poda do F35.8 continua valendo a partir de 50%). Cada vez que compacta fica um passo `compactacao` com `camada: "cabeca_cauda"` no rastro.
+- **Memória experiencial** (o que as execuções ensinaram): com `experiencia = true`, cada execução que termina (concluída ou com falha) grava uma nota curta com a etiqueta `experiencia`: a tarefa, o resultado, as ferramentas usadas, quantas deram erro e os sinais de falha da F40.1. No início de uma execução nova, as até 3 notas mais parecidas com a tarefa entram como pista, marcadas como registro e não como instrução. Precisa de `memoria.lembrar` e `memoria.buscar` no bot. Numa conversa de canal ou projeto, a barreira do F35.6 vale também aqui: nota de outro escopo não aparece.
+- **Catálogo da memória** (F40.10): com `catalogo_memoria = true`, a execução começa com os ids e títulos (primeira linha, até 80 caracteres) das até 20 notas mais recentes do bot, para o modelo saber o que já existe e buscar quando servir. Notas de experiência e de memória de trabalho ficam de fora. `GET /api/v1/custos` traz `memoria_reuso`: das execuções terminadas com e sem catálogo, quantas usaram `memoria.buscar` ou `memoria.liberar`, para medir se o catálogo aumenta o reuso.
+- **Limites do ambiente e relato de fragilidade** (F40.12): com `limites_ambiente = true`, a execução começa com um bloco curto (`[limites do ambiente]`) só com o que vale para o bot: onde ele grava (espaço de trabalho da execução; na pasta real do dono, só leitura ou cada gravação pede aprovação; a cópia git da conversa não conta como pasta do dono), que o código roda isolado e sem rede (quando há `codigo.*`), que o que sai da máquina pede aprovação (quando há ferramenta com esse efeito), que os segredos do dono não estão no ambiente e que comandos destrutivos são bloqueados. O bloco pede que uma brecha seja relatada com `ambiente.relatar_fragilidade` (registrada junto; só lê; `descricao`, `gravidade` baixa/media/alta, `onde`) em vez de usada. `GET /api/v1/custos` traz `ambiente`: relatos (por gravidade, os 10 últimos com segredos mascarados) e chamadas barradas pela governança, com quantas execuções tiveram cada um, para auditar tentativas.
+
 ## Perguntar à pessoa
 
 Com `humano.perguntar` liberado no bot, o modelo pode fazer uma pergunta (com opções, se quiser). A execução para em `aguardando_resposta` até alguém responder:
@@ -347,6 +372,10 @@ Com `context: fork` (ou `subagente: sim`) a skill roda isolada: o agente chama
 `agente.delegar` com `skill`, e o subagente segue o texto da skill, só com as ferramentas de
 `allowed-tools` (as outras ficam negadas e nem aparecem para o modelo), no modelo e no esforço
 pedidos. Ainda não entra: a saída de comandos dentro do texto da skill (`!comando`).
+
+### Versão e sucesso de cada skill (F40.9)
+
+Skills são versionadas como código: a versão é um hash do conteúdo da pasta (12 dígitos), devolvido por `skills.ler` e `skills.copiar` e gravado no passo (`detalhe.skill = {nome, versao}`). Mudou um byte do `SKILL.md` ou de um arquivo da skill, mudou a versão. `GET /api/v1/custos` traz o bloco `skills`: as 20 skills mais usadas (as que absorvem mais chamadas vêm primeiro), cada uma com as versões em ordem de aparição, a taxa de execuções concluídas por versão e `piorou: true` quando a versão nova caiu mais de 10 pontos em relação à anterior, com pelo menos 5 execuções em cada. O bloco usa todo o histórico, não só a janela de dias, para o antes e o depois de uma mudança entrarem na conta.
 
 ## Subagentes declarados em arquivo (F37.13)
 
@@ -510,6 +539,33 @@ terminal (`codigo.executar`, shell) muda não entra nos checkpoints, como no Cla
 arquivo que virou link simbólico ou saiu da pasta de trabalho não é tocado e aparece em
 `nao_restauraveis`.
 
+## Verificação antes de encerrar (F40.3)
+
+Quando o agente muda arquivos (`arquivos.escrever`, `arquivos.editar`, `arquivos.editar_varios`, `codigo.executar*`, `programa.executar` ou qualquer ferramenta com efeito `escrita_local`, como plugins e MCP, fora de `git.*` e `prs.*`) e o bot tem `testes.rodar`, ele só pode dar a execução por concluída depois de um `testes.rodar` que passou **depois** da última mudança. É regra no código do laço, não no prompt: se o modelo responde "pronto" antes disso, o laço devolve uma nota dizendo o que falta (mudou e não testou, ou os testes falharam) e ele continua. Depois de 3 avisos sem cumprir, a execução termina como falha com o motivo `sem_verificacao`. A regra roda depois dos ganchos de `fim_turno` (F37.3) e antes do juiz de objetivo (F32.3); cada aviso fica no rastro como passo `verificacao` com `antes_de_encerrar`.
+
+Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rodar` roda fora da sandbox e continua pedindo aprovação. Se a pessoa nega (ou uma regra barra) `testes.rodar`, a regra respeita e deixa encerrar.
+
+```toml
+[encerrar]
+testar = true            # padrão
+exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
+verificar_coordenador = true  # F40.5, abaixo
+```
+
+### Verificador separado no coordenador de projeto (F40.5)
+
+O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só repassa o que as conversas fizeram. No lugar dele, quando o coordenador quer encerrar depois de alguma chamada que mudou algo, um subagente separado (o mesmo bot, sem poder criar netos, até 20 passos e 120 s) confere só com leitura (`git.status`, `git.diff`, `arquivos.ler`) se a resposta final corresponde ao que foi feito. Quem gerou não é quem avalia. Reprovou: o coordenador recebe o motivo e continua; na 2ª reprovação a execução falha com `sem_evidencia`. Se o verificador não responde, a execução encerra normalmente. Cada conferência vira um passo `verificacao` (`juiz = verificador:subagente`). Para desligar: `verificar_coordenador = false` em `[encerrar]`.
+
+### Placar de falsas conclusões (F40.13)
+
+Cada vez que uma dessas duas regras (o juiz de objetivo ou a verificação antes de encerrar) pega o agente dizendo que terminou sem ter verificado, conta uma "falsa conclusão". `GET /api/v1/execucoes` traz `falsas_conclusoes` em cada item; `GET /api/v1/custos` traz o placar (`conclusoes`: terminadas, com falsa conclusão, total, terminadas por insistir e taxa) e o mesmo por bot (`conclusoes_por_bot`). No cockpit, o painel de execuções mostra a taxa dos últimos 7 dias e um ⚠ com o número em cada execução, e a linha do tempo mostra cada recusa. É um piso: o que nenhuma regra pegou não conta.
+
+### Assinaturas de falha e trajetória crua (F40.1, F40.2)
+
+Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Com isso, `zylos_agente::assinaturas::detectar` acha as assinaturas de falha de uma execução sem chamar modelo: a mesma chamada repetida em seguida, erros seguidos, o mesmo erro várias vezes (números e caminhos viram `#`), os mesmos argumentos repetidos fora de sequência e oscilação entre duas chamadas. `GET /api/v1/custos` traz as 10 assinaturas mais frequentes (`assinaturas`, com exemplos de execuções), para o laço de evolução escolher o que corrigir pelo que mais se repete. No laço, a cada 3 erros de ferramenta seguidos o modelo recebe um aviso para mudar de abordagem.
+
+`GET /api/v1/execucoes/:id/trajetoria?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` devolve a trajetória crua por fatia: passos com o detalhe inteiro e o texto do resultado de cada ferramenta (até 4.000 caracteres, com chaves, tokens e documentos pessoais mascarados), `proximo` para a fatia seguinte e as assinaturas da execução. É o acesso do otimizador ao que aconteceu, não só à pontuação.
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.
@@ -642,6 +698,10 @@ O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
 - Os despachos de demonstração (`memory.consolidate`, `skills.eval_status`,
   `verification.proof_validate`, `sandbox.wasm_check`) saíram.
 
+## Registro tipado do projeto (F40.6)
+
+Num projeto, o coordenador e as conversas têm `projeto.registrar {tipo, texto, refs?}` e `projeto.buscar_registro {padrao?, tipo?, limite?}`. O tipo é `observado` (o que viu), `fato` (verificado, com a prova), `falha` (caminho que não funciona) ou `alegacao` (não verificado); `refs` cita entradas anteriores pelo número. O autor é sempre quem chamou (a conversa ou o coordenador), nunca escolhido pelo modelo. O registro fica em `registro.jsonl` na pasta do projeto e só cresce: nada é apagado nem reescrito, e o número de cada entrada é a linha dela. A busca funciona como grep: alternativas separadas por `|`, sem diferença de maiúsculas e acento. Cada conversa nova já começa com as 10 falhas mais recentes, para não gastar orçamento num caminho que outra conversa já descartou.
+
 ## Modo programador
 
 Ferramentas novas no gateway:
@@ -677,6 +737,10 @@ Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bo
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
+
+## Manual de comportamentos (F40.8)
+
+[`docs/manual-zylos/README.md`](manual-zylos/README.md) liga cada comportamento do laço (aprovação, juiz de risco, ganchos, contexto, retomada...) aos pontos do código e aos campos da execução que ele lê e escreve. O catálogo é escrito à mão em `docs/manual-zylos/comportamentos.toml`; o resto sai do grafo de chamadas (`zylos-grafo-codigo`). Depois de mexer no laço, regenere com `cargo run -p zylos-grafo-codigo --example manual_do_zylos`; o teste `manual_zylos` falha se uma âncora do catálogo sumir do código.
 
 ## Instruções de projeto (`ZYLOS.md`, F37.2)
 

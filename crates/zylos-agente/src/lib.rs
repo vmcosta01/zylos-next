@@ -10,38 +10,50 @@
 //!
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
+pub mod ablacao;
 pub mod agui;
 pub mod ajudantes;
+pub mod arriscada;
+pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
+pub mod catalogo_memoria;
 pub mod ccr;
 pub mod cerebro;
 pub mod circuito;
+pub mod conclusao;
 pub mod condicao;
 pub mod conselheiro;
 pub mod contexto;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
+pub mod experiencia;
 pub mod ferramentas_texto;
 pub mod fila;
 pub mod formato;
 pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
+pub mod juiz;
+pub mod limites_ambiente;
 pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
+pub mod observacoes;
 pub mod piso_caminhos;
 mod plano;
+pub mod pre_parada;
 pub mod programa;
 pub mod rastro;
 mod resumo;
 pub mod revisor;
 pub mod sessao_longa;
+pub mod skills_uso;
 pub mod subagentes;
 pub mod tipos;
+pub mod verificador;
 pub mod worktree;
 
 use std::sync::Arc;
@@ -322,6 +334,7 @@ impl Execucao {
             instrucoes_tocadas: Vec::new(),
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
+            negadas_risco: Default::default(),
             escolha: Default::default(),
             formato: None,
             resposta_estruturada: None,
@@ -329,6 +342,10 @@ impl Execucao {
             condicao_termino: None,
             voltas_condicao: 0,
             ultima_chamada_modelo: None,
+            pre_parada: Default::default(),
+            reprovacoes_verificador: 0,
+            erros_seguidos: 0,
+            catalogo_memoria: 0,
         }
     }
 
@@ -433,6 +450,9 @@ pub struct Agente {
     /// F39.21: saídas grandes guardadas sem perda; o modelo pede trechos com
     /// `contexto.recuperar`.
     deposito_ccr: Arc<dyn ccr::Deposito>,
+    /// F40.7: com juiz, as chamadas sensíveis exigem a declaração `arriscada` e as
+    /// declaradas arriscadas passam por ele (instância limpa) antes da pessoa.
+    juiz_risco: Option<Arc<dyn juiz::Juiz>>,
     /// F37.2: de onde vêm as instruções de projeto (`ZYLOS.md` e companhia).
     instrucoes: Option<instrucoes::Origens>,
     /// Ganchos do dono (F37.3): regras antes e depois das ações.
@@ -441,6 +461,18 @@ pub struct Agente {
     avaliador_condicao: Option<Arc<dyn condicao::AvaliadorCondicao>>,
     /// Conselheiro (F37.9): modelo forte para os momentos difíceis.
     conselheiro: Option<Arc<conselheiro::Conselheiro>>,
+    /// F40.3: verificação antes de encerrar.
+    pre_parada: pre_parada::Config,
+    /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
+    observacoes_turnos: usize,
+    /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
+    experiencia: bool,
+    /// F40.10: mostra os ids e títulos das notas da memória no início.
+    catalogo_memoria: bool,
+    /// F40.12: `Some((pasta_do_dono, somente_leitura))` mostra os limites no começo.
+    limites_ambiente: Option<(bool, bool)>,
+    /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
+    verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
 }
 
 enum Fim {
@@ -481,7 +513,14 @@ impl Agente {
             circuito_revisor: Arc::new(circuito::CircuitoCompartilhado::novo("revisor")),
             circuito_juiz: Arc::new(circuito::CircuitoCompartilhado::novo("juiz")),
             deposito_ccr: Arc::new(ccr::DepositoMemoria::novo()),
+            juiz_risco: None,
             ganchos: None,
+            pre_parada: pre_parada::Config::default(),
+            observacoes_turnos: 0,
+            experiencia: false,
+            catalogo_memoria: false,
+            limites_ambiente: None,
+            verificador: None,
         }
     }
 
@@ -807,6 +846,52 @@ impl Agente {
     }
 
     /// Liga os ganchos do dono (F37.3). Só entram os aprovados na instalação.
+    /// Liga a verificação antes de encerrar (F40.3) com a seção `[encerrar]` do bot. Sem
+    /// esta chamada vale o padrão: exige `testes.rodar` verde depois de mudar arquivos.
+    pub fn com_pre_parada(mut self, cfg: pre_parada::Config) -> Self {
+        self.pre_parada = cfg;
+        self
+    }
+
+    /// Liga a compactação das observações antigas (F40.4, `[contexto]
+    /// observacoes_apos_turnos`): resultado de ferramenta com `turnos` ou mais respostas do
+    /// modelo depois dele fica só com o começo e o fim. `0` desliga.
+    pub fn com_observacoes_antigas(mut self, turnos: usize) -> Self {
+        self.observacoes_turnos = turnos;
+        self
+    }
+
+    /// Liga a memória experiencial (F40.4, `[contexto] experiencia`): ao fim de cada execução
+    /// concluída ou que falhou, uma nota curta com a etiqueta `experiencia`; no início, as até
+    /// 3 notas mais parecidas com a tarefa entram como pista. Precisa de `memoria.lembrar` e
+    /// `memoria.buscar` no bot; passa pela barreira entre escopos (F35.6).
+    pub fn com_memoria_experiencial(mut self, ligada: bool) -> Self {
+        self.experiencia = ligada;
+        self
+    }
+
+    /// Liga o catálogo da memória (F40.10, `[contexto] catalogo_memoria`): a execução começa
+    /// com os ids e títulos das até 20 notas mais recentes do bot (pela barreira do F35.6).
+    pub fn com_catalogo_memoria(mut self, ligado: bool) -> Self {
+        self.catalogo_memoria = ligado;
+        self
+    }
+
+    /// F40.12: no começo, um bloco com os limites do ambiente (só o que vale para este bot,
+    /// tirado das ferramentas registradas e da pasta) e o pedido de relatar brechas com
+    /// `ambiente.relatar_fragilidade`. `pasta_do_dono`: trabalha numa pasta real do dono (não
+    /// numa cópia descartável); `somente_leitura` vale para essa pasta.
+    pub fn com_limites_ambiente(mut self, pasta_do_dono: bool, somente_leitura: bool) -> Self {
+        self.limites_ambiente = Some((pasta_do_dono, somente_leitura));
+        self
+    }
+
+    /// Liga o verificador separado antes de encerrar (F40.5).
+    pub fn com_verificador_final(mut self, v: Arc<dyn verificador::VerificadorFinal>) -> Self {
+        self.verificador = Some(v);
+        self
+    }
+
     pub fn com_ganchos(mut self, g: Arc<zylos_ganchos::Ganchos>) -> Self {
         self.ganchos = (!g.esta_vazio()).then(|| Arc::new(ganchos::GanchosAgente::novo(g)));
         self
@@ -1040,6 +1125,14 @@ impl Agente {
     /// primeiro ao revisor; o que ele não libera vai para a pessoa como antes.
     pub fn com_revisor(mut self, r: Arc<dyn revisor::RevisorAprovacao>) -> Self {
         self.revisor = Some(r);
+        self
+    }
+
+    /// F40.7: exige `arriscada` (sem padrão) nas chamadas sensíveis e manda as declaradas
+    /// arriscadas a um juiz limpo antes da pessoa. O juiz nunca libera: nega ou manda para a
+    /// pessoa. O gateway usa [`juiz::JuizLimpo`] com o mesmo cérebro do agente.
+    pub fn com_juiz_risco(mut self, j: Arc<dyn juiz::Juiz>) -> Self {
+        self.juiz_risco = Some(j);
         self
     }
 
@@ -1373,6 +1466,9 @@ impl Agente {
         self.carregar_instrucoes(&mut e);
         self.emitir(&EventoAgente::Iniciou, &mut e).await;
         self.ganchos_inicio(&mut e).await;
+        self.lembrar_experiencias(&mut e).await;
+        self.mostrar_catalogo_memoria(&mut e).await;
+        self.mostrar_limites_ambiente(&mut e);
         self.continuar(&mut e, &cancelar).await;
         e
     }
@@ -1546,6 +1642,10 @@ impl Agente {
                 .motivo
                 .unwrap_or_else(|| "sem motivo informado".to_string());
             for c in pendentes {
+                // F40.3: a pessoa negou rodar os testes; a verificação antes de encerrar respeita.
+                if c.nome == pre_parada::TESTES {
+                    e.pre_parada.negado = true;
+                }
                 e.mensagens.push(Mensagem::ResultadoFerramenta {
                     id_chamada: c.id.clone(),
                     partes: vec![Parte::texto(format!(
@@ -1716,6 +1816,7 @@ impl Agente {
         {
             e.resposta = Some(resumo::parcial(e));
         }
+        self.guardar_experiencia(e).await;
         self.emitir(
             &EventoAgente::Terminou {
                 estado,
@@ -1751,7 +1852,7 @@ impl Agente {
         let base = e.gasto.base_relogio();
         // Ferramenta negada inteira (regra sem argumentos, como as do papel de um subagente
         // declarado, F37.13) nem aparece para o modelo; a regra continua valendo na chamada.
-        let definicoes: Vec<_> = self
+        let mut definicoes: Vec<_> = self
             .ferramentas
             .definicoes()
             .into_iter()
@@ -1762,6 +1863,17 @@ impl Agente {
                     .any(|r| !r.contains('(') && casa_padrao(r, &d.nome))
             })
             .collect();
+        if self.juiz_risco.is_some() {
+            for d in &mut definicoes {
+                if self
+                    .ferramentas
+                    .perfil(&d.nome)
+                    .is_some_and(arriscada::exige)
+                {
+                    arriscada::marcar_esquema(&mut d.esquema);
+                }
+            }
+        }
         let mut vazias = 0u32;
         let mut truncadas = 0u32;
         // F39.12: voltas extras só para entregar orientações que chegaram no fim.
@@ -1810,6 +1922,7 @@ impl Agente {
             self.compactar_pedido(e).await;
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
+            self.compactar_observacoes(e);
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
 
@@ -1913,12 +2026,16 @@ impl Agente {
             }
             // F37.3: os ganchos de `antes_ferramenta` reescrevem antes de tudo (a conversa e o
             // checkpoint guardam a chamada que vai rodar de fato).
+            // F40.7: a declaração de risco sai dos argumentos antes de tudo (nem gancho nem
+            // ferramenta a veem); a conversa guarda a chamada com a declaração, para o modelo
+            // não aprender a omiti-la.
+            let declaracoes = self.separar_declaracoes(e, &mut resposta.chamadas);
             resposta.chamadas = self
                 .ganchos_reescrever(e, std::mem::take(&mut resposta.chamadas))
                 .await;
             e.mensagens.push(Mensagem::Assistente {
                 partes: resposta.partes.clone(),
-                chamadas: resposta.chamadas.clone(),
+                chamadas: arriscada::com_declaracoes(&resposta.chamadas, &declaracoes),
             });
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
@@ -2013,6 +2130,30 @@ impl Agente {
                         e.mensagens.push(Mensagem::usuario(nota));
                         continue;
                     }
+                    // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
+                    let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+                    let d = pre_parada::decidir(&self.pre_parada, &mut e.pre_parada, tem_testes);
+                    if d != pre_parada::Decisao::Encerrar {
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"antes_de_encerrar": e.pre_parada.detalhe()}),
+                        );
+                        e.fechar_passo(i);
+                    }
+                    match d {
+                        pre_parada::Decisao::Encerrar => {}
+                        pre_parada::Decisao::Continuar(nota) => {
+                            e.mensagens.push(Mensagem::usuario(nota));
+                            continue;
+                        }
+                        pre_parada::Decisao::Falhar(m) => {
+                            e.resposta = Some(texto);
+                            e.erro = Some(m);
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemVerificacao)
+                                .await;
+                        }
+                    }
                 }
                 if let (false, Some(j)) = (recusa, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
@@ -2068,6 +2209,50 @@ impl Agente {
                             v.motivo()
                         )));
                         continue;
+                    }
+                }
+                if let (false, Some(vf)) = (recusa, &self.verificador) {
+                    // F40.5: algo mudou? Um verificador separado confere antes de encerrar.
+                    let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
+                    if verificador::precisa_verificar(&ev) {
+                        let veredito = vf.verificar(e, &texto, &ev, cancelar).await;
+                        if cancelar.is_cancelled() {
+                            // Cancelada durante a conferência: o topo do laço encerra.
+                            continue;
+                        }
+                        if let Some(v) = veredito {
+                            let i = e.novo_passo(
+                                TipoPasso::Verificacao,
+                                json!({"juiz": vf.nome(), "resultado": v, "evidencias": ev.len()}),
+                            );
+                            e.fechar_passo(i);
+                            if !v.comprovado() {
+                                e.reprovacoes_verificador += 1;
+                                if e.reprovacoes_verificador >= verificador::MAX_REPROVACOES {
+                                    e.resposta = Some(texto);
+                                    e.erro = Some(format!(
+                                        "sem evidência: o verificador reprovou a conclusão {} vezes ({})",
+                                        e.reprovacoes_verificador,
+                                        v.motivo()
+                                    ));
+                                    return self
+                                        .terminar(
+                                            e,
+                                            EstadoExecucao::Falhou,
+                                            MotivoFim::SemEvidencia,
+                                        )
+                                        .await;
+                                }
+                                e.mensagens.push(Mensagem::usuario(format!(
+                                    "{} Um verificador separado reprovou a conclusão: {}. \
+                                     Corrija o que falta e confira, ou responda dizendo com \
+                                     clareza o que não foi feito.",
+                                    objetivo::NOTA_VERIFICACAO,
+                                    v.motivo()
+                                )));
+                                continue;
+                            }
+                        }
                     }
                 }
                 // F37.8: com `/objetivo`, a condição de término tem de estar cumprida.
@@ -2216,10 +2401,19 @@ impl Agente {
                     }
                     _ => {}
                 }
-                if e.negadas_gancho.contains_key(&c.id) {
+                if e.negadas_gancho.contains_key(&c.id) || e.negadas_risco.contains_key(&c.id) {
                     barradas.insert(c.id.clone());
                 }
             }
+            self.julgar_arriscadas(
+                e,
+                &resposta.chamadas,
+                &declaracoes,
+                &mut barradas,
+                &mut motivos,
+                cancelar,
+            )
+            .await;
             let negadas = negadas_pela_pessoa(e);
             // Modo de permissão (37.4): só vai para a pessoa o que o modo manda perguntar; o
             // que ele nega volta como erro em `executar_chamadas`, sem parar a execução.
@@ -2262,6 +2456,121 @@ impl Agente {
                 .await
             {
                 return;
+            }
+        }
+    }
+
+    /// F40.7: tira `arriscada`/`motivo_risco` dos argumentos. Sem juiz, nada muda. Com juiz,
+    /// chamada sensível sem declaração válida vai para `negadas_risco` (volta como erro, sem
+    /// rodar nem perguntar). Devolve as declarações válidas por id da chamada.
+    fn separar_declaracoes(
+        &self,
+        e: &mut Execucao,
+        chamadas: &mut [ChamadaFerramenta],
+    ) -> std::collections::BTreeMap<String, arriscada::Declaracao> {
+        let mut declaracoes = std::collections::BTreeMap::new();
+        if self.juiz_risco.is_none() {
+            return declaracoes;
+        }
+        for c in chamadas {
+            let exige = self
+                .ferramentas
+                .perfil(&c.nome)
+                .is_some_and(arriscada::exige);
+            match arriscada::separar(exige, &mut c.argumentos) {
+                Ok(Some(d)) => {
+                    declaracoes.insert(c.id.clone(), d);
+                }
+                Ok(None) => {}
+                Err(m) => {
+                    e.negadas_risco.insert(c.id.clone(), m);
+                }
+            }
+        }
+        declaracoes
+    }
+
+    /// F40.7: cada chamada declarada arriscada (e ainda não aprovada nesta execução) vai a um
+    /// juiz limpo. Negar barra a chamada (volta ao agente com o que corrigir); "pessoa" põe a
+    /// opinião do juiz no cartão e a chamada passa a pedir aprovação. O juiz nunca libera.
+    async fn julgar_arriscadas(
+        &self,
+        e: &mut Execucao,
+        chamadas: &[ChamadaFerramenta],
+        declaracoes: &std::collections::BTreeMap<String, arriscada::Declaracao>,
+        barradas: &mut std::collections::HashSet<String>,
+        motivos: &mut std::collections::BTreeMap<String, Vec<String>>,
+        cancelar: &CancellationToken,
+    ) {
+        let Some(j) = &self.juiz_risco else {
+            return;
+        };
+        let mut julgadas = 0;
+        for c in chamadas {
+            let Some(d) = declaracoes.get(&c.id).filter(|d| d.arriscada) else {
+                continue;
+            };
+            if barradas.contains(&c.id) {
+                continue;
+            }
+            let Some(p) = self.ferramentas.perfil(&c.nome) else {
+                continue;
+            };
+            if e.aprovadas.contains(&p.assinatura(&c.argumentos)) {
+                continue;
+            }
+            if julgadas >= juiz::MAX_JULGAMENTOS_POR_VOLTA {
+                // Sem juiz, a declaração ainda conta: a chamada vai para a pessoa.
+                motivos
+                    .entry(c.id.clone())
+                    .or_default()
+                    .push("o agente declarou esta chamada arriscada".into());
+                continue;
+            }
+            julgadas += 1;
+            let pedido = juiz::PedidoJuiz {
+                tarefa: e.tarefa.clone(),
+                ferramenta: c.nome.clone(),
+                descricao: p.descricao.clone(),
+                efeito: p.efeito,
+                argumentos: c.argumentos.clone(),
+                motivo_declarado: d.motivo.clone(),
+            };
+            let v = tokio::select! {
+                _ = cancelar.cancelled() => juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+                v = tokio::time::timeout(juiz::TEMPO_JUIZ, j.julgar(&pedido)) => {
+                    v.unwrap_or_else(|_| juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()))
+                }
+            };
+            let i = e.novo_passo(
+                TipoPasso::Aprovacao,
+                json!({
+                    "decisao": v.rotulo(),
+                    "motivo": v.motivo(),
+                    "quem": format!("juiz:{}", j.nome()),
+                    "chamadas": [c.nome],
+                    "id_chamada": c.id,
+                    "motivo_declarado": d.motivo,
+                }),
+            );
+            e.fechar_passo(i);
+            match v {
+                juiz::Veredito::Negar(m) => {
+                    barradas.insert(c.id.clone());
+                    e.negadas_risco.insert(
+                        c.id.clone(),
+                        format!(
+                            "Negada pelo juiz de risco (uma instância limpa que não viu a conversa): {m}\n\
+                             Corrija a chamada ou explique à pessoa por que ela é necessária."
+                        ),
+                    );
+                }
+                juiz::Veredito::Pessoa(m) => {
+                    motivos
+                        .entry(c.id.clone())
+                        .or_default()
+                        .push(format!("juiz de risco: {m}"));
+                }
             }
         }
     }
@@ -2501,6 +2810,12 @@ impl Agente {
         // As que a governança negou (barradas ou sem aprovação): não rodam e não têm "depois".
         let mut nao_rodam = std::collections::HashSet::new();
         for c in &chamadas {
+            if let Some(m) = e.negadas_risco.remove(&c.id) {
+                nao_rodam.insert(c.id.clone());
+                prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
+                decisoes.insert(c.id.clone(), governanca::Decisao::liberar());
+                continue;
+            }
             let d = match e.negadas_gancho.remove(&c.id) {
                 Some(m) => governanca::Decisao {
                     veredito: governanca::Veredito::Bloquear {
@@ -2696,6 +3011,8 @@ impl Agente {
             let mut custo_filho = None;
             let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
+            let mut passou_teste = None;
+            let mut skill_usada: Option<Value> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
@@ -2757,6 +3074,16 @@ impl Agente {
                         .as_ref()
                         .and_then(|d| d["falhou"].as_bool())
                         .unwrap_or(false);
+                    if c.nome == pre_parada::TESTES {
+                        passou_teste = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                    }
+                    // F40.9: qual versão da skill a execução usou.
+                    if c.nome.starts_with("skills.") {
+                        skill_usada = s.dados.as_ref().and_then(|d| {
+                            let (n, v) = (d["nome"].as_str()?, d["versao"].as_str()?);
+                            Some(json!({ "nome": n, "versao": v }))
+                        });
+                    }
                     (s.partes, erro)
                 }
                 Err(ErroFerramenta::Cancelada) => {
@@ -2785,6 +3112,20 @@ impl Agente {
             // F37.3: ganchos depois da ferramenta (não para a que nem rodou: barrada ou
             // cancelada). A reescrita passa pelo corte e pelo detector de injeção abaixo.
             let rodou = !cancelada && !nao_rodam.contains(&c.id);
+            // F40.3: o que mudou e o que foi testado, para a verificação antes de encerrar.
+            // Cancelada não é negada: a execução para de qualquer jeito.
+            if !cancelada {
+                e.pre_parada.registrar(
+                    &c.nome,
+                    pre_parada::escreve_ferramenta(
+                        &c.nome,
+                        self.ferramentas.perfil(&c.nome).map(|p| p.efeito),
+                    ),
+                    rodou,
+                    erro,
+                    passou_teste,
+                );
+            }
             let (contexto_ganchos, rastro_ganchos) = if rodou {
                 self.ganchos_depois(e, &c, &mut partes, &mut erro).await
             } else {
@@ -2827,6 +3168,19 @@ impl Agente {
             } else {
                 None
             };
+            // F40.1: o começo do erro (antes dos avisos), para agrupar assinaturas de falha.
+            let erro_texto = erro.then(|| assinaturas::texto_erro_do_passo(&resumo(&partes)));
+            // F40.1: erros de ferramenta seguidos são assinatura de falha; avisa a cada 3.
+            if rodou {
+                e.erros_seguidos = if erro { e.erros_seguidos + 1 } else { 0 };
+                if erro && e.erros_seguidos % assinaturas::AVISO_ERROS_SEGUIDOS == 0 {
+                    partes.push(Parte::texto(format!(
+                        "Aviso: {} chamadas de ferramenta seguidas deram erro. Pare e mude de \
+                         abordagem: releia o erro, confira a premissa ou use outra ferramenta.",
+                        e.erros_seguidos
+                    )));
+                }
+            }
             if vezes >= AVISO_REPETICAO {
                 partes.push(Parte::texto(format!(
                     "Aviso: você fez esta mesma chamada {vezes} vezes seguidas. Mude de abordagem; \
@@ -2851,6 +3205,12 @@ impl Agente {
                 "erro": erro,
                 "duracao_s": duracao,
             });
+            if let Some(t) = erro_texto {
+                detalhe["erro_texto"] = t;
+            }
+            if let (Some(sk), false) = (skill_usada, erro) {
+                detalhe["skill"] = sk;
+            }
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
             }
@@ -3235,6 +3595,130 @@ impl Agente {
             json!({ "camada": "poda", "podados": podar.len(), "na_memoria": guardou }),
         );
         e.fechar_passo(i);
+    }
+
+    /// Contexto das chamadas internas à memória (F40.4, F35.8).
+    fn contexto_memoria(e: &Execucao) -> Contexto {
+        Contexto {
+            id_execucao: e.id.clone(),
+            bot: Some(e.bot.clone()),
+            tenant: Some(e.tenant.clone()),
+            ..Default::default()
+        }
+    }
+
+    /// F40.4: as notas de experiência parecidas com a tarefa entram como pista no início.
+    /// A busca passa pela barreira do F35.6: nota de outro projeto ou canal não aparece.
+    async fn lembrar_experiencias(&self, e: &mut Execucao) {
+        if !self.experiencia {
+            return;
+        }
+        let args = json!({
+            "consulta": experiencia::consulta(&e.tarefa),
+            "etiqueta": experiencia::ETIQUETA,
+            "limite": experiencia::QUANTAS,
+        });
+        let itens = self.buscar_memoria(e, args).await;
+        if let Some(b) = experiencia::bloco(&itens) {
+            e.mensagens.push(Mensagem::usuario(b));
+        }
+    }
+
+    /// Itens de `memoria.buscar`, já pela barreira do F35.6 (sem a ferramenta ou com erro: vazio).
+    async fn buscar_memoria(&self, e: &Execucao, args: Value) -> Vec<Value> {
+        const BUSCAR: &str = barreira_memoria::BUSCAR;
+        if self.ferramentas.perfil(BUSCAR).is_none() {
+            return Vec::new();
+        }
+        let ctx = Self::contexto_memoria(e);
+        let r = self.ferramentas.chamar(BUSCAR, args, &ctx).await;
+        match barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref()) {
+            Ok(s) => s
+                .dados
+                .and_then(|d| d.get("itens").and_then(Value::as_array).cloned())
+                .unwrap_or_default(),
+            Err(err) => {
+                tracing::warn!(erro = %err, "não buscou na memória");
+                Vec::new()
+            }
+        }
+    }
+
+    /// F40.10: os ids e títulos das notas do bot entram no início.
+    /// F40.12: os limites do ambiente, verdadeiros para este bot.
+    fn mostrar_limites_ambiente(&self, e: &mut Execucao) {
+        let Some((pasta_fixa, somente_leitura)) = self.limites_ambiente else {
+            return;
+        };
+        let defs = self.ferramentas.definicoes();
+        let tem = |f: &dyn Fn(&zylos_ferramentas::Perfil) -> bool| {
+            defs.iter()
+                .any(|d| self.ferramentas.perfil(&d.nome).is_some_and(f))
+        };
+        let fatos = limites_ambiente::Fatos {
+            pasta_fixa,
+            somente_leitura,
+            roda_codigo: tem(&|p| p.nome.starts_with("codigo.")),
+            sai_da_maquina: tem(&|p| {
+                matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel)
+            }),
+            pode_relatar: self.ferramentas.perfil(limites_ambiente::RELATAR).is_some(),
+        };
+        e.mensagens
+            .push(Mensagem::usuario(limites_ambiente::bloco(&fatos)));
+    }
+
+    async fn mostrar_catalogo_memoria(&self, e: &mut Execucao) {
+        if !self.catalogo_memoria {
+            return;
+        }
+        let itens = self
+            .buscar_memoria(
+                e,
+                json!({ "consulta": "", "limite": catalogo_memoria::MAX_ITENS }),
+            )
+            .await;
+        if let Some((b, n)) = catalogo_memoria::bloco(&itens) {
+            e.catalogo_memoria = n as u32;
+            e.mensagens.push(Mensagem::usuario(b));
+        }
+    }
+
+    /// F40.4: ao terminar (concluída ou falhou), grava uma nota de experiência.
+    async fn guardar_experiencia(&self, e: &Execucao) {
+        const LEMBRAR: &str = barreira_memoria::LEMBRAR;
+        if !self.experiencia || self.ferramentas.perfil(LEMBRAR).is_none() {
+            return;
+        }
+        let Some(nota) = experiencia::nota(e) else {
+            return;
+        };
+        let args = barreira_memoria::antes(
+            LEMBRAR,
+            &json!({ "texto": nota, "etiquetas": [experiencia::ETIQUETA] }),
+            e.conversa_id.as_deref(),
+        );
+        let ctx = Self::contexto_memoria(e);
+        if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+            tracing::warn!(erro = %err, "não gravou a nota de experiência");
+        }
+    }
+
+    /// F40.4: observações antigas em começo+fim, pela idade e não pelo tamanho do contexto.
+    fn compactar_observacoes(&self, e: &mut Execucao) {
+        let n = observacoes::compactar_antigas(
+            &mut e.mensagens,
+            self.observacoes_turnos,
+            &[COMPACTADO, RESUMIDO, zylos_ferramentas::MEMORIA_LIBERADA],
+        );
+        if n > 0 {
+            tirar_raciocinio(e);
+            let i = e.novo_passo(
+                TipoPasso::Compactacao,
+                json!({ "camada": "cabeca_cauda", "compactados": n }),
+            );
+            e.fechar_passo(i);
+        }
     }
 
     /// Camada 2 do F35.8: grava os textos com `memoria.lembrar`, se o bot tem a ferramenta.

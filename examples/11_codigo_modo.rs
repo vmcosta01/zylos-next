@@ -258,6 +258,8 @@ struct Medida {
     tokens_saida: u64,
     voltas: u32,
     chamadas_ferramenta: u32,
+    /// F40.13: vezes que o zylos pegou o modelo dizendo que terminou sem verificar.
+    falsas_conclusoes: u32,
     segundos: f64,
 }
 
@@ -267,6 +269,7 @@ impl Medida {
             "tarefa": self.tarefa, "grupo": self.grupo, "modo": self.modo, "ok": self.ok,
             "tokens_entrada": self.tokens_entrada, "tokens_saida": self.tokens_saida,
             "voltas": self.voltas, "chamadas_ferramenta": self.chamadas_ferramenta,
+            "falsas_conclusoes": self.falsas_conclusoes,
             "segundos": self.segundos,
         })
     }
@@ -322,6 +325,7 @@ fn medir(i: usize, t: &Tarefa, modo: &'static str, e: &Execucao, s: f64) -> Medi
             .iter()
             .filter(|p| p.tipo == TipoPasso::Ferramenta)
             .count() as u32,
+        falsas_conclusoes: zylos_agente::conclusao::falsas_conclusoes(e),
         segundos: s,
     }
 }

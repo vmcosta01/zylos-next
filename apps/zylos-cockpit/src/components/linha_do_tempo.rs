@@ -20,6 +20,8 @@ pub struct Resumo {
     pub custo_usd: f64,
     /// A execução que criou esta (subagente).
     pub pai_id: Option<String>,
+    /// F40.13: vezes que o zylos pegou o agente dizendo que terminou sem verificar.
+    pub falsas_conclusoes: u64,
 }
 
 /// Um passo na linha do tempo.
@@ -96,6 +98,7 @@ pub fn resumos(v: &Value) -> Vec<Resumo> {
                     tarefa: txt(&e["tarefa"]),
                     custo_usd: e["gasto"]["custo_usd"].as_f64().unwrap_or(0.0),
                     pai_id: e["pai_id"].as_str().map(str::to_string),
+                    falsas_conclusoes: e["falsas_conclusoes"].as_u64().unwrap_or(0),
                 })
                 .collect()
         })
@@ -205,6 +208,44 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                         barrou.map(str::to_string),
                     )
                 }
+                // F32.3 (juiz) e F40.3 (antes de encerrar): o "terminei" foi conferido.
+                "verificacao" if !d["antes_de_encerrar"].is_null() => {
+                    let a = &d["antes_de_encerrar"];
+                    let motivo = if a["ultimo_teste"] == false {
+                        crate::t!("os testes falharam", "tests failed")
+                    } else if a["mudou"] == false {
+                        crate::t!("nenhum arquivo mudou", "no file changed")
+                    } else {
+                        crate::t!("mudou sem testar", "changed without testing")
+                    };
+                    (
+                        crate::tf!(
+                            "Disse que terminou sem verificar ({motivo}): voltou ao trabalho",
+                            "Claimed done without verifying ({motivo}): sent back to work"
+                        ),
+                        Some(a.to_string()),
+                    )
+                }
+                "verificacao" => {
+                    let r = &d["resultado"];
+                    let ok = r["veredito"] == "comprovado";
+                    (
+                        if ok {
+                            crate::tf!(
+                                "Conclusão conferida ({})",
+                                "Completion checked ({})",
+                                txt(&d["juiz"])
+                            )
+                        } else {
+                            crate::tf!(
+                                "Disse que terminou sem evidência ({}): voltou ao trabalho",
+                                "Claimed done without evidence ({}): sent back to work",
+                                txt(&d["juiz"])
+                            )
+                        },
+                        r["motivo"].as_str().map(str::to_string),
+                    )
+                }
                 "compactacao" => (
                     crate::tf!(
                         "Conversa compactada ({} mensagens)",
@@ -244,6 +285,21 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
 
 fn enc(s: &str) -> String {
     crate::auth::url_encode(s)
+}
+
+/// F40.13: o placar de falsas conclusões (`conclusoes` de `GET /custos`) em uma linha.
+pub fn texto_conclusoes(c: &Value) -> Option<String> {
+    let terminadas = c["terminadas"].as_u64().filter(|n| *n > 0)?;
+    let com = c["com_falsa_conclusao"].as_u64().unwrap_or(0);
+    let taxa = c["taxa_pct"].as_f64().unwrap_or(0.0);
+    Some(crate::tf!(
+        "Disse que terminou sem verificar: {com} de {terminadas} execuções ({taxa:.0}%)",
+        "Claimed done without verifying: {com} of {terminadas} runs ({taxa:.0}%)"
+    ))
+}
+
+fn conclusoes(c: &Value) -> impl IntoView {
+    texto_conclusoes(c).map(|t| view! { <p class="muted run-false-done-rate">{t}</p> })
 }
 
 #[component]
@@ -363,6 +419,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <strong>{format!("US$ {:.4}", c["total_usd"].as_f64().unwrap_or(0.0))}</strong>
                             <span class="muted">{crate::tf!(" em 7 dias, {} execuções", " in 7 days, {} runs", c["execucoes"])}</span>
                             <ul class="muted">{bots}</ul>
+                            {conclusoes(&c["conclusoes"])}
                         </div>
                     }
                 })}
@@ -383,6 +440,12 @@ pub fn PainelExecucoes() -> impl IntoView {
                                     " " <strong>{r.bot.clone()}</strong>
                                     <span class="run-task">{r.tarefa.clone()}</span>
                                     <span class="muted">{format!("US$ {:.4}", r.custo_usd)}</span>
+                                    {(r.falsas_conclusoes > 0).then(|| view! {
+                                        <span class="run-false-done" title=crate::t!(
+                                            "Vezes que disse que terminou sem verificar",
+                                            "Times it claimed done without verifying"
+                                        )>{format!("⚠ {}", r.falsas_conclusoes)}</span>
+                                    })}
                                 </button>
                             }
                         })
@@ -562,5 +625,30 @@ mod tests {
         assert_eq!(r[0].bot, "calc");
         assert_eq!(r[0].custo_usd, 0.01);
         assert!(resumos(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn falsas_conclusoes_no_resumo_no_placar_e_no_passo() {
+        let v = json!({"execucoes": [{"id": "x", "bot": "b", "estado": "concluida", "tarefa": "t", "falsas_conclusoes": 2}]});
+        assert_eq!(resumos(&v)[0].falsas_conclusoes, 2);
+        assert!(texto_conclusoes(&json!({"terminadas": 0})).is_none());
+        let t =
+            texto_conclusoes(&json!({"terminadas": 4, "com_falsa_conclusao": 1, "taxa_pct": 25.0}))
+                .unwrap();
+        assert!(
+            t.contains("1") && t.contains("4") && t.contains("25%"),
+            "{t}"
+        );
+        let e = json!({"passos": [
+            {"tipo": "verificacao", "detalhe": {"antes_de_encerrar": {"mudou": true, "ultimo_teste": false}}},
+            {"tipo": "verificacao", "detalhe": {"juiz": "heuristico", "resultado": {"veredito": "comprovado", "motivo": "ok"}}},
+        ]});
+        let l = linhas(&e);
+        assert!(
+            l[0].titulo.contains("sem verificar") || l[0].titulo.contains("without verifying"),
+            "{}",
+            l[0].titulo
+        );
+        assert!(l[1].titulo.contains("heuristico"));
     }
 }

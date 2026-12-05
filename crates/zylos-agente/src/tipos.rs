@@ -145,6 +145,9 @@ pub enum MotivoFim {
     /// A resposta foi cortada no limite de tokens de saída, mesmo depois de o modelo ser
     /// avisado (F39.3).
     Truncada,
+    /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
+    /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
+    SemVerificacao,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -348,6 +351,18 @@ pub struct Execucao {
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
+    /// F40.3: o que mudou e o que foi testado (verificação antes de encerrar).
+    #[serde(default, skip_serializing_if = "crate::pre_parada::Estado::vazio")]
+    pub pre_parada: crate::pre_parada::Estado,
+    /// F40.5: quantas vezes o verificador separado reprovou a conclusão (não zera).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub reprovacoes_verificador: u32,
+    /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub erros_seguidos: u32,
+    /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub catalogo_memoria: u32,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -392,6 +407,10 @@ pub struct Execucao {
     /// rodam nem com aprovação; ficam no checkpoint.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// F40.7: chamadas sensíveis negadas pela declaração de risco (faltou ou veio inválida) ou
+    /// pelo juiz limpo (id → texto para o modelo). Não rodam nem com aprovação.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub negadas_risco: std::collections::BTreeMap<String, String>,
     /// Modelo e raciocínio escolhidos no chat para esta execução (F37.23 e F37.24), em vez dos
     /// do bot. Fica guardado para a execução voltar igual depois de reiniciar o gateway.
     #[serde(default, skip_serializing_if = "EscolhaModelo::vazia")]
@@ -532,4 +551,9 @@ pub enum EventoAgente {
         estado: EstadoExecucao,
         motivo: Option<MotivoFim>,
     },
+}
+
+/// Para `skip_serializing_if` de contadores.
+fn contador_zero(n: &u32) -> bool {
+    *n == 0
 }

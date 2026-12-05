@@ -274,7 +274,7 @@ impl Tradutor {
                         Some(MotivoFim::ObjetivoImpossivel) => "objetivo_impossivel",
                         Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
                         Some(MotivoFim::Truncada) => "truncada",
-
+                        Some(MotivoFim::SemVerificacao) => "sem_verificacao",
                         _ => "falhou",
                     };
                     v.push(json!({

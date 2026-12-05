@@ -1626,6 +1626,14 @@ async fn montar(
             tracing::warn!(erro = %e, "ferramenta extra não registrada");
         }
     }
+    // F40.12: o agente pode relatar uma brecha do ambiente em vez de usá-la.
+    if pronto.bot.agente.contexto.limites_ambiente {
+        for f in zylos_ferramentas::ambiente::todas() {
+            if let Err(e) = ferramentas.registrar_arc(f) {
+                tracing::warn!(erro = %e, "ambiente.relatar_fragilidade não registrada");
+            }
+        }
+    }
     // `agente.delegar` com os bots que existem: o modelo não inventa nome (B14).
     if ferramentas.perfil(zylos_ferramentas::DELEGAR).is_some() {
         let pasta = st.cfg.pasta_bots.clone();
@@ -1677,6 +1685,8 @@ async fn montar(
     let pasta_projeto = pasta_fixa
         .clone()
         .filter(|_| pasta_real || pasta_da_conversa);
+    // F40.7: o juiz de risco é uma instância limpa do mesmo cérebro (sem a conversa).
+    let cerebro_juiz = cerebro.clone();
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_coordenacao(st.coordenacao.clone())
         .com_governanca(Arc::new(governanca))
@@ -1731,12 +1741,39 @@ async fn montar(
             None => Arc::new(zylos_agente::objetivo::JuizHeuristico),
         });
     }
+    // F40.3: depois de mudar arquivos, só encerra com `testes.rodar` verde (`[encerrar]`).
+    let enc = pronto.bot.agente.encerrar;
+    agente = agente.com_pre_parada(zylos_agente::pre_parada::Config {
+        testar: enc.testar,
+        exigir_mudanca: enc.exigir_mudanca,
+    });
+    // F40.4: observações antigas em começo+fim (`[contexto]`).
+    agente = agente
+        .com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize)
+        .com_memoria_experiencial(pronto.bot.agente.contexto.experiencia)
+        .com_catalogo_memoria(pronto.bot.agente.contexto.catalogo_memoria);
+    if pronto.bot.agente.contexto.limites_ambiente {
+        // A pasta da cópia git da conversa é descartável: não é a pasta do dono.
+        let do_dono = pronto.bot.agente.espaco.pasta.is_some() && !da_copia;
+        agente = agente
+            .com_limites_ambiente(do_dono, do_dono && pronto.bot.agente.espaco.somente_leitura);
+    }
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
+    }
+    if pronto.bot.agente.aprovacao.juiz_risco {
+        agente = agente.com_juiz_risco(Arc::new(zylos_agente::juiz::JuizLimpo::novo(cerebro_juiz)));
     }
     let delegador: Arc<dyn zylos_agente::subagentes::Delegador> =
         Arc::new(DelegadorGateway(st.clone()));
     agente = agente.com_delegador(delegador.clone(), profundidade);
+    // F40.5: o coordenador de projeto não tem o juiz de evidência; um verificador separado
+    // (subagente só de leitura) confere a conclusão quando algo mudou.
+    if coordenador && pronto.bot.agente.encerrar.verificar_coordenador {
+        agente = agente.com_verificador_final(Arc::new(
+            zylos_agente::verificador::VerificadorSubagente::novo(delegador.clone(), profundidade),
+        ));
+    }
     // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
     let (ganchos, avisos) = match ganchos_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref())
     {
@@ -3186,6 +3223,8 @@ fn resumo(e: &Execucao) -> Value {
         "tarefa": tarefa,
         "gasto": e.gasto,
         "pendentes": e.pendentes.len(),
+        // F40.13: vezes que o zylos pegou o agente dizendo que terminou sem verificar.
+        "falsas_conclusoes": zylos_agente::conclusao::falsas_conclusoes(e),
         "criada_em": e.criada_em,
         "atualizada_em": e.atualizada_em,
     })
