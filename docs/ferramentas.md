@@ -21,7 +21,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 9 |
-| [`navegador`](#navegador) | 7 |
+| [`navegador`](#navegador) | 8 |
 | [`plano`](#plano) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
@@ -148,10 +148,11 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `navegador.abrir` | rede, sai (egress) | `url`* | Abre a URL num navegador de verdade (executa JavaScript) e devolve o texto da página em Markdown. Prefira web.ler para páginas simples. |
 | `navegador.captura` | leitura | — | Tira uma captura de tela da página aberta. |
-| `navegador.clicar` | rede, sai (egress) | `seletor`, `texto_visivel` | Clica num elemento da página aberta, por seletor CSS ou pelo texto visível. |
-| `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
+| `navegador.clicar` | rede, sai (egress) | `ref`, `seletor`, `texto_visivel` | Clica num elemento da página aberta, pela ref @eN do retrato, por seletor CSS ou pelo texto visível. |
+| `navegador.digitar` | escrita externa, sai (egress) | `enter`, `limpar`, `ref`, `seletor`, `texto`*, `texto_visivel` | Digita num campo da página aberta. Pede aprovação. enter=true aperta Enter no fim. |
 | `navegador.fechar` | leitura | — | Fecha a página aberta desta execução. |
 | `navegador.ler` | rede, sai (egress) | — | Lê de novo a página aberta (depois de clicar ou digitar). |
+| `navegador.retrato` | rede, sai (egress) | `so_interativos` | Retrato da página aberta como árvore de acessibilidade: cada botão, link e campo ganha uma ref @eN para clicar ou digitar. Gasta bem menos que navegador.ler; so_interativos=true encolhe mais. |
 | `navegador.tecla` | rede, sai (egress) | `tecla`* | Aperta uma tecla na página aberta. |
 
 ## plano

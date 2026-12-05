@@ -417,6 +417,7 @@ impl Avaliadores for AvaliadoresAgente {
                 max_passos: Some(20),
                 max_segundos: Some(g.tempo_limite_s.unwrap_or(60)),
                 max_custo_usd: None,
+                ..Default::default()
             },
             skill: None,
             worktree: None,

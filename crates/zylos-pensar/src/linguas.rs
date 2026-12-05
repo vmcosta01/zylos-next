@@ -28,10 +28,22 @@ pub struct Pedido<'a> {
 /// Falha ao falar com o provedor. Nenhuma variante carrega a chave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErroProvedor {
-    TempoEsgotado { segundos: u64 },
-    Recusou { status: u16, trecho: String },
-    Rede { motivo: String },
-    RespostaEstranha { motivo: String },
+    TempoEsgotado {
+        segundos: u64,
+    },
+    /// `espera_s`: quanto o provedor mandou esperar (cabeçalhos `retry-after` e de reset da
+    /// cota, ver [`crate::espera`]), em segundos. F34.10.
+    Recusou {
+        status: u16,
+        trecho: String,
+        espera_s: Option<u64>,
+    },
+    Rede {
+        motivo: String,
+    },
+    RespostaEstranha {
+        motivo: String,
+    },
 }
 
 /// Chaves menores que isto não são trocadas no texto: não são segredo de verdade (o guia de
@@ -214,11 +226,13 @@ pub async fn perguntar(
         .await
         .map_err(|e| erro_de_rede(e, &p))?;
     let status = resp.status();
+    let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp.text().await.map_err(|e| erro_de_rede(e, &p))?;
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: cortar(&sem_chave(&texto, p.chave)),
+            espera_s,
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {
@@ -306,6 +320,7 @@ pub async fn listar_modelos(
         .await
         .map_err(|e| erro_de_rede_com(e, chave, tempo_limite))?;
     let status = resp.status();
+    let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp
         .text()
         .await
@@ -314,6 +329,7 @@ pub async fn listar_modelos(
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: cortar(&sem_chave(&texto, chave)),
+            espera_s,
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {

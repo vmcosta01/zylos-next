@@ -22,6 +22,8 @@ pub struct Limites {
     pub max_chamadas_paralelas: u8,
     /// Resultado de ferramenta maior que isto é cortado.
     pub max_caracteres_resultado: usize,
+    /// Sem juiz de objetivo (F32.3): só quando quem chama pede (`LimitesPedidos`).
+    pub sem_juiz_objetivo: bool,
     /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
     pub max_subagentes: u32,
 }
@@ -39,6 +41,7 @@ impl Default for Limites {
             max_tokens_contexto: 100_000,
             max_chamadas_paralelas: 4,
             max_caracteres_resultado: 20_000,
+            sem_juiz_objetivo: false,
             max_subagentes: MAX_SUBAGENTES_PADRAO,
         }
     }
@@ -73,6 +76,7 @@ impl Limites {
         if let Some(c) = pedido.max_custo_usd {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
+        self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
         self
     }
 }
@@ -84,6 +88,11 @@ pub struct LimitesPedidos {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Pula o juiz de objetivo (F32.3) nesta execução. Para fluxos que já têm a própria
+    /// conferência e cuja resposta é texto, não ação: o plano forte/barato (F34.22) manda o
+    /// bot forte revisar contra o "pronto quando".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sem_juiz_objetivo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -503,6 +512,15 @@ pub enum EventoAgente {
     },
     Compactou {
         removidos: usize,
+    },
+    /// O provedor recusou por limite ou cota e o zylos está esperando a hora de voltar
+    /// (F34.10). `ate` é a hora local ("HH:MM" ou "DD/MM HH:MM"); o cockpit mostra um cartão
+    /// só, trocado a cada aviso, e some quando o modelo volta a responder.
+    EsperandoProvedor {
+        segundos: u64,
+        ate: String,
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        motivo: String,
     },
     /// O plano mudou.
     Plano {

@@ -985,6 +985,10 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::avaliacao_api::rotas())
         .merge(crate::crawl_api::rotas())
         .merge(crate::fluxos_api::rotas())
+        .merge(crate::gatilhos_api::router())
+        .merge(crate::planos_api::router())
+        .merge(crate::desempenho_api::router())
+        .merge(crate::ci_api::router())
         .merge(crate::soar_api::rotas())
         .merge(crate::empresas_api::rotas())
         .merge(crate::projetos_api::rotas())
@@ -1613,6 +1617,8 @@ async fn montar(
         agente = agente.com_efeitos(b.clone());
     }
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
+    // F34.12: "bot terminou" para os gatilhos do projeto.
+    agente = agente.com_observador(Arc::new(crate::gatilhos_api::ParaGatilhos));
     if st.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
     }

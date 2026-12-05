@@ -55,8 +55,22 @@ pub struct AoVivo {
     pub componentes: Vec<Value>,
     /// Trechos de documento que a resposta usou (`zylos.fontes`, F22.7), sem repetição.
     pub fontes: Vec<Value>,
+    /// Cartão único "esperando o provedor até HH:MM" (F34.10); some quando o modelo volta.
+    pub espera: Option<String>,
     /// Quantos eventos já chegaram (para não aplicar duas vezes depois de reconectar).
     pub vistos: usize,
+}
+
+/// O texto do cartão de espera para um `zylos.esperando_provedor`.
+pub fn texto_espera(v: &Value) -> String {
+    let ate = s(v, "ate");
+    let por = match v["motivo"].as_str().unwrap_or_default() {
+        "cota_esgotada" => "a cota do provedor acabou",
+        "limite_de_taxa" => "o provedor pediu para ir mais devagar",
+        "rede" => "a rede falhou",
+        _ => "o provedor está sobrecarregado",
+    };
+    format!("Esperando o provedor até {ate}: {por}. O pedido continua sozinho.")
 }
 
 fn plano_de(v: &Value) -> Vec<(String, String)> {
@@ -87,7 +101,19 @@ impl AoVivo {
             }
             self.vistos = n;
         }
-        match ev["type"].as_str().unwrap_or_default() {
+        let tipo = ev["type"].as_str().unwrap_or_default();
+        if matches!(
+            tipo,
+            "TEXT_MESSAGE_START"
+                | "TOOL_CALL_START"
+                | "STEP_STARTED"
+                | "STATE_DELTA"
+                | "RUN_FINISHED"
+                | "RUN_ERROR"
+        ) {
+            self.espera = None;
+        }
+        match tipo {
             "TEXT_MESSAGE_START" => {
                 if !self.texto.is_empty() {
                     self.texto.push_str("\n\n");
@@ -190,6 +216,7 @@ impl AoVivo {
                         }
                     }
                     "zylos.delegou" => self.subagentes.push((s(v, "perfil"), s(v, "execucaoId"))),
+                    "zylos.esperando_provedor" => self.espera = Some(texto_espera(v)),
                     // Um subagente parou esperando a pessoa (B7): o pedido aparece aqui, e
                     // decidir/responder nesta execução chega a ele.
                     "zylos.subagente_aguardando" => {
@@ -549,6 +576,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                     })}
                 </div>
                 {(!e.raciocinio.is_empty()).then(|| view! { <RaciocinioDobrado texto=e.raciocinio.clone() /> })}
+                {e.espera.clone().map(|t| view! { <p class="status-card" role="status"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> " " {t}</p> })}
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
                 {fontes}
                 {plano}
@@ -568,6 +596,22 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn cartao_de_espera_e_um_so_e_some_quando_volta() {
+        let mut e = AoVivo::novo("x");
+        let espera = |ate: &str| json!({"type": "CUSTOM", "name": "zylos.esperando_provedor", "value": {"segundos": 60, "ate": ate, "motivo": "cota_esgotada"}});
+        e.aplicar(None, &espera("10:00"));
+        e.aplicar(None, &espera("10:05"));
+        let t = e.espera.clone().unwrap();
+        assert!(t.contains("10:05") && t.contains("cota"), "{t}");
+        assert!(!t.contains("10:00"), "um cartão só, trocado a cada aviso");
+        e.aplicar(
+            None,
+            &json!({"type": "TEXT_MESSAGE_START", "messageId": "m"}),
+        );
+        assert!(e.espera.is_none());
+    }
 
     #[test]
     fn aplica_o_fluxo() {

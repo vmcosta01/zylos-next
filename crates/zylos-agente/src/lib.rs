@@ -10,6 +10,7 @@
 //!
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
+pub mod afiar;
 pub mod agui;
 pub mod ajudantes;
 pub mod avaliacao;
@@ -26,6 +27,7 @@ pub mod ferramentas_texto;
 pub mod formato;
 pub mod ganchos;
 pub mod governanca;
+pub mod hibernacao;
 pub mod instrucoes;
 pub mod mascara_provedor;
 pub mod modos;
@@ -1580,6 +1582,13 @@ impl Agente {
         Ok(())
     }
 
+    /// Avisa os observadores sem mexer na execução (ex.: "esperando o provedor", F34.10).
+    async fn avisar(&self, ev: &EventoAgente, e: &Execucao) {
+        for o in &self.observadores {
+            o.evento(ev, e).await;
+        }
+    }
+
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
         e.atualizada_em = Utc::now();
         for o in &self.observadores {
@@ -1717,13 +1726,33 @@ impl Agente {
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
             let sistema = sistema_do_modo(e);
-            let resposta = tokio::select! {
-                biased;
-                _ = cancelar.cancelled() => None,
-                r = tokio::time::timeout(
+            // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar.
+            let resposta = {
+                let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
+                let pensar = tokio::time::timeout(
                     restante,
-                    self.cerebro.pensar(&sistema, &e.mensagens, &definicoes),
-                ) => Some(r),
+                    cerebro::AVISOS_ESPERA.scope(
+                        tx_espera,
+                        self.cerebro.pensar(&sistema, &e.mensagens, &definicoes),
+                    ),
+                );
+                tokio::pin!(pensar);
+                let resposta = loop {
+                    tokio::select! {
+                        biased;
+                        _ = cancelar.cancelled() => break None,
+                        Some(a) = rx_espera.recv() => {
+                            let ev = EventoAgente::EsperandoProvedor {
+                                segundos: a.segundos,
+                                ate: a.ate,
+                                motivo: a.motivo,
+                            };
+                            self.avisar(&ev, &*e).await;
+                        }
+                        r = &mut pensar => break Some(r),
+                    }
+                };
+                resposta
             };
             drop(sistema);
             e.fechar_passo(i);
@@ -1837,7 +1866,7 @@ impl Agente {
                         continue;
                     }
                 }
-                if let (false, Some(j)) = (recusa, &self.juiz) {
+                if let (false, false, Some(j)) = (recusa, e.limites.sem_juiz_objetivo, &self.juiz) {
                     // F32.3: o "terminei" só vale com evidência de ferramenta.
                     let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
                     let v = j.julgar(&e.tarefa, &texto, &ev).await;
@@ -3224,6 +3253,7 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
             .limites
             .max_custo_usd
             .map(|m| ((m - gasto) / n as f64).max(0.0)),
+        sem_juiz_objetivo: e.limites.sem_juiz_objetivo,
     }
 }
 
