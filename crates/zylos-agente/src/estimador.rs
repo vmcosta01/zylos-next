@@ -251,6 +251,44 @@ pub fn ordem_de_remocao(mensagens: &[Mensagem], preservar_ultimas: usize) -> Vec
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn ordem_sai_permutacao_e_poupa_o_citado() {
+        let chamada = |id: &str, arq: &str| ChamadaFerramenta {
+            id: id.into(),
+            nome: "arquivos.ler".into(),
+            argumentos: json!({ "caminho": arq }),
+        };
+        let resultado = |id: &str, texto: &str| Mensagem::ResultadoFerramenta {
+            id_chamada: id.into(),
+            partes: vec![Parte::texto(texto)],
+            erro: false,
+        };
+        let mensagens = vec![
+            Mensagem::usuario("leia os três arquivos"),
+            Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![
+                    chamada("c0", "alfa.rs"),
+                    chamada("c1", "beta.rs"),
+                    chamada("c2", "gama.rs"),
+                ],
+            },
+            resultado("c0", "conteudo_alfa funcao_primeira"),
+            resultado("c1", "conteudo_beta funcao_segunda"),
+            resultado("c2", "conteudo_gama funcao_terceira"),
+            Mensagem::usuario("explique a funcao_primeira em detalhe"),
+        ];
+        let ordem = ordem_de_remocao(&mensagens, 1);
+        let mut conferida = ordem.clone();
+        conferida.sort_unstable();
+        assert_eq!(conferida, vec![2, 3, 4]);
+        assert_eq!(
+            ordem.last(),
+            Some(&2),
+            "o citado pela pessoa sai por último: {ordem:?}"
+        );
+    }
     use serde_json::json;
 
     #[test]

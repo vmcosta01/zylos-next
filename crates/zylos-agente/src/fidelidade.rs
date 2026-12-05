@@ -3,11 +3,12 @@
 use serde::Serialize;
 use std::collections::{BTreeSet, HashSet};
 
-/// Limite padrão de variação aceitável.
-pub const TETO_VARIACAO_PADRAO: f64 = 0.35;
+/// Limite padrão de variação aceitável. Folgado de propósito (revisão do Opus 5.5): um resumo
+/// abstrativo bom usa conectivos e sinônimos que não estão no original.
+pub const TETO_VARIACAO_PADRAO: f64 = 0.7;
 
 /// Piso padrão de casamento aceitável.
-pub const PISO_CASAMENTO_PADRAO: f64 = 0.25;
+pub const PISO_CASAMENTO_PADRAO: f64 = 0.1;
 
 /// Palavras vazias em português e inglês usadas para filtrar palavras importantes.
 const VAZIAS: &[&str] = &[

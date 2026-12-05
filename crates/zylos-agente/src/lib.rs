@@ -1682,6 +1682,8 @@ impl Agente {
                     .any(|r| !r.contains('(') && casa_padrao(r, &d.nome))
             })
             .collect();
+        // F39.5: a cópia que vai ao provedor sai minificada; o histórico não muda.
+        let nivel_min = minificar::Nivel::do_ambiente(&|k| std::env::var(k).ok());
         let mut vazias = 0u32;
         let mut lembrou_fundo = false;
         loop {
@@ -1724,14 +1726,21 @@ impl Agente {
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
             let sistema = sistema_do_modo(e);
+            let minificado = (nivel_min != minificar::Nivel::Desligado)
+                .then(|| minificar::minificar_mensagens(&sistema, &e.mensagens, nivel_min));
+            let (sis_uso, msgs_uso): (&str, &[Mensagem]) = match &minificado {
+                Some((s, m, _)) => (s, m),
+                None => (&sistema, &e.mensagens),
+            };
             let resposta = tokio::select! {
                 biased;
                 _ = cancelar.cancelled() => None,
                 r = tokio::time::timeout(
                     restante,
-                    self.cerebro.pensar(&sistema, &e.mensagens, &definicoes),
+                    self.cerebro.pensar(sis_uso, msgs_uso, &definicoes),
                 ) => Some(r),
             };
+            let relatorio_min = minificado.map(|(_, _, r)| r);
             drop(sistema);
             e.fechar_passo(i);
             e.ultima_chamada_modelo = Some(chrono::Utc::now());
@@ -1775,6 +1784,12 @@ impl Agente {
                     "chamadas": resposta.chamadas.len(),
                     "provedor": self.cerebro.provedor(),
                     "modelo": self.cerebro.modelo(),
+                    "minificacao": relatorio_min.map(|r| json!({
+                        "nivel": nivel_min,
+                        "caracteres_antes": r.caracteres_antes,
+                        "caracteres_depois": r.caracteres_depois,
+                        "tokens_poupados": r.tokens_poupados(),
+                    })),
                 });
             }
             let pensado = resposta.raciocinio();
@@ -3103,7 +3118,17 @@ impl Agente {
         let mut removidos = 0;
         let mut textos: Vec<String> = Vec::new();
         let mut primeiro: Option<usize> = None;
-        for i in 0..preservar {
+        // F39.17: sai primeiro o que o estimador diz ser menos relevante (`ZYLOS_ESTIMADOR=0`
+        // volta à ordem de posição). Falha do estimador = ordem de posição.
+        let usar_estimador = std::env::var("ZYLOS_ESTIMADOR")
+            .map(|v| v != "0" && !v.eq_ignore_ascii_case("desligado"))
+            .unwrap_or(true);
+        let ordem: Vec<usize> = if usar_estimador {
+            estimador::ordem_de_remocao(&e.mensagens, 4)
+        } else {
+            (0..preservar).collect()
+        };
+        for i in ordem {
             if tokens_estimados(e) <= alvo {
                 break;
             }
@@ -3179,6 +3204,7 @@ impl Agente {
                 json!({
                     "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco,
                     "fidelidade": f_opt, "resumo_recusado": recusado,
+                    "ordem": if usar_estimador { "estimador" } else { "posicao" },
                 }),
             );
             e.fechar_passo(i);
