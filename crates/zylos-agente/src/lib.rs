@@ -16,6 +16,7 @@ pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
 pub mod cerebro;
+pub mod conclusao;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
@@ -35,6 +36,7 @@ pub mod revisor;
 pub mod sessao_longa;
 pub mod subagentes;
 pub mod tipos;
+pub mod verificador;
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -295,6 +297,7 @@ impl Execucao {
             negadas_gancho: Default::default(),
             escolha: Default::default(),
             pre_parada: Default::default(),
+            reprovacoes_verificador: 0,
         }
     }
 
@@ -374,6 +377,8 @@ pub struct Agente {
     ganchos: Option<Arc<ganchos::GanchosAgente>>,
     /// F40.3: verificação antes de encerrar.
     pre_parada: pre_parada::Config,
+    /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
+    verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
 }
 
 enum Fim {
@@ -409,6 +414,7 @@ impl Agente {
             revisor: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
+            verificador: None,
         }
     }
 
@@ -619,6 +625,12 @@ impl Agente {
     /// esta chamada vale o padrão: exige `testes.rodar` verde depois de mudar arquivos.
     pub fn com_pre_parada(mut self, cfg: pre_parada::Config) -> Self {
         self.pre_parada = cfg;
+        self
+    }
+
+    /// Liga o verificador separado antes de encerrar (F40.5).
+    pub fn com_verificador_final(mut self, v: Arc<dyn verificador::VerificadorFinal>) -> Self {
+        self.verificador = Some(v);
         self
     }
 
@@ -1683,6 +1695,43 @@ impl Agente {
                             v.motivo()
                         )));
                         continue;
+                    }
+                }
+                if let (false, Some(vf)) = (recusa, &self.verificador) {
+                    // F40.5: algo mudou? Um verificador separado confere antes de encerrar.
+                    let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
+                    if verificador::precisa_verificar(&ev) {
+                        if let Some(v) = vf.verificar(e, &texto, &ev).await {
+                            let i = e.novo_passo(
+                                TipoPasso::Verificacao,
+                                json!({"juiz": vf.nome(), "resultado": v, "evidencias": ev.len()}),
+                            );
+                            e.fechar_passo(i);
+                            if !v.comprovado() {
+                                e.reprovacoes_verificador += 1;
+                                if e.reprovacoes_verificador >= verificador::MAX_REPROVACOES {
+                                    e.resposta = Some(texto);
+                                    e.erro = Some(format!(
+                                        "sem evidência: o verificador reprovou a conclusão {} vezes ({})",
+                                        e.reprovacoes_verificador,
+                                        v.motivo()
+                                    ));
+                                    return self
+                                        .terminar(
+                                            e,
+                                            EstadoExecucao::Falhou,
+                                            MotivoFim::SemEvidencia,
+                                        )
+                                        .await;
+                                }
+                                e.mensagens.push(Mensagem::usuario(format!(
+                                    "{} Um verificador separado reprovou a conclusão: {}.                                      Corrija o que falta e confira, ou responda dizendo com                                      clareza o que não foi feito.",
+                                    objetivo::NOTA_VERIFICACAO,
+                                    v.motivo()
+                                )));
+                                continue;
+                            }
+                        }
                     }
                 }
                 e.resposta = Some(texto);

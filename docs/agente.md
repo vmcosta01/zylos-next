@@ -347,7 +347,16 @@ Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rod
 [encerrar]
 testar = true            # padrão
 exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
+verificar_coordenador = true  # F40.5, abaixo
 ```
+
+### Verificador separado no coordenador de projeto (F40.5)
+
+O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só repassa o que as conversas fizeram. No lugar dele, quando o coordenador quer encerrar depois de alguma chamada que mudou algo, um subagente separado (o mesmo bot, sem poder criar netos, até 20 passos e 120 s) confere só com leitura (`git.status`, `git.diff`, `arquivos.ler`) se a resposta final corresponde ao que foi feito. Quem gerou não é quem avalia. Reprovou: o coordenador recebe o motivo e continua; na 2ª reprovação a execução falha com `sem_evidencia`. Se o verificador não responde, a execução encerra normalmente. Cada conferência vira um passo `verificacao` (`juiz = verificador:subagente`). Para desligar: `verificar_coordenador = false` em `[encerrar]`.
+
+### Placar de falsas conclusões (F40.13)
+
+Cada vez que uma dessas duas regras (o juiz de objetivo ou a verificação antes de encerrar) pega o agente dizendo que terminou sem ter verificado, conta uma "falsa conclusão". `GET /api/v1/execucoes` traz `falsas_conclusoes` em cada item; `GET /api/v1/custos` traz o placar (`conclusoes`: terminadas, com falsa conclusão, total, terminadas por insistir e taxa) e o mesmo por bot (`conclusoes_por_bot`). No cockpit, o painel de execuções mostra a taxa dos últimos 7 dias e um ⚠ com o número em cada execução, e a linha do tempo mostra cada recusa. É um piso: o que nenhuma regra pegou não conta.
 
 ## Execução durável
 

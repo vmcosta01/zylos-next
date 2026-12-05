@@ -2697,3 +2697,115 @@ async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
     assert_eq!(notas.len(), 1);
     assert!(notas[0].contains("nenhum arquivo foi alterado"));
 }
+
+// ---------------------------------------------------------------- F40.5: verificador final
+
+struct VerificadorFixo {
+    vereditos: Mutex<VecDeque<bool>>,
+    chamadas: Mutex<u32>,
+}
+
+#[async_trait]
+impl verificador::VerificadorFinal for VerificadorFixo {
+    fn nome(&self) -> String {
+        "verificador:teste".into()
+    }
+    async fn verificar(
+        &self,
+        _: &Execucao,
+        _: &str,
+        _: &[objetivo::Evidencia],
+    ) -> Option<objetivo::Veredito> {
+        *self.chamadas.lock().unwrap() += 1;
+        let ok = self.vereditos.lock().unwrap().pop_front()?;
+        Some(if ok {
+            objetivo::Veredito::Comprovado {
+                motivo: "confere".into(),
+                evidencias: vec![],
+            }
+        } else {
+            objetivo::Veredito::SemEvidencia {
+                motivo: "o arquivo não tem o que a resposta diz".into(),
+            }
+        })
+    }
+}
+
+fn verificador_fixo(v: Vec<bool>) -> Arc<VerificadorFixo> {
+    Arc::new(VerificadorFixo {
+        vereditos: Mutex::new(v.into()),
+        chamadas: Mutex::new(0),
+    })
+}
+
+fn com_gravar() -> Registro {
+    let mut r = Registro::novo();
+    r.registrar(EscritaFalsa(Perfil::novo(
+        "notas.gravar",
+        "grava",
+        json!({"type":"object","properties":{"texto":{"type":"string"}}}),
+        Efeito::EscritaLocal,
+    )))
+    .unwrap();
+    r
+}
+
+#[tokio::test]
+async fn verificador_reprova_e_o_agente_corrige() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("g1", "notas.gravar", json!({"texto": "a"}))]),
+        texto("Pronto."),
+        chamadas(&[("g2", "notas.gravar", json!({"texto": "b"}))]),
+        texto("Pronto, corrigido."),
+    ]);
+    let v = verificador_fixo(vec![false, true]);
+    let a = Agente::novo(c.clone(), com_gravar()).com_verificador_final(v.clone());
+    let e = a.executar(pedido("grave"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(*v.chamadas.lock().unwrap(), 2);
+    assert_eq!(e.reprovacoes_verificador, 1);
+    assert_eq!(conclusao::falsas_conclusoes(&e), 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("verificador separado reprovou"))
+    )));
+}
+
+#[tokio::test]
+async fn verificador_reprova_duas_vezes_e_falha() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("g1", "notas.gravar", json!({"texto": "a"}))]),
+        texto("Pronto."),
+        texto("Pronto mesmo."),
+    ]);
+    let a =
+        Agente::novo(c, com_gravar()).com_verificador_final(verificador_fixo(vec![false, false]));
+    let e = a.executar(pedido("grave"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEvidencia));
+    assert!(e.erro.unwrap().contains("verificador reprovou"));
+}
+
+#[tokio::test]
+async fn sem_mudanca_ou_sem_veredito_o_verificador_nao_segura() {
+    // Só leitura: nem chama o verificador.
+    let c = Roteiro::com(vec![texto("A resposta é 4.")]);
+    let v = verificador_fixo(vec![false]);
+    let a = Agente::novo(c, com_gravar()).com_verificador_final(v.clone());
+    let e = a
+        .executar(pedido("quanto é 2+2"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(*v.chamadas.lock().unwrap(), 0);
+    // Verificador sem veredito (fora do ar): encerra.
+    let c = Roteiro::com(vec![
+        chamadas(&[("g1", "notas.gravar", json!({"texto": "a"}))]),
+        texto("Pronto."),
+    ]);
+    let v = verificador_fixo(vec![]);
+    let a = Agente::novo(c, com_gravar()).com_verificador_final(v.clone());
+    let e = a.executar(pedido("grave"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(*v.chamadas.lock().unwrap(), 1);
+}

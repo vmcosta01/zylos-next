@@ -326,6 +326,9 @@ pub struct Execucao {
     /// F40.3: o que mudou e o que foi testado (verificação antes de encerrar).
     #[serde(default, skip_serializing_if = "crate::pre_parada::Estado::vazio")]
     pub pre_parada: crate::pre_parada::Estado,
+    /// F40.5: quantas vezes o verificador separado reprovou a conclusão (não zera).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub reprovacoes_verificador: u32,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -478,4 +481,9 @@ pub enum EventoAgente {
         estado: EstadoExecucao,
         motivo: Option<MotivoFim>,
     },
+}
+
+/// Para `skip_serializing_if` de contadores.
+fn contador_zero(n: &u32) -> bool {
+    *n == 0
 }

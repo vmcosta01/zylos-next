@@ -1458,6 +1458,13 @@ async fn montar(
     let delegador: Arc<dyn zylos_agente::subagentes::Delegador> =
         Arc::new(DelegadorGateway(st.clone()));
     agente = agente.com_delegador(delegador.clone(), profundidade);
+    // F40.5: o coordenador de projeto não tem o juiz de evidência; um verificador separado
+    // (subagente só de leitura) confere a conclusão quando algo mudou.
+    if coordenador && pronto.bot.agente.encerrar.verificar_coordenador {
+        agente = agente.com_verificador_final(Arc::new(
+            zylos_agente::verificador::VerificadorSubagente::novo(delegador.clone(), profundidade),
+        ));
+    }
     // F37.3: ganchos do dono (geral, do bot e do projeto), só os aprovados na instalação.
     let (ganchos, avisos) = match ganchos_do_bot(&st.cfg.pasta_bots, nome, pasta_projeto.as_deref())
     {
@@ -2408,6 +2415,8 @@ fn resumo(e: &Execucao) -> Value {
         "tarefa": tarefa,
         "gasto": e.gasto,
         "pendentes": e.pendentes.len(),
+        // F40.13: vezes que o zylos pegou o agente dizendo que terminou sem verificar.
+        "falsas_conclusoes": zylos_agente::conclusao::falsas_conclusoes(e),
         "criada_em": e.criada_em,
         "atualizada_em": e.atualizada_em,
     })

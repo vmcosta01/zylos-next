@@ -52,6 +52,7 @@ struct BotToml {
 /// [encerrar]
 /// testar = true            # padrão: depois de mudar arquivos, só encerra com testes.rodar verde
 /// exigir_mudanca = false   # recusa "terminei" quando nenhum arquivo mudou
+/// verificar_coordenador = true  # F40.5: coordenador de projeto passa por um verificador
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -60,6 +61,8 @@ pub struct SecaoEncerrar {
     pub testar: bool,
     #[serde(default)]
     pub exigir_mudanca: bool,
+    #[serde(default = "verdadeiro")]
+    pub verificar_coordenador: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -71,6 +74,7 @@ impl Default for SecaoEncerrar {
         SecaoEncerrar {
             testar: true,
             exigir_mudanca: false,
+            verificar_coordenador: true,
         }
     }
 }
@@ -845,6 +849,7 @@ mod testes_agente {
         let bot = carregar(d.path(), "en").unwrap();
         assert!(bot.agente.encerrar.testar);
         assert!(!bot.agente.encerrar.exigir_mudanca);
+        assert!(bot.agente.encerrar.verificar_coordenador);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\n",
