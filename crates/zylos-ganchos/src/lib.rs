@@ -52,6 +52,9 @@ pub struct Entrada {
     /// Quantas vezes seguidas um `fim_turno` já mandou continuar.
     #[serde(skip_serializing_if = "is_zero")]
     pub vezes_continuou: u32,
+    /// As orientações da pessoa que acabaram de entrar na conversa (evento `orientacao`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orientacoes: Vec<String>,
 }
 
 fn is_zero(n: &u32) -> bool {

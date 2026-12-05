@@ -617,9 +617,11 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                     let argumentos = if bruto.trim().is_empty() {
                         json!({})
                     } else {
-                        // Argumento que não é JSON vai como está: o agente devolve o erro ao modelo.
-                        serde_json::from_str(bruto)
-                            .unwrap_or_else(|_| json!({"_argumentos_invalidos": bruto}))
+                        // F39.13: JSON quebrado (cerca markdown, vírgula sobrando, corte no meio)
+                        // é consertado; o que não tem conserto vai como está e o agente devolve
+                        // o erro ao modelo.
+                        crate::falhas::reparar_json(bruto)
+                            .unwrap_or_else(|| json!({"_argumentos_invalidos": bruto}))
                     };
                     chamadas.push(ChamadaFerramenta {
                         id: id.to_string(),

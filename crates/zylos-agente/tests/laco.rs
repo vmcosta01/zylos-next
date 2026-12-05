@@ -2811,3 +2811,361 @@ async fn processo_em_segundo_plano_chega_ao_modelo_e_para_no_fim() {
     assert!(p.esperar(Duration::from_secs(5)).await);
     assert_eq!(p.fim().unwrap().como, "parado");
 }
+
+/// F39.3: resposta cortada no limite de tokens de saída (sem ferramenta).
+fn cortada(t: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![Parte::texto(t)],
+        chamadas: vec![],
+        motivo_parada: MotivoParada::LimiteTokens,
+        uso: uso(),
+    }
+}
+
+fn tem_texto(m: &Mensagem, trecho: &str) -> bool {
+    let partes = match m {
+        Mensagem::Usuario { partes } | Mensagem::Assistente { partes, .. } => partes,
+        _ => return false,
+    };
+    partes
+        .iter()
+        .any(|p| matches!(p, Parte::Texto { texto } if texto.contains(trecho)))
+}
+
+#[tokio::test]
+async fn resposta_cortada_avisa_e_continua() {
+    let c = Roteiro::com(vec![cortada("parte 1"), texto("pronto")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Resposta));
+    assert_eq!(e.resposta.as_deref(), Some("parte 1\n\npronto"));
+    let vistos = c.vistos.lock().unwrap();
+    assert_eq!(vistos.len(), 2);
+    let ultima = vistos[1].last().unwrap();
+    assert!(
+        matches!(ultima, Mensagem::Usuario { .. }) && tem_texto(ultima, "cortada no limite"),
+        "{ultima:?}"
+    );
+}
+
+#[tokio::test]
+async fn resposta_cortada_tres_vezes_falha_como_truncada() {
+    let c = Roteiro::com(vec![cortada("a"), cortada("b"), cortada("c")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Truncada));
+    assert!(
+        e.erro.as_deref().unwrap().contains("cortada"),
+        "{:?}",
+        e.erro
+    );
+    assert_eq!(e.resposta.as_deref(), Some("a\n\nb\n\nc"));
+    assert_eq!(c.vistos.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn corte_depois_de_ferramenta_ganha_avisos_novos() {
+    let c = Roteiro::com(vec![
+        cortada("a"),
+        cortada("b"),
+        chamadas(&[("c1", "matematica.calcular", json!({"expressao": "2+2"}))]),
+        cortada("c"),
+        texto("4"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("c\n\n4"));
+}
+
+#[tokio::test]
+async fn raciocinio_parcial_nao_e_reenviado() {
+    let mut r1 = cortada("");
+    r1.partes = vec![Parte::Raciocinio {
+        texto: "pensando...".into(),
+        assinatura: None,
+        cifrado: None,
+    }];
+    let c = Roteiro::com(vec![r1, texto("ok")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("ok"));
+    let vistos = c.vistos.lock().unwrap();
+    for m in &vistos[1] {
+        if let Mensagem::Assistente { partes, .. } = m {
+            assert!(
+                !partes.iter().any(|p| matches!(p, Parte::Raciocinio { .. })),
+                "raciocínio parcial reenviado: {partes:?}"
+            );
+            assert!(tem_texto(m, "(resposta cortada)"), "{partes:?}");
+        }
+    }
+}
+
+/// F39.6: a resposta recusada (aqui, fora do formato) é apagada da tela antes da próxima.
+#[tokio::test]
+async fn resposta_recusada_e_descartada_da_tela() {
+    #[derive(Default)]
+    struct Anota(Mutex<Vec<Value>>);
+    #[async_trait]
+    impl Observador for Anota {
+        async fn evento(&self, ev: &EventoAgente, _: &Execucao) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(serde_json::to_value(ev).unwrap());
+        }
+    }
+    let o = Arc::new(Anota::default());
+    let c = Roteiro::com(vec![
+        texto("A versão é 1.2 ✓"),
+        texto("{\"versao\": \"1.2\"}"),
+    ]);
+    let a = Agente::novo(c, Registro::com_embutidas()).com_observador(o.clone());
+    let mut e = com_formato(
+        "diga a versão",
+        json!({"type": "object", "required": ["versao"], "properties": {"versao": {"type": "string"}}}),
+    );
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let evs = o.0.lock().unwrap().clone();
+    let tipos: Vec<&str> = evs.iter().map(|v| v["tipo"].as_str().unwrap()).collect();
+    let i = tipos
+        .iter()
+        .position(|t| *t == "texto_descartado")
+        .expect("sem descarte");
+    assert_eq!(tipos[..i].iter().filter(|t| **t == "texto").count(), 1);
+    assert_eq!(evs[i]["caracteres"], "A versão é 1.2 ✓".chars().count());
+    assert_eq!(evs[i]["motivo"], "formato");
+    // A resposta aceita não é descartada.
+    assert_eq!(
+        tipos.iter().filter(|t| **t == "texto_descartado").count(),
+        1
+    );
+}
+
+fn orientacoes_vistas(ms: &[Mensagem]) -> Vec<String> {
+    ms.iter()
+        .filter_map(|m| match m {
+            Mensagem::Usuario { partes } => Some(partes),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|p| match p {
+            Parte::Texto { texto } => texto
+                .strip_prefix("Orientação recebida durante o trabalho: ")
+                .map(str::to_string),
+            _ => None,
+        })
+        .collect()
+}
+
+/// F39.12: três orientações na fila entram uma por passo, na ordem; a cancelada nunca entra.
+#[tokio::test]
+async fn orientacoes_entram_uma_por_passo_e_a_cancelada_nao() {
+    let calc = |i: u32| {
+        chamadas(&[(
+            "c",
+            "matematica.calcular",
+            json!({"expressao": format!("{i}+1")}),
+        )])
+    };
+    let c = Roteiro::com(vec![calc(1), calc(2), calc(3), texto("pronto")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let mut e = Execucao::nova(pedido("conta"));
+    let id = e.id.clone();
+    let n1 = a.orientar(&id, "um").unwrap();
+    let n2 = a.orientar(&id, "dois").unwrap();
+    a.orientar(&id, "três").unwrap();
+    a.orientar(&id, "quatro").unwrap();
+    assert!(a.cancelar_orientacao(&id, n2));
+    assert!(!a.cancelar_orientacao(&id, n2));
+    let pend: Vec<_> = a
+        .orientacoes_pendentes(&id)
+        .into_iter()
+        .map(|i| i.texto)
+        .collect();
+    assert_eq!(pend, ["um", "três", "quatro"]);
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let vistos = c.vistos.lock().unwrap().clone();
+    let por_chamada: Vec<_> = vistos.iter().map(|v| orientacoes_vistas(v)).collect();
+    assert_eq!(por_chamada[0], ["um"]);
+    assert_eq!(por_chamada[1], ["um", "três"]);
+    assert_eq!(por_chamada[2], ["um", "três", "quatro"]);
+    assert!(a.orientacoes_pendentes(&id).is_empty());
+    assert!(!a.cancelar_orientacao(&id, n1), "já entrou");
+}
+
+/// F39.12: orientação que chega enquanto o modelo escreve a resposta final não se perde.
+#[tokio::test]
+async fn orientacao_que_chega_no_fim_nao_se_perde() {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(
+            vec![Ok(texto("acho que é 2")), Ok(texto("é 2, em português"))].into(),
+        ),
+        demora: Some(Duration::from_millis(300)),
+        ..Default::default()
+    });
+    let a = Arc::new(Agente::novo(c.clone(), Registro::com_embutidas()));
+    let mut e = Execucao::nova(pedido("1+1?"));
+    let id = e.id.clone();
+    let a2 = a.clone();
+    let rodando = tokio::spawn(async move {
+        a2.executar_existente(&mut e, CancellationToken::new())
+            .await;
+        e
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    a.orientar(&id, "responda em português");
+    let e = rodando.await.unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("é 2, em português"));
+    let vistos = c.vistos.lock().unwrap().clone();
+    assert_eq!(vistos.len(), 2);
+    assert_eq!(orientacoes_vistas(&vistos[1]), ["responda em português"]);
+}
+
+/// F39.13: ferramenta que devolve muito texto, para encher o contexto.
+fn registro_enorme() -> Registro {
+    struct Enorme(Perfil);
+    #[async_trait]
+    impl Ferramenta for Enorme {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!("{}{}", a["i"], "b".repeat(8_000))))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Enorme(Perfil::novo(
+        "dados.ler",
+        "",
+        json!({"type":"object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    r
+}
+
+fn contexto_cheio() -> Result<RespostaConversa, ErroProvedor> {
+    Err(ErroProvedor::Recusou {
+        status: 400,
+        trecho: "context_length_exceeded: too many tokens".into(),
+    })
+}
+
+#[tokio::test]
+async fn contexto_cheio_compacta_uma_vez_e_continua() {
+    let mut rs: VecDeque<_> = (0..6)
+        .map(|i| Ok(chamadas(&[("d", "dados.ler", json!({"i": i}))])))
+        .collect();
+    rs.push_back(contexto_cheio());
+    rs.push_back(Ok(texto("fim")));
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(rs),
+        ..Default::default()
+    });
+    let a = Agente::novo(c.clone(), registro_enorme());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("fim"));
+    assert!(e
+        .passos
+        .iter()
+        .any(|p| p.tipo == TipoPasso::Compactacao && p.detalhe["motivo"] == "contexto_cheio"));
+    assert!(resultados(&e)[0].1.contains("removido"));
+}
+
+#[tokio::test]
+async fn contexto_cheio_duas_vezes_falha_explicando() {
+    let mut rs: VecDeque<_> = (0..6)
+        .map(|i| Ok(chamadas(&[("d", "dados.ler", json!({"i": i}))])))
+        .collect();
+    rs.push_back(contexto_cheio());
+    rs.push_back(contexto_cheio());
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(rs),
+        ..Default::default()
+    });
+    let a = Agente::novo(c, registro_enorme());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ErroProvedor));
+    let erro = e.erro.unwrap();
+    assert!(erro.contains("limite de contexto"), "{erro}");
+    assert!(erro.contains("400"), "{erro}");
+    let ultimo = e
+        .passos
+        .iter()
+        .rev()
+        .find(|p| p.tipo == TipoPasso::Pensamento)
+        .expect("nenhum passo de pensamento");
+    assert_eq!(ultimo.detalhe["falha"], "contexto_cheio");
+}
+
+#[tokio::test]
+async fn limite_de_uso_falha_com_classe_na_mensagem() {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(VecDeque::from([Err(ErroProvedor::Recusou {
+            status: 429,
+            trecho: "rate limit".into(),
+        })])),
+        ..Default::default()
+    });
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let e = a.executar(pedido("x"), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::ErroProvedor));
+    let erro = e.erro.unwrap();
+    assert!(
+        erro.contains("limite de uso") && erro.contains("429"),
+        "{erro}"
+    );
+}
+
+/// F39.14: perto do limite de passos o modelo é avisado uma vez para fechar.
+#[tokio::test]
+async fn perto_do_limite_de_passos_avisa_uma_vez_para_fechar() {
+    let rs = (0..4)
+        .map(|_| chamadas(&[("c", "matematica.calcular", json!({"expressao": "1+1"}))]))
+        .chain([texto("parcial: 2")])
+        .collect();
+    let c = Roteiro::com(rs);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let mut p = pedido("x");
+    p.limites.max_passos = 5;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let vistos = c.vistos.lock().unwrap();
+    let avisos = |m: &[Mensagem]| m.iter().filter(|x| tem_texto(x, "Termine agora")).count();
+    assert_eq!(avisos(&vistos[2]), 0);
+    assert_eq!(avisos(&vistos[3]), 1, "{:?}", vistos[3].last());
+    assert_eq!(avisos(&vistos[4]), 1, "aviso não se repete");
+    assert!(tem_texto(vistos[3].last().unwrap(), "restam 2 passos"));
+    assert_eq!(
+        e.passos
+            .iter()
+            .filter(|p| p.detalhe["aviso"] == "fechamento")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn aviso_de_fechamento_junta_custo_e_tempo() {
+    let mut e = zylos_agente::Execucao::nova(pedido("x"));
+    e.limites.max_custo_usd = Some(0.10);
+    e.gasto.custo_usd = Some(0.05);
+    assert!(zylos_agente::aviso_de_fechamento(&e).is_none());
+    e.gasto.custo_usd = Some(0.09);
+    e.limites.max_segundos = 100;
+    e.gasto.segundos_ativos = 90.0;
+    let t = zylos_agente::aviso_de_fechamento(&e).unwrap();
+    assert!(
+        t.contains("US$ 0.0900 de US$ 0.1000") && t.contains("restam 10 segundos"),
+        "{t}"
+    );
+}

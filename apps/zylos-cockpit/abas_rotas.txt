@@ -1,0 +1,50 @@
+# Rota principal que cada aba do cockpit chama ao abrir (F39.76).
+# Formato: <classe da aba> <rota GET no gateway>, ou "-" para aba que não depende do gateway.
+# Só rota sem parâmetro (nada de `:id`): o gateway confere a rota literal.
+# O gateway confere a lista no teste `toda_aba_tem_rota_no_gateway` e responde em
+# GET /api/v1/rotas/abas quais faltam; o cockpit esconde essas abas.
+tab-agents /api/v1/agents
+tab-tasks /api/v1/empresas
+tab-memory /api/v1/memory/entries
+tab-goals /api/v1/goals
+tab-personalities /api/v1/personalities
+tab-swarm-dag /api/v1/execucoes
+tab-sentinel /api/v1/sentinel/metrics
+tab-evidence-ledger /api/v1/evidence/entries
+tab-hitl /api/v1/aprovacoes
+tab-skills /api/v1/skills/instaladas
+tab-logs -
+tab-soar /api/v1/soar/playbooks
+tab-security /api/v1/hermes/security/guardrails/stats
+tab-awareness /api/v1/hermes/desktop/awareness/states
+tab-skill-evolution /api/v1/hermes/skill-evolution/graph
+tab-evolucao /api/v1/evolucao/resumo
+tab-employee-governance /api/v1/hermes/employee/roles
+tab-task-triage /api/v1/failures
+tab-threads /api/v1/threads
+tab-subagents /api/v1/subagents
+tab-files /api/v1/files
+tab-voice -
+tab-reactions /api/v1/channels
+tab-avatars /api/v1/agents
+tab-skins -
+tab-fleet /api/v1/fleet/metrics
+tab-federation /api/v1/federation
+tab-chat /api/v1/threads
+tab-channels /api/v1/channels
+tab-phone-relay /api/v1/hermes/desktop/relay/devices
+tab-integrations /api/v1/integrations/status
+tab-swarm-topology /api/v1/swarm/topology
+tab-skill-editor /api/v1/skills/contracts
+tab-analytics /api/v1/analytics/dimensions
+tab-collab -
+tab-inbox /api/v1/aprovacoes
+tab-activity /api/v1/approvals/handled
+tab-execucoes /api/v1/execucoes
+tab-avaliacoes /api/v1/experimentos
+tab-rastreios /api/v1/crawl
+tab-fluxos /api/v1/fluxos
+tab-empresas /api/v1/empresas
+tab-documentos /api/v1/documentos/colecoes
+tab-tokens /api/v1/tokens
+tab-preferencias /api/v1/provedores

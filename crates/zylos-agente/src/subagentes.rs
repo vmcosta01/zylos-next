@@ -52,6 +52,8 @@ pub trait Delegador: Send + Sync {
     async fn iniciar(&self, pedido: PedidoDelegacao) -> Result<String, String>;
     /// Espera a filha terminar (cancelando-a se `cancelar` disparar).
     async fn esperar(&self, execucao_id: &str, cancelar: CancellationToken) -> Delegado;
+    /// Cancela a filha sem esperar (F39.14): chamado quando o pai larga a espera no meio.
+    fn cancelar(&self, _execucao_id: &str) {}
 }
 
 /// O texto que volta ao pai como resultado da ferramenta.
@@ -206,6 +208,9 @@ impl Delegacao {
                 return Err(ErroFerramenta::falhou(m));
             }
         };
+        // F39.14: se esta espera for largada (tempo da ferramenta, programa encerrado), a
+        // filha é cancelada em vez de seguir rodando sem ninguém esperar.
+        let mut guarda_filha = GuardaFilha(Some((self.delegador.clone(), id.clone())));
         let quem = perfil.unwrap_or_else(|| pai.bot.clone());
         let ev = crate::EventoAgente::Delegou {
             id_chamada: id_chamada.to_string(),
@@ -216,6 +221,7 @@ impl Delegacao {
             o.evento(&ev, pai).await;
         }
         let fim = self.delegador.esperar(&id, cancelar).await;
+        guarda_filha.0 = None;
         let (mut texto, falhou) = resultado_para_o_pai(&quem, &fim);
         guarda.0 = None;
         let isolada = fechar(fim.execucao_id.clone()).await;
@@ -250,6 +256,18 @@ impl Delegacao {
     }
 }
 
+/// Cancela a filha quando a chamada de `delegar` é largada antes de `esperar` voltar.
+struct GuardaFilha(Option<(std::sync::Arc<dyn Delegador>, String)>);
+
+impl Drop for GuardaFilha {
+    fn drop(&mut self) {
+        if let Some((delegador, id)) = self.0.take() {
+            tracing::info!(execucao = %id, "subagente largado pelo pai: cancelado");
+            delegador.cancelar(&id);
+        }
+    }
+}
+
 /// Fecha a worktree quando a chamada de `delegar` é largada antes do fim (o futuro foi
 /// cancelado de fora): sem isso, a worktree e a branch ficariam para trás.
 struct GuardaWorktree(Option<(std::path::PathBuf, crate::worktree::Worktree)>);
@@ -261,5 +279,53 @@ impl Drop for GuardaWorktree {
                 let _ = crate::worktree::fechar(&raiz, &w, "subagente interrompido");
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct Anota(Mutex<Vec<String>>);
+
+    #[async_trait]
+    impl Delegador for Anota {
+        async fn iniciar(&self, _p: PedidoDelegacao) -> Result<String, String> {
+            Ok("f".into())
+        }
+        async fn esperar(&self, id: &str, _c: CancellationToken) -> Delegado {
+            std::future::pending::<()>().await;
+            unreachable!("{id}")
+        }
+        fn cancelar(&self, id: &str) {
+            self.0.lock().unwrap().push(id.to_string());
+        }
+    }
+
+    #[test]
+    fn filha_largada_e_cancelada_e_a_esperada_nao() {
+        let d = Arc::new(Anota::default());
+        drop(GuardaFilha(Some((d.clone(), "filha-1".into()))));
+        let mut desarmada = GuardaFilha(Some((d.clone(), "filha-2".into())));
+        desarmada.0 = None;
+        drop(desarmada);
+        assert_eq!(*d.0.lock().unwrap(), vec!["filha-1".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn espera_largada_no_meio_cancela_a_filha() {
+        let d = Arc::new(Anota::default());
+        let dd: Arc<dyn Delegador> = d.clone();
+        let espera = async move {
+            let mut g = GuardaFilha(Some((dd.clone(), "filha-3".into())));
+            let fim = dd.esperar("filha-3", CancellationToken::new()).await;
+            g.0 = None;
+            fim
+        };
+        let r = tokio::time::timeout(std::time::Duration::from_millis(100), espera).await;
+        assert!(r.is_err());
+        assert_eq!(*d.0.lock().unwrap(), vec!["filha-3".to_string()]);
     }
 }
