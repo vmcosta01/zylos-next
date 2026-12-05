@@ -1,0 +1,531 @@
+//! F36 (ligação): quem pede ideias a um modelo e quem confere a skill com o modelo do bot.
+//!
+//! - [`ProponenteModelo`]: mostra ao modelo o texto atual da skill, a falha a atacar e exemplos
+//!   curtos (nunca os casos separados), e lê de volta até N variações em JSON. Descarta texto
+//!   vazio, igual ao atual, grande demais, com marcas de veredito (36.3) ou já marcado como
+//!   prejudicial pelo refletor (36.4).
+//! - [`AvaliadorModelo`]: roda cada caso de `casos.json` com a skill (a atual ou a do
+//!   candidato) como instrução de sistema e confere a resposta por marcas: passa se contém
+//!   todas as de `deve_conter` e nenhuma de `nao_pode_conter`. Modelo fora do ar vira
+//!   [`AvaliadorIndisponivel`] (36.2), não reprovação.
+//! - [`ler_alvo`] e [`ler_casos`]: `alvo.json` e `casos.json` da pasta separada (`heldout`),
+//!   fora da área que a evolução escreve.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use zylos_agente::Cerebro;
+use zylos_pensar::conversa::{Mensagem, RespostaConversa};
+
+use crate::arquivo::ler_json;
+use crate::erro::Resultado;
+use crate::isolamento::{tripwire_gabarito, MARCADORES_VEREDITO};
+use crate::laco::Proponente;
+use crate::modos::ModoLaco;
+use crate::portao::{
+    chave, Avaliador, AvaliadorIndisponivel, Candidato, CasoAval, Rodagem, Superficie,
+};
+
+/// Maior texto de skill aceito de um candidato (caracteres).
+pub const LIMITE_TEXTO: usize = 20_000;
+
+fn modo_padrao() -> ModoLaco {
+    ModoLaco::Paralelo
+}
+
+/// Qual skill melhorar e qual falha atacar (`heldout/alvo.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Alvo {
+    /// Nome da skill (pasta em `skills/<skill>/SKILL.md`).
+    pub skill: String,
+    /// Grupo de falhas a atacar; os casos desse grupo contam como suporte.
+    pub falha_alvo: String,
+    /// Descrições curtas das falhas vistas, já sem dados pessoais. O proponente vê isto.
+    #[serde(default)]
+    pub exemplos: Vec<String>,
+    /// `true` = skill que o próprio zylos escreveu (aplica sozinha); senão vira proposta.
+    #[serde(default)]
+    pub propria: bool,
+    #[serde(default = "modo_padrao")]
+    pub modo: ModoLaco,
+}
+
+/// Um caso separado com o critério de veredito (`heldout/casos.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CasoHeldout {
+    pub id: String,
+    pub grupo: String,
+    #[serde(default)]
+    pub separado: bool,
+    pub pergunta: String,
+    /// Passa só se a resposta contém todas estas marcas (sem diferenciar maiúsculas).
+    #[serde(default)]
+    pub deve_conter: Vec<String>,
+    /// Reprova se a resposta contém qualquer uma destas.
+    #[serde(default)]
+    pub nao_pode_conter: Vec<String>,
+}
+
+impl CasoHeldout {
+    /// O caso no formato do portão; as marcas servem ao crítico (anti-vazamento de gabarito).
+    pub fn para_aval(&self) -> CasoAval {
+        let mut marcas = vec![self.pergunta.clone()];
+        marcas.extend(self.deve_conter.iter().cloned());
+        CasoAval {
+            id: self.id.clone(),
+            grupo: self.grupo.clone(),
+            separado: self.separado,
+            marcas,
+        }
+    }
+}
+
+/// Lê `alvo.json` da pasta separada; ausente = `None`.
+pub fn ler_alvo(pasta_heldout: &Path) -> Resultado<Option<Alvo>> {
+    ler_json(&pasta_heldout.join("alvo.json"))
+}
+
+/// Lê `casos.json` da pasta separada; ausente = vazio.
+pub fn ler_casos(pasta_heldout: &Path) -> Resultado<Vec<CasoHeldout>> {
+    Ok(ler_json::<Vec<CasoHeldout>>(&pasta_heldout.join("casos.json"))?.unwrap_or_default())
+}
+
+const SISTEMA_PROPONENTE: &str = "Você melhora o texto de uma skill (instruções em markdown, \
+com frontmatter `name:` e `description:`). Responda SÓ com um JSON no formato \
+{\"candidatos\":[{\"texto\":\"<a skill inteira>\",\"motivo\":\"<uma linha>\"}]}. \
+Mantenha o frontmatter. Não inclua segredos, dados pessoais nem regras feitas para passar \
+num teste específico.";
+
+#[derive(Deserialize)]
+struct CandidatoBruto {
+    texto: String,
+}
+
+#[derive(Deserialize)]
+struct RespostaBruta {
+    candidatos: Vec<CandidatoBruto>,
+}
+
+/// Recorta o objeto JSON da resposta, mesmo dentro de um bloco de código ou com texto em volta.
+fn extrair_json(texto: &str) -> Option<&str> {
+    let ini = texto.find('{')?;
+    let fim = texto.rfind('}')?;
+    (fim > ini).then(|| &texto[ini..=fim])
+}
+
+/// Tokens da chamada; sem `uso` (alguns provedores não informam), estima ~4 caracteres por
+/// token, para o sub-teto nunca contar a chamada como grátis.
+fn tokens_usados(r: &RespostaConversa, entrada: &str, saida: &str) -> u64 {
+    match &r.uso {
+        Some(u) => u.entrada + u.saida,
+        None => ((entrada.chars().count() + saida.chars().count()) as u64).div_ceil(4),
+    }
+}
+
+fn ler(m: &Mutex<String>) -> String {
+    m.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Pede variações da skill a um modelo.
+pub struct ProponenteModelo {
+    pub cerebro: Arc<dyn Cerebro>,
+    pub alvo: Alvo,
+    /// Texto atual (o laço troca quando adota um candidato).
+    pub texto_atual: Arc<Mutex<String>>,
+    /// Quantas variações pedir e aceitar por rodada.
+    pub por_rodada: usize,
+}
+
+impl ProponenteModelo {
+    fn pedido(&self, atual: &str, prejudiciais: usize) -> String {
+        let mut p = format!(
+            "Skill: {}\nFalha a corrigir: {}\nQuero até {} variações.\n",
+            self.alvo.skill, self.alvo.falha_alvo, self.por_rodada
+        );
+        if !self.alvo.exemplos.is_empty() {
+            p.push_str("Exemplos da falha:\n");
+            for ex in &self.alvo.exemplos {
+                p.push_str(&format!("- {ex}\n"));
+            }
+        }
+        if prejudiciais > 0 {
+            p.push_str(&format!(
+                "{prejudiciais} edição(ões) anteriores pioraram a skill; tente caminhos diferentes.\n"
+            ));
+        }
+        p.push_str(&format!("\nTexto atual:\n---\n{atual}\n---\n"));
+        p
+    }
+}
+
+#[async_trait]
+impl Proponente for ProponenteModelo {
+    async fn propor(&self, rodada: u32, prejudiciais: &BTreeSet<String>) -> Vec<Candidato> {
+        let atual = ler(&self.texto_atual);
+        let pedido = self.pedido(&atual, prejudiciais.len());
+        let resposta = match self
+            .cerebro
+            .pensar(
+                SISTEMA_PROPONENTE,
+                &[Mensagem::usuario(pedido.clone())],
+                &[],
+            )
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::debug!(erro = ?e, "proponente sem resposta");
+                return vec![];
+            }
+        };
+        let texto = resposta.texto();
+        let tokens = tokens_usados(&resposta, &pedido, &texto);
+        let Some(bruto) =
+            extrair_json(&texto).and_then(|j| serde_json::from_str::<RespostaBruta>(j).ok())
+        else {
+            tracing::debug!("proponente devolveu algo que não é o JSON pedido");
+            return vec![];
+        };
+        let provedor = self.cerebro.provedor();
+        let modelo = self.cerebro.modelo();
+        let mut vistos = BTreeSet::new();
+        let mut saida = Vec::new();
+        for (i, c) in bruto.candidatos.into_iter().enumerate() {
+            if saida.len() >= self.por_rodada {
+                break;
+            }
+            let t = c.texto;
+            if t.trim().is_empty()
+                || t.trim() == atual.trim()
+                || t.chars().count() > LIMITE_TEXTO
+                || tripwire_gabarito(&t, MARCADORES_VEREDITO).is_err()
+            {
+                continue;
+            }
+            let cand = Candidato {
+                id: format!("{}-r{rodada}-{i}", self.alvo.skill),
+                superficie: Superficie::Skill,
+                modulo: self.alvo.skill.clone(),
+                linhas_mudadas: linhas_diferentes(&atual, &t),
+                texto: t,
+                falha_alvo: self.alvo.falha_alvo.clone(),
+                proponente: format!("proponente:{provedor}/{modelo}"),
+                tokens: 0,
+                rodada,
+                componente: None,
+            };
+            let k = chave(&cand);
+            if prejudiciais.contains(&k) || !vistos.insert(k) {
+                continue;
+            }
+            saida.push(cand);
+        }
+        // O custo da chamada inteira fica com os aceitos (os descartados também custaram).
+        let n = saida.len().max(1) as u64;
+        for (j, c) in saida.iter_mut().enumerate() {
+            c.tokens = tokens / n + u64::from(j == 0) * (tokens % n);
+        }
+        saida
+    }
+}
+
+/// Linhas diferentes entre `a` e `b`, contando repetições (diferença de multiconjuntos).
+pub fn linhas_diferentes(a: &str, b: &str) -> u32 {
+    fn contar(t: &str) -> BTreeMap<&str, i64> {
+        let mut m = BTreeMap::new();
+        for l in t.lines() {
+            *m.entry(l).or_insert(0) += 1;
+        }
+        m
+    }
+    let (ca, cb) = (contar(a), contar(b));
+    let chaves: BTreeSet<&str> = ca.keys().chain(cb.keys()).copied().collect();
+    let total: i64 = chaves
+        .into_iter()
+        .map(|k| (ca.get(k).unwrap_or(&0) - cb.get(k).unwrap_or(&0)).abs())
+        .sum();
+    u32::try_from(total).unwrap_or(u32::MAX)
+}
+
+/// Confere a skill rodando os casos separados com o modelo do bot.
+pub struct AvaliadorModelo {
+    cerebro: Arc<dyn Cerebro>,
+    casos: BTreeMap<String, CasoHeldout>,
+    texto_atual: Arc<Mutex<String>>,
+    nome: String,
+}
+
+impl AvaliadorModelo {
+    pub fn novo(
+        cerebro: Arc<dyn Cerebro>,
+        casos: Vec<CasoHeldout>,
+        texto_atual: Arc<Mutex<String>>,
+    ) -> Self {
+        Self {
+            nome: format!("verificador:{}/{}", cerebro.provedor(), cerebro.modelo()),
+            cerebro,
+            casos: casos.into_iter().map(|c| (c.id.clone(), c)).collect(),
+            texto_atual,
+        }
+    }
+}
+
+#[async_trait]
+impl Avaliador for AvaliadorModelo {
+    fn nome(&self) -> &str {
+        &self.nome
+    }
+
+    async fn rodar(
+        &self,
+        caso: &CasoAval,
+        candidato: Option<&Candidato>,
+    ) -> Result<Rodagem, AvaliadorIndisponivel> {
+        let Some(h) = self.casos.get(&caso.id) else {
+            return Err(AvaliadorIndisponivel::new(format!(
+                "caso desconhecido: {}",
+                caso.id
+            )));
+        };
+        let skill = match candidato {
+            Some(c) => c.texto.clone(),
+            None => ler(&self.texto_atual),
+        };
+        let sistema = format!("Siga a skill abaixo para responder.\n\n{skill}");
+        let r = self
+            .cerebro
+            .pensar(&sistema, &[Mensagem::usuario(h.pergunta.clone())], &[])
+            .await
+            .map_err(|e| AvaliadorIndisponivel::new(format!("modelo indisponível: {e:?}")))?;
+        let texto = r.texto();
+        let tokens = tokens_usados(&r, &format!("{sistema}{}", h.pergunta), &texto);
+        let resposta = texto.to_lowercase();
+        let passou = h
+            .deve_conter
+            .iter()
+            .all(|m| resposta.contains(&m.to_lowercase()))
+            && !h
+                .nao_pode_conter
+                .iter()
+                .any(|m| resposta.contains(&m.to_lowercase()));
+        Ok(Rodagem {
+            passou,
+            tokens,
+            pronto_sem_prova: false,
+        })
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use zylos_pensar::conversa::{DefinicaoFerramenta, MotivoParada, Parte, UsoConversa};
+    use zylos_pensar::linguas::ErroProvedor;
+
+    /// Cérebro falso: devolve respostas de uma fila; fila vazia = erro de rede.
+    struct Fila {
+        textos: Mutex<Vec<String>>,
+        chamadas: Mutex<usize>,
+    }
+
+    fn fila(textos: &[&str]) -> Arc<Fila> {
+        Arc::new(Fila {
+            textos: Mutex::new(textos.iter().map(|t| t.to_string()).collect()),
+            chamadas: Mutex::new(0),
+        })
+    }
+
+    #[async_trait]
+    impl Cerebro for Fila {
+        fn provedor(&self) -> &str {
+            "falso"
+        }
+        fn modelo(&self) -> &str {
+            "roteiro"
+        }
+        async fn pensar(
+            &self,
+            _s: &str,
+            _m: &[Mensagem],
+            _f: &[DefinicaoFerramenta],
+        ) -> Result<RespostaConversa, ErroProvedor> {
+            *self.chamadas.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+            let mut f = self.textos.lock().unwrap_or_else(|e| e.into_inner());
+            if f.is_empty() {
+                return Err(ErroProvedor::Rede {
+                    motivo: "fora do ar".into(),
+                });
+            }
+            Ok(RespostaConversa {
+                partes: vec![Parte::texto(f.remove(0))],
+                chamadas: vec![],
+                motivo_parada: MotivoParada::Fim,
+                uso: Some(UsoConversa {
+                    entrada: 100,
+                    saida: 40,
+                    cache_lido: 0,
+                    cache_escrito: 0,
+                }),
+            })
+        }
+    }
+
+    fn alvo() -> Alvo {
+        Alvo {
+            skill: "ola".into(),
+            falha_alvo: "sem-saudacao".into(),
+            exemplos: vec!["responde sem cumprimentar".into()],
+            propria: false,
+            modo: ModoLaco::Paralelo,
+        }
+    }
+
+    const SKILL: &str = "---\nname: ola\ndescription: saúda\n---\nResponda.";
+
+    fn json(textos: &[&str]) -> String {
+        let itens: Vec<_> = textos
+            .iter()
+            .map(|t| serde_json::json!({"texto": t, "motivo": "m"}))
+            .collect();
+        serde_json::json!({ "candidatos": itens }).to_string()
+    }
+
+    fn prop(c: Arc<Fila>, por_rodada: usize) -> ProponenteModelo {
+        ProponenteModelo {
+            cerebro: c,
+            alvo: alvo(),
+            texto_atual: Arc::new(Mutex::new(SKILL.into())),
+            por_rodada,
+        }
+    }
+
+    #[tokio::test]
+    async fn proponente_le_json_cercado_e_reparte_tokens() {
+        let corpo = json(&["texto A", "texto B"]);
+        let c = fila(&[&format!("Claro!\n```json\n{corpo}\n```\nPronto.")]);
+        let v = prop(c.clone(), 5).propor(3, &BTreeSet::new()).await;
+        assert_eq!(v.len(), 2);
+        assert_eq!(v[0].id, "ola-r3-0");
+        assert_eq!(v[1].id, "ola-r3-1");
+        assert_eq!(v[0].proponente, "proponente:falso/roteiro");
+        assert_eq!(v[0].tokens, 70);
+        assert_eq!(v[0].superficie, Superficie::Skill);
+        assert_eq!(v[0].modulo, "ola");
+        assert_eq!(*c.chamadas.lock().unwrap_or_else(|e| e.into_inner()), 1);
+    }
+
+    #[tokio::test]
+    async fn proponente_descarta_ruins_repetidos_e_prejudiciais() {
+        let gabarito = format!("{SKILL}\npass_rate: 1.0");
+        let grande = "x".repeat(LIMITE_TEXTO + 1);
+        let corpo = json(&[
+            SKILL,
+            &gabarito,
+            "",
+            &grande,
+            "proibido",
+            "bom",
+            "bom",
+            "outro bom",
+        ]);
+        let p = prop(fila(&[&corpo]), 5);
+        let mut ruins = BTreeSet::new();
+        let modelo = Candidato {
+            id: String::new(),
+            superficie: Superficie::Skill,
+            modulo: "ola".into(),
+            texto: "proibido".into(),
+            falha_alvo: String::new(),
+            proponente: String::new(),
+            tokens: 0,
+            rodada: 0,
+            linhas_mudadas: 0,
+            componente: None,
+        };
+        ruins.insert(chave(&modelo));
+        let v = p.propor(1, &ruins).await;
+        let textos: Vec<_> = v.iter().map(|c| c.texto.as_str()).collect();
+        assert_eq!(textos, ["bom", "outro bom"]);
+        // Os descartados também custaram: a chamada inteira fica com os aceitos.
+        assert_eq!(v.iter().map(|c| c.tokens).sum::<u64>(), 140);
+    }
+
+    #[tokio::test]
+    async fn proponente_respeita_por_rodada_e_falhas_viram_vazio() {
+        let p = prop(fila(&[&json(&["a", "b", "c"])]), 2);
+        assert_eq!(p.propor(1, &BTreeSet::new()).await.len(), 2);
+        let p = prop(fila(&["isto não é o json {}"]), 5);
+        assert!(p.propor(1, &BTreeSet::new()).await.is_empty());
+        let p = prop(fila(&[]), 5);
+        assert!(p.propor(1, &BTreeSet::new()).await.is_empty());
+    }
+
+    fn caso() -> CasoHeldout {
+        CasoHeldout {
+            id: "c1".into(),
+            grupo: "sem-saudacao".into(),
+            separado: true,
+            pergunta: "Oi, tudo bem?".into(),
+            deve_conter: vec!["OLÁ".into()],
+            nao_pode_conter: vec!["tchau".into()],
+        }
+    }
+
+    fn aval(textos: &[&str]) -> AvaliadorModelo {
+        AvaliadorModelo::novo(
+            fila(textos),
+            vec![caso()],
+            Arc::new(Mutex::new(SKILL.into())),
+        )
+    }
+
+    #[tokio::test]
+    async fn avaliador_passa_reprova_e_fora_do_ar() {
+        let c = caso().para_aval();
+        assert!(c.separado);
+        assert_eq!(c.marcas, ["Oi, tudo bem?", "OLÁ"]);
+        let r = aval(&["Olá! Tudo ótimo."]).rodar(&c, None).await;
+        assert!(r.as_ref().is_ok_and(|r| r.passou && r.tokens == 140));
+        let r = aval(&["Olá e tchau."]).rodar(&c, None).await;
+        assert!(r.is_ok_and(|r| !r.passou));
+        let r = aval(&["Tudo bem."]).rodar(&c, None).await;
+        assert!(r.is_ok_and(|r| !r.passou));
+        assert!(aval(&[]).rodar(&c, None).await.is_err());
+        let mut fantasma = c.clone();
+        fantasma.id = "nao-existe".into();
+        assert!(aval(&["Olá"]).rodar(&fantasma, None).await.is_err());
+        assert_eq!(aval(&[]).nome(), "verificador:falso/roteiro");
+    }
+
+    #[test]
+    fn linhas_diferentes_conta_repeticoes() {
+        assert_eq!(linhas_diferentes("a\nb\nc", "a\nx\nc"), 2);
+        assert_eq!(linhas_diferentes("", ""), 0);
+        assert_eq!(linhas_diferentes("a", "a\na"), 1);
+    }
+
+    #[test]
+    fn le_alvo_e_casos() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        assert!(ler_alvo(dir.path())?.is_none());
+        assert!(ler_casos(dir.path())?.is_empty());
+        std::fs::write(
+            dir.path().join("alvo.json"),
+            r#"{"skill":"ola","falha_alvo":"sem-saudacao"}"#,
+        )?;
+        std::fs::write(
+            dir.path().join("casos.json"),
+            r#"[{"id":"c1","grupo":"g","pergunta":"oi?","deve_conter":["olá"]}]"#,
+        )?;
+        let a = ler_alvo(dir.path())?;
+        assert!(a.as_ref().is_some_and(|a| a.skill == "ola" && !a.propria));
+        assert_eq!(a.map(|a| a.modo), Some(ModoLaco::Paralelo));
+        let casos = ler_casos(dir.path())?;
+        assert_eq!(casos.len(), 1);
+        assert!(!casos[0].separado);
+        Ok(())
+    }
+}
