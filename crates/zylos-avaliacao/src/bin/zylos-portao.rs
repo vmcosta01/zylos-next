@@ -10,8 +10,19 @@ fn main() {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--teto-usd" => {
-                teto_usd = args.next().and_then(|v| v.parse().ok());
+                match args
+                    .next()
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .filter(|v| v.is_finite() && *v > 0.0)
+                {
+                    Some(v) => teto_usd = Some(v),
+                    None => sair_com_erro("--teto-usd precisa de um número > 0"),
+                }
             }
+            outro if outro.starts_with("--") => {
+                sair_com_erro(&format!("opção desconhecida: {outro}"));
+            }
+            _ if pasta.is_some() => sair_com_erro("passe só uma pasta"),
             _ => pasta = Some(PathBuf::from(arg)),
         }
     }
@@ -29,8 +40,13 @@ fn main() {
     };
 
     if execs.is_empty() {
-        println!("nenhuma execução gravada");
-        std::process::exit(0);
+        // Sem execuções não há o que avaliar: falhar evita que um exemplo que parou de
+        // gravar passe o portão em silêncio.
+        eprintln!(
+            "nenhuma execução gravada em {}: portão não avaliado",
+            pasta.display()
+        );
+        std::process::exit(1);
     }
 
     let mut avaliadores = avaliadores_padrao();
@@ -49,4 +65,9 @@ fn main() {
     let veredito = avaliar_portao(&execs, &avaliadores, &politica);
     print!("{}", veredito.relatorio());
     std::process::exit(if veredito.passou() { 0 } else { 1 });
+}
+
+fn sair_com_erro(msg: &str) -> ! {
+    eprintln!("{msg}\nuso: zylos-portao <pasta> [--teto-usd X]");
+    std::process::exit(2);
 }

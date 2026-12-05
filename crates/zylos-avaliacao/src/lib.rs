@@ -59,6 +59,7 @@ impl Avaliador for Custo {
             medido: serde_json::json!({
                 "custo_usd": e.gasto.custo_usd,
                 "teto_usd": self.teto_usd,
+                "teto_tokens": self.teto_tokens,
                 "tokens_entrada": e.gasto.tokens_entrada,
                 "tokens_saida": e.gasto.tokens_saida,
             }),
@@ -68,7 +69,7 @@ impl Avaliador for Custo {
 }
 
 /// Valor com duas casas e vírgula decimal ("0,84").
-fn reais(v: f64) -> String {
+fn numero_pt(v: f64) -> String {
     format!("{v:.2}").replace('.', ",")
 }
 
@@ -163,13 +164,17 @@ impl Avaliador for TrabalhoRepetido {
         let valor = if maior_repeticao <= self.max_repeticoes {
             1.0
         } else {
-            // Uma repetição além do máximo já fica abaixo de 0,5 com o máximo padrão (2).
-            self.max_repeticoes as f64 / (maior_repeticao + 1) as f64
+            // Exceder o máximo fica sempre ESTRITAMENTE abaixo de 0,5 (o piso compara com `<`).
+            (0.49 * self.max_repeticoes as f64 / maior_repeticao as f64).clamp(0.0, 0.49)
         };
         Nota {
             avaliador: self.nome(),
             valor,
-            medido: serde_json::json!({ "repeticoes": maior_repeticao, "exemplo": exemplo }),
+            medido: serde_json::json!({
+                "repeticoes": maior_repeticao,
+                "exemplo": exemplo,
+                "max_repeticoes": self.max_repeticoes,
+            }),
             detalhe: format!(
                 "{} chamadas repetidas (máximo {})",
                 maior_repeticao, self.max_repeticoes
@@ -196,7 +201,10 @@ impl Avaliador for SemProgresso {
             if p.tipo != TipoPasso::Ferramenta {
                 continue;
             }
-            let nome = p.detalhe.get("nome").and_then(|v| v.as_str()).unwrap_or("");
+            // Passo sem nome é pulado, como no TrabalhoRepetido.
+            let Some(nome) = p.detalhe.get("nome").and_then(|v| v.as_str()) else {
+                continue;
+            };
             let args = p
                 .detalhe
                 .get("argumentos")
@@ -213,7 +221,10 @@ impl Avaliador for SemProgresso {
                 seq_atual = 0;
             } else {
                 seq_atual += 1;
-                maior_seq = maior_seq.max(seq_atual);
+                // Uma chamada sozinha (ex.: o primeiro erro) não é "sem progresso".
+                if seq_atual >= 2 {
+                    maior_seq = maior_seq.max(seq_atual);
+                }
             }
         }
         let valor = if maior_seq >= self.janela {
@@ -224,7 +235,7 @@ impl Avaliador for SemProgresso {
         Nota {
             avaliador: self.nome(),
             valor,
-            medido: serde_json::json!({ "chamadas_seguidas": maior_seq }),
+            medido: serde_json::json!({ "chamadas_seguidas": maior_seq, "janela": self.janela }),
             detalhe: format!(
                 "{} chamadas sem trazer nada novo (janela {})",
                 maior_seq, self.janela
@@ -233,7 +244,8 @@ impl Avaliador for SemProgresso {
     }
 }
 
-/// Fração de chamadas de ferramenta sem erro.
+/// Fração de chamadas de ferramenta sem erro. `minimo` sobe o piso do portão para este
+/// avaliador (vale o maior entre ele e o da política).
 pub struct SucessoFerramentas {
     pub minimo: f64,
 }
@@ -268,7 +280,7 @@ impl Avaliador for SucessoFerramentas {
         Nota {
             avaliador: self.nome(),
             valor: fracao,
-            medido: serde_json::json!({ "total": total, "sem_erro": sem_erro }),
+            medido: serde_json::json!({ "total": total, "sem_erro": sem_erro, "minimo": self.minimo }),
             detalhe: format!("{}/{} chamadas sem erro", sem_erro, total),
         }
     }
@@ -301,6 +313,7 @@ pub enum FalhaGate {
         usd: Option<f64>,
         tokens: u64,
         teto_usd: f64,
+        teto_tokens: u64,
     },
     TrabalhoRepetido {
         execucao: String,
@@ -320,24 +333,35 @@ pub enum FalhaGate {
         execucao: String,
         erro: String,
     },
+    /// Avaliador sem falha própria (ex.: um avaliador novo) abaixo do piso.
+    NotaBaixa {
+        execucao: String,
+        avaliador: String,
+        valor: f64,
+        piso: f64,
+    },
 }
 
 impl FalhaGate {
     /// Frase em português explicando a falha.
     pub fn explicar(&self) -> String {
         match self {
-            FalhaGate::CustoAlto { execucao, usd, tokens, teto_usd } => match usd {
+            FalhaGate::CustoAlto {
+                execucao,
+                usd,
+                tokens,
+                teto_usd,
+                teto_tokens,
+            } => match usd {
                 Some(u) => format!(
                     "custo alto: US$ {} (teto US$ {}) na execução {}",
-                    reais(*u),
-                    reais(*teto_usd),
+                    numero_pt(*u),
+                    numero_pt(*teto_usd),
                     execucao
                 ),
                 None => format!(
-                    "custo alto: {} tokens sem custo em USD (teto US$ {}) na execução {}",
-                    tokens,
-                    reais(*teto_usd),
-                    execucao
+                    "custo alto: {} tokens sem custo em USD (teto {} tokens) na execução {}",
+                    tokens, teto_tokens, execucao
                 ),
             },
             FalhaGate::TrabalhoRepetido { execucao, repeticoes, exemplo } => format!(
@@ -356,6 +380,18 @@ impl FalhaGate {
             FalhaGate::ExecucaoComErro { execucao, erro } => format!(
                 "execução com erro: {} na execução {}",
                 erro, execucao
+            ),
+            FalhaGate::NotaBaixa {
+                execucao,
+                avaliador,
+                valor,
+                piso,
+            } => format!(
+                "nota baixa: {} ficou com {} (piso {}) na execução {}",
+                avaliador,
+                numero_pt(*valor),
+                numero_pt(*piso),
+                execucao
             ),
         }
     }
@@ -421,8 +457,15 @@ pub fn avaliar_portao(
         for n in &notas_exec {
             let nome = n.avaliador;
             if let Some((_, piso)) = politica.pisos.iter().find(|(k, _)| *k == nome) {
-                if n.valor < *piso {
-                    falhas.push(falha_para(nome, e, n));
+                // O avaliador pode subir o piso (campo "minimo" do medido), nunca baixar.
+                let piso = n
+                    .medido
+                    .get("minimo")
+                    .and_then(|v| v.as_f64())
+                    .map_or(*piso, |m| m.max(*piso));
+                // Nota NaN/infinita conta como falha.
+                if !n.valor.is_finite() || n.valor < piso {
+                    falhas.push(falha_para(nome, e, n, piso));
                 }
             }
         }
@@ -438,13 +481,14 @@ pub fn avaliar_portao(
 }
 
 /// Converte uma nota abaixo do piso na falha tipada correspondente.
-fn falha_para(avaliador: &str, e: &Execucao, n: &Nota) -> FalhaGate {
+fn falha_para(avaliador: &str, e: &Execucao, n: &Nota, piso: f64) -> FalhaGate {
     match avaliador {
         "custo" => FalhaGate::CustoAlto {
             execucao: e.id.clone(),
             usd: e.gasto.custo_usd,
             tokens: e.gasto.tokens_entrada + e.gasto.tokens_saida,
             teto_usd: n.medido["teto_usd"].as_f64().unwrap_or(0.50),
+            teto_tokens: n.medido["teto_tokens"].as_u64().unwrap_or(200_000),
         },
         "trabalho_repetido" => FalhaGate::TrabalhoRepetido {
             execucao: e.id.clone(),
@@ -467,15 +511,17 @@ fn falha_para(avaliador: &str, e: &Execucao, n: &Nota) -> FalhaGate {
                 .get("chamadas_seguidas")
                 .and_then(|v| v.as_u64())
                 .unwrap_or(0) as usize,
-            janela: 6,
+            janela: n.medido.get("janela").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
         },
         "sucesso_ferramentas" => FalhaGate::FerramentasFalhando {
             execucao: e.id.clone(),
             fracao_sucesso: n.valor,
         },
-        _ => FalhaGate::FerramentasFalhando {
+        _ => FalhaGate::NotaBaixa {
             execucao: e.id.clone(),
-            fracao_sucesso: n.valor,
+            avaliador: avaliador.to_string(),
+            valor: n.valor,
+            piso,
         },
     }
 }
