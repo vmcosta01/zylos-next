@@ -1,0 +1,1 @@
+Falhou: Some("o provedor recusou (HTTP 502): error code: 502\n")
