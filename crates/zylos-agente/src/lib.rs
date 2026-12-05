@@ -10,6 +10,7 @@
 //!
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
+pub mod ablacao;
 pub mod agui;
 pub mod ajudantes;
 pub mod arriscada;

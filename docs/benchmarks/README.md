@@ -139,6 +139,17 @@ O paper de harness mediu que separar a memória de trabalho da experiencial e co
 - **Tokens (no CI):** o teste `observacoes_antigas_viram_cabeca_e_cauda` (`crates/zylos-agente/tests/laco.rs`) roda a mesma execução com `[contexto] observacoes_apos_turnos` em 0 e em 2. Com 2, os resultados de ferramenta na conversa caem a menos da metade, e o começo e o fim de cada um continuam lá.
 - **Acurácia (no PC):** rodar o `11_codigo_modo` e o conjunto do 34.2 com um bot sem `[contexto]` e outro com `observacoes_apos_turnos = 2` e `experiencia = true`, no mesmo modelo, e comparar a taxa de acerto e a de falsas conclusões (seção 4). Ainda não rodado.
 
+## 6. Ablações do harness (F40.11)
+
+As suposições do harness ficam velhas quando os modelos melhoram: um componente que ajudava um modelo antigo pode só gastar tokens num novo. Só se descarta medindo. O `15_ablacoes` roda as mesmas 10 tarefas com o harness completo e sem um componente por vez (juiz de objetivo, verificação antes de parar, observações antigas, experiência, catálogo da memória, limites do ambiente, juiz de risco), por modelo:
+
+```bash
+ZYLOS_BOT=meu-bot ZYLOS_ABLACAO_REPETICOES=2 cargo run -p zylos-exemplos --example 15_ablacoes
+ZYLOS_BOT=meu-bot ZYLOS_ABLACAO_SEM=pre_parada,juiz_objetivo cargo run -p zylos-exemplos --example 15_ablacoes
+```
+
+Cada execução vira uma linha do registro de ablações (`target/ablacoes.jsonl`, ou `ZYLOS_ABLACAO_SAIDA`; sempre acrescenta), e o relatório lê o registro inteiro, então rodadas de modelos e dias diferentes se somam. A comparação (`zylos_agente::ablacao`) dá o acerto de cada braço com intervalo de Wilson e a diferença contra o completo com intervalo de Newcombe: **ajuda** ou **atrapalha** só quando o intervalo fica fora do zero, **sem diferença medida** quando cruza, e **poucos dados** abaixo de 20 execuções por braço. Também mostra a diferença de tokens e as falsas conclusões por execução (seção 4). Sem `ZYLOS_BOT` um roteiro faz o papel do modelo e o CI só confere o caminho. Ainda não rodado com modelos reais.
+
 ## Ressalvas
 
 - **O corpus é sintético.** Ele foi feito para ter uma verdade conhecida, e o gerador foi
