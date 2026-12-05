@@ -696,6 +696,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                     axum::http::header::AUTHORIZATION,
                     axum::http::header::CONTENT_TYPE,
                     HeaderName::from_static("x-requested-with"),
+                    // F39.77: o cockpit manda a chave da operação ao enviar no chat; sem ela
+                    // aqui, o preflight do app desktop (outra origem) barrava o envio.
+                    HeaderName::from_static(operacoes::CABECALHO_CHAVE),
                 ]);
             if let Ok(origins_env) = std::env::var("ZYLOS_CORS_ORIGINS") {
                 let origins: Vec<_> = origins_env

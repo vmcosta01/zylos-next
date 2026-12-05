@@ -383,6 +383,35 @@ async fn e2e_13_preflight_options_request() {
     assert_eq!(resp.status(), StatusCode::OK);
 }
 
+/// F39.77: o envio do chat leva `Idempotency-Key`; o preflight de outra origem (app desktop)
+/// precisa aceitar esse cabeçalho, senão o navegador nem manda o pedido ("Failed to fetch").
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preflight_aceita_a_chave_da_operacao() {
+    let state = e2e_state().await;
+    let handles = e2e_api_handles().await;
+    let app = zylos_gateway::build_router(state, handles);
+    let req = Request::builder()
+        .method("OPTIONS")
+        .uri("/api/v1/execucoes")
+        .header("origin", "http://localhost:8080")
+        .header("access-control-request-method", "POST")
+        .header(
+            "access-control-request-headers",
+            "content-type,idempotency-key",
+        )
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let permitidos = resp
+        .headers()
+        .get("access-control-allow-headers")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    assert!(permitidos.contains("idempotency-key"), "{permitidos}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn e2e_14_unknown_route_returns_404() {
     let state = e2e_state().await;
