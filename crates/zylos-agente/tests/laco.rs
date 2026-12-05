@@ -2945,3 +2945,85 @@ async fn resposta_recusada_e_descartada_da_tela() {
         1
     );
 }
+
+fn orientacoes_vistas(ms: &[Mensagem]) -> Vec<String> {
+    ms.iter()
+        .filter_map(|m| match m {
+            Mensagem::Usuario { partes } => Some(partes),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|p| match p {
+            Parte::Texto { texto } => texto
+                .strip_prefix("Orientação recebida durante o trabalho: ")
+                .map(str::to_string),
+            _ => None,
+        })
+        .collect()
+}
+
+/// F39.12: três orientações na fila entram uma por passo, na ordem; a cancelada nunca entra.
+#[tokio::test]
+async fn orientacoes_entram_uma_por_passo_e_a_cancelada_nao() {
+    let calc = |i: u32| {
+        chamadas(&[(
+            "c",
+            "matematica.calcular",
+            json!({"expressao": format!("{i}+1")}),
+        )])
+    };
+    let c = Roteiro::com(vec![calc(1), calc(2), calc(3), texto("pronto")]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas());
+    let mut e = Execucao::nova(pedido("conta"));
+    let id = e.id.clone();
+    let n1 = a.orientar(&id, "um").unwrap();
+    let n2 = a.orientar(&id, "dois").unwrap();
+    a.orientar(&id, "três").unwrap();
+    a.orientar(&id, "quatro").unwrap();
+    assert!(a.cancelar_orientacao(&id, n2));
+    assert!(!a.cancelar_orientacao(&id, n2));
+    let pend: Vec<_> = a
+        .orientacoes_pendentes(&id)
+        .into_iter()
+        .map(|i| i.texto)
+        .collect();
+    assert_eq!(pend, ["um", "três", "quatro"]);
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let vistos = c.vistos.lock().unwrap().clone();
+    let por_chamada: Vec<_> = vistos.iter().map(|v| orientacoes_vistas(v)).collect();
+    assert_eq!(por_chamada[0], ["um"]);
+    assert_eq!(por_chamada[1], ["um", "três"]);
+    assert_eq!(por_chamada[2], ["um", "três", "quatro"]);
+    assert!(a.orientacoes_pendentes(&id).is_empty());
+    assert!(!a.cancelar_orientacao(&id, n1), "já entrou");
+}
+
+/// F39.12: orientação que chega enquanto o modelo escreve a resposta final não se perde.
+#[tokio::test]
+async fn orientacao_que_chega_no_fim_nao_se_perde() {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(
+            vec![Ok(texto("acho que é 2")), Ok(texto("é 2, em português"))].into(),
+        ),
+        demora: Some(Duration::from_millis(300)),
+        ..Default::default()
+    });
+    let a = Arc::new(Agente::novo(c.clone(), Registro::com_embutidas()));
+    let mut e = Execucao::nova(pedido("1+1?"));
+    let id = e.id.clone();
+    let a2 = a.clone();
+    let rodando = tokio::spawn(async move {
+        a2.executar_existente(&mut e, CancellationToken::new())
+            .await;
+        e
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    a.orientar(&id, "responda em português");
+    let e = rodando.await.unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.resposta.as_deref(), Some("é 2, em português"));
+    let vistos = c.vistos.lock().unwrap().clone();
+    assert_eq!(vistos.len(), 2);
+    assert_eq!(orientacoes_vistas(&vistos[1]), ["responda em português"]);
+}

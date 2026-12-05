@@ -60,6 +60,7 @@ pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod modelos_api;
 pub mod notification_router;
+pub mod operacoes;
 pub mod orchestrate_api;
 pub mod password_masking;
 pub mod personalities_api;

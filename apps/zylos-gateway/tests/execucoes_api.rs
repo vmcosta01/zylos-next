@@ -2704,3 +2704,42 @@ async fn interruptores_da_conversa() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// F39.77/F39.106: duplo clique em "enviar" (mesma `Idempotency-Key`) não cria duas execuções.
+#[tokio::test]
+async fn mesma_chave_de_operacao_nao_cria_duas_execucoes() {
+    let (_d, app) = roteador().await;
+    let pedir_com_chave = |chave: &'static str| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/bots/calc/executar")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("idempotency-key", chave)
+                .body(Body::from(json!({"tarefa": "Quanto é 2+2?"}).to_string()))
+                .unwrap();
+            let r = app.oneshot(req).await.unwrap();
+            let s = r.status();
+            let repetida = r.headers().contains_key("idempotent-replayed");
+            let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            let v: Value = serde_json::from_slice(&bytes).unwrap();
+            (s, repetida, v)
+        }
+    };
+    let (s1, rep1, v1) = pedir_com_chave("clique-1").await;
+    let (s2, rep2, v2) = pedir_com_chave("clique-1").await;
+    assert_eq!(
+        (s1, s2),
+        (StatusCode::ACCEPTED, StatusCode::ACCEPTED),
+        "{v1} {v2}"
+    );
+    assert!(!rep1 && rep2);
+    assert_eq!(v1["execucao_id"], v2["execucao_id"]);
+    assert_eq!(v2["deduplicado"], true);
+    let (_, lista) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=calc", None).await;
+    assert_eq!(lista["execucoes"].as_array().unwrap().len(), 1, "{lista}");
+    // Outra chave = outro envio.
+    let (_, _, v3) = pedir_com_chave("clique-2").await;
+    assert_ne!(v3["execucao_id"], v1["execucao_id"]);
+}

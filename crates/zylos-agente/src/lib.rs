@@ -23,6 +23,7 @@ pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
+pub mod fila;
 pub mod formato;
 pub mod ganchos;
 pub mod governanca;
@@ -88,6 +89,9 @@ pub const LIMITE_VAZIAS: u32 = 1;
 /// Quantas vezes o laço avisa o modelo que a resposta foi cortada no limite de tokens de
 /// saída antes de desistir (F39.3).
 pub const LIMITE_TRUNCADAS: u32 = 2;
+
+/// Voltas extras que o laço dá só para entregar orientações que chegaram no fim (F39.12).
+pub const MAX_VOLTAS_ORIENTACAO: u32 = 20;
 
 /// O lembrete quando a resposta final vem vazia.
 const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
@@ -405,9 +409,11 @@ pub struct Agente {
     governanca: Arc<dyn governanca::Governanca>,
     /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
     coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
-    /// Orientações que chegaram com a execução rodando (F32 32.11), por id de execução.
-    /// Entram como mensagem da pessoa antes da próxima chamada ao modelo.
-    orientacoes: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
+    /// Orientações que chegaram com a execução rodando (F32 32.11), numa fila por execução
+    /// (F39.12). Entram como mensagem da pessoa antes da próxima chamada ao modelo.
+    orientacoes: fila::FilaOrientacoes,
+    /// Quantas orientações entram por passo (F39.12).
+    modo_fila: fila::ModoFila,
     /// Compactações pedidas por `/compactar` (F37.6), por id de execução, com o foco.
     compactacoes: std::sync::Mutex<std::collections::HashMap<String, Option<String>>>,
     /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
@@ -454,6 +460,7 @@ impl Agente {
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             coordenacao: None,
             orientacoes: Default::default(),
+            modo_fila: Default::default(),
             compactacoes: Default::default(),
             efeitos: None,
             programas: None,
@@ -657,17 +664,25 @@ impl Agente {
 
     /// Deixa uma orientação para a execução `id`: ela entra antes do próximo passo, sem
     /// parar o trabalho (comentar no meio, F32 32.11). Execução que já terminou nunca a lê.
-    pub fn orientar(&self, id: &str, texto: impl Into<String>) {
-        let texto = texto.into();
-        if texto.trim().is_empty() {
-            return;
-        }
-        self.orientacoes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(id.to_string())
-            .or_default()
-            .push(texto);
+    /// Devolve o número da orientação na fila (para cancelar), ou `None` se veio vazia.
+    pub fn orientar(&self, id: &str, texto: impl Into<String>) -> Option<u64> {
+        self.orientacoes.empurrar(id, &texto.into())
+    }
+
+    /// Quantas orientações entram por passo (F39.12; padrão: uma por vez, na ordem).
+    pub fn com_modo_fila(mut self, m: fila::ModoFila) -> Self {
+        self.modo_fila = m;
+        self
+    }
+
+    /// As orientações da execução `id` que ainda não chegaram ao modelo (F39.12).
+    pub fn orientacoes_pendentes(&self, id: &str) -> Vec<fila::ItemFila> {
+        self.orientacoes.pendentes(id)
+    }
+
+    /// Cancela uma orientação antes de ela chegar ao modelo (F39.12). `false` = já entrou.
+    pub fn cancelar_orientacao(&self, id: &str, item: u64) -> bool {
+        self.orientacoes.cancelar(id, item)
     }
 
     /// Pede para compactar a execução `id` antes da próxima chamada ao modelo (F37.6,
@@ -731,20 +746,16 @@ impl Agente {
         self.compactar_ate(e, max * 4 / 10, None, "ocioso").await;
     }
 
-    /// Põe na conversa as orientações que esperam (se houver). Devolve quantas entraram.
-    fn aplicar_orientacoes(&self, e: &mut Execucao) -> usize {
-        let novas = self
-            .orientacoes
-            .lock()
-            .unwrap_or_else(|x| x.into_inner())
-            .remove(&e.id)
-            .unwrap_or_default();
+    /// Põe na conversa as orientações da vez (F39.12: uma por passo no modo padrão) e avisa
+    /// os ganchos `orientacao`. Devolve quantas entraram.
+    async fn aplicar_orientacoes(&self, e: &mut Execucao) -> usize {
+        let novas = self.orientacoes.retirar(&e.id, self.modo_fila);
         if novas.is_empty() {
             return 0;
         }
         let texto = novas
             .iter()
-            .map(|o| format!("Orientação recebida durante o trabalho: {}", o.trim()))
+            .map(|o| format!("Orientação recebida durante o trabalho: {}", o.texto))
             .collect::<Vec<_>>()
             .join("\n\n");
         // Duas mensagens seguidas da pessoa viram uma (alguns provedores exigem alternar).
@@ -752,7 +763,17 @@ impl Agente {
             Some(Mensagem::Usuario { partes }) => partes.push(Parte::texto(texto)),
             _ => e.mensagens.push(Mensagem::usuario(texto)),
         }
-        novas.len()
+        let quantas = novas.len();
+        let entrada = zylos_ganchos::Entrada {
+            orientacoes: novas.into_iter().map(|o| o.texto).collect(),
+            ..self.entrada_gancho(e, zylos_ganchos::Evento::Orientacao)
+        };
+        if let Some(r) = self.disparar_gancho(e, entrada).await {
+            if !r.contexto.is_empty() {
+                e.mensagens.push(Mensagem::usuario(r.contexto.join("\n")));
+            }
+        }
+        quantas
     }
 
     /// Liga os ganchos do dono (F37.3). Só entram os aprovados na instalação.
@@ -1615,6 +1636,13 @@ impl Agente {
         }
         // F37.14: nada fica rodando depois que a execução acaba.
         zylos_ferramentas::fundo::parar_todos(&e.id);
+        // F39.12: o que sobrou na fila de uma execução que acabou não fica na memória.
+        let sobras = self.orientacoes.pendentes(&e.id).len();
+        if sobras > 0 {
+            tracing::info!(execucao = %e.id, sobras, ?motivo, "orientações não entregues: a execução acabou");
+        }
+        self.orientacoes.descartar(&e.id);
+
         e.estado = estado;
         e.motivo_fim = Some(motivo);
         if e.erro.is_none() && estado == EstadoExecucao::Falhou {
@@ -1706,6 +1734,8 @@ impl Agente {
             .collect();
         let mut vazias = 0u32;
         let mut truncadas = 0u32;
+        // F39.12: voltas extras só para entregar orientações que chegaram no fim.
+        let mut voltas_orientacao = 0u32;
         // Texto das respostas cortadas, para a resposta final não perder o começo (F39.3).
         let mut cortado = String::new();
         let mut lembrou_fundo = false;
@@ -1732,7 +1762,7 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
             }
-            self.aplicar_orientacoes(e);
+            self.aplicar_orientacoes(e).await;
             self.aconselhar_se_travado(e).await;
             self.compactar_pedido(e).await;
             self.compactar_ocioso(e).await;
@@ -1894,6 +1924,15 @@ impl Agente {
             }
             if resposta.chamadas.is_empty() {
                 let recusa = resposta.motivo_parada == MotivoParada::Recusa;
+                // F39.12: orientação que chegou enquanto o modelo respondia não se perde: o
+                // próximo passo a entrega antes de concluir.
+                if !recusa
+                    && voltas_orientacao < MAX_VOLTAS_ORIENTACAO
+                    && self.orientacoes.tem(&e.id)
+                {
+                    voltas_orientacao += 1;
+                    continue;
+                }
                 // F37.14: antes de concluir com processo rodando, lembra uma vez.
                 if !recusa && !lembrou_fundo {
                     if let Some(nota) = zylos_ferramentas::fundo::lembrete(&e.id) {
