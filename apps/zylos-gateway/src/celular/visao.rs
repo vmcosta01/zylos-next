@@ -9,6 +9,11 @@
 //! que o cockpit lê; ficam de fora o sistema, assinaturas, blocos cifrados, imagens em
 //! base64, configuração (limites, aprovação, escolha de modelo), caminhos de disco
 //! (worktree, instruções carregadas), tenant e dono.
+//!
+//! Campos de forma conhecida descem até a folha (`gasto.tokens_entrada`, `device.id`). Ficam
+//! inteiros, de propósito, só os que são conteúdo para a pessoa ver: `argumentos` de uma
+//! chamada (é o que ela aprova), `detalhe` de um passo, `motivos_aprovacao`,
+//! `negadas_gancho` e `resposta_estruturada`.
 
 use axum::http::Method;
 use serde_json::{Map, Value};
@@ -43,12 +48,26 @@ const EXECUCAO: &[&str] = &[
     "pendentes[].argumentos",
     "motivos_aprovacao",
     "negadas_gancho",
-    "plano",
-    "origem",
-    "gasto",
+    "plano[].id",
+    "plano[].descricao",
+    "plano[].estado",
+    "origem.execucao_id",
+    "origem.passo",
+    "gasto.tokens_entrada",
+    "gasto.tokens_saida",
+    "gasto.tokens_cache_lido",
+    "gasto.tokens_cache_escrito",
+    "gasto.custo_usd",
+    "gasto.chamadas_modelo",
+    "gasto.chamadas_ferramenta",
+    "gasto.segundos_ativos",
+    "gasto.taxa_cache",
     "resposta_estruturada",
     "condicao_termino",
-    "aguardando_subagente",
+    "aguardando_subagente.execucao_id",
+    "aguardando_subagente.bot",
+    "aguardando_subagente.estado",
+    "aguardando_subagente.pendentes",
     "criada_em",
     "atualizada_em",
 ];
@@ -61,7 +80,15 @@ const RESUMO_EXECUCAO: &[&str] = &[
     "motivo_fim",
     "pai_id",
     "tarefa",
-    "gasto",
+    "gasto.tokens_entrada",
+    "gasto.tokens_saida",
+    "gasto.tokens_cache_lido",
+    "gasto.tokens_cache_escrito",
+    "gasto.custo_usd",
+    "gasto.chamadas_modelo",
+    "gasto.chamadas_ferramenta",
+    "gasto.segundos_ativos",
+    "gasto.taxa_cache",
     "pendentes",
     "criada_em",
     "atualizada_em",
@@ -128,7 +155,8 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
                 "modelo",
                 "duracao_ms",
                 "tokens",
-                "uso",
+                "uso.entrada",
+                "uso.saida",
             ],
         ),
         ["bots", _, "executar"] if post => {
@@ -150,7 +178,22 @@ fn lista(metodo: &Method, caminho: &str) -> Option<(&'static str, &'static [&'st
             "",
             &["id", "nome", "estado", "conferencia", "papel", "pode"],
         ),
-        ["celular", "parear"] if post => ("", &["device", "token", "conferencia", "pendente_ate"]),
+        ["celular", "parear"] if post => (
+            "",
+            &[
+                "device.id",
+                "device.name",
+                "device.platform",
+                "device.paired_at",
+                "device.last_seen",
+                "device.estado",
+                "device.papel",
+                "device.conferencia",
+                "token",
+                "conferencia",
+                "pendente_ate",
+            ],
+        ),
         _ => return None,
     })
 }
@@ -177,10 +220,13 @@ pub fn visao_remota(metodo: &Method, caminho: &str, corpo: Value) -> Value {
     filtrar(&corpo, &caminhos)
 }
 
+/// Erro no formato do gateway: só `erro`/`error`, com texto.
 fn eh_erro(corpo: &Value) -> bool {
-    corpo
-        .as_object()
-        .is_some_and(|o| !o.is_empty() && o.keys().all(|k| k == "erro" || k == "error"))
+    corpo.as_object().is_some_and(|o| {
+        !o.is_empty()
+            && o.iter()
+                .all(|(k, v)| (k == "erro" || k == "error") && v.is_string())
+    })
 }
 
 /// Árvore do que pode sair.
@@ -322,7 +368,7 @@ mod tests {
             Method::POST,
             "/api/v1/bots/b/perguntar",
             json!({"resposta": "oi", "bot": "b", "provedor": "p", "modelo": "m",
-                "duracao_ms": 10, "tokens": 5, "uso": {"entrada": 1}, "segredo_interno": "x"}),
+                "duracao_ms": 10, "tokens": 5, "uso": {"entrada": 1, "segredo_interno": "x"}, "segredo_interno": "x"}),
         );
         assert!(s.contains("\"uso\":{\"entrada\":1}"), "{s}");
 
@@ -338,7 +384,7 @@ mod tests {
             Method::GET,
             "/api/v1/execucoes",
             json!({"execucoes": [{"id": "e1", "bot": "b", "estado": "rodando", "tarefa": "t",
-                "gasto": {"tokens_entrada": 3}, "pendentes": 0, "criada_em": "c",
+                "gasto": {"tokens_entrada": 3, "segredo_interno": "x"}, "pendentes": 0, "criada_em": "c",
                 "segredo_interno": "x", "sistema": "s", "tenant": "t"}]}),
         );
         assert!(s.contains("\"gasto\":{\"tokens_entrada\":3}"), "{s}");
@@ -364,7 +410,7 @@ mod tests {
                 "pendentes": [{"id": "p1", "nome": "shell", "argumentos": {}, "segredo_interno": "x"}],
                 "motivos_aprovacao": {"p1": ["CPF"]}, "plano": [{"id": "1", "descricao": "d"}],
                 "gasto": {"tokens_entrada": 1, "taxa_cache": 0.5},
-                "aguardando_subagente": {"id": "f1"},
+                "aguardando_subagente": {"execucao_id": "f1", "segredo_interno": "x"},
                 "sistema": "sys", "ultima_assinatura": "ua", "aprovadas": ["x"],
                 "worktree": {"pasta": "/tmp"}, "tenant": "t1", "dono": "d", "limites": {},
                 "aprovacao": {}, "instrucoes_carregadas": ["/home"], "escolha": {"modelo": "m"},
@@ -378,7 +424,7 @@ mod tests {
             "\"argumentos\":{\"url\":\"u\"}",
             "\"id_chamada\":\"c1\"",
             "\"taxa_cache\":0.5",
-            "\"aguardando_subagente\":{\"id\":\"f1\"}",
+            "\"aguardando_subagente\":{\"execucao_id\":\"f1\"}",
             "\"detalhe\":{\"k\":1}",
         ] {
             assert!(s.contains(esperado), "falta {esperado}: {s}");
@@ -438,7 +484,7 @@ mod tests {
         let s = ver(
             Method::POST,
             "/api/v1/celular/parear",
-            json!({"device": {"id": "dev-1", "estado": "pendente"}, "token": "zyl_cel_x",
+            json!({"device": {"id": "dev-1", "estado": "pendente", "segredo_interno": "x"}, "token": "zyl_cel_x",
                 "conferencia": "1234", "pendente_ate": 9, "segredo_interno": "x"}),
         );
         assert!(

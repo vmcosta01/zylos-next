@@ -576,17 +576,17 @@ mod tests {
         st.store.revoke(zylos_agente::TENANT_LOCAL, &id).unwrap();
         let inicio = tokio::time::Instant::now();
         // O relógio pausado anda sozinho quando tudo espera: lê até o fim.
-        let mut ultimo = Vec::new();
+        let mut tudo = Vec::new();
         while let Some(p) = dados.next().await {
             assert!(
                 inicio.elapsed() <= Duration::from_secs(10),
                 "stream ainda vivo"
             );
-            ultimo = p.unwrap().to_vec();
+            tudo.extend_from_slice(&p.unwrap());
         }
         assert!(inicio.elapsed() <= Duration::from_secs(10));
         // O app recebe o aviso antes de a conexão fechar.
-        assert!(String::from_utf8_lossy(&ultimo).contains("event: revogado"));
+        assert!(String::from_utf8_lossy(&tudo).contains("event: revogado"));
     }
 
     #[tokio::test(start_paused = true)]
