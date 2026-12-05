@@ -1,7 +1,7 @@
 //! Catálogo tipado de pedidos ao humano (F35.3, ideia do `hitl.ts` do rerun-build).
 //!
 //! Toda vez que a execução para à espera de uma pessoa, ela guarda um [`PedidoHumano`] em
-//! [`Execucao::pedido`]: o tipo, um título em linguagem simples, o detalhe e os dados de que
+//! [`Execucao::pedido`](crate::Execucao::pedido): o tipo, um título em linguagem simples, o detalhe e os dados de que
 //! o cartão precisa. Como a execução inteira vai para o banco (`duravel`), o pedido sobrevive
 //! a `kill -9`: na volta, a execução continua em `aguardando_*` com o mesmo cartão.
 //!
