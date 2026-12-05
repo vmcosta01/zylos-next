@@ -36,6 +36,7 @@ const COMANDOS: &[&str] = &[
     "escolher_pasta_dados",
     "mover_dados",
     "definir_controle_computador",
+    "definir_celular",
 ];
 
 fn main() {
