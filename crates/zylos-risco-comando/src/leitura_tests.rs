@@ -199,3 +199,57 @@ fn nao_leitura_fundo_e_rm() {
 fn nao_leitura_python() {
     assert_nao_leitura!("python -c 1");
 }
+
+/// Casos da revisão Opus do T2: opções que gravam, rodam programa ou vazam segredo.
+#[test]
+fn nao_leitura_opcoes_que_gravam_ou_rodam() {
+    for comando in [
+        "rg --pre ./x.sh segredo .",
+        "rg --pre=./x.sh segredo .",
+        "ag --pager ./x.sh termo",
+        "tree -o saida.txt",
+        "tree --output=saida.txt",
+        "sort -o/tmp/x entrada.txt",
+        "sort -uo saida entrada.txt",
+        "sort --output=/tmp/x entrada.txt",
+        "sort --compress-program=./x entrada.txt",
+        "diff --output=/tmp/x a b",
+        "uniq lista.txt saida.txt",
+        "sed -n -f script.sed entrada.txt",
+        "sed -n --file=script.sed entrada.txt",
+        "git grep -O./x texto",
+        "git grep --open-files-in-pager=./x texto",
+        "git log --ext-diff HEAD",
+        "git log --textconv HEAD",
+        "git --config-env=core.pager=X log",
+        "git tag v1.0-nova",
+        "date -s 2000-01-01",
+        "date --set=2000-01-01",
+        "file -C -m magia",
+        "env",
+        "printenv",
+        "cat ~/.ssh/id_rsa",
+        "cat .env",
+        "grep senha /etc/shadow",
+        "head chave.pem",
+    ] {
+        assert!(somente_leitura(comando).is_none(), "devia exigir aprovação: {comando}");
+    }
+}
+
+#[test]
+fn leitura_continua_valendo_depois_da_revisao() {
+    for comando in [
+        "rg termo src",
+        "tree -L 2",
+        "sort -u lista.txt",
+        "uniq lista.txt",
+        "date +%Y",
+        "git tag -l",
+        "git tag",
+        "git log --oneline -5",
+        "sed -n 1,5p arquivo.txt",
+    ] {
+        assert!(somente_leitura(comando).is_some(), "devia ser leitura: {comando}");
+    }
+}

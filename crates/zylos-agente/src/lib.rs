@@ -3436,4 +3436,17 @@ mod testes_leitura {
         let args_escrita = json!({"comando": "echo x > saida.txt"});
         assert!(governanca::leitura_da_chamada("terminal", &args_escrita).is_none());
     }
+
+    #[test]
+    fn leitura_nao_vale_para_segredo_rede_nem_ferramenta_qualquer() {
+        for comando in ["cat .env", "cat ~/.ssh/id_rsa", "curl http://exemplo.com", "env"] {
+            let args = json!({"comando": comando});
+            assert!(governanca::leitura_da_chamada("terminal", &args).is_none(), "{comando}");
+        }
+        // Uma ferramenta própria com campo `comando` não ganha o atalho.
+        let args = json!({"comando": "git status"});
+        assert!(governanca::leitura_da_chamada("deploy.rodar", &args).is_none());
+        let args = json!({"codigo": "git status", "linguagem": "bash"});
+        assert!(governanca::leitura_da_chamada("codigo.executar", &args).is_some());
+    }
 }

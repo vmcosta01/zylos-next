@@ -101,25 +101,17 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
                 }
                 programas.push(nome.clone());
             }
-            "sort" => {
-                if palavras.iter().any(|p| p == "-o") {
-                    return None;
-                }
-                programas.push(nome.clone());
-            }
+
             "jq" => {
                 if palavras.iter().any(|p| p == "-i" || p == "--in-place") {
                     return None;
                 }
                 programas.push(nome.clone());
             }
-            "env" => {
-                if palavras.len() > 1 {
+            n if PROGRAMAS_LEITURA_SIMPLES.contains(&n) => {
+                if !opcoes_sem_escrita(n, &palavras) {
                     return None;
                 }
-                programas.push(nome.clone());
-            }
-            n if PROGRAMAS_LEITURA_SIMPLES.contains(&n) => {
                 coletar_caminhos_padrao(&palavras, &nome, &mut caminhos);
                 programas.push(nome.clone());
             }
@@ -127,7 +119,49 @@ pub fn somente_leitura(comando: &str) -> Option<Leitura> {
         }
     }
 
+    if palavras_sensiveis(&normalizado) {
+        return None;
+    }
+
     Some(Leitura { programas, caminhos })
+}
+
+/// Opções que fazem um programa "de leitura" gravar arquivo, rodar outro
+/// programa ou mudar o sistema. `false` = não é leitura pura.
+fn opcoes_sem_escrita(programa: &str, palavras: &[String]) -> bool {
+    let opcoes = || palavras.iter().skip(1).filter(|p| p.starts_with('-'));
+    // `-abc` curto com a letra `letra` em qualquer posição do grupo.
+    let curta_com = |p: &str, letra: char| {
+        p.starts_with('-') && !p.starts_with("--") && p[1..].contains(letra)
+    };
+    let longa = |p: &str, nome: &str| p == nome || p.starts_with(&format!("{nome}="));
+    match programa {
+        // `--pre` roda um programa por arquivo; `ag --pager` também.
+        "rg" | "ag" => !opcoes().any(|p| p.starts_with("--pre") || p.starts_with("--pager")),
+        "tree" => !opcoes().any(|p| curta_com(p, 'o') || longa(p, "--output")),
+        "sort" => !opcoes().any(|p| {
+            curta_com(p, 'o') || longa(p, "--output") || p.starts_with("--compress-program")
+        }),
+        "diff" => !opcoes().any(|p| longa(p, "--output")),
+        // `uniq ENTRADA SAIDA` grava no segundo nome.
+        "uniq" => palavras.iter().skip(1).filter(|p| !p.starts_with('-')).count() <= 1,
+        "date" => !opcoes().any(|p| curta_com(p, 's') || longa(p, "--set")),
+        // `file -C` compila um arquivo de "magic" e grava o `.mgc`.
+        "file" => !opcoes().any(|p| curta_com(p, 'C') || longa(p, "--compile")),
+        _ => true,
+    }
+}
+
+/// Segredos que não devem ir para o modelo sem a pessoa ver: ambiente inteiro
+/// (`env`, `printenv`) já fica fora da lista; aqui ficam os arquivos.
+fn palavras_sensiveis(comando: &str) -> bool {
+    const SENSIVEIS: &[&str] = &[
+        ".ssh/", "id_rsa", "id_ed25519", "id_ecdsa", ".gnupg", ".aws/", ".azure/", ".kube/",
+        ".docker/config", ".netrc", ".git-credentials", ".npmrc", ".pypirc", "/etc/shadow",
+        "/etc/sudoers", ".pem", ".key", ".p12", ".pfx", "credentials", "secrets", ".env",
+    ];
+    let minusculo = comando.to_ascii_lowercase();
+    SENSIVEIS.iter().any(|s| minusculo.contains(s))
 }
 
 fn eh_dev_null(caminho: &str) -> bool {
@@ -166,6 +200,7 @@ const PROGRAMAS_LEITURA_SIMPLES: &[&str] = &[
     "diff",
     "cmp",
     "uniq",
+    "sort",
     "cut",
     "tr",
     "nl",
@@ -175,7 +210,6 @@ const PROGRAMAS_LEITURA_SIMPLES: &[&str] = &[
     "readlink",
     "date",
     "uname",
-    "printenv",
     "type",
     "test",
     "true",
@@ -219,7 +253,14 @@ fn validar_git(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
     }
 
     for p in palavras.iter().skip(1) {
-        if p.starts_with("-c") || p == "--exec-path" {
+        if p.starts_with("-c")
+            || p.starts_with("--exec-path")
+            || p.starts_with("--config-env")
+            || p.starts_with("--ext-diff")
+            || p.starts_with("--textconv")
+            || p.starts_with("--open-files-in-pager")
+            || p.starts_with("-O")
+        {
             return false;
         }
     }
@@ -277,7 +318,11 @@ fn validar_git(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
                     return false;
                 }
             }
-            let _ = args;
+            // Sem `-l`, um nome cria a tag.
+            let lista = args.iter().any(|p| *p == "-l" || *p == "--list");
+            if !lista && !args.is_empty() {
+                return false;
+            }
         }
         "config" => {
             let tem_get = palavras.iter().any(|p| p == "--get" || p == "--list" || p == "-l");
@@ -336,7 +381,12 @@ fn validar_sed(palavras: &[String], caminhos: &mut Vec<String>) -> bool {
         if p == "-n" {
             tem_n = true;
         }
-        if p == "-i" || p == "--in-place" || p.starts_with("-i") {
+        if p == "-i"
+            || p.starts_with("--in-place")
+            || p.starts_with("-i")
+            || p.starts_with("-f")
+            || p.starts_with("--file")
+        {
             return false;
         }
     }
