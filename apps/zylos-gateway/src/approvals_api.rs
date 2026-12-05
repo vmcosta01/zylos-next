@@ -16,11 +16,48 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use zylos_approval::{ApprovalDecision, ApprovalRequest, ApprovalStore, CreateApprovalRequest};
 use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 
 use crate::identidade::Identidade;
+
+/// Nonces de assinaturas já conferidas para evitar reuso.
+static NONCES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
+    std::sync::OnceLock::new();
+
+fn nonces_guardados() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
+    NONCES.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Assinatura ligada quando a variável de ambiente vale "1".
+fn assinatura_ligada() -> bool {
+    std::env::var("ZYLOS_APROVACAO_ASSINADA").as_deref() == Ok("1")
+}
+
+/// Extrai chaves separadas por vírgula de um texto, ignorando espaços e vazios.
+fn chaves_de(texto: &str) -> Vec<String> {
+    texto
+        .split(',')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Lê as chaves cadastradas da variável de ambiente.
+fn chaves_cadastradas() -> Vec<String> {
+    let texto = std::env::var("ZYLOS_APROVACAO_CHAVES").unwrap_or_default();
+    chaves_de(&texto)
+}
+
+/// SHA-256 em hexadecimal dos argumentos do pedido.
+fn hash_argumentos(p: &ApprovalRequest) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(p.arguments_json.as_bytes());
+    hex::encode(hasher.finalize())
+}
 
 fn sem_permissao() -> axum::response::Response {
     (
@@ -38,6 +75,9 @@ pub struct ApprovalsState {
     ponte: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
     /// Remediações do Sentinela esperando uma pessoa: decidir aqui decide no gate (F15.4).
     sentinela: Option<crate::sentinel_runtime::SentinelRuntimeHandle>,
+    /// F39.48: chaves públicas que podem assinar aprovações de alta consequência.
+    /// `None` = assinatura desligada (lida de `ZYLOS_APROVACAO_ASSINADA`/`_CHAVES`).
+    assinatura: Option<Arc<Vec<String>>>,
 }
 
 impl ApprovalsState {
@@ -47,7 +87,14 @@ impl ApprovalsState {
             bus: None,
             ponte: None,
             sentinela: None,
+            assinatura: assinatura_ligada().then(|| Arc::new(chaves_cadastradas())),
         }
+    }
+
+    /// Liga a exigência de assinatura com estas chaves (testes e configuração explícita).
+    pub fn com_assinatura(mut self, chaves: Vec<String>) -> Self {
+        self.assinatura = Some(Arc::new(chaves));
+        self
     }
 
     /// O mesmo estado preso ao tenant de quem pede (F16): pedidos e regras de outro
@@ -485,7 +532,10 @@ async fn aplicar_decisao(
     quem: Option<&str>,
     regra: Option<zylos_approval::regras::NovaRegra>,
 ) -> Result<String, axum::http::StatusCode> {
-    aplicar_decisao_com(state, identidade, id, decision, motivo, quem, regra, None).await
+    aplicar_decisao_com(
+        state, identidade, id, decision, motivo, quem, regra, None, None,
+    )
+    .await
 }
 
 /// Como [`aplicar_decisao`], com a opção escolhida quando o pedido é um cartão de projeto.
@@ -499,8 +549,44 @@ async fn aplicar_decisao_com(
     quem: Option<&str>,
     regra: Option<zylos_approval::regras::NovaRegra>,
     opcao: Option<usize>,
+    assinada: Option<&zylos_approval::assinatura_local::DecisaoAssinada>,
 ) -> Result<String, axum::http::StatusCode> {
     use axum::http::StatusCode;
+
+    // F39.48: exige assinatura local nas aprovações de alta consequência.
+    if let (Some(chaves), true) = (
+        state.assinatura.clone(),
+        decision != ApprovalDecision::Refuse,
+    ) {
+        if let Ok(pedido) = state.store.get(id).await {
+            if zylos_approval::assinatura_local::exige_assinatura(&pedido.action_category) {
+                let Some(ass) = assinada else {
+                    return Err(StatusCode::PRECONDITION_REQUIRED);
+                };
+                if ass.decisao != decision.as_str() {
+                    tracing::warn!(motivo = "decisao divergente na assinatura", %id);
+                    return Err(StatusCode::FORBIDDEN);
+                }
+                let h = hash_argumentos(&pedido);
+                let agora = chrono::Utc::now();
+                // O cadeado fica preso da conferência até guardar o nonce: duas decisões
+                // com a mesma assinatura ao mesmo tempo não passam as duas.
+                let mut vistos = nonces_guardados().lock().unwrap_or_else(|e| e.into_inner());
+                match zylos_approval::assinatura_local::conferir(
+                    ass, id, &h, &chaves, agora, 300, &vistos,
+                ) {
+                    Ok(()) => {
+                        vistos.insert(ass.nonce.clone());
+                    }
+                    Err(recusa) => {
+                        tracing::warn!(?recusa, %id, "assinatura recusada");
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                }
+            }
+        }
+    }
+
     // F21: o bloco `humano` que guarda uma revogação no cofre só é decidido por dono ou
     // admin do tenant (a mesma regra da rota do cofre); senão um operador escreveria o
     // fluxo e aprovaria o próprio pedido.
@@ -996,6 +1082,9 @@ struct CorpoDecidir {
     /// recomendada). Negar retira o cartão.
     #[serde(default)]
     opcao: Option<usize>,
+    /// Assinatura local para decisões de alta consequência (F39.48).
+    #[serde(default)]
+    assinada: Option<zylos_approval::assinatura_local::DecisaoAssinada>,
 }
 
 /// Lê o corpo de decisão: a decisão e, com `lembrar: bot|sempre`, a regra a criar.
@@ -1072,6 +1161,7 @@ async fn decidir_aprovacao(
         c.decidido_por.as_deref(),
         regra,
         c.opcao,
+        c.assinada.as_ref(),
     )
     .await
     {
@@ -2226,5 +2316,106 @@ mod tests {
         assert_eq!(h["deprecation"], "true");
         let h = store.historico_de_regras().await.unwrap();
         assert_eq!(h[0].revogada_por.as_deref(), Some("ana"));
+    }
+
+    /// F39.48: com a assinatura ligada, aprovar um envio exige decisão assinada por chave
+    /// cadastrada, presa a este pedido e a estes argumentos, e cada assinatura vale uma vez.
+    #[tokio::test]
+    async fn aprovacao_de_alta_consequencia_exige_assinatura() {
+        use zylos_approval::assinatura_local::ChaveLocal;
+        let d = tempfile::tempdir().unwrap();
+        let chave = ChaveLocal::abrir_ou_criar(&d.path().join("chave")).unwrap();
+        let outra = ChaveLocal::abrir_ou_criar(&d.path().join("outra")).unwrap();
+        let (state, store) = setup().await;
+        let state = state.com_assinatura(vec![chave.publica_hex()]);
+        let criar = || CreateApprovalRequest {
+            bot_id: "b".into(),
+            tool_name: "enviar_email".into(),
+            action_category: "send_message".into(),
+            summary: "envio".into(),
+            arguments_json: r#"{"para":"x"}"#.into(),
+            expires_in_seconds: Some(300),
+            ..Default::default()
+        };
+        let id = store.create(criar()).await.unwrap();
+        let app = create_approvals_router(state);
+        let decidir = |id: &str, corpo: serde_json::Value| {
+            Request::post(format!("/aprovacoes/{id}/decidir"))
+                .header("content-type", "application/json")
+                .body(Body::from(corpo.to_string()))
+                .unwrap()
+        };
+        let hash = hash_argumentos(&store.get(&id).await.unwrap());
+
+        // Sem assinatura: 428.
+        let r = app
+            .clone()
+            .oneshot(decidir(&id, serde_json::json!({"decisao": "aprovar"})))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::PRECONDITION_REQUIRED);
+        // Chave não cadastrada: 403.
+        let a = outra.assinar(&id, "allow_once", &hash, chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": a}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // Argumentos diferentes dos assinados: 403.
+        let a = chave.assinar(&id, "allow_once", &"0".repeat(64), chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": a}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // Decisão assinada diferente da pedida: 403.
+        let a = chave.assinar(&id, "allow_always", &hash, chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": a}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        assert_eq!(store.get(&id).await.unwrap().status, "pending");
+        // Certa: decide.
+        let boa = chave.assinar(&id, "allow_once", &hash, chrono::Utc::now());
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id,
+                serde_json::json!({"decisao": "aprovar", "assinada": boa}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_ne!(store.get(&id).await.unwrap().status, "pending");
+        // A mesma assinatura em outro pedido não serve (outro id e nonce já usado).
+        let id2 = store.create(criar()).await.unwrap();
+        let r = app
+            .clone()
+            .oneshot(decidir(
+                &id2,
+                serde_json::json!({"decisao": "aprovar", "assinada": boa}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+        // Negar não precisa de assinatura.
+        let r = app
+            .oneshot(decidir(&id2, serde_json::json!({"decisao": "negar"})))
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
     }
 }

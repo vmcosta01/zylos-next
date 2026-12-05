@@ -90,3 +90,42 @@ async fn uso_errado_sai_dois() {
     let (c, _) = rodar(&j, "curta", &[]);
     assert_eq!(c, 2);
 }
+
+#[tokio::test]
+async fn cabecas_pegam_livro_cortado() {
+    use zylos_evidence_ledger::cabeca::{emitir, para_jsonl};
+    let l = EvidenceLedger::open(":memory:").await.unwrap();
+    let k = LedgerKeys::generate();
+    for i in 0..4 {
+        l.append(
+            &AppendRequest {
+                evidence_type: "chamada_ferramenta".into(),
+                actor: "ana".into(),
+                description: format!("passo {i}"),
+                payload: serde_json::json!({"passo": i}),
+                tags: vec![],
+            },
+            &k,
+        )
+        .await
+        .unwrap();
+    }
+    let entradas = l.list_entries(0, 100).await.unwrap();
+    let ultima = entradas.iter().max_by_key(|e| e.sequence).unwrap();
+    let cab = para_jsonl(&emitir(&k, ultima, chrono::Utc::now()));
+    let d = tempfile::tempdir().unwrap();
+    let fc = d.path().join("cab.jsonl");
+    std::fs::write(&fc, format!("{cab}\n")).unwrap();
+    let fc = fc.to_str().unwrap().to_string();
+    let j = l.export_jsonl().await.unwrap();
+    let pub_hex = k.public_hex();
+
+    let (c, s) = rodar(&j, &pub_hex, &["--cabecas", &fc]);
+    assert_eq!(c, 0, "{s}");
+
+    let cortado: Vec<&str> = j.lines().take(2).collect();
+    let (c, s) = rodar(&cortado.join("\n"), &pub_hex, &["--cabecas", &fc, "--json"]);
+    assert_eq!(c, 1, "{s}");
+    let v: serde_json::Value = serde_json::from_str(s.trim()).unwrap();
+    assert!(!v["cabecas"].as_array().unwrap().is_empty(), "{s}");
+}

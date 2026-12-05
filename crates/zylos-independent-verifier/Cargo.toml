@@ -15,6 +15,7 @@ thiserror = "2"
 zylos-evidence-ledger = { workspace = true }
 
 [dev-dependencies]
+chrono = { workspace = true }
 tokio = { version = "1", features = ["full"] }
 tempfile = { workspace = true }
 [[bin]]
