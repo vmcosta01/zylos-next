@@ -1004,9 +1004,85 @@
         }
       },
       "efeitos": []
+    },
+    {
+      "id": "c053",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<script>\nkatex.render( '50\\\\,\\\\text{秒}', el);\nkatex.render(\"x\", el2);\n</script>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:2: CJK '秒' inside KaTeX (katex.render): '50\\\\\\\\,\\\\\\\\text{秒}'\n\nFAIL: 1 KaTeX input(s) contain CJK characters → they render as □ tofu boxes.\nFIX: move the Chinese unit/text OUT of KaTeX into plain HTML.\n  bad : <span data-tex=\"50\\\\,\\\\text{秒}\"></span>\n  good: 需要 <span data-tex=\"50\"></span> 秒\n  (or keep a Latin unit inside KaTeX: data-tex=\"50\\\\,\\\\text{s}\")\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c054",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<span data-tex　=　\"速度 v\"></span>\n<span data-tex = `x` ></span>"
+        },
+        "funcao": "check_katex_cjk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/a.html:1: CJK '度速' inside KaTeX (data-tex): '速度 v'\n\nFAIL: 1 KaTeX input(s) contain CJK characters → they render as □ tofu boxes.\nFIX: move the Chinese unit/text OUT of KaTeX into plain HTML.\n  bad : <span data-tex=\"50\\\\,\\\\text{秒}\"></span>\n  good: 需要 <span data-tex=\"50\"></span> 秒\n  (or keep a Latin unit inside KaTeX: data-tex=\"50\\\\,\\\\text{s}\")\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c055",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>\n.p{background:\n  linear-gradient(rgba(255,255,255,0.5), #fff)}\n.q{background-color: rgba(4294967551, 4294967551, 4294967551, 0.3)}\n</style>"
+        },
+        "funcao": "check_no_glass"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:2: see-through white panel background (alpha 0.5 < 0.92)  ->  rgba(255,255,255,0.5)\ndist/index.html:4: see-through white panel background (alpha 0.3 < 0.92)  ->  rgba(4294967551, 4294967551, 4294967551, 0.3)\n\nFAIL: 2 frosted-glass / see-through-panel use(s) → a blurred/washed-out block occludes the content. Content panels MUST be OPAQUE.\nFIX: remove every `backdrop-filter`; set panel `background:#ffffff` (or white alpha >= 0.92). Get the premium look from border + layered box-shadow, never blur/transparency.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c056",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>染色体 有丝分裂 纺锤丝 染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染</p><script>tl.to(c,{rotation:360},0);注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注tl.to(c,{repeat:-1});tl.to(l,{attr:{x2:5}})</script>"
+        },
+        "funcao": "check_chromosome_example"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 染色体分裂场景已包含纺锤丝牵引缩短动画，且无360°转圈 — 符合 mitosis 范例。\n"
+          }
+        }
+      },
+      "efeitos": []
     }
   ],
   "instaveis": [],
-  "fingerprint": "e8ab4c25504c787f",
-  "gravado_em": "2026-12-05T18:58:04.902208992+00:00"
+  "fingerprint": "74fbc6f56e5cd337",
+  "gravado_em": "2026-12-05T22:09:06.298256648+00:00"
 }

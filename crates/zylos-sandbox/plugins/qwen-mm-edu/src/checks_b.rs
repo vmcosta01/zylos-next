@@ -148,17 +148,19 @@ pub fn check_chromosome_example(d: &Map<String, Value>) -> Result<Value, PyErr> 
         for m in re_spin.find_iter(t) {
             let start = m.start();
             let end = m.end();
-            let seg_start = if start > 120 { start - 120 } else { 0 };
-            let seg_end = if end + 120 < t.len() {
-                end + 120
-            } else {
-                t.len()
-            };
-            // Ensure we don't slice inside a char boundary
-            let safe_start = t.floor_char_boundary(seg_start);
-            let safe_end = t.ceil_char_boundary(seg_end);
-
-            let seg = &t[safe_start..safe_end];
+            // Janela de 120 CARACTERES (o Python fatia por caractere: t[max(0, s-120):e+120]).
+            let seg_start = t[..start]
+                .char_indices()
+                .rev()
+                .nth(119)
+                .map(|(k, _)| k)
+                .unwrap_or(0);
+            let seg_end = t[end..]
+                .char_indices()
+                .nth(120)
+                .map(|(k, _)| end + k)
+                .unwrap_or(t.len());
+            let seg = &t[seg_start..seg_end];
             if re_repeat.is_match(seg) {
                 let ln = linha_de(t, start);
                 let msg = format!(

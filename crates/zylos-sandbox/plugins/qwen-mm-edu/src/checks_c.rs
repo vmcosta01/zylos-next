@@ -31,7 +31,7 @@ pub fn check_katex_cjk(d: &Map<String, Value>) -> Result<Value, PyErr> {
         let mut hits: Vec<(usize, &'static str, String, String)> = Vec::new();
 
         // Extração manual sem backreference para data-tex="..." ou data-tex='...'
-        extract_quoted_values(&txt, "data-tex", &['"', '\''], |val, byte_start| {
+        extract_quoted_values(&txt, "data-tex", '=', &['"', '\''], |val, byte_start| {
             let bad = collect_cjk(&cjk_re, val);
             if !bad.is_empty() {
                 let snippet = strip(val);
@@ -45,6 +45,7 @@ pub fn check_katex_cjk(d: &Map<String, Value>) -> Result<Value, PyErr> {
         extract_quoted_values(
             &txt,
             "katex.render",
+            '(',
             &['"', '\'', '`'],
             |val, byte_start| {
                 let bad = collect_cjk(&cjk_re, val);
@@ -241,60 +242,50 @@ pub fn check_scene_coverage(d: &Map<String, Value>) -> Result<Value, PyErr> {
 
 /// Extrai valores entre aspas após um prefixo, simulando backreference manualmente.
 /// O callback recebe (valor_entre_aspas, byte_offset_do_match_completo).
-fn extract_quoted_values<F>(texto: &str, prefixo: &str, quotes: &[char], mut cb: F)
+fn extract_quoted_values<F>(texto: &str, prefixo: &str, sep: char, quotes: &[char], mut cb: F)
 where
     F: FnMut(&str, usize),
 {
+    // Equivale a `prefixo\s*SEP\s*(?P<q>[quotes])(?P<v>.*?)(?P=q)` (re.S), com `\s` do Python.
     let mut search_from = 0;
     while let Some(rel) = texto[search_from..].find(prefixo) {
         let abs_prefix = search_from + rel;
         let after_prefix = abs_prefix + prefixo.len();
-        let rest = &texto[after_prefix..];
-
-        // Pula whitespace opcional e '='
-        let mut i = 0;
-        let bytes = rest.as_bytes();
-        while i < bytes.len()
-            && (bytes[i] == b' ' || bytes[i] == b'\t' || bytes[i] == b'\n' || bytes[i] == b'\r')
-        {
-            i += 1;
-        }
-        if i >= bytes.len() || bytes[i] != b'=' {
-            search_from = after_prefix;
-            continue;
-        }
-        i += 1; // skip '='
-        while i < bytes.len()
-            && (bytes[i] == b' ' || bytes[i] == b'\t' || bytes[i] == b'\n' || bytes[i] == b'\r')
-        {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            search_from = after_prefix;
-            continue;
-        }
-
-        let quote_char = bytes[i] as char;
-        if !quotes.contains(&quote_char) {
-            search_from = after_prefix;
-            continue;
-        }
-        i += 1; // skip opening quote
-
-        // Encontra a mesma aspa de fechamento (sem escape, igual ao Python non-greedy simples)
-        let value_start_byte = after_prefix + i;
-        let remaining = &texto[value_start_byte..];
-        let close_pos = remaining.find(quote_char);
-        match close_pos {
-            Some(cp) => {
-                let value = &remaining[..cp];
-                let match_start = abs_prefix;
-                cb(value, match_start);
-                search_from = value_start_byte + cp + 1;
+        let mut it = texto[after_prefix..].char_indices().peekable();
+        let mut pos = None;
+        while let Some(&(_, c)) = it.peek() {
+            if e_espaco_python(c) {
+                it.next();
+            } else {
+                break;
             }
-            None => {
-                search_from = after_prefix;
+        }
+        if let Some(&(_, c)) = it.peek() {
+            if c == sep {
+                it.next();
+                while let Some(&(_, c)) = it.peek() {
+                    if e_espaco_python(c) {
+                        it.next();
+                    } else {
+                        break;
+                    }
+                }
+                if let Some(&(k, q)) = it.peek() {
+                    if quotes.contains(&q) {
+                        pos = Some((after_prefix + k + q.len_utf8(), q));
+                    }
+                }
             }
+        }
+        match pos {
+            Some((value_start, q)) => match texto[value_start..].find(q) {
+                Some(cp) => {
+                    cb(&texto[value_start..value_start + cp], abs_prefix);
+                    search_from = value_start + cp + q.len_utf8();
+                }
+                None => search_from = after_prefix,
+            },
+            None => search_from = after_prefix,
         }
     }
 }

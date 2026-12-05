@@ -65,7 +65,7 @@ pub fn check_no_glass(d: &Map<String, Value>) -> Result<Value, PyErr> {
     .map_err(|e| err("ValueError", &e.to_string()))?;
 
     let alpha_min: f64 = 0.92;
-    let whiteish: u32 = 235;
+    let whiteish: i128 = 235;
 
     let mut total: usize = 0;
     let mut saida = String::new();
@@ -109,7 +109,6 @@ pub fn check_no_glass(d: &Map<String, Value>) -> Result<Value, PyErr> {
             let val_text = val_range.as_str();
             // Offsets relativos ao texto original
             let bg_start = m_bg.get(0).unwrap().start();
-            let abs_offset_in_txt = |local_offset: usize| -> usize { bg_start + local_offset };
 
             for m_rgba in re_rgba.captures_iter(val_text) {
                 let r_str = m_rgba.get(1).unwrap().as_str();
@@ -117,13 +116,15 @@ pub fn check_no_glass(d: &Map<String, Value>) -> Result<Value, PyErr> {
                 let b_str = m_rgba.get(3).unwrap().as_str();
                 let a_str = m_rgba.get(4).unwrap().as_str();
 
-                let r: u32 = int_de_str(r_str).unwrap_or(0) as u32;
-                let g: u32 = int_de_str(g_str).unwrap_or(0) as u32;
-                let b: u32 = int_de_str(b_str).unwrap_or(0) as u32;
+                // \d+ só tem dígitos: erro aqui é estouro de i128, ou seja, valor enorme (>= whiteish).
+                let r: i128 = int_de_str(r_str).unwrap_or(i128::MAX);
+                let g: i128 = int_de_str(g_str).unwrap_or(i128::MAX);
+                let b: i128 = int_de_str(b_str).unwrap_or(i128::MAX);
                 let a: f64 = float_de_str(a_str).unwrap_or(1.0);
 
                 if r >= whiteish && g >= whiteish && b >= whiteish && a < alpha_min {
-                    let line = linha_de(&txt, abs_offset_in_txt(m_rgba.get(0).unwrap().start()));
+                    // O Python usa line_of(txt, m.start()): linha do início de `background`, não do rgba.
+                    let line = linha_de(&txt, bg_start);
                     let snippet = m_rgba.get(0).unwrap().as_str();
                     total += 1;
                     saida.push_str(&mostrar(rel));

@@ -64,7 +64,7 @@ pub fn nome_tipo(v: &Value) -> &'static str {
     }
 }
 
-fn e_espaco_python(c: char) -> bool {
+pub fn e_espaco_python(c: char) -> bool {
     matches!(c,
         ' ' | '\t' | '\n' | '\x0b' | '\x0c' | '\r'
         | '\x1c' | '\x1d' | '\x1e' | '\x1f'

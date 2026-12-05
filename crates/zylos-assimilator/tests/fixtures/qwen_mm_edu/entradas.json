@@ -322,5 +322,29 @@
   "arquivos": {
    "compositions/dup_switch.html": "Power supply, key, switch, light bulb"
   }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "index.html": "<script>\nkatex.render( '50\\\\,\\\\text{秒}', el);\nkatex.render(\"x\", el2);\n</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_cjk",
+  "arquivos": {
+   "compositions/a.html": "<span data-tex　=　\"速度 v\"></span>\n<span data-tex = `x` ></span>"
+  }
+ },
+ {
+  "funcao": "check_no_glass",
+  "arquivos": {
+   "index.html": "<style>\n.p{background:\n  linear-gradient(rgba(255,255,255,0.5), #fff)}\n.q{background-color: rgba(4294967551, 4294967551, 4294967551, 0.3)}\n</style>"
+  }
+ },
+ {
+  "funcao": "check_chromosome_example",
+  "arquivos": {
+   "index.html": "<p>染色体 有丝分裂 纺锤丝 染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染染</p><script>tl.to(c,{rotation:360},0);注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注注tl.to(c,{repeat:-1});tl.to(l,{attr:{x2:5}})</script>"
+  }
  }
 ]
