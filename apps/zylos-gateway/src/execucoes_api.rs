@@ -974,6 +974,7 @@ async fn abrir_na_caixa(
 pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
+        .merge(crate::mcp_perguntas::rotas())
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())

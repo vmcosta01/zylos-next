@@ -55,6 +55,7 @@ pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
 pub mod manifesto_api;
+pub mod mcp_perguntas;
 pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
@@ -359,6 +360,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
     // testes de caos, F13.8).
+    // F37.16: perguntas dos servidores MCP vão para a pessoa (antes de conectar, para eles
+    // saberem que o zylos pergunta).
+    mcp_perguntas::ligar();
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();
         h.spawn(async move {

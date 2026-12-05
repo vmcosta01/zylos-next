@@ -23,6 +23,7 @@ pub use embutidas::{
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
+pub mod mcp_oauth;
 #[cfg(feature = "memoria")]
 pub mod memoria;
 
