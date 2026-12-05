@@ -7,6 +7,7 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
+pub mod ambiente;
 pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;

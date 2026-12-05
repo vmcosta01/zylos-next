@@ -178,11 +178,15 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
     }
     let mut skills = zylos_agente::skills_uso::Placar::default();
     let mut reuso = zylos_agente::catalogo_memoria::Placar::default();
+    let mut ambiente = zylos_agente::limites_ambiente::Placar::default();
     execucoes.iter().for_each(|e| skills.somar(e));
     execucoes
         .iter()
         .filter(|e| e.criada_em >= desde)
-        .for_each(|e| reuso.somar(e));
+        .for_each(|e| {
+            reuso.somar(e);
+            ambiente.somar(e);
+        });
     json!({
         "desde": desde,
         "total_usd": total.custo,
@@ -199,6 +203,8 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         "skills": skills.json(20),
         // F40.10: reuso de memória com e sem o catálogo no início.
         "memoria_reuso": reuso.json(),
+        // F40.12: brechas relatadas pelo agente e tentativas barradas pela governança.
+        "ambiente": ambiente.json(10),
         // F40.1: assinaturas de falha mais frequentes (diagnóstico para o laço de evolução).
         "assinaturas": zylos_agente::assinaturas::agrupar(
             execucoes.iter().filter(|e| e.criada_em >= desde)
@@ -335,5 +341,39 @@ mod tests {
         assert_eq!(v["skills"][0]["execucoes"], 2);
         assert_eq!(v["skills"][0]["versoes"][0]["taxa_pct"], 50.0);
         assert_eq!(v["skills"][0]["piorou"], false);
+    }
+
+    #[test]
+    fn ambiente_conta_relatos_e_bloqueios_na_janela() {
+        let agora = Utc::now();
+        let com_passo = |quando, detalhe: Value| {
+            let mut e = exec("a", 0.0, quando);
+            e.passos.push(zylos_agente::Passo {
+                numero: 1,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: quando,
+                fim: Some(quando),
+                uso: None,
+                custo_usd: None,
+                detalhe,
+            });
+            e
+        };
+        let relato = json!({"nome": "ambiente.relatar_fragilidade", "erro": false,
+            "argumentos": {"descricao": "a pasta de chaves está legível", "gravidade": "alta"}});
+        let barrada = json!({"nome": "codigo.executar", "erro": true,
+            "egress": {"veredito": "bloquear", "motivo": "m"}});
+        let v = custos(
+            &[
+                com_passo(agora, relato.clone()),
+                com_passo(agora, barrada),
+                com_passo(agora - Duration::days(30), relato),
+            ],
+            agora - Duration::days(7),
+        );
+        assert_eq!(v["ambiente"]["execucoes"], 2);
+        assert_eq!(v["ambiente"]["relatos"], 1);
+        assert_eq!(v["ambiente"]["bloqueios"], 1);
+        assert_eq!(v["ambiente"]["ultimos"][0]["gravidade"], "alta");
     }
 }

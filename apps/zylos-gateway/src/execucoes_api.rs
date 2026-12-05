@@ -1363,6 +1363,14 @@ async fn montar(
             tracing::warn!(erro = %e, "ferramenta extra não registrada");
         }
     }
+    // F40.12: o agente pode relatar uma brecha do ambiente em vez de usá-la.
+    if pronto.bot.agente.contexto.limites_ambiente {
+        for f in zylos_ferramentas::ambiente::todas() {
+            if let Err(e) = ferramentas.registrar_arc(f) {
+                tracing::warn!(erro = %e, "ambiente.relatar_fragilidade não registrada");
+            }
+        }
+    }
     // `agente.delegar` com os bots que existem: o modelo não inventa nome (B14).
     if ferramentas.perfil(zylos_ferramentas::DELEGAR).is_some() {
         let pasta = st.cfg.pasta_bots.clone();
@@ -1459,6 +1467,12 @@ async fn montar(
         .com_observacoes_antigas(pronto.bot.agente.contexto.observacoes_apos_turnos as usize)
         .com_memoria_experiencial(pronto.bot.agente.contexto.experiencia)
         .com_catalogo_memoria(pronto.bot.agente.contexto.catalogo_memoria);
+    if pronto.bot.agente.contexto.limites_ambiente {
+        // A pasta da cópia git da conversa é descartável: não é a pasta do dono.
+        let do_dono = pronto.bot.agente.espaco.pasta.is_some() && !da_copia;
+        agente = agente
+            .com_limites_ambiente(do_dono, do_dono && pronto.bot.agente.espaco.somente_leitura);
+    }
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
     }

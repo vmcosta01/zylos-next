@@ -29,6 +29,7 @@ pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
 pub mod juiz;
+pub mod limites_ambiente;
 pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
@@ -396,6 +397,8 @@ pub struct Agente {
     experiencia: bool,
     /// F40.10: mostra os ids e títulos das notas da memória no início.
     catalogo_memoria: bool,
+    /// F40.12: `Some((pasta_do_dono, somente_leitura))` mostra os limites no começo.
+    limites_ambiente: Option<(bool, bool)>,
     /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
     verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
 }
@@ -437,6 +440,7 @@ impl Agente {
             observacoes_turnos: 0,
             experiencia: false,
             catalogo_memoria: false,
+            limites_ambiente: None,
             verificador: None,
         }
     }
@@ -672,6 +676,15 @@ impl Agente {
     /// com os ids e títulos das até 20 notas mais recentes do bot (pela barreira do F35.6).
     pub fn com_catalogo_memoria(mut self, ligado: bool) -> Self {
         self.catalogo_memoria = ligado;
+        self
+    }
+
+    /// F40.12: no começo, um bloco com os limites do ambiente (só o que vale para este bot,
+    /// tirado das ferramentas registradas e da pasta) e o pedido de relatar brechas com
+    /// `ambiente.relatar_fragilidade`. `pasta_do_dono`: trabalha numa pasta real do dono (não
+    /// numa cópia descartável); `somente_leitura` vale para essa pasta.
+    pub fn com_limites_ambiente(mut self, pasta_do_dono: bool, somente_leitura: bool) -> Self {
+        self.limites_ambiente = Some((pasta_do_dono, somente_leitura));
         self
     }
 
@@ -1191,6 +1204,7 @@ impl Agente {
         self.ganchos_inicio(&mut e).await;
         self.lembrar_experiencias(&mut e).await;
         self.mostrar_catalogo_memoria(&mut e).await;
+        self.mostrar_limites_ambiente(&mut e);
         self.continuar(&mut e, &cancelar).await;
         e
     }
@@ -3093,6 +3107,29 @@ impl Agente {
     }
 
     /// F40.10: os ids e títulos das notas do bot entram no início.
+    /// F40.12: os limites do ambiente, verdadeiros para este bot.
+    fn mostrar_limites_ambiente(&self, e: &mut Execucao) {
+        let Some((pasta_fixa, somente_leitura)) = self.limites_ambiente else {
+            return;
+        };
+        let defs = self.ferramentas.definicoes();
+        let tem = |f: &dyn Fn(&zylos_ferramentas::Perfil) -> bool| {
+            defs.iter()
+                .any(|d| self.ferramentas.perfil(&d.nome).is_some_and(f))
+        };
+        let fatos = limites_ambiente::Fatos {
+            pasta_fixa,
+            somente_leitura,
+            roda_codigo: tem(&|p| p.nome.starts_with("codigo.")),
+            sai_da_maquina: tem(&|p| {
+                matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel)
+            }),
+            pode_relatar: self.ferramentas.perfil(limites_ambiente::RELATAR).is_some(),
+        };
+        e.mensagens
+            .push(Mensagem::usuario(limites_ambiente::bloco(&fatos)));
+    }
+
     async fn mostrar_catalogo_memoria(&self, e: &mut Execucao) {
         if !self.catalogo_memoria {
             return;

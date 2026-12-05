@@ -3190,3 +3190,46 @@ async fn sem_juiz_nada_muda_na_declaracao() {
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert_eq!(feitas.lock().unwrap().len(), 1);
 }
+
+// ---- F40.12: limites do ambiente ----
+
+#[tokio::test]
+async fn limites_do_ambiente_vao_no_comeco_so_com_o_que_vale() {
+    let c = Roteiro::com(vec![texto("ok")]);
+    let (mut r, _) = com_anotar();
+    for f in zylos_ferramentas::ambiente::todas() {
+        r.registrar_arc(f).unwrap();
+    }
+    let a = Agente::novo(c.clone(), r).com_limites_ambiente(false, false);
+    let e = a.executar(pedido("oi"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let primeira = c.vistos.lock().unwrap()[0].clone();
+    let bloco = primeira
+        .iter()
+        .find_map(|m| match m {
+            Mensagem::Usuario { partes } => partes.iter().find_map(|p| match p {
+                Parte::Texto { texto } if texto.starts_with(limites_ambiente::MARCA) => {
+                    Some(texto.clone())
+                }
+                _ => None,
+            }),
+            _ => None,
+        })
+        .expect("bloco dos limites");
+    assert!(bloco.contains("espaço de trabalho desta execução"));
+    assert!(
+        bloco.contains("sai da máquina"),
+        "notas.anotar é escrita externa"
+    );
+    assert!(bloco.contains(limites_ambiente::RELATAR));
+    assert!(!bloco.contains("sem rede"), "não há codigo.* registrado");
+
+    // Desligado: nada muda.
+    let c = Roteiro::com(vec![texto("ok")]);
+    let (r, _) = com_anotar();
+    Agente::novo(c.clone(), r)
+        .executar(pedido("oi"), CancellationToken::new())
+        .await;
+    let vistos = c.vistos.lock().unwrap()[0].clone();
+    assert!(!format!("{vistos:?}").contains(limites_ambiente::MARCA));
+}

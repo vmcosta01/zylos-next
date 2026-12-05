@@ -98,6 +98,10 @@ pub struct SecaoContexto {
     pub experiencia: bool,
     #[serde(default)]
     pub catalogo_memoria: bool,
+    /// F40.12: descreve ao agente os limites do ambiente no começo e liga
+    /// `ambiente.relatar_fragilidade` (relatar uma brecha em vez de usá-la).
+    #[serde(default)]
+    pub limites_ambiente: bool,
 }
 
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
