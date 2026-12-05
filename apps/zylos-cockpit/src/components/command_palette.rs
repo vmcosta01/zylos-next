@@ -252,6 +252,10 @@ fn build_static_index(avancado: bool) -> Vec<PaletteItem> {
                 "Website crawling (crawler)"
             ),
             Tab::Fluxos => crate::t!("Editor visual de fluxos", "Visual flow editor"),
+            Tab::Grafos => crate::t!(
+                "Grafos com time-travel (voltar a um passo, editar e seguir)",
+                "Graphs with time travel (go back to a step, edit and continue)"
+            ),
             Tab::Empresas => crate::t!(
                 "Empresa de agentes: organograma, quadro e orçamento",
                 "Agent company: org chart, board and budget"

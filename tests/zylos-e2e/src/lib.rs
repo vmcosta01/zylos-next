@@ -16,3 +16,12 @@
 /// reserva, rastreio + documentos, gráfico, delegação, avaliação, fluxo e canal
 #[cfg(test)]
 mod jornadas;
+
+/// F25.1l — Repositório de bugs semeados do benchmark do agente de código.
+pub mod bugs;
+
+/// F25.1d — Web local (Merovia) do benchmark de pesquisa profunda.
+pub mod corpus_pesquisa;
+
+/// F25.1i — Tarefas e conferência do benchmark de regras do repositório.
+pub mod regras_repo;

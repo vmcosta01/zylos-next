@@ -40,10 +40,13 @@ zylos-goals = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-rastreador = { workspace = true }
+zylos-browser-persistent = { workspace = true }
 zylos-rag = { workspace = true }
+zylos-grafo = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-empresa = { workspace = true }
 zylos-agente = { workspace = true }
+zylos-sandbox = { workspace = true }
 zylos-ganchos = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
@@ -87,9 +90,11 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 sha2 = { workspace = true }
 hmac = "0.12"
 hex = { workspace = true }
+ed25519-dalek = "2"
 rand = { workspace = true }
 base64 = "0.22"
 
 [dev-dependencies]
+zylos-browser = { workspace = true }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.24"

@@ -211,6 +211,7 @@ fn somar_uso(
             saida: a.saida + b.saida,
             cache_lido: a.cache_lido + b.cache_lido,
             cache_escrito: a.cache_escrito + b.cache_escrito,
+            cache_fora_da_entrada: a.cache_fora_da_entrada || b.cache_fora_da_entrada,
             rapido: a.rapido || b.rapido,
         }),
     }

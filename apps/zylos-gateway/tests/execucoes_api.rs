@@ -58,7 +58,11 @@ async fn subir_falso() -> String {
                 let msgs = c["messages"].as_array().unwrap();
                 let ultima = msgs.last().unwrap().clone();
                 if ultima["role"] == "tool" {
-                    let t = ultima["content"].as_str().unwrap_or_default().to_string();
+                    // Do erro, só a primeira linha: com a economia de tokens (F25.2) o erro de argumentos
+                    // traz também a descrição e o esquema, e a descrição ("marcadas") faria o juiz
+                    // de objetivo achar que o relatório alega uma ação.
+                    let t = ultima["content"].as_str().unwrap_or_default();
+                    let t = if t.starts_with("ERRO") { t.lines().next().unwrap_or_default() } else { t }.to_string();
                     return Json(json!({
                         "choices": [{"message": {"content": format!("Relatório: {t}")}, "finish_reason": "stop"}],
                         "usage": {"prompt_tokens": 50, "completion_tokens": 5}
@@ -1947,6 +1951,7 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
             Cota {
                 max_simultaneas: Some(1),
                 max_custo_diario_usd: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -1956,6 +1961,7 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
             Cota {
                 max_simultaneas: None,
                 max_custo_diario_usd: Some(0.000_001),
+                ..Default::default()
             },
         )
         .unwrap();

@@ -45,7 +45,7 @@ fn thread(e: &Execucao) -> String {
 
 /// O estado que o cliente vê em `STATE_SNAPSHOT`.
 pub fn estado_publico(e: &Execucao) -> Value {
-    json!({
+    let mut v = json!({
         "bot": e.bot,
         "estado": e.estado,
         "passo": e.passos.last().map(|p| p.numero),
@@ -53,7 +53,14 @@ pub fn estado_publico(e: &Execucao) -> Value {
         "pendentes": e.pendentes,
         "plano": e.plano,
         "pai_id": e.pai_id,
-    })
+    });
+    // F25.1j: o estado do cliente (CopilotKit `useCoAgent`) vai junto, com as chaves dele.
+    if let (Some(Value::Object(c)), Some(m)) = (&e.estado_cliente, v.as_object_mut()) {
+        for (k, x) in c {
+            m.entry(k.clone()).or_insert_with(|| x.clone());
+        }
+    }
+    v
 }
 
 impl Tradutor {
@@ -155,6 +162,7 @@ impl Tradutor {
                 "value": {
                     "execucaoId": run,
                     "chamadas": chamadas,
+                    "previas": e.previas,
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
             })],
@@ -219,6 +227,13 @@ impl Tradutor {
                 "type": "STATE_DELTA",
                 "delta": [{"op": "replace", "path": "/plano", "value": itens}],
             })],
+            EventoAgente::EstadoCliente { mudancas } => vec![json!({
+                "type": "STATE_DELTA",
+                "delta": mudancas
+                    .iter()
+                    .map(|(k, v)| json!({"op": "add", "path": format!("/{}", ponteiro(k)), "value": v}))
+                    .collect::<Vec<_>>(),
+            })],
             EventoAgente::Delegou {
                 id_chamada,
                 execucao_id,
@@ -276,6 +291,11 @@ impl Tradutor {
         };
         v.into_iter().map(com_hora).collect()
     }
+}
+
+/// Uma chave como trecho de JSON Pointer (RFC 6901).
+fn ponteiro(k: &str) -> String {
+    k.replace('~', "~0").replace('/', "~1")
 }
 
 /// Fim do fluxo AG-UI desta execução (terminou de vez).

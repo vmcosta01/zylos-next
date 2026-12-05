@@ -10,6 +10,12 @@
 //! - `mobile.fluxo`: roda um fluxo YAML (`tocar: Entrar`, `esperar: Bem-vindo`) e devolve o
 //!   relatório. O mesmo fluxo roda na linha de comando (`zylos-cli mobile`), na CI.
 //!
+//! - Asserções visuais (F25.1g): `ver_na_imagem` lê a tela com o `zylos-vlm-ocr` (para apps
+//!   que desenham sem acessibilidade, como jogos e Flutter) e `parecido_com` compara a tela com
+//!   uma imagem de referência ([`visual`]).
+//! - Gravação de fluxo a partir dos toques na tela ([`gravar`]) e execução em vários aparelhos ao
+//!   mesmo tempo, com vídeo e relatório em HTML ([`relatorio`]).
+//!
 //! O binário vem de `ZYLOS_ADB` (padrão `adb`) e o aparelho de `ZYLOS_ADB_SERIAL`, quando há
 //! mais de um.
 
@@ -29,6 +35,10 @@ use crate::arquivos::{raiz, resolver};
 use crate::{Cancelamento, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_pensar::conversa::Parte;
 
+pub mod gravar;
+pub mod relatorio;
+pub mod visual;
+
 const ESPERA_PADRAO: Duration = Duration::from_secs(10);
 const VER_PADRAO: Duration = Duration::from_secs(5);
 
@@ -44,6 +54,9 @@ pub struct Elemento {
     pub clicavel: bool,
     pub ativo: bool,
     pub marcado: bool,
+    /// Campo de senha (o texto vem mascarado).
+    pub senha: bool,
+    pub focado: bool,
     /// x1, y1, x2, y2.
     pub limites: [i32; 4],
 }
@@ -52,6 +65,11 @@ impl Elemento {
     pub fn centro(&self) -> (i32, i32) {
         let [x1, y1, x2, y2] = self.limites;
         ((x1 + x2) / 2, (y1 + y2) / 2)
+    }
+
+    /// Campo de texto.
+    pub fn editavel(&self) -> bool {
+        self.classe.contains("EditText") || self.classe.ends_with("TextField")
     }
 
     pub fn visivel(&self) -> bool {
@@ -152,6 +170,8 @@ pub fn ler_tela(xml: &str) -> Vec<Elemento> {
             clicavel: false,
             ativo: true,
             marcado: false,
+            senha: false,
+            focado: false,
             limites: [0; 4],
         };
         for a in atr.captures_iter(&c[1]) {
@@ -164,6 +184,8 @@ pub fn ler_tela(xml: &str) -> Vec<Elemento> {
                 "clickable" => e.clicavel = v == "true",
                 "enabled" => e.ativo = v != "false",
                 "checked" => e.marcado = v == "true",
+                "password" => e.senha = v == "true",
+                "focused" => e.focado = v == "true",
                 "bounds" => {
                     if let Some(b) = lim.captures(&v) {
                         for k in 0..4 {
@@ -215,7 +237,7 @@ impl Alvo {
         }
     }
 
-    fn descrever(&self) -> String {
+    pub fn descrever(&self) -> String {
         match self {
             Alvo::Texto(t) => format!("{t:?}"),
             Alvo::Id(i) => format!("id={i}"),
@@ -327,6 +349,8 @@ pub struct Dispositivo {
     pub serial: Option<String>,
     pub limite: Duration,
     pub intervalo: Duration,
+    /// Leitor de texto da imagem, para `ver_na_imagem` (`ZYLOS_VLM_OCR_URL`).
+    pub ocr: Option<zylos_vlm_ocr::VlmOcrClient>,
 }
 
 impl Default for Dispositivo {
@@ -336,6 +360,7 @@ impl Default for Dispositivo {
             serial: None,
             limite: Duration::from_secs(30),
             intervalo: Duration::from_millis(400),
+            ocr: None,
         }
     }
 }
@@ -359,7 +384,33 @@ impl Dispositivo {
             d.adb = PathBuf::from(a.trim());
         }
         d.serial = ambiente("ZYLOS_ADB_SERIAL").filter(|v| !v.trim().is_empty());
+        if let Some(u) = ambiente("ZYLOS_VLM_OCR_URL").filter(|v| !v.trim().is_empty()) {
+            d.ocr = Some(zylos_vlm_ocr::VlmOcrClient::new(zylos_vlm_ocr::OcrConfig {
+                endpoint: u.trim().to_string(),
+                api_key: ambiente("ZYLOS_VLM_OCR_CHAVE").filter(|v| !v.is_empty()),
+                timeout_secs: 30,
+                max_retries: 1,
+            }));
+        }
         d
+    }
+
+    /// Lê o texto da tela pela imagem (OCR), para apps sem árvore de acessibilidade.
+    pub async fn texto_da_imagem(&self, c: &Cancelamento) -> Result<String, ErroFerramenta> {
+        let ocr = self.ocr.as_ref().ok_or_else(|| {
+            falha("ver_na_imagem precisa do leitor de imagem: aponte ZYLOS_VLM_OCR_URL")
+        })?;
+        let png = self.captura(c).await?;
+        let pedido = zylos_vlm_ocr::OcrRequest {
+            image_base64: base64::engine::general_purpose::STANDARD.encode(png),
+            mime_type: Some("image/png".into()),
+            target_types: Vec::new(),
+            language: None,
+        };
+        tokio::select! {
+            r = ocr.ocr(pedido) => r.map(|o| o.full_text).map_err(|e| falha(format!("OCR falhou: {e}"))),
+            _ = c.cancelled() => Err(ErroFerramenta::Cancelada),
+        }
     }
 
     pub fn novo(adb: impl Into<PathBuf>) -> Self {
@@ -755,6 +806,20 @@ pub enum Passo {
     },
     Pausa(u64),
     Captura(String),
+    /// O texto aparece na imagem da tela (OCR), dentro do prazo.
+    VerNaImagem {
+        texto: String,
+        segundos: Option<f64>,
+    },
+    /// A tela bate com a imagem de referência (relativa à pasta do fluxo). Sem referência, a
+    /// primeira execução grava a tela como referência.
+    ParecidoCom {
+        imagem: String,
+        /// Fração dos pixels que pode mudar (padrão 0,02).
+        tolerancia: f64,
+        /// x, y, largura, altura: compara só esse pedaço.
+        regiao: Option<[u32; 4]>,
+    },
 }
 
 impl Passo {
@@ -778,6 +843,13 @@ impl Passo {
             }
             Passo::Pausa(ms) => format!("pausa de {ms} ms"),
             Passo::Captura(n) => format!("captura {n}"),
+            Passo::VerNaImagem { texto, .. } => format!("ver na imagem {texto:?}"),
+            Passo::ParecidoCom {
+                imagem, tolerancia, ..
+            } => format!(
+                "parecido com {imagem} (até {:.1}% diferente)",
+                tolerancia * 100.0
+            ),
         }
     }
 }
@@ -788,6 +860,10 @@ pub struct Fluxo {
     pub nome: Option<String>,
     pub app: Option<String>,
     pub passos: Vec<Passo>,
+    /// Pasta do arquivo do fluxo: onde ficam as imagens de referência de `parecido_com`.
+    pub pasta: Option<PathBuf>,
+    /// Regrava as imagens de referência com a tela atual em vez de comparar.
+    pub atualizar_referencias: bool,
 }
 
 fn yaml_para_json(v: serde_yaml::Value) -> Value {
@@ -890,9 +966,69 @@ fn passo_de(v: &Value, n: usize) -> Result<Passo, String> {
             Value::String(s) => Passo::Captura(s.clone()),
             _ => return Err(format!("passo {n} (captura): espera um nome")),
         },
+        "ver_na_imagem" => {
+            let texto = match &val {
+                Value::String(s) => s.clone(),
+                Value::Object(m) => m
+                    .get("texto")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| format!("passo {n} (ver_na_imagem): falta `texto`"))?
+                    .to_string(),
+                _ => return Err(format!("passo {n} (ver_na_imagem): espera um texto")),
+            };
+            if texto.trim().is_empty() {
+                return Err(format!("passo {n} (ver_na_imagem): texto vazio"));
+            }
+            Passo::VerNaImagem {
+                texto,
+                segundos: segundos(&val),
+            }
+        }
+        "parecido_com" => {
+            let imagem = match &val {
+                Value::String(s) => s.clone(),
+                Value::Object(m) => m
+                    .get("imagem")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| format!("passo {n} (parecido_com): falta `imagem`"))?
+                    .to_string(),
+                _ => return Err(format!("passo {n} (parecido_com): diga a imagem de referência")),
+            };
+            if !visual::caminho_seguro(&imagem) {
+                return Err(format!(
+                    "passo {n} (parecido_com): a imagem fica na pasta do fluxo (sem `..` nem caminho absoluto)"
+                ));
+            }
+            let tolerancia = val
+                .get("tolerancia")
+                .and_then(Value::as_f64)
+                .unwrap_or(visual::TOLERANCIA_PADRAO);
+            if !(0.0..=1.0).contains(&tolerancia) {
+                return Err(format!("passo {n} (parecido_com): tolerância vai de 0 a 1"));
+            }
+            let regiao = match val.get("regiao") {
+                None | Some(Value::Null) => None,
+                Some(r) => {
+                    let pega = |k: &str| r.get(k).and_then(Value::as_u64).map(|v| v as u32);
+                    match (pega("x"), pega("y"), pega("largura"), pega("altura")) {
+                        (Some(x), Some(y), Some(w), Some(h)) if w > 0 && h > 0 => Some([x, y, w, h]),
+                        _ => {
+                            return Err(format!(
+                                "passo {n} (parecido_com): regiao é {{x, y, largura, altura}}"
+                            ))
+                        }
+                    }
+                }
+            };
+            Passo::ParecidoCom {
+                imagem,
+                tolerancia,
+                regiao,
+            }
+        }
         outro => {
             return Err(format!(
-                "passo {n}: ação desconhecida {outro:?}. Use abrir, parar, limpar, tocar, digitar, tecla, esperar, ver, nao_ver, deslizar, deslizar_ate, pausa ou captura."
+                "passo {n}: ação desconhecida {outro:?}. Use abrir, parar, limpar, tocar, digitar, tecla, esperar, ver, nao_ver, deslizar, deslizar_ate, pausa, captura, ver_na_imagem ou parecido_com."
             ))
         }
     };
@@ -931,7 +1067,22 @@ impl Fluxo {
                 return Err(format!("app {a:?} não é um nome de pacote"));
             }
         }
-        Ok(Fluxo { nome, app, passos })
+        Ok(Fluxo {
+            nome,
+            app,
+            passos,
+            pasta: None,
+            atualizar_referencias: false,
+        })
+    }
+
+    /// Lê o fluxo de um arquivo, guardando a pasta dele (para as referências visuais).
+    pub fn de_arquivo(caminho: &Path) -> Result<Fluxo, String> {
+        let texto = std::fs::read_to_string(caminho)
+            .map_err(|e| format!("não li {}: {e}", caminho.display()))?;
+        let mut f = Fluxo::de_yaml(&texto)?;
+        f.pasta = caminho.parent().map(Path::to_path_buf);
+        Ok(f)
     }
 }
 
@@ -942,8 +1093,14 @@ pub struct ResultadoPasso {
     pub passo: String,
     pub ok: bool,
     pub ms: u64,
+    /// Quando o passo começou, desde o início do fluxo (casa com o vídeo).
+    #[serde(default)]
+    pub inicio_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub erro: Option<String>,
+    /// Observação de um passo que passou (ex.: referência visual gravada agora).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nota: Option<String>,
 }
 
 /// O relatório do fluxo.
@@ -968,13 +1125,17 @@ impl Relatorio {
         );
         for p in &self.passos {
             s.push_str(&format!(
-                "{} {}. {}{}\n",
+                "{} {}. {}{}{}\n",
                 if p.ok { "✓" } else { "✗" },
                 p.numero,
                 p.passo,
                 p.erro
                     .as_ref()
                     .map(|e| format!(": {e}"))
+                    .unwrap_or_default(),
+                p.nota
+                    .as_ref()
+                    .map(|e| format!(" ({e})"))
                     .unwrap_or_default()
             ));
         }
@@ -1012,6 +1173,112 @@ fn duracao(s: Option<f64>, padrao: Duration) -> Duration {
 }
 
 async fn rodar_passo(
+    d: &Dispositivo,
+    fluxo: &Fluxo,
+    (numero, passo): (usize, &Passo),
+    saida: Option<&Path>,
+    capturas: &mut Vec<String>,
+    c: &Cancelamento,
+) -> Result<Option<String>, ErroFerramenta> {
+    if let Passo::VerNaImagem { texto, segundos } = passo {
+        return ver_na_imagem(d, texto, duracao(*segundos, VER_PADRAO), c)
+            .await
+            .map(|_| None);
+    }
+    if let Passo::ParecidoCom {
+        imagem,
+        tolerancia,
+        regiao,
+    } = passo
+    {
+        return parecido_com(
+            d,
+            fluxo,
+            numero,
+            (imagem, *tolerancia, *regiao),
+            saida,
+            capturas,
+            c,
+        )
+        .await;
+    }
+    rodar_passo_simples(d, fluxo, passo, saida, capturas, c)
+        .await
+        .map(|_| None)
+}
+
+async fn ver_na_imagem(
+    d: &Dispositivo,
+    texto: &str,
+    espera: Duration,
+    c: &Cancelamento,
+) -> Result<(), ErroFerramenta> {
+    let fim = Instant::now() + espera;
+    loop {
+        let lido = d.texto_da_imagem(c).await?;
+        if visual::texto_contem(&lido, texto) {
+            return Ok(());
+        }
+        if Instant::now() >= fim {
+            let curto: String = lido.split_whitespace().collect::<Vec<_>>().join(" ");
+            let curto: String = curto.chars().take(300).collect();
+            return Err(falha(format!(
+                "{texto:?} não apareceu na imagem em {:.0} s. Lido: {curto:?}",
+                espera.as_secs_f64()
+            )));
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(d.intervalo) => {}
+            _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
+        }
+    }
+}
+
+async fn parecido_com(
+    d: &Dispositivo,
+    fluxo: &Fluxo,
+    numero: usize,
+    (imagem, tolerancia, regiao): (&str, f64, Option<[u32; 4]>),
+    saida: Option<&Path>,
+    capturas: &mut Vec<String>,
+    c: &Cancelamento,
+) -> Result<Option<String>, ErroFerramenta> {
+    let base = fluxo
+        .pasta
+        .as_deref()
+        .or(saida)
+        .ok_or_else(|| falha("parecido_com precisa da pasta do fluxo"))?;
+    let referencia = base.join(imagem);
+    let png = d.captura(c).await?;
+    if fluxo.atualizar_referencias || !referencia.exists() {
+        if let Some(p) = referencia.parent() {
+            std::fs::create_dir_all(p).map_err(|e| falha(e.to_string()))?;
+        }
+        std::fs::write(&referencia, &png).map_err(|e| falha(e.to_string()))?;
+        return Ok(Some(format!("referência gravada em {imagem}")));
+    }
+    let antes = std::fs::read(&referencia)
+        .map_err(|e| falha(format!("não li a referência {imagem}: {e}")))?;
+    let r = visual::comparar(&png, &antes, regiao).map_err(falha)?;
+    if r.diferenca <= tolerancia {
+        return Ok(None);
+    }
+    let mut onde = String::new();
+    if let Some(p) = saida {
+        let arq = format!("diferenca-{numero}.png");
+        if std::fs::create_dir_all(p).is_ok() && std::fs::write(p.join(&arq), &r.png).is_ok() {
+            onde = format!("; os pixels diferentes estão em vermelho em {arq}");
+            capturas.push(arq);
+        }
+    }
+    Err(falha(format!(
+        "a tela está {:.1}% diferente de {imagem} (tolerância {:.1}%){onde}",
+        r.diferenca * 100.0,
+        tolerancia * 100.0
+    )))
+}
+
+async fn rodar_passo_simples(
     d: &Dispositivo,
     fluxo: &Fluxo,
     passo: &Passo,
@@ -1101,6 +1368,9 @@ async fn rodar_passo(
             }
             Ok(())
         }
+        Passo::VerNaImagem { .. } | Passo::ParecidoCom { .. } => {
+            unreachable!("tratados em rodar_passo")
+        }
     }
 }
 
@@ -1118,15 +1388,21 @@ pub async fn rodar_fluxo(
     let mut ok = true;
     for (i, p) in fluxo.passos.iter().enumerate() {
         let t = Instant::now();
-        let r = rodar_passo(d, fluxo, p, saida, &mut capturas, c).await;
-        let erro = r.err().map(|e| e.to_string());
+        let inicio_ms = inicio.elapsed().as_millis() as u64;
+        let r = rodar_passo(d, fluxo, (i + 1, p), saida, &mut capturas, c).await;
+        let (nota, erro) = match r {
+            Ok(n) => (n, None),
+            Err(e) => (None, Some(e.to_string())),
+        };
         let passou = erro.is_none();
         passos.push(ResultadoPasso {
             numero: i + 1,
             passo: p.descrever(),
             ok: passou,
             ms: t.elapsed().as_millis() as u64,
+            inicio_ms,
             erro,
+            nota,
         });
         if !passou {
             ok = false;
@@ -1399,7 +1675,8 @@ impl Ferramenta for RodarFluxo {
                 ))
             }
         };
-        let fluxo = Fluxo::de_yaml(&texto).map_err(ErroFerramenta::ArgumentosInvalidos)?;
+        let mut fluxo = Fluxo::de_yaml(&texto).map_err(ErroFerramenta::ArgumentosInvalidos)?;
+        fluxo.pasta = base.clone();
         let saida = match base {
             Some(b) => Some(b.join("capturas")),
             None => raiz(ctx).ok().map(|r| r.join("capturas")),

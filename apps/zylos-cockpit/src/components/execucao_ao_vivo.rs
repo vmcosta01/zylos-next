@@ -42,7 +42,8 @@ pub struct AoVivo {
     pub raciocinio: String,
     pub ferramentas: Vec<Cartao>,
     /// Chamadas à espera de aprovação (nome e argumentos).
-    pub aprovacao: Option<Vec<(String, String)>>,
+    /// Chamadas à espera de aprovação: nome, argumentos e o diff da edição (F25.1l).
+    pub aprovacao: Option<Vec<(String, String, Option<String>)>>,
     pub pergunta: Option<Pergunta>,
     pub passo: Option<String>,
     pub custo_usd: Option<f64>,
@@ -156,7 +157,13 @@ impl AoVivo {
                                 .as_array()
                                 .into_iter()
                                 .flatten()
-                                .map(|c| (s(c, "nome"), c["argumentos"].to_string()))
+                                .map(|c| {
+                                    let diff = v["previas"][s(c, "id")]
+                                        .as_str()
+                                        .filter(|d| !d.is_empty())
+                                        .map(str::to_string);
+                                    (s(c, "nome"), c["argumentos"].to_string(), diff)
+                                })
                                 .collect(),
                         )
                     }
@@ -218,6 +225,7 @@ impl AoVivo {
                                             (
                                                 format!("{bot}: {}", s(c, "nome")),
                                                 c["argumentos"].to_string(),
+                                                None,
                                             )
                                         })
                                         .collect(),
@@ -424,7 +432,10 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
         let aprovacao = e.aprovacao.clone().map(|chamadas| {
             let lista = chamadas
                 .into_iter()
-                .map(|(nome, args)| view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> })
+                .map(|(nome, args, diff)| match diff {
+                    Some(diff) => view! { <li><code>{nome}</code><crate::components::visao_diff::VisaoDiff diff=diff /></li> }.into_any(),
+                    None => view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> }.into_any(),
+                })
                 .collect_view();
             view! {
                 <div class="approval-card" role="alert">

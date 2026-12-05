@@ -15,6 +15,6 @@ pub mod rastrear;
 pub use extrair::{analisar, Documento, EsquemaSeletores};
 pub use ferramenta::Rastrear;
 pub use rastrear::{
-    Estado, Extracao, ExtratorLlm, Modo, Pedido, Rastreador, Renderizador, ResultadoPagina,
-    Situacao,
+    Credenciais, Embutidor, Estado, Extracao, ExtratorLlm, FiltroRelevancia, Modo, Orcamento,
+    Pedido, Rastreador, Renderizador, ResultadoPagina, Sessao, SessaoPronta, Situacao,
 };

@@ -4007,6 +4007,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "enum-extract-error"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "42af18e5daffa0cf759908eb3d13fee16c5811044fe557c6479f5fc0bff14737"
+dependencies = [
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "enum-extract-macro"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c5d96b65abfa4396768e2a3089ae302e350019a7ed7db14ce54a82633c12310a"
+dependencies = [
+ "enum-extract-error",
+ "heck 0.4.1",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "enumflags2"
 version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5799,6 +5821,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "indextree"
+version = "4.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3662f57019121dcb767b3d68df6868daf61c8e2ec8205709aea7e75b301a4ecc"
+dependencies = [
+ "indextree-macros",
+ "serde",
+]
+
+[[package]]
+name = "indextree-macros"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "275f822f43b20b95514c355642157dd8e8214ac62592969e8339d3ebcdacb808"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
 name = "infer"
 version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6763,7 +6806,7 @@ dependencies = [
  "jiff",
  "nom 8.0.0",
  "num-traits",
- "ordered-float",
+ "ordered-float 5.5.1",
  "serde",
  "serde_json",
  "zmij",
@@ -8872,6 +8915,15 @@ name = "or_poisoned"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c04f5d74368e4d0dfe06c45c8627c81bd7c317d52762d118fb9b3076f6420fd"
+
+[[package]]
+name = "ordered-float"
+version = "4.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7bb71e1b3fa6ca1c61f383464aaf2bb0e2f8e772a1f01d486832464de363b951"
+dependencies = [
+ "num-traits",
+]
 
 [[package]]
 name = "ordered-float"
@@ -11548,6 +11600,24 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
+
+[[package]]
+name = "skyscraper"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bfd8ea363ee4acd12b93570c6b83e617f3dd2526bf07531b1eacfe979c6ce9e"
+dependencies = [
+ "enum-extract-error",
+ "enum-extract-macro",
+ "indexmap 2.14.2",
+ "indextree",
+ "log",
+ "nom 7.1.3",
+ "ordered-float 4.6.0",
+ "regex",
+ "thiserror 1.0.69",
+ "unicode-normalization",
+]
 
 [[package]]
 name = "slab"
@@ -16647,6 +16717,7 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum 0.7.9",
+ "base64 0.22.1",
  "chrono",
  "futures",
  "glob",
@@ -16785,6 +16856,22 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-egress",
+]
+
+[[package]]
+name = "zylos-browser-persistent"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "dirs 5.0.1",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+ "zylos-migracoes",
 ]
 
 [[package]]
@@ -17022,12 +17109,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tokio-util",
  "uuid",
+ "zylos-agente",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-gateway",
+ "zylos-grafo",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-rastreador",
 ]
 
 [[package]]
@@ -17127,6 +17218,7 @@ dependencies = [
  "dom_smoothie",
  "futures",
  "htmd",
+ "image",
  "jsonschema",
  "regex",
  "reqwest 0.12.28",
@@ -17192,6 +17284,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "dashmap",
+ "ed25519-dalek",
  "enigo",
  "futures-util",
  "hex",
@@ -17226,6 +17319,8 @@ dependencies = [
  "zylos-assimilator",
  "zylos-audit-log",
  "zylos-auth",
+ "zylos-browser",
+ "zylos-browser-persistent",
  "zylos-browser-takeover",
  "zylos-channels",
  "zylos-cli-skill-gen",
@@ -17239,6 +17334,7 @@ dependencies = [
  "zylos-fluxos",
  "zylos-ganchos",
  "zylos-goals",
+ "zylos-grafo",
  "zylos-integrations",
  "zylos-live-comm",
  "zylos-memory-sync",
@@ -17249,6 +17345,7 @@ dependencies = [
  "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
+ "zylos-sandbox",
  "zylos-sentinel",
  "zylos-skills",
  "zylos-swarm-orchestrator",
@@ -17270,6 +17367,25 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-migracoes",
+]
+
+[[package]]
+name = "zylos-grafo"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "chrono",
+ "futures",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "uuid",
+ "zylos-agente",
+ "zylos-ferramentas",
+ "zylos-pensar",
+ "zylos-rag",
 ]
 
 [[package]]
@@ -17546,6 +17662,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "skyscraper",
  "tempfile",
  "texting_robots",
  "tokio",
@@ -17621,6 +17738,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tar",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

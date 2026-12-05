@@ -40,6 +40,12 @@ struct BotToml {
     #[serde(default)]
     egress: SecaoEgress,
     #[serde(default)]
+    programador: SecaoProgramador,
+    #[serde(default)]
+    pesquisa: SecaoPesquisa,
+    #[serde(default)]
+    ganchos: Vec<Gancho>,
+    #[serde(default)]
     codigo_modo: SecaoCodigoModo,
 }
 
@@ -94,6 +100,173 @@ impl SecaoCodigoModo {
     }
 }
 
+/// Quando um gancho roda (F25.1h).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuandoGancho {
+    /// Antes de cada chamada de ferramenta que casa com `ferramentas`.
+    AntesFerramenta,
+    /// Depois de cada chamada que casa com `ferramentas`.
+    DepoisFerramenta,
+    /// Quando o modelo diz que terminou, antes de a resposta ser aceita.
+    AoConcluir,
+}
+
+/// Mais ganchos que isto no `bot.toml` é erro.
+pub const MAX_GANCHOS: usize = 16;
+
+/// `[[ganchos]]` do `bot.toml` (F25.1h): ações do ciclo de vida do agente, como os hooks do
+/// ruflo e do ecc. Um gancho chama uma ferramenta do próprio bot (com as permissões dele) ou
+/// só dá um aviso.
+///
+/// ```toml
+/// [[ganchos]]
+/// quando = "depois_ferramenta"          # antes_ferramenta | depois_ferramenta | ao_concluir
+/// ferramentas = ["arquivos.*"]          # só estas (vazio = todas); não vale em ao_concluir
+/// executar = "testes.rodar_isolado"     # a ferramenta do gancho
+/// argumentos = { comando = "cargo fmt --check" }
+/// bloquear = true
+///
+/// [[ganchos]]
+/// quando = "antes_ferramenta"
+/// ferramentas = ["git.push"]
+/// aviso = "Nunca faça push direto; abra um PR."
+/// bloquear = true
+/// ```
+///
+/// Com `bloquear`: antes, uma falha impede a chamada e o motivo volta ao modelo; depois, a
+/// falha vai junto do resultado como erro; ao concluir, a falha devolve a resposta ao modelo
+/// (até [`MAX_RODADAS_GANCHOS`] vezes). Sem `bloquear`, o gancho só fica registrado no passo
+/// (e o aviso vai junto do resultado). Nos argumentos, `{{ferramenta}}` vira o nome da
+/// chamada e `{{resposta}}` a resposta final (só em `ao_concluir`).
+#[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gancho {
+    pub quando: QuandoGancho,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub executar: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argumentos: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aviso: Option<String>,
+    #[serde(default)]
+    pub bloquear: bool,
+}
+
+/// Quantas vezes um gancho `ao_concluir` com `bloquear` devolve a resposta ao modelo.
+pub const MAX_RODADAS_GANCHOS: u32 = 3;
+
+impl Gancho {
+    /// O gancho vale para a chamada `nome`?
+    pub fn casa(&self, nome: &str) -> bool {
+        self.ferramentas.is_empty() || self.ferramentas.iter().any(|p| casa_padrao(p, nome))
+    }
+
+    fn validar(&self, i: usize) -> Result<(), String> {
+        let n = i + 1;
+        if self.executar.is_none() && self.aviso.is_none() {
+            return Err(format!("gancho {n}: diga `executar` ou `aviso`"));
+        }
+        if self.quando == QuandoGancho::AoConcluir && !self.ferramentas.is_empty() {
+            return Err(format!(
+                "gancho {n}: `ferramentas` não vale em `ao_concluir`"
+            ));
+        }
+        if self.argumentos.as_ref().is_some_and(|a| !a.is_object()) {
+            return Err(format!("gancho {n}: `argumentos` precisa ser uma tabela"));
+        }
+        Ok(())
+    }
+}
+
+/// Confere a lista de ganchos do `bot.toml`.
+pub fn validar_ganchos(g: &[Gancho]) -> Result<(), String> {
+    if g.len() > MAX_GANCHOS {
+        return Err(format!("no máximo {MAX_GANCHOS} ganchos"));
+    }
+    g.iter().enumerate().try_for_each(|(i, x)| x.validar(i))
+}
+
+/// `[pesquisa]` do `bot.toml` (F25.1d): o relatório final só é aceito com as citações
+/// conferidas.
+///
+/// ```toml
+/// [pesquisa]
+/// min_fontes = 20   # fontes distintas, lidas com web.ler (por este agente ou um subagente) e citadas
+/// max_rodadas = 2   # quantas vezes o relatório volta ao modelo para corrigir
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoPesquisa {
+    /// Liga a conferência. Cada fonte conta uma vez: URL citada no texto como `[n]`, listada
+    /// no fim (`[n] título — URL`) e lida de verdade na execução.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_fontes: Option<u32>,
+    /// Padrão 2, no máximo 5.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rodadas: Option<u32>,
+}
+
+/// `[programador]` do `bot.toml` (F25.1l): o laço "testa, corrige, testa" e a revisão das
+/// edições.
+///
+/// ```toml
+/// [programador]
+/// testar = "testes.rodar_isolado"   # roda antes de aceitar a resposta final
+/// max_rodadas = 3                   # quantas vezes devolve a falha ao modelo
+/// revisar_edicoes = true            # cada edição de arquivo pede aprovação, com o diff
+/// regras = true                     # lê AGENTS.md/CLAUDE.md do repositório (F25.1i)
+/// pre_commit = ["cargo fmt --check"] # roda isolado antes de cada git.commit; falha barra
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoProgramador {
+    /// Ferramenta de testes que o agente roda sozinho quando o modelo diz que terminou e
+    /// houve edição desde o último teste que passou. `None` = laço desligado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub testar: Option<String>,
+    /// Quantas vezes a falha volta ao modelo antes de aceitar a resposta (padrão 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rodadas: Option<u32>,
+    /// `arquivos.escrever` e `arquivos.editar` pedem aprovação e o cartão mostra o diff.
+    #[serde(default)]
+    pub revisar_edicoes: bool,
+    /// Lê as regras do repositório (`AGENTS.md` e `CLAUDE.md` da raiz e das subpastas que o
+    /// agente toca) e segue (F25.1i).
+    #[serde(default)]
+    pub regras: bool,
+    /// Comandos de pré-commit (Bash, no sandbox, com o espaço em `/work`): rodam antes de cada
+    /// `git.commit`, e um que falha barra o commit (F25.1i).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pre_commit: Vec<String>,
+}
+
+impl SecaoProgramador {
+    /// Os comandos de `pre_commit` como ganchos `antes_ferramenta` do `git.commit`, rodando
+    /// com `codigo.executar` (o bot precisa ter essa ferramenta).
+    pub fn ganchos_pre_commit(&self) -> Vec<Gancho> {
+        self.pre_commit
+            .iter()
+            .filter(|c| !c.trim().is_empty())
+            .map(|c| Gancho {
+                quando: QuandoGancho::AntesFerramenta,
+                ferramentas: vec!["git.commit".into()],
+                executar: Some("codigo.executar".into()),
+                argumentos: Some(serde_json::json!({"linguagem": "bash", "codigo": c})),
+                aviso: Some(format!("Pré-commit `{c}` falhou; o commit não foi feito.")),
+                bloquear: true,
+            })
+            .collect()
+    }
+
+    /// Algo da seção está ligado.
+    pub fn ligado(&self) -> bool {
+        self.testar.is_some() || self.revisar_edicoes || self.regras || !self.pre_commit.is_empty()
+    }
+}
+
 /// `[modelos]` do `bot.toml`: outros modelos além do principal.
 ///
 /// Cada alvo é `"provedor"` (com o modelo padrão dele) ou `"provedor/modelo"`.
@@ -114,6 +287,10 @@ pub struct SecaoModelos {
     /// Modelo barato para resumir o que sai do contexto.
     #[serde(default)]
     pub resumo: Option<String>,
+    /// Liga o roteador sobre o principal e as reservas (F25.1k): `ordem`, `custo`,
+    /// `latencia` ou `tarefa` (ver `zylos_agente::roteador`).
+    #[serde(default)]
+    pub rotear: Option<String>,
     /// Modelos que o bot pode consultar com `modelo.perguntar` (direto ou de dentro de um
     /// programa do code mode). O primeiro é o padrão.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -328,6 +505,10 @@ pub struct ConfigAgente {
     /// `suporta_ferramentas` do `bot.toml`; `None` = vale o da ficha do provedor.
     pub suporta_ferramentas: Option<crate::provedores::SuporteFerramentas>,
     pub egress: SecaoEgress,
+    pub programador: SecaoProgramador,
+    pub pesquisa: SecaoPesquisa,
+    /// `[[ganchos]]` do ciclo de vida (F25.1h).
+    pub ganchos: Vec<Gancho>,
     pub codigo_modo: SecaoCodigoModo,
 }
 
@@ -427,6 +608,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
     let cfg: BotToml = toml::from_str(&txt)
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
     cfg.egress.validar().map_err(ErroBot::MalFeito)?;
+    validar_ganchos(&cfg.ganchos).map_err(ErroBot::MalFeito)?;
     for r in cfg
         .aprovacao
         .sempre
@@ -455,6 +637,9 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             modelos: cfg.modelos,
             suporta_ferramentas: cfg.suporta_ferramentas,
             egress: cfg.egress,
+            programador: cfg.programador,
+            pesquisa: cfg.pesquisa,
+            ganchos: cfg.ganchos,
             codigo_modo: cfg.codigo_modo,
         },
     })
@@ -544,6 +729,47 @@ mod testes {
         assert_eq!(l[0].problema, None);
         assert!(l[1].problema.as_deref().unwrap().contains("ALMA.md"));
         assert_eq!(l[2].modelo.as_deref(), Some("m"));
+    }
+
+    #[test]
+    fn ganchos_lidos_e_conferidos() {
+        let t = tempfile::tempdir().unwrap();
+        bot(
+            t.path(),
+            "dev",
+            "provedor = \"openai\"\n\n[[ganchos]]\nquando = \"depois_ferramenta\"\nferramentas = [\"arquivos.*\"]\nexecutar = \"testes.rodar_isolado\"\nargumentos = { comando = \"cargo fmt --check\" }\nbloquear = true\n\n[[ganchos]]\nquando = \"antes_ferramenta\"\nferramentas = [\"git.push\"]\naviso = \"abra um PR\"\nbloquear = true\n",
+            Some(b"a"),
+        );
+        let b = carregar(t.path(), "dev").unwrap();
+        let g = &b.agente.ganchos;
+        assert_eq!(g.len(), 2);
+        assert_eq!(g[0].quando, QuandoGancho::DepoisFerramenta);
+        assert!(g[0].casa("arquivos.escrever") && !g[0].casa("web.ler"));
+        assert_eq!(
+            g[0].argumentos.as_ref().unwrap()["comando"],
+            "cargo fmt --check"
+        );
+        assert!(g[1].casa("git.push") && g[1].bloquear);
+        for (toml, erro) in [
+            ("[[ganchos]]\nquando = \"ao_concluir\"\n", "executar"),
+            (
+                "[[ganchos]]\nquando = \"ao_concluir\"\nferramentas = [\"x\"]\naviso = \"a\"\n",
+                "ferramentas",
+            ),
+            (
+                "[[ganchos]]\nquando = \"nunca\"\naviso = \"a\"\n",
+                "inválido",
+            ),
+        ] {
+            bot(
+                t.path(),
+                "ruim",
+                &format!("provedor = \"openai\"\n{toml}"),
+                Some(b"a"),
+            );
+            let e = carregar(t.path(), "ruim").unwrap_err();
+            assert!(format!("{e:?}").contains(erro), "{toml}: {e:?}");
+        }
     }
 
     fn bot(pasta: &Path, nome: &str, toml: &str, alma: Option<&[u8]>) {

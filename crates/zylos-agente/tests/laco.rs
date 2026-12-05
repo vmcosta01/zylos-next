@@ -720,9 +720,10 @@ async fn contexto_em_tres_camadas_poda_e_guarda_na_memoria() {
         let n = notas.lock().unwrap().clone();
         (zylos_agente::tokens_estimados(&e), e, n)
     };
-    // Sem limite: nada muda. Com limite: a poda entra a partir de 50%.
+    // Sem limite: nada muda. Com limite: a poda entra a partir de 50%. O limite é 8 mil
+    // porque a economia de tokens (F25.2) já encolhe os resultados antigos para ~5 mil.
     let (sem, _, _) = rodar(0).await;
-    let (com, e, notas) = rodar(12_000).await;
+    let (com, e, notas) = rodar(8_000).await;
     assert!(
         com * 10 <= sem * 7,
         "esperava pelo menos 30% a menos de tokens: {com} vs {sem}"
@@ -1043,6 +1044,7 @@ impl subagentes::Delegador for DelegadorFalso {
                 custo_usd: Some(0.4),
                 ..Default::default()
             },
+            fontes_lidas: Vec::new(),
             segundos_parado: 0.0,
         }
     }

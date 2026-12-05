@@ -5,6 +5,10 @@
 //! pergunta. 2ª volta: responde "Dá <resultado>.". Assim os dois agentes do benchmark fazem
 //! exatamente o mesmo trabalho, e a diferença de tempo e de tokens é do framework.
 //!
+//! Papéis (F25.1c, `bench_grafo`): uma instrução de sistema com `[papel:NOME]` troca o roteiro
+//! pelo do papel (`redator`, `critico`, `planejador`, `executor`, `resumidor`, `supervisor`,
+//! `pesquisador`, `escritor`); assim os 5 exemplos do LangGraph rodam iguais nos dois lados.
+//!
 //! `GET .../models` lista `falso-grande` e `falso-mini`; outro `GET` devolve pedidos, caracteres e tokens estimados (caracteres / 4)
 //! recebidos. `POST .../reset` zera. `--atraso-ms N` simula a latência do provedor.
 //!
@@ -102,6 +106,101 @@ fn expressao(pergunta: &str) -> String {
     }
 }
 
+/// A resposta de um papel (veja o começo do arquivo), ou `None` sem `[papel:...]`.
+fn por_papel(msgs: &[Value]) -> Option<String> {
+    let sistema = msgs.iter().find(|m| m["role"] == "system").map(texto)?;
+    let ini = sistema.find("[papel:")? + "[papel:".len();
+    let papel = sistema[ini..].split(']').next()?.trim().to_string();
+    let conversa: Vec<String> = msgs
+        .iter()
+        .filter(|m| m["role"] != "system")
+        .map(texto)
+        .collect();
+    let tudo = conversa.join("\n");
+    let ultima = conversa.last().cloned().unwrap_or_default();
+    Some(match papel.as_str() {
+        "redator" if tudo.contains("Encurte") => "rascunho 2".into(),
+        "redator" => "rascunho 1".into(),
+        "critico" if ultima.contains("rascunho 2") => "APROVADO".into(),
+        "critico" => "Encurte.".into(),
+        "planejador" => "buscar dados\ncalcular média\nescrever resumo".into(),
+        "executor" => {
+            let passo = ultima.rsplit("Passo: ").next().unwrap_or("").trim();
+            format!("feito: {passo}")
+        }
+        "resumidor" => format!("resumo de {} passos", tudo.matches("feito: ").count()),
+        "supervisor" if !tudo.contains("resultado de pesquisador") => "pesquisador".into(),
+        "supervisor" if !tudo.contains("resultado de escritor") => "escritor".into(),
+        "supervisor" => "FIM".into(),
+        "pesquisador" | "escritor" => format!("resultado de {papel}"),
+        _ => return None,
+    })
+}
+
+/// O copiloto (`[papel:copiloto]`, F25.1j): usa as ferramentas do cliente AG-UI e o estado
+/// compartilhado. Pede `mudarCor` quando a fala cita cor, a de estado quando cita tema, e
+/// senão responde com o contexto e o estado que viu no prompt de sistema.
+fn copiloto(msgs: &[Value], ferramentas: &Value) -> Option<Value> {
+    let sistema = msgs.iter().find(|m| m["role"] == "system").map(texto)?;
+    if !sistema.contains("[papel:copiloto]") {
+        return None;
+    }
+    let ultima = msgs.last().cloned().unwrap_or(Value::Null);
+    if ultima["role"] == "tool" {
+        return Some(
+            json!({"role": "assistant", "content": format!("Feito: {}", texto(&ultima).trim())}),
+        );
+    }
+    let fala = msgs
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .map(texto)
+        .unwrap_or_default();
+    let nomes: Vec<String> = ferramentas
+        .as_array()
+        .map(|t| {
+            t.iter()
+                .filter_map(|f| f["function"]["name"].as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let chamar = |nome: &str, args: Value| {
+        json!({"role": "assistant", "content": null, "tool_calls": [{
+            "id": "cc1", "type": "function",
+            "function": {"name": nome, "arguments": args.to_string()},
+        }]})
+    };
+    if fala.contains("cor") {
+        if let Some(n) = nomes.iter().find(|n| n.as_str() == "mudarCor") {
+            return Some(chamar(n, json!({"cor": "azul"})));
+        }
+    }
+    if fala.contains("tema") {
+        if let Some(n) = nomes.iter().find(|n| n.ends_with("atualizar")) {
+            return Some(chamar(n, json!({"mudancas": {"tema": "escuro"}})));
+        }
+    }
+    let depois = |marca: &str| {
+        sistema
+            .find(marca)
+            .map(|i| {
+                sistema[i + marca.len()..]
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
+    Some(json!({"role": "assistant", "content": format!(
+        "Contexto: {} | Estado: {}",
+        depois("Contexto da tela (pagina): "),
+        depois("Estado compartilhado com a tela: ")
+    )}))
+}
+
 /// A resposta do roteiro para um pedido de `/chat/completions`.
 fn responder(pedido: &Value, agora: u64) -> (Value, usize) {
     let vazio = Vec::new();
@@ -117,7 +216,16 @@ fn responder(pedido: &Value, agora: u64) -> (Value, usize) {
         "total_tokens": entrada / 4 + 8,
     });
     let ultima = msgs.last().cloned().unwrap_or(Value::Null);
-    let (msg, fim) = if ultima["role"] == "tool" {
+    let (msg, fim) = if let Some(m) = copiloto(msgs, &ferramentas) {
+        let fim = if m["tool_calls"].is_array() {
+            "tool_calls"
+        } else {
+            "stop"
+        };
+        (m, fim)
+    } else if let Some(t) = por_papel(msgs) {
+        (json!({"role": "assistant", "content": t}), "stop")
+    } else if ultima["role"] == "tool" {
         (
             json!({"role": "assistant", "content": format!("Dá {}.", texto(&ultima).trim())}),
             "stop",
@@ -208,6 +316,13 @@ async fn atender(State(e): State<Estado>, metodo: Method, uri: Uri, corpo: Bytes
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let (resposta, entrada) = responder(&pedido, agora);
+    // `ZYLOS_FALSO_GUARDAR=arquivo` guarda o último pedido (para ver de onde vêm os tokens).
+    if let Ok(arq) = std::env::var("ZYLOS_FALSO_GUARDAR") {
+        let _ = std::fs::write(
+            arq,
+            serde_json::to_string_pretty(&pedido).unwrap_or_default(),
+        );
+    }
     {
         let mut c = e.contagem.lock().unwrap_or_else(|p| p.into_inner());
         c.pedidos += 1;
