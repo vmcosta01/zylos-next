@@ -85,10 +85,16 @@ pub fn ambiente_do_teste(
     env.push(("HOME".into(), casa.clone()));
     env.push(("USERPROFILE".into(), casa));
     if ler("APPDATA").is_some() {
-        env.push(("APPDATA".into(), texto(&casa_fila.join("AppData").join("Roaming"))));
+        env.push((
+            "APPDATA".into(),
+            texto(&casa_fila.join("AppData").join("Roaming")),
+        ));
     }
     if ler("LOCALAPPDATA").is_some() {
-        env.push(("LOCALAPPDATA".into(), texto(&casa_fila.join("AppData").join("Local"))));
+        env.push((
+            "LOCALAPPDATA".into(),
+            texto(&casa_fila.join("AppData").join("Local")),
+        ));
     }
     env
 }
@@ -464,7 +470,13 @@ impl GitLocal {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
         let ramo = self.ref_remota(&pr.ramo);
-        let args = ["merge-tree", "--write-tree", "--name-only", &principal, &ramo];
+        let args = [
+            "merge-tree",
+            "--write-tree",
+            "--name-only",
+            &principal,
+            &ramo,
+        ];
         let (codigo, saida) = self.git_bruto(&args)?;
         match codigo {
             0 => return Ok(String::new()),
@@ -493,9 +505,11 @@ impl GitLocal {
         {
             let (cod, conteudo) = self.git_bruto(&["show", &format!("{oid}:{caminho}")])?;
             if cod != 0 {
-                texto.push_str(&format!("### {caminho}
+                texto.push_str(&format!(
+                    "### {caminho}
 (não consegui ler: git show saiu com {cod})
-"));
+"
+                ));
                 continue;
             }
             let blocos = blocos_com_contexto(&conteudo, 3);
@@ -635,7 +649,9 @@ mod testes_ambiente {
             .collect();
         let ler = move |k: &str| mapa.get(k).cloned();
         let permitidas: Vec<String> = AMBIENTE_PADRAO.iter().map(|s| s.to_string()).collect();
-        ambiente_do_teste(&ler, casa, &permitidas).into_iter().collect()
+        ambiente_do_teste(&ler, casa, &permitidas)
+            .into_iter()
+            .collect()
     }
 
     fn texto(p: PathBuf) -> String {
@@ -648,8 +664,14 @@ mod testes_ambiente {
         let env = rodar(&[("HOME", "/casa-real"), ("PATH", "/usr/bin")], casa);
         assert_eq!(env["HOME"], texto(casa.to_path_buf()));
         assert_eq!(env["USERPROFILE"], texto(casa.to_path_buf()));
-        assert_eq!(env["CARGO_HOME"], texto(Path::new("/casa-real").join(".cargo")));
-        assert_eq!(env["RUSTUP_HOME"], texto(Path::new("/casa-real").join(".rustup")));
+        assert_eq!(
+            env["CARGO_HOME"],
+            texto(Path::new("/casa-real").join(".cargo"))
+        );
+        assert_eq!(
+            env["RUSTUP_HOME"],
+            texto(Path::new("/casa-real").join(".rustup"))
+        );
         assert_eq!(env["PATH"], "/usr/bin");
         assert!(!env.contains_key("APPDATA"));
         assert!(!env.contains_key("LOCALAPPDATA"));
@@ -670,9 +692,15 @@ mod testes_ambiente {
         assert_eq!(env["HOME"], "fila-casa");
         assert_eq!(env["USERPROFILE"], "fila-casa");
         assert_eq!(env["APPDATA"], texto(casa.join("AppData").join("Roaming")));
-        assert_eq!(env["LOCALAPPDATA"], texto(casa.join("AppData").join("Local")));
+        assert_eq!(
+            env["LOCALAPPDATA"],
+            texto(casa.join("AppData").join("Local"))
+        );
         assert_eq!(env["CARGO_HOME"], "cargo-proprio");
-        assert_eq!(env["RUSTUP_HOME"], texto(Path::new("real-perfil").join(".rustup")));
+        assert_eq!(
+            env["RUSTUP_HOME"],
+            texto(Path::new("real-perfil").join(".rustup"))
+        );
         assert!(env.values().all(|v| !v.starts_with("real-perfil/AppData")));
     }
 
@@ -694,7 +722,10 @@ mod testes_ambiente {
     fn github_token_nunca_passa() {
         // A trava é a lista: token nenhum entra em AMBIENTE_PADRAO.
         assert!(!AMBIENTE_PADRAO.iter().any(|k| k.contains("TOKEN")));
-        let env = rodar(&[("HOME", "/h"), ("GITHUB_TOKEN", "segredo")], Path::new("/fila"));
+        let env = rodar(
+            &[("HOME", "/h"), ("GITHUB_TOKEN", "segredo")],
+            Path::new("/fila"),
+        );
         assert!(!env.contains_key("GITHUB_TOKEN"));
         assert!(env.values().all(|v| v != "segredo"));
     }
@@ -752,7 +783,14 @@ mod testes_trechos {
     fn git_teste(dir: &Path, args: &[&str]) -> (i32, String) {
         let s = Command::new("git")
             .current_dir(dir)
-            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
             .args(["-c", "core.autocrlf=false"])
             .args(args)
             .output()
@@ -800,7 +838,13 @@ mod testes_trechos {
 
         let (cod, saida) = git_teste(
             r,
-            &["merge-tree", "--write-tree", "--name-only", "master", "ramo"],
+            &[
+                "merge-tree",
+                "--write-tree",
+                "--name-only",
+                "master",
+                "ramo",
+            ],
         );
         assert_eq!(cod, 1, "esperava conflito: {saida}");
         let mut linhas = saida.lines();
