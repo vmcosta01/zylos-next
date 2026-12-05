@@ -17,7 +17,8 @@ pub mod grafo;
 pub mod idempotencia;
 pub mod lsp;
 pub use embutidas::{
-    interna, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+    interna, CONTEXTO_RECUPERAR_FAIXA, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR,
+    PLANO_ESCREVER,
 };
 #[cfg(feature = "memoria")]
 pub mod documentos;

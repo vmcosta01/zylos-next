@@ -249,9 +249,24 @@ pub fn executar(arquivo: &mut ArquivoContexto, args: &serde_json::Value) -> Resu
     arquivo.recuperar(chave_val, de, ate)
 }
 
+impl ArquivoContexto {
+    /// Devolve `true` quando não há itens arquivados (usado para omitir na serialização).
+    pub fn vazio(&self) -> bool {
+        self.itens.is_empty()
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn vazio_reflete_presenca_de_itens() {
+        let mut ac = ArquivoContexto::default();
+        assert!(ac.vazio());
+        ac.arquivar("c1", "ferramenta", "texto", "motivo");
+        assert!(!ac.vazio());
+    }
 
     fn texto_com_linhas(n: usize) -> String {
         (1..=n)

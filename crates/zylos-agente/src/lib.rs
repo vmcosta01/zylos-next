@@ -12,26 +12,26 @@
 
 pub mod agui;
 pub mod ajudantes;
+pub mod arquivo_contexto;
 pub mod avaliacao;
 pub mod barreira_memoria;
-pub mod arquivo_contexto;
 pub mod cache_pedidos;
 pub mod cerebro;
 pub mod condicao;
 pub mod conselheiro;
 pub mod contexto;
-pub mod estimador;
-pub mod fidelidade;
-pub mod minificar;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
+pub mod estimador;
 pub mod ferramentas_texto;
+pub mod fidelidade;
 pub mod formato;
 pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
 pub mod mascara_provedor;
+pub mod minificar;
 pub mod modos;
 pub mod objetivo;
 mod plano;
@@ -317,6 +317,7 @@ impl Execucao {
             condicao_termino: None,
             voltas_condicao: 0,
             ultima_chamada_modelo: None,
+            arquivo_contexto: Default::default(),
         }
     }
 
@@ -1708,6 +1709,8 @@ impl Agente {
             }
             self.aplicar_orientacoes(e);
             self.aconselhar_se_travado(e).await;
+            // F39.18: o limite de contexto.recuperar_faixa vale por passo.
+            e.arquivo_contexto.novo_turno();
             self.compactar_pedido(e).await;
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
@@ -2329,6 +2332,16 @@ impl Agente {
                         .map_err(ErroFerramenta::falhou),
                 };
                 plano_mudou |= r.is_ok();
+                prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR_FAIXA
+                && !prontos.contains_key(&c.id)
+            {
+                let r = match self.ferramentas.validar(&c.nome, &c.argumentos) {
+                    Err(err) => Err(err),
+                    Ok(()) => arquivo_contexto::executar(&mut e.arquivo_contexto, &c.argumentos)
+                        .map(Saida::texto)
+                        .map_err(ErroFerramenta::falhou),
+                };
                 prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::PLANO_APRESENTAR && !prontos.contains_key(&c.id)
             {

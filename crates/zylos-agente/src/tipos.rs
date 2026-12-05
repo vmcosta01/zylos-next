@@ -411,6 +411,12 @@ pub struct Execucao {
     /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultima_chamada_modelo: Option<DateTime<Utc>>,
+    /// F39.18: conteúdo arquivado pela compactação, recuperável por ferramenta.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::arquivo_contexto::ArquivoContexto::vazio"
+    )]
+    pub arquivo_contexto: crate::arquivo_contexto::ArquivoContexto,
 }
 
 /// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de

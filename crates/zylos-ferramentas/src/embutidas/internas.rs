@@ -14,12 +14,14 @@ pub const PLANO_ATUALIZAR: &str = "plano.atualizar";
 pub const DELEGAR: &str = "agente.delegar";
 /// Modo plano (37.4): o agente mostra o plano e espera a pessoa aprovar antes de mexer.
 pub const PLANO_APRESENTAR: &str = "plano.apresentar";
+/// F39.18: lê de volta uma faixa do conteúdo que a compactação tirou da conversa.
+pub const CONTEXTO_RECUPERAR_FAIXA: &str = "contexto.recuperar_faixa";
 
 /// O laço do agente trata esta ferramenta por dentro?
 pub fn interna(nome: &str) -> bool {
     matches!(
         nome,
-        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR
+        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR | CONTEXTO_RECUPERAR_FAIXA
     )
 }
 
@@ -100,6 +102,28 @@ impl Interna {
 
     pub fn delegar() -> Self {
         Self::delegar_para(&[])
+    }
+
+    /// F39.18: recupera uma faixa do arquivo de contexto da execução.
+    pub fn contexto_recuperar_faixa() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                CONTEXTO_RECUPERAR_FAIXA,
+                "Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "chave": {"type": "string", "pattern": "^a[0-9a-f]{16}$"},
+                        "de": {"type": "integer", "minimum": 1},
+                        "ate": {"type": "integer", "minimum": 1},
+                        "termo": {"type": "string", "minLength": 1, "maxLength": 200}
+                    },
+                    "required": ["chave"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
     }
 
     /// `agente.delegar` com os bots que existem nesta instalação: o esquema só aceita esses
