@@ -432,7 +432,10 @@ async fn orientar_pelo_canal(
         .execucoes
         .get(&id)
         .map(|e| e.value().clone())
-        .is_some_and(|e| e.orientar(&format!("{} (pelo {canal}): {texto}", eu.dono)));
+        .is_some_and(|e| {
+            e.orientar(&format!("{} (pelo {canal}): {texto}", eu.dono))
+                .is_some()
+        });
     if entregue {
         "Mandei a orientação; ela entra antes do próximo passo.".into()
     } else {

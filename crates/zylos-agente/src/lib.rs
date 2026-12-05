@@ -23,6 +23,7 @@ pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
 pub mod ferramentas_texto;
+pub mod fila;
 pub mod formato;
 pub mod ganchos;
 pub mod governanca;
@@ -85,10 +86,22 @@ pub const LIMITE_REPETICAO: u32 = 5;
 /// Quantas vezes o laço lembra o modelo que a resposta veio vazia antes de desistir (B3).
 pub const LIMITE_VAZIAS: u32 = 1;
 
+/// Quantas vezes o laço avisa o modelo que a resposta foi cortada no limite de tokens de
+/// saída antes de desistir (F39.3).
+pub const LIMITE_TRUNCADAS: u32 = 2;
+
+/// Voltas extras que o laço dá só para entregar orientações que chegaram no fim (F39.12).
+pub const MAX_VOLTAS_ORIENTACAO: u32 = 20;
+
 /// O lembrete quando a resposta final vem vazia.
 const AVISO_VAZIA: &str = "[aviso do zylos] Sua última resposta veio vazia. Escreva agora a \
      resposta final para a pessoa: o resultado do que você fez ou, se não conseguiu, o que \
      faltou. Não afirme ter feito algo que nenhuma ferramenta confirmou.";
+
+/// O aviso quando a resposta vem cortada no limite de tokens de saída (F39.3).
+const AVISO_TRUNCADA: &str = "[aviso do zylos] Sua última resposta foi cortada no limite de \
+     tamanho de saída. Não repita o que já escreveu: continue de onde parou de forma mais \
+     curta, ou use uma ferramenta para fazer o trabalho em partes.";
 
 /// A ferramenta precisa de aprovação humana? `sempre` vence `nunca`; sem regra, vale o efeito.
 /// Só olha o nome: no laço vale [`precisa_aprovacao_no`], que também cobre as ferramentas
@@ -396,9 +409,11 @@ pub struct Agente {
     governanca: Arc<dyn governanca::Governanca>,
     /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
     coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
-    /// Orientações que chegaram com a execução rodando (F32 32.11), por id de execução.
-    /// Entram como mensagem da pessoa antes da próxima chamada ao modelo.
-    orientacoes: std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>,
+    /// Orientações que chegaram com a execução rodando (F32 32.11), numa fila por execução
+    /// (F39.12). Entram como mensagem da pessoa antes da próxima chamada ao modelo.
+    orientacoes: fila::FilaOrientacoes,
+    /// Quantas orientações entram por passo (F39.12).
+    modo_fila: fila::ModoFila,
     /// Compactações pedidas por `/compactar` (F37.6), por id de execução, com o foco.
     compactacoes: std::sync::Mutex<std::collections::HashMap<String, Option<String>>>,
     /// Livro de efeitos externos (F32.4): reivindicação atômica por chave de idempotência.
@@ -445,6 +460,7 @@ impl Agente {
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             coordenacao: None,
             orientacoes: Default::default(),
+            modo_fila: Default::default(),
             compactacoes: Default::default(),
             efeitos: None,
             programas: None,
@@ -648,17 +664,25 @@ impl Agente {
 
     /// Deixa uma orientação para a execução `id`: ela entra antes do próximo passo, sem
     /// parar o trabalho (comentar no meio, F32 32.11). Execução que já terminou nunca a lê.
-    pub fn orientar(&self, id: &str, texto: impl Into<String>) {
-        let texto = texto.into();
-        if texto.trim().is_empty() {
-            return;
-        }
-        self.orientacoes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(id.to_string())
-            .or_default()
-            .push(texto);
+    /// Devolve o número da orientação na fila (para cancelar), ou `None` se veio vazia.
+    pub fn orientar(&self, id: &str, texto: impl Into<String>) -> Option<u64> {
+        self.orientacoes.empurrar(id, &texto.into())
+    }
+
+    /// Quantas orientações entram por passo (F39.12; padrão: uma por vez, na ordem).
+    pub fn com_modo_fila(mut self, m: fila::ModoFila) -> Self {
+        self.modo_fila = m;
+        self
+    }
+
+    /// As orientações da execução `id` que ainda não chegaram ao modelo (F39.12).
+    pub fn orientacoes_pendentes(&self, id: &str) -> Vec<fila::ItemFila> {
+        self.orientacoes.pendentes(id)
+    }
+
+    /// Cancela uma orientação antes de ela chegar ao modelo (F39.12). `false` = já entrou.
+    pub fn cancelar_orientacao(&self, id: &str, item: u64) -> bool {
+        self.orientacoes.cancelar(id, item)
     }
 
     /// Pede para compactar a execução `id` antes da próxima chamada ao modelo (F37.6,
@@ -722,20 +746,16 @@ impl Agente {
         self.compactar_ate(e, max * 4 / 10, None, "ocioso").await;
     }
 
-    /// Põe na conversa as orientações que esperam (se houver). Devolve quantas entraram.
-    fn aplicar_orientacoes(&self, e: &mut Execucao) -> usize {
-        let novas = self
-            .orientacoes
-            .lock()
-            .unwrap_or_else(|x| x.into_inner())
-            .remove(&e.id)
-            .unwrap_or_default();
+    /// Põe na conversa as orientações da vez (F39.12: uma por passo no modo padrão) e avisa
+    /// os ganchos `orientacao`. Devolve quantas entraram.
+    async fn aplicar_orientacoes(&self, e: &mut Execucao) -> usize {
+        let novas = self.orientacoes.retirar(&e.id, self.modo_fila);
         if novas.is_empty() {
             return 0;
         }
         let texto = novas
             .iter()
-            .map(|o| format!("Orientação recebida durante o trabalho: {}", o.trim()))
+            .map(|o| format!("Orientação recebida durante o trabalho: {}", o.texto))
             .collect::<Vec<_>>()
             .join("\n\n");
         // Duas mensagens seguidas da pessoa viram uma (alguns provedores exigem alternar).
@@ -743,7 +763,17 @@ impl Agente {
             Some(Mensagem::Usuario { partes }) => partes.push(Parte::texto(texto)),
             _ => e.mensagens.push(Mensagem::usuario(texto)),
         }
-        novas.len()
+        let quantas = novas.len();
+        let entrada = zylos_ganchos::Entrada {
+            orientacoes: novas.into_iter().map(|o| o.texto).collect(),
+            ..self.entrada_gancho(e, zylos_ganchos::Evento::Orientacao)
+        };
+        if let Some(r) = self.disparar_gancho(e, entrada).await {
+            if !r.contexto.is_empty() {
+                e.mensagens.push(Mensagem::usuario(r.contexto.join("\n")));
+            }
+        }
+        quantas
     }
 
     /// Liga os ganchos do dono (F37.3). Só entram os aprovados na instalação.
@@ -1580,6 +1610,19 @@ impl Agente {
         Ok(())
     }
 
+    /// A resposta mostrada foi recusada e volta ao modelo: a tela apaga o que já mostrou
+    /// (F39.6), para a pessoa nunca ver como resposta o que não foi aceito.
+    async fn descartar_texto(&self, e: &mut Execucao, texto: &str, motivo: &str) {
+        if texto.trim().is_empty() {
+            return;
+        }
+        let ev = EventoAgente::TextoDescartado {
+            caracteres: texto.chars().count(),
+            motivo: motivo.to_string(),
+        };
+        self.emitir(&ev, e).await;
+    }
+
     async fn emitir(&self, ev: &EventoAgente, e: &mut Execucao) {
         e.atualizada_em = Utc::now();
         for o in &self.observadores {
@@ -1593,6 +1636,13 @@ impl Agente {
         }
         // F37.14: nada fica rodando depois que a execução acaba.
         zylos_ferramentas::fundo::parar_todos(&e.id);
+        // F39.12: o que sobrou na fila de uma execução que acabou não fica na memória.
+        let sobras = self.orientacoes.pendentes(&e.id).len();
+        if sobras > 0 {
+            tracing::info!(execucao = %e.id, sobras, ?motivo, "orientações não entregues: a execução acabou");
+        }
+        self.orientacoes.descartar(&e.id);
+
         e.estado = estado;
         e.motivo_fim = Some(motivo);
         if e.erro.is_none() && estado == EstadoExecucao::Falhou {
@@ -1616,6 +1666,10 @@ impl Agente {
                 MotivoFim::RespostaVazia => {
                     "o modelo terminou sem escrever uma resposta".to_string()
                 }
+                MotivoFim::Truncada => format!(
+                    "a resposta foi cortada no limite de tamanho de saída \
+                     {LIMITE_TRUNCADAS} vezes seguidas, mesmo depois do aviso"
+                ),
                 _ => "falhou".to_string(),
             });
         }
@@ -1627,6 +1681,7 @@ impl Agente {
                 | MotivoFim::Orcamento
                 | MotivoFim::Repeticao
                 | MotivoFim::RespostaVazia
+                | MotivoFim::Truncada
         ) && e.resposta.as_deref().is_none_or(|r| r.trim().is_empty())
         {
             e.resposta = Some(resumo::parcial(e));
@@ -1678,7 +1733,17 @@ impl Agente {
             })
             .collect();
         let mut vazias = 0u32;
+        let mut truncadas = 0u32;
+        // F39.12: voltas extras só para entregar orientações que chegaram no fim.
+        let mut voltas_orientacao = 0u32;
+        // Texto das respostas cortadas, para a resposta final não perder o começo (F39.3).
+        let mut cortado = String::new();
         let mut lembrou_fundo = false;
+        // F39.14: perto do fim de custo, passos ou tempo, o modelo é avisado uma vez para fechar.
+        // Na volta depois de uma pausa (aprovação, pergunta) o aviso já dado não se repete.
+        let mut avisou_fechamento = e.passos.iter().any(|p| p.detalhe["aviso"] == "fechamento");
+        // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
+        let mut compactou_por_falha = false;
         loop {
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
             if cancelar.is_cancelled() {
@@ -1702,7 +1767,15 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
             }
-            self.aplicar_orientacoes(e);
+            if !avisou_fechamento {
+                if let Some(nota) = aviso_de_fechamento(e) {
+                    avisou_fechamento = true;
+                    e.mensagens.push(Mensagem::usuario(nota));
+                    let i = e.novo_passo(TipoPasso::Coordenacao, json!({"aviso": "fechamento"}));
+                    e.fechar_passo(i);
+                }
+            }
+            self.aplicar_orientacoes(e).await;
             self.aconselhar_se_travado(e).await;
             self.compactar_pedido(e).await;
             self.compactar_ocioso(e).await;
@@ -1741,12 +1814,34 @@ impl Agente {
                         .await
                 }
                 Some(Ok(Err(erro))) => {
-                    e.erro = Some(zylos_pensar::erro_do_provedor(erro).to_string());
+                    let classe = zylos_pensar::falhas::classificar(&erro);
+                    if classe == zylos_pensar::falhas::ClasseFalha::ContextoCheio
+                        && !compactou_por_falha
+                    {
+                        compactou_por_falha = true;
+                        let alvo = tokens_estimados(e) / 2;
+                        if self.compactar_ate(e, alvo, None, "contexto_cheio").await > 0 {
+                            continue;
+                        }
+                    }
+                    // O passo de pensamento que falhou guarda a classe da falha.
+                    if let Some(p) = e.passos.get_mut(i) {
+                        p.detalhe = json!({"falha": classe, "explicacao": classe.em_texto()});
+                    }
+                    e.erro = Some(format!(
+                        "{}: {}",
+                        classe.em_texto(),
+                        zylos_pensar::erro_do_provedor(erro)
+                    ));
                     return self
                         .terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
                         .await;
                 }
-                Some(Ok(Ok(r))) => r,
+                Some(Ok(Ok(r))) => {
+                    // Contexto que enche de novo mais adiante ganha outra compactação.
+                    compactou_por_falha = false;
+                    r
+                }
             };
             let mut resposta = resposta;
 
@@ -1798,6 +1893,48 @@ impl Agente {
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
 
+            // F39.3: resposta cortada no limite de saída não é resposta final. O raciocínio
+            // parcial (sem assinatura) sai da conversa, porque o provedor o recusaria de volta;
+            // o modelo é avisado até LIMITE_TRUNCADAS vezes e depois a execução falha.
+            if resposta.chamadas.is_empty() && resposta.motivo_parada == MotivoParada::LimiteTokens
+            {
+                if let Some(Mensagem::Assistente { partes, .. }) = e.mensagens.last_mut() {
+                    partes.retain(|p| {
+                        !matches!(
+                            p,
+                            Parte::Raciocinio {
+                                assinatura: None,
+                                cifrado: None,
+                                ..
+                            }
+                        )
+                    });
+                    if !partes
+                        .iter()
+                        .any(|p| matches!(p, Parte::Texto { texto } if !texto.trim().is_empty()))
+                    {
+                        partes.push(Parte::texto("(resposta cortada)"));
+                    }
+                }
+                if !texto.trim().is_empty() {
+                    if !cortado.is_empty() {
+                        cortado.push_str("\n\n");
+                    }
+                    cortado.push_str(&texto);
+                }
+                if truncadas < LIMITE_TRUNCADAS {
+                    truncadas += 1;
+                    e.mensagens.push(Mensagem::usuario(AVISO_TRUNCADA));
+                    continue;
+                }
+                if !cortado.trim().is_empty() {
+                    e.resposta = Some(std::mem::take(&mut cortado));
+                }
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::Truncada)
+                    .await;
+            }
+
             if resposta.chamadas.is_empty()
                 && texto.trim().is_empty()
                 && resposta.motivo_parada != MotivoParada::Recusa
@@ -1822,6 +1959,15 @@ impl Agente {
             }
             if resposta.chamadas.is_empty() {
                 let recusa = resposta.motivo_parada == MotivoParada::Recusa;
+                // F39.12: orientação que chegou enquanto o modelo respondia não se perde: o
+                // próximo passo a entrega antes de concluir.
+                if !recusa
+                    && voltas_orientacao < MAX_VOLTAS_ORIENTACAO
+                    && self.orientacoes.tem(&e.id)
+                {
+                    voltas_orientacao += 1;
+                    continue;
+                }
                 // F37.14: antes de concluir com processo rodando, lembra uma vez.
                 if !recusa && !lembrou_fundo {
                     if let Some(nota) = zylos_ferramentas::fundo::lembrete(&e.id) {
@@ -1833,6 +1979,7 @@ impl Agente {
                 // F37.3: uma regra do dono pode mandar continuar antes do juiz.
                 if !recusa {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
+                        self.descartar_texto(e, &texto, "gancho").await;
                         e.mensagens.push(Mensagem::usuario(nota));
                         continue;
                     }
@@ -1859,6 +2006,7 @@ impl Agente {
                                 .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEvidencia)
                                 .await;
                         }
+                        self.descartar_texto(e, &texto, "juiz").await;
                         e.mensagens.push(Mensagem::usuario(format!(
                             "{} Sua resposta não foi aceita como conclusão: {}. \
                              Use as ferramentas para fazer e comprovar o que falta, ou responda \
@@ -1874,6 +2022,7 @@ impl Agente {
                     if let Some(fim) = self.conferir_condicao(e, &texto).await {
                         match fim {
                             FimCondicao::Continuar(nota) => {
+                                self.descartar_texto(e, &texto, "objetivo").await;
                                 e.mensagens.push(Mensagem::usuario(nota));
                                 continue;
                             }
@@ -1913,6 +2062,7 @@ impl Agente {
                                         )
                                         .await;
                                 }
+                                self.descartar_texto(e, &texto, "formato").await;
                                 e.mensagens.push(Mensagem::usuario(formato::nota_de_erro(
                                     &erros,
                                     e.tentativas_formato,
@@ -1931,7 +2081,12 @@ impl Agente {
                         }
                     }
                 }
-                e.resposta = Some(texto);
+                // F39.3: o que veio antes de um corte faz parte da resposta.
+                e.resposta = Some(if cortado.is_empty() {
+                    texto
+                } else {
+                    format!("{}\n\n{texto}", std::mem::take(&mut cortado))
+                });
                 let motivo = if recusa {
                     MotivoFim::Recusa
                 } else {
@@ -1942,6 +2097,10 @@ impl Agente {
             // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
             e.rejeicoes_objetivo = 0;
             e.continuacoes_gancho = 0;
+            // F39.3: um corte depois de voltar a usar ferramentas é um corte novo.
+            truncadas = 0;
+            cortado.clear();
+
             if Self::passou_do_orcamento(e) {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
@@ -3234,6 +3393,41 @@ fn rel_de(raiz: &std::path::Path, abs: &std::path::Path) -> String {
         .unwrap_or(abs)
         .to_string_lossy()
         .replace('\\', "/")
+}
+
+/// F39.14: aviso para fechar o trabalho quando custo (80%), passos (faltam 2) ou tempo (85%)
+/// estão perto do limite. `None` enquanto há folga.
+pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
+    let mut partes: Vec<String> = Vec::new();
+    if let (Some(gasto), Some(max)) = (e.gasto.custo_usd, e.limites.max_custo_usd) {
+        if max > 0.0 && gasto >= 0.8 * max {
+            partes.push(format!(
+                "o orçamento está quase no fim (US$ {gasto:.4} de US$ {max:.4})"
+            ));
+        }
+    }
+    let max_passos = e.limites.max_passos;
+    if max_passos >= 5 && e.gasto.chamadas_modelo + 2 >= max_passos {
+        let restam = max_passos.saturating_sub(e.gasto.chamadas_modelo);
+        partes.push(format!("restam {restam} passos"));
+    }
+    if e.limites.max_segundos > 0 {
+        let max = e.limites.max_segundos as f64;
+        if e.gasto.segundos_ativos >= 0.85 * max {
+            let restam = (max - e.gasto.segundos_ativos).max(0.0).ceil() as u64;
+            partes.push(format!("restam {restam} segundos"));
+        }
+    }
+    let ultima = partes.pop()?;
+    let razao = if partes.is_empty() {
+        ultima
+    } else {
+        format!("{} e {ultima}", partes.join(", "))
+    };
+    Some(format!(
+        "Atenção: {razao}. Termine agora: entregue o que já tem pronto, sem começar trabalho \
+         novo, e diga em uma linha o que ficou faltando."
+    ))
 }
 
 pub fn tokens_estimados(e: &Execucao) -> usize {

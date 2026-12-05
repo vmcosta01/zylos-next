@@ -890,7 +890,7 @@ pub(crate) fn orientar_conversa(st: &ExecucoesState, t: &Tarefa, texto: &str) ->
     t.execucao_id
         .as_ref()
         .and_then(|id| st.execucoes.get(id).map(|e| e.value().clone()))
-        .is_some_and(|e| e.orientar(texto))
+        .is_some_and(|e| e.orientar(texto).is_some())
 }
 
 /// A execução da conversa ainda roda (não terminou)?

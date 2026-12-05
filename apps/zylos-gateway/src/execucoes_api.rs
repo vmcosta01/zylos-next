@@ -38,8 +38,28 @@ use zylos_pensar::{Config, ErroPensar, LIMITE_PERGUNTA};
 pub const MAX_GUARDADAS: usize = 500;
 
 /// Eventos AG-UI guardados por execução (para replay); acima disto, os novos são descartados
-/// menos o fim.
+/// menos o fim e os essenciais (F39.78), com um marcador `zylos.eventos_cortados`.
 pub const MAX_EVENTOS: usize = 10_000;
+
+/// Folga, depois de `MAX_EVENTOS`, só para eventos essenciais.
+pub const MAX_EVENTOS_ESSENCIAIS: usize = 1_000;
+
+/// Evento sem o qual o painel trava ou fica errado: fim, pedido de aprovação, pergunta e
+/// mudança de espera de subagente.
+fn evento_essencial(ev: &Value) -> bool {
+    zylos_agente::agui::e_fim(ev)
+        || (ev["type"] == "CUSTOM"
+            && matches!(
+                ev["name"].as_str(),
+                Some(
+                    "zylos.aprovacao_pendente"
+                        | "zylos.pergunta"
+                        | "zylos.decidido"
+                        | "zylos.subagente_aguardando"
+                        | "zylos.subagente_retomou"
+                )
+            ))
+}
 
 pub(crate) struct Entrada {
     id: String,
@@ -78,19 +98,31 @@ impl Entrada {
         }
     }
 
-    pub(crate) fn orientar(&self, texto: &str) -> bool {
+    /// Põe a orientação na fila (F39.12); devolve o número dela. `None` = não está rodando.
+    pub(crate) fn orientar(&self, texto: &str) -> Option<u64> {
         let rodando = self
             .execucao
             .lock()
             .map(|e| !e.estado.terminou())
             .unwrap_or(false);
         match (&self.agente, rodando) {
-            (Some(a), true) => {
-                a.orientar(&self.id, texto);
-                true
-            }
-            _ => false,
+            (Some(a), true) => a.orientar(&self.id, texto),
+            _ => None,
         }
+    }
+
+    /// As orientações que ainda não chegaram ao modelo (F39.12).
+    pub(crate) fn pendentes(&self) -> Vec<zylos_agente::fila::ItemFila> {
+        self.agente
+            .as_ref()
+            .map(|a| a.orientacoes_pendentes(&self.id))
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn cancelar_orientacao(&self, item: u64) -> bool {
+        self.agente
+            .as_ref()
+            .is_some_and(|a| a.cancelar_orientacao(&self.id, item))
     }
 
     fn nova(
@@ -119,10 +151,28 @@ impl Entrada {
                 let desde = v.len();
                 let mut aceitos = Vec::new();
                 for ev in novos {
-                    if v.len() < MAX_EVENTOS || zylos_agente::agui::e_fim(&ev) {
-                        aceitos.push(ev.clone());
-                        v.push(ev);
+                    let n = v.len();
+                    let aceita = n < MAX_EVENTOS
+                        || zylos_agente::agui::e_fim(&ev)
+                        || (evento_essencial(&ev) && n < MAX_EVENTOS + MAX_EVENTOS_ESSENCIAIS);
+                    if !aceita {
+                        // Quem acompanha fica sabendo, uma vez, que daqui em diante faltam eventos.
+                        let marcado = v[MAX_EVENTOS.min(n)..]
+                            .iter()
+                            .any(|e| e["name"] == "zylos.eventos_cortados");
+                        if !marcado {
+                            let m = serde_json::json!({
+                                "type": "CUSTOM",
+                                "name": "zylos.eventos_cortados",
+                                "value": {"a_partir": n, "limite": MAX_EVENTOS},
+                            });
+                            aceitos.push(m.clone());
+                            v.push(m);
+                        }
+                        continue;
                     }
+                    aceitos.push(ev.clone());
+                    v.push(ev);
                 }
                 (desde, aceitos, v.len())
             }
@@ -784,6 +834,14 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
             },
         }
     }
+
+    fn cancelar(&self, id: &str) {
+        let r = cancelar(&self.0, id);
+        // 409: a filha terminou nesse meio tempo, nada a fazer.
+        if !r.status().is_success() && r.status() != StatusCode::CONFLICT {
+            tracing::warn!(execucao = %id, status = %r.status(), "não deu para cancelar o subagente largado");
+        }
+    }
 }
 
 /// Uma execução da árvore de um pai parada esperando uma pessoa.
@@ -999,6 +1057,12 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/decidir", post(post_decidir))
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/execucoes/:id/orientar", post(post_orientar))
+        // F39.12: a fila das orientações que ainda não chegaram ao modelo.
+        .route("/execucoes/:id/orientacoes", get(get_orientacoes))
+        .route(
+            "/execucoes/:id/orientacoes/:item",
+            axum::routing::delete(delete_orientacao),
+        )
         // F37.19: eventos de fora (CI, webhook) entram na execução por um link assinado.
         .route(
             "/execucoes/:id/eventos/link",
@@ -1013,6 +1077,11 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/modo", post(post_modo))
         .route("/execucoes/:id/bifurcar", post(post_bifurcar))
         .with_state(st)
+        // F39.77/F39.106: o mesmo pedido com a mesma `Idempotency-Key` não roda duas vezes.
+        .layer(axum::middleware::from_fn_with_state(
+            Arc::new(crate::operacoes::Operacoes::do_ambiente()),
+            crate::operacoes::guardar,
+        ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -3190,14 +3259,50 @@ async fn post_orientar(
         return nao_encontrada(&id);
     };
     let quem_disse = format!("{}: {texto}", quem.dono);
-    if entrada.orientar(&quem_disse) {
-        (StatusCode::ACCEPTED, Json(json!({"aceita": true}))).into_response()
+    if let Some(n) = entrada.orientar(&quem_disse) {
+        (StatusCode::ACCEPTED, Json(json!({"aceita": true, "id": n}))).into_response()
     } else {
         problema_simples(
             StatusCode::CONFLICT,
             "execucao-terminada",
             "A execução já terminou",
             format!("a execução {id} não está rodando"),
+        )
+    }
+}
+
+/// `GET /execucoes/:id/orientacoes` (F39.12): as orientações na fila, na ordem.
+async fn get_orientacoes(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    Json(json!({"orientacoes": entrada.pendentes()})).into_response()
+}
+
+/// `DELETE /execucoes/:id/orientacoes/:item` (F39.12): cancela antes de chegar ao modelo.
+async fn delete_orientacao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((id, item)): Path<(String, u64)>,
+) -> Response {
+    if let Err(r) = alteravel(&st, &quem, &id) {
+        return r;
+    }
+    let Some(entrada) = st.execucoes.get(&id).map(|e| e.value().clone()) else {
+        return nao_encontrada(&id);
+    };
+    if entrada.cancelar_orientacao(item) {
+        Json(json!({"cancelada": true})).into_response()
+    } else {
+        problema_simples(
+            StatusCode::NOT_FOUND,
+            "orientacao-nao-encontrada",
+            "Orientação não encontrada",
+            "a orientação já entrou na conversa ou não existe".into(),
         )
     }
 }
@@ -3581,6 +3686,55 @@ mod tests {
             &st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap()
         ));
         assert!(acme.perfil("matematica.calcular").is_some());
+    }
+
+    /// F39.78: passado o teto, o painel ainda recebe aprovação, pergunta e fim, e fica
+    /// sabendo (uma vez) que faltam eventos.
+    #[test]
+    fn eventos_acima_do_teto_guardam_os_essenciais_e_avisam() {
+        let e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: "s".into(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+        });
+        let delta =
+            serde_json::json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "a"});
+        let cheio = vec![delta.clone(); MAX_EVENTOS];
+        let ent = Entrada::nova(e, None, None, cheio);
+        let aprovacao =
+            serde_json::json!({"type": "CUSTOM", "name": "zylos.aprovacao_pendente", "value": {}});
+        let fim = serde_json::json!({"type": "RUN_FINISHED"});
+        ent.registrar(vec![
+            delta.clone(),
+            aprovacao.clone(),
+            delta.clone(),
+            fim.clone(),
+        ]);
+        let v = ent.eventos.lock().unwrap();
+        let resto: Vec<_> = v[MAX_EVENTOS..]
+            .iter()
+            .map(|e| {
+                e["name"]
+                    .as_str()
+                    .or(e["type"].as_str())
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            resto,
+            vec![
+                "zylos.eventos_cortados",
+                "zylos.aprovacao_pendente",
+                "RUN_FINISHED"
+            ]
+        );
+        assert_eq!(v[MAX_EVENTOS]["value"]["a_partir"], MAX_EVENTOS);
+        assert!(!evento_essencial(&delta));
     }
 
     #[test]

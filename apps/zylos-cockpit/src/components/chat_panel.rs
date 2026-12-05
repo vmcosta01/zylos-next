@@ -219,6 +219,24 @@ pub(crate) async fn send_question(bot_name: &str, question: &str) -> Result<Stri
         })
 }
 
+// F39.77: duplo clique em "enviar" vira um envio só. A chave de operação junta um prefixo
+// sorteado por aba, a contagem de envios aceitos e o hash do pedido: o mesmo pedido repetido
+// antes de ser aceito leva a mesma chave, e o gateway não cria duas execuções.
+thread_local! {
+    static PREFIXO_ENVIO: String = uuid::Uuid::new_v4().simple().to_string();
+    static SEQ_ENVIO: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// A chave de operação (`Idempotency-Key`) de um envio: `{prefixo}-{seq}-{hash:016x}`,
+/// só ASCII visível.
+pub(crate) fn chave_envio(prefixo: &str, seq: u64, bot: &str, corpo: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bot.hash(&mut h);
+    corpo.hash(&mut h);
+    format!("{prefixo}-{seq}-{:016x}", h.finish())
+}
+
 /// Começa uma execução do agente; `Ok(None)` = gateway sem `executar` (use `perguntar`).
 pub(crate) async fn start_run(
     bot_name: &str,
@@ -246,15 +264,34 @@ pub(crate) async fn start_run_com(
         e.aplicar(&mut body);
     }
     super::seletor_modo::aplicar(modo, &mut body);
+    let corpo = serde_json::to_string(&body).map_err(|e| e.to_string())?;
+    let seq = SEQ_ENVIO.with(|c| c.get());
+    let chave = PREFIXO_ENVIO.with(|p| chave_envio(p, seq, bot_name, &corpo));
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
         .header("Content-Type", "application/json")
-        .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
+        .header("Idempotency-Key", &chave)
+        .body(corpo)
         .map_err(|e| format!("request error: {e}"))?
         .send()
         .await
         .map_err(|e| format!("fetch error: {e}"))?;
     if resp.status() == 404 || resp.status() == 405 {
         return Ok(None);
+    }
+    if resp.status() == 409 {
+        let text = resp.text().await.unwrap_or_default();
+        if text.contains("operacao-em-andamento") {
+            return Err(crate::t!(
+                "este envio já está em andamento",
+                "this send is already in progress"
+            )
+            .to_string());
+        }
+        return Err(format!("HTTP 409: {text}"));
+    }
+    if resp.ok() {
+        // Aceito: o próximo envio, mesmo com o texto igual, é outro.
+        SEQ_ENVIO.with(|c| c.set(seq + 1));
     }
     if !resp.ok() {
         let status = resp.status();
@@ -271,6 +308,28 @@ pub(crate) async fn start_run_com(
 /// O começo da tarefa de uma pergunta lateral (F37.22).
 pub const PREFIXO_LATERAL: &str = "[Pergunta lateral: responda curto e direto, sem usar \
     ferramentas que mudam coisas; isto não faz parte da conversa principal] ";
+
+#[cfg(test)]
+mod testes_chave_envio {
+    use super::chave_envio;
+
+    #[test]
+    fn mesmo_envio_mesma_chave_e_outro_envio_outra() {
+        let a = chave_envio("p", 0, "calc", r#"{"tarefa":"oi"}"#);
+        assert_eq!(a, chave_envio("p", 0, "calc", r#"{"tarefa":"oi"}"#));
+        assert_ne!(a, chave_envio("p", 1, "calc", r#"{"tarefa":"oi"}"#));
+        assert_ne!(a, chave_envio("p", 0, "calc", r#"{"tarefa":"olá"}"#));
+        assert_ne!(a, chave_envio("p", 0, "outro", r#"{"tarefa":"oi"}"#));
+        let longa = chave_envio(
+            &uuid::Uuid::new_v4().simple().to_string(),
+            u64::MAX,
+            "b",
+            "ç",
+        );
+        assert!(longa.len() <= 200);
+        assert!(longa.bytes().all(|b| (0x21..=0x7E).contains(&b)), "{longa}");
+    }
+}
 
 /// `/lado pergunta` ou `/btw pergunta` → a pergunta; outro texto → `None`.
 pub fn pergunta_lateral(texto: &str) -> Option<String> {
