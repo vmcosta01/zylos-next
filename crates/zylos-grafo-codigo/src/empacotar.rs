@@ -8,6 +8,9 @@ use std::path::PathBuf;
 
 pub const NOME_FERRAMENTA: &str = "codigo.empacotar_contexto";
 
+/// Arquivo maior que isto não entra no pacote (`FonteDisco`).
+pub const MAX_BYTES_ARQUIVO: u64 = 5 * 1024 * 1024;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidato {
     pub nome: String,
@@ -36,7 +39,15 @@ impl Fonte for FonteDisco {
         {
             return None;
         }
-        let caminho = self.raiz.join(arquivo);
+        // Link simbólico não pode levar para fora da raiz; arquivo enorme não é lido.
+        let raiz = self.raiz.canonicalize().ok()?;
+        let caminho = raiz.join(arquivo).canonicalize().ok()?;
+        if !caminho.starts_with(&raiz) {
+            return None;
+        }
+        if std::fs::metadata(&caminho).ok()?.len() > MAX_BYTES_ARQUIVO {
+            return None;
+        }
         let conteudo = std::fs::read_to_string(caminho).ok()?;
         Some(conteudo.lines().map(|l| l.to_string()).collect())
     }
@@ -81,6 +92,11 @@ pub fn assinatura(linhas_do_simbolo: &[String]) -> String {
         }
         resultado.push(linha.clone());
         let t = linha.trim_end();
+        // Atributo e comentário antes da assinatura não encerram a assinatura.
+        let ts = t.trim_start();
+        if ts.starts_with('#') || ts.starts_with("//") {
+            continue;
+        }
         if t.ends_with('{') || t.ends_with(':') || t.ends_with(';') {
             break;
         }
@@ -442,6 +458,22 @@ mod testes {
         assert!(fd.linhas("src/lib.rs").is_some());
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn fonte_disco_recusa_link_para_fora() {
+        let d = tempfile::tempdir().unwrap();
+        let outra = tempfile::tempdir().unwrap();
+        std::fs::write(outra.path().join("segredo.txt"), "x\n").unwrap();
+        std::os::unix::fs::symlink(outra.path().join("segredo.txt"), d.path().join("fora"))
+            .unwrap();
+        std::fs::write(d.path().join("dentro.txt"), "y\n").unwrap();
+        let fd = FonteDisco {
+            raiz: d.path().to_path_buf(),
+        };
+        assert!(fd.linhas("fora").is_none());
+        assert_eq!(fd.linhas("dentro.txt"), Some(vec!["y".to_string()]));
+    }
+
     #[test]
     fn assinatura_rust_multilinha_e_python() {
         let rust: Vec<String> = [
@@ -463,5 +495,19 @@ mod testes {
         assert_eq!(assinatura(&py), "def bar():");
         let sem_fim: Vec<String> = (0..10).map(|i| format!("x{i}")).collect();
         assert_eq!(assinatura(&sem_fim).lines().count(), 6);
+        let com_doc: Vec<String> = [
+            "/// Soma: a mais b.",
+            "#[inline]",
+            "pub fn soma(a: i32) -> i32 {",
+            "    a",
+            "}",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(
+            assinatura(&com_doc),
+            "/// Soma: a mais b.\n#[inline]\npub fn soma(a: i32) -> i32 {"
+        );
     }
 }

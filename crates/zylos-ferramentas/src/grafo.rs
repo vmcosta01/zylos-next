@@ -413,14 +413,14 @@ impl Ferramenta for EmpacotarContexto {
                     nota: s.nota,
                 })
                 .collect();
-            empacotar(&cands, &FonteDisco { raiz: pasta }, orcamento)
+            (!cands.is_empty()).then(|| empacotar(&cands, &FonteDisco { raiz: pasta }, orcamento))
         })
         .await
         .map_err(|e| ErroFerramenta::falhou(format!("empacotamento parou: {e}")))?;
-        if pacote.itens.is_empty() && pacote.omitidos == 0 {
+        let Some(pacote) = pacote else {
             return Ok(Saida::texto("Nenhum símbolo relevante no código lido.")
                 .com_dados(json!({"itens": []})));
-        }
+        };
         let itens: Vec<Value> = pacote
             .itens
             .iter()

@@ -581,11 +581,28 @@ pub async fn orcar_imagens(saida: Saida) -> Saida {
             _ => None,
         })
         .collect();
-    let Ok((mantidas, relatorio)) =
-        tokio::task::spawn_blocking(move || orcamento_imagem::aplicar(imagens, &orcamento)).await
-    else {
-        return saida;
-    };
+    let (mantidas, relatorio) =
+        match tokio::task::spawn_blocking(move || orcamento_imagem::aplicar(imagens, &orcamento))
+            .await
+        {
+            Ok(r) => r,
+            Err(e) => {
+                // Falha no processamento: as imagens saem (não entram inteiras no contexto).
+                tracing::warn!("orçamento de imagem falhou: {e}");
+                let mut partes: Vec<Parte> = saida
+                    .partes
+                    .into_iter()
+                    .filter(|p| !matches!(p, Parte::Imagem { .. }))
+                    .collect();
+                partes.push(Parte::texto(
+                    "[imagens removidas: falha ao processar o orçamento de imagem]",
+                ));
+                return Saida {
+                    partes,
+                    dados: saida.dados,
+                };
+            }
+        };
     let descartadas: std::collections::HashSet<usize> =
         relatorio.descartadas.iter().copied().collect();
     let mut mantidas = mantidas.into_iter();
@@ -744,7 +761,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn orcar_imagens_corta_imagens_demais() {
+    async fn chamar_corta_imagens_demais() {
         let b64 = png_56();
         let mut partes = vec![Parte::texto("texto inicial")];
         partes.extend((0..30).map(|_| Parte::Imagem {

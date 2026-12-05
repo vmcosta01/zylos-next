@@ -7,6 +7,9 @@ use base64::Engine;
 use image::{codecs::jpeg::JpegEncoder, DynamicImage, ImageEncoder};
 use std::io::Cursor;
 
+/// Teto de pixels decodificados por imagem (cerca de 160 MB em RGBA).
+pub const MAX_PIXELS: u64 = 40_000_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Orcamento {
     pub grade: u32,
@@ -182,6 +185,17 @@ pub fn reduzir_imagem(img: &ImagemB64, o: &Orcamento) -> Result<ImagemB64, Strin
     let dados = engine
         .decode(&img.base64)
         .map_err(|e| format!("base64 invalido: {e}"))?;
+    // Confere as dimensões no cabeçalho antes de decodificar: um PNG pequeno pode declarar
+    // 30000x30000 e pedir gigabytes de memória.
+    let leitor = image::ImageReader::new(Cursor::new(&dados))
+        .with_guessed_format()
+        .map_err(|e| format!("imagem invalida: {e}"))?;
+    let (lw, la) = leitor
+        .into_dimensions()
+        .map_err(|e| format!("imagem invalida: {e}"))?;
+    if u64::from(lw) * u64::from(la) > MAX_PIXELS {
+        return Err(format!("imagem grande demais: {lw}x{la}"));
+    }
     let dyn_img = image::load_from_memory(&dados).map_err(|e| format!("imagem invalida: {e}"))?;
     let largura = dyn_img.width();
     let altura = dyn_img.height();
