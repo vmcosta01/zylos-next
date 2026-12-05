@@ -1369,3 +1369,160 @@ Levantamento completo em `docs/reverse-engineering/claude-code-paridade-2026-12-
 | 36.9 | Retomada do laço depois de queda, sem gastar de novo | 34.18 | Laço interrompido na rodada 4 retoma na 4 com o mesmo placar; conjunto de teste alterado invalida o checkpoint |
 
 **Ordem.** Depois do PR #105: 36.2 e 36.3 primeiro (sem eles um laço pode adotar mudança pelo motivo errado), depois 36.1; em seguida 36.6, 36.5 e 36.4; por último os P2 (36.7 a 36.9), que entram no aceite da 34.18.
+
+
+## F39. Catálogo de repositórios (aprovada em 2026-12-04, todos os 109 itens)
+
+**Objetivo.** Trazer para o zylos o que a análise de cerca de 5.600 repositórios, sites, artigos e papers do catálogo mostrou de melhor, sem duplicar o que o plano já tem. 109 itens aprovados (F39.1 a F39.109), em 95 linhas de trabalho (27 itens estão em 13 linhas juntadas, porque fazem a mesma entrega) e 1 linha(s) se cobrem com item já existente do plano. Linhas de trabalho novas: 7 P0, 53 P1, 34 P2; cerca de 275 dias (piso das faixas). Os relatórios de cada repositório (com âncoras arquivo:linha) estão em `docs/reverse-engineering/catalogo/` e, para os pedidos diretos, em `docs/reverse-engineering/`; a lista completa com sobreposições está em `docs/reverse-engineering/catalogo/f39-consolidado.md`.
+
+### Resumo e temas
+- **Prioridades (contando cada item):** 7 P0, 60 P1, 42 P2.
+- **Esforço total (contando cada item, piso das faixas):** cerca de 276 dias. Como linhas de trabalho (pares juntados contam uma vez), os totais estão no objetivo acima.
+- **Temas que agrupam os itens:**
+  1. **Segurança e portões de aprovação** — F39.1, F39.2, F39.7, F39.11, F39.33, F39.48, F39.57, F39.88, F39.89, F39.94, F39.97
+  2. **Contexto e economia de tokens (compactação)** — F39.5, F39.17, F39.18, F39.21, F39.22, F39.24, F39.25, F39.26, F39.27, F39.41, F39.73, F39.92
+  3. **Memória do bot** — F39.16, F39.61, F39.62, F39.63, F39.64
+  4. **Execuções confiáveis (não quebrar, não repetir, não perder)** — F39.3, F39.6, F39.12, F39.13, F39.14, F39.15, F39.37, F39.38, F39.52, F39.77, F39.79, F39.106
+  5. **Provas e recibos verificáveis** — F39.32, F39.34, F39.56, F39.58, F39.59, F39.68, F39.104
+  6. **Medição honesta de custo e desempenho** — F39.19, F39.23, F39.45, F39.46, F39.86, F39.87
+  7. **Instalação, daemon e infraestrutura** — F39.28, F39.29, F39.30, F39.35, F39.42, F39.43, F39.50, F39.53, F39.54, F39.55, F39.60, F39.65, F39.66, F39.67, F39.105
+  8. **Clonar sites** — F39.98, F39.99, F39.100, F39.101, F39.102, F39.103
+  9. **Interface, painel e multimídia** — F39.76, F39.78, F39.80, F39.81, F39.82, F39.83, F39.90, F39.91, F39.93, F39.95, F39.96
+  10. **Código e manutenção** — F39.4, F39.8, F39.9, F39.10, F39.20, F39.31, F39.36, F39.39, F39.40, F39.47, F39.49, F39.51, F39.69, F39.70, F39.71, F39.72, F39.74, F39.75, F39.84, F39.85, F39.107, F39.108
+
+### Ordem sugerida
+1. **F39.89** — se o verificador de segurança "doente" aprovar ações perigosas, o estrago é grande; é o risco mais sério e custa só 2 dias.
+2. **F39.1** — impede que um comando errado apague coisas do sistema inteiro; base de segurança para todo o resto.
+3. **F39.8** — saber o motivo (com nome) de uma falha da noite acelera consertar todos os outros itens.
+4. **F39.21** — saídas grandes de ferramentas são o maior gasto de tokens; a economia é imediata em tudo que roda.
+5. **F39.44** — o teste automático pega regressão de memória antes do usuário sofrer; barato (2 dias) e evita dor futura.
+6. **F39.52** — o portão de fim de turno nunca pode prender o bot; garante que nada fique travado esperando revisor.
+7. **F39.37** — responder a uma execução antiga retomar a sessão certa é uso básico do dia a dia com agentes externos.
+8. **F39.3** — avisar que a resposta foi cortada custa 1 dia e elimina respostas "pela metade" que parecem completas.
+9. **F39.6** — a tela limpa após rejeição também custa 1 dia e evita o usuário ver lixo na conversa.
+10. **F39.11** — esconder senhas e chaves no que fica salvo custa 2 dias e fecha um vazamento grave.
+
+### Itens
+
+Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "cobre-se com X.Y" = já é trabalho de um item existente do plano, não vira trabalho novo.
+
+| # | O que muda para o usuário | Prio | Esforço | Origem | Ligação com o plano |
+|---|---|---|---|---|---|
+| F39.1 | Nenhum modo, nem o que ignora permissões, pode gravar em pastas do sistema, em tarefas agendadas ("executar depois"), em hooks de git, em workflows de CI ou nos programas essenciais; evita que um comando errado estrague a máquina | P0 | 2 dias | andrewyng/openworker | 17.11 e 17.12 (sandboxes do sistema) e 37.4 (modos de permissão) |
+| F39.2 | Comandos só de leitura (como ver o estado do git e procurar texto) rodam sem pedir aprovação, mas apagar arquivos ou baixar coisa da internet nunca passa como leitura; cada leitura lista o que foi aberto | P1 | 4 dias | andrewyng/openworker | 34.1 (classificador de risco de comando) |
+| F39.3 | Quando a resposta é cortada, o bot avisa em vez de fingir que terminou; evita resposta "pela metade" que parece completa | P1 | 1 dia | andrewyng/openworker | 37.6 (controle de contexto e compactação) |
+| F39.4 | As regras de memória do item 34.20 passam a ser medidas com testes objetivos e repetíveis, sem custo de modelo de linguagem; dá para comparar opções com números, não achismo | P1 | 4 dias | intelligencedev/manifold | 34.20 (memória em três camadas) |
+| F39.5 | Sessões longas gastam menos tokens por um jeito simples e previsível, sem alterar nada do histórico guardado | P1 | Médio (3 dias) | intelligencedev/manifold | Itens 25.2 e 37.6 do plano |
+| F39.6 | Se uma resposta é rejeitada, o usuário nunca vê o pedaço que já tinha aparecido na tela; a tela volta limpa e mostra a resposta seguinte | P1 | 1 dia | intelligencedev/manifold | F36 (laço de melhoria) |
+| F39.7 | O portão do item 34.18 aprova sozinho sugestões repetidas e confiáveis; as parecidas ou duvidosas vão para fila de revisão em vez de mudar coisas | P2 | Pequeno (2 dias) | intelligencedev/manifold | Item 34.18 do plano |
+| F39.8 | Quando o trabalho da noite falha, aparece o motivo com nome (custo alto, repetição, sem progresso) em vez de um número solto; facilita consertar | P0 | 3 dias | open-multi-agent/open-multi-agent | 34.18 (laço de melhoria com portão) |
+| F39.9 + F39.10 | As mudanças no próprio zylos são revisadas por duas "pessoas" independentes (autor e auditor), e a discordância entre elas fica registrada; nada entra sem os dois pareceres / Se uma revisão foi pulada porque o limite de custo estourou, o usuário vê isso com um aviso claro, nunca silenciosamente | P1 | 3 dias + 1 dia | open-multi-agent/open-multi-agent | 37.1 (o zylos cuida dos próprios PRs) |
+| F39.11 | Se o agente escrever uma senha ou chave na memória, ela sai mascarada (escondida) no que fica salvo | P2 | Pequeno (2 dias) | open-multi-agent/open-multi-agent | Itens 26.3 do plano |
+| F39.12 | Mensagem enviada no meio de uma execução não se perde: ela entra na fila do turno atual, pode ser cancelada antes de rodar e as da fila chegam na ordem certa | P1 | 2 dias | primeintellect-ai/prime-agent | 35.10 (mensagem nova interrompe a geração) e 37.3 (ganchos do laço) |
+| F39.13 | Quando um modelo mais fraco falha no meio da resposta, o sistema entende o tipo de problema (limite de uso, contexto cheio, internet) e reage do jeito certo, em vez de só quebrar | P1 | 3 dias | primeintellect-ai/prime-agent | 28.3 (capacidades declaradas por modelo) |
+| F39.14 | Uma execução pai não termina "deixa por conta" enquanto um ajudante interno ainda está trabalhando; metas com limite de custo param direitinho; evita trabalho perdido e resultados pela metade | P1 | 4 dias | primeintellect-ai/prime-agent | 37.8 (objetivo com término verificado), 37.6 e 37.13 (subagentes) |
+| F39.15 | Cada modelo já nasce com sua ficha de limites (tamanho máximo, formato de raciocínio), então o primeiro uso é imediato, sem demora | P2 | Médio (3 dias) | primeintellect-ai/prime-agent | Item 28.3 do plano |
+| F39.16 | O bot lembra fatos fixos sobre você (como "prefere Python" ou "fuso de Brasília") sem precisar achar a frase exata na conversa; cada fato guarda de onde veio, dá para conferir e corrigir | P1 | 3 dias | memodb-io/memobase | 34.20 (memória em três camadas), 32.6 (curador de memória) e 14.5/14.6 (rastro das chamadas) |
+| F39.17 + F39.18 | Em conversas longas, conteúdo velho sai do contexto de forma mais inteligente, gastando menos sem piorar as respostas / Conteúdo antigo guardado de lado pode ser buscado pelo bot na hora certa, por chave e período, sem encher o contexto de novo; conversas longas ficam mais baratas | P1 | Médio (4 dias) + 3 dias | zjunlp/lightrsi | Item 35.8 do plano; 35.8 (contexto em camadas: guarda na memória antes de cortar) |
+| F39.19 | Editar mensagens antigas da conversa não faz o desconto de custo do provedor se perder; sessões longas ficam mais baratas, com a economia medida no rastro | P1 | 3 dias | zjunlp/lightrsi | 37.7 (cache de prompt nos provedores) |
+| F39.20 | Se uma parte do "cérebro" do bot sair do ar, só ela degrada e o comando de diagnóstico mostra qual parte caiu; a conversa continua funcionando | P2 | 2 dias | zjunlp/lightrsi | 18.8 (saúde detalhada) e 17.8 (diagnóstico de executores) |
+| F39.21 | Saídas grandes de ferramentas passam a gastar poucos tokens sem perder informação; o agente busca o trecho que precisa quando precisar | P0 | 5 d | headroomlabs-ai/headroom | 25.2, 37.6, 37.7 |
+| F39.22 | A compressão para de "engolir" erros reais e não perde o item importante em listas grandes | P1 | 2 d | headroomlabs-ai/headroom | F39.24 |
+| F39.23 | Números de economia de tokens honestos (frio vs. morno) na documentação e nos benchmarks | P2 | 1 d | headroomlabs-ai/headroom | cobre-se com 26.7; 26.7, 37.7, F39.45 |
+| F39.24 + F39.25 | A compactação de contexto passa a dizer quanto conteúdo sobreviveu; menos resposta que "perdeu pedaço" após `/compactar` / Se a compactação perder demais, o zylos volta ao conteúdo cheio sozinho, sem você perceber perda | P1 | 2 d + 1 d | microsoft/llmlingua | 37.6, F39.22; 37.6, F39.24 |
+| F39.26 | A avaliação do RAG passa a medir também perda de informação na ida, não só acerto da resposta | P2 | 2 d | microsoft/llmlingua | 22.6, F39.24 |
+| F39.27 | Compressão agressiva opcional (modelo pequeno local) para contextos de RAG muito longos | P2 | 3 d | microsoft/llmlingua | 22.1, 25.2, F39.65 |
+| F39.28 + F39.30 | Testes do gateway rodam sem GPU e em qualquer máquina / O `zylos doutor` mostra o estado real do backend local (carregando/pronto/erro) sem matar carregamentos lentos | P1 | 2 d + 1 d | mostlygeek/llama-swap | 13.1, 13.2, 13.3, F28A; 17.8, 18.8 |
+| F39.29 | Provedor local dorme ao encerrar e acorda ao voltar, liberando a memória da placa de vídeo sem fechar o programa | P1 | 3 d | mostlygeek/llama-swap | 28A (28.5, 28.6), F39.28 |
+| F39.31 | Nada criado pelo zylos é apagado por engano: marcador de "de quem é" com identificação original | P2 | 1 d | mostlygeek/llama-swap | F16 (16.3, 16.4) |
+| F39.32 | Evidências e recibos viram verificáveis por hash por qualquer programa, sem acessar o banco | P1 | 3 d | smartcomputer-ai/agent-os | 14.9, 14.10 |
+| F39.33 | Ferramentas MCP podem ser liberadas só para leitura, reescritas ou negadas por regra, sem bloquear tudo | P1 | 3 d | agentgateway/agentgateway | 27.1 (F27A) |
+| F39.34 | Custo por execução aparece no livro de evidências e nas cotas mesmo com provedores novos, sem mudar código | P1 | 2 d | agentgateway/agentgateway | 16.7, 35.2, F39.45 |
+| F39.35 | Servidor de identidade falso para testes: mais confiança na identidade por tenant sem depender de serviço externo | P2 | 1 d | agentgateway/agentgateway | 16.2 |
+| F39.36 | README e documentação nunca divergem: novidade publicada num lugar aparece em todos | P2 | 0,5 d | agentscope-ai/agentscope | 13.6, 38.1 |
+| F39.37 | Responder a uma execução antiga retoma a sessão certa do agente externo, sem comando novo | P0 | 2–3 d | banteg/takopi | 27.8, 27.9, 27.10 |
+| F39.38 | Duas conversas não misturam a mesma sessão externa; aparece erro claro em vez de resultado embaralhado | P1 | 1–2 d | banteg/takopi | F39.37 |
+| F39.39 + F39.40 | O comando de configuração mostra de onde veio cada valor (conversa, canal, projeto, global); mudança coletiva só para admin / Configuração de projeto/canal rejeita conflitos na hora de salvar, com mensagem explicando o conflito | P1 | 2 d + 1 d | banteg/takopi | F39.40; F39.39 |
+| F39.41 | Respostas longas não estouram a janela: o resultado gigante vira resumo/memória, a conversa segue sem travar | P1 | 2 d | deepseek-ai/deepseek-harness | 37.3 (gancho pós-ferramenta) e F39.21 |
+| F39.42 | No Windows, o histórico sobrevive a queda abrupta do processo; o rastro não perde blocos inteiros | P2 | 1 d | deepseek-ai/deepseek-harness | 13.8 e 13.1 |
+| F39.43 | Sessões muito longas abrem rápido e sem estourar RAM; exportar/retomar funciona com histórico grande | P2 | 3 d | deepseek-ai/deepseek-harness | 31.1 (chat.jsonl) e 34.13 (teto de RAM) |
+| F39.44 | Regressão de memória semântica falha no CI antes de chegar ao usuário | P0 | 2 d | ferax564/codixing | 22.6 (conjunto de avaliação) |
+| F39.45 + F39.46 | Números reais de tokens e custo em sessão completa, não estimativas / Alegações de desempenho da 2.0 com base estatística, não em uma rodada solta | P1 | 3 d + 3 d | ferax564/codixing | 13.7 (noturno), 25.2 e 22.6; 26.7 e F39.23 |
+| F39.47 | "Onde isso é definido e o que quebra se eu mudar" em uma chamada, sem depender de LSP ativo | P2 | 4 d | ferax564/codixing | 37.18 e 38.5 |
+| F39.48 | Aprovações de alta consequência assinadas por passkey na própria máquina, sem depender do navegador do cockpit | P1 | 5–7 d | infinri/writ | F15 (aprovação única, itens 15.4 e 15.8) |
+| F39.49 | Recibos, expirações e agenda sobrevivem a rollback de relógio: o sistema recusa/acknowledga em vez de confiar cegamente | P1 | 3–4 d | infinri/writ | 15.6 (expiração) e 35.4 (anti-replay) |
+| F39.50 | Parar o gateway/daemon distingue parada limpa de interrupção e de prazo estourado; o supervisor reinicia só quando deve | P2 | 2–3 d | infinri/writ | 18.7 (encerramento limpo) e 20.1 (supervisor) |
+| F39.51 | Ferramentas de manutenção do zylos nunca apagam dados sem recusa prévia, snapshot exato e restauração garantida | P2 | 1–2 d | infinri/writ | 18.4 (backup/restauração) e F39.31 |
+| F39.52 | Portão de fim de turno nunca prende o agente: sem revisor, segue em ≤10 s; com pausa pedida, espera de verdade | P0 | 2 d | josephschmitt/monocle | 37.3 (gancho de fim de turno) |
+| F39.53 | `zylos stop` e atualização do daemon nunca sinalizam PID de processo alheio | P1 | 2 d | josephschmitt/monocle | 20.1 e 20.7 |
+| F39.54 | Primeiro uso sem setup: cliente inicia o daemon sozinho e, se falhar, mostra o erro real do log de startup | P1 | 2 d | josephschmitt/monocle | 20.1 (supervisor) e 27.14 (diagnóstico) |
+| F39.55 | Desinstalar o zylos de um agente externo não apaga config do usuário | P2 | 1 d | josephschmitt/monocle | — |
+| F39.56 | O histórico de decisões não pode ser truncado ou remendado sem detecção, mesmo após rotação | P1 | 2 d | microsoft/agent-governance-toolkit | 14.4 (livro de evidências) e 14.10 |
+| F39.57 | Comandos com `$()`, aspas e wrappers deixam de ser classificados por regex enganável | P1 | 3 d | microsoft/agent-governance-toolkit | 34.1 (classificador de risco) e 14.3 (egress) |
+| F39.58 + F39.59 | Recibos e respostas citam fatos por digest com fingerprint canônico, verificáveis de fora / Recibo prova qual binário (caminho + SHA-256) executou cada ação no Linux | P1 | 3 d + 2 d | ai-openshell/openshell | 35.1 (recibos) e 14.10 (verificador independente); 35.1 |
+| F39.60 | Login no desktop/CLI não pode ser sequestrado por outro processo local | P2 | 1 d | ai-openshell/openshell | — |
+| F39.61 | O agente lembra "por que" e de que tipo é cada memória: preferências e decisões voltam primeiro no contexto, e descobertas não viram bugs repetidos | P1 | 3 d | shvmvrshny/memex | 34.20 |
+| F39.62 | Perguntas do tipo "o que era verdade naquela época" têm resposta; fatos antigos saem do contexto sozinhos, sem o usuário limpar nada | P1 | 4 d | shvmvrshny/memex | 34.20; reforça F39.17 |
+| F39.63 | O agente conhece a estrutura do projeto de memória (quem chama o quê, o que depende de quê) sem precisar de ferramenta de análise de código ligada | P2 | 5 d | shvmvrshny/memex | 38.5; parcialmente coberto por 37.18 |
+| F39.64 | Buscas de memória trazem o que importa, e não só o texto mais parecido | P2 | 2 d | shvmvrshny/memex | 22.3; avaliação usa o conjunto do 22.6 |
+| F39.65 | Menos falha intermitente na instalação/local do RAG local (ONNX) | P1 | 1 d | topoteretes/cognee-rs | 22.1 |
+| F39.66 | Os programas do zylos no computador não quebram em versões antigas do Linux | P2 | 2 d | topoteretes/cognee-rs | 19.4/20.2 (binários do desktop e daemon) |
+| F39.67 | Testes que passam realmente rodaram; os testes rápidos deixam de sujar a máquina do usuário | P2 | 1 d | topoteretes/cognee-rs | 13.1 (qualidade do CI) |
+| F39.68 | O zylos audita o que um agente externo fez (arquivos tocados, custo) sem depender só da palavra do agente | P1 | 5 d | entireio/cli | 27.8–27.12; registro no livro de evidências (14.4, 35.1) |
+| F39.69 | O usuário vê por que um gatilho (hook) do zylos não disparou: vencido, de outro sistema ou ausente, em vez de "erro genérico" | P1 | 2 d | entireio/cli | 37.3; diagnóstico no `doutor` (17.8, 27.14) |
+| F39.70 | O contexto do zylos (memória, regras) entra na conversa do agente externo sem protocolo complicado | P2 | 2 d | entireio/cli | 27.8–27.12; reforça F39.68 |
+| F39.71 | Trabalho de subagente deixa de aparecer na conta como se fosse do usuário | P2 | 1 d | entireio/cli | 27.26 |
+| F39.72 + F39.75 | O bot cita o arquivo e a linha certos ao responder sobre código, porque o contexto vem do mapa do código e não de busca por texto / Uma única ferramenta para pedir contexto de código, em vez de várias chamadas que gastam mais tokens | P1 | 4 d + 1 d | barnett-studios/cxpak | 38.5; reforça 37.18; 34.21/25.2 |
+| F39.73 | Respostas sobre código cabem no limite do turno: o contexto é empacotado com cortes marcados que o bot consegue abrir depois | P1 | 3 d | barnett-studios/cxpak | 37.6; princípio do 35.8 |
+| F39.74 | A busca de código prioriza o que é importante e o que mudou, não só o que parece parecido no texto | P2 | 2 d | barnett-studios/cxpak | 38.5/38.6; reforça 22.3; avaliação no noturno (13.7) |
+| F39.76 | Abas do painel deixam de ser fachada: o que o servidor não tem não aparece para o usuário | P1 | 3 d | hmbown/codewhale | F23 (23.1/23.2) |
+| F39.77 + F39.79 | Duplo clique ou queda de rede nunca cria duas execuções ou dois turnos repetidos / Quando a rede falha, o aviso já diz qual comando é seguro repetir | P1 | 4 d + 2 d | hmbown/codewhale | 32.4; juntar com F39.79; F39.77 (mesma chave de operação) |
+| F39.78 | Reconectar o painel ou o celular não perde eventos do que está rodando | P1 | 3 d | hmbown/codewhale | F29; fluxo de eventos do 16.9 |
+| F39.80 | Bugs da interface de linha de comando deixam de voltar em silêncio: qualquer falha reproduzida vira um teste com imagem comparada | P1 | 4 d | mistralai/mistral-vibe | F39.81 (mesma suíte de testes de interface) |
+| F39.81 | Os testes da tela do sistema param de falhar por sorte: eles esperam a confirmação real do sistema em vez de esperar um tempo fixo | P1 | 2 dias | mistralai/mistral-vibe | — |
+| F39.82 | Duas mudanças na mesma tela param de brigar no git antes de chegar ao teste automático | P2 | 2 dias | mistralai/mistral-vibe | 34.3 (aviso de arquivo em disputa) |
+| F39.83 | O modo sem tela (`zylos -p`) nasce testado: a saída em texto estruturado é conferida antes e depois do fim do turno | P2 | 3 dias | mistralai/mistral-vibe | 37.20 |
+| F39.84 | Menos noites pagas perdidas: erros de coordenação são pegos num ensaio sem internet, antes da rodada de verdade | P1 | 3 dias | ordewell/ordewell | — |
+| F39.85 | Subagentes e agentes de código com limite provado por testes, não só prometido: nada de escrita, terminal ou caminho proibido passa | P1 | 2 dias | ordewell/ordewell | 37.13 e 32.5 |
+| F39.86 | O ganho do coordenador deixa ser "achismo": é comparado com um agente único em 10 tarefas, com resultado no relatório da noite | P2 | 2 dias | ordewell/ordewell | 31.9 |
+| F39.87 | "O encerramento ajudou?" vira curva com pontos conferidos; se o último ponto não bate com o resultado final, fica marcado como não verificado | P2 | 3 dias | ordewell/ordewell | 32.3 (verificação por evidência) |
+| F39.88 | Comandos disfarçados (caminho diferente, nome completo) deixam de escapar do portão de risco: a decisão é tomada sobre o comando "limpo" | P1 | 3 dias | browser-use/terminal | 34.1 (refino direto); relacionado a F39.57 |
+| F39.89 | Nenhuma ação sensível é aprovada quando o verificador está doente: 3 falhas seguidas fecham o portão por 30 segundos, e isso fica registrado | P0 | 2 dias | browser-use/terminal | 14.3, 32.2 e 32.3 (citados pelo próprio item) |
+| F39.90 | A lista de "o que funciona" passa a ser conferida pelo teste automático; se um rascunho vazar para a parte real, o teste falha | P2 | 1 dia | browser-use/terminal | 13.5 (extensão direta) |
+| F39.91 | Modelo que não vê imagem passa a "enxergar por texto" (legenda automática, opcional), em vez de receber `[imagem]` vazio | P1 | 2 dias | qwenlm/qwen-mm-plugins | 34.7 (multimodal, parcial) |
+| F39.92 | Sessão com muitas capturas de tela não estoura o limite de contexto nem o custo: imagens grandes são reduzidas com resumo do que foi cortado | P1 | 2 dias | qwenlm/qwen-mm-plugins | 35.8 (poda de contexto) e F39.21 (saídas grandes de ferramenta) |
+| F39.93 + F39.96 | O bot passa a assistir vídeo local e descrever momentos com marca de tempo (precisa do ffmpeg instalado) / O comando de diagnóstico diz "falta o ffmpeg para a ferramenta de vídeo" antes de dar erro | P1 | 3 dias + 1 dia | qwenlm/qwen-mm-plugins | 17.8 (diagnóstico de executores) e F39.96; 17.8 e F39.93 |
+| F39.94 | Uma skill não pode mais se conceder permissões escondidas no cabeçalho: é recusada com explicação | P2 | 1,5 dia | qwenlm/qwen-mm-plugins | 37.12 (complemento direto) e 32.9 |
+| F39.95 | Para de gastar cota reenviando conteúdo que o provedor já recusou: há um diário de recusas consultado antes da rede | P2 | 2 dias | qwenlm/qwen-mm-plugins | 38.8 (cache de pedidos, parcial) |
+| F39.97 | O usuário confia num servidor MCP novo depois de um laudo de inspeção, não no escuro | P2 | 2 dias | qwenlm/qwen-mm-plugins | 32.9 (integridade de MCP) e F39.33 |
+| F39.98 + F39.99 + F39.101 | O usuário pede para clonar um site próprio e o zylos baixa os arquivos, gera o código base e abre o preview local / Garantia de que a cópia não viola marcas de terceiros sem querer: aviso antes de rodar e logos trocados por marcadores por padrão / Você pede para clonar um site que é seu, o zylos gera o código base com aviso legal e sanitização de marcas (logos/fontes licenciadas viram placeholders registrados no livro) | P1 | 5 dias + 3 dias + 6 dias | jcodesmore/ai-website-cloner-template, mahanaicoach/ai-site-cloner (P1, 6 dias) | F39.101; F39.98 e F39.101; Plano: itens 34.6, 34.24 e 30 (F30); livro 14.4; outros F39: 98, 99 e 100 |
+| F39.100 + F39.102 | O código gerado é ajustado sozinho até ficar visualmente igual ao original (compara imagens, até 3 tentativas) / Você recebe um relatório exato do que difere entre o site original e o clone: onde (faixa) e o quê (propriedade CSS, por impacto) | P1 | 4 dias + 5 dias | jcodesmore/ai-website-cloner-template, mahanaicoach/ai-site-cloner (P1, 5 dias) | F39.102; Outro F39: o 100 (quer o mesmo resultado: clone visualmente idêntico) |
+| F39.103 | Iterações de correção custam menos: só o clone é re-renderizado e assets do original vêm do cache; a segunda iteração não recarrega o original | P2 | 2 dias | mahanaicoach/ai-site-cloner (P2, 2 dias) | Plano: item 38.8 (base `CachePedidos`) |
+| F39.104 | Uma execução "estranha" pode ser inspecionada sem abrir execução viva nem tocar o banco; segredos saem mascarados; diagnóstico falha de forma clara em vez de mentir | P1 | 2 dias | temporalio/temporal (P1, 2 dias) | Plano: item 34.2 (mesma ideia de fixtures de estado gravado) |
+| F39.105 | Pré-visualização e rascunho nunca "sobrevivem" por acidente a um reinício; comportamento documentado no tipo | P2 | 1 dia | temporalio/temporal (P2, 1 dia) | Plano: item 13.8 (testes de caos com `kill -9`) |
+| F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso; o segundo pedido com o mesmo ID devolve resposta de duplicado | P1 | 2 dias | temporalio/temporal (P1, 2 dias) | Outro F39: o 77 (retry de rede não cria duas execuções) |
+| F39.107 + F39.108 | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com o motivo visível; corrigido o problema, volta sem intervenção manual / Publicar duas vezes o mesmo conteúdo não cria versão nova (a segunda reporta "nada a publicar"); cada publicação é assinada | P2 | 3 dias + 2 dias | triggerdotdev/trigger.dev (P2, 3 dias), triggerdotdev/trigger.dev (P2, 2 dias) | Plano: item 13.6; outro F39: o 90 (docs conferidas pelo CI, não por promessa); Plano: item 35.4 (assinatura Ed25519 já cobre a parte de assinar) |
+| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçamento de imagem, fps dinâmico, validações — sem depender de Python, com equivalência garantida pelo portão | P1 | 12 dias (1ª rodada; ~111 dias no total, na ordem do adendo) | QwenLM/Qwen-MM-Plugins | 34.4 (assimilador), F33 trilha B; amplia F39.91 a F39.97 |
+
+
+## F40. Papers de harness (aprovada em 2026-12-04, todos os 13 itens)
+
+**Objetivo.** Trazer para o zylos as técnicas de harness de agentes de longa duração lidas em 11 textos (papers e artigos de 2025 e 2026, incluindo materiais da Anthropic, Google, Microsoft Research e Tencent), só onde o plano e a F39 ainda não cobrem. 13 itens: 1 P0, 9 P1, 3 P2; cerca de 36 dias. Leitura completa, cruzamento com o plano e auditoria em `docs/reverse-engineering/papers-2026-12-04.md`.
+
+| Item | Título | Prio | Dias | Onde no código | Por quê (fonte e o que reforça) |
+|---|---|---|---|---|---|
+| F40.1 | Detecção de assinaturas de falha no laço (loops, erros consecutivos de ferramenta, args repetidos) | P1 | 3 d | `crates/zylos-agente/src/laço/` (junto ao 34.18) | Seções 1 e 3: diagnóstico nasce do agrupamento de erros de verificador e de assinaturas de falha; sem isso a melhoria não compõe. |
+| F40.2 | Acesso estruturado do otimizador a trajetórias cruas (`getEvents` por fatia), não só pontuações | P1 | 2 d | `crates/zylos-agente/src/rastro.rs`, laço 34.18 | Seção 1: busca só com escalares estagna; seção 9 já tem log append-only como base. |
+| F40.3 | Hooks pré-parada determinísticos sobre o mecanismo do 37.3 (bloquear `finish` com diff vazio; compilar+testar antes de encerrar) | P0 | 2 d | `crates/zylos-agente/src/governanca.rs` (37.3) | Seção 1: verificação em código, não em prompt, evita "declarar vitória cedo" (seção 2); reforça 37.3 com conteúdo específico de pré-parada. |
+| F40.4 | Memória experiencial separada da de trabalho, com resumos head-tail de observações antigas e medição antes/depois | P1 | 3 d | `crates/zylos-rag`, `crates/zylos-ferramentas/src/memoria.rs` (34.20) | Seção 1: sozinho elevou acurácia 5× e cortou tokens; complementa F39.17/39.18. |
+| F40.5 | Subagente verificador leve que revisa o patch antes da terminação do coordenador (F31) | P1 | 3 d | `crates/zylos-agente/src/subagentes.rs`, F31 | Seções 1 e 8: gerador e avaliador separados; autoavaliação é tendenciosa. |
+| F40.6 | Log append-only tipado entre agentes (OBSERVED/FACT/FAIL/CLAIM) com busca estilo grep | P1 | 4 d | `zylos-empresa::projeto` (31.1/31.3) | Seção 6: FAIL evita que outros agentes requeimem orçamento em caminhos falsificados. |
+| F40.7 | Atributo `risky: true` obrigatório em chamadas sensíveis + juiz por spawn (instância limpa julga) | P1 | 3 d | `zylos-ferramentas`, `zylos-approval` (F15, 32.2) | Seção 4: quem compõe a chamada não se autoavalia; F39.89 cobre o verificador doente, falta o juiz. |
+| F40.8 | Handbook do próprio zylos (grafo de chamadas via rust-analyzer + visão leitura/escrita de estado) | P2 | 5 d | `crates/zylos-mapa-codigo` (38.5/38.6, F39.47) | Seção 5: localização de comportamento é o gargalo de evoluir o harness; queda de 8–13% em tokens de planejamento. |
+| F40.9 | Skills versionadas como código com taxa de sucesso medida antes/depois da atualização | P1 | 3 d | `zylos-ferramentas/src/skills` (34.20, 37.12) | Seção 3: maioria das skills é "create-and-forget"; reparar só as que absorvem chamadas. |
+| F40.10 | Catálogo de memórias no prompt (IDs/títulos) com métrica de taxa de reuso | P2 | 2 d | `memoria.rs` (34.20) | Seção 3: overview gratuito eleva o "puxar" de memória herdada, que hoje é baixo. |
+| F40.11 | Ablações do harness registradas no SOAR: remover componente por vez e medir por modelo | P2 | 2 d | `zylos-soar`, `docs/benchmarks` (F39.46) | Seções 7 e 8: suposições do harness ficam obsoletas; só se descarta medindo. |
+| F40.12 | Descrever os limites da sandbox ao agente + ferramenta de reportar fragilidade (tentativas viram auditoria) | P1 | 2 d | `crates/zylos-sandbox`, cockpit | Seção 10: o Fable 5.2 saiu em 3,1% de uso de credenciais fora da sandbox contra 39%/21% dos Mythos 5.0/5.1 (gerações anteriores, modelos diferentes), e descrever a sandbox + ferramenta de reporte reduziu ainda mais as tentativas; sinais de escape viram métrica. |
+| F40.13 | Métrica de primeira classe de falsa conclusão de tarefa (alegou "feito" sem verificação) no cockpit | P1 | 2 d | `apps/zylos-cockpit`, `docs/benchmarks` | Seção 10 (calibração) e seção 2 ("marcar feature como passing sem testar"): é o modo de falha central do post. |
+
+**Ordem.** F40.3 primeiro (P0: ganchos antes de encerrar, sobre o 37.3); depois F40.13 e F40.5 (medir e verificar o "pronto"), F40.1 e F40.2 (laço de melhoria, junto com 34.18 e F36), F40.4, F40.9 e F40.10 (memória e skills), F40.6 e F40.7 (multiagente e chamadas arriscadas), F40.12; por fim F40.8 e F40.11 (P2).
