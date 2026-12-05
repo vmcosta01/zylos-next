@@ -326,16 +326,73 @@ impl Ferramenta for Escrever {
             return Err(ErroFerramenta::falhou("já existe uma pasta com esse nome"));
         }
         let existia = p.exists();
+        let antes = existia.then(|| std::fs::read_to_string(&p).ok()).flatten();
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, conteudo).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
+        let diff = crate::diff::unificado(&rel, antes.as_deref(), conteudo);
         let saida = Saida::texto(format!(
             "{} {rel} ({} bytes)",
             if existia { "Substituí" } else { "Criei" },
             conteudo.len()
         ))
-        .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia}));
+        .com_dados(
+            json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia, "diff": diff}),
+        );
         Ok(crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await)
+    }
+}
+
+/// O texto depois de `arquivos.editar`, e quantas trocas.
+fn editado(texto: &str, a: &Value) -> Result<(String, usize), ErroFerramenta> {
+    let antigo = a["antigo"].as_str().unwrap_or("");
+    let novo = a["novo"].as_str().unwrap_or("");
+    let todas = a.get("todas").and_then(Value::as_bool).unwrap_or(false);
+    if antigo.is_empty() {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "falta o trecho antigo".into(),
+        ));
+    }
+    let n = texto.matches(antigo).count();
+    if n == 0 {
+        return Err(ErroFerramenta::falhou(
+            "o trecho antigo não aparece no arquivo (confira espaços e quebras de linha)",
+        ));
+    }
+    if n > 1 && !todas {
+        return Err(ErroFerramenta::falhou(format!(
+            "o trecho aparece {n} vezes; inclua mais contexto ou use todas = true"
+        )));
+    }
+    Ok(if todas {
+        (texto.replace(antigo, novo), n)
+    } else {
+        (texto.replacen(antigo, novo, 1), 1)
+    })
+}
+
+/// O diff que uma chamada de `arquivos.escrever` ou `arquivos.editar` faria, sem gravar
+/// nada (F25.1l): o cartão de aprovação mostra isto. `None` para outras ferramentas ou
+/// quando a chamada falharia.
+pub fn previa(nome: &str, a: &Value, ctx: &Contexto) -> Option<String> {
+    let raiz = raiz(ctx).ok()?;
+    let p = resolver(&raiz, caminho_arg(a)).ok()?;
+    if p == raiz || p.is_dir() {
+        return None;
+    }
+    let rel = relativo_a(&raiz, &p);
+    let antes = std::fs::read_to_string(&p).ok();
+    match nome {
+        "arquivos.escrever" => {
+            let c = a.get("conteudo")?.as_str()?;
+            Some(crate::diff::unificado(&rel, antes.as_deref(), c))
+        }
+        "arquivos.editar" => {
+            let antes = antes?;
+            let (depois, _) = editado(&antes, a).ok()?;
+            Some(crate::diff::unificado(&rel, Some(&antes), &depois))
+        }
+        _ => None,
     }
 }
 
@@ -367,34 +424,17 @@ impl Ferramenta for Editar {
         let raiz = raiz(ctx)?;
         let p = resolver(&raiz, caminho_arg(&a))?;
         let texto = std::fs::read_to_string(&p).map_err(io)?;
-        let antigo = a["antigo"].as_str().unwrap_or("");
-        let novo = a["novo"].as_str().unwrap_or("");
-        let todas = a.get("todas").and_then(Value::as_bool).unwrap_or(false);
-        let n = texto.matches(antigo).count();
-        if n == 0 {
-            return Err(ErroFerramenta::falhou(
-                "o trecho antigo não aparece no arquivo (confira espaços e quebras de linha)",
-            ));
-        }
-        if n > 1 && !todas {
-            return Err(ErroFerramenta::falhou(format!(
-                "o trecho aparece {n} vezes; inclua mais contexto ou use todas = true"
-            )));
-        }
-        let resultado = if todas {
-            texto.replace(antigo, novo)
-        } else {
-            texto.replacen(antigo, novo, 1)
-        };
+        let (resultado, trocas) = editado(&texto, &a)?;
         crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, &resultado).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
-        let trocas = if todas { n } else { 1 };
+        let diff = crate::diff::unificado(&rel, Some(&texto), &resultado);
         let saida = Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
             "caminho": rel,
             "trocas": trocas,
-            "antigo": antigo,
-            "novo": novo,
+            "antigo": a["antigo"],
+            "novo": a["novo"],
+            "diff": diff,
         }));
         Ok(crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await)
     }

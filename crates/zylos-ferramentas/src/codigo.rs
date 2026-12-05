@@ -577,11 +577,128 @@ pub fn ferramentas(op: OpcoesCodigo) -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Executar::novo(op.clone())),
         Arc::new(ExecutarWasm::novo(op.clone())),
+        Arc::new(TestesIsolados::novo(op.clone())),
     ];
     if cfg!(windows) && !op.executores.iter().any(|n| n == "wsl") {
         v.push(Arc::new(Executar::wsl(op)));
     }
     v
+}
+
+// ------------------------------------------------------------ testes.rodar_isolado (25.1l)
+
+/// `testes.rodar_isolado`: os testes do projeto no sandbox do F17 (contêiner sem rede, o
+/// espaço de trabalho em `/work`). Diferente de `testes.rodar`, o código do repositório não
+/// roda nesta máquina, então não pede aprovação: serve ao laço "testa, corrige, testa".
+pub struct TestesIsolados {
+    perfil: Perfil,
+    op: OpcoesCodigo,
+    escada: Escada,
+}
+
+impl TestesIsolados {
+    pub fn novo(op: OpcoesCodigo) -> Self {
+        // Só executores que rodam Bash (o WASM não roda).
+        let escada = op.escada();
+        let perfil = Perfil::novo(
+            "testes.rodar_isolado",
+            "Roda os testes do projeto isolado (contêiner sem rede, o espaço de trabalho em \
+             /work): pytest ou unittest, cargo, npm, go ou make, descoberto pelos arquivos. \
+             Devolve se passaram e o fim da saída. Use depois de cada correção.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "caminho": {"type": "string", "description": "Pasta do projeto. Padrão: raiz."},
+                    "corredor": {"type": "string", "enum": ["auto", "cargo", "npm", "pytest", "go", "make"]},
+                    "filtro": {"type": "string", "description": "Nome (ou parte) dos testes a rodar."},
+                    "tempo_limite_s": {"type": "integer", "minimum": 10, "maximum": 1800}
+                },
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        )
+        .com_tempo_limite(Duration::from_secs(1800 + 240));
+        TestesIsolados { perfil, op, escada }
+    }
+}
+
+#[async_trait]
+impl Ferramenta for TestesIsolados {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let raiz = arquivos::raiz(ctx)?;
+        let rel = a["caminho"].as_str().unwrap_or("").trim_matches('/');
+        let pasta = arquivos::resolver(&raiz, rel)?;
+        let Some(cr) = crate::programador::corredor(&pasta, a["corredor"].as_str()) else {
+            return Err(ErroFerramenta::falhou(
+                "não achei como rodar os testes aqui (Cargo.toml, package.json, pyproject.toml, go.mod ou Makefile)",
+            ));
+        };
+        let filtro = a["filtro"].as_str();
+        if let Some(f) = filtro.filter(|f| !crate::programador::filtro_ok(f)) {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "filtro {f:?} inválido"
+            )));
+        }
+        let dentro = pasta
+            .strip_prefix(&raiz)
+            .unwrap_or(Path::new(""))
+            .to_string_lossy()
+            .replace('\\', "/");
+        if dentro.contains('\'') {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "caminho com aspas simples".into(),
+            ));
+        }
+        let script = format!(
+            "cd '/work/{dentro}' && {} 2>&1",
+            crate::programador::comando_shell(&cr, filtro)
+        );
+        let tempo = a["tempo_limite_s"].as_u64().unwrap_or(600).clamp(10, 1800);
+        let executor = self
+            .escada
+            .escolher(Linguagem::Bash)
+            .await
+            .map_err(erro_ferramenta)?;
+        let inicio = std::time::Instant::now();
+        let r = executor
+            .executar(&PedidoExecucao {
+                linguagem: Linguagem::Bash,
+                codigo: script,
+                pasta_trabalho: raiz.clone(),
+                tempo_limite: Duration::from_secs(tempo),
+                memoria_bytes: self.op.memoria_bytes.max(1024 * 1024 * 1024),
+            })
+            .await
+            .map_err(erro_ferramenta)?;
+        let passou = r.codigo_saida == 0 && !r.morto;
+        let tudo = format!("{}{}", r.saida, r.erros);
+        let n = tudo.chars().count();
+        let fim: String = tudo.chars().skip(n.saturating_sub(12_000)).collect();
+        Ok(Saida::texto(format!(
+            "{} no {} ({}) em {:.1} s, código {}.{}\n{}",
+            if passou { "Passou" } else { "Falhou" },
+            r.executor,
+            cr.nome,
+            inicio.elapsed().as_secs_f64(),
+            r.codigo_saida,
+            r.motivo_morte
+                .as_deref()
+                .map(|m| format!(" Cortado: {m}."))
+                .unwrap_or_default(),
+            fim.trim()
+        ))
+        .com_dados(json!({
+            "passou": passou,
+            "codigo": r.codigo_saida,
+            "corredor": cr.nome,
+            "executor": r.executor,
+            "segundos": inicio.elapsed().as_secs_f64(),
+        })))
+    }
 }
 
 /// Docker responde? (compatibilidade com quem só quer saber do Docker.)
@@ -883,6 +1000,54 @@ mod tests {
             }
         }
         assert!(v["recomendacao"].as_str().unwrap().contains("modo leve"));
+    }
+    /// `testes.rodar_isolado`: falha com o bug, passa depois da correção, tudo no contêiner.
+    /// Só com WASM, diz que precisa de um executor que rode Bash.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn testes_isolados_no_conteiner() {
+        let d = tempfile::tempdir().unwrap();
+        let e = d.path().join("e");
+        std::fs::create_dir_all(e.join("tests")).unwrap();
+        std::fs::write(e.join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
+        std::fs::write(e.join("soma.py"), "def soma(a, b):\n    return a - b\n").unwrap();
+        std::fs::write(e.join("tests/__init__.py"), "").unwrap();
+        std::fs::write(
+            e.join("tests/test_soma.py"),
+            "import unittest\nfrom soma import soma\n\nclass T(unittest.TestCase):\n    def test_soma(self):\n        self.assertEqual(soma(2, 3), 5)\n",
+        )
+        .unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(e.clone()),
+            ..Default::default()
+        };
+        let so_wasm = TestesIsolados::novo(op_wasm(d.path()));
+        let err = so_wasm
+            .executar(json!({}), &ctx)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("bash"), "{err}");
+        assert!(!so_wasm.perfil().efeito.pede_aprovacao_por_padrao());
+
+        if !zylos_sandbox::testes::pode_usar_docker("testes_isolados_no_conteiner").await {
+            return;
+        }
+        let f = TestesIsolados::novo(OpcoesCodigo {
+            executores: vec!["docker".into()],
+            casa: d.path().join("casa"),
+            ..Default::default()
+        });
+        let s = f.executar(json!({}), &ctx).await.unwrap();
+        let dados = s.dados.clone().unwrap();
+        assert_eq!(dados["passou"], false, "{}", texto(&s));
+        assert_eq!(dados["executor"], "docker");
+        assert!(texto(&s).contains("test_soma"), "{}", texto(&s));
+        std::fs::write(e.join("soma.py"), "def soma(a, b):\n    return a + b\n").unwrap();
+        let s = f
+            .executar(json!({"filtro": "test_soma"}), &ctx)
+            .await
+            .unwrap();
+        assert_eq!(s.dados.unwrap()["passou"], true);
     }
 }
 

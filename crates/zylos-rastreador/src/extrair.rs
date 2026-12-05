@@ -1,5 +1,6 @@
 //! O que se tira de uma página HTML: Markdown limpo, links, imagens, tabelas, metadados
-//! (OpenGraph, JSON-LD) e extração por seletores CSS sem LLM.
+//! (OpenGraph, JSON-LD) e extração por seletores CSS ou XPath sem LLM, com validação opcional
+//! por JSON Schema.
 
 use std::collections::BTreeMap;
 
@@ -213,7 +214,13 @@ pub fn analisar(html: &str, url: &Url) -> Documento {
 /// Um campo da extração por seletores.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Campo {
+    /// Seletor CSS. Um texto que começa com `/`, `./` ou `(` é lido como XPath.
+    #[serde(default)]
     pub seletor: String,
+    /// XPath explícito (no lugar de `seletor`). Pode devolver texto, atributo (`/@href`) ou
+    /// valor (`count(...)`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub xpath: Option<String>,
     /// Atributo a ler (`href`, `src`...); sem ele, o texto.
     #[serde(default)]
     pub atributo: Option<String>,
@@ -222,12 +229,31 @@ pub struct Campo {
     pub varios: bool,
 }
 
-/// Extração por seletores CSS: `base` (opcional) repete o esquema para cada item.
+impl Campo {
+    /// O XPath do campo, se ele for um.
+    fn caminho(&self) -> Option<&str> {
+        self.xpath
+            .as_deref()
+            .or_else(|| eh_xpath(&self.seletor).then_some(self.seletor.as_str()))
+    }
+}
+
+/// Extração por seletores CSS ou XPath: `base` (opcional) repete o esquema para cada item.
+/// Com `esquema` (JSON Schema), os textos viram número ou booleano quando o esquema pede e o
+/// resultado é validado.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EsquemaSeletores {
     #[serde(default)]
     pub base: Option<String>,
     pub campos: BTreeMap<String, Campo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub esquema: Option<Value>,
+}
+
+/// XPath começa com `/`, `./`, `..` ou `(`; CSS nunca começa assim.
+pub fn eh_xpath(s: &str) -> bool {
+    let t = s.trim_start();
+    t.starts_with('/') || t.starts_with("./") || t.starts_with("..") || t.starts_with('(')
 }
 
 fn valor_de(sel: &dom_query::Selection, c: &Campo, base: &Url) -> Value {
@@ -263,8 +289,32 @@ fn valor_de(sel: &dom_query::Selection, c: &Campo, base: &Url) -> Value {
     }
 }
 
-/// Aplica o esquema de seletores ao HTML. Seletor inválido vira erro.
+/// Aplica o esquema de seletores ao HTML. Seletor inválido vira erro; com `esquema`, um
+/// resultado que não passa na validação também (com os erros).
 pub fn por_seletores(html: &str, url: &Url, e: &EsquemaSeletores) -> Result<Value, String> {
+    let v = sem_validar(html, url, e)?;
+    match &e.esquema {
+        None => Ok(v),
+        Some(esq) => validar(v, esq),
+    }
+}
+
+/// Confere seletores, XPaths e o JSON Schema sem uma página (para recusar o pedido cedo).
+pub fn conferir(e: &EsquemaSeletores) -> Result<(), String> {
+    let u = Url::parse("http://x.invalid/").expect("url fixa");
+    sem_validar("<html><body></body></html>", &u, e)?;
+    if let Some(esq) = &e.esquema {
+        jsonschema::JSONSchema::compile(esq).map_err(|x| format!("esquema inválido: {x}"))?;
+    }
+    Ok(())
+}
+
+fn sem_validar(html: &str, url: &Url, e: &EsquemaSeletores) -> Result<Value, String> {
+    let algum_xpath =
+        e.base.as_deref().is_some_and(eh_xpath) || e.campos.values().any(|c| c.caminho().is_some());
+    if algum_xpath {
+        return por_xpath(html, url, e);
+    }
     let doc = Document::from(html);
     for (nome, c) in &e.campos {
         if !seletor_valido(&c.seletor) {
@@ -289,6 +339,178 @@ pub fn por_seletores(html: &str, url: &Url, e: &EsquemaSeletores) -> Result<Valu
         }
         None => Ok(objeto(&doc.select("html"))),
     }
+}
+
+/// O mesmo esquema, avaliado com XPath (todos os campos e a base). Um campo XPath relativo
+/// (`./a/@href`) é avaliado a partir de cada item da base.
+fn por_xpath(html: &str, url: &Url, e: &EsquemaSeletores) -> Result<Value, String> {
+    use skyscraper::xpath::grammar::data_model::XpathItem;
+    use skyscraper::xpath::grammar::XpathItemTreeNode as No;
+
+    let arvore = skyscraper::html::parse(html).map_err(|x| format!("HTML ilegível: {x}"))?;
+    let compilar = |nome: &str, x: &str| {
+        skyscraper::xpath::parse(x).map_err(|er| format!("XPath inválido em {nome}: {x} ({er})"))
+    };
+    let mut campos = Vec::new();
+    for (nome, c) in &e.campos {
+        let x = c.caminho().ok_or_else(|| {
+            format!("não misture CSS e XPath no mesmo esquema (o campo {nome} é CSS)")
+        })?;
+        campos.push((nome, c, compilar(nome, x)?));
+    }
+    let texto = |it: &XpathItem| -> Option<String> {
+        match it {
+            XpathItem::Node(No::AttributeNode(a)) => Some(a.value.to_string()),
+            XpathItem::Node(n) => Some(limpo(&n.text_content(&arvore))),
+            XpathItem::AnyAtomicType(v) => Some(v.to_string()),
+            XpathItem::Function(_) => None,
+        }
+        .filter(|t| !t.is_empty())
+    };
+    let ler = |it: &XpathItem, c: &Campo| -> Option<String> {
+        let v = match (&c.atributo, it) {
+            (Some(a), XpathItem::Node(No::ElementNode(el))) => {
+                el.get_attribute(&arvore, a).map(str::to_string)
+            }
+            _ => texto(it),
+        }?;
+        let attr = c.atributo.as_deref().unwrap_or("");
+        let eh_link = matches!(attr, "href" | "src")
+            || matches!(it, XpathItem::Node(No::AttributeNode(a)) if a.name == "href" || a.name == "src");
+        Some(if eh_link {
+            normalizar(url, &v).map(|u| u.to_string()).unwrap_or(v)
+        } else {
+            v
+        })
+    };
+    let objeto = |raiz: Option<XpathItem>| -> Result<Value, String> {
+        let mut m = Map::new();
+        for (nome, c, x) in &campos {
+            let achados = match &raiz {
+                Some(r) => x.apply_to_item(&arvore, r.clone()),
+                None => x.apply(&arvore),
+            }
+            .map_err(|er| format!("XPath de {nome} falhou: {er}"))?;
+            let v = if c.varios {
+                Value::Array(
+                    achados
+                        .into_iter()
+                        .filter_map(|it| ler(&it, c))
+                        .map(Value::String)
+                        .collect(),
+                )
+            } else {
+                achados
+                    .into_iter()
+                    .find_map(|it| ler(&it, c))
+                    .map(Value::String)
+                    .unwrap_or(Value::Null)
+            };
+            m.insert((*nome).clone(), v);
+        }
+        Ok(Value::Object(m))
+    };
+    match &e.base {
+        Some(b) => {
+            if !eh_xpath(b) {
+                return Err(format!(
+                    "não misture CSS e XPath no mesmo esquema (a base {b} é CSS)"
+                ));
+            }
+            let base = compilar("base", b)?
+                .apply(&arvore)
+                .map_err(|er| format!("XPath da base falhou: {er}"))?;
+            let itens: Result<Vec<Value>, String> =
+                base.into_iter().map(|it| objeto(Some(it))).collect();
+            Ok(Value::Array(itens?))
+        }
+        None => objeto(None),
+    }
+}
+
+/// Converte os textos para o tipo que o esquema pede (número, inteiro, booleano) e valida.
+pub fn validar(mut v: Value, esquema: &Value) -> Result<Value, String> {
+    coagir(&mut v, esquema);
+    let validador =
+        jsonschema::JSONSchema::compile(esquema).map_err(|e| format!("esquema inválido: {e}"))?;
+    let erros: Vec<String> = match validador.validate(&v) {
+        Ok(()) => Vec::new(),
+        Err(es) => es.map(|e| format!("{}: {e}", e.instance_path)).collect(),
+    };
+    if erros.is_empty() {
+        Ok(v)
+    } else {
+        Err(format!(
+            "o resultado não segue o esquema: {}; resultado: {}",
+            erros.join("; "),
+            v
+        ))
+    }
+}
+
+fn coagir(v: &mut Value, esquema: &Value) {
+    let tipo = esquema.get("type").and_then(Value::as_str).unwrap_or("");
+    match v {
+        Value::Array(a) => {
+            if let Some(itens) = esquema.get("items") {
+                for x in a {
+                    coagir(x, itens);
+                }
+            }
+        }
+        Value::Object(o) => {
+            if let Some(Value::Object(props)) = esquema.get("properties") {
+                for (k, x) in o.iter_mut() {
+                    if let Some(p) = props.get(k) {
+                        coagir(x, p);
+                    }
+                }
+            }
+        }
+        Value::String(t) => {
+            let n = numero(t);
+            match tipo {
+                "number" => {
+                    if let Some(f) = n.and_then(serde_json::Number::from_f64) {
+                        *v = Value::Number(f);
+                    }
+                }
+                "integer" => {
+                    if let Some(f) = n.filter(|f| f.fract() == 0.0) {
+                        *v = json!(f as i64);
+                    }
+                }
+                "boolean" => match t.trim().to_lowercase().as_str() {
+                    "true" | "sim" | "yes" | "1" => *v = Value::Bool(true),
+                    "false" | "não" | "nao" | "no" | "0" => *v = Value::Bool(false),
+                    _ => {}
+                },
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Número de um texto de página: "R$ 1.234,50" → 1234.5; "$1,234.50" → 1234.5; "4.8/5" → 4.8.
+pub fn numero(t: &str) -> Option<f64> {
+    let ini = t.find(|c: char| c.is_ascii_digit() || c == '-')?;
+    let corpo: String = t[ini..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || matches!(c, '.' | ',' | '-'))
+        .collect();
+    let (ponto, virgula) = (corpo.rfind('.'), corpo.rfind(','));
+    let normal = match (ponto, virgula) {
+        (Some(p), Some(v)) if v > p => corpo.replace('.', "").replace(',', "."),
+        (Some(_), Some(_)) => corpo.replace(',', ""),
+        // Só vírgula: decimal se tiver 1 ou 2 dígitos depois.
+        (None, Some(v)) if corpo.len() - v - 1 <= 2 => corpo.replace(',', "."),
+        (None, Some(_)) => corpo.replace(',', ""),
+        // Só ponto repetido ("1.234.567"): milhar.
+        (Some(_), None) if corpo.matches('.').count() > 1 => corpo.replace('.', ""),
+        _ => corpo,
+    };
+    normal.trim_end_matches(['.', '-']).parse().ok()
 }
 
 fn seletor_valido(s: &str) -> bool {
@@ -386,5 +608,84 @@ mod tests {
         let ruim: EsquemaSeletores =
             serde_json::from_value(json!({"campos": {"a": {"seletor": "div[[["}}})).unwrap();
         assert!(por_seletores(HTML, &url(), &ruim).is_err());
+    }
+
+    #[test]
+    fn extrai_por_xpath_com_base_relativa_e_atributos() {
+        let e: EsquemaSeletores = serde_json::from_value(json!({
+            "base": "//div[@class='item']",
+            "campos": {
+                "nome": {"seletor": "./span[@class='nome']"},
+                "link": {"xpath": "./a/@href"},
+                "link2": {"xpath": "./a", "atributo": "href"},
+                "preco": {"seletor": "./b"}
+            }
+        }))
+        .unwrap();
+        let v = por_seletores(HTML, &url(), &e).unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 2, "{v}");
+        assert_eq!(v[0]["nome"], "Caneca");
+        assert_eq!(v[1]["link"], "https://www.loja.example/p/2");
+        assert_eq!(v[1]["link2"], "https://www.loja.example/p/2");
+        assert_eq!(v[1]["preco"], "R$ 50");
+
+        let e: EsquemaSeletores = serde_json::from_value(json!({"campos": {
+            "titulo": {"xpath": "//h1"},
+            "itens": {"xpath": "count(//div[@class='item'])"},
+            "nomes": {"xpath": "//span[contains(@class,'nome')]", "varios": true},
+            "celulas": {"xpath": "//table//td", "varios": true}
+        }}))
+        .unwrap();
+        let v = por_seletores(HTML, &url(), &e).unwrap();
+        assert_eq!(v["titulo"], "Produtos");
+        assert_eq!(v["itens"], "2");
+        assert_eq!(v["nomes"], json!(["Caneca", "Prato"]));
+        assert_eq!(v["celulas"], json!(["Caneca", "30"]));
+
+        let misto: EsquemaSeletores = serde_json::from_value(json!({"base": "//div",
+            "campos": {"a": {"seletor": ".nome"}}}))
+        .unwrap();
+        assert!(por_seletores(HTML, &url(), &misto)
+            .unwrap_err()
+            .contains("não misture"));
+        let ruim: EsquemaSeletores =
+            serde_json::from_value(json!({"campos": {"a": {"xpath": "//div[[["}}})).unwrap();
+        assert!(por_seletores(HTML, &url(), &ruim)
+            .unwrap_err()
+            .contains("XPath inválido"));
+    }
+
+    #[test]
+    fn esquema_converte_tipos_e_valida() {
+        let e: EsquemaSeletores = serde_json::from_value(json!({
+            "base": "div.item",
+            "campos": {"nome": {"seletor": ".nome"}, "preco": {"seletor": ".preco"}},
+            "esquema": {"type": "array", "minItems": 1, "items": {"type": "object",
+                "required": ["nome", "preco"],
+                "properties": {"nome": {"type": "string"}, "preco": {"type": "number"}}}}
+        }))
+        .unwrap();
+        let v = por_seletores(HTML, &url(), &e).unwrap();
+        assert_eq!(v[0]["preco"], 30.0);
+        assert_eq!(v[1]["preco"], 50.0);
+
+        let e: EsquemaSeletores = serde_json::from_value(json!({
+            "campos": {"preco": {"seletor": ".nada"}},
+            "esquema": {"type": "object", "properties": {"preco": {"type": "number"}}}
+        }))
+        .unwrap();
+        let erro = por_seletores(HTML, &url(), &e).unwrap_err();
+        assert!(erro.contains("/preco"), "{erro}");
+    }
+
+    #[test]
+    fn numeros_de_pagina() {
+        assert_eq!(numero("R$ 1.234,50"), Some(1234.5));
+        assert_eq!(numero("$1,234.50"), Some(1234.5));
+        assert_eq!(numero("4.8/5"), Some(4.8));
+        assert_eq!(numero("1.234.567 visitas"), Some(1234567.0));
+        assert_eq!(numero("12,5%"), Some(12.5));
+        assert_eq!(numero("1,234"), Some(1234.0));
+        assert_eq!(numero("sem"), None);
     }
 }

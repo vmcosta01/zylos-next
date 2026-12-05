@@ -12,6 +12,7 @@
 //!   próprio sistema (AppContainer, Landlock + seccomp, Seatbelt)
 //! - **OCR Sidecar**: VLM-based document parsing via dots.mocr (Phase 4.4)
 
+pub mod cliente;
 pub mod docker_sandbox;
 pub mod executor;
 pub mod executor_conteiner;
@@ -20,6 +21,7 @@ pub mod executor_wasm;
 pub mod executor_wsl;
 pub mod plugin_skill;
 pub mod programa;
+pub mod sandboxes;
 pub mod testes;
 pub mod wasm_sandbox;
 

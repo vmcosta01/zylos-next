@@ -1,0 +1,68 @@
+name: Benchmark de regras do repositório (modelo real)
+
+# F25.1i: o agente de código segue o AGENTS.md do repositório nas 10 tarefas de
+# docs/benchmarks/regras-repositorio, com um modelo de verdade da GhostCLI, no runner do PC do
+# Victor (rótulo `zylos-noturno`; a chave da GhostCLI só aceita IPs autorizados). Só roda à mão.
+# Aceite do plano: as 10 tarefas com a regra seguida. Precisa do git no PC.
+# Segredo: ZYLOS_TESTE_GHOSTCLI_KEY (o mesmo do noturno). Sem ele, avisa e termina verde.
+
+on:
+  workflow_dispatch:
+    inputs:
+      modelo:
+        description: "Modelo da GhostCLI do agente de código"
+        default: "claude-sonnet-5-5"
+      tarefas:
+        description: "Ids das tarefas separados por espaço (vazio = as 10)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  regras:
+    if: github.repository == 'vmcosta01/zylos-next'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    defaults:
+      run:
+        # Mesmo motivo do noturno.yml: `bash` no PC é o lançador do WSL.
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
+    timeout-minutes: 180
+    env:
+      CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+    steps:
+      - name: Tem chave?
+        id: pronto
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::warning::sem ZYLOS_TESTE_GHOSTCLI_KEY; benchmark pulado."
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "rodar=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.pronto.outputs.rodar == 'sim'
+      - name: Ambiente
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: |
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
+          CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
+          CHAVE="${CHAVE//[$'\r\n']/}"
+          echo "::add-mask::$CHAVE"
+          echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+      - name: Rodar as tarefas
+        if: steps.pronto.outputs.rodar == 'sim'
+        env:
+          IDS: ${{ inputs.tarefas }}
+        run: |
+          cargo build -q -p zylos-e2e --example bench_regras || cargo build -q -j 1 -p zylos-e2e --example bench_regras
+          # shellcheck disable=SC2086
+          "$CARGO_TARGET_DIR/debug/examples/bench_regras" ghostcli "${{ inputs.modelo }}" $IDS | tee resultado.json
+          if [ -z "$IDS" ]; then grep -q '"aceite_10_de_10": true' resultado.json; fi
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.pronto.outputs.rodar == 'sim'
+        with:
+          name: bench-regras
+          path: resultado.json

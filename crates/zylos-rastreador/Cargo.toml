@@ -17,6 +17,7 @@ async-trait = "0.1"
 url = "2"
 regex = "1"
 dom_query = "0.22"
+skyscraper = "0.7"
 texting_robots = "0.2"
 jsonschema = { workspace = true }
 sha2 = { workspace = true }

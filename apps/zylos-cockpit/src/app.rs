@@ -12,6 +12,7 @@ use crate::components::avaliacoes_panel::PainelAvaliacoes;
 use crate::components::documentos_panel::PainelDocumentos;
 use crate::components::empresas_panel::PainelEmpresas;
 use crate::components::fluxos_panel::PainelFluxos;
+use crate::components::grafos_panel::PainelGrafos;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::rastreios_panel::PainelRastreios;
@@ -471,6 +472,12 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Rastreios => view! {
             <div class="tab-panel tab-panel-rastreios">
                 <PainelRastreios />
+            </div>
+        }
+        .into_any(),
+        Tab::Grafos => view! {
+            <div class="tab-panel tab-panel-grafos">
+                <PainelGrafos />
             </div>
         }
         .into_any(),

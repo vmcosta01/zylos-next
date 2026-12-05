@@ -229,19 +229,24 @@ jobs:
         # Os 4 testes puxavam alpine:3.19 ao mesmo tempo e o Docker Hub anônimo
         # respondia 429. Com a imagem local, a política IfNotPresent não puxa.
         run: |
-          for i in 1 2 3; do
-            docker pull alpine:3.19 && exit 0
-            docker pull mirror.gcr.io/library/alpine:3.19 \
-              && docker tag mirror.gcr.io/library/alpine:3.19 alpine:3.19 && exit 0
-            sleep $((i * 10))
-          done
-          exit 1
+          baixar() {
+            for i in 1 2 3; do
+              docker pull "$1" && return 0
+              docker pull "mirror.gcr.io/library/$1" \
+                && docker tag "mirror.gcr.io/library/$1" "$1" && return 0
+              sleep $((i * 10))
+            done
+            return 1
+          }
+          # python:3.12-slim: a API de sandbox (F25.1f) mede criar + pip + servir em < 5 s.
+          baixar alpine:3.19 && baixar python:3.12-slim
       - name: Testes com Docker obrigatório
         env:
           ZYLOS_EXIGIR_DOCKER: "1"
         run: |
           cargo test -p zylos-sandbox --lib docker_sandbox
           cargo test -p zylos-ferramentas --all-features --lib codigo
+          cargo test -p zylos-gateway --test sandboxes_api
       - name: Prova de que o modo obrigatório falha sem Docker
         env:
           ZYLOS_EXIGIR_DOCKER: "1"

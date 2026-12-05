@@ -2146,6 +2146,7 @@ body {
 .fluxo-bloco.tipo-agente { fill: #1c2233; }
 .fluxo-bloco.tipo-humano { fill: #2b1f2b; }
 .fluxo-bloco.estado-rodando { stroke: #e0af68; stroke-dasharray: 6 4; }
+.fluxo-bloco.estado-esperando { stroke: #7aa2f7; stroke-dasharray: 2 4; }
 .fluxo-bloco.estado-ok { stroke: #9ece6a; stroke-width: 2.5; }
 .fluxo-bloco.estado-falhou { stroke: #f7768e; stroke-width: 2.5; }
 .fluxo-bloco.estado-pulado { opacity: 0.45; }
@@ -2227,6 +2228,52 @@ body {
 .tabela-comparacao th, .tabela-comparacao td { border-bottom: 1px solid var(--color-border); padding: .25rem .6rem; text-align: left; }
 .rastro-lado-a-lado { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
 @media (max-width: 900px) { .rastro-lado-a-lado { grid-template-columns: 1fr; } }
+/* F25.1m: visor quadro a quadro das capturas, com a linha do tempo dos passos */
+.quadros { border: 1px solid var(--color-border); border-radius: 8px; padding: .75rem; margin: 0 0 1rem; }
+.quadros:focus-visible { outline: 2px solid var(--color-accent, #4c8dff); outline-offset: 2px; }
+.quadros h4 { margin: 0 0 .5rem; }
+.quadros-controles { display: flex; gap: .4rem; align-items: center; flex-wrap: wrap; }
+.quadros-barra { flex: 1 1 10rem; min-width: 8rem; }
+.quadros-legenda { margin: .4rem 0; font-variant-numeric: tabular-nums; }
+.quadros-imagem { display: flex; justify-content: center; align-items: center; min-height: 12rem;
+  background: var(--color-bg-secondary); border-radius: 6px; overflow: hidden; }
+.quadros-imagem img { max-width: 100%; max-height: 60vh; object-fit: contain; display: block; }
+.quadros-tempo { position: relative; height: 3.5rem; margin-top: .6rem; border-bottom: 1px solid var(--color-border); }
+.quadros-passo { position: absolute; bottom: 0; min-width: 3px; padding: 0; border: 0; border-radius: 2px 2px 0 0;
+  background: #4c8dff; opacity: .75; cursor: pointer; }
+.quadros-passo:hover, .quadros-passo:focus-visible { opacity: 1; outline: 2px solid var(--color-accent, #4c8dff); }
+.quadros-pensamento { background: #8a63d2; }
+.quadros-ferramenta { background: #2f9e6e; }
+.quadros-aprovacao { background: #c98a1b; }
+.quadros-cursor { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--color-text-primary); pointer-events: none; }
+.quadros-dica { font-size: .8rem; margin: .4rem 0 0; }
+/* F25.1l: diff de edição de arquivo (linha do tempo e cartão de aprovação) */
+.diff {
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin: var(--space-2) 0;
+}
+.diff-resumo {
+  padding: var(--space-1) var(--space-2);
+  font-size: 0.85em;
+  background: var(--color-bg-secondary);
+}
+.diff-corpo {
+  margin: 0;
+  padding: var(--space-2);
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.85em;
+  line-height: 1.4;
+}
+.diff-corpo span { display: block; white-space: pre; }
+.diff-mais { color: var(--color-status-success); }
+.diff-corpo .diff-mais { background: color-mix(in srgb, var(--color-status-success) 12%, transparent); }
+.diff-menos { color: var(--color-status-error); }
+.diff-corpo .diff-menos { background: color-mix(in srgb, var(--color-status-error) 12%, transparent); }
+.diff-bloco { opacity: 0.7; }
+.diff-arquivo { font-weight: 600; }
 
 /* F37.23 e F37.24: seletor de modelo e raciocínio, e o raciocínio dobrado */
 .model-picker {

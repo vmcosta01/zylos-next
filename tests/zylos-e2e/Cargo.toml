@@ -17,9 +17,13 @@ tempfile = { workspace = true }
 futures = { workspace = true }
 zylos-gateway = { path = "../../apps/zylos-gateway" }
 zylos-evidence-ledger = { workspace = true }
-zylos-ferramentas = { workspace = true, features = ["memoria"] }
+zylos-ferramentas = { workspace = true, features = ["memoria", "navegador"] }
+zylos-rastreador = { workspace = true }
+tokio-util = "0.7"
 zylos-pensar = { workspace = true }
 zylos-rag = { workspace = true }
+zylos-grafo = { workspace = true }
+zylos-agente = { workspace = true }
 axum = { workspace = true }
 
 # O provedor falso do benchmark tem testes de unidade; `cargo test -p zylos-e2e` roda.
