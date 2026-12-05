@@ -70,7 +70,10 @@ jobs:
       run:
         # Mesmo motivo do noturno.yml: `bash` no PC cai no WSL; Git Bash pelo nome 8.3.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    timeout-minutes: 60
+    # O PC tem um runner só e os pedidos rodam um por vez: um pedido pendurado na GhostCLI
+    # segurava a fila inteira por até 1 h. Nos últimos 40 pedidos o mais longo que deu certo
+    # levou 8 min (e o tempo por chamada ao modelo é 10 min, abaixo).
+    timeout-minutes: 15
     # Nada de pedidos aqui: o GitHub imprime este bloco no cabeçalho de cada passo.
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}

@@ -1,0 +1,27 @@
+# Porte em Rust das regras puras do protocolo MHS de hardware (normalização, checagem de escrita, blocos, config) do QwenLM/Qwen-MM-Plugins (Apache-2.0), F39.109
+# F39.109, como plugin (componente WebAssembly do mundo zylos:skill/skill). Fora do workspace:
+# `cargo xtask plugins` compila para wasm32-unknown-unknown e grava o componente em
+# crates/zylos-sandbox/tests/plugins/qwen-mm-mhs.wasm.
+[package]
+name = "zylos-plugin-qwen-mm-mhs"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = "0.57"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]

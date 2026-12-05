@@ -1,0 +1,1465 @@
+{
+  "versao": 1,
+  "skill": "qwen_mm_nifti",
+  "original": "processo: python3 adaptador.py",
+  "origem_sha256": null,
+  "regras_http": [],
+  "cases": [
+    {
+      "id": "c001",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {}
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "uniform_interior",
+            3,
+            [
+              25,
+              50,
+              74
+            ],
+            null
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c002",
+      "entrada": {
+        "axis_size": 5,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "num_slices": 7
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "uniform_interior",
+            7,
+            [
+              0,
+              1,
+              2,
+              3,
+              4
+            ],
+            null
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c003",
+      "entrada": {
+        "axis_size": 256,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "num_slices": 20
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "uniform_interior",
+            20,
+            [
+              12,
+              24,
+              36,
+              49,
+              61,
+              73,
+              85,
+              97,
+              109,
+              121,
+              134,
+              146,
+              158,
+              170,
+              182,
+              194,
+              206,
+              219,
+              231,
+              243
+            ],
+            null
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c004",
+      "entrada": {
+        "axis_size": 1,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "num_slices": 1
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "uniform_interior",
+            1,
+            [
+              0
+            ],
+            null
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c005",
+      "entrada": {
+        "axis_size": 64,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "num_slices": 21
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "num_slices must be between 1 and 20"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c006",
+      "entrada": {
+        "axis_size": 64,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "num_slices": true
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "num_slices must be an integer"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c007",
+      "entrada": {
+        "axis_size": 64,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "num_slices": 2.0
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "num_slices must be an integer"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c008",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_indices": [
+            5,
+            5,
+            99,
+            0
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "indices",
+            4,
+            [
+              5,
+              99,
+              0
+            ],
+            null
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c009",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_indices": [
+            100
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "NIfTI slice index 100 is outside source axis range 0..99"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c010",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_indices": []
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "slice_indices must be a non-empty list"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c011",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_indices": [
+            1,
+            "2"
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "slice_indices must contain only integers"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c012",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_indices": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "slice_indices accepts at most 20 values"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c013",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_positions": [
+            0,
+            0.5,
+            1
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "positions",
+            3,
+            [
+              0,
+              50,
+              99
+            ],
+            [
+              0.0,
+              0.5,
+              1.0
+            ]
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c014",
+      "entrada": {
+        "axis_size": 11,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_positions": [
+            0.25,
+            0.75,
+            0.05,
+            0.95
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "positions",
+            4,
+            [
+              2,
+              8,
+              0,
+              10
+            ],
+            [
+              0.25,
+              0.75,
+              0.05,
+              0.95
+            ]
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c015",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_positions": [
+            1.5
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "slice_positions values must be finite and between 0 and 1"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c016",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_positions": "0.5"
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "slice_positions must be a non-empty list"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c017",
+      "entrada": {
+        "axis_size": 100,
+        "funcao": "resolve_slice_indices",
+        "opts": {
+          "slice_indices": [
+            1
+          ],
+          "slice_positions": [
+            0.1
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "slice_indices and slice_positions are mutually exclusive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c018",
+      "entrada": {
+        "funcao": "sample_stride",
+        "shape": [
+          10,
+          10,
+          10
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c019",
+      "entrada": {
+        "funcao": "sample_stride",
+        "shape": [
+          512,
+          512,
+          300
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c020",
+      "entrada": {
+        "funcao": "sample_stride",
+        "shape": [
+          1000,
+          1000,
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c021",
+      "entrada": {
+        "funcao": "sample_stride",
+        "shape": [
+          101,
+          99,
+          100
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c022",
+      "entrada": {
+        "funcao": "sample_stride",
+        "shape": [
+          2048,
+          2048,
+          2048
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 21
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c023",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "1"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c024",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "1-3,2"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0,
+            1,
+            2
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c025",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 4,
+        "volumes": " 4 , 1 - 2 "
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            3,
+            0,
+            1
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c026",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "3-1"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "Invalid NIfTI volumes range '3-1'; use values such as '1', '1-3', or '1,3'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c027",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "0"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "NIfTI volume number 0 is outside 1..5"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c028",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "1--2"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "Invalid NIfTI volumes range '1--2'; use values such as '1', '1-3', or '1,3'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c029",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "1,,2"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "Invalid NIfTI volumes range: '1,,2'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c030",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": ""
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "NIfTI volumes must be a non-empty 1-based range"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c031",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": 7
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "NIfTI volumes must be a non-empty 1-based range"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c032",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "x"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "Invalid NIfTI volumes range 'x'; use values such as '1', '1-3', or '1,3'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c033",
+      "entrada": {
+        "funcao": "parse_volumes",
+        "total": 5,
+        "volumes": "6"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "NIfTI volume number 6 is outside 1..5"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c034",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {},
+        "valores": [
+          1,
+          2,
+          3,
+          4,
+          100
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "high": 96.16,
+            "low": 1.04,
+            "method": "exact",
+            "mode": "auto_volume",
+            "observed_max": 100.0,
+            "observed_min": 1.0,
+            "percentiles": [
+              1.0,
+              99.0
+            ],
+            "sample_count": 5,
+            "stride": 1,
+            "voxel_count": 5
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c035",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "percentile_high": 95,
+          "percentile_low": 5
+        },
+        "valores": [
+          0.5,
+          -3,
+          7.25,
+          1000000.0,
+          2
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "high": 800001.4499999998,
+            "low": -2.3,
+            "method": "exact",
+            "mode": "auto_volume",
+            "observed_max": 100.0,
+            "observed_min": 1.0,
+            "percentiles": [
+              5.0,
+              95.0
+            ],
+            "sample_count": 5,
+            "stride": 1,
+            "voxel_count": 5
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c036",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {},
+        "valores": []
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "fallback": "no finite voxels",
+            "high": 1.0,
+            "low": 0.0,
+            "method": "exact",
+            "mode": "auto_volume",
+            "observed_max": 100.0,
+            "observed_min": 1.0,
+            "percentiles": [
+              1.0,
+              99.0
+            ],
+            "sample_count": 5,
+            "stride": 1,
+            "voxel_count": 5
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c037",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "percentile_high": 100,
+          "percentile_low": 0
+        },
+        "valores": [
+          3
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "high": 3.0,
+            "low": 3.0,
+            "method": "exact",
+            "mode": "auto_volume",
+            "observed_max": 100.0,
+            "observed_min": 1.0,
+            "percentiles": [
+              0.0,
+              100.0
+            ],
+            "sample_count": 5,
+            "stride": 1,
+            "voxel_count": 5
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c038",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "percentile_high": 50,
+          "percentile_low": 50
+        },
+        "valores": [
+          1,
+          2
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "NIfTI percentiles must satisfy 0 <= low < high <= 100"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c039",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "percentile_low": "abc"
+        },
+        "valores": [
+          1,
+          2
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "percentile_low must be a finite number"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c040",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "window_center": 40
+        },
+        "valores": [
+          1,
+          2
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "window_center/width require intensity_mode='window'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c041",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "window_preset": "ct_lung"
+        },
+        "valores": [
+          1,
+          2
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "window_preset requires intensity_mode='preset'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c042",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "window",
+          "window_center": 40,
+          "window_width": 80
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "center": 40.0,
+            "high": 80.0,
+            "low": 0.0,
+            "method": "exact",
+            "mode": "window",
+            "observed_max": 100.0,
+            "observed_min": 1.0,
+            "sample_count": 5,
+            "stride": 1,
+            "voxel_count": 5,
+            "width": 80.0
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c043",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "window",
+          "window_center": "40",
+          "window_width": -1
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "window_width must be greater than 0"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c044",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "window",
+          "window_center": 40
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "intensity_mode='window' requires both window_center and window_width"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c045",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "window",
+          "window_center": 1,
+          "window_preset": "ct_bone",
+          "window_width": 2
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "window_preset cannot be combined with intensity_mode='window'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c046",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "preset",
+          "window_preset": "ct_bone"
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "center": 500.0,
+            "high": 1500.0,
+            "low": -500.0,
+            "method": "exact",
+            "mode": "preset",
+            "observed_max": 100.0,
+            "observed_min": 1.0,
+            "preset": "ct_bone",
+            "sample_count": 5,
+            "stride": 1,
+            "voxel_count": 5,
+            "width": 2000.0
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c047",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "preset",
+          "window_preset": "mri"
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "intensity_mode='preset' requires window_preset to be one of: ct_brain, ct_soft_tissue, ct_lung, ct_bone"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c048",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "preset",
+          "window_preset": "ct_brain",
+          "window_width": 3
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "window_center/width cannot be combined with intensity_mode='preset'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c049",
+      "entrada": {
+        "estatisticas": {
+          "method": "exact",
+          "observed_max": 100.0,
+          "observed_min": 1.0,
+          "sample_count": 5,
+          "stride": 1,
+          "voxel_count": 5
+        },
+        "funcao": "resolve_intensity",
+        "opts": {
+          "intensity_mode": "outro"
+        },
+        "valores": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "intensity_mode must be 'auto_volume', 'window', or 'preset'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c050",
+      "entrada": {
+        "config": {
+          "high": 2500.123456789,
+          "low": -1000.5,
+          "method": "exact",
+          "mode": "auto_volume",
+          "observed_max": 3071.0,
+          "observed_min": -1024.0,
+          "percentiles": [
+            1.0,
+            99.0
+          ],
+          "sample_count": 1000,
+          "stride": 1,
+          "voxel_count": 1000
+        },
+        "funcao": "intensity_text",
+        "retornadas": null,
+        "slices": 3
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "**Effective NIfTI intensity configuration**\n- Intensity mode: auto_volume\n- Percentiles requested: 1–99\n- Statistics: exact\n- Finite sample voxels: 1000 / 1000; grid stride 1\n- Observed sample range: [-1024, 3071]\n- Effective display range: [-1000.5, 2500.12]\n- Configured consistently for: 3 resolved slices"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c051",
+      "entrada": {
+        "config": {
+          "center": 40.0,
+          "high": 80.0,
+          "low": 0.0,
+          "method": "sampled",
+          "mode": "window",
+          "observed_max": 3071.0,
+          "observed_min": -1024.0,
+          "sample_count": 1000,
+          "stride": 1,
+          "voxel_count": 1000,
+          "width": 80.0
+        },
+        "funcao": "intensity_text",
+        "retornadas": 2,
+        "slices": 5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "**Effective NIfTI intensity configuration**\n- Intensity mode: window\n- Window center / width: 40 / 80\n- Statistics: sampled (deterministic regular grid)\n- Finite sample voxels: 1000 / 1000; grid stride 1\n- Observed sample range: [-1024, 3071]\n- Effective display range: [0, 80]\n- Configured consistently for: 5 resolved slices\n- Returned before response-size truncation: 2 / 5 slices"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c052",
+      "entrada": {
+        "config": {
+          "center": -600.0,
+          "high": 150.0,
+          "low": -1350.0,
+          "method": "exact",
+          "mode": "preset",
+          "observed_max": 3071.0,
+          "observed_min": null,
+          "preset": "ct_lung",
+          "sample_count": 1000,
+          "stride": 1,
+          "voxel_count": 1000,
+          "width": 1500.0
+        },
+        "funcao": "intensity_text",
+        "retornadas": 4,
+        "slices": 4
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "**Effective NIfTI intensity configuration**\n- Intensity mode: preset\n- Window preset: ct_lung\n- Window center / width: -600 / 1500\n- Statistics: exact\n- Finite sample voxels: 1000 / 1000; grid stride 1\n- Observed sample range: [n/a, 3071]\n- Effective display range: [-1350, 150]\n- Configured consistently for: 4 resolved slices"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c053",
+      "entrada": {
+        "config": {
+          "fallback": "no finite voxels",
+          "high": 0.0,
+          "low": 0.0,
+          "method": "exact",
+          "mode": "auto_volume",
+          "observed_max": 3071.0,
+          "observed_min": -1024.0,
+          "percentiles": [
+            1.0,
+            99.0
+          ],
+          "sample_count": 1000,
+          "stride": 1,
+          "voxel_count": 1000
+        },
+        "funcao": "intensity_text",
+        "retornadas": 0,
+        "slices": 1
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "**Effective NIfTI intensity configuration**\n- Intensity mode: auto_volume\n- Percentiles requested: 1–99\n- Statistics: exact\n- Finite sample voxels: 1000 / 1000; grid stride 1\n- Observed sample range: [-1024, 3071]\n- Effective display range: [0, 0]\n- Configured consistently for: 1 resolved slices\n- Returned before response-size truncation: 0 / 1 slices\n- Fallback: no finite voxels\n- Degenerate range: rendered finite pixels are black"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c054",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": null
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "n/a"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c055",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": 0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "0"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c056",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": 1.5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "1.5"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c057",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": 123456789.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "1.23457e+08"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c058",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": -0.000012345678
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "-1.23457e-05"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c059",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": 0.00001
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "1e-05"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c060",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": 100000
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "100000"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c061",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": 1234567
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "1.23457e+06"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c062",
+      "entrada": {
+        "funcao": "format_number",
+        "valor": 0.1
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "0.1"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c063",
+      "entrada": {
+        "funcao": "nenhuma"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "FuncaoDesconhecidaError",
+        "mensagem": "função desconhecida: 'nenhuma'"
+      },
+      "efeitos": []
+    }
+  ],
+  "instaveis": [],
+  "fingerprint": "d91f2d1ba00a08a2",
+  "gravado_em": "2026-12-04T10:53:14.062454670+00:00"
+}

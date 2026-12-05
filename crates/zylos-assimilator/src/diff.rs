@@ -41,6 +41,12 @@ pub struct Rodada {
     pub casos_fuzz: usize,
 }
 
+/// A gravação lê a mensagem da última linha do stderr do original, sem os espaços das pontas
+/// (`original::ler_erro`); o porte devolve a mensagem crua. Compara as duas do mesmo jeito.
+fn mensagens_iguais(gravada: &str, porte: &str) -> bool {
+    gravada.trim() == porte.trim()
+}
+
 pub fn resultados_iguais(a: &Resultado, b: &Resultado, comparar_mensagem: bool) -> bool {
     match (a, b) {
         (Resultado::Ok { valor: x }, Resultado::Ok { valor: y }) => iguais(x, y),
@@ -53,7 +59,7 @@ pub fn resultados_iguais(a: &Resultado, b: &Resultado, comparar_mensagem: bool) 
                 erro: e2,
                 mensagem: m2,
             },
-        ) => e1 == e2 && (!comparar_mensagem || m1 == m2),
+        ) => e1 == e2 && (!comparar_mensagem || mensagens_iguais(m1, m2)),
         _ => false,
     }
 }

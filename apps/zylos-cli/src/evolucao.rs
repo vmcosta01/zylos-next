@@ -2,7 +2,8 @@
 //!
 //! Fala com as rotas `/api/v1/evolucao/*` do gateway (só quem administra a instalação):
 //! resumo do dia, histórico do conhecimento, propostas para aprovar ou rejeitar e o botão de
-//! voltar atrás (`desfazer <commit>` ou `desfazer --hoje`).
+//! voltar atrás (`desfazer <commit>` ou `desfazer --hoje`); laços de melhoria pausados
+//! (`lacos`, `lacos --descartar <id>`, F36 36.9).
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
@@ -36,6 +37,30 @@ pub enum EvolucaoAcao {
         #[arg(long, conflicts_with = "commit")]
         desde: Option<String>,
     },
+    /// Laços de melhoria pausados (retomam sozinhos na próxima volta, de onde pararam)
+    Lacos {
+        /// Apaga o checkpoint do laço: ele recomeça do zero
+        #[arg(long)]
+        descartar: Option<String>,
+    },
+}
+
+fn linhas_lacos(v: &Value) -> String {
+    let Some(l) = v["lacos"].as_array().filter(|l| !l.is_empty()) else {
+        return "nenhum laço pausado\n".into();
+    };
+    let mut s = String::new();
+    for x in l {
+        s.push_str(&format!(
+            "{}  rodada {}  sem ganho {}  {} recusada(s)  {}\n",
+            x["id"].as_str().unwrap_or("?"),
+            x["rodada"].as_u64().unwrap_or(0),
+            x["sem_ganho"].as_u64().unwrap_or(0),
+            x["recusados"].as_u64().unwrap_or(0),
+            x["atualizado"].as_str().unwrap_or("")
+        ));
+    }
+    s
 }
 
 fn url(base: &str, caminho: &str) -> String {
@@ -212,6 +237,17 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             let n = v["desfeitos"].as_array().map_or(0, Vec::len);
             (v, format!("{n} mudança(s) desfeita(s)\n"))
         }
+        EvolucaoAcao::Lacos { descartar: None } => {
+            let v = get(base, "lacos").await?;
+            let t = linhas_lacos(&v);
+            (v, t)
+        }
+        EvolucaoAcao::Lacos {
+            descartar: Some(id),
+        } => {
+            let v = post(base, &format!("lacos/{}/descartar", id.trim()), json!({})).await?;
+            (v, format!("laço {} descartado\n", id.trim()))
+        }
     };
     if json_saida {
         println!("{}", serde_json::to_string_pretty(&v)?);
@@ -237,6 +273,18 @@ mod testes {
         assert!(l.contains("sozinho (revisor-memoria)"));
         assert!(l.contains("relatórios curtos"));
         assert_eq!(linhas_historico(&json!({})), "nada ainda\n");
+    }
+
+    #[test]
+    fn lacos_listam_rodada() {
+        let v = json!({"lacos": [{"id": "skill-relatorio", "rodada": 4, "sem_ganho": 1,
+            "recusados": 3, "atualizado": "2026-12-04T03:00:00Z"}]});
+        let l = linhas_lacos(&v);
+        assert!(
+            l.contains("skill-relatorio  rodada 4") && l.contains("3 recusada(s)"),
+            "{l}"
+        );
+        assert_eq!(linhas_lacos(&json!({"lacos": []})), "nenhum laço pausado\n");
     }
 
     #[test]

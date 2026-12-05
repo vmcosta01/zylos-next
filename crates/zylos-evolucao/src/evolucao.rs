@@ -59,6 +59,11 @@ impl Pastas {
     pub fn vetos(&self) -> PathBuf {
         self.estado.join("vetos")
     }
+
+    /// Checkpoints dos laços de melhoria em andamento (36.9).
+    pub fn lacos(&self) -> PathBuf {
+        self.estado.join("laco")
+    }
 }
 
 /// O que vai para o livro de evidências a cada mudança aplicada.

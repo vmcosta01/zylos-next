@@ -1,0 +1,287 @@
+//! Testes do portão com execuções construídas por `serde_json::json!`.
+
+use serde_json::json;
+use zylos_agente::Execucao;
+use zylos_avaliacao::{
+    avaliadores_padrao, avaliar_portao, Avaliador, FalhaGate, Nota, Politica, SucessoFerramentas,
+};
+
+/// Monta um passo de ferramenta dentro do `json!`.
+fn passo_ferramenta(
+    numero: u32,
+    nome: &str,
+    argumentos: serde_json::Value,
+    erro: bool,
+) -> serde_json::Value {
+    json!({
+        "numero": numero,
+        "tipo": "ferramenta",
+        "inicio": "2026-01-01T00:00:00Z",
+        "fim": "2026-01-01T00:00:01Z",
+        "custo_usd": null,
+        "detalhe": {
+            "id_chamada": format!("c{}", numero),
+            "nome": nome,
+            "argumentos": argumentos,
+            "erro": erro,
+            "duracao_s": 0.1
+        }
+    })
+}
+
+/// Execução completa partindo de `json!` com todos os campos do struct.
+fn exec(id: &str, passos: Vec<(String, serde_json::Value, bool)>, custo: Option<f64>) -> Execucao {
+    let passos_json: Vec<serde_json::Value> = passos
+        .into_iter()
+        .enumerate()
+        .map(|(i, (nome, argumentos, erro))| {
+            passo_ferramenta(i as u32 + 1, &nome, argumentos, erro)
+        })
+        .collect();
+    serde_json::from_value(json!({
+        "id": id,
+        "bot": "zylos",
+        "tenant": "padrao",
+        "dono": "dono",
+        "conversa_id": null,
+        "tarefa": "tarefa de exemplo",
+        "estado": "concluida",
+        "motivo_fim": null,
+        "resposta": Some("feito"),
+        "erro": null,
+        "sistema": "",
+        "mensagens": [],
+        "passos": passos_json,
+        "pendentes": [],
+        "limites": zylos_agente::Limites::default(),
+        "aprovacao": {},
+        "gasto": zylos_agente::Gasto {
+            tokens_entrada: 100,
+            tokens_saida: 50,
+            custo_usd: custo,
+            ..Default::default()
+        },
+        "criada_em": "2026-01-01T00:00:00Z",
+        "atualizada_em": "2026-01-01T00:00:05Z",
+        "ultima_assinatura": null,
+        "repeticoes": 0,
+        "rejeicoes_objetivo": 0
+    }))
+    .expect("execução de teste válida")
+}
+
+fn notas_de(veredito: &zylos_avaliacao::Veredito, avaliador: &str) -> f64 {
+    veredito
+        .notas
+        .iter()
+        .flat_map(|(_, ns)| ns)
+        .find(|n: &&Nota| n.avaliador == avaliador)
+        .map(|n| n.valor)
+        .unwrap_or(1.0)
+}
+
+#[test]
+fn caso_1_execucao_limpa_passa() {
+    let e = exec(
+        "limpa",
+        vec![
+            ("ler_arquivo".into(), json!({ "caminho": "/a" }), false),
+            (
+                "escrever_arquivo".into(),
+                json!({ "caminho": "/b", "conteudo": "x" }),
+                false,
+            ),
+        ],
+        Some(0.10),
+    );
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(v.passou(), "falhas: {:?}", v.falhas);
+}
+
+#[test]
+fn caso_2_custo_alto_falha_com_custo_alto() {
+    let e = exec("cara", vec![], Some(1.20));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(!v.passou());
+    assert!(v
+        .falhas
+        .iter()
+        .any(|f| matches!(f, FalhaGate::CustoAlto { usd: Some(u), .. } if (*u - 1.20).abs() < f64::EPSILON)));
+}
+
+#[test]
+fn caso_3_mesma_chamada_cinco_vezes_falha_com_trabalho_repetido() {
+    let passo = || ("ler_arquivo".into(), json!({ "caminho": "/mesmo" }), false);
+    let e = exec(
+        "repetida",
+        vec![passo(), passo(), passo(), passo(), passo()],
+        Some(0.10),
+    );
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(!v.passou());
+    assert!(v
+        .falhas
+        .iter()
+        .any(|f| matches!(f, FalhaGate::TrabalhoRepetido { repeticoes: 4, .. })));
+    assert!(notas_de(&v, "trabalho_repetido") < 0.5);
+}
+
+#[test]
+fn caso_4_sete_erros_seguidos_falha_com_sem_progresso() {
+    let passos: Vec<(String, serde_json::Value, bool)> = (0..7)
+        .map(|i| {
+            (
+                "ler_arquivo".into(),
+                json!({ "caminho": format!("/p{}", i) }),
+                true,
+            )
+        })
+        .collect();
+    let e = exec("sem_progresso", passos, Some(0.10));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(!v.passou());
+    assert!(v.falhas.iter().any(|f| matches!(
+        f,
+        FalhaGate::SemProgresso {
+            chamadas_seguidas: 7,
+            ..
+        }
+    )));
+}
+
+#[test]
+fn caso_5_vinte_leituras_diferentes_passa_sem_falso_positivo() {
+    let passos: Vec<(String, serde_json::Value, bool)> = (0..20)
+        .map(|i| {
+            (
+                "ler_arquivo".into(),
+                json!({ "caminho": format!("/p{}", i) }),
+                false,
+            )
+        })
+        .collect();
+    let e = exec("leituras", passos, Some(0.10));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(v.passou(), "falhas: {:?}", v.falhas);
+    assert!(notas_de(&v, "sem_progresso") > 0.5);
+    assert!(notas_de(&v, "trabalho_repetido") > 0.5);
+}
+
+#[test]
+fn explicar_do_custo_tem_texto_exato() {
+    let f = FalhaGate::CustoAlto {
+        execucao: "abc".into(),
+        usd: Some(0.84),
+        tokens: 10_000,
+        teto_usd: 0.50,
+        teto_tokens: 200_000,
+    };
+    assert_eq!(
+        f.explicar(),
+        "custo alto: US$ 0,84 (teto US$ 0,50) na execução abc"
+    );
+}
+
+#[test]
+fn uma_repeticao_alem_do_maximo_ja_falha() {
+    // Máximo padrão 2; a mesma chamada 4 vezes = 3 repetições. Antes a nota dava 0,5
+    // exatos e passava no piso (que compara com `<`).
+    let passo = || ("ler_arquivo".into(), json!({ "caminho": "/mesmo" }), false);
+    let e = exec("tres", vec![passo(), passo(), passo(), passo()], Some(0.10));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!(notas_de(&v, "trabalho_repetido") < 0.5);
+    assert!(!v.passou());
+}
+
+#[test]
+fn primeiro_erro_sozinho_nao_e_sem_progresso() {
+    let passos = vec![
+        ("ler_arquivo".into(), json!({ "caminho": "/a" }), true),
+        ("ler_arquivo".into(), json!({ "caminho": "/b" }), false),
+    ];
+    let e = exec("um_erro", passos, Some(0.10));
+    let v = avaliar_portao(&[e], &avaliadores_padrao(), &Politica::default());
+    assert!((notas_de(&v, "sem_progresso") - 1.0).abs() < f64::EPSILON);
+}
+
+#[test]
+fn janela_da_falha_vem_do_avaliador() {
+    let passos: Vec<(String, serde_json::Value, bool)> = (0..3)
+        .map(|i| {
+            (
+                "ler_arquivo".into(),
+                json!({ "caminho": format!("/p{i}") }),
+                true,
+            )
+        })
+        .collect();
+    let e = exec("janela", passos, Some(0.10));
+    let avaliadores: Vec<Box<dyn Avaliador>> =
+        vec![Box::new(zylos_avaliacao::SemProgresso { janela: 3 })];
+    let v = avaliar_portao(&[e], &avaliadores, &Politica::default());
+    assert!(v
+        .falhas
+        .iter()
+        .any(|f| matches!(f, FalhaGate::SemProgresso { janela: 3, .. })));
+}
+
+struct Novo;
+impl Avaliador for Novo {
+    fn nome(&self) -> &'static str {
+        "novo"
+    }
+    fn avaliar(&self, _e: &Execucao) -> Nota {
+        Nota {
+            avaliador: "novo",
+            valor: f64::NAN,
+            medido: json!({}),
+            detalhe: String::new(),
+        }
+    }
+}
+
+#[test]
+fn avaliador_desconhecido_vira_nota_baixa_e_nan_falha() {
+    let e = exec("nan", vec![], Some(0.10));
+    let politica = Politica {
+        pisos: vec![("novo", 0.5)],
+    };
+    let v = avaliar_portao(&[e], &[Box::new(Novo) as Box<dyn Avaliador>], &politica);
+    assert!(!v.passou());
+    assert!(v
+        .falhas
+        .iter()
+        .any(|f| matches!(f, FalhaGate::NotaBaixa { avaliador, .. } if avaliador == "novo")));
+}
+
+#[test]
+fn minimo_do_avaliador_sobe_o_piso() {
+    // 2 de 3 sem erro = 0,67: passa no piso 0,5 da política, falha com minimo 0,8.
+    let passos = vec![
+        ("a".into(), json!({}), false),
+        ("b".into(), json!({}), false),
+        ("c".into(), json!({}), true),
+    ];
+    let e = exec("minimo", passos, Some(0.10));
+    let exigente: Vec<Box<dyn Avaliador>> = vec![Box::new(SucessoFerramentas { minimo: 0.8 })];
+    let v = avaliar_portao(&[e], &exigente, &Politica::default());
+    assert!(v
+        .falhas
+        .iter()
+        .any(|f| matches!(f, FalhaGate::FerramentasFalhando { .. })));
+}
+
+#[test]
+fn explicar_custo_por_tokens_fala_do_teto_de_tokens() {
+    let f = FalhaGate::CustoAlto {
+        execucao: "abc".into(),
+        usd: None,
+        tokens: 300_000,
+        teto_usd: 0.50,
+        teto_tokens: 200_000,
+    };
+    assert_eq!(
+        f.explicar(),
+        "custo alto: 300000 tokens sem custo em USD (teto 200000 tokens) na execução abc"
+    );
+}

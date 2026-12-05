@@ -16768,6 +16768,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-avaliacao"
+version = "1.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "zylos-agente",
+]
+
+[[package]]
 name = "zylos-browser"
 version = "1.0.0"
 dependencies = [
@@ -17007,6 +17018,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-evidence-ledger",
+ "zylos-risco-comando",
 ]
 
 [[package]]

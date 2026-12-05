@@ -297,9 +297,11 @@ mod testes {
     }
 }
 
-/// Teto de custo por laço: reserva uma fatia do diário e só confirma o gasto real.
 /// 36.5 — Teto de custo por laço, separado do teto diário. Reserva o sub-teto inteiro do
 /// diário ao abrir e confirma só o gasto real ao fechar (a sobra volta ao dia).
+///
+/// Feche sempre ([`crate::laco::rodar_laco`] fecha em todos os caminhos). Se o processo cair
+/// com o laço aberto, a reserva fica presa só até o dia virar (o estado do diário é por dia).
 #[derive(Debug)]
 #[must_use = "feche o orçamento do laço"]
 pub struct OrcamentoLaco {

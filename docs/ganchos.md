@@ -93,6 +93,22 @@ Resposta em JSON (tudo opcional):
 a ação é barrada (uma regra que não roda não pode virar "passa"). Para seguir com aviso, use
 `se_falhar = "seguir"`.
 
+**Fim do turno nunca prende o agente (F39.52).** No `fim_turno`, uma regra que **falha** (revisor
+não conectado, servidor fora do ar, tempo esgotado) nunca manda continuar: o turno termina e o
+rastro mostra o aviso. Sem pausa, o zylos espera a regra no máximo **10 s** (mesmo com
+`tempo_limite_s` maior). Para esperar uma pessoa revisar de verdade, ponha `pausa = true`: aí o
+turno espera até o `tempo_limite_s` da regra (no máximo 1800 s). `pausa` só vale em `fim_turno`.
+
+```toml
+[[gancho]]
+nome = "revisão humana antes de terminar"
+evento = "fim_turno"
+tipo = "comando"
+comando = "minha-revisao --esperar"
+pausa = true
+tempo_limite_s = 900
+```
+
 ## Exemplos
 
 ```toml

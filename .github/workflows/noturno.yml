@@ -227,6 +227,13 @@ jobs:
           # available in rlib format" (o crate muda a cada vez; com -j 1 passa,
           # conferido no PC). Se a primeira passada cair, os exemplos vão com -j 1.
           cargo build -q -p zylos-exemplos --examples || cargo build -q -j 1 -p zylos-exemplos --examples
+          cargo build -q -p zylos-avaliacao --bin zylos-portao || cargo build -q -j 1 -p zylos-avaliacao --bin zylos-portao
+          # F39.8: os exemplos gravam as execuções aqui; o portão diz o motivo com nome
+          # (custo alto, trabalho repetido, sem progresso, ferramentas falhando).
+          execs="$RUNNER_TEMP/zylos-noturno/execucoes"
+          command -v cygpath >/dev/null && execs="$(cygpath -m "$execs")"
+          rm -rf "$execs" && mkdir -p "$execs"
+          export ZYLOS_NOTURNO_EXECUCOES="$execs"
           falhas=0
           for e in $(sed -n 's/^name = "\([0-9][0-9]_[a-z_]*\)"/\1/p' examples/Cargo.toml); do
             echo "## $e" | tee -a noturno.log
@@ -245,6 +252,13 @@ jobs:
               falhas=$((falhas + 1))
             fi
           done
+          if "$CARGO_TARGET_DIR/debug/zylos-portao" "$execs" > portao.txt 2>&1; then
+            echo "ok portão de qualidade ($(find "$execs" -name '*.json' | wc -l) execuções)" >> resumo.txt
+          else
+            echo "FALHOU portão de qualidade:" >> resumo.txt
+            cat portao.txt >> resumo.txt
+            falhas=$((falhas + 1))
+          fi
           cat resumo.txt
           [ "$falhas" -eq 0 ]
       - name: Limpa a pasta do teste
