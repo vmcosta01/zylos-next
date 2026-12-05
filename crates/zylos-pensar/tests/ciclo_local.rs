@@ -147,10 +147,8 @@ async fn ollama_dormir_confirma_descarregamento() {
 
 #[tokio::test]
 async fn porta_sem_servidor() {
-    // Encontra uma porta livre
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let porta = listener.local_addr().unwrap().port();
-    drop(listener);
+    // Porta 1 em 127.0.0.1: conexão recusada, sem a corrida de liberar e reusar uma porta.
+    let porta = 1;
 
     let cli = Client::new();
     let endereco = format!("http://127.0.0.1:{}/v1", porta);

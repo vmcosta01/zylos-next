@@ -13,7 +13,7 @@ use axum::{
     Json, Router,
 };
 use serde::Deserialize;
-use tokio::sync::Mutex;
+use std::sync::Mutex;
 
 // -----------------------------------------------------------------------------
 // Configuração pública
@@ -66,13 +66,19 @@ pub struct Tempos {
 }
 
 pub fn tempos_esperados(cfg: &Config, tokens_prompt: u32) -> Tempos {
+    tempos_esperados_com_limite(cfg, tokens_prompt, None)
+}
+
+/// Como [`tempos_esperados`], mas aplicando o `max_tokens` do pedido, como a rota faz.
+pub fn tempos_esperados_com_limite(cfg: &Config, tokens_prompt: u32, max_tokens: Option<u32>) -> Tempos {
     let prompt_efetivo = tokens_prompt.saturating_sub(cfg.tokens_em_cache);
     let prompt_ms = (prompt_efetivo as f64 / cfg.prefill_tokens_por_segundo) * 1000.0;
-    let predicted_ms = (cfg.tokens_resposta as f64 / cfg.tokens_por_segundo) * 1000.0;
+    let n_resp = max_tokens.map_or(cfg.tokens_resposta, |m| m.min(cfg.tokens_resposta));
+    let predicted_ms = (n_resp as f64 / cfg.tokens_por_segundo) * 1000.0;
     Tempos {
         prompt_n: tokens_prompt,
         prompt_ms,
-        predicted_n: cfg.tokens_resposta,
+        predicted_n: n_resp,
         predicted_ms,
     }
 }
@@ -147,17 +153,14 @@ impl ModeloFalso {
     }
 
     pub fn contadores(&self) -> Contadores {
-        // Sem bloquear: tentamos pegar o lock; se não der, devolvemos default.
-        match self.estado.try_lock() {
-            Ok(guard) => Contadores {
-                pedidos_chat: guard.pedidos_chat,
-                sonos: guard.sonos,
-                despertares: guard.despertares,
-                dormindo: guard.dormindo,
-                carregando: guard.carregando
-                    && guard.instante_carga.elapsed() < guard.cfg.tempo_carga,
-            },
-            Err(_) => Contadores::default(),
+        let guard = self.estado.lock().unwrap();
+        Contadores {
+            pedidos_chat: guard.pedidos_chat,
+            sonos: guard.sonos,
+            despertares: guard.despertares,
+            dormindo: guard.dormindo,
+            carregando: guard.carregando
+                && guard.instante_carga.elapsed() < guard.cfg.tempo_carga,
         }
     }
 }
@@ -189,7 +192,7 @@ fn app_router(estado: EstadoCompartilhado) -> Router {
 
 /// Retorna o "status" atual considerando tempo de carga.
 async fn status_atual(estado: &EstadoCompartilhado) -> (&'static str, bool) {
-    let guard = estado.lock().await;
+    let guard = estado.lock().unwrap();
     if guard.dormindo {
         return ("sleeping", true);
     }
@@ -225,7 +228,7 @@ async fn rota_health(State(estado): State<EstadoCompartilhado>) -> Response {
 
 async fn rota_models(State(estado): State<EstadoCompartilhado>) -> Json<serde_json::Value> {
     let modelo = {
-        let guard = estado.lock().await;
+        let guard = estado.lock().unwrap();
         guard.cfg.modelo.clone()
     };
     Json(serde_json::json!({
@@ -247,7 +250,7 @@ async fn rota_chat(
 ) -> Response {
     // Verifica estado antes de processar.
     {
-        let mut guard = estado.lock().await;
+        let mut guard = estado.lock().unwrap();
         // Atualiza carregando se o tempo já passou.
         if guard.carregando && guard.instante_carga.elapsed() >= guard.cfg.tempo_carga {
             guard.carregando = false;
@@ -273,7 +276,7 @@ async fn rota_chat(
     let tokens_prompt = contar_tokens_prompt(&mensagens);
 
     let (cfg, max_tokens_req) = {
-        let guard = estado.lock().await;
+        let guard = estado.lock().unwrap();
         (guard.cfg.clone(), req.max_tokens)
     };
 
@@ -305,15 +308,7 @@ async fn rota_chat(
                     "index": 0,
                     "delta": { "role": "assistant" },
                     "finish_reason": null
-                }],
-                "timings": {
-                    "prompt_n": tokens_prompt,
-                    "prompt_ms": prompt_ms,
-                    "predicted_n": tokens_resposta,
-                    "predicted_ms": predicted_ms,
-                    "prompt_per_second": if prompt_ms > 0.0 { (tokens_prompt as f64 * 1000.0) / prompt_ms } else { 0.0 },
-                    "predicted_per_second": if predicted_ms > 0.0 { (tokens_resposta as f64 * 1000.0) / predicted_ms } else { 0.0 }
-                }
+                }]
             });
             yield Ok::<_, std::convert::Infallible>(
                 Event::default().data(serde_json::to_string(&role_chunk).unwrap())
@@ -433,14 +428,14 @@ async fn rota_sleep(
     State(estado): State<EstadoCompartilhado>,
     Query(_q): Query<SleepQuery>,
 ) -> StatusCode {
-    let mut guard = estado.lock().await;
+    let mut guard = estado.lock().unwrap();
     guard.dormindo = true;
     guard.sonos = guard.sonos.saturating_add(1);
     StatusCode::OK
 }
 
 async fn rota_wake_up(State(estado): State<EstadoCompartilhado>) -> StatusCode {
-    let mut guard = estado.lock().await;
+    let mut guard = estado.lock().unwrap();
     guard.dormindo = false;
     guard.carregando = true;
     guard.instante_carga = Instant::now();
@@ -450,7 +445,7 @@ async fn rota_wake_up(State(estado): State<EstadoCompartilhado>) -> StatusCode {
 
 async fn rota_is_sleeping(State(estado): State<EstadoCompartilhado>) -> Json<serde_json::Value> {
     let dormindo = {
-        let guard = estado.lock().await;
+        let guard = estado.lock().unwrap();
         guard.dormindo
     };
     Json(serde_json::json!({ "is_sleeping": dormindo }))

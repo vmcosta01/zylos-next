@@ -137,7 +137,7 @@ impl Legendas {
 
     /// Quantas legendas estão no cache (para teste e rastro).
     pub fn em_cache(&self) -> usize {
-        self.cache.lock().unwrap().len()
+        self.cache.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 
     async fn processar_partes(
@@ -306,7 +306,7 @@ mod testes {
         }
     }
 
-    fn img_base64(conteudo: &str) -> String {
+    fn base64_falso(conteudo: &str) -> String {
         use sha2::{Digest, Sha256};
         let mut h = Sha256::new();
         h.update(conteudo.as_bytes());
@@ -325,7 +325,7 @@ mod testes {
                 Parte::texto("veja isso: "),
                 Parte::Imagem {
                     mime: "image/png".into(),
-                    base64: img_base64("gato"),
+                    base64: base64_falso("gato"),
                 },
                 Parte::texto(" agora acabou."),
             ],
@@ -352,7 +352,7 @@ mod testes {
         let leg = Arc::new(LegendadorFalso::novo(Ok("mesma foto".to_string())));
         let legendas = Legendas::novo(leg.clone());
 
-        let base = img_base64("repetida");
+        let base = base64_falso("repetida");
         let mensagens = vec![
             Mensagem::Usuario {
                 partes: vec![Parte::Imagem {
@@ -389,7 +389,7 @@ mod testes {
         let mensagens = vec![Mensagem::Usuario {
             partes: vec![Parte::Imagem {
                 mime: "image/png".into(),
-                base64: img_base64("erro"),
+                base64: base64_falso("erro"),
             }],
         }];
 
@@ -421,11 +421,11 @@ mod testes {
             partes: vec![
                 Parte::Imagem {
                     mime: "image/png".into(),
-                    base64: img_base64("img1"),
+                    base64: base64_falso("img1"),
                 },
                 Parte::Imagem {
                     mime: "image/png".into(),
-                    base64: img_base64("img2"),
+                    base64: base64_falso("img2"),
                 },
             ],
         }];
@@ -465,7 +465,7 @@ mod testes {
             id_chamada: "chamada-123".to_string(),
             partes: vec![Parte::Imagem {
                 mime: "image/png".into(),
-                base64: img_base64("ferramenta"),
+                base64: base64_falso("ferramenta"),
             }],
             erro: true,
         }];
@@ -495,7 +495,7 @@ mod testes {
         let leg = LegendadorCerebro::novo(cerebro);
 
         let resultado = leg
-            .legendar("image/png", &img_base64("qualquer"))
+            .legendar("image/png", &base64_falso("qualquer"))
             .await
             .expect("não deveria falhar");
 
@@ -505,6 +505,6 @@ mod testes {
             "deveria cortar exatamente em 1200 caracteres"
         );
         // Garante que não quebrou UTF-8: se compila e chars().count() funciona, está válido
-        assert!(resultado.ends_with(' ') || !resultado.is_empty());
+        assert!(!resultado.is_empty());
     }
 }

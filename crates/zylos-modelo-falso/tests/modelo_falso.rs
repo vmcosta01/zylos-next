@@ -8,56 +8,6 @@ use zylos_modelo_falso::{tempos_esperados, Config, ModeloFalso};
 // Helper HTTP/1.1 mínimo usando TcpStream (Connection: close)
 // -----------------------------------------------------------------------------
 
-async fn http_async(metodo: &str, url: &str, corpo: Option<&str>) -> (u16, String) {
-    // "http://host:porta/caminho?consulta"
-    let resto = url.strip_prefix("http://").expect("só http://");
-    let (autoridade, path_query) = match resto.find('/') {
-        Some(i) => (&resto[..i], resto[i..].to_string()),
-        None => (resto, "/".to_string()),
-    };
-    let (host, port) = match autoridade.rsplit_once(':') {
-        Some((h, p)) => (h, p.parse::<u16>().expect("porta")),
-        None => (autoridade, 80),
-    };
-
-    let mut stream = TcpStream::connect((host, port)).await.unwrap();
-    stream.set_nodelay(true).unwrap();
-
-    let mut req =
-        format!("{metodo} {path_query} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n");
-    if let Some(c) = corpo {
-        req.push_str(&format!(
-            "Content-Type: application/json\r\nContent-Length: {}\r\n",
-            c.len()
-        ));
-        req.push_str("\r\n");
-        req.push_str(c);
-    } else {
-        req.push_str("\r\n");
-    }
-
-    stream.write_all(req.as_bytes()).await.unwrap();
-
-    let mut buf = Vec::new();
-    stream.read_to_end(&mut buf).await.unwrap();
-
-    let texto = String::from_utf8_lossy(&buf).into_owned();
-
-    // Separa cabeçalho e corpo pelo primeiro "\r\n\r\n"
-    let mut parts = texto.splitn(2, "\r\n\r\n");
-    let cabecalho = parts.next().unwrap_or("");
-    let corpo_resposta = parts.next().unwrap_or("").to_string();
-
-    let linha_status = cabecalho.lines().next().unwrap_or("");
-    let status: u16 = linha_status
-        .split_whitespace()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-
-    (status, corpo_resposta)
-}
-
 // Não queremos depender de `url` no workspace; reimplementamos um parser bem simples.
 // Para manter o helper acima compilando, substituímos `url::Url` por uma versão manual.
 struct UrlSimples {
@@ -124,12 +74,6 @@ async fn http_async_simples(metodo: &str, url: &str, corpo: Option<&str>) -> (u1
     (status, corpo_resposta)
 }
 
-// Re-exporta o helper com o parser simples, ignorando a versão com `url::Url`.
-#[allow(dead_code)]
-async fn http_async_wrap(metodo: &str, url: &str, corpo: Option<&str>) -> (u16, String) {
-    http_async_simples(metodo, url, corpo).await
-}
-
 // -----------------------------------------------------------------------------
 // Testes
 // -----------------------------------------------------------------------------
@@ -152,7 +96,10 @@ async fn test_1_tempo_carga() {
     assert!(corpo.contains("loading"));
 
     // Aguarda ~400 ms e verifica 200.
-    tokio::time::sleep(Duration::from_millis(400) - inicio.elapsed()).await;
+    let restante = Duration::from_millis(400).saturating_sub(inicio.elapsed());
+    if !restante.is_zero() {
+        tokio::time::sleep(restante).await;
+    }
     let (status, corpo) =
         http_async_simples("GET", &format!("{}/health", servidor.base()), None).await;
     assert_eq!(status, 200, "esperado 200 após carga, corpo: {corpo}");
@@ -271,7 +218,7 @@ async fn test_3_chat_com_stream() {
             }
         })
         .collect();
-    assert!(!conteudos.is_empty(), "nenhum chunk de conteúdo");
+    assert_eq!(conteudos.len(), 16, "esperado 16 chunks de conteúdo, obtido {}", conteudos.len());
 
     // Penúltimo deve ter finish_reason = "stop"
     let penultimo: serde_json::Value = serde_json::from_str(&eventos[eventos.len() - 2]).unwrap();
