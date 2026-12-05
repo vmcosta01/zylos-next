@@ -86,8 +86,8 @@ cargo test -p zylos-model-config
 
 ## Related Documents
 
-- **Playbook:** [pb-model-tier-strategy.md](../../playbooks/pb-model-tier-strategy.md)
-- **Runbook:** [rb-zylos-model-config.md](../../runbooks/rb-zylos-model-config.md)
-- **POP:** [pop-model-fallback.md](../../playbooks/pop-model-fallback.md)
-- **Implementation Plan:** [IMPLEMENTATION_PLAN_DETAILED.md](../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.3
-- **Document Compliance:** [DOCUMENT_COMPLIANCE_FASE9.md](../../docs/DOCUMENT_COMPLIANCE_FASE9.md)
+- **Playbook:** [pb-model-tier-strategy.md](../../../playbooks/pb-model-tier-strategy.md)
+- **Runbook:** [rb-zylos-model-config.md](../../../runbooks/rb-zylos-model-config.md)
+- **POP:** [pop-model-fallback.md](../../../playbooks/pop-model-fallback.md)
+- **Implementation Plan:** [IMPLEMENTATION_PLAN_DETAILED.md](../../../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.3
+- **Document Compliance:** [DOCUMENT_COMPLIANCE_FASE9.md](../../../docs/DOCUMENT_COMPLIANCE_FASE9.md)

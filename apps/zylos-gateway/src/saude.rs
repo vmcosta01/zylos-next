@@ -1,0 +1,117 @@
+//! F18.8: saúde detalhada, para a bandeja do desktop e o supervisor do daemon.
+//!
+//! `GET /api/v1/health` continua público e curto (só diz que o gateway responde). O detalhe
+//! (`GET /api/v1/health/detalhada`) conta o que existe na instalação, então só quem a
+//! administra lê: `{versao, uptime_s, pasta_dados, bancos: {nome: "ok" | "erro: ..."},
+//! executores, provedores_configurados, pendentes_aprovacao}`. Provedores saem só pelo nome.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+use axum::{extract::State, routing::get, Json, Router};
+use serde_json::{json, Value};
+
+static INICIO: OnceLock<Instant> = OnceLock::new();
+
+/// Marca a subida do gateway (a primeira chamada vale).
+pub fn marcar_inicio() {
+    INICIO.get_or_init(Instant::now);
+}
+
+/// Cada `.db` direto na pasta de dados: abre só para leitura e lê o esquema.
+pub fn bancos_da_pasta(pasta: &Path) -> BTreeMap<String, String> {
+    let mut v = BTreeMap::new();
+    let Ok(ls) = std::fs::read_dir(pasta) else {
+        return v;
+    };
+    for e in ls.flatten() {
+        let p = e.path();
+        if p.extension().is_none_or(|x| x != "db") || !p.is_file() {
+            continue;
+        }
+        let nome = e.file_name().to_string_lossy().into_owned();
+        let estado = rusqlite::Connection::open_with_flags(
+            &p,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .and_then(|c| {
+            c.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
+                r.get::<_, i64>(0)
+            })
+        })
+        .map(|_| "ok".to_string())
+        .unwrap_or_else(|e| format!("erro: {e}"));
+        v.insert(nome, estado);
+    }
+    v
+}
+
+#[derive(Clone)]
+struct Estado {
+    aprovacoes: Arc<zylos_approval::ApprovalStore>,
+}
+
+/// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
+async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado>) -> Json<Value> {
+    let amb = |n: &str| std::env::var(n).ok();
+    let pasta = zylos_pensar::casa_zylos(&amb);
+    let p = pasta.clone();
+    let bancos = tokio::task::spawn_blocking(move || bancos_da_pasta(&p))
+        .await
+        .unwrap_or_default();
+    let op = zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&amb);
+    let executores = zylos_ferramentas::codigo::diagnostico(&op).await;
+    let cfg = zylos_pensar::Config::de(&amb);
+    let provedores = tokio::task::spawn_blocking(move || {
+        zylos_pensar::provedores_com_chave(&cfg, &|n| std::env::var(n).ok())
+    })
+    .await
+    .unwrap_or_default();
+    let pendentes = st.aprovacoes.list_pending().await.map(|v| v.len()).ok();
+    Json(json!({
+        "versao": env!("CARGO_PKG_VERSION"),
+        "uptime_s": INICIO.get().map(|i| i.elapsed().as_secs()),
+        "pasta_dados": pasta,
+        "bancos": bancos,
+        "executores": executores,
+        "provedores_configurados": provedores,
+        "pendentes_aprovacao": pendentes,
+    }))
+}
+
+/// `GET /health/detalhada` (aninhar em `/api/v1`), só para quem administra a instalação.
+pub fn rotas(aprovacoes: Arc<zylos_approval::ApprovalStore>) -> Router {
+    marcar_inicio();
+    Router::new()
+        .route("/health/detalhada", get(detalhada))
+        .route_layer(axum::middleware::from_fn(
+            crate::identidade::so_admin_da_instalacao,
+        ))
+        .with_state(Estado { aprovacoes })
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn banco_bom_e_banco_quebrado() {
+        let d = tempfile::tempdir().unwrap();
+        rusqlite::Connection::open(d.path().join("bom.db"))
+            .unwrap()
+            .execute_batch("CREATE TABLE t(x)")
+            .unwrap();
+        std::fs::write(
+            d.path().join("quebrado.db"),
+            b"isto nao e sqlite, so lixo qualquer",
+        )
+        .unwrap();
+        std::fs::write(d.path().join("notas.txt"), b"x").unwrap();
+        let b = bancos_da_pasta(d.path());
+        assert_eq!(b.len(), 2, "{b:?}");
+        assert_eq!(b["bom.db"], "ok");
+        assert!(b["quebrado.db"].starts_with("erro"), "{b:?}");
+    }
+}

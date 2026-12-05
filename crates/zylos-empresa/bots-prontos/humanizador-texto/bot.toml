@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Humanizador de Texto"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.escrever", "arquivos.editar", "memoria.lembrar", "memoria.buscar", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 60
+max_custo_usd = 2.0

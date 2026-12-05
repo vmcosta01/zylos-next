@@ -7,12 +7,11 @@
 //! - `DELETE /hermes/desktop/relay/tokens/revoke` — revoga (apaga) o dispositivo e seu token
 //!
 //! Só o hash SHA-256 do token e do código é persistido. Banco: `ZYLOS_RELAY_DB`
-//! (padrão `data/relay.db`; `:memory:` nos testes).
+//! (padrão `<pasta de dados>/relay.db`; `:memory:` nos testes).
 
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::identidade::Identidade;
 use crate::identidade::IdentidadeAdmin;
 use axum::{
     extract::State,
@@ -129,20 +128,7 @@ impl RelayStore {
             }
             Connection::open(path)?
         };
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS relay_devices (
-                id TEXT PRIMARY KEY,
-                name TEXT NOT NULL,
-                platform TEXT NOT NULL,
-                token_hash TEXT NOT NULL UNIQUE,
-                paired_at INTEGER NOT NULL,
-                last_seen INTEGER NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS relay_pair_codes (
-                code_hash TEXT PRIMARY KEY,
-                expires_at INTEGER NOT NULL
-            );",
-        )?;
+        zylos_migracoes::aplicar_nomeado(&conn, "relay", MIGRACOES).map(|_| ())?;
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -279,9 +265,9 @@ pub struct RelayState {
 }
 
 impl RelayState {
-    /// Abre `ZYLOS_RELAY_DB` (padrão `data/relay.db`); se falhar, cai para memória.
+    /// Abre `ZYLOS_RELAY_DB` (padrão `<pasta de dados>/relay.db`); se falhar, cai para memória.
     pub fn from_env() -> Self {
-        let path = std::env::var("ZYLOS_RELAY_DB").unwrap_or_else(|_| "data/relay.db".into());
+        let path = crate::dados::caminho_ou("ZYLOS_RELAY_DB", "relay.db");
         let store = RelayStore::open(&path).unwrap_or_else(|e| {
             tracing::warn!(error = ?e, path = %path, "relay: falha ao abrir store, usando memória");
             RelayStore::open(":memory:").expect("sqlite em memória")
@@ -348,7 +334,8 @@ struct PairRequest {
 
 async fn post_pair(
     State(st): State<RelayState>,
-    _quem: Identidade,
+    // O dispositivo entra na instalação: quem pareia é quem a administra (F16, auditoria).
+    _quem: IdentidadeAdmin,
     Json(req): Json<PairRequest>,
 ) -> Response {
     let name = req.device_name.trim();
@@ -409,6 +396,9 @@ pub fn create_relay_router(state: RelayState) -> Router {
         .route("/hermes/desktop/relay/tokens/revoke", delete(delete_revoke))
         .with_state(state)
 }
+
+/// F18.3: as migrações do esquema `relay`, em ordem (versão na tabela `zylos_migracoes`).
+const MIGRACOES: &[&str] = &[include_str!("../migracoes/relay_api/001_inicial.sql")];
 
 #[cfg(test)]
 mod tests {

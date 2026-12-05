@@ -147,6 +147,14 @@ fn sem_simulacao_escondida() {
 const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
     ("skills/", "código que os bots executam (exceção a)"),
     (
+        "crates/zylos-sandbox/src/programa/preludio.",
+        "módulo `zylos` que roda dentro do sandbox WASM no code mode, F30 (exceção a)",
+    ),
+    (
+        "scripts/ghostcli-mcp/",
+        "ajudante do Claude Code no PC do Victor, fora do sistema (#112)",
+    ),
+    (
         "apps/zylos-cockpit/sw.js",
         "service worker do cockpit (exceção b)",
     ),
@@ -177,6 +185,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
     (
         "docs/benchmarks/scripts/gerar_corpus.py",
         "corpus do benchmark (exceção c)",
+    ),
+    (
+        "crates/zylos-assimilator/tests/fixtures/",
+        "skills de origem que o assimilador converte para Rust nos testes, dados de entrada (F33 trilha B, #106)",
     ),
 ];
 

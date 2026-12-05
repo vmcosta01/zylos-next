@@ -50,7 +50,7 @@ O `zylos-gateway` é o ponto de entrada HTTP único do Zylos-Next. Consolida rot
 
 ### 3.1 Build e execução
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo build -p zylos-gateway --release
 ./target/release/zylos-gateway
 ```
@@ -95,7 +95,7 @@ cargo test -p zylos-gateway
 
 ### 4.1 Verificar se compila
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-gateway
 ```
 **Esperado:** `Finished` sem erros.

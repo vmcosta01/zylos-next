@@ -124,7 +124,7 @@ zylos sentinel export --format parquet --output /tmp/sentinel_metrics.parquet
 ## 5. Referências Cruzadas
 
 - **Playbook:** [`playbooks/aiops-anomaly-response.md`](../playbooks/aiops-anomaly-response.md)
-- **SOAR Workflow:** [`docs/soar/runbooks/sentinel-auto-triage.runbook.yaml`](../docs/soar/runbooks/sentinel-auto-triage.runbook.yaml)
+- **SOAR Workflow:** [`docs/soar/soar-sentinel-auto-remediation.md`](../docs/soar/soar-sentinel-auto-remediation.md)
 - **Crate:** `crates/zylos-sentinel/src/lib.rs`
 - **Dashboard:** Grafana → "Sentinel Anomaly Detection"
-- **Runbook relacionado:** [`monitoring-observability.md`](monitoring-observability.md)
+- **Runbook relacionado:** [`docs/soar/runbooks/monitoring-observability.runbook.yaml`](../docs/soar/runbooks/monitoring-observability.runbook.yaml)

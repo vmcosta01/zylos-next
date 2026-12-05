@@ -61,7 +61,7 @@ Total: **27 a 36 semanas** com uma pessoa e agentes de código, ou cerca de meta
 | Busca web | `crates/zylos-search-mcp` | **Só Mock/Failing** | Provedores reais no F2 |
 | `/api/v1/orchestrate` | `apps/zylos-gateway/src/orchestrate_api.rs` | **Respostas de demonstração** | Reescrito sobre o motor no F6 |
 
-**Trabalho local ainda não enviado.** A pasta do Victor no Windows (`C:\Users\Paulo\zylos-next`) tem mudanças em `apps/zylos-daemon` (`main.rs`, `Cargo.toml` e um `local_guard.rs` novo). A primeira tarefa do F0 é enviar isso numa branch e fazer merge antes de qualquer outra coisa, para não haver conflito. (O gateway já tem um `local_guard.rs`; é preciso conferir se o do daemon duplica o dele.)
+**Trabalho local ainda não enviado.** A pasta do Victor no Windows (`zylos-next`) tem mudanças em `apps/zylos-daemon` (`main.rs`, `Cargo.toml` e um `local_guard.rs` novo). A primeira tarefa do F0 é enviar isso numa branch e fazer merge antes de qualquer outra coisa, para não haver conflito. (O gateway já tem um `local_guard.rs`; é preciso conferir se o do daemon duplica o dele.)
 
 **O que já estava pendente no `TASKS.md`** (E2E, benchmark, release notes, tag v1.0.0, Sprint 6.2 do cockpit com SSR, PWA e i18n) foi encaixado assim: E2E, benchmark, release notes e tag vão para o F12; SSR, PWA e i18n do cockpit entram no F3 (só o necessário para o chat ao vivo) e no F12 (o resto). A tag v1.0.0 **não** deve sair antes do F4: sem agente real, um "1.0" passaria uma impressão falsa.
 

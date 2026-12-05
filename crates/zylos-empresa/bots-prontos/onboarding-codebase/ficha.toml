@@ -1,0 +1,24 @@
+id = "onboarding-codebase"
+titulo = "Onboarding de Codebase"
+area = "engenharia"
+prioridade = "P0"
+resumo = "Analisa um repositório desconhecido e gera um guia estruturado com arquitetura, pontos de entrada e convenções."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/codebase-onboarding/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O original gera apenas texto genérico. Este bot integra o resultado com memória persistente entre sessões, indexa o guia gerado para busca semântica e cria um plano de navegação executável a partir da arquitetura descoberta."
+
+[[avaliacao]]
+pedido = "Acabei de clonar este repositório, me ajude a entender a estrutura do projeto."
+contem = ["Visao Geral", "Stack Tecnologica", "Pontos de Entrada", "Mapa de Diretorios"]
+
+[[avaliacao]]
+pedido = "Gere um arquivo de instruções para este projeto."
+contem = ["Estilo de Codigo", "Testes", "Execucao", "Estrutura do Projeto"]
+
+[[avaliacao]]
+pedido = "Quais são as convenções de nomenclatura e como rodo os testes aqui?"
+contem = ["Convencoes", "Tarefas Comuns", "Ciclo de Requisicao"]
+
+[[avaliacao]]
+pedido = "Me mostre o que foi descoberto sobre a arquitetura deste código."
+contem = ["Arquitetura", "Onde Procurar", "Plano de Navegacao"]

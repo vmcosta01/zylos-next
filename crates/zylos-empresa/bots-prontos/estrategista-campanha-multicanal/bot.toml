@@ -1,0 +1,30 @@
+provedor = "padrao"
+nome_exibicao = "Estrategista Multicanal"
+
+[ferramentas]
+permitidas = [
+    "web.buscar",
+    "web.ler",
+    "arquivos.ler",
+    "arquivos.escrever",
+    "arquivos.editar",
+    "documentos.buscar",
+    "agente.delegar",
+    "humano.perguntar",
+    "relogio.agora",
+    "plano.escrever",
+    "plano.atualizar",
+    "memoria.lembrar",
+    "memoria.buscar"
+]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 80
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

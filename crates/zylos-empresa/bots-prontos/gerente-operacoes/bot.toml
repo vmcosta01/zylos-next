@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Gerente de Operações"
+
+[ferramentas]
+permitidas = ["documentos.buscar", "arquivos.ler", "arquivos.escrever", "arquivos.editar", "codigo.executar", "matematica.calcular", "memoria.lembrar", "memoria.buscar", "relogio.agora", "plano.escrever", "plano.atualizar", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 60
+max_custo_usd = 2.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]
