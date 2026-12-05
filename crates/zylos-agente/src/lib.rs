@@ -12,6 +12,7 @@
 
 pub mod agui;
 pub mod ajudantes;
+pub mod arriscada;
 pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
@@ -27,6 +28,7 @@ pub mod ferramentas_texto;
 pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
+pub mod juiz;
 pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
@@ -300,6 +302,7 @@ impl Execucao {
             instrucoes_tocadas: Vec::new(),
             continuacoes_gancho: 0,
             negadas_gancho: Default::default(),
+            negadas_risco: Default::default(),
             escolha: Default::default(),
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
@@ -378,6 +381,9 @@ pub struct Agente {
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
     revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
+    /// F40.7: com juiz, as chamadas sensíveis exigem a declaração `arriscada` e as
+    /// declaradas arriscadas passam por ele (instância limpa) antes da pessoa.
+    juiz_risco: Option<Arc<dyn juiz::Juiz>>,
     /// F37.2: de onde vêm as instruções de projeto (`ZYLOS.md` e companhia).
     instrucoes: Option<instrucoes::Origens>,
     /// Ganchos do dono (F37.3): regras antes e depois das ações.
@@ -425,6 +431,7 @@ impl Agente {
             programas: None,
             juiz: None,
             revisor: None,
+            juiz_risco: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
             observacoes_turnos: 0,
@@ -907,6 +914,14 @@ impl Agente {
     /// primeiro ao revisor; o que ele não libera vai para a pessoa como antes.
     pub fn com_revisor(mut self, r: Arc<dyn revisor::RevisorAprovacao>) -> Self {
         self.revisor = Some(r);
+        self
+    }
+
+    /// F40.7: exige `arriscada` (sem padrão) nas chamadas sensíveis e manda as declaradas
+    /// arriscadas a um juiz limpo antes da pessoa. O juiz nunca libera: nega ou manda para a
+    /// pessoa. O gateway usa [`juiz::JuizLimpo`] com o mesmo cérebro do agente.
+    pub fn com_juiz_risco(mut self, j: Arc<dyn juiz::Juiz>) -> Self {
+        self.juiz_risco = Some(j);
         self
     }
 
@@ -1537,7 +1552,18 @@ impl Agente {
         e.estado = EstadoExecucao::Rodando;
         let inicio = Instant::now();
         let base = e.gasto.base_relogio();
-        let definicoes = self.ferramentas.definicoes();
+        let mut definicoes = self.ferramentas.definicoes();
+        if self.juiz_risco.is_some() {
+            for d in &mut definicoes {
+                if self
+                    .ferramentas
+                    .perfil(&d.nome)
+                    .is_some_and(arriscada::exige)
+                {
+                    arriscada::marcar_esquema(&mut d.esquema);
+                }
+            }
+        }
         let mut vazias = 0u32;
         loop {
             e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
@@ -1644,12 +1670,16 @@ impl Agente {
             }
             // F37.3: os ganchos de `antes_ferramenta` reescrevem antes de tudo (a conversa e o
             // checkpoint guardam a chamada que vai rodar de fato).
+            // F40.7: a declaração de risco sai dos argumentos antes de tudo (nem gancho nem
+            // ferramenta a veem); a conversa guarda a chamada com a declaração, para o modelo
+            // não aprender a omiti-la.
+            let declaracoes = self.separar_declaracoes(e, &mut resposta.chamadas);
             resposta.chamadas = self
                 .ganchos_reescrever(e, std::mem::take(&mut resposta.chamadas))
                 .await;
             e.mensagens.push(Mensagem::Assistente {
                 partes: resposta.partes.clone(),
-                chamadas: resposta.chamadas.clone(),
+                chamadas: arriscada::com_declaracoes(&resposta.chamadas, &declaracoes),
             });
             let gasto = e.gasto.clone();
             self.emitir(&EventoAgente::Gasto { gasto }, e).await;
@@ -1858,10 +1888,19 @@ impl Agente {
                     }
                     _ => {}
                 }
-                if e.negadas_gancho.contains_key(&c.id) {
+                if e.negadas_gancho.contains_key(&c.id) || e.negadas_risco.contains_key(&c.id) {
                     barradas.insert(c.id.clone());
                 }
             }
+            self.julgar_arriscadas(
+                e,
+                &resposta.chamadas,
+                &declaracoes,
+                &mut barradas,
+                &mut motivos,
+                cancelar,
+            )
+            .await;
             let negadas = negadas_pela_pessoa(e);
             // Modo de permissão (37.4): só vai para a pessoa o que o modo manda perguntar; o
             // que ele nega volta como erro em `executar_chamadas`, sem parar a execução.
@@ -1904,6 +1943,121 @@ impl Agente {
                 .await
             {
                 return;
+            }
+        }
+    }
+
+    /// F40.7: tira `arriscada`/`motivo_risco` dos argumentos. Sem juiz, nada muda. Com juiz,
+    /// chamada sensível sem declaração válida vai para `negadas_risco` (volta como erro, sem
+    /// rodar nem perguntar). Devolve as declarações válidas por id da chamada.
+    fn separar_declaracoes(
+        &self,
+        e: &mut Execucao,
+        chamadas: &mut [ChamadaFerramenta],
+    ) -> std::collections::BTreeMap<String, arriscada::Declaracao> {
+        let mut declaracoes = std::collections::BTreeMap::new();
+        if self.juiz_risco.is_none() {
+            return declaracoes;
+        }
+        for c in chamadas {
+            let exige = self
+                .ferramentas
+                .perfil(&c.nome)
+                .is_some_and(arriscada::exige);
+            match arriscada::separar(exige, &mut c.argumentos) {
+                Ok(Some(d)) => {
+                    declaracoes.insert(c.id.clone(), d);
+                }
+                Ok(None) => {}
+                Err(m) => {
+                    e.negadas_risco.insert(c.id.clone(), m);
+                }
+            }
+        }
+        declaracoes
+    }
+
+    /// F40.7: cada chamada declarada arriscada (e ainda não aprovada nesta execução) vai a um
+    /// juiz limpo. Negar barra a chamada (volta ao agente com o que corrigir); "pessoa" põe a
+    /// opinião do juiz no cartão e a chamada passa a pedir aprovação. O juiz nunca libera.
+    async fn julgar_arriscadas(
+        &self,
+        e: &mut Execucao,
+        chamadas: &[ChamadaFerramenta],
+        declaracoes: &std::collections::BTreeMap<String, arriscada::Declaracao>,
+        barradas: &mut std::collections::HashSet<String>,
+        motivos: &mut std::collections::BTreeMap<String, Vec<String>>,
+        cancelar: &CancellationToken,
+    ) {
+        let Some(j) = &self.juiz_risco else {
+            return;
+        };
+        let mut julgadas = 0;
+        for c in chamadas {
+            let Some(d) = declaracoes.get(&c.id).filter(|d| d.arriscada) else {
+                continue;
+            };
+            if barradas.contains(&c.id) {
+                continue;
+            }
+            let Some(p) = self.ferramentas.perfil(&c.nome) else {
+                continue;
+            };
+            if e.aprovadas.contains(&p.assinatura(&c.argumentos)) {
+                continue;
+            }
+            if julgadas >= juiz::MAX_JULGAMENTOS_POR_VOLTA {
+                // Sem juiz, a declaração ainda conta: a chamada vai para a pessoa.
+                motivos
+                    .entry(c.id.clone())
+                    .or_default()
+                    .push("o agente declarou esta chamada arriscada".into());
+                continue;
+            }
+            julgadas += 1;
+            let pedido = juiz::PedidoJuiz {
+                tarefa: e.tarefa.clone(),
+                ferramenta: c.nome.clone(),
+                descricao: p.descricao.clone(),
+                efeito: p.efeito,
+                argumentos: c.argumentos.clone(),
+                motivo_declarado: d.motivo.clone(),
+            };
+            let v = tokio::select! {
+                _ = cancelar.cancelled() => juiz::Veredito::Pessoa("execução cancelada durante o julgamento".into()),
+                v = tokio::time::timeout(juiz::TEMPO_JUIZ, j.julgar(&pedido)) => {
+                    v.unwrap_or_else(|_| juiz::Veredito::Pessoa("juiz não respondeu a tempo".into()))
+                }
+            };
+            let i = e.novo_passo(
+                TipoPasso::Aprovacao,
+                json!({
+                    "decisao": v.rotulo(),
+                    "motivo": v.motivo(),
+                    "quem": format!("juiz:{}", j.nome()),
+                    "chamadas": [c.nome],
+                    "id_chamada": c.id,
+                    "motivo_declarado": d.motivo,
+                }),
+            );
+            e.fechar_passo(i);
+            match v {
+                juiz::Veredito::Negar(m) => {
+                    barradas.insert(c.id.clone());
+                    e.negadas_risco.insert(
+                        c.id.clone(),
+                        format!(
+                            "Negada pelo juiz de risco (uma instância limpa que não viu a conversa): {m}\n\
+                             Corrija a chamada ou explique à pessoa por que ela é necessária."
+                        ),
+                    );
+                }
+                juiz::Veredito::Pessoa(m) => {
+                    motivos
+                        .entry(c.id.clone())
+                        .or_default()
+                        .push(format!("juiz de risco: {m}"));
+                }
             }
         }
     }
@@ -2110,6 +2264,12 @@ impl Agente {
         // As que a governança negou (barradas ou sem aprovação): não rodam e não têm "depois".
         let mut nao_rodam = std::collections::HashSet::new();
         for c in &chamadas {
+            if let Some(m) = e.negadas_risco.remove(&c.id) {
+                nao_rodam.insert(c.id.clone());
+                prontos.insert(c.id.clone(), Err(ErroFerramenta::falhou(m)));
+                decisoes.insert(c.id.clone(), governanca::Decisao::liberar());
+                continue;
+            }
             let d = match e.negadas_gancho.remove(&c.id) {
                 Some(m) => governanca::Decisao {
                     veredito: governanca::Veredito::Bloquear {

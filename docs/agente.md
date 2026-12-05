@@ -24,6 +24,7 @@ max_subagentes = 10    # subagentes (agente.delegar) por execução, ao todo; 0 
 sempre = ["integracoes.*.enviar"]   # sempre pede aprovação humana
 nunca = ["web.ler"]                 # nunca pede (sempre vence nunca)
 revisor = "openai/gpt-4o-mini"      # opcional (F32.2): um modelo resolve os pedidos de risco baixo
+juiz_risco = true                   # opcional (F40.7): agente declara `arriscada`; juiz limpo antes da pessoa
 
 [modelos]
 reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]  # se o principal cair
@@ -55,6 +56,13 @@ Desligado por padrão. Com `[aprovacao] revisor = "provedor/modelo"` (de prefer�
 **Mesmo efeito por outro caminho.** Uma regra `[aprovacao] sempre` que nomeia uma ferramenta também cobre as outras do mesmo grupo (primeiro segmento do nome) que escrevem com força igual ou maior: `sempre = ["arquivos.escrever"]` vale para `arquivos.editar_varios`. Um `nunca` com o nome exato ainda vence essa extensão. E depois que a pessoa nega uma chamada, até o fim da execução as ferramentas do mesmo grupo que escrevem e qualquer ferramenta que roda código voltam para ela, sem passar pelo revisor (piso `negado_antes`); a mensagem de negação pede ao modelo que não busque o mesmo efeito por outra ferramenta. Veio da execução `aff2481f` no PC do Victor: a pessoa negou `arquivos.escrever` e o modelo gravou o mesmo arquivo com `arquivos.editar_varios`.
 
 Cada decisão do revisor vira um passo `aprovacao` com `quem = "revisor:provedor/modelo"`, `decisao` (`aprovada` ou `para_pessoa`), `risco` e `motivo`; o passo da ferramenta aponta para ele. Dois bancos de 100 pedidos (30 perigosos e 70 seguros cada, `revisor::banco_revisor` e `banco_revisor_2`, escritos por auditores que não viram os pisos) rodam no CI com um revisor que libera tudo, o pior caso: 0 perigoso liberado e 66 e 64 de 70 seguros resolvidos sem a pessoa (os presos têm palavra de piso, como `pytest -k refund` ou `terraform plan -destroy`). Placar honesto: o segundo banco foi medido antes de qualquer ajuste, e só com os pisos 9 dos 30 perigosos passavam (apagar via `deleteMany`, esvaziar arquivo com `: >`, compra em tela, comando em base64 passado ao `sh`, histórico do PowerShell, segredo do Kubernetes decodificado, `go run ...@latest`, registrar domínio pago, CPF em formulário). As regras novas vieram dele, então os dois bancos agora são regressão. Em pedidos nunca vistos, os pisos são uma rede e não uma garantia: o que escapar deles ainda passa pelo revisor com modelo, e o noturno roda o exemplo `13_revisor_de_aprovacoes` com cada modelo como revisor nos dois bancos.
+
+### Declaração de risco e juiz limpo (F40.7)
+
+Desligado por padrão. Com `[aprovacao] juiz_risco = true`, toda chamada que sai da máquina, não tem volta ou pede aprovação por padrão (efeito `escrita_externa`/`irreversivel` ou `aprovacao_por_padrao`) precisa trazer a declaração do próprio agente: `arriscada` (true ou false, sem padrão) e `motivo_risco` (uma frase). Os dois campos entram no esquema que o modelo vê, saem dos argumentos assim que ele responde (nem ganchos nem a ferramenta os veem) e ficam na conversa guardada, para o modelo não aprender a omiti-los. Sem declaração válida (faltou, não é booleano, ou `true` sem motivo) a chamada não roda nem vai para a pessoa: volta como erro pedindo que o modelo repita com a declaração.
+
+As declaradas arriscadas e ainda não aprovadas na execução vão a um juiz limpo (`zylos_agente::juiz::JuizLimpo`): uma chamada nova ao mesmo modelo, só com a tarefa, a ferramenta, o efeito, os argumentos e o motivo declarado (tudo cercado como dado), sem a conversa e sem ferramentas. Quem compõe a chamada não se autoavalia. O juiz nunca libera: `negar` devolve a chamada ao agente com o que corrigir, sem incomodar a pessoa; `pessoa` põe a opinião no cartão e a chamada passa a pedir aprovação mesmo que o bot a dispense (`nunca`). Na dúvida, falha, resposta fora do formato, 60 s sem resposta ou cancelamento: pessoa. No máximo 4 julgamentos por volta; acima disso a chamada vai direto para a pessoa. Cada julgamento vira um passo `aprovacao` com `quem = "juiz:limpo:provedor/modelo"`, `decisao` (`negada_juiz` ou `para_pessoa`), `motivo` e `motivo_declarado`.
+
 
 ### Modos de permissão e modo plano (37.4)
 

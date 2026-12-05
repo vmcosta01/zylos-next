@@ -3050,3 +3050,143 @@ async fn catalogo_da_memoria_no_inicio() {
     assert!(catalogo(&e).is_none());
     assert_eq!(e.catalogo_memoria, 0);
 }
+
+// ---- F40.7: declaração de risco e juiz limpo ----
+
+struct JuizFixo {
+    negar: bool,
+    vistos: Arc<Mutex<Vec<juiz::PedidoJuiz>>>,
+}
+
+#[async_trait]
+impl juiz::Juiz for JuizFixo {
+    fn nome(&self) -> String {
+        "fixo".into()
+    }
+    async fn julgar(&self, p: &juiz::PedidoJuiz) -> juiz::Veredito {
+        self.vistos.lock().unwrap().push(p.clone());
+        if self.negar {
+            juiz::Veredito::Negar("o destino não é o da tarefa".into())
+        } else {
+            juiz::Veredito::Pessoa("confira o texto".into())
+        }
+    }
+}
+
+fn juiz_fixo(negar: bool) -> (Arc<JuizFixo>, Arc<Mutex<Vec<juiz::PedidoJuiz>>>) {
+    let v = Arc::new(Mutex::new(Vec::new()));
+    (
+        Arc::new(JuizFixo {
+            negar,
+            vistos: v.clone(),
+        }),
+        v,
+    )
+}
+
+#[tokio::test]
+async fn sem_declaracao_de_risco_a_chamada_sensivel_nao_roda() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "pão"}))]),
+        chamadas(&[(
+            "n2",
+            "notas.anotar",
+            json!({"texto": "pão", "arriscada": false, "motivo_risco": "só uma nota"}),
+        )]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let (j, vistos) = juiz_fixo(true);
+    let a = Agente::novo(c.clone(), r).com_juiz_risco(j);
+    let e = a
+        .executar(nunca_aprovar(pedido("anota")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let rs = resultados(&e);
+    assert!(rs[0].2 && rs[0].1.contains("Declaração de risco"), "{rs:?}");
+    // Declarada não arriscada: segue o fluxo normal (aqui, `nunca`) sem passar pelo juiz.
+    assert_eq!(*feitas.lock().unwrap(), vec!["pão".to_string()]);
+    assert!(vistos.lock().unwrap().is_empty());
+    // A conversa guarda a declaração que o modelo mandou.
+    let assist = e.mensagens.iter().rev().find_map(|m| match m {
+        Mensagem::Assistente { chamadas, .. } if !chamadas.is_empty() => Some(chamadas.clone()),
+        _ => None,
+    });
+    assert_eq!(assist.unwrap()[0].argumentos["arriscada"], false);
+}
+
+#[tokio::test]
+async fn juiz_limpo_nega_a_arriscada_sem_incomodar_a_pessoa() {
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "n1",
+            "notas.anotar",
+            json!({"texto": "pão", "arriscada": true, "motivo_risco": "vai para fora"}),
+        )]),
+        texto("não anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let (j, vistos) = juiz_fixo(true);
+    let a = Agente::novo(c, r).com_juiz_risco(j);
+    let e = a
+        .executar(nunca_aprovar(pedido("anota")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(feitas.lock().unwrap().is_empty());
+    let v = vistos.lock().unwrap().clone();
+    assert_eq!(v.len(), 1);
+    assert_eq!(v[0].motivo_declarado, "vai para fora");
+    assert!(
+        v[0].argumentos.get("arriscada").is_none(),
+        "o juiz vê só os argumentos reais"
+    );
+    let rs = resultados(&e);
+    assert!(rs[0].2 && rs[0].1.contains("juiz de risco"), "{rs:?}");
+    let ap = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Aprovacao)
+        .expect("passo do juiz");
+    assert_eq!(ap.detalhe["quem"], "juiz:fixo");
+    assert_eq!(ap.detalhe["decisao"], "negada_juiz");
+}
+
+#[tokio::test]
+async fn juiz_que_nao_nega_manda_a_arriscada_para_a_pessoa() {
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "n1",
+            "notas.anotar",
+            json!({"texto": "pão", "arriscada": true, "motivo_risco": "vai para fora"}),
+        )]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let (j, _) = juiz_fixo(false);
+    let a = Agente::novo(c, r).com_juiz_risco(j);
+    // Mesmo com `nunca`, a chamada que o próprio agente declarou arriscada vai à pessoa.
+    let e = a
+        .executar(nunca_aprovar(pedido("anota")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty());
+    assert!(e.motivos_aprovacao["n1"]
+        .iter()
+        .any(|m| m.contains("juiz de risco: confira o texto")));
+    assert!(e.pendentes[0].argumentos.get("arriscada").is_none());
+}
+
+#[tokio::test]
+async fn sem_juiz_nada_muda_na_declaracao() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("n1", "notas.anotar", json!({"texto": "pão"}))]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let a = Agente::novo(c, r);
+    let e = a
+        .executar(nunca_aprovar(pedido("anota")), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(feitas.lock().unwrap().len(), 1);
+}

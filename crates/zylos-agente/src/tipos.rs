@@ -376,6 +376,10 @@ pub struct Execucao {
     /// rodam nem com aprovação; ficam no checkpoint.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// F40.7: chamadas sensíveis negadas pela declaração de risco (faltou ou veio inválida) ou
+    /// pelo juiz limpo (id → texto para o modelo). Não rodam nem com aprovação.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub negadas_risco: std::collections::BTreeMap<String, String>,
     /// Modelo e raciocínio escolhidos no chat para esta execução (F37.23 e F37.24), em vez dos
     /// do bot. Fica guardado para a execução voltar igual depois de reiniciar o gateway.
     #[serde(default, skip_serializing_if = "EscolhaModelo::vazia")]

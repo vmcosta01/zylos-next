@@ -1398,6 +1398,8 @@ async fn montar(
     }
     // F37.3: o tipo `modelo` dos ganchos usa o modelo barato (resumo) quando houver.
     let cerebro_ganchos = resumidor.clone().unwrap_or_else(|| cerebro.clone());
+    // F40.7: o juiz de risco é uma instância limpa do mesmo cérebro (sem a conversa).
+    let cerebro_juiz = cerebro.clone();
     let pasta_projeto = pasta_fixa.clone();
     let mut agente = Agente::novo(cerebro, ferramentas)
         .com_coordenacao(st.coordenacao.clone())
@@ -1459,6 +1461,9 @@ async fn montar(
         .com_catalogo_memoria(pronto.bot.agente.contexto.catalogo_memoria);
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
+    }
+    if pronto.bot.agente.aprovacao.juiz_risco {
+        agente = agente.com_juiz_risco(Arc::new(zylos_agente::juiz::JuizLimpo::novo(cerebro_juiz)));
     }
     let delegador: Arc<dyn zylos_agente::subagentes::Delegador> =
         Arc::new(DelegadorGateway(st.clone()));

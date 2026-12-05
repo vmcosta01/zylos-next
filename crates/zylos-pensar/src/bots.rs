@@ -271,6 +271,12 @@ pub struct SecaoAprovacao {
     /// `arquivos.escrever(caminho: src/**)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub negar: Vec<String>,
+    /// F40.7: chamadas que saem da máquina, não têm volta ou pedem aprovação por padrão
+    /// exigem que o agente declare `arriscada` (true/false) e por quê; as declaradas
+    /// arriscadas passam por um juiz limpo (o mesmo modelo, sem a conversa) antes da pessoa.
+    /// O juiz nunca libera: nega com o motivo ou manda para a pessoa. Desligado por padrão.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub juiz_risco: bool,
 }
 
 /// `[aprovacao] ao_expirar`.
@@ -913,5 +919,33 @@ mod testes_agente {
         )
         .unwrap();
         assert!(carregar(d.path(), "cx").is_err());
+    }
+
+    #[test]
+    fn aprovacao_juiz_risco() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("jr");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        assert!(
+            !carregar(d.path(), "jr")
+                .unwrap()
+                .agente
+                .aprovacao
+                .juiz_risco
+        );
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[aprovacao]\njuiz_risco = true\n",
+        )
+        .unwrap();
+        assert!(
+            carregar(d.path(), "jr")
+                .unwrap()
+                .agente
+                .aprovacao
+                .juiz_risco
+        );
     }
 }
