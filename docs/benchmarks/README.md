@@ -132,6 +132,13 @@ ZYLOS_BOT=noturno ZYLOS_BENCH_TAREFAS=20 ZYLOS_BENCH_REPETICOES=3 \
 
 O número conta só o que o zylos pegou, então é um piso: uma conclusão falsa que nenhuma das duas regras percebeu não entra. Compare modelos pela taxa no mesmo conjunto de tarefas.
 
+## 5. Observações antigas em começo+fim (F40.4)
+
+O paper de harness mediu que separar a memória de trabalho da experiencial e compactar observações antigas, sozinho, multiplicou a acurácia e cortou tokens. O antes/depois no zylos:
+
+- **Tokens (no CI):** o teste `observacoes_antigas_viram_cabeca_e_cauda` (`crates/zylos-agente/tests/laco.rs`) roda a mesma execução com `[contexto] observacoes_apos_turnos` em 0 e em 2. Com 2, os resultados de ferramenta na conversa caem a menos da metade, e o começo e o fim de cada um continuam lá.
+- **Acurácia (no PC):** rodar o `11_codigo_modo` e o conjunto do 34.2 com um bot sem `[contexto]` e outro com `observacoes_apos_turnos = 2` e `experiencia = true`, no mesmo modelo, e comparar a taxa de acerto e a de falsas conclusões (seção 4). Ainda não rodado.
+
 ## Ressalvas
 
 - **O corpus é sintético.** Ele foi feito para ter uma verdade conhecida, e o gerador foi

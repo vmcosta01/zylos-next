@@ -2920,3 +2920,47 @@ async fn observacoes_antigas_viram_cabeca_e_cauda() {
         .iter()
         .any(|p| p.tipo == TipoPasso::Compactacao && p.detalhe["camada"] == "cabeca_cauda"));
 }
+
+/// F40.4: memória experiencial. A execução que termina grava uma nota com a etiqueta
+/// `experiencia`; a próxima parecida começa com ela como pista. Sem a opção, nada; e numa
+/// conversa de outro escopo a barreira do F35.6 retém a nota.
+#[tokio::test]
+async fn memoria_experiencial_grava_ao_fim_e_lembra_no_inicio() {
+    let pasta = tempfile::tempdir().unwrap();
+    let rodar = |ligada: bool, conversa: Option<&'static str>| {
+        let pasta = pasta.path().to_path_buf();
+        async move {
+            let mut r = Registro::novo();
+            for f in zylos_ferramentas::memoria::do_arquivo_com(&pasta, None, None).unwrap() {
+                r.registrar_arc(f).unwrap();
+            }
+            let a = Agente::novo(Roteiro::com(vec![texto("Somei e conferi.")]), r)
+                .com_memoria_experiencial(ligada);
+            let mut p = pedido("corrigir a soma do relatório");
+            p.conversa_id = conversa.map(str::to_string);
+            a.executar(p, CancellationToken::new()).await
+        }
+    };
+    let tem_bloco = |e: &Execucao| {
+        e.mensagens.iter().any(|m| match m {
+            Mensagem::Usuario { partes } => partes.iter().any(|p| {
+                matches!(p, Parte::Texto { texto } if texto.starts_with(experiencia::CABECALHO)
+                    && texto.contains("«corrigir a soma do relatório» → concluída"))
+            }),
+            _ => false,
+        })
+    };
+    let e = rodar(false, None).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let e = rodar(true, None).await;
+    assert!(
+        !tem_bloco(&e),
+        "a primeira execução não tem experiência anterior"
+    );
+    let e = rodar(true, None).await;
+    assert!(tem_bloco(&e), "{:#?}", e.mensagens);
+    // Desligada: nada entra.
+    assert!(!tem_bloco(&rodar(false, None).await));
+    // Outra conversa (escopo): a nota do cockpit fica retida pela barreira.
+    assert!(!tem_bloco(&rodar(true, Some("telegram:1")).await));
+}

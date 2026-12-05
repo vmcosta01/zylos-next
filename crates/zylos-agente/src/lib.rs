@@ -21,6 +21,7 @@ pub mod conclusao;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
+pub mod experiencia;
 pub mod ferramentas_texto;
 pub mod ganchos;
 pub mod governanca;
@@ -382,6 +383,8 @@ pub struct Agente {
     pre_parada: pre_parada::Config,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
+    /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
+    experiencia: bool,
     /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
     verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
 }
@@ -420,6 +423,7 @@ impl Agente {
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
             observacoes_turnos: 0,
+            experiencia: false,
             verificador: None,
         }
     }
@@ -639,6 +643,15 @@ impl Agente {
     /// modelo depois dele fica só com o começo e o fim. `0` desliga.
     pub fn com_observacoes_antigas(mut self, turnos: usize) -> Self {
         self.observacoes_turnos = turnos;
+        self
+    }
+
+    /// Liga a memória experiencial (F40.4, `[contexto] experiencia`): ao fim de cada execução
+    /// concluída ou que falhou, uma nota curta com a etiqueta `experiencia`; no início, as até
+    /// 3 notas mais parecidas com a tarefa entram como pista. Precisa de `memoria.lembrar` e
+    /// `memoria.buscar` no bot; passa pela barreira entre escopos (F35.6).
+    pub fn com_memoria_experiencial(mut self, ligada: bool) -> Self {
+        self.experiencia = ligada;
         self
     }
 
@@ -1148,6 +1161,7 @@ impl Agente {
         self.carregar_instrucoes(&mut e);
         self.emitir(&EventoAgente::Iniciou, &mut e).await;
         self.ganchos_inicio(&mut e).await;
+        self.lembrar_experiencias(&mut e).await;
         self.continuar(&mut e, &cancelar).await;
         e
     }
@@ -1475,6 +1489,7 @@ impl Agente {
         {
             e.resposta = Some(resumo::parcial(e));
         }
+        self.guardar_experiencia(e).await;
         self.emitir(
             &EventoAgente::Terminou {
                 estado,
@@ -2843,6 +2858,66 @@ impl Agente {
             json!({ "camada": "poda", "podados": podar.len(), "na_memoria": guardou }),
         );
         e.fechar_passo(i);
+    }
+
+    /// Contexto das chamadas internas à memória (F40.4, F35.8).
+    fn contexto_memoria(e: &Execucao) -> Contexto {
+        Contexto {
+            id_execucao: e.id.clone(),
+            bot: Some(e.bot.clone()),
+            tenant: Some(e.tenant.clone()),
+            ..Default::default()
+        }
+    }
+
+    /// F40.4: as notas de experiência parecidas com a tarefa entram como pista no início.
+    /// A busca passa pela barreira do F35.6: nota de outro projeto ou canal não aparece.
+    async fn lembrar_experiencias(&self, e: &mut Execucao) {
+        const BUSCAR: &str = barreira_memoria::BUSCAR;
+        if !self.experiencia || self.ferramentas.perfil(BUSCAR).is_none() {
+            return;
+        }
+        let args = json!({
+            "consulta": experiencia::consulta(&e.tarefa),
+            "etiqueta": experiencia::ETIQUETA,
+            "limite": experiencia::QUANTAS,
+        });
+        let ctx = Self::contexto_memoria(e);
+        let r = self.ferramentas.chamar(BUSCAR, args, &ctx).await;
+        let r = barreira_memoria::depois(BUSCAR, r, e.conversa_id.as_deref());
+        let itens = match r {
+            Ok(s) => s
+                .dados
+                .and_then(|d| d.get("itens").and_then(Value::as_array).cloned())
+                .unwrap_or_default(),
+            Err(err) => {
+                tracing::warn!(erro = %err, "não buscou a memória experiencial");
+                return;
+            }
+        };
+        if let Some(b) = experiencia::bloco(&itens) {
+            e.mensagens.push(Mensagem::usuario(b));
+        }
+    }
+
+    /// F40.4: ao terminar (concluída ou falhou), grava uma nota de experiência.
+    async fn guardar_experiencia(&self, e: &Execucao) {
+        const LEMBRAR: &str = barreira_memoria::LEMBRAR;
+        if !self.experiencia || self.ferramentas.perfil(LEMBRAR).is_none() {
+            return;
+        }
+        let Some(nota) = experiencia::nota(e) else {
+            return;
+        };
+        let args = barreira_memoria::antes(
+            LEMBRAR,
+            &json!({ "texto": nota, "etiquetas": [experiencia::ETIQUETA] }),
+            e.conversa_id.as_deref(),
+        );
+        let ctx = Self::contexto_memoria(e);
+        if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
+            tracing::warn!(erro = %err, "não gravou a nota de experiência");
+        }
     }
 
     /// F40.4: observações antigas em começo+fim, pela idade e não pelo tamanho do contexto.
