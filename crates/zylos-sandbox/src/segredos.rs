@@ -162,7 +162,7 @@ pub fn host_casa(padrao: &str, host: &str) -> bool {
 
     if padrao.starts_with("*.") {
         let sufixo = &padrao[1..]; // inclui o ponto: ".x.com"
-        // `*.` sozinho (ou com rótulo vazio) não vale: liberaria qualquer host com ponto.
+                                   // `*.` sozinho (ou com rótulo vazio) não vale: liberaria qualquer host com ponto.
         let dominio = &sufixo[1..];
         if dominio.is_empty()
             || dominio
