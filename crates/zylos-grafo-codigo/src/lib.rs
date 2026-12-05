@@ -4,7 +4,9 @@ mod ling_outras;
 mod ling_rust;
 mod resolver;
 
+pub mod empacotar;
 pub mod impacto;
+pub mod ranking;
 pub use impacto::*;
 
 use serde::Serialize;
