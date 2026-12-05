@@ -33,6 +33,7 @@ disparar() {
   ls "$pasta"/*.md >/dev/null 2>&1 || erro "nenhum .md em $pasta"
   local pedidos desde rotulo
   rotulo="$(openssl rand -hex 8)"
+  [[ "$rotulo" =~ ^[0-9a-f]{16}$ ]] || erro "não consegui gerar o rótulo do disparo"
   pedidos="$(cd "$pasta" && find . -maxdepth 1 -type f -name '*.md' -print0 | tar --null -czf - -T - | base64 -w0)"
   desde="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   gh api -X POST "repos/$REPO/actions/workflows/delegar.yml/dispatches" \
