@@ -17,7 +17,8 @@ pub mod grafo;
 pub mod idempotencia;
 pub mod lsp;
 pub use embutidas::{
-    interna, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+    interna, pedido_humano, CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR,
+    PLANO_ATUALIZAR, PLANO_ESCREVER, SEGREDO,
 };
 #[cfg(feature = "memoria")]
 pub mod documentos;
@@ -111,6 +112,11 @@ pub struct Perfil {
     /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aprovacao_por_padrao: Option<bool>,
+    /// Ferramenta paga (F35.2): quanto custa cada chamada, em dólares (estimativa). Com
+    /// valor, a chamada só roda com gasto aprovado por uma pessoa e o custo entra na conta.
+    /// A ferramenta pode informar o custo real em `dados.custo_usd` do resultado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_por_chamada_usd: Option<f64>,
     /// Repetir a chamada com a mesma chave de idempotência não repete o efeito (F32.4): a
     /// ferramenta passa a chave de [`idempotencia::chave_atual`] para o destino, que deduplica
     /// (ex.: MCP com `idempotentHint`). Depois de uma queda no meio da chamada, o laço repete
@@ -140,8 +146,21 @@ impl Perfil {
             envia_para_fora: !matches!(efeito, Efeito::Leitura | Efeito::EscritaLocal),
             campos_sensiveis: Vec::new(),
             aprovacao_por_padrao: None,
+            custo_por_chamada_usd: None,
             idempotente: false,
         }
+    }
+
+    /// Marca a ferramenta como paga, com o custo estimado de cada chamada (F35.2).
+    pub fn com_custo(mut self, usd: f64) -> Self {
+        self.custo_por_chamada_usd = (usd.is_finite() && usd > 0.0).then_some(usd);
+        self
+    }
+
+    /// Custo estimado de uma chamada, se a ferramenta for paga.
+    pub fn custo(&self) -> Option<f64> {
+        self.custo_por_chamada_usd
+            .filter(|c| c.is_finite() && *c > 0.0)
     }
 
     /// Declara que repetir com a mesma chave de idempotência não repete o efeito (F32.4).

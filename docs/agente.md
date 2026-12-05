@@ -296,6 +296,58 @@ curl -X POST localhost:3000/api/v1/execucoes/$ID/responder -d '{"resposta": "Rec
 
 `POST /decidir` com `{"aprovar": false, "motivo": "..."}` encerra a espera sem resposta; o modelo recebe o motivo e segue. Outras chamadas da mesma volta rodam depois da resposta, menos as que pediriam aprovação (o modelo é avisado para pedir de novo).
 
+### Pedidos tipados ao humano (F35.3)
+
+Toda pausa à espera de uma pessoa guarda um pedido tipado em `pedido` (na execução, no
+evento AG-UI e na caixa de aprovações), com `tipo`, `titulo` em linguagem simples, `detalhe`,
+`opcoes` e `dados`. São 7 tipos:
+
+| Tipo | De onde vem | Como atender |
+|---|---|---|
+| `perguntar` | `humano.perguntar` | `POST /responder {resposta}` |
+| `segredo` | `humano.pedir_segredo {nome, motivo}` | `POST /responder {resposta: "<valor>"}`: o gateway guarda no cofre do tenant com esse nome; o valor nunca chega ao modelo, ao banco nem aos eventos. Pelo Telegram não se digita segredo (o bot manda abrir o cockpit) |
+| `login_mcp` | `humano.pedir_login {servidor, url?, motivo}` | `POST /responder {resposta: "Já entrei"}` ou `"Não vou entrar"` |
+| `tomar_controle` | `humano.passar_controle {onde, motivo}` | `POST /responder {resposta: "<o que fez>"}`, ou `/decidir {aprovar: false}` para parar |
+| `aprovar` | chamada que pede aprovação | `POST /decidir {aprovar}` ou a caixa `/aprovacoes` |
+| `acesso_computador` | chamada `computador.*` ou `mobile.*` que pede aprovação | igual a `aprovar` |
+| `gasto` | ferramenta paga sem saldo aprovado (abaixo) | `POST /decidir {aprovar: true, valor_usd: 0.5}` |
+
+`GET /api/v1/pedidos` lista tudo que espera uma pessoa agora, do mais antigo ao mais novo,
+com a rota para atender cada um. O pedido vai para o banco com a execução: depois de um
+`kill -9`, a execução volta parada no mesmo cartão (teste `caos_durante_os_pedidos_ao_humano`).
+
+### Gasto aprovado (F35.2)
+
+Ferramenta paga declara o custo de cada chamada no perfil (`Perfil::com_custo(0.10)`, campo
+`custo_por_chamada_usd`; o custo real pode vir em `dados.custo_usd` do resultado). Ela só roda
+com saldo aprovado por uma pessoa:
+
+- sem saldo, a execução para com um pedido `gasto` que diz quanto falta, quanto já gastou e o
+  que as chamadas pagas já trouxeram. Nenhuma chamada paga roda antes disso;
+- aprovado US$ X, o laço soma o custo de cada chamada e recusa a que passaria de X (em todos os
+  caminhos, inclusive na retomada depois de uma queda); a próxima volta pede de novo;
+- na caixa de aprovações o pedido de gasto tem categoria `payment` e nunca sai aprovado por uma
+  regra "sempre permitir";
+- o custo entra no `gasto.custo_usd` da execução (e no `max_custo_usd`), separado em
+  `gasto.custo_ferramentas_usd`; o histórico fica em `gasto_aprovado`.
+
+### Recibos de ferramenta (F35.1)
+
+O gateway assina cada resultado de ferramenta com HMAC-SHA256, com uma chave só daquela
+execução derivada da chave da instalação (`~/.zylos/recibos.chave`, ou
+`ZYLOS_RECIBOS_CHAVE_ARQUIVO`). O modelo vê o recibo curto no fim do resultado
+(`recibo zylos: r-1a2b3c4d`) e pode citá-lo. Ao terminar, a execução guarda
+`verificacao_recibos`; `GET /api/v1/execucoes/:id/recibos` confere de novo na hora. Marcas:
+
+- `sem_recibo`: resultado de ferramenta no histórico sem recibo desta execução (forjado);
+- `alterado`: resultado, argumentos ou recibo mudaram depois de assinados (ou recibo copiado de
+  outra execução);
+- `citacao_inventada`: o modelo citou um `r-xxxxxxxx` que não existe;
+- `ferramenta_que_nao_rodou`: a resposta final cita uma ferramenta que não rodou.
+
+Teste de aceite: 20 casos com resultado inventado (5 jeitos) são marcados todos, e 20 reais
+nenhum (`crates/zylos-agente/tests/recibos.rs`).
+
 ### Formulários, tabelas e gráficos no chat
 
 Com `campos`, `humano.perguntar` vira um formulário no cockpit (tipos `texto`, `longo`,

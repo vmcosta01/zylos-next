@@ -33,6 +33,56 @@ pub struct Pergunta {
     pub campos: Vec<Value>,
 }
 
+/// O cartão de um pedido tipado (F35.3), pronto para a tela.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CartaoPedido {
+    /// `perguntar`, `aprovar`, `segredo`, `login_mcp`, `tomar_controle`, `gasto` ou
+    /// `acesso_computador`.
+    pub tipo: String,
+    /// Ícone Phosphor.
+    pub icone: &'static str,
+    pub titulo: String,
+    pub detalhe: String,
+    /// Página de login (`login_mcp`).
+    pub url: Option<String>,
+    /// Quanto aprovar (`gasto`): o que falta para esta volta.
+    pub valor_usd: Option<f64>,
+    /// Botão que segue (primeiro) e botão que recusa (segundo).
+    pub opcoes: Vec<String>,
+}
+
+/// Lê o pedido que veio no evento. `None` sem pedido ou com tipo desconhecido.
+pub fn cartao_do_pedido(p: &Value) -> Option<CartaoPedido> {
+    let tipo = p["tipo"].as_str()?.to_string();
+    let icone = match tipo.as_str() {
+        "perguntar" => "ph ph-chat-circle-dots",
+        "aprovar" => "ph ph-check-circle",
+        "segredo" => "ph ph-key",
+        "login_mcp" => "ph ph-sign-in",
+        "tomar_controle" => "ph ph-hand-pointing",
+        "gasto" => "ph ph-currency-dollar",
+        "acesso_computador" => "ph ph-desktop",
+        _ => return None,
+    };
+    Some(CartaoPedido {
+        icone,
+        titulo: s(p, "titulo"),
+        detalhe: s(p, "detalhe"),
+        url: p["dados"]["url"]
+            .as_str()
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .map(str::to_string),
+        valor_usd: p["dados"]["falta_usd"].as_f64(),
+        opcoes: p["opcoes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| o.as_str().map(str::to_string))
+            .collect(),
+        tipo,
+    })
+}
+
 /// Tudo o que a tela mostra de uma execução.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AoVivo {
@@ -44,6 +94,8 @@ pub struct AoVivo {
     /// Chamadas à espera de aprovação (nome e argumentos).
     pub aprovacao: Option<Vec<(String, String)>>,
     pub pergunta: Option<Pergunta>,
+    /// O pedido tipado da pausa (F35.3): `tipo`, `titulo`, `detalhe`, `dados`, `opcoes`.
+    pub pedido: Option<Value>,
     pub passo: Option<String>,
     pub custo_usd: Option<f64>,
     pub fim: Option<Fim>,
@@ -151,6 +203,7 @@ impl AoVivo {
                         }
                     }
                     "zylos.aprovacao_pendente" => {
+                        self.pedido = v["pedido"].is_object().then(|| v["pedido"].clone());
                         self.aprovacao = Some(
                             v["chamadas"]
                                 .as_array()
@@ -161,6 +214,7 @@ impl AoVivo {
                         )
                     }
                     "zylos.pergunta" => {
+                        self.pedido = v["pedido"].is_object().then(|| v["pedido"].clone());
                         self.pergunta = Some(Pergunta {
                             texto: s(v, "pergunta"),
                             opcoes: v["opcoes"]
@@ -232,6 +286,7 @@ impl AoVivo {
                     "zylos.decidido" => {
                         self.aprovacao = None;
                         self.pergunta = None;
+                        self.pedido = None;
                     }
                     _ => {}
                 }
@@ -239,6 +294,7 @@ impl AoVivo {
             "RUN_FINISHED" => {
                 self.aprovacao = None;
                 self.pergunta = None;
+                self.pedido = None;
                 self.fim = Some(Fim::Resposta(
                     ev["result"]["resposta"].as_str().map(str::to_string),
                 ));
@@ -246,6 +302,7 @@ impl AoVivo {
             "RUN_ERROR" => {
                 self.aprovacao = None;
                 self.pergunta = None;
+                self.pedido = None;
                 self.fim = Some(Fim::Erro {
                     codigo: s(ev, "code"),
                     mensagem: s(ev, "message"),
@@ -381,6 +438,8 @@ pub fn RaciocinioDobrado(texto: String) -> impl IntoView {
 #[component]
 pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
     let resposta = RwSignal::new(String::new());
+    let segredo = RwSignal::new(String::new());
+    let valor = RwSignal::new(String::new());
     let falha = RwSignal::new(None::<String>);
     let mandar = move |nome: &'static str, corpo: Value| {
         let Some(id) = estado.get_untracked().map(|e| e.execucao_id) else {
@@ -420,15 +479,122 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 }
             })
             .collect_view();
+        // F35.3: pedido tipado. Segredo, login, controle e gasto têm cartão próprio; aprovar e
+        // acesso ao computador usam o cartão de aprovação com o título do pedido.
+        let tipado = e.pedido.as_ref().and_then(cartao_do_pedido);
+        let proprio = tipado.clone().filter(|c| {
+            matches!(
+                c.tipo.as_str(),
+                "segredo" | "login_mcp" | "tomar_controle" | "gasto"
+            )
+        });
+        let cabecalho = tipado
+            .filter(|c| matches!(c.tipo.as_str(), "aprovar" | "acesso_computador"))
+            .map(|c| (c.icone, c.titulo, c.detalhe));
+        let cartao_proprio = proprio.clone().map(|c| {
+            let topo = view! {
+                <p><i class=c.icone aria-hidden="true"></i> " " <strong>{c.titulo.clone()}</strong></p>
+                {(!c.detalhe.is_empty()).then(|| view! { <p class="pedido-detalhe">{c.detalhe.clone()}</p> })}
+            };
+            let sim = c.opcoes.first().cloned().unwrap_or_else(|| "Continuar".into());
+            let nao = c.opcoes.get(1).cloned().unwrap_or_else(|| "Recusar".into());
+            let corpo = match c.tipo.as_str() {
+                "gasto" => {
+                    if valor.get_untracked().is_empty() {
+                        valor.set(format!("{:.2}", c.valor_usd.unwrap_or(0.0).max(0.01)));
+                    }
+                    view! {
+                        <label class="pedido-campo">{crate::t!("Valor a aprovar (US$)", "Amount to approve (US$)")}
+                            <input class="input" type="number" step="0.01" min="0" prop:value=move || valor.get()
+                                on:input=move |ev| valor.set(event_target_value(&ev)) />
+                        </label>
+                        <div class="approval-actions">
+                            <button class="btn btn-primary" on:click=move |_| {
+                                let v: f64 = valor.get_untracked().replace(',', ".").trim().parse().unwrap_or(0.0);
+                                if v > 0.0 {
+                                    valor.set(String::new());
+                                    mandar("decidir", serde_json::json!({"aprovar": true, "valor_usd": v}));
+                                }
+                            }>{crate::t!("Aprovar este valor", "Approve this amount")}</button>
+                            <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "gasto negado no cockpit"}))>{crate::t!("Negar", "Deny")}</button>
+                        </div>
+                    }
+                    .into_any()
+                }
+                "segredo" => view! {
+                    <p class="pedido-aviso">{crate::t!("O valor vai direto para o cofre do zylos. O bot nunca vê o segredo.", "The value goes straight to the zylos vault. The bot never sees it.")}</p>
+                    <div class="chat-input-wrapper">
+                        <input class="input" type="password" autocomplete="off" aria-label={crate::t!("Segredo", "Secret")}
+                            prop:value=move || segredo.get() on:input=move |ev| segredo.set(event_target_value(&ev)) />
+                        <button class="btn btn-primary" on:click=move |_| {
+                            let v = segredo.get_untracked();
+                            if !v.trim().is_empty() {
+                                segredo.set(String::new());
+                                mandar("responder", serde_json::json!({"resposta": v}));
+                            }
+                        }>{crate::t!("Guardar no cofre", "Save to vault")}</button>
+                        <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "a pessoa não forneceu o segredo"}))>{crate::t!("Não tenho", "I don't have it")}</button>
+                    </div>
+                }
+                .into_any(),
+                "login_mcp" => {
+                    let (s1, s2) = (sim.clone(), nao.clone());
+                    view! {
+                        {c.url.clone().map(|u| view! { <p><a class="btn" href=u target="_blank" rel="noopener noreferrer">{crate::t!("Abrir a página de login", "Open the login page")}</a></p> })}
+                        <div class="approval-actions">
+                            <button class="btn btn-primary" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s1.clone()}))>{sim.clone()}</button>
+                            <button class="btn" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s2.clone()}))>{nao.clone()}</button>
+                        </div>
+                    }
+                    .into_any()
+                }
+                _ => {
+                    let s1 = sim.clone();
+                    view! {
+                        <div class="chat-input-wrapper">
+                            <input class="input" aria-label={crate::t!("O que você fez (opcional)", "What you did (optional)")} prop:value=move || resposta.get()
+                                on:input=move |ev| resposta.set(event_target_value(&ev)) />
+                        </div>
+                        <div class="approval-actions">
+                            <button class="btn btn-primary" on:click=move |_| {
+                                let r = resposta.get_untracked();
+                                resposta.set(String::new());
+                                let r = if r.trim().is_empty() { s1.clone() } else { r };
+                                mandar("responder", serde_json::json!({"resposta": r}));
+                            }>{sim.clone()}</button>
+                            <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "a pessoa pediu para parar"}))>{nao.clone()}</button>
+                        </div>
+                    }
+                    .into_any()
+                }
+            };
+            view! {
+                <div class={format!("approval-card pedido pedido-{}", c.tipo)} role="alert">
+                    {topo}
+                    {corpo}
+                </div>
+            }
+        });
         let id_execucao = e.execucao_id.clone();
-        let aprovacao = e.aprovacao.clone().map(|chamadas| {
+        let aprovacao = e.aprovacao.clone().filter(|_| proprio.is_none()).map(|chamadas| {
             let lista = chamadas
                 .into_iter()
                 .map(|(nome, args)| view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> })
                 .collect_view();
+            let topo = match cabecalho.clone() {
+                Some((icone, titulo, detalhe)) => view! {
+                    <p><i class=icone aria-hidden="true"></i> " " <strong>{titulo}</strong></p>
+                    <p class="pedido-detalhe">{detalhe}</p>
+                }
+                .into_any(),
+                None => view! {
+                    <p><strong>{crate::t!("O agente quer fazer isto:", "The agent wants to do this:")}</strong></p>
+                }
+                .into_any(),
+            };
             view! {
                 <div class="approval-card" role="alert">
-                    <p><strong>{crate::t!("O agente quer fazer isto:", "The agent wants to do this:")}</strong></p>
+                    {topo}
                     <ul>{lista}</ul>
                     <div class="approval-actions">
                         <button class="btn btn-primary" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": true}))>{crate::t!("Aprovar", "Approve")}</button>
@@ -448,7 +614,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
             .cloned()
             .map(|c| view! { <crate::components::interface_gerada::ComponenteGerado componente=c /> })
             .collect_view();
-        let pergunta = e.pergunta.clone().map(|p| {
+        let pergunta = e.pergunta.clone().filter(|_| proprio.is_none()).map(|p| {
             if !p.campos.is_empty() {
                 let enviar = Callback::new(move |r: String| mandar("responder", serde_json::json!({"resposta": r})));
                 return view! {
@@ -555,6 +721,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 {subagentes}
                 {cartoes}
                 {componentes}
+                {cartao_proprio}
                 {aprovacao}
                 {pergunta}
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
@@ -622,6 +789,49 @@ mod tests {
             &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto"}}),
         );
         assert_eq!(e.texto_final(), "pronto");
+    }
+
+    #[test]
+    fn os_sete_tipos_de_pedido_viram_cartao() {
+        let tipos = [
+            "perguntar",
+            "aprovar",
+            "segredo",
+            "login_mcp",
+            "tomar_controle",
+            "gasto",
+            "acesso_computador",
+        ];
+        let mut icones = std::collections::HashSet::new();
+        for t in tipos {
+            let c = cartao_do_pedido(&json!({"tipo": t, "titulo": "T", "detalhe": "D"})).unwrap();
+            assert_eq!(c.tipo, t);
+            assert_eq!(c.titulo, "T");
+            icones.insert(c.icone);
+        }
+        assert_eq!(icones.len(), 7, "cada tipo tem ícone próprio");
+        assert!(cartao_do_pedido(&json!({"tipo": "outro"})).is_none());
+        // Login só abre http(s); gasto traz o valor que falta.
+        let l = cartao_do_pedido(
+            &json!({"tipo": "login_mcp", "dados": {"url": "javascript:alert(1)"}}),
+        )
+        .unwrap();
+        assert!(l.url.is_none());
+        let g = cartao_do_pedido(&json!({"tipo": "gasto", "dados": {"falta_usd": 0.05}, "opcoes": ["Aprovar US$ 0,05", "Negar"]})).unwrap();
+        assert_eq!(g.valor_usd, Some(0.05));
+        assert_eq!(g.opcoes.len(), 2);
+        // O pedido chega no evento e some com a decisão.
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            None,
+            &json!({"type": "CUSTOM", "name": "zylos.pergunta", "value": {"pergunta": "?", "pedido": {"tipo": "segredo", "titulo": "Segredo"}}}),
+        );
+        assert_eq!(e.pedido.as_ref().unwrap()["tipo"], "segredo");
+        e.aplicar(
+            None,
+            &json!({"type": "CUSTOM", "name": "zylos.decidido", "value": {"aprovado": true}}),
+        );
+        assert!(e.pedido.is_none());
     }
 
     #[test]

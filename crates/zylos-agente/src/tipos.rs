@@ -188,6 +188,9 @@ pub struct Gasto {
     pub chamadas_ferramenta: u32,
     /// Tempo ativo acumulado (sem a espera por aprovação).
     pub segundos_ativos: f64,
+    /// Parte do `custo_usd` que veio de ferramentas pagas (F35.2).
+    #[serde(default)]
+    pub custo_ferramentas_usd: f64,
     /// Tempo que esta execução passou esperando subagentes parados à espera de uma pessoa
     /// (aprovação ou resposta). Não conta no limite de tempo: a mãe não morre de prazo
     /// enquanto a filha espera alguém (B7).
@@ -250,7 +253,7 @@ impl Gasto {
 }
 
 /// Decisão humana sobre as chamadas pendentes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Decisao {
     pub aprovar: bool,
@@ -261,6 +264,10 @@ pub struct Decisao {
     /// Resposta a `humano.perguntar` (com `aprovar: true`).
     #[serde(default)]
     pub resposta: Option<String>,
+    /// Pedido de gasto (F35.2): quanto a pessoa aprovou, em dólares. Sem valor, vale a
+    /// estimativa do pedido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valor_usd: Option<f64>,
 }
 
 /// O que pedir ao agente.
@@ -382,6 +389,18 @@ pub struct Execucao {
     /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
+    /// O que a execução espera de uma pessoa agora (F35.3). Só existe em `aguardando_*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedido: Option<crate::pedidos::PedidoHumano>,
+    /// Gasto com ferramentas pagas: quanto foi aprovado e quanto já foi usado (F35.2).
+    #[serde(default)]
+    pub gasto_aprovado: crate::gasto_aprovado::GastoAprovado,
+    /// Recibo HMAC de cada resultado de ferramenta, por `id` da chamada (F35.1).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub recibos: std::collections::BTreeMap<String, crate::recibos::Recibo>,
+    /// Conferência dos recibos feita ao terminar (F35.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verificacao_recibos: Option<crate::recibos::Relatorio>,
     /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
     #[serde(default)]
     pub continuacoes_gancho: u32,

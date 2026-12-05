@@ -25,14 +25,17 @@ pub mod efeitos;
 pub mod ferramentas_texto;
 pub mod formato;
 pub mod ganchos;
+pub mod gasto_aprovado;
 pub mod governanca;
 pub mod instrucoes;
 pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
+pub mod pedidos;
 mod plano;
 pub mod programa;
 pub mod rastro;
+pub mod recibos;
 mod resumo;
 pub mod revisor;
 pub mod sessao_longa;
@@ -300,6 +303,10 @@ impl Execucao {
             worktree: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
+            pedido: None,
+            gasto_aprovado: Default::default(),
+            recibos: Default::default(),
+            verificacao_recibos: None,
             rejeicoes_objetivo: 0,
             instrucoes_carregadas: Vec::new(),
             instrucoes_iniciais: false,
@@ -394,6 +401,8 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Chave dos recibos de ferramenta (F35.1). Sem ela, os resultados saem sem recibo.
+    recibos: Option<Arc<recibos::ChaveRecibos>>,
     /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
     coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
     /// Orientações que chegaram com a execução rodando (F32 32.11), por id de execução.
@@ -443,6 +452,7 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            recibos: None,
             coordenacao: None,
             orientacoes: Default::default(),
             compactacoes: Default::default(),
@@ -1109,6 +1119,12 @@ impl Agente {
 
     /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
     /// conhecidos; o gateway passa o `[egress]` do bot e os segredos do operador.
+    /// Assina cada resultado de ferramenta com esta chave e confere tudo ao terminar.
+    pub fn com_recibos(mut self, chave: Arc<recibos::ChaveRecibos>) -> Self {
+        self.recibos = Some(chave);
+        self
+    }
+
     pub fn com_governanca(mut self, g: Arc<dyn governanca::Governanca>) -> Self {
         self.governanca = g;
         self
@@ -1357,6 +1373,12 @@ impl Agente {
                 self.continuar(e, &cancelar).await;
             }
             duravel::Retomada::Confirmar => {
+                if e.pedido.is_none() {
+                    let refs: Vec<&ChamadaFerramenta> = e.pendentes.iter().collect();
+                    let mut p = pedidos::de_aprovacao(&e.bot, &refs, &e.motivos_aprovacao);
+                    p.detalhe = "O zylos parou no meio desta ação. Confirme para ela rodar de novo (pode repetir um envio).".into();
+                    e.pedido = Some(p);
+                }
                 let chamadas = e.pendentes.clone();
                 self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
                     .await;
@@ -1374,8 +1396,53 @@ impl Agente {
         if !e.estado.aguardando() {
             return Err(ErroAgente::EstadoInvalido(e.estado));
         }
+        let pedido = e.pedido.take();
         if e.estado == EstadoExecucao::AguardandoResposta {
-            return self.responder(e, decisao, cancelar).await;
+            return self.responder(e, decisao, pedido, cancelar).await;
+        }
+        // F35.2: gasto aprovado soma no saldo. Se alguma chamada da volta também pede a
+        // aprovação comum, a execução continua parada, agora com o pedido de aprovação.
+        let mut valor_aprovado = None;
+        if let Some(p) = pedido
+            .as_ref()
+            .filter(|p| p.tipo == pedidos::TipoPedido::Gasto && decisao.aprovar)
+        {
+            let valor = decisao
+                .valor_usd
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or_else(|| p.dados["falta_usd"].as_f64().unwrap_or(0.0));
+            if e.gasto_aprovado.aprovar(valor, decisao.quem.clone()) {
+                valor_aprovado = Some(valor);
+            }
+            let falta_aprovar: Vec<&ChamadaFerramenta> = e
+                .pendentes
+                .iter()
+                .filter(|c| {
+                    self.ferramentas.perfil(&c.nome).is_some_and(|pf| {
+                        (precisa_aprovacao(pf, &e.aprovacao)
+                            || e.motivos_aprovacao.contains_key(&c.id))
+                            && !e.aprovadas.contains(&pf.assinatura(&c.argumentos))
+                    })
+                })
+                .collect();
+            if !falta_aprovar.is_empty() {
+                let novo = pedidos::de_aprovacao(&e.bot, &falta_aprovar, &e.motivos_aprovacao);
+                let i = e.novo_passo(
+                    TipoPasso::Aprovacao,
+                    json!({
+                        "decisao": "gasto_aprovado",
+                        "pedido": pedidos::TipoPedido::Gasto,
+                        "valor_usd": valor_aprovado,
+                        "quem": decisao.quem,
+                    }),
+                );
+                e.fechar_passo(i);
+                e.pedido = Some(novo);
+                let chamadas = e.pendentes.clone();
+                self.emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
+                    .await;
+                return Ok(());
+            }
         }
         let pendentes = std::mem::take(&mut e.pendentes);
         let avisos = std::mem::take(&mut e.motivos_aprovacao);
@@ -1394,6 +1461,8 @@ impl Agente {
             TipoPasso::Aprovacao,
             json!({
                 "decisao": if decisao.aprovar { "aprovada" } else { "negada" },
+                "pedido": pedido.as_ref().map(|p| p.tipo),
+                "valor_usd": valor_aprovado,
                 "motivo": decisao.motivo,
                 "quem": decisao.quem,
                 "chamadas": pendentes.iter().map(|c| &c.nome).collect::<Vec<_>>(),
@@ -1506,19 +1575,32 @@ impl Agente {
         &self,
         e: &mut Execucao,
         decisao: Decisao,
+        pedido: Option<pedidos::PedidoHumano>,
         cancelar: CancellationToken,
     ) -> Result<(), ErroAgente> {
         let pendentes = std::mem::take(&mut e.pendentes);
+        let tipo = pedido
+            .as_ref()
+            .map(|p| p.tipo)
+            .unwrap_or(pedidos::TipoPedido::Perguntar);
+        // Segredo: o valor nunca entra no histórico, no rastro nem no passo (quem guarda no
+        // cofre é o gateway, antes de chamar `retomar`). Basta a pessoa confirmar.
+        let segredo = tipo == pedidos::TipoPedido::Segredo;
+        let negativa = pedido
+            .as_ref()
+            .filter(|p| p.tipo != pedidos::TipoPedido::Perguntar)
+            .and_then(|p| p.opcoes.get(1).cloned());
         let respondeu = decisao.aprovar
-            && decisao
-                .resposta
-                .as_deref()
-                .is_some_and(|r| !r.trim().is_empty());
+            && (segredo
+                || decisao.resposta.as_deref().is_some_and(|r| {
+                    !r.trim().is_empty() && Some(r.trim()) != negativa.as_deref()
+                }));
         let i = e.novo_passo(
             TipoPasso::Aprovacao,
             json!({
                 "decisao": if respondeu { "respondida" } else { "sem_resposta" },
-                "resposta": decisao.resposta,
+                "pedido": tipo,
+                "resposta": if segredo { None } else { decisao.resposta.clone() },
                 "motivo": decisao.motivo,
                 "quem": decisao.quem,
             }),
@@ -1533,20 +1615,20 @@ impl Agente {
         )
         .await;
         let mut outras = Vec::new();
+        let alvo = pedido.as_ref().and_then(|p| p.id_chamada.clone());
+        let mut ja_respondida = false;
         for c in pendentes {
-            let texto = if c.nome == zylos_ferramentas::PERGUNTA {
-                if respondeu {
-                    let quem = decisao.quem.as_deref().unwrap_or("a pessoa");
-                    format!(
-                        "Resposta de {quem}: {}",
-                        decisao.resposta.as_deref().unwrap_or_default().trim()
-                    )
-                } else {
-                    format!(
-                        "A pessoa não respondeu ({}). Siga com o que tem ou termine dizendo o que falta.",
-                        decisao.motivo.as_deref().unwrap_or("sem motivo informado")
-                    )
-                }
+            let e_o_pedido = zylos_ferramentas::pedido_humano(&c.nome)
+                && !ja_respondida
+                && alvo.as_deref().is_none_or(|a| a == c.id);
+            let texto = if e_o_pedido {
+                ja_respondida = true;
+                texto_da_resposta(&c, &decisao, respondeu)
+            } else if zylos_ferramentas::pedido_humano(&c.nome) {
+                format!(
+                    "Não executada ({}): só um pedido à pessoa por vez. Chame de novo se ainda precisar.",
+                    c.nome
+                )
             } else if self.ferramentas.perfil(&c.nome).is_some_and(|p| {
                 self.escolha(e, &c, false) == modos::Escolha::Perguntar
                     && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
@@ -1559,7 +1641,7 @@ impl Agente {
                 outras.push(c);
                 continue;
             };
-            let erro = !texto.starts_with("Resposta de");
+            let erro = !(e_o_pedido && respondeu);
             e.mensagens.push(Mensagem::ResultadoFerramenta {
                 id_chamada: c.id.clone(),
                 partes: vec![Parte::texto(texto)],
@@ -1595,6 +1677,9 @@ impl Agente {
         zylos_ferramentas::fundo::parar_todos(&e.id);
         e.estado = estado;
         e.motivo_fim = Some(motivo);
+        if let Some(k) = &self.recibos {
+            e.verificacao_recibos = Some(recibos::verificar(k, e, self.ferramentas.nomes()));
+        }
         if e.erro.is_none() && estado == EstadoExecucao::Falhou {
             e.erro = Some(match motivo {
                 MotivoFim::LimitePassos => format!(
@@ -1952,26 +2037,28 @@ impl Agente {
                 .chamadas
                 .iter()
                 .find(|c| {
-                    c.nome == zylos_ferramentas::PERGUNTA
-                        && zylos_ferramentas::embutidas::segue_sem_esperar(&c.argumentos).is_none()
+                    zylos_ferramentas::pedido_humano(&c.nome)
+                        // Cartão com recomendada e sem `sem_volta` não para (F31 31.5).
+                        && !(c.nome == zylos_ferramentas::PERGUNTA
+                            && zylos_ferramentas::embutidas::segue_sem_esperar(&c.argumentos)
+                                .is_some())
                 })
-                .filter(|_| {
-                    self.ferramentas
-                        .perfil(zylos_ferramentas::PERGUNTA)
-                        .is_some()
+                .filter(|c| {
+                    self.ferramentas.perfil(&c.nome).is_some()
                         // Sem perguntar (37.4): a pergunta volta negada em executar_chamadas.
                         && e.aprovacao.modo != ModoPermissao::SemPerguntar
                 })
+                .and_then(|c| pedidos::de_ferramenta(&e.bot, c))
             {
-                let pergunta = p.argumentos["pergunta"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string();
-                let opcoes = zylos_ferramentas::embutidas::rotulos(&p.argumentos);
-                let campos = p.argumentos["campos"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_default();
+                let pergunta = if p.tipo == pedidos::TipoPedido::Perguntar {
+                    p.detalhe.clone()
+                } else if p.detalhe.is_empty() {
+                    p.titulo.clone()
+                } else {
+                    format!("{}: {}", p.titulo, p.detalhe)
+                };
+                let (opcoes, campos) = (p.opcoes.clone(), p.campos.clone());
+                e.pedido = Some(p);
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoResposta;
                 return self
@@ -2025,6 +2112,35 @@ impl Agente {
                     })
                 })
                 .collect();
+            // F35.2: ferramenta paga só roda com saldo aprovado; sem saldo, pede o gasto
+            // antes de qualquer outra aprovação (o cartão mostra as chamadas todas).
+            let pagas: Vec<(&ChamadaFerramenta, f64)> = resposta
+                .chamadas
+                .iter()
+                .filter_map(|c| {
+                    self.ferramentas
+                        .perfil(&c.nome)
+                        .and_then(|p| p.custo())
+                        .map(|x| (c, x))
+                })
+                .collect();
+            let total: f64 = pagas.iter().map(|(_, x)| x).sum();
+            if total > 0.0 && !e.gasto_aprovado.cabe(0.0, total) {
+                let falta = total - e.gasto_aprovado.saldo();
+                e.pedido = Some(gasto_aprovado::pedido(
+                    &e.bot,
+                    &pagas,
+                    &e.gasto_aprovado,
+                    falta,
+                ));
+                e.motivos_aprovacao = motivos;
+                e.pendentes = resposta.chamadas.clone();
+                e.estado = EstadoExecucao::AguardandoAprovacao;
+                let chamadas = e.pendentes.clone();
+                return self
+                    .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
+                    .await;
+            }
             // Os ganchos veem o pedido antes do revisor: uma regra que nega não pode ser pulada
             // porque o revisor liberou.
             let pedem = self.ganchos_pedido(e, pedem, &mut motivos).await;
@@ -2036,6 +2152,7 @@ impl Agente {
                 pedem
             };
             if !pedem.is_empty() {
+                e.pedido = Some(pedidos::de_aprovacao(&e.bot, &pedem, &motivos));
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
                 e.estado = EstadoExecucao::AguardandoAprovacao;
@@ -2310,6 +2427,32 @@ impl Agente {
             }
             decisoes.insert(c.id.clone(), d);
         }
+        // F35.2: chamada paga que passaria do gasto aprovado não roda (vale em todos os
+        // caminhos: depois de aprovação, na retomada de uma queda, junto com uma pergunta).
+        let mut reservado = 0.0;
+        let mut custos: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+        for c in &chamadas {
+            if prontos.contains_key(&c.id) {
+                continue;
+            }
+            let Some(custo) = self.ferramentas.perfil(&c.nome).and_then(|p| p.custo()) else {
+                continue;
+            };
+            if e.gasto_aprovado.cabe(reservado, custo) {
+                reservado += custo;
+                custos.insert(c.id.clone(), custo);
+            } else {
+                prontos.insert(
+                    c.id.clone(),
+                    Err(ErroFerramenta::falhou(format!(
+                        "Não executada: {} é paga ({} por chamada) e o gasto aprovado não cobre (saldo {}). Chame de novo para a pessoa aprovar mais, dizendo o que já obteve.",
+                        c.nome,
+                        gasto_aprovado::dolares(custo),
+                        gasto_aprovado::dolares((e.gasto_aprovado.saldo() - reservado).max(0.0))
+                    ))),
+                );
+            }
+        }
         // F34.3: os arquivos lidos ou gravados nesta volta ficam travados até o registro no quadro.
         let _travas = self.trancar_gravacoes(e, &chamadas).await;
         let mut gravacoes = self.conferir_gravacoes(e, &chamadas, &mut prontos);
@@ -2431,6 +2574,7 @@ impl Agente {
             e.gasto.chamadas_ferramenta += 1;
             let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
             let mut custo_filho = None;
+            let mut custo_real = None;
             let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
             let mut interface = None;
@@ -2477,6 +2621,18 @@ impl Agente {
                         .and_then(|d| d["custo_usd"].as_f64())
                         .filter(|_| {
                             c.nome == zylos_ferramentas::DELEGAR || c.nome == ajudantes::PERGUNTAR
+                        });
+                    // F35.2: custo real informado por ferramenta paga (subagente e modelo
+                    // ajudante já entram por `custo_filho`).
+                    custo_real = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["custo_usd"].as_f64())
+                        .filter(|x| {
+                            x.is_finite()
+                                && *x >= 0.0
+                                && c.nome != zylos_ferramentas::DELEGAR
+                                && c.nome != ajudantes::PERGUNTAR
                         });
                     if c.nome == zylos_ferramentas::DELEGAR {
                         parado_filho = s
@@ -2636,6 +2792,20 @@ impl Agente {
                     Err(m) => json!({ "erro": m }),
                 };
             }
+            if let Some(estimado) = custos.get(&c.id) {
+                // Rodou (mesmo com erro, a API paga pode ter cobrado): conta o custo real
+                // informado pela ferramenta ou, sem ele, a estimativa do perfil.
+                let custo = custo_real.unwrap_or(*estimado);
+                e.gasto_aprovado.registrar(&c.nome, custo, &resumo);
+                e.passos[i].custo_usd = Some(custo);
+                e.passos[i].detalhe["pago"] = json!({
+                    "custo_usd": custo,
+                    "estimado_usd": estimado,
+                    "saldo_usd": e.gasto_aprovado.saldo(),
+                });
+                e.gasto.somar_custo(custo);
+                e.gasto.custo_ferramentas_usd += custo;
+            }
             // A espera da filha por uma pessoa não conta no prazo do pai (B7).
             e.gasto.segundos_esperando_subagentes += parado_filho;
             if let Some(cf) = custo_filho {
@@ -2643,6 +2813,13 @@ impl Agente {
                 // total).
                 e.passos[i].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
+            }
+            if let Some(k) = &self.recibos {
+                // F35.1: o recibo assina o resultado exatamente como o modelo vai vê-lo.
+                let r = recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
+                e.passos[i].detalhe["recibo"] = json!(r.curto());
+                partes.push(recibos::parte(&r));
+                e.recibos.insert(c.id.clone(), r);
             }
             if let Some(u) = uso_ajudante {
                 e.gasto.somar_uso(&u);
@@ -3198,6 +3375,42 @@ async fn resumir(
     .ok()?;
     let t = r.texto();
     (!t.trim().is_empty()).then(|| (t.trim().chars().take(2_000).collect(), r.uso))
+}
+
+/// O resultado que o modelo vê depois de uma pessoa atender um pedido `humano.*`.
+fn texto_da_resposta(c: &ChamadaFerramenta, d: &Decisao, respondeu: bool) -> String {
+    let quem = d.quem.as_deref().unwrap_or("a pessoa");
+    let resposta = d.resposta.as_deref().unwrap_or_default().trim();
+    let motivo = d.motivo.as_deref().unwrap_or("sem motivo informado");
+    let arg = |k: &str| c.argumentos[k].as_str().unwrap_or_default().to_string();
+    match (c.nome.as_str(), respondeu) {
+        (zylos_ferramentas::SEGREDO, true) => format!(
+            "{quem} guardou o segredo {} no cofre do zylos. O valor não aparece aqui. As integrações que usam esse nome passam a recebê-lo; se a ferramenta ainda falhar por falta dele nesta execução, termine dizendo que a próxima execução já terá o segredo.",
+            arg("nome")
+        ),
+        (zylos_ferramentas::SEGREDO, false) => format!(
+            "{quem} não forneceu o segredo {} ({motivo}). Siga sem ele ou termine dizendo o que falta.",
+            arg("nome")
+        ),
+        (zylos_ferramentas::LOGIN, true) => format!(
+            "{quem} concluiu o login em {}. Tente de novo a ferramenta que precisava dele.",
+            arg("servidor")
+        ),
+        (zylos_ferramentas::LOGIN, false) => format!(
+            "{quem} não fez o login em {} ({motivo}). Siga sem ele ou termine dizendo o que falta.",
+            arg("servidor")
+        ),
+        (zylos_ferramentas::CONTROLE, true) => {
+            format!("{quem} devolveu o controle. Nota: {resposta}. Confira a tela antes de seguir.")
+        }
+        (zylos_ferramentas::CONTROLE, false) => {
+            format!("{quem} pediu para parar aqui ({motivo}). Termine dizendo o que ficou feito.")
+        }
+        (_, true) => format!("Resposta de {quem}: {resposta}"),
+        (_, false) => format!(
+            "A pessoa não respondeu ({motivo}). Siga com o que tem ou termine dizendo o que falta."
+        ),
+    }
 }
 
 fn caracteres_partes(partes: &[Parte]) -> usize {
