@@ -24,6 +24,7 @@ zylos-ferramentas = { workspace = true, features = ["codigo"] }
 zylos-rag = { workspace = true }
 zylos-sandbox = { workspace = true }
 tokio-util = "0.7"
+rand = { workspace = true }
 zylos-evidence-ledger = { workspace = true }
 zylos-browser = { workspace = true }
 zylos-regressao = { workspace = true }

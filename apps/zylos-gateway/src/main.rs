@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 
 use zylos_gateway::config::GatewayConfig;
 use zylos_gateway::{build_router, AppState};
@@ -23,12 +23,26 @@ async fn main() -> anyhow::Result<()> {
         std::process::exit(codigo);
     }
 
+    // `--mcp-stdio` (F27.2): servidor MCP por stdin/stdout, sem porta. A saída padrão é só
+    // do protocolo, então o log vai para o stderr.
+    let mcp_stdio = mcp_stdio_dos_args(args.clone());
+    let camada = tracing_subscriber::fmt::layer().json();
+    let camada = if mcp_stdio.is_some() {
+        camada.with_writer(std::io::stderr).boxed()
+    } else {
+        camada.boxed()
+    };
     tracing_subscriber::registry()
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,tower_http=debug".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                if mcp_stdio.is_some() {
+                    "warn".into()
+                } else {
+                    "info,tower_http=debug".into()
+                }
+            }),
         )
-        .with(tracing_subscriber::fmt::layer().json())
+        .with(camada)
         .init();
 
     // F18.1: bancos de versões antigas (`./data/<nome antigo>`) vêm para a pasta de dados.
@@ -107,6 +121,17 @@ async fn main() -> anyhow::Result<()> {
 
     let app = build_router(state, api_handles);
 
+    if let Some(opcoes) = mcp_stdio {
+        let st = zylos_gateway::ESTADO_EXECUCOES
+            .get()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("estado das execuções não montado"))?;
+        drop(app);
+        ready.store(true, std::sync::atomic::Ordering::Relaxed);
+        zylos_gateway::mcp_servidor_api::servir_stdio(st, opcoes).await?;
+        return Ok(());
+    }
+
     // --- F18.7: encerramento limpo ---
     // Ctrl+C, SIGTERM ou POST /api/v1/sistema/encerrar disparam o mesmo sinal. O axum para de
     // aceitar conexões e espera as abertas; conexões SSE (cockpit, desktop) nunca terminam
@@ -154,6 +179,25 @@ async fn main() -> anyhow::Result<()> {
     // está no disco.
     zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok())
         .preparar_runtimes_em_segundo_plano();
+
+    // Gateway embutido do `zylos-cli mcp` (F27.2): sai quando a entrada padrão fecha, ou seja,
+    // quando a CLI que o subiu morre por qualquer motivo (o sistema fecha o cano). Sem isso,
+    // cada cliente MCP que matasse a CLI deixava um gateway órfão para trás.
+    if std::env::var("ZYLOS_SAIR_COM_ENTRADA").as_deref() == Ok("1") {
+        let t = shutdown_token.clone();
+        tokio::spawn(async move {
+            let mut e = tokio::io::stdin();
+            let mut buf = [0u8; 256];
+            loop {
+                match tokio::io::AsyncReadExt::read(&mut e, &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            info!("a entrada padrão fechou (quem subiu o gateway saiu)");
+            t.cancel();
+        });
+    }
 
     // F22: sem modelo de embeddings local, baixa em segundo plano (hash fixo) para a
     // próxima subida usar busca por significado de verdade. `ZYLOS_MODELOS_BAIXAR=0` desliga.
@@ -205,4 +249,21 @@ async fn main() -> anyhow::Result<()> {
         .ok();
     info!("zylos-gateway stopped cleanly");
     Ok(())
+}
+
+/// `--mcp-stdio [--bot X] [--ferramentas a,b] [--perfil hermes]`, se veio.
+fn mcp_stdio_dos_args(args: Vec<String>) -> Option<zylos_gateway::mcp_servidor_api::Opcoes> {
+    if !args.iter().any(|a| a == "--mcp-stdio") {
+        return None;
+    }
+    let valor = |nome: &str| {
+        args.iter()
+            .position(|a| a == nome)
+            .and_then(|i| args.get(i + 1).cloned())
+    };
+    Some(zylos_gateway::mcp_servidor_api::Opcoes {
+        bot: valor("--bot"),
+        ferramentas: valor("--ferramentas"),
+        perfil: valor("--perfil"),
+    })
 }

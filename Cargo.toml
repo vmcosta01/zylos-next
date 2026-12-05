@@ -32,10 +32,10 @@ members = [
     "crates/zylos-grafo-codigo",
     "crates/zylos-fluxos",
     "crates/zylos-goals",
-    "crates/zylos-hermes-adapter",
     "crates/zylos-independent-verifier",
     "crates/zylos-integrations",
     "crates/zylos-live-comm",
+    "crates/zylos-mcp-servidor",
     "crates/zylos-memory-sync",
     "crates/zylos-memory-system",
     "crates/zylos-migracoes",
@@ -142,6 +142,7 @@ zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-prs = { path = "crates/zylos-prs" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
+zylos-mcp-servidor = { path = "crates/zylos-mcp-servidor" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }

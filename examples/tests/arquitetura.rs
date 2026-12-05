@@ -27,11 +27,6 @@ const RESERVADOS: &[(&str, &str, &str)] = &[
         "juiz de segunda opinião como critério de avaliação e checagem antes de efeito externo",
     ),
     (
-        "zylos-hermes-adapter",
-        "27.7",
-        "perfil Hermes do servidor MCP real (ou fundir no servidor MCP e apagar)",
-    ),
-    (
         "zylos-mobile",
         "25.3",
         "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",

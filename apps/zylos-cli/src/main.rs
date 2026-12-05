@@ -25,6 +25,7 @@ mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
+mod mcp;
 mod mobile;
 mod portao;
 mod prs;
@@ -46,7 +47,7 @@ struct Cli {
     /// Gateway URL (overrides ZYLOS_GATEWAY_URL)
     /// Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão
     /// http://localhost:3000.
-    #[arg(long, global = true, env = "ZYLOS_GATEWAY_URL")]
+    #[arg(long, alias = "gateway", global = true, env = "ZYLOS_GATEWAY_URL")]
     gateway_url: Option<String>,
 
     /// Output format: json or table
@@ -215,6 +216,8 @@ enum Commands {
         #[command(subcommand)]
         action: doutor::SandboxAcao,
     },
+    /// O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed)
+    Mcp(mcp::ArgsMcp),
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
         /// Para depois de N eventos (0 = até Ctrl+C)
@@ -326,6 +329,8 @@ async fn main() -> Result<()> {
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,html5ever=error".into()),
         )
+        // Log no stderr: no `mcp` a saída padrão é só do protocolo.
+        .with_writer(std::io::stderr)
         .init();
 
     let mut cli = Cli::parse();
@@ -432,6 +437,16 @@ async fn main() -> Result<()> {
         }
         Commands::Eval { action } => {
             avaliar::eval(&gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Mcp(a) => {
+            let explicito = std::env::var("ZYLOS_GATEWAY_URL").is_ok_and(|v| !v.trim().is_empty())
+                || std::env::args().any(|a| {
+                    a == "--gateway"
+                        || a.starts_with("--gateway=")
+                        || a.starts_with("--gateway-url")
+                });
+            let token = cli.token.clone().or_else(login::token_guardado);
+            mcp::mcp(a, &gateway_url, explicito, token).await?
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
