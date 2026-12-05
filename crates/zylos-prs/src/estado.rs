@@ -43,6 +43,9 @@ pub struct Estado {
     /// Avisos já mandados (`numero:sha:tipo`), para não repetir a cada rodada.
     #[serde(default)]
     pub avisados: BTreeSet<String>,
+    /// Revisões duplas (autor + auditor) por `numero:sha` (F39.9).
+    #[serde(default)]
+    pub revisoes: BTreeMap<String, crate::revisao::RegistroRevisao>,
 }
 
 impl Estado {

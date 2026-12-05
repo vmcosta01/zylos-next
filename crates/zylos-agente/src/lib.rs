@@ -27,6 +27,7 @@ pub mod formato;
 pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
+pub mod legendas;
 pub mod mascara_provedor;
 pub mod modos;
 pub mod objetivo;
