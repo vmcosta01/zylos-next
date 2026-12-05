@@ -163,6 +163,9 @@ pub struct ExecucoesState {
     pub banco: Option<Arc<Banco>>,
     /// Caixa de aprovações do cockpit; `None` = só `/execucoes/:id/decidir`.
     pub caixa: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
+    /// F39.48: aprovação de alta consequência só com decisão assinada, pela caixa
+    /// (`ZYLOS_APROVACAO_ASSINADA=1`).
+    pub assinatura_ligada: bool,
     /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`).
     pub otlp: Option<Arc<zylos_agente::rastro::ExportadorOtlp>>,
     /// Datasets e experimentos (`ZYLOS_AVALIACOES_DIR`, senão `~/.zylos/avaliacoes`).
@@ -262,6 +265,7 @@ impl ExecucoesState {
             execucoes: Arc::new(DashMap::new()),
             banco: None,
             caixa: None,
+            assinatura_ligada: crate::approvals_api::assinatura_ligada(),
             avaliacoes: std::env::var("ZYLOS_AVALIACOES_DIR")
                 .ok()
                 .filter(|s| !s.trim().is_empty())
@@ -3367,6 +3371,9 @@ async fn post_decidir(
     if let Err(r) = alteravel(&st, &quem, &id) {
         return r;
     }
+    if let Err(r) = conferir_assinatura(&st, &id, decisao.aprovar).await {
+        return *r;
+    }
     let aprovado = decisao.aprovar;
     let mut resp = match decidir(&st, &id, decisao).await {
         Ok(()) => (
@@ -3445,6 +3452,47 @@ async fn post_modo(
         tokio::task::spawn_blocking(move || b.salvar(&c));
     }
     Json(json!({"modo": modo, "descricao": modo.descricao()})).into_response()
+}
+
+/// F39.48: com a assinatura local ligada, aprovar algo de alta consequência por fora da
+/// caixa (rota da execução, Telegram) é recusado: só `/aprovacoes/:id/decidir` com a
+/// decisão assinada. Negar e responder pergunta seguem livres. Os caminhos internos (a
+/// própria caixa depois da decisão assinada, regra "sempre permitir") não passam por aqui.
+pub(crate) async fn conferir_assinatura(
+    st: &ExecucoesState,
+    id: &str,
+    aprovar: bool,
+) -> Result<(), Box<Response>> {
+    if !aprovar || !st.assinatura_ligada {
+        return Ok(());
+    }
+    let alvo = esperando_na_arvore(st, id).map(|e| e.id);
+    let id = alvo.as_deref().unwrap_or(id);
+    let estado = st
+        .execucoes
+        .get(id)
+        .and_then(|x| x.value().execucao.lock().ok().map(|e| e.estado));
+    if estado != Some(EstadoExecucao::AguardandoAprovacao) {
+        return Ok(());
+    }
+    let exige = match &st.caixa {
+        Some(p) => p.exige_assinatura(id).await,
+        None => Some(String::new()),
+    };
+    let Some(pedido) = exige else {
+        return Ok(());
+    };
+    let onde = if pedido.is_empty() {
+        "pela caixa de aprovações".to_string()
+    } else {
+        format!("em /aprovacoes/{pedido}/decidir")
+    };
+    Err(Box::new(problema_simples(
+        StatusCode::PRECONDITION_REQUIRED,
+        "assinatura-exigida",
+        "Esta aprovação exige decisão assinada",
+        format!("aprove {onde} com a decisão assinada pela sua chave local"),
+    )))
 }
 
 /// Aplica a decisão humana e retoma a execução em segundo plano.

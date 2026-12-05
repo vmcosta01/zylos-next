@@ -24,7 +24,7 @@ use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 use crate::identidade::Identidade;
 
 /// Assinatura ligada quando a variável de ambiente vale "1".
-fn assinatura_ligada() -> bool {
+pub(crate) fn assinatura_ligada() -> bool {
     std::env::var("ZYLOS_APROVACAO_ASSINADA").as_deref() == Ok("1")
 }
 
