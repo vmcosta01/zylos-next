@@ -1,7 +1,7 @@
 # Orca: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/stablyai/orca` @ `70ea3e3e9a602926fac2c203abec77f52584fca6` (commit de 2026-12-01 15:51:37 -0800).
-> Clone lido: `C:\Users\Paulo\espectro-repos\orca` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:\Users\<usuario>\espectro-repos\orca` (git `--depth 1`, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/docs/docstring e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

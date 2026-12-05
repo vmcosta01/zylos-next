@@ -299,4 +299,4 @@ Tests cover:
 
 ## License
 
-This crate is part of the Zylos project. See the [root LICENSE](../../LICENSE) file for details.
+This crate is part of the Zylos project. See the [root LICENSE](../../../LICENSE) file for details.

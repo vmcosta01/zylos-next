@@ -420,6 +420,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 }
             })
             .collect_view();
+        let id_execucao = e.execucao_id.clone();
         let aprovacao = e.aprovacao.clone().map(|chamadas| {
             let lista = chamadas
                 .into_iter()
@@ -433,6 +434,11 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                         <button class="btn btn-primary" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": true}))>{crate::t!("Aprovar", "Approve")}</button>
                         <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "recusado no cockpit"}))>{crate::t!("Recusar", "Reject")}</button>
                     </div>
+                    // F37.4: com a execução parada, dá para trocar o modo antes de decidir.
+                    <details class="trocar-modo">
+                        <summary>{crate::t!("Trocar o modo de permissão", "Change the permission mode")}</summary>
+                        <crate::components::seletor_modo::TrocarModoExecucao id=id_execucao modo_atual=None />
+                    </details>
                 </div>
             }
         });

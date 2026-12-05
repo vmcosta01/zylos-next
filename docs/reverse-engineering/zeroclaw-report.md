@@ -1,7 +1,7 @@
 # zeroclaw: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/zeroclaw-labs/zeroclaw` (pedido como `zeroclaw-labs/zeroclaw`; `git remote -v` e `Cargo.toml` `repository` conferem, sem redirecionamento nem troca de nome) @ `69e5b2897599093a2c33c95f731f6d4658dc83a6` (commit de 2026-12-01 17:26:45 +0000).
-> Clone lido: `C:/Users/Paulo/espectro-repos/zeroclaw` (clone raso, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/zeroclaw` (clone raso, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/doc/comentário e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

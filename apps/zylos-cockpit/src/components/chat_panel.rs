@@ -240,16 +240,18 @@ pub(crate) async fn start_run(
     task: &str,
     anexos: &[super::anexos::Anexo],
 ) -> Result<Option<String>, String> {
-    start_run_com(bot_name, task, anexos, None, Vec::new(), false).await
+    start_run_com(bot_name, task, anexos, None, None, Vec::new(), false).await
 }
 
 /// Como [`start_run`], com o modelo e o raciocínio escolhidos no seletor (F37.23, F37.24),
-/// histórico da conversa (F37.26) e modo temporário.
+/// o modo de permissão do seletor de modo (F37.4), o histórico da conversa (F37.26) e o
+/// modo temporário.
 pub(crate) async fn start_run_com(
     bot_name: &str,
     task: &str,
     anexos: &[super::anexos::Anexo],
     escolha: Option<&super::seletor_modelo::EscolhaFixa>,
+    modo: Option<&str>,
     historico: Vec<serde_json::Value>,
     temporaria: bool,
 ) -> Result<Option<String>, String> {
@@ -261,6 +263,7 @@ pub(crate) async fn start_run_com(
     if let Some(e) = escolha {
         e.aplicar(&mut body);
     }
+    super::seletor_modo::aplicar(modo, &mut body);
     if !historico.is_empty() {
         body["historico"] = serde_json::Value::Array(historico);
     }
@@ -289,6 +292,19 @@ pub(crate) async fn start_run_com(
         .ok_or_else(|| "resposta sem execucao_id".into())
 }
 
+/// O começo da tarefa de uma pergunta lateral (F37.22).
+pub const PREFIXO_LATERAL: &str = "[Pergunta lateral: responda curto e direto, sem usar \
+    ferramentas que mudam coisas; isto não faz parte da conversa principal] ";
+
+/// `/lado pergunta` ou `/btw pergunta` → a pergunta; outro texto → `None`.
+pub fn pergunta_lateral(texto: &str) -> Option<String> {
+    let t = texto.trim();
+    let (cabeca, resto) = t.split_once(char::is_whitespace)?;
+    matches!(cabeca.to_lowercase().as_str(), "/lado" | "/btw")
+        .then(|| resto.trim().to_string())
+        .filter(|r| !r.is_empty())
+}
+
 /// Mensagem guardada no gateway → mensagem do chat (`system` e desconhecidos viram Sistema).
 fn to_chat(m: crate::chat_store::StoredMessage) -> ChatMessage {
     let role = match m.role.as_str() {
@@ -310,6 +326,66 @@ fn to_chat(m: crate::chat_store::StoredMessage) -> ChatMessage {
         raciocinio: None,
         versoes: Vec::new(),
         versao: 0,
+    }
+}
+
+/// Ausência a partir da qual o chat mostra o resumo ao voltar (F37.22).
+pub const AUSENCIA_MS: u64 = 30 * 60 * 1000;
+
+/// Resumo ao voltar (F37.22): se a pessoa ficou fora pelo menos [`AUSENCIA_MS`] e o bot
+/// respondeu nesse tempo, (quantas respostas novas, começo da última).
+pub fn resumo_ao_voltar(
+    msgs: &[ChatMessage],
+    visto_ms: u64,
+    agora_ms: u64,
+) -> Option<(usize, String)> {
+    if visto_ms == 0 || agora_ms.saturating_sub(visto_ms) < AUSENCIA_MS {
+        return None;
+    }
+    let novas: Vec<&ChatMessage> = msgs
+        .iter()
+        .filter(|m| m.role == MessageRole::Bot && m.timestamp_ms > visto_ms)
+        .collect();
+    let ultima = novas.last()?;
+    let mut comeco: String = ultima.content.chars().take(240).collect();
+    if ultima.content.chars().count() > 240 {
+        comeco.push('…');
+    }
+    Some((novas.len(), comeco))
+}
+
+/// "14:05" no idioma da tela.
+fn hora_curta(ms: u64) -> String {
+    let d = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(ms as f64));
+    let opcoes = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(&opcoes, &"hour".into(), &"2-digit".into());
+    let _ = js_sys::Reflect::set(&opcoes, &"minute".into(), &"2-digit".into());
+    let lingua = if crate::i18n::ingles() {
+        "en-US"
+    } else {
+        "pt-BR"
+    };
+    d.to_locale_time_string_with_options(lingua, &opcoes)
+        .as_string()
+        .unwrap_or_default()
+}
+
+fn chave_visto(space: &str, bot: &str) -> String {
+    format!("zylos.chat.visto.{space}.{bot}")
+}
+
+/// Quando a pessoa viu esta conversa pela última vez (ms); 0 se nunca.
+fn ler_visto(space: &str, bot: &str) -> u64 {
+    web_sys::window()
+        .and_then(|w| w.local_storage().ok().flatten())
+        .and_then(|s| s.get_item(&chave_visto(space, bot)).ok().flatten())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0)
+}
+
+fn marcar_visto(space: &str, bot: &str) {
+    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+        let _ = s.set_item(&chave_visto(space, bot), &now_ms().to_string());
     }
 }
 
@@ -409,6 +485,36 @@ pub fn ChatPanel() -> impl IntoView {
     // Modelo e raciocínio escolhidos no chat (F37.23, F37.24), por bot.
     let escolha = super::seletor_modelo::Escolha::nova();
     Effect::new(move |_| escolha.trocar_bot(selected_bot.get()));
+    let escolha_modo = super::seletor_modo::EscolhaModo::nova();
+    Effect::new(move |_| escolha_modo.trocar_bot(selected_bot.get()));
+    // F37.5: a última execução deste chat, para o `/desfazer`.
+    let ultima_execucao = RwSignal::new(None::<String>);
+    // F37.22: pergunta lateral (pergunta, resposta) e a execução dela; não entram na conversa.
+    let lateral = RwSignal::new(None::<(String, Option<String>)>);
+    // F37.22: resumo ao voltar (respostas novas, começo da última, desde quando).
+    let ao_voltar = RwSignal::new(None::<(usize, String, u64)>);
+    // A conversa (Space, bot) que está carregada em tela: só ela é marcada como vista.
+    let carregada = RwSignal::new(None::<(String, String)>);
+    let lateral_vivo = RwSignal::new(None::<super::execucao_ao_vivo::AoVivo>);
+    let lateral_rodada = RwSignal::new(0u64);
+    Effect::new(move |_| {
+        selected_bot.track();
+        ultima_execucao.set(None);
+    });
+    // F37.11: comandos com barra do usuário e do bot selecionado.
+    let comandos_usuario = RwSignal::new(Vec::<super::comandos_contexto::ComandoUsuario>::new());
+    Effect::new(move |_| {
+        let bot = selected_bot.get();
+        comandos_usuario.set(Vec::new());
+        if let Some(b) = bot {
+            spawn_local(async move {
+                let cs = super::comandos_contexto::carregar(&b).await;
+                if selected_bot.get_untracked().as_deref() == Some(b.as_str()) {
+                    comandos_usuario.set(cs);
+                }
+            });
+        }
+    });
     let spaces = crate::spaces::use_spaces();
     let active_space = move || {
         spaces
@@ -442,6 +548,8 @@ pub fn ChatPanel() -> impl IntoView {
         messages.set(Vec::new());
         thread_id.set(None);
         save_warning.set(false);
+        ao_voltar.set(None);
+        carregada.set(None);
         let Some(bot) = bot else { return };
         spawn_local(async move {
             let loaded = load_conversation(&space, &bot).await;
@@ -453,10 +561,14 @@ pub fn ChatPanel() -> impl IntoView {
             }
             match loaded {
                 Ok(Some((id, msgs))) => {
+                    let visto = ler_visto(&space, &bot);
+                    ao_voltar
+                        .set(resumo_ao_voltar(&msgs, visto, now_ms()).map(|(n, t)| (n, t, visto)));
                     thread_id.set(Some(id));
                     messages.set(msgs);
+                    carregada.set(Some((space.clone(), bot.clone())));
                 }
-                Ok(None) => {}
+                Ok(None) => carregada.set(Some((space.clone(), bot.clone()))),
                 Err(e) => {
                     let _ = crate::ui_error::report("conversa", &e);
                 }
@@ -506,6 +618,20 @@ pub fn ChatPanel() -> impl IntoView {
         });
     };
 
+    // F37.22: a conversa aberta conta como vista (só depois de carregada, para não apagar o
+    // "desde quando" antes do resumo ao voltar).
+    Effect::new(move |_| {
+        let _ = messages.with(Vec::len);
+        let Some((space, bot)) = carregada.get() else {
+            return;
+        };
+        // Só a que está em tela: na troca, a nova ainda não terminou de carregar.
+        if selected_bot.get_untracked().as_deref() == Some(bot.as_str()) && active_space() == space
+        {
+            marcar_visto(&space, &bot);
+        }
+    });
+
     // Scroll to bottom when messages change
     let scroll_ref = NodeRef::<leptos::html::Div>::new();
     Effect::new(move |_| {
@@ -532,6 +658,7 @@ pub fn ChatPanel() -> impl IntoView {
 
     // Resposta do bot: nova mensagem (Alvo::Nova) ou versão de uma existente (Alvo::Versao).
     let responder = move |texto: String,
+                          tarefa: String,
                           anexos: Vec<super::anexos::Anexo>,
                           historico: Vec<serde_json::Value>,
                           alvo: Alvo,
@@ -542,6 +669,7 @@ pub fn ChatPanel() -> impl IntoView {
         let text = texto.clone();
         let lista_anexos = anexos;
         let fixa = escolha.agora();
+        let modo_fixo = escolha_modo.agora();
         let user_texto = match super::anexos::linha_na_conversa(&lista_anexos) {
             Some(l) => format!("{text}\n\n{l}"),
             None => text.clone(),
@@ -594,15 +722,17 @@ pub fn ChatPanel() -> impl IntoView {
             let hist = historico.clone();
             match start_run_com(
                 &bot_name,
-                &text,
+                &tarefa,
                 &lista_anexos,
                 Some(&fixa),
+                modo_fixo.as_deref(),
                 hist,
                 temporario,
             )
             .await
             {
                 Ok(Some(run_id)) => {
+                    ultima_execucao.set(Some(run_id.clone()));
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
                     let modelo_usado = fixa.nome.clone();
@@ -734,9 +864,115 @@ pub fn ChatPanel() -> impl IntoView {
         if text.trim().is_empty() || bot.is_none() || anexos.ocupado_agora() {
             return;
         }
-        // `/modelo` e `/esforco` mexem no seletor e não vão ao bot.
-        if let Some(c) = super::seletor_modelo::comando(&text) {
-            let resposta = escolha.executar(c);
+        let bot_name = bot.unwrap();
+        // F37.22: `/lado pergunta` (ou `/btw`) responde ao lado, sem entrar na conversa.
+        if let Some(pergunta) = pergunta_lateral(&text) {
+            input_text.set(String::new());
+            // Cada pergunta tem a sua rodada: a resposta de uma antiga não cai na nova.
+            let rodada = lateral_rodada.get_untracked() + 1;
+            lateral_rodada.set(rodada);
+            lateral.set(Some((pergunta.clone(), None)));
+            let fixa = escolha.agora();
+            spawn_local(async move {
+                let tarefa = format!("{PREFIXO_LATERAL}{pergunta}");
+                let atual = move || lateral_rodada.try_get_untracked() == Some(rodada);
+                let responder = move |t: String| {
+                    if atual() {
+                        lateral.try_update(|l| {
+                            if let Some(x) = l {
+                                x.1 = Some(t);
+                            }
+                        });
+                    }
+                };
+                match start_run_com(
+                    &bot_name,
+                    &tarefa,
+                    &[],
+                    Some(&fixa),
+                    None,
+                    Vec::new(),
+                    temporaria.get_untracked(),
+                )
+                .await
+                {
+                    Ok(Some(id)) => {
+                        if !atual() {
+                            return;
+                        }
+                        lateral_vivo.try_set(Some(super::execucao_ao_vivo::AoVivo::novo(id)));
+                        if let Err(e) =
+                            super::execucao_ao_vivo::acompanhar(lateral_vivo, move |fim| {
+                                if atual() {
+                                    lateral_vivo.try_set(None);
+                                }
+                                responder(fim.texto_final());
+                            })
+                        {
+                            responder(format!("Não deu para acompanhar a resposta: {e}"));
+                        }
+                    }
+                    Ok(None) => responder("Este gateway não roda execuções.".into()),
+                    Err(e) => responder(crate::ui_error::user_message(&e)),
+                }
+            });
+            return;
+        }
+        // `/contexto`, `/compactar` e `/ajuda` (F37.6, F37.11) não vão ao bot.
+        if let Some(c) = super::comandos_contexto::comando(&text) {
+            let sistema = move |conteudo: String| {
+                messages.update(|m| {
+                    m.push(ChatMessage {
+                        role: MessageRole::System,
+                        content: conteudo,
+                        timestamp_ms: now_ms(),
+                        model: None,
+                        raciocinio: None,
+                        versoes: Vec::new(),
+                        versao: 0,
+                    })
+                })
+            };
+            messages.update(|m| {
+                m.push(ChatMessage {
+                    role: MessageRole::User,
+                    content: text.clone(),
+                    timestamp_ms: now_ms(),
+                    model: None,
+                    raciocinio: None,
+                    versoes: Vec::new(),
+                    versao: 0,
+                })
+            });
+            input_text.set(String::new());
+            let rodando = live.get_untracked().map(|l| l.execucao_id.clone());
+            let id = match c {
+                super::comandos_contexto::ComandoContexto::Desfazer => {
+                    rodando.or_else(|| ultima_execucao.get_untracked())
+                }
+                _ => rodando,
+            };
+            let do_usuario: Vec<(String, String)> = comandos_usuario
+                .get_untracked()
+                .into_iter()
+                .map(|c| (c.nome, c.descricao))
+                .collect();
+            spawn_local(async move {
+                use super::comandos_contexto as cc;
+                let resposta = match (c, id) {
+                    (cc::ComandoContexto::Ajuda, _) => cc::texto_ajuda(&do_usuario),
+                    (_, None) => cc::SEM_EXECUCAO.to_string(),
+                    (c, Some(id)) => cc::executar(c, &id).await,
+                };
+                sistema(resposta);
+            });
+            return;
+        }
+        // `/modelo`, `/esforco` e `/modo` (sem tarefa) mexem nos seletores e não vão ao bot.
+        let resposta_seletor = super::seletor_modelo::comando(&text)
+            .map(|c| escolha.executar(c))
+            .or_else(|| super::seletor_modo::comando(&text).map(|c| escolha_modo.executar(c)));
+        if let Some(resposta) = resposta_seletor {
             messages.update(|m| {
                 m.push(ChatMessage {
                     role: MessageRole::User,
@@ -761,6 +997,10 @@ pub fn ChatPanel() -> impl IntoView {
             state.set(ChatState::Active);
             return;
         }
+        // F37.11: `/comando args` do usuário vira o texto do comando (a conversa mostra o que
+        // foi digitado; o bot recebe o texto expandido).
+        let tarefa = super::comandos_contexto::expandir(&text, &comandos_usuario.get_untracked())
+            .unwrap_or_else(|| text.clone());
         let lista_anexos = anexos.tirar();
         let historico = messages.with_untracked(|m| super::versoes::historico_ate(m, m.len()));
         let conteudo = match super::anexos::linha_na_conversa(&lista_anexos) {
@@ -779,7 +1019,15 @@ pub fn ChatPanel() -> impl IntoView {
             })
         });
         input_text.set(String::new());
-        responder(text, lista_anexos, historico, Alvo::Nova, None, true);
+        responder(
+            text,
+            tarefa,
+            lista_anexos,
+            historico,
+            Alvo::Nova,
+            None,
+            true,
+        );
     };
 
     let handle_keydown = move |ev: web_sys::KeyboardEvent| {
@@ -969,7 +1217,7 @@ pub fn ChatPanel() -> impl IntoView {
                                                     versao: 0,
                                                 });
                                             });
-                                            responder(novo, Vec::new(), hist, Alvo::Nova, Some(manter), true);
+                                            responder(novo.clone(), novo, Vec::new(), hist, Alvo::Nova, Some(manter), true);
                                         };
                                         view! {
                                             <div class={format!("message {}", css_role)}>
@@ -1038,7 +1286,7 @@ pub fn ChatPanel() -> impl IntoView {
                                                                 class="btn btn-ghost btn-xs"
                                                                 on:click=move |_| {
                                                                     if let (Some(texto), Some(hist), _, _) = &refazer {
-                                                                        responder(texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
+                                                                        responder(texto.clone(), texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
                                                                     }
                                                                 }
                                                             >{crate::t!("Refazer", "Redo")}</button>
@@ -1082,6 +1330,9 @@ pub fn ChatPanel() -> impl IntoView {
                 // Computador do agente inline (ADR-003)
                 <super::inline_computer::InlineComputers />
 
+                // Processos que os bots deixaram rodando (F37.14)
+                <super::processos_fundo::ProcessosFundo />
+
                 {move || save_warning.get().then(|| view! {
                     <div class="error-banner" role="status">
                         <p>{crate::t!("Não foi possível guardar esta conversa no gateway. Ela some ao recarregar.", "Could not save this conversation on the gateway. It disappears on reload.")}</p>
@@ -1095,6 +1346,56 @@ pub fn ChatPanel() -> impl IntoView {
                             let disabled = matches!(state.get(), ChatState::Loading);
                             view! {
                                 <super::seletor_modelo::SeletorModelo escolha=escolha />
+                                <super::seletor_modo::SeletorModo escolha=escolha_modo />
+                                {move || ao_voltar.get().map(|(n, comeco, desde)| {
+                                    let hora = hora_curta(desde);
+                                    let pedido = crate::tf!(
+                                        "/lado Resuma em poucas linhas o que aconteceu nesta conversa desde {hora}.",
+                                        "/btw Summarize in a few lines what happened in this conversation since {hora}."
+                                    );
+                                    view! {
+                                        <aside class="chat-lateral chat-ao-voltar" aria-live="polite">
+                                            <header>
+                                                <span>{crate::tf!(
+                                                    "Enquanto você esteve fora: {n} resposta(s) nova(s) desde {hora}.",
+                                                    "While you were away: {n} new answer(s) since {hora}."
+                                                )}</span>
+                                                <button class="btn-link" type="button" on:click=move |_| {
+                                                    input_text.set(pedido.clone());
+                                                    ao_voltar.set(None);
+                                                }>
+                                                    {crate::t!("pedir resumo", "ask for a summary")}
+                                                </button>
+                                                <button class="btn-link" on:click=move |_| ao_voltar.set(None)>
+                                                    {crate::t!("fechar", "close")}
+                                                </button>
+                                            </header>
+                                            <p>{comeco}</p>
+                                        </aside>
+                                    }
+                                })}
+                                {move || lateral.get().map(|(p, r)| view! {
+                                    <aside class="chat-lateral" aria-live="polite">
+                                        <header>
+                                            <span>{format!("Pergunta lateral: {p}")}</span>
+                                            <button class="btn-link" on:click=move |_| lateral.set(None)>
+                                                {crate::t!("fechar", "close")}
+                                            </button>
+                                        </header>
+                                        <p>{r.unwrap_or_else(|| crate::t!("pensando…", "thinking…").to_string())}</p>
+                                    </aside>
+                                })}
+                                <super::barra_status::BarraStatus
+                                    escolha=escolha
+                                    ultima=ultima_execucao
+                                    rodando=Signal::derive(move || live.with(|l| l.is_some()))
+                                />
+                                <super::revisao_diff::RevisaoDiff
+                                    execucao=Signal::derive(move || {
+                                        if live.with(|l| l.is_some()) { None } else { ultima_execucao.get() }
+                                    })
+                                    texto=input_text
+                                />
                                 <super::anexos::ListaAnexos estado=anexos />
                                 <div class="chat-input-wrapper">
                                     <textarea
@@ -1108,6 +1409,10 @@ pub fn ChatPanel() -> impl IntoView {
                                         }
                                         on:keydown=handle_keydown
                                         disabled={move || disabled}
+                                    />
+                                    <super::ditado::Ditado
+                                        texto=input_text
+                                        desligado=Signal::derive(move || disabled)
                                     />
                                     <button
                                         class="chat-send-btn"
@@ -1133,6 +1438,47 @@ pub fn ChatPanel() -> impl IntoView {
 #[cfg(test)]
 mod testes_bots {
     use super::*;
+
+    #[test]
+    fn resumo_ao_voltar_so_depois_de_ausencia_e_com_resposta_nova() {
+        let m = |role, t: u64, c: &str| ChatMessage {
+            role,
+            content: c.into(),
+            timestamp_ms: t,
+            model: None,
+            raciocinio: None,
+            versoes: Vec::new(),
+            versao: 0,
+        };
+        let visto = 1_000_000;
+        let agora = visto + AUSENCIA_MS + 1;
+        let msgs = vec![
+            m(MessageRole::Bot, visto - 1, "velha"),
+            m(MessageRole::User, visto + 5, "oi"),
+            m(MessageRole::Bot, visto + 10, "nova 1"),
+            m(MessageRole::Bot, visto + 20, &"x".repeat(300)),
+        ];
+        let (n, comeco) = resumo_ao_voltar(&msgs, visto, agora).unwrap();
+        assert_eq!(n, 2);
+        assert_eq!(comeco.chars().count(), 241);
+        assert!(resumo_ao_voltar(&msgs, visto, visto + 60_000).is_none());
+        assert!(resumo_ao_voltar(&msgs, 0, agora).is_none());
+        assert!(resumo_ao_voltar(&msgs[..2], visto, agora).is_none());
+        // Mensagem no exato instante visto não é nova.
+        let igual = vec![m(MessageRole::Bot, visto, "vista")];
+        assert!(resumo_ao_voltar(&igual, visto, agora).is_none());
+    }
+
+    #[test]
+    fn pergunta_lateral_so_com_texto() {
+        assert_eq!(
+            pergunta_lateral("/btw o que é X?").as_deref(),
+            Some("o que é X?")
+        );
+        assert_eq!(pergunta_lateral("/Lado  isso"), Some("isso".into()));
+        assert_eq!(pergunta_lateral("/lado"), None);
+        assert_eq!(pergunta_lateral("lado x"), None);
+    }
 
     #[test]
     fn so_um_bot_entra_sozinho() {

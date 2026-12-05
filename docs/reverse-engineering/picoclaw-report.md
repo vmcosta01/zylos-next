@@ -1,7 +1,7 @@
 # picoclaw: relatório factual de engenharia reversa (lente de repositório)
 
 > Alvo: `github.com/sipeed/picoclaw` (pedido como `sipeed/picoclaw`; `git remote -v` aponta `https://github.com/sipeed/picoclaw.git` e `go.mod` declara `module github.com/sipeed/picoclaw`; sem redirecionamento nem nome divergente) @ `bbf6893ca7afad27f1d00a0f5a45982a549c6ed6` (commit de 2026-08-19 17:17:32 +0800, "feat(models): add configurable default fallback chain (#3200)").
-> Clone lido: `C:/Users/Paulo/espectro-repos/picoclaw` (clone raso, somente leitura; nenhum código do alvo foi executado).
+> Clone lido: `C:/Users/<usuario>/espectro-repos/picoclaw` (clone raso, somente leitura; nenhum código do alvo foi executado).
 > Os caminhos abaixo são relativos à raiz do clone. "(só doc)" quer dizer que a afirmação vem de README/doc e não foi conferida no código que a implementa. `[NÃO-VERIFICADO]` quer dizer que não foi conferida.
 > Escopo: só descrição. Não há comparação com nenhum outro sistema.
 

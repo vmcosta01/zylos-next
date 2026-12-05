@@ -208,6 +208,12 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
         // Ferramenta de arquivo: só os caminhos contam (o conteúdo pode citar o nome à vontade).
         return caminhos_mudados(&c.argumentos).iter().any(|p| protegido(p));
     }
+    // As rotas que aprovam e removem ganchos pelo cockpit (F37.3): nenhuma ferramenta que faz
+    // algo (HTTP, navegador, comando, código, MCP...) pode citá-las.
+    let texto = c.argumentos.to_string().to_lowercase();
+    if cita_rota_de_ganchos(&texto) {
+        return true;
+    }
     // Quem roda código ou comando: qualquer menção ao arquivo nos argumentos barra.
     const RODAM: &[&str] = &[
         "codigo.",
@@ -221,9 +227,59 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if !RODAM.iter().any(|p| c.nome.starts_with(p)) {
         return false;
     }
-    let texto = c.argumentos.to_string().to_lowercase();
     protegido(&texto)
         || (texto.contains("ganchos") && (texto.contains(".zylos") || texto.contains("aprovad")))
+}
+
+/// O texto cita as rotas de ganchos do gateway, mesmo com `%xx` (até duas camadas), barras
+/// repetidas ou `\/` do JSON?
+fn cita_rota_de_ganchos(texto: &str) -> bool {
+    fn decodificar(t: &str) -> String {
+        let b = t.as_bytes();
+        let mut out = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'%' && i + 2 < b.len() {
+                let hex = std::str::from_utf8(&b[i + 1..i + 3]).ok();
+                if let Some(v) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+            }
+            out.push(b[i]);
+            i += 1;
+        }
+        String::from_utf8_lossy(&out).to_lowercase()
+    }
+    let mut t = texto.replace("\\/", "/");
+    for _ in 0..3 {
+        let limpo: String = {
+            let mut s = String::with_capacity(t.len());
+            let mut barra = false;
+            for ch in t.chars() {
+                if ch == '/' {
+                    if !barra {
+                        s.push(ch);
+                    }
+                    barra = true;
+                } else {
+                    barra = false;
+                    s.push(ch);
+                }
+            }
+            s
+        };
+        if limpo.contains("api/v1/ganchos") || limpo.contains("api/v1/./ganchos") {
+            return true;
+        }
+        let d = decodificar(&limpo);
+        if d == t {
+            break;
+        }
+        t = d;
+    }
+    false
 }
 
 /// A governança de sempre, mais os ganchos de `antes_ferramenta`. É a que o code mode recebe,
@@ -362,6 +418,8 @@ impl Avaliadores for AvaliadoresAgente {
                 max_segundos: Some(g.tempo_limite_s.unwrap_or(60)),
                 max_custo_usd: None,
             },
+            skill: None,
+            worktree: None,
             // O verificador não cria outros subagentes.
             profundidade: subagentes::MAX_PROFUNDIDADE,
         };
@@ -440,6 +498,33 @@ mod tests {
         };
         let d = combinar(b, &Resultado::default());
         assert!(matches!(d.veredito, Veredito::Bloquear { ref motivo } if motivo == "egress"));
+    }
+
+    #[test]
+    fn agente_nao_chama_as_rotas_de_aprovar_ganchos() {
+        let p = Perfil::novo("http.post", "", json!({}), Efeito::EscritaExterna);
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "http.post",
+                json!({"url": "http://127.0.0.1:8080/api/v1/ganchos/aprovar", "corpo": {}})
+            ),
+            &p
+        ));
+        let t = Perfil::novo("terminal.rodar", "", json!({}), Efeito::EscritaLocal);
+        assert!(mexe_nos_ganchos(
+            &ch(
+                "terminal.rodar",
+                json!({"comando": "curl -X POST localhost:8080/API/V1/GANCHOS/remover"})
+            ),
+            &t
+        ));
+        assert!(!mexe_nos_ganchos(
+            &ch(
+                "http.post",
+                json!({"url": "http://127.0.0.1:8080/api/v1/execucoes"})
+            ),
+            &p
+        ));
     }
 
     #[test]

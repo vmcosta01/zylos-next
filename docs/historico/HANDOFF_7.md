@@ -99,6 +99,6 @@ evals/audits/fase7b-audit-isolated.md (novo)
 ---
 
 ## Referências
-- [MEMORY.md](./MEMORY.md)
+- [MEMORY.md](../../MEMORY.md)
 - [GAP_ANALYSIS_FASE7B_7C.md](./GAP_ANALYSIS_FASE7B_7C.md)
-- [Manifesto Conceitos-Desenvolvimento-IA v3.1](./docs/CONCEITOS-DESENVOLVIMENTO-IA.md)
+- [Manifesto Conceitos-Desenvolvimento-IA v3.1](../CONCEITOS-DESENVOLVIMENTO-IA.md)

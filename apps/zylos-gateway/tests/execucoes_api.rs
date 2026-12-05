@@ -71,7 +71,7 @@ async fn subir_falso() -> String {
                     })
                 };
                 // "fantasma" não existe (B14: o modelo inventa um bot).
-                let perfil = ["cuidadoso", "fantasma"]
+                let perfil = ["cuidadoso", "fantasma", "revisor"]
                     .into_iter()
                     .find(|p| pede(p))
                     .unwrap_or("calc");
@@ -2492,4 +2492,215 @@ async fn raciocinio_vai_ao_provedor_e_volta_visivel() {
     let m = t.iter().position(|x| x == "TEXT_MESSAGE_CONTENT").unwrap();
     assert!(r < m, "{t:?}");
     assert_eq!(evs[r].1["delta"], "esforço pedido: high");
+}
+
+#[tokio::test]
+async fn contexto_e_compactar_pela_api() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+
+    let (s, r) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/contexto"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert!(r["total"].as_u64().unwrap() > 0, "{r}");
+    assert!(r["ferramentas"]["itens"].as_u64().unwrap() >= 1, "{r}");
+    assert!(r["texto"].as_str().unwrap().contains("Contexto"), "{r}");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/compactar"),
+        Some(json!({"foco": "o resultado da conta"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true, "quem": "victor"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    let pedido = v["passos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p["tipo"] == "compactacao" && p["detalhe"]["motivo"] == "pedido");
+    assert!(pedido, "{v}");
+
+    // Terminada, não aceita mais.
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/compactar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT);
+}
+
+#[tokio::test]
+async fn voltar_o_codigo_de_uma_execucao() {
+    let d = tempfile::tempdir().unwrap();
+    zylos_ferramentas::pontos::configurar(Some(d.path().join("pontos")));
+    let raiz = d.path().join("projeto");
+    std::fs::create_dir_all(&raiz).unwrap();
+    let arquivo = raiz.join("a.txt");
+    std::fs::write(&arquivo, "antes").unwrap();
+
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    // Como se a ferramenta de arquivo tivesse escrito no último passo.
+    zylos_ferramentas::pontos::guardar_antes(&id, &raiz, &arquivo);
+    std::fs::write(&arquivo, "depois").unwrap();
+
+    let (s, p) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/pontos"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!(p["pontos"][0]["caminho"], "a.txt", "{p}");
+    assert!(p["pontos"][0]["passo"].as_u64().unwrap() >= 1, "{p}");
+
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/voltar"),
+        Some(json!({"passo": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(
+        r["codigo"]["restaurados"].as_array().unwrap().len(),
+        1,
+        "{r}"
+    );
+    assert_eq!(std::fs::read_to_string(&arquivo).unwrap(), "antes");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/voltar"),
+        Some(json!({"passo": 0, "o_que": "tudo-mesmo"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn delega_para_um_agente_declarado_em_arquivo() {
+    let d = pasta().await;
+    // F37.13: papel fixo do bot chefe, só com a calculadora.
+    let agentes = d.path().join("bots/chefe/agentes");
+    std::fs::create_dir_all(&agentes).unwrap();
+    std::fs::write(
+        agentes.join("revisor.md"),
+        "---\ndescription: confere contas\ntools: matematica.*\n---\nConfira a conta com a calculadora.",
+    )
+    .unwrap();
+    let app = Router::new().nest("/api/v1", create_execucoes_router(estado(d.path())));
+    let id = executar(&app, "chefe", "peça ao revisor").await;
+    let v = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert_eq!(v["estado"], "concluida", "{v}");
+    let r = v["resposta"].as_str().unwrap();
+    assert!(r.contains("Subagente revisor"), "{r}");
+
+    // A filha roda como o bot do pai, com o papel por cima: as ferramentas fora da lista
+    // (plano e delegar) foram negadas.
+    let (_, l) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=chefe", None).await;
+    let filha = l["execucoes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["id"] != id.as_str())
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, f) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{filha}"),
+        None,
+    )
+    .await;
+    assert_eq!(f["pai_id"], id.as_str(), "{f}");
+    let negadas = f["mensagens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["papel"] == "resultado_ferramenta" && m["erro"] == true)
+        .count();
+    assert!(negadas >= 1, "{f}");
+}
+
+#[tokio::test]
+async fn revisao_vira_o_roteiro_com_verificacao() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/revisao alto corrigir src/lib.rs").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("revisor-codigo")
+            && tarefa.contains("verificador-achado")
+            && tarefa.contains("src/lib.rs")
+            && tarefa.contains("testes.rodar"),
+        "{tarefa}"
+    );
+}
+
+/// F37.27: interruptores da conversa desligam grupos de ferramentas e ligam a pesquisa
+/// profunda; pesquisa sem web é recusada.
+#[tokio::test]
+async fn interruptores_da_conversa() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "oi", "interruptores": {"web": false, "conectores": false}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let negar = fim["aprovacao"]["negar"].to_string();
+    assert!(
+        negar.contains("web.*") && negar.contains("mcp.*"),
+        "{negar}"
+    );
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "pesquise", "interruptores": {"pesquisa_profunda": true}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let id = v["execucao_id"].as_str().unwrap().to_string();
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    assert!(fim["tarefa"]
+        .as_str()
+        .unwrap()
+        .contains("Pesquisa profunda"));
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/bots/calc/executar",
+        Some(json!({"tarefa": "x", "interruptores": {"pesquisa_profunda": true, "web": false}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }

@@ -24,7 +24,7 @@ A implementação two-stage triage foi movida para `crates/zylos-soar/src/triage
 
 ## Runbook
 
-[`fase7c-external-patterns.md`](../../runbooks/fase7c-external-patterns.md)
+[`fase7c-external-patterns.md`](../../../runbooks/fase7c-external-patterns.md)
 
 ## Fontes
 

@@ -13,7 +13,7 @@ Este runbook cobre a operação dos módulos das Fases 4-7B do Zylos-Next:
 
 ### Verificar saúde dos módulos
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-sandbox       # WASM + Docker sandbox
 cargo test -p zylos-search-mcp    # Parallel search MCP
 cargo test -p zylos-proof         # CORTEX proof system
@@ -158,6 +158,6 @@ impl SandboxProvider for FirecrackerSandbox {
 ---
 
 ## Referências
-- Master plan: `C:\Users\Paulo\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md`
-- CORTEX architecture: `C:/Users/Paulo/Documents/manter/CORTEX-ARQUITETURA.md`
+- Master plan: `C:\Users\<usuario>\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md`
+- CORTEX architecture: `C:/Users/<usuario>/Documents/manter/CORTEX-ARQUITETURA.md`
 - Audits: `evals/audits/fase{4,5,6,7b}-audit-{adversarial,isolated}.md`

@@ -126,11 +126,22 @@ pub struct SecaoModelos {
     /// `maximo`. Sem ele, o padrão do provedor. O chat pode trocar por conversa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Modo rápido ou de prioridade por padrão (F37.25), onde o provedor oferece. Custa mais
+    /// por token; o chat pode ligar ou desligar por mensagem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapido: Option<bool>,
     /// Modelos (`provedor/modelo`) que outros tenants podem escolher no chat além do
     /// principal, das reservas e dos ajudantes (F37.23). O tenant da instalação escolhe
     /// qualquer modelo configurado.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permitidos: Vec<String>,
+    /// Conselheiro (F37.9): modelo forte consultado só nos momentos difíceis, pela ferramenta
+    /// `conselheiro.perguntar` e sozinho depois de 2 falhas de ferramenta seguidas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
+    /// Quantas consultas ao conselheiro por execução (padrão 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro_max: Option<u32>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -180,6 +191,9 @@ pub struct SecaoLimites {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Quantos subagentes (`agente.delegar`) uma execução do bot pode criar ao todo
+    /// (padrão 10; 0 desliga a delegação).
+    pub max_subagentes: Option<u32>,
 }
 
 /// `[aprovacao]` do `bot.toml`: ferramentas que sempre ou nunca pedem aprovação humana.
@@ -707,13 +721,14 @@ mod testes_agente {
         std::fs::create_dir(&p).unwrap();
         std::fs::write(
             p.join("bot.toml"),
-            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
+            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\nmax_subagentes = 3\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
         )
         .unwrap();
         std::fs::write(p.join("ALMA.md"), "oi").unwrap();
         let b = carregar(d.path(), "ag").unwrap();
         assert!(b.agente.ferramentas.permite("web.ler"));
         assert_eq!(b.agente.limites.max_passos, Some(7));
+        assert_eq!(b.agente.limites.max_subagentes, Some(3));
         assert_eq!(b.agente.limites.max_custo_usd, Some(0.5));
         assert_eq!(
             b.agente.aprovacao.sempre,

@@ -84,3 +84,7 @@ path = "12_juiz_de_objetivo.rs"
 [[example]]
 name = "13_revisor_de_aprovacoes"
 path = "13_revisor_de_aprovacoes.rs"
+
+[[example]]
+name = "14_coordenador_de_projeto"
+path = "14_coordenador_de_projeto.rs"

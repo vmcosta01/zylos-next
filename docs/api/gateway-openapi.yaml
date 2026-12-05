@@ -529,7 +529,7 @@ paths:
               message: "Preciso que você revise o PR #42 e verifique se há vazamento de memória"
               context:
                 channel: slack
-                sender: user-paulo
+                sender: user-ana
                 thread_id: thread-abc123
       responses:
         '200':

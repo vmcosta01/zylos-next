@@ -23,8 +23,8 @@ O `wasm-opt` v131 bundled no trunk 0.22.1 **não passa automaticamente** os flag
 Criado wrapper C# (`wasm-opt.exe`) que substitui o binário original (renomeado para `wasm-opt.exe.real`) e injeta automaticamente os flags necessários antes de repassar todos os argumentos originais ao wasm-opt real.
 
 **Arquivos modificados:**
-- `C:\Users\Paulo\AppData\Local\trunkrs\trunk\cache\wasm-opt-version_131\bin\wasm-opt.exe` → wrapper C# compilado (.NET Framework 4.x / C# 5)
-- `C:\Users\Paulo\AppData\Local\trunkrs\trunk\cache\wasm-opt-version_131\bin\wasm-opt.exe.real` → binário original preservado
+- `C:\Users\<usuario>\AppData\Local\trunkrs\trunk\cache\wasm-opt-version_131\bin\wasm-opt.exe` → wrapper C# compilado (.NET Framework 4.x / C# 5)
+- `C:\Users\<usuario>\AppData\Local\trunkrs\trunk\cache\wasm-opt-version_131\bin\wasm-opt.exe.real` → binário original preservado
 - `apps/zylos-cockpit/Trunk.toml` → `[tools] wasm_opt_args` adicionado (documentação, trunk ignora mas serve como referência)
 
 ### Impacto nos Benchmarks
@@ -48,7 +48,7 @@ Como o wrapper foi aplicado **após** as tentativas iniciais falharem, apenas a 
 ### Próximos Passos (Opcionais)
 Se desejar comparar com `opt-level = "z"`, re-execute o benchmark script PowerShell agora que o wasm-opt wrapper está instalado:
 ```powershell
-cd C:\Users\Paulo\zylos-next
+cd zylos-next
 .\scripts\benchmark-release-profiles.ps1
 ```
 

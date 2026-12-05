@@ -27,9 +27,12 @@ mod instrucoes;
 mod login;
 mod mobile;
 mod portao;
+mod prs;
 mod rastrear;
 mod rotina;
+mod sem_tela;
 mod servico;
+mod sessao;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -54,8 +57,45 @@ struct Cli {
     #[arg(long, global = true, env = "ZYLOS_TOKEN", hide_env_values = true)]
     token: Option<String>,
 
+    /// Modo sem tela (F37.20): dá este pedido ao bot e imprime o resultado, sem perguntar
+    /// nada. `-` lê o pedido da entrada padrão. Códigos de saída: 0 concluiu, 1 falhou,
+    /// 2 espera uma pessoa, 3 bateu num limite, 4 cancelada, 5 erro de uso ou de conexão.
+    #[arg(short = 'p', long = "pedido")]
+    pedido: Option<String>,
+    /// Bot do modo sem tela (ou ZYLOS_BOT)
+    #[arg(long)]
+    bot: Option<String>,
+    /// Saída do modo sem tela: texto (só a resposta), json ou fluxo (uma linha JSON por evento)
+    #[arg(long, value_enum, default_value = "texto")]
+    saida: sem_tela::Saida,
+    /// Arquivo com o esquema JSON da resposta final (vem em `resposta_estruturada`)
+    #[arg(long)]
+    esquema: Option<std::path::PathBuf>,
+    /// Teto de gasto em dólares
+    #[arg(long)]
+    max_usd: Option<f64>,
+    /// Teto de passos (chamadas ao modelo)
+    #[arg(long)]
+    max_passos: Option<u32>,
+    /// Teto de tempo, em segundos
+    #[arg(long)]
+    max_segundos: Option<u64>,
+    /// Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar)
+    #[arg(long)]
+    modo: Option<String>,
+    /// Modelo só para este pedido (`provedor/modelo`)
+    #[arg(long)]
+    modelo: Option<String>,
+    /// Condição de término (como `/objetivo`)
+    #[arg(long)]
+    objetivo: Option<String>,
+    /// Modo rápido/prioridade do provedor (Anthropic e OpenAI): custa mais por token.
+    /// `--rapido false` desliga o padrão do bot
+    #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+    rapido: Option<bool>,
+
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand)]
@@ -66,6 +106,11 @@ enum Commands {
     Login,
     /// Apaga o token guardado pelo login
     Logout,
+    /// Sessões portáteis: listar, renomear, exportar, importar e link zylos://
+    Sessao {
+        #[command(subcommand)]
+        action: sessao::SessaoAcao,
+    },
     /// Telegram e links de aprovação: vincular a conta do canal a você
     Canais {
         #[command(subcommand)]
@@ -143,6 +188,11 @@ enum Commands {
     Evolucao {
         #[command(subcommand)]
         action: evolucao::EvolucaoAcao,
+    },
+    /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
+    Prs {
+        #[command(subcommand)]
+        action: prs::PrsAcao,
     },
     /// Rastros das execuções do agente
     Rastros {
@@ -283,7 +333,27 @@ async fn main() -> Result<()> {
     http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;
 
-    match cli.command {
+    let Some(command) = cli.command else {
+        let Some(pedido) = cli.pedido else {
+            use clap::CommandFactory;
+            Cli::command().print_help()?;
+            std::process::exit(sem_tela::ERRO_USO);
+        };
+        let o = sem_tela::Opcoes {
+            pedido,
+            bot: cli.bot,
+            esquema: cli.esquema,
+            max_usd: cli.max_usd,
+            max_passos: cli.max_passos,
+            max_segundos: cli.max_segundos,
+            modo: cli.modo,
+            modelo: cli.modelo,
+            objetivo: cli.objetivo,
+            rapido: cli.rapido,
+        };
+        std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
+    };
+    match command {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
@@ -291,6 +361,7 @@ async fn main() -> Result<()> {
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
+        Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,
             AgentAction::Inspect { id } => cmd_agent_inspect(&client, &gateway_url, &id).await?,
@@ -435,6 +506,7 @@ async fn main() -> Result<()> {
         Commands::Evolucao { action } => {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
+        Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
@@ -1061,7 +1133,37 @@ mod tests {
     #[test]
     fn cli_parses_status() {
         let cli = Cli::try_parse_from(["zylos", "status"]).unwrap();
-        assert!(matches!(cli.command, Commands::Status));
+        assert!(matches!(cli.command.unwrap(), Commands::Status));
+    }
+
+    #[test]
+    fn cli_sem_tela() {
+        let cli = Cli::try_parse_from([
+            "zylos",
+            "-p",
+            "rode os testes",
+            "--bot",
+            "dev",
+            "--saida",
+            "json",
+            "--max-usd",
+            "0.5",
+        ])
+        .unwrap();
+        assert!(cli.command.is_none());
+        assert_eq!(cli.pedido.as_deref(), Some("rode os testes"));
+        assert_eq!(cli.saida, sem_tela::Saida::Json);
+        assert_eq!(cli.max_usd, Some(0.5));
+        // As opções do modo sem tela não pegam as de mesmo nome dos subcomandos.
+        let cli = Cli::try_parse_from([
+            "zylos", "bot", "executar", "dev", "tarefa", "--modo", "plano",
+        ])
+        .unwrap();
+        assert!(cli.modo.is_none());
+        assert!(matches!(
+            cli.command.unwrap(),
+            Commands::Bot { action: BotAction::Executar { modo: Some(m), .. } } if m == "plano"
+        ));
     }
 
     #[test]
@@ -1069,7 +1171,7 @@ mod tests {
         let cli = Cli::try_parse_from(["zylos", "bot", "perguntar", "vigia", "tudo bem?"]).unwrap();
         if let Commands::Bot {
             action: BotAction::Perguntar { nome, pergunta },
-        } = cli.command
+        } = cli.command.unwrap()
         {
             assert_eq!(nome, "vigia");
             assert_eq!(pergunta, "tudo bem?");
@@ -1082,14 +1184,14 @@ mod tests {
     fn cli_parses_provedores() {
         let cli = Cli::try_parse_from(["zylos", "provedores", "listar"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Provedores {
                 action: ProvedoresAction::Listar
             }
         ));
         let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "nvidia"]).unwrap();
         assert!(
-            matches!(cli.command, Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "nvidia")
+            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "nvidia")
         );
     }
 
@@ -1139,7 +1241,7 @@ mod tests {
             Cli::try_parse_from(["zylos", "provedores", "descobrir", "--rede", "--adicionar"])
                 .unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Provedores {
                 action: ProvedoresAction::Descobrir {
                     rede: true,
@@ -1181,7 +1283,7 @@ mod tests {
     fn cli_parses_agent_list() {
         let cli = Cli::try_parse_from(["zylos", "agent", "list"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Agent {
                 action: AgentAction::List
             }
@@ -1193,7 +1295,7 @@ mod tests {
         let cli = Cli::try_parse_from(["zylos", "task", "submit", "spec.yaml"]).unwrap();
         if let Commands::Task {
             action: TaskAction::Submit { spec_path },
-        } = cli.command
+        } = cli.command.unwrap()
         {
             assert_eq!(spec_path, "spec.yaml");
         } else {
@@ -1216,7 +1318,7 @@ mod tests {
         .unwrap();
         assert_eq!(cli.token.as_deref(), Some("t1"));
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Bot {
                 action: BotAction::Executar {
                     sem_esperar: true,
@@ -1235,14 +1337,14 @@ mod tests {
         ])
         .unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Bot {
                 action: BotAction::Decidir { recusar: true, .. }
             }
         ));
         let cli = Cli::try_parse_from(["zylos", "bot", "responder", "e1", "azul"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Bot {
                 action: BotAction::Responder { .. }
             }
@@ -1264,7 +1366,7 @@ mod tests {
     #[test]
     fn cli_parses_logs_tail() {
         let cli = Cli::try_parse_from(["zylos", "logs", "--tail", "100"]).unwrap();
-        if let Commands::Logs { tail } = cli.command {
+        if let Commands::Logs { tail } = cli.command.unwrap() {
             assert_eq!(tail, 100);
         } else {
             panic!("wrong variant");
@@ -1285,7 +1387,7 @@ mod tests {
     fn cli_servico_estado_json() {
         let cli = Cli::try_parse_from(["zylos", "servico", "estado", "--json"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Servico {
                 action: servico::ServicoAcao::Estado { json: true }
             }
@@ -1311,7 +1413,7 @@ mod tests {
     fn cli_parses_soar_list() {
         let cli = Cli::try_parse_from(["zylos", "soar", "list-playbooks"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Soar {
                 action: SoarAction::ListPlaybooks
             }
@@ -1323,7 +1425,7 @@ mod tests {
         let cli = Cli::try_parse_from(["zylos", "soar", "submit-event", "event.json"]).unwrap();
         if let Commands::Soar {
             action: SoarAction::SubmitEvent { event_path },
-        } = cli.command
+        } = cli.command.unwrap()
         {
             assert_eq!(event_path, "event.json");
         } else {

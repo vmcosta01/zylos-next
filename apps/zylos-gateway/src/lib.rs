@@ -1,5 +1,6 @@
 //! zylos-gateway library — exposes AppState and build_router for integration tests.
 
+pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
 pub mod analytics_api;
@@ -17,6 +18,7 @@ pub mod canais_api;
 pub mod channels_api;
 pub mod cockpit_servido;
 pub mod cofre_tenant;
+pub mod comandos_api;
 pub mod computer_view_api;
 pub mod config;
 pub mod coordenador;
@@ -27,6 +29,7 @@ pub mod dados;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
+pub mod eventos_api;
 pub mod eventos_painel;
 pub mod evidence_api;
 pub mod evolucao_api;
@@ -37,6 +40,8 @@ pub mod ferramentas_api;
 pub mod ferramentas_integracoes;
 pub mod files_api;
 pub mod fluxos_api;
+pub mod fundo_api;
+pub mod ganchos_api;
 pub mod goals_api;
 pub mod hermes_api;
 pub mod hermes_desktop_api;
@@ -45,9 +50,12 @@ pub mod hermes_security_api;
 pub mod hermes_skill_evolution_api;
 pub mod identidade;
 pub mod integrations_api;
+pub mod interruptores;
 pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
+pub mod manifesto_api;
+pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod modelos_api;
@@ -58,11 +66,13 @@ pub mod personalities_api;
 pub mod phase2_integration;
 pub mod precos;
 pub mod projetos_api;
+pub mod prs_api;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
 pub mod relay_api;
 pub mod remote_input;
+pub mod revisao;
 pub mod saude;
 pub mod security_headers;
 pub mod segredos_operador;
@@ -337,6 +347,11 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     if let Some(evo) = &estado_execucoes.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
     }
+    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json).
+    let fila_prs = prs_api::do_ambiente();
+    if let Some(g) = &fila_prs {
+        prs_api::ligar_laco(g.clone());
+    }
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
@@ -598,6 +613,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(spaces)
                 .merge(failures)
                 .merge(evolucao_api::router(evolucao))
+                .merge(prs_api::router(fila_prs))
                 .merge(skills_registry)
                 .merge(federation)
                 .merge(files)

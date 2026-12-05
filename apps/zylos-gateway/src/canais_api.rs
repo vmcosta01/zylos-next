@@ -127,6 +127,12 @@ pub enum Resposta {
         texto: String,
         opcoes: Vec<String>,
     },
+    /// F37.1: a fila pede o sim para um PR num commit: "Pode entrar" e "Agora não".
+    PedidoPr {
+        texto: String,
+        numero: u64,
+        sha: String,
+    },
 }
 
 fn texto(t: impl Into<String>) -> Resposta {
@@ -168,6 +174,15 @@ pub async fn receber(
         return Vec::new();
     }
     let chave = format!("{canal}:{conversa}");
+    // F37.19: `/orientar texto` chega à execução que ainda roda, sem cancelar nem esperar.
+    if let Some(t) = msg
+        .strip_prefix("/orientar")
+        .filter(|r| r.starts_with(char::is_whitespace))
+    {
+        return vec![texto(
+            orientar_pelo_canal(st, &chave, canal, quem, t.trim()).await,
+        )];
+    }
     preemptar(st, &chave, quem, msg);
     let trava = st
         .canais
@@ -269,6 +284,7 @@ pub async fn receber(
                 quem: eu.clone(),
                 modo: None,
                 escolha: Default::default(),
+                fim: Default::default(),
             };
             match iniciar(st, bot, inicio).await {
                 Ok((_, e)) => {
@@ -382,6 +398,46 @@ fn tenant_da_execucao(st: &ExecucoesState, id: &str) -> Option<String> {
     let e = st.execucoes.get(id)?;
     let x = e.value().execucao.lock().ok()?;
     Some(x.tenant.clone())
+}
+
+/// `/orientar texto` num canal: a orientação entra na execução em andamento desta conversa.
+async fn orientar_pelo_canal(
+    st: &ExecucoesState,
+    chave: &str,
+    canal: &str,
+    quem: &str,
+    texto: &str,
+) -> String {
+    if texto.is_empty() {
+        return "Escreva a orientação depois de /orientar.".into();
+    }
+    let v = st.vinculos.clone();
+    let (c, q) = (canal.to_string(), quem.to_string());
+    let Some(vinculo) = tokio::task::spawn_blocking(move || v.de(&c, &q))
+        .await
+        .ok()
+        .flatten()
+    else {
+        return SEM_VINCULO.into();
+    };
+    let eu = vinculo.identidade();
+    let Some(id) = st.canais.rodando.get(chave).map(|v| v.value().0.clone()) else {
+        return "Não há tarefa rodando nesta conversa.".into();
+    };
+    if !eu.pode_executar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
+        return format!("{} não pode orientar esta tarefa.", eu.dono);
+    }
+    let texto: String = texto.chars().take(4000).collect();
+    let entregue = st
+        .execucoes
+        .get(&id)
+        .map(|e| e.value().clone())
+        .is_some_and(|e| e.orientar(&format!("{} (pelo {canal}): {texto}", eu.dono)));
+    if entregue {
+        "Mandei a orientação; ela entra antes do próximo passo.".into()
+    } else {
+        "A tarefa desta conversa já terminou.".into()
+    }
 }
 
 /// `/vincular CÓDIGO` num canal.
@@ -591,6 +647,13 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
                 {"text": "Recusar", "callback_data": format!("nao:{}", &execucao_id[..execucao_id.len().min(40)])}
             ]]})),
         ),
+        Resposta::PedidoPr { texto, numero, sha } => (
+            texto.clone(),
+            Some(json!({"inline_keyboard": [[
+                {"text": "Pode entrar", "callback_data": format!("prsim:{numero}:{}", &sha[..sha.len().min(12)])},
+                {"text": "Agora não", "callback_data": format!("prnao:{numero}")}
+            ]]})),
+        ),
         Resposta::Pergunta { texto, opcoes } => (
             texto.clone(),
             (!opcoes.is_empty()).then(|| {
@@ -645,9 +708,11 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
             }
             for u in lista {
                 offset = offset.max(u["update_id"].as_i64().unwrap_or(0) + 1);
+                let mut pr_botao = None;
                 let mut cartao = None;
                 let (chat, quem, texto, botao) = if let Some(cb) = u.get("callback_query") {
                     let dado = cb["data"].as_str().unwrap_or("");
+                    pr_botao = botao_pr(dado);
                     cartao = botao_do_cartao(dado);
                     let _ = cli
                         .post(tg.url("answerCallbackQuery"))
@@ -675,6 +740,24 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                         tracing::info!(chat, "telegram: chat fora de ZYLOS_TELEGRAM_CHATS");
                         continue;
                     }
+                }
+                if let Some(b) = pr_botao {
+                    // O sim da fila de PRs só vale de um chat da lista explícita.
+                    if tg.chats.is_none() {
+                        tracing::info!(chat, "telegram: botão da fila sem ZYLOS_TELEGRAM_CHATS");
+                        continue;
+                    }
+                    let (tg, cli) = (tg.clone(), cli.clone());
+                    tokio::spawn(async move {
+                        let texto = match b {
+                            BotaoPr::Sim { numero, sha } => {
+                                crate::prs_api::sim_por_botao(numero, &sha, "telegram").await
+                            }
+                            BotaoPr::Nao { numero } => crate::prs_api::nao_por_botao(numero).await,
+                        };
+                        enviar(&cli, &tg, chat, &Resposta::Texto { texto }).await;
+                    });
+                    continue;
                 }
                 let (st, tg, cli) = (st.clone(), tg.clone(), cli.clone());
                 if let Some((n, o)) = cartao {
@@ -727,6 +810,52 @@ pub async fn avisar(texto: &str) -> usize {
         enviar(&cli, &tg, *chat, &r).await;
     }
     chats.len()
+}
+
+/// F37.1: manda um pedido de sim da fila de PRs, com os botões, aos chats listados. Com `*`
+/// não manda (não há lista de quem pode aprovar). Devolve para quantos chats foi.
+pub async fn avisar_pr(texto: &str, numero: u64, sha: &str) -> usize {
+    let Some(tg) = Telegram::do_ambiente() else {
+        return 0;
+    };
+    let Some(chats) = tg.chats.clone() else {
+        return 0;
+    };
+    let cli = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap_or_default();
+    let r = Resposta::PedidoPr {
+        texto: texto.to_string(),
+        numero,
+        sha: sha.to_string(),
+    };
+    for chat in &chats {
+        enviar(&cli, &tg, *chat, &r).await;
+    }
+    chats.len()
+}
+
+/// Botão da fila de PRs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum BotaoPr {
+    Sim { numero: u64, sha: String },
+    Nao { numero: u64 },
+}
+
+/// `prsim:<numero>:<sha12>` ou `prnao:<numero>`.
+fn botao_pr(dado: &str) -> Option<BotaoPr> {
+    if let Some(resto) = dado.strip_prefix("prsim:") {
+        let (n, sha) = resto.split_once(':')?;
+        let numero = n.parse().ok()?;
+        (sha.len() >= 7 && sha.chars().all(|c| c.is_ascii_hexdigit())).then(|| BotaoPr::Sim {
+            numero,
+            sha: sha.to_string(),
+        })
+    } else {
+        let numero = dado.strip_prefix("prnao:")?.parse().ok()?;
+        Some(BotaoPr::Nao { numero })
+    }
 }
 
 /// O `callback_data` dos botões de aprovação: `sim:<id>` ou `nao:<id>`.
@@ -901,6 +1030,22 @@ async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn botoes_da_fila_de_prs() {
+        assert_eq!(
+            botao_pr("prsim:42:abcdef123456"),
+            Some(BotaoPr::Sim {
+                numero: 42,
+                sha: "abcdef123456".into()
+            })
+        );
+        assert_eq!(botao_pr("prnao:9"), Some(BotaoPr::Nao { numero: 9 }));
+        assert_eq!(botao_pr("prsim:42:abc"), None);
+        assert_eq!(botao_pr("prsim:42:zzzzzzzz"), None);
+        assert_eq!(botao_pr("sim:1"), None);
+        assert_eq!(botao_pr("prnao:x"), None);
+    }
 
     #[test]
     fn entende_sim_e_nao() {

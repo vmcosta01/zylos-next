@@ -1048,8 +1048,8 @@ mount | grep cgroup2 || echo "cgroups v2 não montado - verificar systemd"
 - HANDOFF_F8.[N].md → Protocolo de handoff entre fases
 - SECURITY.md → Threat model atualizado com novas mitigations
 - DESIGN_SYSTEM.md → Novos componentes UI adicionados
-- [AGENTS.md](./AGENTS.md) → Regras de agente atualizadas com novos boundaries (HopCount, CapabilityToken, GuardrailEnforcer)
-- [RULES.md](./RULES.md) → Convenções de código e segurança reforçadas (egress whitelist, output sanitization, rate limits)
+- [AGENTS.md](../../AGENTS.md) → Regras de agente atualizadas com novos boundaries (HopCount, CapabilityToken, GuardrailEnforcer)
+- [RULES.md](../../RULES.md) → Convenções de código e segurança reforçadas (egress whitelist, output sanitization, rate limits)
 
 ## Apêndice D: Mapeamento de Skills Hermes por Tarefa
 

@@ -19,6 +19,7 @@
 //! continua, mas sem vigia; o estado dela ainda aparece certo na API (que lê a execução),
 //! e o coordenador fica sabendo na próxima vez que acordar.
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -33,11 +34,16 @@ use zylos_empresa::projeto::{
     pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
     MEMORIA_DO_COORDENADOR,
 };
+use zylos_empresa::projeto::{foto_pr, PrConversa};
+use zylos_empresa::worktree::WorktreeConversa;
 use zylos_empresa::{Loja, Situacao, Tarefa, TarefaNova};
+use zylos_ferramentas::repositorio::OpcoesGithub;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 use crate::empresas_api::{bots_faltando, mes};
-use crate::execucoes_api::{esperar_fim, iniciar_com, Entrada, ExecucoesState, Inicio};
+use crate::execucoes_api::{
+    esperar_fim, iniciar_ajustado, iniciar_com, Ajustes, Entrada, ExecucoesState, Inicio,
+};
 use crate::identidade::Identidade;
 
 /// Quanto tempo uma volta do coordenador pode levar até a resposta ir para o chat.
@@ -45,7 +51,7 @@ const VOLTA_MAXIMA: Duration = Duration::from_secs(30 * 60);
 /// Quanto tempo o vigia acompanha uma conversa (ela pode esperar uma pessoa por horas).
 const VIGIA_MAXIMO: Duration = Duration::from_secs(24 * 3600);
 /// A resposta do coordenador que quer dizer "nada a dizer à pessoa".
-const SEM_RESPOSTA: &str = "(sem resposta)";
+use zylos_empresa::projeto::SEM_RESPOSTA;
 
 /// Fila de eventos e canal ao vivo de cada projeto.
 #[derive(Default)]
@@ -56,6 +62,82 @@ pub struct Coordenacao {
     filas: DashMap<String, Arc<Fila>>,
     /// Execução de conversa -> (projeto, conversa), para os cartões que ela abre (31.5).
     conversas: DashMap<String, (Arc<Projeto>, u64)>,
+    /// Conversas travadas já avisadas ao coordenador (`tenant␟projeto␟id` -> marca), para
+    /// avisar uma vez por travamento.
+    travadas: DashMap<String, String>,
+    /// PRs sendo olhados agora (`tenant␟projeto␟conversa`), para não olhar duas vezes.
+    olhando_pr: DashMap<String, ()>,
+    /// Conversas cuja execução está nascendo agora (`tenant␟projeto␟id`): voltar a um passo e
+    /// retomar não lançam duas execuções na mesma conversa (e na mesma cópia git).
+    iniciando: DashMap<String, ()>,
+    /// Como falar com o GitHub (padrão: `ZYLOS_GITHUB_TOKEN` e `ZYLOS_GITHUB_API`).
+    github: std::sync::OnceLock<OpcoesGithub>,
+}
+
+/// Troca o GitHub que o relógio consulta (testes apontam para um servidor falso). Só vale
+/// antes da primeira consulta.
+pub fn usar_github(st: &ExecucoesState, op: OpcoesGithub) {
+    let _ = st.empresas.coordenacao.github.set(op);
+}
+
+fn github(st: &ExecucoesState) -> &OpcoesGithub {
+    st.empresas
+        .coordenacao
+        .github
+        .get_or_init(|| OpcoesGithub::do_ambiente(&|k| std::env::var(k).ok()))
+}
+
+/// Marca numa das listas da coordenação que sai sozinha quando a guarda cai, mesmo se a
+/// tarefa que a segura entrar em pânico.
+struct Marca {
+    st: ExecucoesState,
+    lista: fn(&Coordenacao) -> &DashMap<String, ()>,
+    chave: String,
+}
+
+impl Marca {
+    /// `None` se a chave já está marcada.
+    fn pegar(
+        st: &ExecucoesState,
+        lista: fn(&Coordenacao) -> &DashMap<String, ()>,
+        chave: String,
+    ) -> Option<Self> {
+        if lista(&st.empresas.coordenacao)
+            .insert(chave.clone(), ())
+            .is_some()
+        {
+            return None;
+        }
+        Some(Marca {
+            st: st.clone(),
+            lista,
+            chave,
+        })
+    }
+}
+
+impl Drop for Marca {
+    fn drop(&mut self) {
+        (self.lista)(&self.st.empresas.coordenacao).remove(&self.chave);
+    }
+}
+
+fn olhando_pr(c: &Coordenacao) -> &DashMap<String, ()> {
+    &c.olhando_pr
+}
+
+fn iniciando(c: &Coordenacao) -> &DashMap<String, ()> {
+    &c.iniciando
+}
+
+/// Segura a conversa enquanto a execução dela nasce. Erro se outra já está nascendo.
+fn segurar_conversa(p: &Projeto, id: u64) -> Result<Marca, String> {
+    Marca::pegar(
+        &p.st,
+        iniciando,
+        format!("{}\u{1f}{}\u{1f}{id}", p.quem.tenant, p.nome),
+    )
+    .ok_or_else(|| format!("a conversa #{id} já está começando uma execução"))
 }
 
 /// Quem espera o fim da volta que levar o seu motivo (o relógio dos despertares).
@@ -277,6 +359,24 @@ fn vistas(st: &ExecucoesState, loja: &Loja, nome: &str) -> Vec<ConversaVista> {
         .collect()
 }
 
+/// Os projetos de quem pede que têm algo esperando a pessoa (conversas que precisam dela ou
+/// cartões abertos), para a bandeja do desktop.
+pub(crate) fn projetos_esperando(st: &ExecucoesState, quem: &Identidade) -> Vec<Value> {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    loja.listar()
+        .into_iter()
+        .filter_map(|e| {
+            let voce = vistas(st, &loja, &e.nome)
+                .iter()
+                .filter(|c| c.estado == zylos_empresa::projeto::EstadoConversa::PrecisaDeVoce)
+                .count();
+            let cartoes = loja.cartoes(&e.nome).abertos(None).len();
+            (voce + cartoes > 0)
+                .then(|| json!({"nome": e.nome, "precisa_de_voce": voce, "cartoes": cartoes}))
+        })
+        .collect()
+}
+
 fn esperando_pessoa(st: &ExecucoesState, t: &Tarefa) -> bool {
     t.execucao_id
         .as_ref()
@@ -341,6 +441,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         quem: p.quem.clone(),
         modo: None,
         escolha: Default::default(),
+        fim: Default::default(),
     };
     let entrada = match iniciar_com(st, &chefe.bot, inicio, ferramentas(p)).await {
         Ok((_, entrada)) => entrada,
@@ -403,7 +504,14 @@ pub(crate) async fn abrir_conversa(
     titulo: &str,
     tarefa: &str,
     cargo: Option<&str>,
+    aparelho: Option<&str>,
+    ajuste: AjusteConversa,
 ) -> Result<Tarefa, String> {
+    ajuste.conferir()?;
+    let aparelho = aparelho.map(str::trim).filter(|a| !a.is_empty());
+    if let Some(a) = aparelho.filter(|a| !zylos_empresa::projeto::aparelho_valido(a)) {
+        return Err(format!("\"{a}\" não é um serial do adb"));
+    }
     let loja = p.loja();
     let e = loja
         .ler(&p.nome)
@@ -435,6 +543,10 @@ pub(crate) async fn abrir_conversa(
             None,
         )?;
         q.mudar(id, Situacao::Fazendo);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.aparelho = aparelho.map(str::to_string);
+            ajuste.aplicar(x);
+        }
         let t = q.tarefa(id).cloned().ok_or("a tarefa sumiu")?;
         let pedido = pedido_da_conversa(&e, &q, &t);
         loja.gravar_quadro(&p.nome, &q)?;
@@ -487,6 +599,291 @@ pub(crate) async fn retomar_com_mensagem(
     lancar_execucao(p, id, &bot, texto.to_string(), historico, resta).await
 }
 
+/// Modelo e esforço de uma conversa (lote 10). `Some("")` limpa o campo; `None` não mexe.
+#[derive(Debug, Default, Clone)]
+pub(crate) struct AjusteConversa {
+    pub(crate) modelo: Option<String>,
+    pub(crate) esforco: Option<String>,
+}
+
+impl AjusteConversa {
+    pub(crate) fn dos_argumentos(a: &Value) -> Self {
+        AjusteConversa {
+            modelo: a["modelo"].as_str().map(|m| m.trim().to_string()),
+            esforco: a["esforco"].as_str().map(|e| e.trim().to_string()),
+        }
+    }
+
+    fn conferir(&self) -> Result<(), String> {
+        if let Some(m) = self.modelo.as_deref().filter(|m| !m.is_empty()) {
+            if !zylos_empresa::projeto::modelo_valido(m) {
+                return Err(format!("\"{m}\" não é um nome de modelo"));
+            }
+        }
+        if let Some(e) = self.esforco.as_deref().filter(|e| !e.is_empty()) {
+            if zylos_empresa::projeto::Esforco::de_texto(e).is_none() {
+                return Err(format!("esforço \"{e}\": use baixo, medio ou alto"));
+            }
+        }
+        Ok(())
+    }
+
+    fn aplicar(&self, t: &mut Tarefa) {
+        if let Some(m) = &self.modelo {
+            t.modelo = (!m.is_empty()).then(|| m.clone());
+        }
+        if let Some(e) = &self.esforco {
+            t.esforco = zylos_empresa::projeto::Esforco::de_texto(e);
+        }
+    }
+}
+
+/// Troca o modelo e o esforço de uma conversa; vale a partir da próxima execução dela.
+pub(crate) async fn ajustar_conversa(
+    p: &Projeto,
+    id: u64,
+    ajuste: AjusteConversa,
+) -> Result<Tarefa, String> {
+    ajuste.conferir()?;
+    mudar_situacao(p, id, |t| {
+        ajuste.aplicar(t);
+        Ok(t.situacao)
+    })
+    .await
+}
+
+/// Uma conversa de projeto achada de novo depois de reiniciar.
+pub(crate) struct Religada {
+    projeto: Arc<Projeto>,
+    conversa: u64,
+    extras: Vec<Arc<dyn Ferramenta>>,
+    pasta: Option<PathBuf>,
+    modelo: Option<String>,
+}
+
+impl Religada {
+    pub(crate) fn ajustes(&self) -> Ajustes {
+        Ajustes {
+            extras: self.extras.clone(),
+            pasta: self.pasta.clone(),
+            modelo: self.modelo.clone(),
+        }
+    }
+}
+
+/// Se a execução `e` (gravada no banco) é de uma conversa de projeto, registra a ligação de
+/// novo e devolve as ferramentas e a cópia git da conversa. Sem isso, a conversa voltaria
+/// do reinício sem as ferramentas de projeto, fora da cópia e sem vigia.
+pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
+    let loja = st.empresas.do_tenant(&e.tenant);
+    loja.listar().into_iter().find_map(|emp| {
+        let t = loja
+            .quadro(&emp.nome)
+            .tarefas
+            .into_iter()
+            .find(|t| t.execucao_id.as_deref() == Some(e.id.as_str()))?;
+        let quem = Identidade {
+            tenant: e.tenant.clone(),
+            dono: e.dono.clone(),
+            papeis: vec![crate::identidade::Papel::Operador],
+        };
+        let p = Projeto::novo(st, &quem, &emp.nome);
+        st.empresas
+            .coordenacao
+            .conversas
+            .insert(e.id.clone(), (p.clone(), t.id));
+        Some(Religada {
+            extras: ferramentas_da_conversa(&p, t.id),
+            modelo: t.modelo.clone(),
+            pasta: t.worktree.filter(WorktreeConversa::existe).map(|w| w.pasta),
+            projeto: p,
+            conversa: t.id,
+        })
+    })
+}
+
+/// Volta a vigiar a conversa religada (o coordenador acorda quando ela termina).
+pub(crate) fn seguir(r: Religada, entrada: Arc<Entrada>) {
+    tokio::spawn(async move { vigiar(r.projeto, r.conversa, entrada).await });
+}
+
+/// A pasta de trabalho da conversa: a cópia git dela, criada na primeira vez se uma das
+/// pastas do projeto é um repositório (e o projeto não desligou `sem_worktree`). Devolve a
+/// pasta e, quando a cópia acabou de nascer, os dados dela.
+async fn copia_da_conversa(
+    p: &Arc<Projeto>,
+    id: u64,
+) -> (Option<PathBuf>, Option<WorktreeConversa>) {
+    let loja = p.loja();
+    let Some(e) = loja.ler(&p.nome) else {
+        return (None, None);
+    };
+    let Some(raiz) = loja.pasta_de(&p.nome).map(|d| d.join("worktrees")) else {
+        return (None, None);
+    };
+    let destino = raiz.join(id.to_string());
+    let atual = loja
+        .quadro(&p.nome)
+        .tarefa(id)
+        .and_then(|t| t.worktree.clone());
+    // A cópia escreve sem pedir aprovação: só vale a pasta que o próprio zylos cria para esta
+    // conversa, nunca um caminho que o quadro no disco passe a apontar.
+    if let Some(w) = atual.filter(|w| w.existe() && w.pasta == destino) {
+        return (Some(w.pasta), None);
+    }
+    if e.sem_worktree || e.pastas.is_empty() {
+        return (None, None);
+    }
+    let pastas = e.pastas.clone();
+    let ramo = zylos_empresa::worktree::ramo_da(&p.nome, id);
+    let feito = tokio::task::spawn_blocking(move || {
+        let repo = zylos_empresa::worktree::repositorio(&pastas)?;
+        Some(zylos_empresa::worktree::criar(&repo, &destino, &ramo))
+    })
+    .await
+    .ok()
+    .flatten();
+    match feito {
+        None => (None, None),
+        Some(Err(m)) => {
+            let _ = p.postar(
+                Autor::Sistema,
+                &format!(
+                    "Não criei a cópia git da conversa ({m}); ela trabalha sem cópia própria."
+                ),
+                Some(id),
+                None,
+            );
+            (None, None)
+        }
+        Some(Ok(w)) => {
+            {
+                let _g = p.st.empresas.trava.lock().await;
+                let mut q = loja.quadro(&p.nome);
+                if let Some(t) = q.tarefa_mut(id) {
+                    t.worktree = Some(w.clone());
+                }
+                let _ = loja.gravar_quadro(&p.nome, &q);
+            }
+            let _ = p.postar(
+                Autor::Sistema,
+                &format!("Cópia git própria no ramo {}.", w.ramo),
+                Some(id),
+                None,
+            );
+            (Some(w.pasta.clone()), Some(w))
+        }
+    }
+}
+
+/// Ao concluir: a cópia git sem nenhuma mudança é apagada (com o ramo); com mudança, fica
+/// para a pessoa revisar ou juntar.
+pub(crate) async fn limpar_copia(st: &ExecucoesState, tenant: &str, nome: &str, id: u64) {
+    let loja = st.empresas.do_tenant(tenant);
+    let Some(w) = loja
+        .quadro(nome)
+        .tarefa(id)
+        .and_then(|t| t.worktree.clone())
+    else {
+        return;
+    };
+    let w2 = w.clone();
+    let apagou = tokio::task::spawn_blocking(move || {
+        w2.existe() && w2.sem_mudancas().unwrap_or(false) && w2.remover().is_ok()
+    })
+    .await
+    .unwrap_or(false);
+    if apagou {
+        let _g = st.empresas.trava.lock().await;
+        let mut q = loja.quadro(nome);
+        if let Some(t) = q.tarefa_mut(id) {
+            t.worktree = None;
+        }
+        let _ = loja.gravar_quadro(nome, &q);
+    }
+}
+
+/// Volta a conversa ao passo `passo` da execução dela (checkpoint, F32 32.10): uma execução
+/// nova continua dali, com as mesmas ferramentas e a mesma cópia git, e a conversa passa a
+/// apontar para ela. Os arquivos da cópia não voltam.
+pub(crate) async fn voltar_conversa(
+    p: &Arc<Projeto>,
+    id: u64,
+    passo: u32,
+    mensagem: Option<String>,
+) -> Result<Tarefa, String> {
+    let _marca = segurar_conversa(p, id)?;
+    let loja = p.loja();
+    let t = loja
+        .quadro(&p.nome)
+        .tarefa(id)
+        .cloned()
+        .ok_or_else(|| format!("não há a conversa {id}"))?;
+    if rodando(&p.st, &t) {
+        return Err(format!(
+            "a conversa #{id} ainda está trabalhando; pare antes"
+        ));
+    }
+    let origem = t
+        .execucao_id
+        .clone()
+        .ok_or_else(|| format!("a conversa #{id} ainda não tem execução"))?;
+    let (pasta, _) = copia_da_conversa(p, id).await;
+    let novo = uuid::Uuid::new_v4().to_string();
+    p.st.empresas
+        .coordenacao
+        .conversas
+        .insert(novo.clone(), (p.clone(), id));
+    let r = crate::execucoes_api::bifurcar_com(
+        &p.st,
+        &p.quem,
+        &origem,
+        passo,
+        mensagem,
+        Ajustes {
+            extras: ferramentas_da_conversa(p, id),
+            pasta,
+            modelo: t.modelo.clone(),
+        },
+        Some(novo.clone()),
+    )
+    .await;
+    let (execucao, entrada, _) = match r {
+        Ok(x) => x,
+        Err(resp) => {
+            p.st.empresas.coordenacao.conversas.remove(&novo);
+            return Err(if resp.status() == axum::http::StatusCode::NOT_FOUND {
+                format!("a conversa #{id} não tem o passo {passo}")
+            } else {
+                format!("não voltou (HTTP {})", resp.status().as_u16())
+            });
+        }
+    };
+    let t = {
+        let _g = p.st.empresas.trava.lock().await;
+        let mut q = loja.quadro(&p.nome);
+        q.mudar(id, Situacao::Fazendo);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.execucao_id = Some(execucao);
+            x.erro = None;
+            x.lembrar_em = None;
+            x.checklist.clear();
+        }
+        loja.gravar_quadro(&p.nome, &q)?;
+        q.tarefa(id).cloned().ok_or("a tarefa sumiu")?
+    };
+    let _ = p.postar(
+        Autor::Sistema,
+        &format!("A conversa voltou ao passo {passo} e continua dali."),
+        Some(id),
+        None,
+    );
+    publicar_conversa(p, &t);
+    let p2 = p.clone();
+    tokio::spawn(async move { vigiar(p2, id, entrada).await });
+    Ok(t)
+}
+
 /// Entrega um texto à execução da conversa que ainda trabalha: entra no próximo passo dela
 /// sem parar (F32 32.11). `false` se não há execução rodando.
 pub(crate) fn orientar_conversa(st: &ExecucoesState, t: &Tarefa, texto: &str) -> bool {
@@ -513,6 +910,28 @@ async fn lancar_execucao(
     historico: Vec<zylos_pensar::conversa::Mensagem>,
     resta: Option<f64>,
 ) -> Result<Tarefa, String> {
+    let _marca = segurar_conversa(p, id)?;
+    if let Some(t) = p.loja().quadro(&p.nome).tarefa(id) {
+        if rodando(&p.st, t) {
+            return Err(format!("a conversa #{id} já está trabalhando"));
+        }
+    }
+    let (pasta, nova) = copia_da_conversa(p, id).await;
+    let mut pedido = pedido;
+    if let Some(w) = nova {
+        pedido.push_str(&format!(
+            "\n\nVocê trabalha numa cópia própria do repositório (git worktree), no ramo `{}`. \
+             Faça commits nesse ramo; as outras conversas não veem seus arquivos.",
+            w.ramo
+        ));
+    }
+    let (modelo, esforco) = p
+        .loja()
+        .quadro(&p.nome)
+        .tarefa(id)
+        .map(|t| (t.modelo.clone(), t.esforco))
+        .unwrap_or_default();
+    let (max_passos, max_segundos) = esforco.map(|e| e.limites()).unwrap_or_default();
     // O id vem daqui para a conversa ficar registrada antes do primeiro evento dela.
     let id_execucao = uuid::Uuid::new_v4().to_string();
     p.st.empresas
@@ -525,7 +944,8 @@ async fn lancar_execucao(
         conversa_id: None,
         limites: LimitesPedidos {
             max_custo_usd: resta,
-            ..Default::default()
+            max_passos,
+            max_segundos,
         },
         id: Some(id_execucao.clone()),
         pai: None,
@@ -533,8 +953,14 @@ async fn lancar_execucao(
         quem: p.quem.clone(),
         modo: None,
         escolha: Default::default(),
+        fim: Default::default(),
     };
-    let r = iniciar_com(&p.st, bot, inicio, Vec::new()).await;
+    let ajustes = Ajustes {
+        extras: ferramentas_da_conversa(p, id),
+        pasta,
+        modelo,
+    };
+    let r = iniciar_ajustado(&p.st, bot, inicio, ajustes).await;
     let loja = p.loja();
     let _g = p.st.empresas.trava.lock().await;
     let mut q = loja.quadro(&p.nome);
@@ -666,6 +1092,11 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
     if t.execucao_id.as_deref() != Some(e.id.as_str()) {
         return None;
     }
+    if let Some(pr) = pr_aberto_na_execucao(&e.mensagens) {
+        if t.pr.as_ref().map(|x| x.url.as_str()) != Some(pr.url.as_str()) {
+            t.pr = Some(pr);
+        }
+    }
     if !e.plano.is_empty() {
         t.checklist = checklist_do_plano(
             e.plano
@@ -700,6 +1131,37 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
         tracing::warn!(projeto = %p.nome, erro = %m, "conversa não anotada");
     }
     Some(t)
+}
+
+/// O último PR que a execução abriu com `github.abrir_pr` (resultado sem erro).
+pub(crate) fn pr_aberto_na_execucao(
+    mensagens: &[zylos_pensar::conversa::Mensagem],
+) -> Option<PrConversa> {
+    use zylos_pensar::conversa::{Mensagem as M, Parte};
+    let ids: Vec<&str> = mensagens
+        .iter()
+        .flat_map(|m| match m {
+            M::Assistente { chamadas, .. } => chamadas
+                .iter()
+                .filter(|c| c.nome == "github.abrir_pr")
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+        .collect();
+    mensagens.iter().rev().find_map(|m| match m {
+        M::ResultadoFerramenta {
+            id_chamada,
+            partes,
+            erro: false,
+        } if ids.contains(&id_chamada.as_str()) => partes.iter().find_map(|p| match p {
+            Parte::Texto { texto } => texto
+                .split_whitespace()
+                .find_map(|w| PrConversa::da_url(w.trim_end_matches(['.', ',', ')']))),
+            _ => None,
+        }),
+        _ => None,
+    })
 }
 
 async fn guardar_aviso(
@@ -757,11 +1219,296 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
                 papeis: vec![crate::identidade::Papel::Operador],
             };
             n += lembretes(st, &loja, &quem, &e.nome, agora).await;
+            n += travadas(st, &loja, &quem, &e.nome, agora);
+            n += prs(st, &loja, &quem, &e.nome, agora);
             n += despertares(st, &loja, &tenant, &e.nome, agora).await;
             resumo_de_fora(st, &loja, &quem, &e.nome, agora).await;
         }
     }
     n
+}
+
+/// A volta noturna do curador de memória (32.6): uma vez por dia, a partir de
+/// `ZYLOS_CURADOR_HORA` (padrão 3, no fuso de `agora`), cada projeto que teve novidade no
+/// chat acorda o coordenador para revisar a memória com `projeto.propor_memoria`. Devolve
+/// quantos coordenadores acordou.
+pub async fn volta_noturna(
+    st: &ExecucoesState,
+    agora: chrono::DateTime<chrono::FixedOffset>,
+) -> usize {
+    let hora = std::env::var("ZYLOS_CURADOR_HORA")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .filter(|h: &u32| *h < 24)
+        .unwrap_or(3);
+    let mut n = 0;
+    for (tenant, loja) in st.empresas.todos_os_tenants() {
+        for e in loja.listar() {
+            let novidade = loja.chat(&e.nome, None).last().map(|m| m.em.clone());
+            let ultima = loja.ultima_volta_noturna(&e.nome);
+            if !zylos_empresa::projeto::volta_noturna_devida(
+                ultima.as_deref(),
+                novidade.as_deref(),
+                agora,
+                hora,
+            ) {
+                continue;
+            }
+            if loja
+                .marcar_volta_noturna(&e.nome, &agora.to_rfc3339())
+                .is_err()
+            {
+                continue;
+            }
+            let quem = Identidade {
+                tenant: tenant.clone(),
+                dono: crate::empresas_api::dono_da_empresa(&loja, &e.nome),
+                papeis: vec![crate::identidade::Papel::Operador],
+            };
+            acordar(
+                st,
+                &quem,
+                &e.nome,
+                "Volta noturna: revise a memória do projeto com o que aconteceu desde a última \
+                 volta (decisões, preferências da pessoa, o que deu errado). Para cada assunto que \
+                 deve mudar, use projeto.propor_memoria com o texto novo inteiro; a pessoa aplica \
+                 ou descarta, e nada é apagado. Sem nada a mudar, responda só \"(sem resposta)\"."
+                    .into(),
+            );
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Minutos sem novidade até uma conversa em andamento contar como travada
+/// (`ZYLOS_CONVERSA_TRAVADA_MIN`, padrão 30).
+fn travada_min() -> i64 {
+    std::env::var("ZYLOS_CONVERSA_TRAVADA_MIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|m: &i64| *m > 0)
+        .unwrap_or(30)
+}
+
+/// O que se sabe da execução de uma conversa para decidir se ela travou.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Andamento {
+    pub(crate) esperando_pessoa: bool,
+    pub(crate) atualizada_em: chrono::DateTime<chrono::Utc>,
+}
+
+/// Por que uma conversa em andamento (`fazendo`) travou, se travou. Sem execução na memória
+/// (o zylos reiniciou ou ela sumiu) é travada na hora; esperando uma pessoa nunca é.
+pub(crate) fn motivo_travada(
+    fazendo: bool,
+    execucao: Option<Andamento>,
+    agora: chrono::DateTime<chrono::Utc>,
+    limite_min: i64,
+) -> Option<String> {
+    if !fazendo {
+        return None;
+    }
+    match execucao {
+        None => Some("a execução dela não está mais rodando (o zylos pode ter reiniciado)".into()),
+        Some(a) if a.esperando_pessoa => None,
+        Some(a) => {
+            let min = (agora - a.atualizada_em).num_minutes();
+            (min >= limite_min).then(|| format!("está sem novidade há {min} min"))
+        }
+    }
+}
+
+/// Acorda o coordenador uma vez para cada conversa que travou (lote 7): ele decide se manda
+/// uma mensagem (que retoma ou orienta a conversa), se pede ajuda à pessoa ou se a conclui.
+fn travadas(
+    st: &ExecucoesState,
+    loja: &Loja,
+    quem: &Identidade,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> usize {
+    let limite = travada_min();
+    let mut n = 0;
+    for t in loja.quadro(nome).tarefas {
+        let chave_t = format!("{}\u{1f}{nome}\u{1f}{}", quem.tenant, t.id);
+        let fazendo = t.situacao == Situacao::Fazendo;
+        let execucao = t
+            .execucao_id
+            .as_ref()
+            .and_then(|id| st.execucoes.get(id).map(|e| e.value().clone()))
+            .and_then(|e| {
+                e.execucao.lock().ok().map(|x| Andamento {
+                    esperando_pessoa: x.estado.aguardando(),
+                    atualizada_em: x.atualizada_em,
+                })
+            });
+        let Some(motivo) = motivo_travada(fazendo, execucao, agora, limite) else {
+            st.empresas.coordenacao.travadas.remove(&chave_t);
+            continue;
+        };
+        // Uma vez por travamento: a marca muda quando a execução anda ou é outra.
+        let marca = format!(
+            "{}@{}",
+            t.execucao_id.as_deref().unwrap_or("-"),
+            execucao
+                .map(|a| a.atualizada_em.to_rfc3339())
+                .unwrap_or_default()
+        );
+        if st.empresas.coordenacao.travadas.get(&chave_t).as_deref() == Some(&marca) {
+            continue;
+        }
+        st.empresas.coordenacao.travadas.insert(chave_t, marca);
+        acordar(
+            st,
+            quem,
+            nome,
+            format!(
+                "A conversa #{} ({}) parece travada: {motivo}. Leia a conversa e destrave: uma mensagem (projeto.mensagem_conversa) orienta ou retoma; se depender da pessoa, um cartão; se o trabalho acabou, conclua.",
+                t.id, t.titulo
+            ),
+        );
+        n += 1;
+    }
+    n
+}
+
+/// Minutos entre duas olhadas no mesmo PR (`ZYLOS_PR_INTERVALO_MIN`, padrão 5).
+fn pr_intervalo_min() -> i64 {
+    std::env::var("ZYLOS_PR_INTERVALO_MIN")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|m: &i64| *m > 0)
+        .unwrap_or(5)
+}
+
+/// Olha os PRs das conversas que estão na hora (lote 8). Cada olhada roda à parte; o número
+/// devolvido é de olhadas começadas.
+fn prs(
+    st: &ExecucoesState,
+    loja: &Loja,
+    quem: &Identidade,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> usize {
+    let intervalo = chrono::Duration::minutes(pr_intervalo_min());
+    let mut n = 0;
+    for t in loja.quadro(nome).tarefas {
+        let Some(pr) = t.pr.clone() else { continue };
+        if pr.encerrado() {
+            continue;
+        }
+        let na_hora = pr
+            .visto_em
+            .as_deref()
+            .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
+            .is_none_or(|v| agora - v.with_timezone(&chrono::Utc) >= intervalo);
+        if !na_hora {
+            continue;
+        }
+        let chave_t = format!("{}\u{1f}{nome}\u{1f}{}", quem.tenant, t.id);
+        let Some(marca) = Marca::pegar(st, olhando_pr, chave_t) else {
+            continue;
+        };
+        n += 1;
+        let p = Projeto::novo(st, quem, nome);
+        let quando = agora.to_rfc3339();
+        tokio::spawn(async move {
+            let _marca = marca;
+            olhar_pr(&p, t.id, pr, &quando).await;
+        });
+    }
+    n
+}
+
+/// Pede ao GitHub o PR, os checks do último commit e as revisões.
+async fn foto_do_github(
+    op: &OpcoesGithub,
+    pr: &PrConversa,
+) -> Result<zylos_empresa::projeto::FotoPr, String> {
+    let cliente = reqwest::Client::builder()
+        .user_agent("zylos-projetos")
+        .timeout(std::time::Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let api = op.api.trim_end_matches('/');
+    let base = format!("{api}/repos/{}/{}", pr.dono, pr.repo);
+    let pedir = |url: String| {
+        let mut r = cliente
+            .get(url)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28");
+        if let Some(t) = &op.token {
+            r = r.bearer_auth(t);
+        }
+        async move {
+            let r = r
+                .send()
+                .await
+                .map_err(|e| format!("GitHub fora do ar: {e}"))?;
+            let s = r.status();
+            if !s.is_success() {
+                return Err(format!("o GitHub respondeu {s}"));
+            }
+            r.json::<Value>().await.map_err(|e| e.to_string())
+        }
+    };
+    let pull = pedir(format!("{base}/pulls/{}", pr.numero)).await?;
+    let sha = pull["head"]["sha"].as_str().unwrap_or_default().to_string();
+    let checks = if sha.is_empty() {
+        Value::Null
+    } else {
+        pedir(format!("{base}/commits/{sha}/check-runs?per_page=100"))
+            .await
+            .unwrap_or(Value::Null)
+    };
+    let revisoes = pedir(format!("{base}/pulls/{}/reviews?per_page=100", pr.numero))
+        .await
+        .unwrap_or(Value::Null);
+    Ok(foto_pr(&pull, &checks, &revisoes))
+}
+
+async fn olhar_pr(p: &Arc<Projeto>, id: u64, pr: PrConversa, agora: &str) {
+    let foto = match foto_do_github(github(&p.st), &pr).await {
+        Ok(f) => f,
+        Err(m) => {
+            // Sem rede ou sem acesso: marca a olhada para não insistir a cada batida.
+            tracing::debug!(projeto = %p.nome, pr = %pr.url, erro = %m, "PR não olhado");
+            let _ = mudar_situacao(p, id, |t| {
+                if let Some(x) = t.pr.as_mut().filter(|x| x.url == pr.url) {
+                    x.visto_em = Some(agora.to_string());
+                }
+                Ok(t.situacao)
+            })
+            .await;
+            return;
+        }
+    };
+    let mut novidade = None;
+    let t = mudar_situacao(p, id, |t| {
+        if let Some(x) = t.pr.as_mut().filter(|x| x.url == pr.url) {
+            novidade = x.atualizar(foto, agora);
+        }
+        Ok(t.situacao)
+    })
+    .await;
+    let (Ok(t), Some(novidade)) = (t, novidade) else {
+        return;
+    };
+    let texto = format!("PR #{}: {novidade}.", pr.numero);
+    let _ = p.postar(Autor::Sistema, &texto, Some(id), None);
+    if rodando(&p.st, &t) {
+        orientar_conversa(&p.st, &t, &format!("do projeto: o seu {texto}"));
+    }
+    acordar(
+        &p.st,
+        &p.quem,
+        &p.nome,
+        format!(
+            "O PR #{} ({}) da conversa #{id} ({}) {novidade}. CI vermelho ou mudanças pedidas: mande a conversa consertar (projeto.mensagem_conversa). Fundido: conclua a conversa.",
+            pr.numero, pr.url, t.titulo
+        ),
+    );
 }
 
 async fn lembretes(
@@ -966,12 +1713,182 @@ enum Acao {
     Lembrete,
     AcordarEm,
     Concluir,
+    RenomearConversa,
+    FalarComCoordenador,
+    FalarComConversa,
+    AcompanharPr,
+    AjustarConversa,
+    ProporMemoria,
+    Aparelhos,
+    Conectores,
+    SugerirConector,
 }
 
 struct FerramentaProjeto {
     perfil: Perfil,
     acao: Acao,
     p: Arc<Projeto>,
+    /// A conversa dona desta ferramenta; `None` no coordenador.
+    de: Option<u64>,
+}
+
+type DefFerramenta = (Acao, &'static str, &'static str, Value, Efeito);
+
+fn montar_ferramentas(
+    p: &Arc<Projeto>,
+    de: Option<u64>,
+    defs: Vec<DefFerramenta>,
+) -> Vec<Arc<dyn Ferramenta>> {
+    defs.into_iter()
+        .map(|(acao, nome, descricao, esquema, efeito)| {
+            Arc::new(FerramentaProjeto {
+                perfil: Perfil::novo(nome, descricao, esquema, efeito),
+                acao,
+                p: p.clone(),
+                de,
+            }) as Arc<dyn Ferramenta>
+        })
+        .collect()
+}
+
+fn def_listar_conversas() -> DefFerramenta {
+    (
+        Acao::ListarConversas,
+        "projeto.listar_conversas",
+        "Lista as conversas do projeto com o estado de cada uma.",
+        json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        Efeito::Leitura,
+    )
+}
+
+/// As ferramentas de uma conversa do projeto (lote 7): ver as outras conversas, falar com o
+/// coordenador e com outra conversa. Ela não abre conversas nem decide pelo projeto.
+pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn Ferramenta>> {
+    let defs = vec![
+        def_listar_conversas(),
+        (
+            Acao::FalarComCoordenador,
+            "projeto.falar_com_coordenador",
+            "Escreve ao coordenador do projeto (aparece no chat principal e o acorda). Use para pedir algo que outra conversa precisa fazer, avisar de um bloqueio ou de um resultado que muda o plano. Não use para relatar progresso: o seu checklist e o fim da conversa já chegam a ele.",
+            json!({
+                "type": "object",
+                "properties": {"texto": {"type": "string", "minLength": 1, "maxLength": 4000}},
+                "required": ["texto"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::FalarComConversa,
+            "projeto.falar_com_conversa",
+            "Manda uma mensagem a outra conversa do projeto, só quando o trabalho de uma depende do da outra. Se ela está trabalhando, a mensagem entra no próximo passo dela; se está parada, fica no chat dela e o coordenador decide se ela volta.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "conversa": conversa_arg(),
+                    "texto": {"type": "string", "minLength": 1, "maxLength": 4000}
+                },
+                "required": ["conversa", "texto"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::AcompanharPr,
+            "projeto.acompanhar_pr",
+            "Liga um pull request do GitHub a esta conversa (o que você abriu com github.abrir_pr entra sozinho). O projeto passa a olhar CI, revisão e merge e acorda o coordenador quando algo pede ação.",
+            json!({
+                "type": "object",
+                "properties": {"url": {"type": "string", "minLength": 20, "maxLength": 300}},
+                "required": ["url"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        def_conectores(),
+        def_sugerir_conector(),
+    ];
+    let mut v = montar_ferramentas(p, Some(id), defs);
+    // Conversa presa a um aparelho: as ferramentas mobile.* agem nele (só valem se o bot da
+    // conversa já tem mobile.*; ver `montar`).
+    if let Some(serial) = p
+        .loja()
+        .quadro(&p.nome)
+        .tarefa(id)
+        .and_then(|t| t.aparelho.clone())
+    {
+        let d = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&crate::bots_api::ambiente)
+            .com_serial(Some(serial));
+        v.extend(zylos_ferramentas::mobile::ferramentas(d));
+    }
+    v
+}
+
+fn def_conectores() -> DefFerramenta {
+    (
+        Acao::Conectores,
+        "projeto.conectores",
+        "Lista os conectores que o zylos conhece (Slack, Notion, Linear, GitHub) e se cada um está ligado.",
+        json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        Efeito::Leitura,
+    )
+}
+
+fn def_sugerir_conector() -> DefFerramenta {
+    (
+        Acao::SugerirConector,
+        "projeto.sugerir_conector",
+        "Pede à pessoa, num cartão, para ligar um conector que o trabalho precisa e não está ligado (veja projeto.conectores). Não espere: siga com o que dá; a resposta chega depois.",
+        json!({
+            "type": "object",
+            "properties": {
+                "servico": {"type": "string", "minLength": 1, "maxLength": 32},
+                "motivo": {"type": "string", "minLength": 1, "maxLength": 300}
+            },
+            "required": ["servico", "motivo"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+}
+
+/// Os conectores que o projeto sabe sugerir: serviço, nome e as variáveis do token.
+const CONECTORES: [(&str, &str, &[&str]); 4] = [
+    ("slack", "Slack", &["SLACK_BOT_TOKEN"]),
+    ("notion", "Notion", &["NOTION_TOKEN"]),
+    ("linear", "Linear", &["LINEAR_TOKEN"]),
+    ("github", "GitHub", &["ZYLOS_GITHUB_TOKEN", "GITHUB_TOKEN"]),
+];
+
+/// Cada conector com o que diz se está ligado para o tenant: o token no cofre dele ou, no
+/// modo local, no ambiente.
+async fn conectores(
+    st: &ExecucoesState,
+    tenant: &str,
+) -> Vec<(&'static str, &'static str, &'static str, bool)> {
+    let cofres = st.cofres.clone();
+    let t = tenant.to_string();
+    let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t).unwrap_or_default())
+        .await
+        .unwrap_or_default();
+    let local = tenant == zylos_agente::TENANT_LOCAL;
+    CONECTORES
+        .iter()
+        .map(|(servico, nome, tokens)| {
+            let ligado = tokens.iter().any(|k| {
+                cofre.contains_key(*k) || (local && crate::bots_api::ambiente(k).is_some())
+            });
+            (*servico, *nome, tokens[0], ligado)
+        })
+        .collect()
+}
+
+fn modelo_arg() -> Value {
+    json!({"type": "string", "maxLength": 100, "description": "outro modelo do mesmo provedor do bot, só para esta conversa (vazio volta ao do bot)"})
+}
+
+fn esforco_arg() -> Value {
+    json!({"type": "string", "enum": ["baixo", "medio", "alto", ""], "description": "baixo: até 8 voltas e 3 min; medio: até 15 voltas; alto: os limites do bot"})
 }
 
 fn conversa_arg() -> Value {
@@ -980,7 +1897,7 @@ fn conversa_arg() -> Value {
 
 /// As ferramentas `projeto.*` deste projeto, para a execução do coordenador.
 pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
-    let defs: [(Acao, &str, &str, Value, Efeito); 10] = [
+    let defs = vec![
         (
             Acao::AbrirConversa,
             "projeto.abrir_conversa",
@@ -990,7 +1907,10 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                 "properties": {
                     "titulo": {"type": "string", "minLength": 1, "maxLength": 80},
                     "tarefa": {"type": "string", "minLength": 1, "maxLength": 20000},
-                    "cargo": {"type": "string", "maxLength": 64}
+                    "cargo": {"type": "string", "maxLength": 64},
+                    "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"},
+                    "modelo": modelo_arg(),
+                    "esforco": esforco_arg()
                 },
                 "required": ["titulo", "tarefa"],
                 "additionalProperties": false
@@ -1012,13 +1932,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
             }),
             Efeito::EscritaLocal,
         ),
-        (
-            Acao::ListarConversas,
-            "projeto.listar_conversas",
-            "Lista as conversas do projeto com o estado de cada uma.",
-            json!({"type": "object", "properties": {}, "additionalProperties": false}),
-            Efeito::Leitura,
-        ),
+        def_listar_conversas(),
         (
             Acao::LerConversa,
             "projeto.ler_conversa",
@@ -1129,16 +2043,64 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
             }),
             Efeito::EscritaLocal,
         ),
+        (
+            Acao::RenomearConversa,
+            "projeto.renomear_conversa",
+            "Troca o título de uma conversa quando o objetivo dela mudou ou ficou mais estreito. Título de 3 a 6 palavras que diz o objetivo, não o passo.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "conversa": conversa_arg(),
+                    "titulo": {"type": "string", "minLength": 1, "maxLength": 80}
+                },
+                "required": ["conversa", "titulo"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::AjustarConversa,
+            "projeto.ajustar_conversa",
+            "Troca o modelo ou o esforço de uma conversa. Vale a partir da próxima execução dela (a que está rodando segue como começou). Modelo mais forte para o difícil; esforço baixo para o pequeno.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "conversa": conversa_arg(),
+                    "modelo": modelo_arg(),
+                    "esforco": esforco_arg()
+                },
+                "required": ["conversa"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::ProporMemoria,
+            "projeto.propor_memoria",
+            "Propõe à pessoa, num cartão com a diferença, o texto novo de um assunto da memória do projeto. Nada muda até ela aplicar, e a versão anterior fica guardada. Use na volta noturna; para gravar na hora, projeto.memoria.gravar.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "assunto": {"type": "string", "minLength": 1, "maxLength": 64},
+                    "conteudo": {"type": "string", "minLength": 1, "maxLength": 4096},
+                    "motivo": {"type": "string", "minLength": 1, "maxLength": 300}
+                },
+                "required": ["assunto", "conteudo", "motivo"],
+                "additionalProperties": false
+            }),
+            Efeito::EscritaLocal,
+        ),
+        (
+            Acao::Aparelhos,
+            "projeto.aparelhos",
+            "Lista os Android ligados a esta máquina (USB ou adb por Wi-Fi), com o serial que vai em projeto.abrir_conversa {aparelho}.",
+            json!({"type": "object", "properties": {}, "additionalProperties": false}),
+            Efeito::Leitura,
+        ),
+        def_conectores(),
+        def_sugerir_conector(),
     ];
-    defs.into_iter()
-        .map(|(acao, nome, descricao, esquema, efeito)| {
-            Arc::new(FerramentaProjeto {
-                perfil: Perfil::novo(nome, descricao, esquema, efeito),
-                acao,
-                p: p.clone(),
-            }) as Arc<dyn Ferramenta>
-        })
-        .collect()
+    montar_ferramentas(p, None, defs)
 }
 
 fn texto_arg<'a>(a: &'a Value, campo: &str) -> &'a str {
@@ -1170,6 +2132,8 @@ impl FerramentaProjeto {
                     texto_arg(&a, "titulo"),
                     texto_arg(&a, "tarefa"),
                     a["cargo"].as_str(),
+                    a["aparelho"].as_str(),
+                    AjusteConversa::dos_argumentos(&a),
                 )
                 .await
                 .map_err(ErroFerramenta::falhou)?;
@@ -1376,10 +2340,297 @@ impl FerramentaProjeto {
                 })
                 .await
                 .map_err(ErroFerramenta::falhou)?;
+                limpar_copia(&p.st, &p.quem.tenant, &p.nome, t.id).await;
                 Ok(Saida::texto(format!("Conversa #{} concluída.", t.id)))
+            }
+            Acao::RenomearConversa => {
+                let id = conversa_de(&a)?;
+                let t = renomear_conversa(p, id, texto_arg(&a, "titulo"))
+                    .await
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+                Ok(Saida::texto(format!(
+                    "Conversa #{} agora é \"{}\".",
+                    t.id, t.titulo
+                )))
+            }
+            Acao::FalarComCoordenador => {
+                let de = self.de.ok_or_else(|| {
+                    ErroFerramenta::falhou("só uma conversa fala com o coordenador")
+                })?;
+                let t = self.tarefa(de)?;
+                let texto = texto_arg(&a, "texto").trim();
+                if texto.is_empty() {
+                    return Err(ErroFerramenta::ArgumentosInvalidos("texto vazio".into()));
+                }
+                p.postar(Autor::Conversa { tarefa: de }, texto, None, None)
+                    .map_err(ErroFerramenta::falhou)?;
+                acordar(
+                    &p.st,
+                    &p.quem,
+                    &p.nome,
+                    format!(
+                        "A conversa #{de} ({}) escreveu para você: {texto}",
+                        t.titulo
+                    ),
+                );
+                Ok(Saida::texto(
+                    "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
+                ))
+            }
+            Acao::Aparelhos => unreachable!("tratada em executar"),
+            Acao::ProporMemoria => {
+                let assunto = texto_arg(&a, "assunto").trim();
+                let conteudo = texto_arg(&a, "conteudo");
+                let motivo = texto_arg(&a, "motivo").trim();
+                if !zylos_empresa::projeto::assunto_valido(assunto) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "assunto inválido: {assunto}"
+                    )));
+                }
+                if conteudo.trim().is_empty()
+                    || conteudo.len() > zylos_empresa::projeto::MAX_MEMORIA
+                {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(
+                        "o conteúdo vai de 1 a 4096 bytes (nada é apagado pela proposta)".into(),
+                    ));
+                }
+                let loja = p.loja();
+                let antes = loja.ler_memoria(&p.nome, assunto).unwrap_or_default();
+                if antes.trim() == conteudo.trim() {
+                    return Ok(Saida::texto(format!(
+                        "A memória \"{assunto}\" já está assim; nada a propor."
+                    )));
+                }
+                let diff = zylos_empresa::projeto::diff_linhas(&antes, conteudo);
+                let id = abrir_cartao(
+                    p,
+                    CartaoNovo {
+                        pergunta: format!(
+                            "Mudar a memória \"{assunto}\"? {motivo}\n\n{}",
+                            diff.trim_end()
+                        ),
+                        opcoes: vec![
+                            Opcao {
+                                rotulo: "Aplicar".into(),
+                                consequencia: "A memória passa a ser o texto novo; a versão anterior fica no histórico.".into(),
+                            },
+                            Opcao {
+                                rotulo: "Descartar".into(),
+                                consequencia: "A memória fica como está.".into(),
+                            },
+                        ],
+                        recomendada: 0,
+                        motivo: String::new(),
+                        tarefa: None,
+                        sem_volta: false,
+                    },
+                )
+                .await
+                .map_err(ErroFerramenta::falhou)?;
+                {
+                    let _g = p.st.empresas.trava.lock().await;
+                    let mut v = loja.propostas_memoria(&p.nome);
+                    v.push(zylos_empresa::projeto::PropostaMemoria {
+                        cartao: id,
+                        assunto: assunto.to_string(),
+                        conteudo: conteudo.to_string(),
+                    });
+                    loja.gravar_propostas_memoria(&p.nome, &v)
+                        .map_err(ErroFerramenta::falhou)?;
+                }
+                Ok(Saida::texto(format!(
+                    "Cartão #{id} aberto com a mudança em \"{assunto}\"; nada muda até a pessoa aplicar."
+                )))
+            }
+            Acao::AjustarConversa => {
+                let id = conversa_de(&a)?;
+                let t = ajustar_conversa(p, id, AjusteConversa::dos_argumentos(&a))
+                    .await
+                    .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+                Ok(Saida::texto(format!(
+                    "Conversa #{}: modelo {}, esforço {}. Vale a partir da próxima execução.",
+                    t.id,
+                    t.modelo.as_deref().unwrap_or("do bot"),
+                    t.esforco
+                        .map(|e| format!("{e:?}").to_lowercase())
+                        .unwrap_or_else(|| "do bot".into())
+                )))
+            }
+            Acao::Conectores => {
+                let linhas: Vec<String> = conectores(&p.st, &p.quem.tenant)
+                    .await
+                    .into_iter()
+                    .map(|(servico, nome, token, ligado)| {
+                        if ligado {
+                            format!("- {servico} ({nome}): ligado")
+                        } else {
+                            format!("- {servico} ({nome}): não ligado (falta {token})")
+                        }
+                    })
+                    .collect();
+                Ok(Saida::texto(linhas.join("\n")))
+            }
+            Acao::SugerirConector => {
+                let servico = texto_arg(&a, "servico").trim().to_lowercase();
+                let motivo = texto_arg(&a, "motivo").trim();
+                let lista = conectores(&p.st, &p.quem.tenant).await;
+                let Some(&(_, nome, token, ligado)) = lista.iter().find(|c| c.0 == servico) else {
+                    let conhecidos: Vec<&str> = lista.iter().map(|c| c.0).collect();
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "não conheço o conector \"{servico}\"; os conhecidos: {}",
+                        conhecidos.join(", ")
+                    )));
+                };
+                if ligado {
+                    return Ok(Saida::texto(format!(
+                        "O {nome} já está ligado; use as ferramentas dele."
+                    )));
+                }
+                let pergunta = format!("Ligar o {nome}? {motivo}");
+                let prefixo = format!("Ligar o {nome}?");
+                let ja = p
+                    .loja()
+                    .cartoes(&p.nome)
+                    .abertos(None)
+                    .iter()
+                    .any(|c| c.pergunta.starts_with(&prefixo));
+                if ja {
+                    return Ok(Saida::texto(format!(
+                        "Já há um cartão pedindo o {nome}; siga com o que dá sem ele."
+                    )));
+                }
+                let id = abrir_cartao(
+                    p,
+                    CartaoNovo {
+                        pergunta,
+                        opcoes: vec![
+                            Opcao {
+                                rotulo: "Liguei".into(),
+                                consequencia: format!(
+                                    "Você guardou {token} no cofre do zylos e o trabalho segue com o {nome}."
+                                ),
+                            },
+                            Opcao {
+                                rotulo: "Agora não".into(),
+                                consequencia: format!("O trabalho segue sem o {nome}."),
+                            },
+                        ],
+                        recomendada: 0,
+                        motivo: String::new(),
+                        tarefa: self.de,
+                        sem_volta: false,
+                    },
+                )
+                .await
+                .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!(
+                    "Cartão #{id} aberto pedindo o {nome}. Siga com o que dá sem ele; a resposta chega depois."
+                )))
+            }
+            Acao::AcompanharPr => {
+                let de = self
+                    .de
+                    .ok_or_else(|| ErroFerramenta::falhou("só uma conversa acompanha um PR"))?;
+                // O relógio olha o PR com o token do GitHub da instalação: outro tenant
+                // leria por ele PRs (até privados) que não são dele (F16).
+                if !crate::identidade::eh_tenant_da_instalacao(&p.quem.tenant) {
+                    return Err(ErroFerramenta::falhou(
+                        "acompanhar PR usa o GitHub desta instalação; só o tenant dela pode",
+                    ));
+                }
+                let pr = PrConversa::da_url(texto_arg(&a, "url")).ok_or_else(|| {
+                    ErroFerramenta::ArgumentosInvalidos(
+                        "url deve ser https://github.com/<dono>/<repo>/pull/<número>".into(),
+                    )
+                })?;
+                let url = pr.url.clone();
+                mudar_situacao(p, de, |t| {
+                    if t.pr.as_ref().map(|x| &x.url) != Some(&url) {
+                        t.pr = Some(pr);
+                    }
+                    Ok(t.situacao)
+                })
+                .await
+                .map_err(ErroFerramenta::falhou)?;
+                Ok(Saida::texto(format!(
+                    "Acompanhando {url}: o coordenador fica sabendo de CI, revisão e merge."
+                )))
+            }
+            Acao::FalarComConversa => {
+                let de = self
+                    .de
+                    .ok_or_else(|| ErroFerramenta::falhou("use projeto.mensagem_conversa"))?;
+                let alvo = conversa_de(&a)?;
+                if alvo == de {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(
+                        "essa é a sua própria conversa".into(),
+                    ));
+                }
+                let t = self.tarefa(alvo)?;
+                let origem = self.tarefa(de)?;
+                let texto = texto_arg(&a, "texto").trim();
+                if texto.is_empty() {
+                    return Err(ErroFerramenta::ArgumentosInvalidos("texto vazio".into()));
+                }
+                p.postar(Autor::Conversa { tarefa: de }, texto, Some(alvo), None)
+                    .map_err(ErroFerramenta::falhou)?;
+                if rodando(&p.st, &t)
+                    && orientar_conversa(
+                        &p.st,
+                        &t,
+                        &format!("da conversa #{de} ({}): {texto}", origem.titulo),
+                    )
+                {
+                    return Ok(Saida::texto(format!(
+                        "A conversa #{alvo} está trabalhando; a mensagem entra no próximo passo dela."
+                    )));
+                }
+                let estado = estado_de(&p.st, &t, &[]);
+                acordar(
+                    &p.st,
+                    &p.quem,
+                    &p.nome,
+                    format!(
+                        "A conversa #{de} ({}) deixou uma mensagem para a #{alvo} ({}), que está {}: {texto}. Decida se a #{alvo} volta a trabalhar (projeto.mensagem_conversa).",
+                        origem.titulo,
+                        t.titulo,
+                        estado.rotulo()
+                    ),
+                );
+                Ok(Saida::texto(format!(
+                    "A conversa #{alvo} não está trabalhando ({}); a mensagem ficou no chat dela e o coordenador foi avisado.",
+                    estado.rotulo()
+                )))
             }
         }
     }
+}
+
+/// Troca o título de uma conversa (coordenador ou API).
+pub(crate) async fn renomear_conversa(
+    p: &Projeto,
+    id: u64,
+    titulo: &str,
+) -> Result<Tarefa, String> {
+    let titulo = titulo.trim();
+    if titulo.is_empty() || titulo.chars().count() > 80 {
+        return Err("o título deve ter de 1 a 80 caracteres".into());
+    }
+    let loja = p.loja();
+    let t = {
+        let _g = p.st.empresas.trava.lock().await;
+        let mut q = loja.quadro(&p.nome);
+        let t = q
+            .tarefa_mut(id)
+            .ok_or_else(|| format!("não há a conversa {id}"))?;
+        t.titulo = titulo.to_string();
+        t.atualizada_em = zylos_empresa::agora();
+        let t = t.clone();
+        loja.gravar_quadro(&p.nome, &q)?;
+        t
+    };
+    publicar_conversa(p, &t);
+    Ok(t)
 }
 
 #[async_trait]
@@ -1388,7 +2639,16 @@ impl Ferramenta for FerramentaProjeto {
         &self.perfil
     }
 
-    async fn executar(&self, argumentos: Value, _ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+    async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        if matches!(self.acao, Acao::Aparelhos) {
+            // Os Android ligados a esta máquina, pelo mesmo `adb` das ferramentas mobile.*.
+            let d = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&crate::bots_api::ambiente);
+            let f = zylos_ferramentas::mobile::ferramentas(d)
+                .into_iter()
+                .find(|f| f.perfil().nome == "mobile.dispositivos")
+                .ok_or_else(|| ErroFerramenta::falhou("sem a ferramenta mobile.dispositivos"))?;
+            return f.executar(json!({}), ctx).await;
+        }
         self.rodar(argumentos).await
     }
 }
@@ -1600,5 +2860,65 @@ pub(crate) async fn escolha_para_a_conversa(
                 quem.dono, o.rotulo, c.pergunta
             ),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pr_aberto_vem_do_resultado_sem_erro_do_abrir_pr() {
+        use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem as M, Parte};
+        let chamada = |id: &str, nome: &str| M::Assistente {
+            partes: vec![],
+            chamadas: vec![ChamadaFerramenta {
+                id: id.into(),
+                nome: nome.into(),
+                argumentos: json!({}),
+            }],
+        };
+        let resultado = |id: &str, texto: &str, erro: bool| M::ResultadoFerramenta {
+            id_chamada: id.into(),
+            partes: vec![Parte::texto(texto)],
+            erro,
+        };
+        let m = vec![
+            chamada("a", "web.ler"),
+            resultado("a", "veja https://github.com/x/y/pull/1", false),
+            chamada("b", "github.abrir_pr"),
+            resultado("b", "o GitHub recusou https://github.com/x/y/pull/2", true),
+        ];
+        assert_eq!(pr_aberto_na_execucao(&m), None);
+        let mut m = m;
+        m.push(chamada("c", "github.abrir_pr"));
+        m.push(resultado(
+            "c",
+            "Abri o pull request #3 (f → main): https://github.com/x/y/pull/3.",
+            false,
+        ));
+        assert_eq!(pr_aberto_na_execucao(&m).unwrap().numero, 3);
+    }
+
+    #[test]
+    fn travada_so_quando_fazendo_sem_novidade_ou_sem_execucao() {
+        let agora = chrono::Utc::now();
+        let ha = |min: i64| Andamento {
+            esperando_pessoa: false,
+            atualizada_em: agora - chrono::Duration::minutes(min),
+        };
+        assert_eq!(motivo_travada(false, None, agora, 30), None);
+        assert!(motivo_travada(true, None, agora, 30)
+            .unwrap()
+            .contains("não está mais rodando"));
+        assert_eq!(motivo_travada(true, Some(ha(29)), agora, 30), None);
+        assert!(motivo_travada(true, Some(ha(31)), agora, 30)
+            .unwrap()
+            .contains("31 min"));
+        let esperando = Andamento {
+            esperando_pessoa: true,
+            ..ha(500)
+        };
+        assert_eq!(motivo_travada(true, Some(esperando), agora, 30), None);
     }
 }

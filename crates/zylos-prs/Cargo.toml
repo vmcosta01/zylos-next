@@ -1,0 +1,22 @@
+[package]
+name = "zylos-prs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "37.1: o zylos cuida dos próprios PRs (fila de merge em lotes com divisão ao meio, conflitos simples, vigia de CI, merge só com o sim ou por regra aprovada)."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+async-trait = "0.1"
+reqwest = { version = "0.12", features = ["json"] }
+tokio = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
