@@ -44,6 +44,11 @@ fn pendentes() -> &'static DashMap<String, Pendente> {
 /// Chamado quando uma execução começa numa pasta real: anota o pedido de aprovação, ou
 /// conecta os servidores já aprovados que ainda não estão ligados.
 pub async fn ao_iniciar(st: &ExecucoesState, pasta: &Path, tenant: &str) {
+    // Os servidores MCP valem para o gateway inteiro: só o tenant local (o dono do
+    // computador) pode ligar os do repositório. Os outros tenants não leem o arquivo.
+    if tenant != zylos_agente::TENANT_LOCAL {
+        return;
+    }
     let p = pasta.to_path_buf();
     let Ok(estado) = tokio::task::spawn_blocking(move || mcp_projeto::estado(&p)).await else {
         return;
@@ -87,11 +92,19 @@ pub async fn ao_iniciar(st: &ExecucoesState, pasta: &Path, tenant: &str) {
                 std::sync::atomic::AtomicBool::new(false);
             if faltando && !RECONECTANDO.swap(true, std::sync::atomic::Ordering::SeqCst) {
                 let st = st.clone();
+                // Solta a marca mesmo se a tarefa cair ou for abortada.
+                struct Soltar;
+                impl Drop for Soltar {
+                    fn drop(&mut self) {
+                        RECONECTANDO.store(false, std::sync::atomic::Ordering::SeqCst);
+                    }
+                }
+                let soltar = Soltar;
                 tokio::spawn(async move {
+                    let _soltar = soltar;
                     if let Err(e) = crate::ferramentas_api::recarregar(&st).await {
                         tracing::warn!(erro = %e, "MCP do repositório não conectou");
                     }
-                    RECONECTANDO.store(false, std::sync::atomic::Ordering::SeqCst);
                 });
             }
         }

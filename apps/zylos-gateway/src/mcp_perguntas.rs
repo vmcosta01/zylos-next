@@ -26,8 +26,10 @@ use zylos_ferramentas::mcp::{self, PedidoElicitacao, Perguntador, RespostaElicit
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::Identidade;
 
-/// Teto de perguntas abertas ao mesmo tempo (servidor insistente não enche a memória).
+/// Teto de perguntas abertas ao mesmo tempo (servidor insistente não enche a memória), no
+/// total e por tenant (um tenant não esgota a vaga dos outros).
 const MAX_ABERTAS: usize = 50;
+const MAX_POR_TENANT: usize = 10;
 
 struct Aberta {
     pedido: PedidoElicitacao,
@@ -66,16 +68,21 @@ impl Drop for Limpar {
 #[async_trait]
 impl Perguntador for Perguntas {
     async fn perguntar(&self, pedido: PedidoElicitacao) -> RespostaElicitacao {
-        if self.abertas.len() >= MAX_ABERTAS {
+        let tenant = pedido
+            .tenant
+            .clone()
+            .unwrap_or_else(|| zylos_agente::TENANT_LOCAL.to_string());
+        let do_tenant = self
+            .abertas
+            .iter()
+            .filter(|a| a.value().tenant == tenant)
+            .count();
+        if self.abertas.len() >= MAX_ABERTAS || do_tenant >= MAX_POR_TENANT {
             tracing::warn!(servidor = %pedido.servidor, "perguntas MCP demais abertas; recusada");
             return RespostaElicitacao::Recusou;
         }
         let id = uuid::Uuid::new_v4().to_string();
         let (tx, rx) = oneshot::channel();
-        let tenant = pedido
-            .tenant
-            .clone()
-            .unwrap_or_else(|| zylos_agente::TENANT_LOCAL.to_string());
         self.abertas.insert(
             id.clone(),
             Arc::new(Aberta {

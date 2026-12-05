@@ -192,8 +192,11 @@ pub fn estado_aleatorio() -> String {
 pub fn metadados_do_cabecalho(www_authenticate: &str) -> Option<String> {
     // O nome do parâmetro tem de começar no início ou depois de espaço/vírgula (não vale
     // `xresource_metadata=`), com espaços opcionais em volta do `=`.
+    // O nome do parâmetro não diferencia maiúsculas (RFC 9110); minúsculas ASCII mantêm as
+    // posições.
+    let minusculo = www_authenticate.to_ascii_lowercase();
     let mut resto = None;
-    for (i, _) in www_authenticate.match_indices("resource_metadata") {
+    for (i, _) in minusculo.match_indices("resource_metadata") {
         let antes = www_authenticate[..i].chars().last();
         if !matches!(antes, None | Some(' ' | ',')) {
             continue;
@@ -606,6 +609,8 @@ pub async fn entrar(
     abrir: impl Fn(&str),
 ) -> Result<Tokens, String> {
     nome_valido(servidor)?;
+    // O token iria depois em texto aberto: servidor MCP remoto só por https.
+    endpoint_seguro(url_mcp)?;
     let cliente = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
@@ -695,7 +700,7 @@ pub async fn entrar(
                     "O login foi recusado. Pode fechar esta aba.",
                 )
                 .await;
-                let e: String = e.chars().take(100).collect();
+                let e: String = e.chars().filter(|c| !c.is_control()).take(100).collect();
                 return Err(format!("o servidor de autorização recusou: {e}"));
             }
             let Some(c) = q.get("code").cloned() else {
