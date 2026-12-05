@@ -19,6 +19,7 @@ hex = { workspace = true }
 jsonschema = { workspace = true }
 tracing = { workspace = true }
 zylos-evidence-ledger = { workspace = true }
+zylos-risco-comando = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -20,6 +20,7 @@ pub mod cofre_tenant;
 pub mod computer_view_api;
 pub mod config;
 pub mod coordenador;
+pub mod correcao_api;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
@@ -347,6 +348,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
+    correcao_api::ligar_livro(&estado_execucoes);
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
