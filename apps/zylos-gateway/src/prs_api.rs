@@ -134,13 +134,20 @@ impl Avisos for AvisosTelegram {
 
 /// Botão "Pode entrar": o sim vale só se o PR ainda está no commit do botão.
 pub async fn sim_por_botao(numero: u64, sha_prefixo: &str, canal: &str) -> String {
-    if sha_prefixo.len() < 7 || !sha_prefixo.chars().all(|c| c.is_ascii_hexdigit()) {
+    if sha_prefixo.len() != 40 || !sha_prefixo.chars().all(|c| c.is_ascii_hexdigit()) {
         return format!("O botão do #{numero} veio sem o commit; use `zylos prs sim {numero}`.");
     }
     let Some(g) = do_ambiente() else {
         return "A fila de PRs está desligada.".into();
     };
-    let _trava = TRAVA.lock().await;
+    // Uma rodada pode levar o tempo do teste do lote; o laço do Telegram não fica parado
+    // esperando por ela.
+    let Ok(_trava) = tokio::time::timeout(std::time::Duration::from_secs(10), TRAVA.lock()).await
+    else {
+        return format!(
+            "A fila está no meio de uma rodada agora; toque em \"Pode entrar\" do #{numero} de novo daqui a alguns minutos."
+        );
+    };
     let cfg = match arquivo::ler(&g.pasta) {
         Ok(c) => c,
         Err(e) => return e,
@@ -150,7 +157,7 @@ pub async fn sim_por_botao(numero: u64, sha_prefixo: &str, canal: &str) -> Strin
     };
     let forja = match arquivo::montar(&cfg, &g.pasta, &token) {
         Ok((f, _)) => f,
-        Err(e) => return e,
+        Err(e) => return zylos_prs::seguranca::mascarar(&e, std::slice::from_ref(&token)),
     };
     let pr = match forja.prs_abertos().await {
         Ok(l) => l.into_iter().find(|p| p.numero == numero),

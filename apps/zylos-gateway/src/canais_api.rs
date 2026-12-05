@@ -650,7 +650,7 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
         Resposta::PedidoPr { texto, numero, sha } => (
             texto.clone(),
             Some(json!({"inline_keyboard": [[
-                {"text": "Pode entrar", "callback_data": format!("prsim:{numero}:{}", &sha[..sha.len().min(12)])},
+                {"text": "Pode entrar", "callback_data": format!("prsim:{numero}:{sha}")},
                 {"text": "Agora não", "callback_data": format!("prnao:{numero}")}
             ]]})),
         ),
@@ -843,12 +843,13 @@ enum BotaoPr {
     Nao { numero: u64 },
 }
 
-/// `prsim:<numero>:<sha12>` ou `prnao:<numero>`.
+/// `prsim:<numero>:<sha completo>` ou `prnao:<numero>`. O commit vai inteiro (cabe nos 64
+/// bytes do `callback_data`): com um prefixo, um commit forjado com o mesmo começo herdaria o sim.
 fn botao_pr(dado: &str) -> Option<BotaoPr> {
     if let Some(resto) = dado.strip_prefix("prsim:") {
         let (n, sha) = resto.split_once(':')?;
         let numero = n.parse().ok()?;
-        (sha.len() >= 7 && sha.chars().all(|c| c.is_ascii_hexdigit())).then(|| BotaoPr::Sim {
+        (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then(|| BotaoPr::Sim {
             numero,
             sha: sha.to_string(),
         })
@@ -1034,12 +1035,13 @@ mod tests {
     #[test]
     fn botoes_da_fila_de_prs() {
         assert_eq!(
-            botao_pr("prsim:42:abcdef123456"),
+            botao_pr(&format!("prsim:42:{}", "a1".repeat(20))),
             Some(BotaoPr::Sim {
                 numero: 42,
-                sha: "abcdef123456".into()
+                sha: "a1".repeat(20)
             })
         );
+        assert_eq!(botao_pr("prsim:42:abcdef123456"), None);
         assert_eq!(botao_pr("prnao:9"), Some(BotaoPr::Nao { numero: 9 }));
         assert_eq!(botao_pr("prsim:42:abc"), None);
         assert_eq!(botao_pr("prsim:42:zzzzzzzz"), None);
