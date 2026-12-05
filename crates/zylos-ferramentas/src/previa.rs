@@ -105,14 +105,11 @@ pub fn pela_chave(k: &str) -> Option<Previa> {
 
 /// As prévias vivas de um tenant (`None` = local), para o cockpit.
 pub fn do_tenant(tenant: Option<&str>) -> Vec<Previa> {
-    let todas: Vec<Previa> = registro()
-        .values()
+    let mut reg = registro();
+    reg.retain(|_, p| viva(p));
+    reg.values()
         .filter(|p| p.tenant.as_deref() == tenant)
         .cloned()
-        .collect();
-    todas
-        .into_iter()
-        .filter(|p| pela_chave(&p.chave).is_some())
         .collect()
 }
 
@@ -432,13 +429,16 @@ impl Ferramenta for Abrir {
         };
         {
             let mut reg = registro();
-            if reg.contains_key(&k) {
-                // Outra chamada abriu uma prévia enquanto esta esperava: fica a primeira.
+            if let Some(outra) = reg.get(&k).cloned() {
+                // Outra chamada abriu a prévia desta pasta enquanto esta subia: fica a
+                // primeira, e esta segue com ela.
                 drop(reg);
                 p.parar();
-                return Err(ErroFerramenta::falhou(
-                    "outra prévia foi aberta nesta execução enquanto esta subia",
-                ));
+                return Ok(Saida::texto(format!(
+                    "A prévia desta pasta já foi aberta em {} por outra chamada; sigo com ela.",
+                    outra.url
+                ))
+                .com_dados(json!({"url": outra.url, "processo": outra.processo})));
             }
             reg.insert(
                 k.clone(),
