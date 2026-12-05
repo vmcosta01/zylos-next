@@ -1307,3 +1307,12 @@ O teste do app instalado no Windows pegou um erro do 37.19: a regra que deixa o 
 **Registro (2026-12-03/04).** Ferramentas novas `codigo.diagnosticos`, `codigo.definicao` e `codigo.referencias`. `arquivos.escrever`, `arquivos.editar` e `arquivos.editar_varios` anexam à saída uma nota "Erros que o servidor de linguagem viu" quando o arquivo editado ficou com erro. Servidores: rust-analyzer (`.rs`), pyright (`.py`), typescript-language-server (`.ts/.tsx/.js/.jsx/.mjs/.cjs`) e gopls (`.go`), um por projeto e linguagem, reaproveitados. Chaves: `ZYLOS_LSP=desligado` desliga tudo, `ZYLOS_LSP_APOS_EDITAR=desligado` só a nota, `ZYLOS_LSP_<LINGUAGEM>` troca o comando. A espera pelos erros acompanha o progresso do servidor (`$/progress` e `experimental/serverStatus`), para não responder "nenhum erro" enquanto ele ainda indexa.
 
 **Revisão (2026-12-03).** Corrigido: pedidos que expiram saem da lista de espera; `initialize` com falha mata o servidor; dois pedidos ao mesmo tempo não sobem dois servidores (o segundo ficaria órfão); a espera pelos erros não perde aviso e dá erro se o servidor cai; limites de 8 KiB por cabeçalho e 64 MiB por mensagem; trecho da linha fatiado por caractere (sem pânico com acentos); número de linha acima de u32 recusado; detecção de `[workspace]` mais tolerante. Rejeitado: "linha impressa a partir de 0" (já é a partir de 1). Pendente, baixo: lista de textos abertos não encolhe; comando com espaço no caminho em `ZYLOS_LSP_<LINGUAGEM>`; `codigo.referencias` relê o arquivo para cada linha.
+
+### 2026-12-05 — Segurança (PR #160, lote 4): wasmtime 36.0.23 → 36.0.24 (RUSTSEC-2026-0633, 0634, 0637)
+
+- ✅ wasmtime, wasmtime-wasi, cranelift e dependências da mesma família sobem para 36.0.24 / 0.123.24
+  (correção na mesma série 36.x, sem mudança de API; nenhum código precisou mudar).
+- ✅ `cargo deny check`: advisories ok, bans ok, licenses ok, sources ok (antes falhava em todos os PRs).
+- ✅ `cargo test -p zylos-sandbox`: 72 testes ok; `cargo check -p zylos-assimilator --features wasm` ok.
+- ✅ Quarentena de 72 h (F35.11): exceção com motivo em `quarentena.toml` para as 37 crates 36.0.24/0.123.24, aprovada pelo Victor em 2026-12-05 (correção de segurança não pode esperar). Apagar as entradas depois de 2026-12-07 20:06 UTC.
+- Entrou no lote 4 sem revisão por outro modelo: a GhostCLI recusou as revisões, e o Victor liberou em 2026-12-05 11:28 UTC. A revisão fica para depois.
