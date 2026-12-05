@@ -1,0 +1,4530 @@
+[
+  {
+    "id": "f001",
+    "entrada": {
+      "funcao": "parse_srt"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "texto precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f002",
+    "entrada": {
+      "funcao": " ",
+      "pages": "99",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f003",
+    "entrada": {
+      "funcao": "",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {},
+        "streams": []
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f004",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "-2",
+      "total": -894
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f005",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4 /midia/arquivo.mp4",
+      "probe": {
+        "format": {},
+        "streams": []
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4 /midia/arquivo.mp4\nContainer: ? | unknown duration | 0 stream(s)\n\nAudio: none (no audio stream)",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"format\": {},\n  \"streams\": []\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f006",
+    "entrada": {
+      "funcao": "artuo"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'artuo'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f007",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "",
+      "probe": {
+        "format": {},
+        "streams": [
+          0
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: file not found: ",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f008",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "   ",
+      "total": 2
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f009",
+    "entrada": {
+      "funcao": "trs_esrap",
+      "texto": "1\n00:00:05,000 --> 00:00:06,000\n\n\n3\n00:00:07,000 --> 00:00:08,000\n   espaços   \n  \n 1\n00:00:05,000 --> 00:00:06,000\n\n\n3\n00:00:07,000 --> 00:00:08,000\n   espaços   \n  \n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'trs_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f010",
+    "entrada": {
+      "funcao": " ",
+      "texto": "﻿1\r\n00:00:01,000 --> 00:00:02,000\r\nlinha com CRLF\r\n\r\n2\r\nsem carimbo\r\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f011",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "",
+          "duration": "3725.48",
+          "format_name": "",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer:  | 1:02:05.5 (3725.48s) | 1.50 GiB | 2 stream(s)\nTags: title='Aula 1', encoder='Lavf60.3.100', creation_time='2024-01-02T03:04:05.000000Z'\n\nVideo stream #0: h264 (High), 1920x1080 [DAR 16:9], yuv420p, 29.97 fps, 3.20 Mb/s, 111653 frames, color bt709, [default]\nAudio stream #1: aac (LC), 48000 Hz, 2 ch (stereo), fltp, 128 kb/s, 1:02:05.5 (3725.48s), lang=por, title='Português', [default]\nChapters (2):\n  [0.0s – 60.5s] Abertura\n  [60.5s – 3725.5s]",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"chapters\": [\n    {\n      \"end_time\": \"60.500000\",\n      \"start_time\": \"0.000000\",\n      \"tags\": {\n        \"title\": \"Abertura\"\n      }\n    },\n    {\n      \"end_time\": \"3725.480000\",\n      \"start_time\": \"60.500000\",\n      \"tags\": {}\n    }\n  ],\n  \"format\": {\n    \"bit_rate\": \"\",\n    \"duration\": \"3725.48\",\n    \"format_name\": \"\",\n    \"size\": \"1610612736\",\n    \"start_time\": \"0.000000\",\n    \"tags\": {\n      \"creation_time\": \"2024-01-02T03:04:05.000000Z\",\n      \"encoder\": \"Lavf60.3.100\",\n      \"title\": \"Aula 1\"\n    }\n  },\n  \"streams\": [\n    {\n      \"avg_frame_rate\": \"30000/1001\",\n      \"bit_rate\": \"3200000\",\n      \"codec_name\": \"h264\",\n      \"codec_type\": \"video\",\n      \"color_space\": \"bt709\",\n      \"display_aspect_ratio\": \"16:9\",\n      \"disposition\": {\n        \"attached_pic\": 0,\n        \"default\": 1,\n        \"forced\": 0\n      },\n      \"height\": 1080,\n      \"index\": 0,\n      \"nb_frames\": \"111653\",\n      \"pix_fmt\": \"yuv420p\",\n      \"profile\": \"High\",\n      \"r_frame_rate\": \"30000/1001\",\n      \"tags\": {\n        \"language\": \"und\"\n      },\n      \"width\": 1920\n    },\n    {\n      \"bit_rate\": \"128000\",\n      \"channel_layout\": \"stereo\",\n      \"channels\": 2,\n      \"codec_name\": \"aac\",\n      \"codec_type\": \"audio\",\n      \"disposition\": {\n        \"default\": 1\n      },\n      \"duration\": \"3725.48\",\n      \"index\": 1,\n      \"profile\": \"LC\",\n      \"sample_fmt\": \"fltp\",\n      \"sample_rate\": \"48000\",\n      \"tags\": {\n        \"language\": \"por\",\n        \"title\": \"Português\"\n      }\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f012",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "vom.x/aidim/",
+      "probe": "não é objeto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "probe precisa ser objeto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f013",
+    "entrada": {
+      "funcao": "",
+      "pages": "   "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f014",
+    "entrada": {
+      "funcao": "media_infoção✓",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'media_infoção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f015",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1-",
+      "total": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f016",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": "   ",
+      "total": 3
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f017",
+    "entrada": {
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\nOi\n\nNOTE comentário\n\n00:02.000 --> 00:03.000 align:start\nduas\nlinhas\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f018",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "bit_rate": "700000",
+          "format_name": "matroska,webm",
+          "size": "5242880",
+          "start_time": "1.234"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30/1",
+            "codec_name": "vp9",
+            "codec_type": "video",
+            "display_aspect_ratio": "0:1",
+            "height": 720,
+            "index": 0,
+            "r_frame_rate": "60/1",
+            "side_data_list": [
+              {
+                "rotation": -90
+              }
+            ],
+            "tags": {
+              "BPS": "650000",
+              "DURATION": "00:00:59.970000000"
+            },
+            "width": 1280
+          },
+          {
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+              "forced": 1
+            },
+            "index": 1,
+            "tags": {
+              "language": "eng"
+            }
+          },
+          {
+            "codec_type": "attachment",
+            "codec_type_extra": "x",
+            "index": 2
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: matroska,webm | unknown duration | 5.00 MiB | overall 700 kb/s | start_time 1.23s | 3 stream(s)\n\nVideo stream #0: vp9, 1280x720, 60.00 fps (avg 30.00 — possibly VFR), 650 kb/s, rotation -90°\nSubtitle stream #1: subrip, lang=eng, [forced]\nAttachment stream #2: attachment\nAudio: none (no audio stream)",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"format\": {\n    \"bit_rate\": \"700000\",\n    \"format_name\": \"matroska,webm\",\n    \"size\": \"5242880\",\n    \"start_time\": \"1.234\"\n  },\n  \"streams\": [\n    {\n      \"avg_frame_rate\": \"30/1\",\n      \"codec_name\": \"vp9\",\n      \"codec_type\": \"video\",\n      \"display_aspect_ratio\": \"0:1\",\n      \"height\": 720,\n      \"index\": 0,\n      \"r_frame_rate\": \"60/1\",\n      \"side_data_list\": [\n        {\n          \"rotation\": -90\n        }\n      ],\n      \"tags\": {\n        \"BPS\": \"650000\",\n        \"DURATION\": \"00:00:59.970000000\"\n      },\n      \"width\": 1280\n    },\n    {\n      \"codec_name\": \"subrip\",\n      \"codec_type\": \"subtitle\",\n      \"disposition\": {\n        \"forced\": 1\n      },\n      \"index\": 1,\n      \"tags\": {\n        \"language\": \"eng\"\n      }\n    },\n    {\n      \"codec_type\": \"attachment\",\n      \"codec_type_extra\": \"x\",\n      \"index\": 2\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f019",
+    "entrada": {
+      "texto": "só uma linha"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f020",
+    "entrada": {
+      "funcao": "OUTRA"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'OUTRA'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f021",
+    "entrada": {
+      "funcao": "PARSE_PAGES",
+      "pages": "-2",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_PAGES'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f022",
+    "entrada": {
+      "texto": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f023",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": " ",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f024",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": "1-5",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f025",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "chapters": [],
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: ? | 1:02:05.5 (3725.48s) | 2 stream(s)\n\nVideo stream #0: h264 (High), 1920x1080 [DAR 16:9], yuv420p, 29.97 fps, 3.20 Mb/s, 111653 frames, color bt709, [default]\nAudio stream #1: aac (LC), 48000 Hz, 2 ch (stereo), fltp, 128 kb/s, 1:02:05.5 (3725.48s), lang=por, title='Português', [default]",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f026",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "99",
+      "total": -6
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from '99' (document has -6 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f027",
+    "entrada": {
+      "funcao": "parse_pagesção✓",
+      "pages": "1-5",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pagesção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f028",
+    "entrada": {
+      "funcao": "parse_vtt",
+      "texto": "nada nada"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f029",
+    "entrada": {
+      "funcao": "",
+      "pages": "   ",
+      "total": 3
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f030",
+    "entrada": {
+      "funcao": "parse_pages",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "pages precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f031",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": " ",
+      "total": -3
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f032",
+    "entrada": {
+      "funcao": "media_info",
+      "path": " ",
+      "probe": "não é objeto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "probe precisa ser objeto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f033",
+    "entrada": {
+      "funcao": "MEDIA_INFO",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "bit_rate": "700000",
+          "duration": "59.97",
+          "format_name": "matroska,webm",
+          "size": "5242880",
+          "start_time": "1.234"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30/1",
+            "codec_name": "vp9",
+            "codec_type": "video",
+            "display_aspect_ratio": "0:1",
+            "height": 720,
+            "index": 0,
+            "r_frame_rate": "60/1",
+            "side_data_list": [
+              {
+                "rotation": -90
+              }
+            ],
+            "tags": {
+              "BPS": "650000",
+              "DURATION": "00:00:59.970000000"
+            },
+            "width": 1280
+          },
+          {
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+              "forced": 1
+            },
+            "index": 1,
+            "tags": {
+              "language": "eng"
+            }
+          },
+          {
+            "codec_type": "attachment",
+            "codec_type_extra": "x",
+            "index": 2
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'MEDIA_INFO'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f034",
+    "entrada": {
+      "funcao": "",
+      "pages": " 2 , 2, 0-3 ",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f035",
+    "entrada": {
+      "erro_probe": "ffprobe failed: Invalid data found when processing input",
+      "funcao": "MEDIA_INFO",
+      "path": "/midia/x.mov"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'MEDIA_INFO'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f036",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4ção✓",
+      "probe": {
+        "format": {
+          "duration": "0"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "25/1",
+            "codec_type": "video",
+            "color_space": "unknown",
+            "duration": "12.5",
+            "height": 480,
+            "index": 3,
+            "pix_fmt": "yuvj420p",
+            "r_frame_rate": "0/0",
+            "tags": {
+              "rotate": "180"
+            },
+            "width": 640
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4ção✓\nContainer: ? | 0:12.5 (12.50s) | 1 stream(s)\n\nVideo stream #3: ?, 640x480, yuvj420p, 25.00 fps, ~312 frames, rotation 180°\nAudio: none (no audio stream)",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"format\": {\n    \"duration\": \"0\"\n  },\n  \"streams\": [\n    {\n      \"avg_frame_rate\": \"25/1\",\n      \"codec_type\": \"video\",\n      \"color_space\": \"unknown\",\n      \"duration\": \"12.5\",\n      \"height\": 480,\n      \"index\": 3,\n      \"pix_fmt\": \"yuvj420p\",\n      \"r_frame_rate\": \"0/0\",\n      \"tags\": {\n        \"rotate\": \"180\"\n      },\n      \"width\": 640\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f037",
+    "entrada": {
+      "funcao": "parse_srtção✓",
+      "texto": "só uma linha"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_srtção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f038",
+    "entrada": {
+      "funcao": "PARSE_SRT",
+      "texto": "só uma linha"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_SRT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f039",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": "1-5"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f040",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/MIDIA/ARQUIVO.MP4",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000ção✓",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /MIDIA/ARQUIVO.MP4\nContainer: mov,mp4,m4a,3gp,3g2,mj2 | 1:02:05.5 (3725.48s) | 1.50 GiB | overall 3.46 Mb/s | 2 stream(s)\nTags: title='Aula 1', encoder='Lavf60.3.100', creation_time='2024-01-02T03:04:05.000000Z'\n\nVideo stream #0: h264 (High), 1920x1080 [DAR 16:9], yuv420p yuv420p, 29.97 fps, 111653 frames, color bt709, [default]\nAudio stream #1: aac (LC), 48000 Hz, 2 ch (stereo), fltp, 128 kb/s, 1:02:05.5 (3725.48s), lang=por, title='Português', [default]\nChapters (2):\n  [0.0s – 60.5s] Abertura\n  [60.5s – 3725.5s]",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f041",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "b-a",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: 'b'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f042",
+    "entrada": {
+      "funcao": "parse_pages",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "pages precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f043",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1-5",
+      "total": -1
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from '1-5' (document has -1 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f044",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": ""
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "25/1",
+            "codec_type": "video",
+            "color_space": "unknown",
+            "duration": "12.5",
+            "height": 480,
+            "index": 3,
+            "pix_fmt": "yuvj420p",
+            "r_frame_rate": "0/0",
+            "tags": {
+              "rotate": "180"
+            },
+            "width": 640
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: ? | 0:12.5 (12.50s) | 1 stream(s)\n\nVideo stream #3: ?, 640x480, yuvj420p, 25.00 fps, ~312 frames, rotation 180°\nAudio: none (no audio stream)",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"format\": {\n    \"duration\": \"\"\n  },\n  \"streams\": [\n    {\n      \"avg_frame_rate\": \"25/1\",\n      \"codec_type\": \"video\",\n      \"color_space\": \"unknown\",\n      \"duration\": \"12.5\",\n      \"height\": 480,\n      \"index\": 3,\n      \"pix_fmt\": \"yuvj420p\",\n      \"r_frame_rate\": \"0/0\",\n      \"tags\": {\n        \"rotate\": \"180\"\n      },\n      \"width\": 640\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f045",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "ção✓",
+      "probe": {
+        "format": {},
+        "streams": []
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: ção✓\nContainer: ? | unknown duration | 0 stream(s)\n\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f046",
+    "entrada": {
+      "funcao": "",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/A",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f047",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "a-b",
+      "total": 50
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: 'a'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f048",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1,3,5-8",
+      "total": 11
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          2,
+          4,
+          5,
+          6,
+          7
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f049",
+    "entrada": {
+      "funcao": "parse_pages parse_pages",
+      "pages": "3",
+      "total": 2
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pages parse_pages'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f050",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": 3
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f051",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "4pm.oviuqra/aidim/",
+      "probe": {
+        "format": {
+          "duration": "0"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "25/1",
+            "codec_type": "video",
+            "color_space": "unknown",
+            "duration": "12.5",
+            "height": 480,
+            "index": 3,
+            "pix_fmt": "yuvj420p",
+            "r_frame_rate": "0/0",
+            "tags": {
+              "rotate": "180"
+            },
+            "width": 640
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: 4pm.oviuqra/aidim/\nContainer: ? | 0:12.5 (12.50s) | 1 stream(s)\n\nVideo stream #3: ?, 640x480, yuvj420p, 25.00 fps, ~312 frames, rotation 180°\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f052",
+    "entrada": {
+      "funcao": " ",
+      "pages": "3",
+      "total": 3
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f053",
+    "entrada": {
+      "funcao": "parse_srt",
+      "texto": "1\n00:00:05,000 --> 00:00:06,000\n\n\n3\n00:00:07,000 --> 00:00:08,000\n   espaços   \n  \n 1\n00:00:05,000 --> 00:00:06,000\n\n\n3\n00:00:07,000 --> 00:00:08,000\n   espaços   \n  \n"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          [
+            "00:00:07,000 --> 00:00:08,000",
+            "espaços"
+          ],
+          [
+            "00:00:07,000 --> 00:00:08,000",
+            "espaços"
+          ]
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f054",
+    "entrada": {
+      "funcao": "MEDIA_INFO",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {},
+        "streams": []
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'MEDIA_INFO'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f055",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "A/N",
+          "format_name": "mp3",
+          "size": ""
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: mp3 | 4:05.5 (245.50s) | 1 stream(s)\n\nAudio stream #0: mp3, 44100 Hz, 1 ch, 1000 kb/s, 4:05.5 (245.50s)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f056",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "4pm.oviuqra/aidim/",
+      "probe": {
+        "format": {},
+        "streams": []
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: 4pm.oviuqra/aidim/\nContainer: ? | unknown duration | 0 stream(s)\n\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f057",
+    "entrada": {},
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f058",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1,
+          2,
+          3
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f059",
+    "entrada": {
+      "funcao": "parse_pages parse_pages",
+      "pages": " 2 , 2, 0-3   2 , 2, 0-3 ",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pages parse_pages'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f060",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/x.mov",
+      "probe": "otejbo é oãn"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "probe precisa ser objeto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f061",
+    "entrada": {
+      "funcao": "PARSE_VTT",
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\nOi\n\nNOTE comentário\n\n00:02.000 --> 00:03.000 align:start\nduas\nlinhas\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_VTT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f062",
+    "entrada": {
+      "funcao": "media_info",
+      "probe": {
+        "format": {
+          "duration": "0"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "25/1",
+            "codec_type": "video",
+            "color_space": "unknown",
+            "duration": "12.5",
+            "height": 480,
+            "index": 3,
+            "pix_fmt": "yuvj420p",
+            "r_frame_rate": "0/0",
+            "tags": {
+              "rotate": "180"
+            },
+            "width": 640
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "path precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f063",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "b-a",
+      "total": -1
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: 'b'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f064",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "3",
+      "total": -2
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from '3' (document has -2 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f065",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4 /midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "bit_rate": "700000",
+          "duration": "59.97",
+          "format_name": "matroska,webm",
+          "size": "5242880",
+          "start_time": "1.234"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30/1",
+            "codec_name": "vp9",
+            "codec_type": "video",
+            "display_aspect_ratio": "0:1",
+            "height": 720,
+            "index": 0,
+            "r_frame_rate": "60/1",
+            "side_data_list": [
+              {
+                "rotation": -90
+              }
+            ],
+            "tags": {
+              "BPS": "650000",
+              "DURATION": "00:00:59.970000000"
+            },
+            "width": 1280
+          },
+          {
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+              "forced": 1
+            },
+            "index": 1,
+            "tags": {
+              "language": "eng"
+            }
+          },
+          {
+            "codec_type": "attachment",
+            "codec_type_extra": "x",
+            "index": 2
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4 /midia/arquivo.mp4\nContainer: matroska,webm | 1:00.0 (59.97s) | 5.00 MiB | overall 700 kb/s | start_time 1.23s | 3 stream(s)\n\nVideo stream #0: vp9, 1280x720, 60.00 fps (avg 30.00 — possibly VFR), 650 kb/s, ~1799 frames, rotation -90°\nSubtitle stream #1: subrip, lang=eng, [forced]\nAttachment stream #2: attachment\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f066",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": " 2 , 2, 0-3 ",
+      "total": -1
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from ' 2 , 2, 0-3 ' (document has -1 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f067",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "3"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "total precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f068",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: file not found: ",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f069",
+    "entrada": {
+      "funcao": "MEDIA_INFO",
+      "path": "",
+      "probe": {
+        "format": {},
+        "streams": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'MEDIA_INFO'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f070",
+    "entrada": {
+      "funcao": "parse_pages",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "pages precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f071",
+    "entrada": {
+      "funcao": "parse_srt parse_srt",
+      "texto": "1\n00:00:05,000 --> 00:00:06,000\n\n\n3\n00:00:07,000 --> 00:00:08,000\n   espaços   \n  \n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_srt parse_srt'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f072",
+    "entrada": {
+      "funcao": "media_info",
+      "path": " ",
+      "probe": {
+        "format": {
+          "bit_rate": "700000",
+          "duration": "59.97",
+          "format_name": "matroska,webm",
+          "size": "5242880",
+          "start_time": "1.234"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30/1",
+            "codec_name": "vp9",
+            "codec_type": "video",
+            "display_aspect_ratio": "0:1",
+            "height": 720,
+            "index": 0,
+            "r_frame_rate": "60/1",
+            "side_data_list": [
+              {
+                "rotation": -90
+              }
+            ],
+            "tags": {
+              "BPS": "650000",
+              "DURATION": "00:00:59.970000000"
+            },
+            "width": 1280
+          },
+          {
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+              "forced": 1
+            },
+            "index": 1,
+            "tags": {
+              "language": "eng"
+            }
+          },
+          {
+            "codec_type": "attachment",
+            "codec_type_extra": "x",
+            "index": 2
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media:  \nContainer: matroska,webm | 1:00.0 (59.97s) | 5.00 MiB | overall 700 kb/s | start_time 1.23s | 3 stream(s)\n\nVideo stream #0: vp9, 1280x720, 60.00 fps (avg 30.00 — possibly VFR), 650 kb/s, ~1799 frames, rotation -90°\nSubtitle stream #1: subrip, lang=eng, [forced]\nAttachment stream #2: attachment\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f073",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": " 2 , 2, 0-3 ",
+      "total": 429
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f074",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/A",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 1,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: mp3 | 4:05.5 (245.50s) | 1 stream(s)\n\nAudio stream #1: mp3, 44100 Hz, 1 ch, 1000 kb/s, 4:05.5 (245.50s)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f075",
+    "entrada": {
+      "erro_probe": "ffprobe failed: Invalid data found when processing input",
+      "funcao": "ofni_aidem",
+      "path": "/midia/x.mov"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ofni_aidem'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f076",
+    "entrada": {
+      "funcao": "parse_vtt"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "texto precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f077",
+    "entrada": {
+      "funcao": "media_info media_info",
+      "path": "/midia/x.mov",
+      "probe": "não é objeto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'media_info media_info'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f078",
+    "entrada": {
+      "erro_probe": "ffprobe failed: Invalid data found when processing input",
+      "funcao": "media_info",
+      "path": "/midia/x.mov /midia/x.mov"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: ffprobe failed: Invalid data found when processing input",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f079",
+    "entrada": {
+      "funcao": "media_infoção✓",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {},
+        "streams": []
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'media_infoção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f080",
+    "entrada": {
+      "funcao": "parse_vtt",
+      "texto": " "
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f081",
+    "entrada": {
+      "funcao": "PARSE_SRT",
+      "texto": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_SRT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f082",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/Ação✓",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: mp3 | 4:05.5 (245.50s) | 1 stream(s)\n\nAudio stream #0: mp3, 44100 Hz, 1 ch, 1000 kb/s, 4:05.5 (245.50s)",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"format\": {\n    \"duration\": \"N/Ação✓\",\n    \"format_name\": \"mp3\",\n    \"size\": \"0\"\n  },\n  \"streams\": [\n    {\n      \"bit_rate\": \"999999\",\n      \"channels\": 1,\n      \"codec_name\": \"mp3\",\n      \"codec_type\": \"audio\",\n      \"duration\": \"245.5\",\n      \"index\": 0,\n      \"sample_rate\": \"44100\"\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f083",
+    "entrada": {
+      "funcao": "media_info",
+      "probe": "não é objeto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "path precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f084",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f085",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": "b-a",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f086",
+    "entrada": {
+      "erro_probe": "ffprobe failed: Invalid data found when processing input",
+      "funcao": "media_info media_info",
+      "path": "/midia/x.mov"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'media_info media_info'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f087",
+    "entrada": {
+      "funcao": "",
+      "texto": "1\n00:00:01,000 --> 00:00:02,500\nOlá\nmundo\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>fim</i>\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f088",
+    "entrada": {
+      "erro_probe": "ffprobe failed: Invalid data found when processing input",
+      "funcao": "media_info"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "path precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f089",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": -1
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f090",
+    "entrada": {
+      "funcao": "parse_srt",
+      "texto": "\n  \n   soçapse   \n000,80:00:00 >-- 000,70:00:00\n3\n\n\n000,60:00:00 >-- 000,50:00:00\n1"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f091",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {}
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: ? | unknown duration | 0 stream(s)\n\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f092",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "7-3",
+      "total": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from '7-3' (document has 0 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f093",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "a-b",
+      "total": 6
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: 'a'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f094",
+    "entrada": {
+      "funcao": "",
+      "texto": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f095",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          },
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: ? | 4:05.5 (245.50s) | 2 stream(s)\n\nAudio stream #0: mp3, 44100 Hz, 1 ch, 1000 kb/s, 4:05.5 (245.50s)\nAudio stream #0: mp3, 44100 Hz, 1 ch, 1000 kb/s, 4:05.5 (245.50s)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f096",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": " 2 , 2, 0-3 ",
+      "total": 1
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f097",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4 /midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/A",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4 /midia/arquivo.mp4\nContainer: mp3 | 4:05.5 (245.50s) | 1 stream(s)\n\nAudio stream #0: mp3, 44100 Hz, 1 ch, 1000 kb/s, 4:05.5 (245.50s)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f098",
+    "entrada": {
+      "funcao": "PARSE_SRT",
+      "texto": "1\n00:00:01,000 --> 00:00:02,500\nOlá\nmundo\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>fim</i>\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_SRT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f099",
+    "entrada": {
+      "funcao": " ",
+      "pages": "a-b",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f100",
+    "entrada": {
+      "funcao": " ",
+      "texto": "só uma linha"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f101",
+    "entrada": {
+      "funcao": "parse_srt",
+      "texto": "1\n00:00:01,000 --> 00:00:02,500\nOlá\nmundo\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>fim</i>\n 1\n00:00:01,000 --> 00:00:02,500\nOlá\nmundo\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>fim</i>\n"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          [
+            "00:00:01,000 --> 00:00:02,500",
+            "Olá mundo"
+          ],
+          [
+            "00:00:01,000 --> 00:00:02,500",
+            "<i>fim</i> 1 Olá mundo"
+          ],
+          [
+            "00:00:03,000 --> 00:00:04,000",
+            "<i>fim</i>"
+          ]
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f102",
+    "entrada": {
+      "funcao": "ofni_aidem",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/A",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ofni_aidem'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f103",
+    "entrada": {
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {},
+        "streams": []
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f104",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "",
+      "probe": "não é objetoção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "probe precisa ser objeto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f105",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1-",
+      "total": -1
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f106",
+    "entrada": {
+      "funcao": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f107",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "4pm.oviuqra/aidim/",
+      "probe": {
+        "format": {
+          "bit_rate": "700000",
+          "duration": "59.97",
+          "format_name": "matroska,webm",
+          "size": "5242880",
+          "start_time": "1.234"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30/1",
+            "codec_name": "vp9",
+            "codec_type": "video",
+            "display_aspect_ratio": "0:1",
+            "height": 720,
+            "index": 0,
+            "r_frame_rate": "60/1",
+            "side_data_list": [
+              {
+                "rotation": -90
+              }
+            ],
+            "tags": {
+              "BPS": "650000",
+              "DURATION": "00:00:59.970000000"
+            },
+            "width": 1280
+          },
+          {
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+              "forced": 1
+            },
+            "index": 1,
+            "tags": {
+              "language": "eng"
+            }
+          },
+          {
+            "codec_type": "attachment",
+            "codec_type_extra": "x",
+            "index": 2
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: 4pm.oviuqra/aidim/\nContainer: matroska,webm | 1:00.0 (59.97s) | 5.00 MiB | overall 700 kb/s | start_time 1.23s | 3 stream(s)\n\nVideo stream #0: vp9, 1280x720, 60.00 fps (avg 30.00 — possibly VFR), 650 kb/s, ~1799 frames, rotation -90°\nSubtitle stream #1: subrip, lang=eng, [forced]\nAttachment stream #2: attachment\nAudio: none (no audio stream)",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"format\": {\n    \"bit_rate\": \"700000\",\n    \"duration\": \"59.97\",\n    \"format_name\": \"matroska,webm\",\n    \"size\": \"5242880\",\n    \"start_time\": \"1.234\"\n  },\n  \"streams\": [\n    {\n      \"avg_frame_rate\": \"30/1\",\n      \"codec_name\": \"vp9\",\n      \"codec_type\": \"video\",\n      \"display_aspect_ratio\": \"0:1\",\n      \"height\": 720,\n      \"index\": 0,\n      \"r_frame_rate\": \"60/1\",\n      \"side_data_list\": [\n        {\n          \"rotation\": -90\n        }\n      ],\n      \"tags\": {\n        \"BPS\": \"650000\",\n        \"DURATION\": \"00:00:59.970000000\"\n      },\n      \"width\": 1280\n    },\n    {\n      \"codec_name\": \"subrip\",\n      \"codec_type\": \"subtitle\",\n      \"disposition\": {\n        \"forced\": 1\n      },\n      \"index\": 1,\n      \"tags\": {\n        \"language\": \"eng\"\n      }\n    },\n    {\n      \"codec_type\": \"attachment\",\n      \"codec_type_extra\": \"x\",\n      \"index\": 2\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f108",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": " ",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f109",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/x.mov",
+      "probe": "não é objeto não é objeto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "probe precisa ser objeto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f110",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/A",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: mp3 | 4:05.5 (245.50s) | 1 stream(s)\n\nAudio stream #0: mp3, 44100 Hz, 1 ch, 1000 kb/s, 4:05.5 (245.50s)",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"format\": {\n    \"duration\": \"N/A\",\n    \"format_name\": \"mp3\",\n    \"size\": \"0\"\n  },\n  \"streams\": [\n    {\n      \"bit_rate\": \"999999\",\n      \"channels\": 1,\n      \"codec_name\": \"mp3\",\n      \"codec_type\": \"audio\",\n      \"duration\": \"245.5\",\n      \"index\": 0,\n      \"sample_rate\": \"44100\"\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f111",
+    "entrada": {
+      "funcao": "",
+      "pages": "1-",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f112",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": 500
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f113",
+    "entrada": {
+      "funcao": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f114",
+    "entrada": {
+      "funcao": "parse_pagesção✓",
+      "pages": "",
+      "total": 50
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pagesção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f115",
+    "entrada": {
+      "funcao": "ofni_aidem",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ofni_aidem'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f116",
+    "entrada": {
+      "funcao": "",
+      "pages": "99",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f117",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "bit_rate": "700000",
+          "duration": "59.97",
+          "format_name": "matroska,webm",
+          "size": "5242880",
+          "start_time": "1.234"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30/1",
+            "codec_name": "vp9",
+            "codec_type": "video",
+            "display_aspect_ratio": "0:1",
+            "height": 720,
+            "index": 0,
+            "r_frame_rate": "60/1",
+            "side_data_list": [
+              {
+                "rotation": -90
+              }
+            ],
+            "tags": {
+              "BPS": "650000",
+              "DURATION": "00:00:59.970000000"
+            },
+            "width": 1280
+          },
+          {
+            "codec_name": "subrip",
+            "codec_type": "subtitle",
+            "disposition": {
+              "forced": 1
+            },
+            "index": 1,
+            "tags": {
+              "language": "eng"
+            }
+          },
+          {
+            "codec_type": "attachment",
+            "codec_type_extra": "x",
+            "index": 2
+          }
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: matroska,webm | 1:00.0 (59.97s) | 5.00 MiB | overall 700 kb/s | start_time 1.23s | 3 stream(s)\n\nVideo stream #0: vp9, 1280x720, 60.00 fps (avg 30.00 — possibly VFR), 650 kb/s, ~1799 frames, rotation -90°\nSubtitle stream #1: subrip, lang=eng, [forced]\nAttachment stream #2: attachment\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f118",
+    "entrada": {
+      "funcao": "PARSE_PAGES",
+      "pages": "ção✓",
+      "total": 50
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_PAGES'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f119",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "-2",
+      "total": -5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f120",
+    "entrada": {
+      "funcao": "parse_vtt",
+      "texto": "x\n000.20:00 >-- 000.10:00\n\n000.10:00 >-- 000.00:00\n\nTTVBEW"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f121",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {},
+        "streams": []
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: ? | unknown duration | 0 stream(s)\n\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f122",
+    "entrada": {
+      "erro_probe": "FFPROBE FAILED: INVALID DATA FOUND WHEN PROCESSING INPUT",
+      "funcao": "media_info",
+      "path": "/midia/x.mov"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: FFPROBE FAILED: INVALID DATA FOUND WHEN PROCESSING INPUT",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f123",
+    "entrada": {
+      "texto": "1\n00:00:01,000 --> 00:00:02,500\nOlá\nmundo\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>fim</i>\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f124",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": " ",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f125",
+    "entrada": {
+      "funcao": "parse_pagesção✓",
+      "pages": "1- 1-",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pagesção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f126",
+    "entrada": {
+      "funcao": "parse_srt",
+      "texto": " "
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f127",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1-"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "total precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f128",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f129",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": " ",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f130",
+    "entrada": {
+      "funcao": "ttv_esrap",
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\n\n00:01.000 --> 00:02.000\nx"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ttv_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f131",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": " ",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f132",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1-ção✓",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: 'ção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f133",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "4pm.oviuqra/aidim/",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: 4pm.oviuqra/aidim/\nContainer: mov,mp4,m4a,3gp,3g2,mj2 | 1:02:05.5 (3725.48s) | 1.50 GiB | overall 3.46 Mb/s | 2 stream(s)\nTags: title='Aula 1', encoder='Lavf60.3.100', creation_time='2024-01-02T03:04:05.000000Z'\n\nVideo stream #0: h264 (High), 1920x1080 [DAR 16:9], yuv420p, 29.97 fps, 3.20 Mb/s, 111653 frames, color bt709, [default]\nAudio stream #1: aac (LC), 48000 Hz, 2 ch (stereo), fltp, 128 kb/s, 1:02:05.5 (3725.48s), lang=por, title='Português', [default]\nChapters (2):\n  [0.0s – 60.5s] Abertura\n  [60.5s – 3725.5s]",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"chapters\": [\n    {\n      \"end_time\": \"60.500000\",\n      \"start_time\": \"0.000000\",\n      \"tags\": {\n        \"title\": \"Abertura\"\n      }\n    },\n    {\n      \"end_time\": \"3725.480000\",\n      \"start_time\": \"60.500000\",\n      \"tags\": {}\n    }\n  ],\n  \"format\": {\n    \"bit_rate\": \"3456789\",\n    \"duration\": \"3725.48\",\n    \"format_name\": \"mov,mp4,m4a,3gp,3g2,mj2\",\n    \"size\": \"1610612736\",\n    \"start_time\": \"0.000000\",\n    \"tags\": {\n      \"creation_time\": \"2024-01-02T03:04:05.000000Z\",\n      \"encoder\": \"Lavf60.3.100\",\n      \"title\": \"Aula 1\"\n    }\n  },\n  \"streams\": [\n    {\n      \"avg_frame_rate\": \"30000/1001\",\n      \"bit_rate\": \"3200000\",\n      \"codec_name\": \"h264\",\n      \"codec_type\": \"video\",\n      \"color_space\": \"bt709\",\n      \"display_aspect_ratio\": \"16:9\",\n      \"disposition\": {\n        \"attached_pic\": 0,\n        \"default\": 1,\n        \"forced\": 0\n      },\n      \"height\": 1080,\n      \"index\": 0,\n      \"nb_frames\": \"111653\",\n      \"pix_fmt\": \"yuv420p\",\n      \"profile\": \"High\",\n      \"r_frame_rate\": \"30000/1001\",\n      \"tags\": {\n        \"language\": \"und\"\n      },\n      \"width\": 1920\n    },\n    {\n      \"bit_rate\": \"128000\",\n      \"channel_layout\": \"stereo\",\n      \"channels\": 2,\n      \"codec_name\": \"aac\",\n      \"codec_type\": \"audio\",\n      \"disposition\": {\n        \"default\": 1\n      },\n      \"duration\": \"3725.48\",\n      \"index\": 1,\n      \"profile\": \"LC\",\n      \"sample_fmt\": \"fltp\",\n      \"sample_rate\": \"48000\",\n      \"tags\": {\n        \"language\": \"por\",\n        \"title\": \"Português\"\n      }\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f134",
+    "entrada": {
+      "funcao": " ",
+      "pages": "3",
+      "total": 2
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f135",
+    "entrada": {
+      "funcao": "",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "0"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "25/1",
+            "codec_type": "video",
+            "color_space": "unknown",
+            "duration": "12.5",
+            "height": 480,
+            "index": 3,
+            "pix_fmt": "yuvj420p",
+            "r_frame_rate": "0/0",
+            "tags": {
+              "rotate": "180"
+            },
+            "width": 640
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f136",
+    "entrada": {
+      "funcao": "ofni_aidem",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/A",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": []
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ofni_aidem'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f137",
+    "entrada": {
+      "funcao": " ",
+      "path": "",
+      "probe": {
+        "format": {}
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f138",
+    "entrada": {
+      "funcao": "parse_vtt",
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\nOI\n\nNOTE COMENTÁRIO\n\n00:02.000 --> 00:03.000 ALIGN:START\nDUAS\nLINHAS\n"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          [
+            "00:00.000 --> 00:01.000",
+            "OI"
+          ],
+          [
+            "00:02.000 --> 00:03.000 ALIGN:START",
+            "DUAS LINHAS"
+          ]
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f139",
+    "entrada": {
+      "funcao": "parse_pages",
+      "total": -11
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "pages precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f140",
+    "entrada": {
+      "funcao": "",
+      "texto": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f141",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "3",
+      "total": 1
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from '3' (document has 1 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f142",
+    "entrada": {
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "0"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "25/1",
+            "codec_type": "video",
+            "color_space": "unknown",
+            "duration": "12.5",
+            "height": 480,
+            "index": 3,
+            "pix_fmt": "yuvj420p",
+            "r_frame_rate": "0/0",
+            "tags": {
+              "rotate": "180"
+            },
+            "width": 640
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f143",
+    "entrada": {
+      "funcao": "",
+      "pages": " 2 , 2, 0-3 ",
+      "total": -6
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f144",
+    "entrada": {
+      "funcao": "parse_pagesção✓",
+      "pages": " 2 , 2, 0-3 ",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pagesção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f145",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: file not found: ",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f146",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "3ção✓",
+      "total": 2
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: '3ção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f147",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "   ção✓",
+      "total": 3
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: 'ção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f148",
+    "entrada": {
+      "funcao": "outra outra"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'outra outra'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f149",
+    "entrada": {
+      "funcao": "parse_srt",
+      "texto": "só uma linha só uma linha"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f150",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1-ção✓",
+      "total": -1
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: 'ção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f151",
+    "entrada": {
+      "funcao": "trs_esrap"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'trs_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f152",
+    "entrada": {
+      "funcao": "ofni_aidem",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "0"
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "25/1",
+            "codec_type": "video",
+            "color_space": "unknown",
+            "duration": "12.5",
+            "height": 480,
+            "index": 3,
+            "pix_fmt": "yuvj420p",
+            "r_frame_rate": "0/0",
+            "tags": {
+              "rotate": "180"
+            },
+            "width": 640
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ofni_aidem'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f153",
+    "entrada": {
+      "funcao": "",
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\n\n00:01.000 --> 00:02.000\nx"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f154",
+    "entrada": {
+      "erro_probe": "ffprobe failed: Invalid data found when processing input",
+      "funcao": "media_info",
+      "path": "/midia/x.movção✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: ffprobe failed: Invalid data found when processing input",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f155",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "7-3",
+      "total": -11
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from '7-3' (document has -11 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f156",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": " ",
+      "total": -51
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f157",
+    "entrada": {
+      "funcao": " ",
+      "texto": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f158",
+    "entrada": {
+      "funcao": "media_infoção✓",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'media_infoção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f159",
+    "entrada": {
+      "funcao": "parse_pagesção✓",
+      "pages": "   ",
+      "total": 3
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pagesção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f160",
+    "entrada": {
+      "funcao": "parse_pages parse_pages",
+      "pages": "1,3,5-8",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pages parse_pages'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f161",
+    "entrada": {
+      "funcao": " ",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f162",
+    "entrada": {
+      "erro_probe": "",
+      "funcao": "media_info",
+      "path": "/midia/x.mov"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: ",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f163",
+    "entrada": {
+      "erro_probe": "ffprobe failed: Invalid data found when processing input",
+      "funcao": "media_info",
+      "path": ""
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Error: file not found: ",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f164",
+    "entrada": {
+      "funcao": "parse_pages parse_pages",
+      "pages": "",
+      "total": 50
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pages parse_pages'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f165",
+    "entrada": {
+      "pages": " 2 , 2, 0-3   2 , 2, 0-3 ",
+      "total": 5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f166",
+    "entrada": {
+      "funcao": "PARSE_PAGES",
+      "pages": "1-5",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_PAGES'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f167",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": -3
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f168",
+    "entrada": {
+      "funcao": "ttv_esrap",
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\n\n00:01.000 --> 00:02.000\nX"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ttv_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f169",
+    "entrada": {
+      "funcao": "parse_vtt",
+      "texto": "nadação✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f170",
+    "entrada": {
+      "funcao": " ",
+      "texto": "1\n00:00:05,000 --> 00:00:06,000\n\n\n3\n00:00:07,000 --> 00:00:08,000\n   espaços   \n  \n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f171",
+    "entrada": {
+      "funcao": " ",
+      "path": "/midia/x.mov",
+      "probe": "não é objeto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f172",
+    "entrada": {
+      "funcao": "",
+      "pages": "",
+      "total": 50
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f173",
+    "entrada": {
+      "funcao": " ",
+      "pages": " 2 , 2, 0-3 ",
+      "total": -1
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f174",
+    "entrada": {
+      "funcao": " ",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {
+          "duration": "N/A",
+          "format_name": "mp3",
+          "size": "0"
+        },
+        "streams": [
+          {
+            "bit_rate": "999999",
+            "channels": 1,
+            "codec_name": "mp3",
+            "codec_type": "audio",
+            "duration": "245.5",
+            "index": 0,
+            "sample_rate": "44100"
+          }
+        ]
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f175",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "1- 1-",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid literal for int() with base 10: '1-'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f176",
+    "entrada": {
+      "funcao": "parse_srt",
+      "texto": "﻿1\r\n00:00:01,000 --> 00:00:02,000\r\nlinha com CRLF\r\n\r\n2\r\nsem carimbo\r\nção✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          [
+            "00:00:01,000 --> 00:00:02,000",
+            "linha com CRLF"
+          ]
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f177",
+    "entrada": {
+      "funcao": "trs_esrap",
+      "texto": "﻿1\r\n00:00:01,000 --> 00:00:02,000\r\nlinha com CRLF\r\n\r\n2\r\nsem carimbo\r\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'trs_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f178",
+    "entrada": {
+      "funcao": "",
+      "pages": "",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f179",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "   ",
+      "total": -3
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f180",
+    "entrada": {
+      "funcao": "media_infoção✓",
+      "path": "",
+      "probe": {
+        "format": {},
+        "streams": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'media_infoção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f181",
+    "entrada": {
+      "funcao": "",
+      "path": "",
+      "probe": {
+        "format": {},
+        "streams": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f182",
+    "entrada": {
+      "funcao": "segap_esrap",
+      "pages": "",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segap_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f183",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "99",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "no pages selected from '99' (document has 4 page(s))"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f184",
+    "entrada": {
+      "funcao": "parse_pagesção✓",
+      "pages": "3",
+      "total": 2
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pagesção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f185",
+    "entrada": {
+      "funcao": "parse_pages parse_pages",
+      "pages": "1-ção✓",
+      "total": 4
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pages parse_pages'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f186",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "chapters": [
+          {
+            "end_time": "60.500000",
+            "start_time": "0.000000",
+            "tags": {
+              "title": "Abertura"
+            }
+          },
+          {
+            "end_time": "3725.480000",
+            "start_time": "60.500000",
+            "tags": {}
+          }
+        ],
+        "format": {
+          "bit_rate": "3456789",
+          "duration": "3725.48",
+          "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+          "size": "1610612736",
+          "start_time": "0.000000",
+          "tags": {
+            "creation_time": "2024-01-02T03:04:05.000000Z",
+            "encoder": "Lavf60.3.100",
+            "title": "Aula 1"
+          }
+        },
+        "streams": [
+          {
+            "avg_frame_rate": "30000/1001",
+            "bit_rate": "3200000",
+            "codec_name": "h264",
+            "codec_type": "video",
+            "color_space": "bt709",
+            "display_aspect_ratio": "16:9",
+            "disposition": {
+              "attached_pic": 0,
+              "default": 1,
+              "forced": 0
+            },
+            "height": 1080,
+            "index": 0,
+            "nb_frames": "111653",
+            "pix_fmt": "yuv420p",
+            "profile": "High",
+            "r_frame_rate": "30000/1001",
+            "tags": {
+              "language": "und"
+            },
+            "width": 1920
+          },
+          {
+            "bit_rate": "128000",
+            "channel_layout": "stereo",
+            "channels": 2,
+            "codec_name": "aac",
+            "codec_type": "audio",
+            "disposition": {
+              "default": 1
+            },
+            "duration": "3725.48",
+            "index": 1,
+            "profile": "LC",
+            "sample_fmt": "fltp",
+            "sample_rate": "48000",
+            "tags": {
+              "language": "por",
+              "title": "Português"
+            }
+          }
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media: /midia/arquivo.mp4\nContainer: mov,mp4,m4a,3gp,3g2,mj2 | 1:02:05.5 (3725.48s) | 1.50 GiB | overall 3.46 Mb/s | 2 stream(s)\nTags: title='Aula 1', encoder='Lavf60.3.100', creation_time='2024-01-02T03:04:05.000000Z'\n\nVideo stream #0: h264 (High), 1920x1080 [DAR 16:9], yuv420p, 29.97 fps, 3.20 Mb/s, 111653 frames, color bt709, [default]\nAudio stream #1: aac (LC), 48000 Hz, 2 ch (stereo), fltp, 128 kb/s, 1:02:05.5 (3725.48s), lang=por, title='Português', [default]\nChapters (2):\n  [0.0s – 60.5s] Abertura\n  [60.5s – 3725.5s]",
+            "type": "text"
+          },
+          {
+            "text": "Raw ffprobe JSON:\n{\n  \"chapters\": [\n    {\n      \"end_time\": \"60.500000\",\n      \"start_time\": \"0.000000\",\n      \"tags\": {\n        \"title\": \"Abertura\"\n      }\n    },\n    {\n      \"end_time\": \"3725.480000\",\n      \"start_time\": \"60.500000\",\n      \"tags\": {}\n    }\n  ],\n  \"format\": {\n    \"bit_rate\": \"3456789\",\n    \"duration\": \"3725.48\",\n    \"format_name\": \"mov,mp4,m4a,3gp,3g2,mj2\",\n    \"size\": \"1610612736\",\n    \"start_time\": \"0.000000\",\n    \"tags\": {\n      \"creation_time\": \"2024-01-02T03:04:05.000000Z\",\n      \"encoder\": \"Lavf60.3.100\",\n      \"title\": \"Aula 1\"\n    }\n  },\n  \"streams\": [\n    {\n      \"avg_frame_rate\": \"30000/1001\",\n      \"bit_rate\": \"3200000\",\n      \"codec_name\": \"h264\",\n      \"codec_type\": \"video\",\n      \"color_space\": \"bt709\",\n      \"display_aspect_ratio\": \"16:9\",\n      \"disposition\": {\n        \"attached_pic\": 0,\n        \"default\": 1,\n        \"forced\": 0\n      },\n      \"height\": 1080,\n      \"index\": 0,\n      \"nb_frames\": \"111653\",\n      \"pix_fmt\": \"yuv420p\",\n      \"profile\": \"High\",\n      \"r_frame_rate\": \"30000/1001\",\n      \"tags\": {\n        \"language\": \"und\"\n      },\n      \"width\": 1920\n    },\n    {\n      \"bit_rate\": \"128000\",\n      \"channel_layout\": \"stereo\",\n      \"channels\": 2,\n      \"codec_name\": \"aac\",\n      \"codec_type\": \"audio\",\n      \"disposition\": {\n        \"default\": 1\n      },\n      \"duration\": \"3725.48\",\n      \"index\": 1,\n      \"profile\": \"LC\",\n      \"sample_fmt\": \"fltp\",\n      \"sample_rate\": \"48000\",\n      \"tags\": {\n        \"language\": \"por\",\n        \"title\": \"Português\"\n      }\n    }\n  ]\n}",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f187",
+    "entrada": {
+      "funcao": " ",
+      "texto": "1\n00:00:01,000 --> 00:00:02,500\nOlá\nmundo\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>fim</i>\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f188",
+    "entrada": {
+      "path": "",
+      "probe": {
+        "format": {},
+        "streams": [
+          0
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f189",
+    "entrada": {
+      "funcao": "media_info",
+      "path": "/midia/arquivo.mp4",
+      "probe": {
+        "format": {},
+        "streams": [
+          0
+        ]
+      },
+      "raw": true
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "AttributeError",
+      "mensagem": "'int' object has no attribute 'get'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f190",
+    "entrada": {
+      "funcao": " ",
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\n\n00:01.000 --> 00:02.000\nx"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f191",
+    "entrada": {
+      "funcao": "ttv_esrap",
+      "texto": "WEBVTT\n\n00:00.000 --> 00:01.000\nOi\n\nNOTE comentário\n\n00:02.000 --> 00:03.000 align:start\nduas\nlinhas\n"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ttv_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f192",
+    "entrada": {
+      "funcao": "outração✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'outração✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f193",
+    "entrada": {
+      "funcao": "trs_esrap",
+      "texto": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'trs_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f194",
+    "entrada": {
+      "funcao": "parse_pages",
+      "pages": "",
+      "total": 0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f195",
+    "entrada": {
+      "erro_probe": "FFPROBE FAILED: INVALID DATA FOUND WHEN PROCESSING INPUT",
+      "funcao": "ofni_aidem",
+      "path": "/midia/x.mov"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ofni_aidem'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f196",
+    "entrada": {
+      "funcao": " ",
+      "pages": "7-3 7-3",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f197",
+    "entrada": {
+      "funcao": "parse_pages parse_pages",
+      "pages": "7-3",
+      "total": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_pages parse_pages'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f198",
+    "entrada": {
+      "funcao": "parse_srt",
+      "texto": "1\n00:00:05,000 --> 00:00:06,000\n\n\n3\n00:00:07,000 --> 00:00:08,000\n   ESPAÇOS   \n  \n"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          [
+            "00:00:07,000 --> 00:00:08,000",
+            "ESPAÇOS"
+          ]
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f199",
+    "entrada": {
+      "funcao": "trs_esrap",
+      "texto": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'trs_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f200",
+    "entrada": {
+      "funcao": "media_info",
+      "path": " ",
+      "probe": {
+        "format": {},
+        "streams": []
+      },
+      "raw": false
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "text": "Media:  \nContainer: ? | unknown duration | 0 stream(s)\n\nAudio: none (no audio stream)",
+            "type": "text"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  }
+]

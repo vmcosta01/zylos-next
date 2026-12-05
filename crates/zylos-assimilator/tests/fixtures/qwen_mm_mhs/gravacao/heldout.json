@@ -1,0 +1,8375 @@
+[
+  {
+    "id": "f001",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": true
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f002",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": []
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2] must be an object, got list"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f003",
+    "entrada": {
+      "funcao": "nenhuma nenhuma"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'nenhuma nenhuma'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f004",
+    "entrada": {
+      "capability": "door",
+      "confirm": true,
+      "funcao": "",
+      "id": " ",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f005",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 0,
+      "raw": {
+        "auth": {
+          "token_env": " MHS_TOKEN "
+        },
+        "base_path": "/x/y/",
+        "name": "lab",
+        "timeout": 30,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "base_path": "/x/y",
+          "name": "lab",
+          "timeout": 30.0,
+          "token_env": "MHS_TOKEN",
+          "url": "http://h"
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f006",
+    "entrada": {
+      "capability": "set_temperature",
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 100
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "confirm precisa ser true ou false"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f007",
+    "entrada": {
+      "funcao": "format_number",
+      "valor": 282.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "282.5"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f008",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": "lab/vazioção✓",
+      "raw": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "capabilities": [],
+          "description": "",
+          "device_id": "lab/vazioção✓",
+          "device_type": "unknown",
+          "documentation_url": "",
+          "firmware": "",
+          "location": "",
+          "manufacturer": "",
+          "model": "",
+          "safety_limits": [],
+          "serial_number": "",
+          "state": "unknown",
+          "tags": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f009",
+    "entrada": {
+      "funcao": "segment",
+      "valor": "CAM-1"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "CAM-1"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f010",
+    "entrada": {
+      "funcao": "parse_adapterção✓",
+      "index": 1,
+      "raw": {
+        "name": "lab",
+        "timeout": 0,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_adapterção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f011",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 20,
+      "raw": {
+        "auth": {
+          "type": "basicção✓"
+        },
+        "name": "",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[20].name must be a non-empty string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f012",
+    "entrada": {
+      "funcao": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f013",
+    "entrada": {
+      "raw": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f014",
+    "entrada": {
+      "funcao": "to_content_blocks",
+      "raw": "blocos blocos",
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "read lab/forno temp returned 'blocks' as str, expected a list"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f015",
+    "entrada": {
+      "funcao": "normalize_metação✓",
+      "id": "lab/forno",
+      "raw": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "location": "",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_metação✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f016",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -2,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": " "
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-2].url must be a non-empty string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f017",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2] must be an object, got NoneType"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f018",
+    "entrada": {
+      "funcao": "format_number",
+      "valor": -100.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "-100.5"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f019",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 20,
+      "raw": [
+        "lista"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[20] must be an object, got list"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f020",
+    "entrada": {
+      "capability": "door",
+      "funcao": "check_read",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'door'. Available: none reported."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f021",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -3,
+      "raw": {
+        "base_path": 5,
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-3].base_path must be a string, got 5"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f022",
+    "entrada": {
+      "funcao": "FORMAT_NUMBER",
+      "valor": 0.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'FORMAT_NUMBER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f023",
+    "entrada": {
+      "funcao": " ",
+      "payload": {
+        "ok": true
+      },
+      "where": "write lab/fornoção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f024",
+    "entrada": {
+      "funcao": "format_number",
+      "valor": 26.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "26.5"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f025",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "index": 2,
+      "raw": [
+        "lista"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f026",
+    "entrada": {
+      "funcao": "parse_adapterção✓",
+      "index": 2,
+      "raw": {
+        "name": "lab",
+        "url": "ftp://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_adapterção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f027",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {},
+      "where": "write lab/fornoção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "write lab/fornoção✓ response must contain a boolean 'ok'; command execution is unconfirmed. Check mhs_health_check before retrying."
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f028",
+    "entrada": {
+      "funcao": "retpada_esrap",
+      "raw": {
+        "name": "",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'retpada_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f029",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -3,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-3].auth.type must be \"bearer\", got 'basic'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f030",
+    "entrada": {
+      "funcao": "command_acceptedção✓",
+      "payload": {
+        "ok": "sim"
+      },
+      "where": "write lab/forno"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'command_acceptedção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f031",
+    "entrada": {
+      "funcao": "tnemges",
+      "valor": "~_.-"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tnemges'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f032",
+    "entrada": {
+      "index": 2,
+      "raw": {
+        "base_path": "///",
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f033",
+    "entrada": {
+      "funcao": "TO_CONTENT_BLOCKS",
+      "raw": null,
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'TO_CONTENT_BLOCKS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f034",
+    "entrada": {
+      "funcao": "retpada_esrap",
+      "index": 2
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'retpada_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f035",
+    "entrada": {
+      "funcao": "segment segment",
+      "valor": "CAM-1"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segment segment'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f036",
+    "entrada": {
+      "funcao": "normalize_meta normalize_meta",
+      "id": "lab/vazio",
+      "raw": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_meta normalize_meta'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f037",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "BANCADA 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "rampa": 12
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "refused: rampa=12 is above the declared maximum 10.5. This is a soft limit — pass confirm=true to proceed anyway, but only after checking with whoever operates this hardware."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f038",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": " ",
+      "raw": {
+        "device_id": 7
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f039",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": "normalize_device_summary",
+      "raw": {
+        "device_id": 6
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f040",
+    "entrada": {
+      "funcao": "detpecca_dnammoc",
+      "payload": {},
+      "where": "write lab/forno"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'detpecca_dnammoc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f041",
+    "entrada": {
+      "funcao": "to_content_blocks",
+      "raw": [
+        {
+          "text": "olá",
+          "type": "text"
+        },
+        {
+          "text": 5,
+          "type": "text"
+        },
+        {
+          "name": "temp",
+          "type": "value",
+          "unit": "C",
+          "value": 21.5
+        },
+        {
+          "type": "value",
+          "unit": "",
+          "value": [
+            1,
+            {
+              "a": null,
+              "b": true
+            }
+          ]
+        },
+        {
+          "name": "s",
+          "type": "value",
+          "value": "x'y"
+        },
+        {
+          "mimeType": "text/plain",
+          "path": "/nao/existe.png",
+          "type": "image"
+        },
+        {
+          "data": "abc",
+          "type": "image"
+        },
+        {
+          "type": "image"
+        },
+        {
+          "type": "video",
+          "x": 1.5
+        },
+        "solto",
+        3,
+        null
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "where precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f042",
+    "entrada": {
+      "capability": "door",
+      "confirm": true,
+      "funcao": "CHECK_WRITE",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'CHECK_WRITE'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f043",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "raw": {
+        "base_path": "///",
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "index precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f044",
+    "entrada": {
+      "funcao": "format_number",
+      "valor": -0.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "-0.5"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f045",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {
+        "ok": ""
+      },
+      "where": "write lab/forno"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "write lab/forno response must contain a boolean 'ok'; command execution is unconfirmed. Check mhs_health_check before retrying."
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f046",
+    "entrada": {
+      "funcao": "format_number format_number",
+      "valor": 1e-7
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'format_number format_number'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f047",
+    "entrada": {
+      "funcao": "",
+      "raw": "blocos",
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f048",
+    "entrada": {
+      "funcao": "FORMAT_NUMBER",
+      "valor": 1e-7
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'FORMAT_NUMBER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f049",
+    "entrada": {
+      "funcao": "format_numberção✓",
+      "valor": 1e+20
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'format_numberção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f050",
+    "entrada": {
+      "payload": {
+        "ok": "sim"
+      },
+      "where": "write lab/forno"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f051",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -1,
+      "raw": {
+        "url": " https://hw.local:8443/ "
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-1].name must be a non-empty string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f052",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 1,
+      "raw": {
+        "name": "lab",
+        "timeout": 0,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[1].timeout must be a number in (0, 600.0], got 0"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f053",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "params": {
+        "x": 1000
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "metadata for lab/forno is not a map"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f054",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {
+        "ok": true
+      },
+      "where": "write lab/fornoção✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": true
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f055",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -1,
+      "raw": {
+        "name": "lab",
+        "url": "ftp://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-1].url must be http:// or https://, got 'ftp://h'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f056",
+    "entrada": {
+      "adapter": "lab lab",
+      "funcao": "normalize_device_summary normalize_device_summary",
+      "raw": {
+        "capabilities": {
+          "a": 1
+        },
+        "device_id": "forno",
+        "summary": 12,
+        "tags": "quente"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_device_summary normalize_device_summary'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f057",
+    "entrada": {
+      "capability": "door",
+      "confirm": false,
+      "funcao": "etirw_kcehc",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'etirw_kcehc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f058",
+    "entrada": {
+      "capability": "set_temperature",
+      "funcao": "check_read",
+      "id": "onrof/bal",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "capability 'set_temperature' on onrof/bal is write-only"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f059",
+    "entrada": {
+      "capability": "set_temperature set_temperature",
+      "funcao": "check_read",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'set_temperature set_temperature'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f060",
+    "entrada": {
+      "funcao": "segment",
+      "valor": "1-mac"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "1-mac"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f061",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -3,
+      "raw": {
+        "name": " bal ",
+        "url": " "
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-3].url must be a non-empty string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f062",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": " ",
+      "raw": {
+        "device_id": "",
+        "state": "x"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f063",
+    "entrada": {
+      "funcao": "to_content_blocks",
+      "raw": null,
+      "where": " "
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f064",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "raw": {
+        "name": "a/b",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "index precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f065",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "name": "lab",
+        "url": "HTTP://"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].url has no host: 'HTTP://'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f066",
+    "entrada": {
+      "funcao": "format_number",
+      "valor": 1.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "1.5"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f067",
+    "entrada": {
+      "funcao": "skcolb_tnetnoc_ot",
+      "raw": [
+        {
+          "text": "olá",
+          "type": "text"
+        },
+        {
+          "text": 5,
+          "type": "text"
+        },
+        {
+          "name": "temp",
+          "type": "value",
+          "unit": "C",
+          "value": 21.5
+        },
+        {
+          "type": "value",
+          "unit": "",
+          "value": [
+            1,
+            {
+              "a": null,
+              "b": true
+            }
+          ]
+        },
+        {
+          "name": "s",
+          "type": "value",
+          "value": "x'y"
+        },
+        {
+          "mimeType": "text/plain",
+          "path": "/nao/existe.png",
+          "type": "image"
+        },
+        {
+          "data": "abc",
+          "type": "image"
+        },
+        {
+          "type": "image"
+        },
+        {
+          "type": "video",
+          "x": 1.5
+        },
+        "solto",
+        3,
+        null
+      ],
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'skcolb_tnetnoc_ot'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f068",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "name": " lab ",
+        "url": " https://hw.local:8443/ ção✓"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "base_path": "/mhs/v1",
+          "name": "lab",
+          "timeout": 10.0,
+          "token_env": null,
+          "url": "https://hw.local:8443/ ção✓"
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f069",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 1,
+      "raw": {
+        "name": "a/b",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[1].name 'a/b' must not contain '/'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f070",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 0,
+      "raw": {
+        "name": "lab",
+        "url": "http://"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[0].url has no host: 'http://'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f071",
+    "entrada": {
+      "capability": "erutarepmet_tes",
+      "confirm": true,
+      "funcao": "etirw_kcehc",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 300
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'etirw_kcehc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f072",
+    "entrada": {
+      "capability": "temperatureção✓",
+      "funcao": "check_read",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123ção✓",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'temperatureção✓'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f073",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": true,
+      "funcao": "CHECK_WRITE",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": true
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'CHECK_WRITE'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f074",
+    "entrada": {
+      "capability": "door",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123 123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f075",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].auth.type must be \"bearer\", got 'basic'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f076",
+    "entrada": {
+      "funcao": "segment",
+      "valor": "ação✓ção✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "a%C3%A7%C3%A3o%E2%9C%93%C3%A7%C3%A3o%E2%9C%93"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f077",
+    "entrada": {
+      "funcao": "segment",
+      "valor": "e#d?c/b a"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "e%23d%3Fc%2Fb%20a"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f078",
+    "entrada": {
+      "funcao": "segment",
+      "valor": " "
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "%20"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f079",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "index": 2,
+      "raw": {
+        "base_path": "///",
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f080",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "raw": {
+        "auth": {
+          "token_env": " MHS_TOKEN "
+        },
+        "base_path": "/x/y/",
+        "name": "lab",
+        "timeout": 30,
+        "url": ""
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "index precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f081",
+    "entrada": {
+      "funcao": "rebmun_tamrof",
+      "valor": -341.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'rebmun_tamrof'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f082",
+    "entrada": {
+      "adapter": "labção✓",
+      "funcao": "normalize_device_summary",
+      "raw": {
+        "device_id": 7
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f083",
+    "entrada": {
+      "adapter": "lab",
+      "raw": {
+        "capabilities": [
+          "snapshot",
+          null,
+          "zoom"
+        ],
+        "device_id": " cam-1 ",
+        "device_type": "camera",
+        "state": "online",
+        "summary": "Câmera da bancada",
+        "tags": [
+          "lab",
+          3,
+          "visão"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f084",
+    "entrada": {
+      "funcao": "retpada_esrap",
+      "index": 2,
+      "raw": {
+        "name": "",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'retpada_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f085",
+    "entrada": {
+      "capability": "inexistente",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42,
+          "temperature"
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'inexistente'. Available: temperature, set_temperature, door, status, weird, temperature."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f086",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 3,
+      "raw": {
+        "auth": {
+          "token_env": ""
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[3].auth.token_env must name the environment variable holding the token (the token itself must not be stored in this file)"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f087",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": [
+        "lista lista"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2] must be an object, got list"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f088",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "raw": {
+        "auth": {
+          "token_env": ""
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "index precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f089",
+    "entrada": {
+      "funcao": "to_content_blocks to_content_blocks",
+      "raw": null,
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'to_content_blocks to_content_blocks'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f090",
+    "entrada": {
+      "capability": "inexistente",
+      "confirm": false,
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f091",
+    "entrada": {
+      "capability": "set_temperatureção✓",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 19.0
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'set_temperatureção✓'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f092",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": true,
+      "funcao": "check_write check_write",
+      "id": "onrof/bal",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 300
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'check_write check_write'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f093",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "name": "a/bção✓",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].name 'a/bção✓' must not contain '/'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f094",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {
+        "ok": "sim"
+      },
+      "where": "write lab/forno write lab/forno"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "write lab/forno write lab/forno response must contain a boolean 'ok'; command execution is unconfirmed. Check mhs_health_check before retrying."
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f095",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {
+        "ok": "sim"
+      },
+      "where": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "response must contain a boolean 'ok'; command execution is unconfirmed. Check mhs_health_check before retrying."
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f096",
+    "entrada": {
+      "funcao": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f097",
+    "entrada": {
+      "capability": "inexistente",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'inexistente'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f098",
+    "entrada": {
+      "funcao": " ",
+      "valor": "~_.-"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f099",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "etirw_kcehc",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 100
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'etirw_kcehc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f100",
+    "entrada": {
+      "funcao": "",
+      "raw": null,
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f101",
+    "entrada": {
+      "capability": "temperature",
+      "funcao": "check_read",
+      "id": "",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f102",
+    "entrada": {
+      "funcao": "segment"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "valor precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f103",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -2,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-2].auth.type must be \"bearer\", got 'basic'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f104",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "index": 2,
+      "raw": {
+        "auth": {
+          "token_env": " MHS_TOKEN "
+        },
+        "base_path": "/x/y/",
+        "name": "lab",
+        "timeout": 30,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f105",
+    "entrada": {
+      "funcao": " ",
+      "valor": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f106",
+    "entrada": {
+      "capability": "door",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/fornoção✓",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f107",
+    "entrada": {
+      "funcao": "amuhnen"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'amuhnen'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f108",
+    "entrada": {
+      "funcao": "tnemges",
+      "valor": "ação✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tnemges'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f109",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -2,
+      "raw": {
+        "base_path": 5,
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-2].base_path must be a string, got 5"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f110",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "base_path": "///",
+        "name": "lab",
+        "url": "h//:ptth"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].url must be http:// or https://, got 'h//:ptth'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f111",
+    "entrada": {
+      "capability": "",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 100
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability ''. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f112",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "auth": "x",
+        "name": "lab"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].url must be a non-empty string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f113",
+    "entrada": {
+      "funcao": "",
+      "valor": "cam-1"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f114",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -862,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-862].auth.type must be \"bearer\", got 'basic'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f115",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 1,
+      "raw": {
+        "name": " ",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[1].name must be a non-empty string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f116",
+    "entrada": {
+      "capability": "door",
+      "confirm": false,
+      "funcao": " ",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42,
+          "temperature"
+        ],
+        "description": "Forno de testeção✓",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f117",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "index": 0,
+      "raw": {
+        "auth": "x",
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f118",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": "NORMALIZE_DEVICE_SUMMARY",
+      "raw": {
+        "capabilities": [
+          "snapshot",
+          null,
+          "zoom"
+        ],
+        "device_id": " cam-1 ",
+        "device_type": "camera",
+        "state": "online",
+        "summary": "Câmera da bancada",
+        "tags": [
+          "lab",
+          3,
+          "visão"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'NORMALIZE_DEVICE_SUMMARY'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f119",
+    "entrada": {
+      "funcao": "tnemges",
+      "valor": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tnemges'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f120",
+    "entrada": {
+      "funcao": "",
+      "valor": 1e-7
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f121",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "index": 2,
+      "raw": {
+        "name": "lab",
+        "timeout": true,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f122",
+    "entrada": {
+      "valor": "~_.-"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f123",
+    "entrada": {
+      "capability": " ",
+      "funcao": "daer_kcehc",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'daer_kcehc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f124",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "rampa": 11
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "refused: rampa=11 is above the declared maximum 10.5. This is a soft limit — pass confirm=true to proceed anyway, but only after checking with whoever operates this hardware."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f125",
+    "entrada": {
+      "adapter": "",
+      "funcao": "normalize_device_summary",
+      "raw": {
+        "capabilities": {
+          "a": 1
+        },
+        "device_id": " ",
+        "summary": 12,
+        "tags": "quente"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f126",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {
+        "ok": "sim"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "where precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f127",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -1,
+      "raw": {
+        "base_path": 5,
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-1].base_path must be a string, got 5"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f128",
+    "entrada": {
+      "capability": "nada",
+      "funcao": "check_read",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "id precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f129",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": "300"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f130",
+    "entrada": {
+      "capability": "",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability ''. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f131",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": " ",
+      "raw": {
+        "capabilities": {
+          "a": 1
+        },
+        "device_id": "forno",
+        "summary": 12,
+        "tags": "quente"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f132",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": " ",
+      "raw": [
+        "não",
+        "é",
+        "mapa"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f133",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -1,
+      "raw": [
+        "lista"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-1] must be an object, got list"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f134",
+    "entrada": {
+      "capability": "door",
+      "funcao": "check_readção✓",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'check_readção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f135",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "x": 1000
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f136",
+    "entrada": {
+      "index": 3,
+      "raw": {
+        "auth": {
+          "token_env": ""
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f137",
+    "entrada": {
+      "funcao": "to_content_blocksção✓",
+      "raw": {
+        "type": "text"
+      },
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'to_content_blocksção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f138",
+    "entrada": {
+      "index": 2,
+      "raw": {
+        "auth": {
+          "token_env": " MHS_TOKEN "
+        },
+        "base_path": "/x/y/",
+        "name": "lab",
+        "timeout": 31,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f139",
+    "entrada": {
+      "funcao": "parse_adapterção✓",
+      "index": 2,
+      "raw": {
+        "auth": {
+          "token_env": ""
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_adapterção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f140",
+    "entrada": {
+      "funcao": " ",
+      "index": -1,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f141",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "name": "lab",
+        "timeout": 0,
+        "url": "h//:ptth"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].url must be http:// or https://, got 'h//:ptth'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f142",
+    "entrada": {
+      "funcao": "",
+      "index": 2,
+      "raw": {
+        "url": "ftp://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f143",
+    "entrada": {
+      "funcao": "format_number"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "valor precisa ser número"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f144",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": -1,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[-1].auth.type must be \"bearer\", got 'basic'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f145",
+    "entrada": {
+      "funcao": "parse_adapterção✓",
+      "raw": {
+        "base_path": 5,
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_adapterção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f146",
+    "entrada": {
+      "funcao": "",
+      "valor": 100.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f147",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": "lab/fornoção✓",
+      "raw": "texto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "metadata for lab/fornoção✓ is not a map"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f148",
+    "entrada": {
+      "capability": "nada",
+      "funcao": "check_read",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "firmware": "",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'nada'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f149",
+    "entrada": {
+      "capability": "inexistenteção✓",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'inexistenteção✓'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f150",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": []
+      },
+      "params": {
+        "rampa": 12
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "refused: rampa=12 is above the declared maximum 10.5. This is a soft limit — pass confirm=true to proceed anyway, but only after checking with whoever operates this hardware."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f151",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "auth": "x x",
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].auth must be an object, got str"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f152",
+    "entrada": {
+      "capability": "inexistente",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno lab/forno has no capability 'inexistente'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f153",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 1,
+      "raw": {
+        "name": "b/a",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[1].name 'b/a' must not contain '/'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f154",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 0,
+      "raw": {
+        "name": "lab",
+        "timeout": true,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[0].timeout must be a number in (0, 600.0], got True"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f155",
+    "entrada": {
+      "adapter": "lab lab",
+      "funcao": "normalize_device_summaryção✓",
+      "raw": {
+        "device_id": 7
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_device_summaryção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f156",
+    "entrada": {
+      "funcao": "detpecca_dnammoc",
+      "payload": {
+        "ok": ""
+      },
+      "where": "write lab/forno"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'detpecca_dnammoc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f157",
+    "entrada": {
+      "valor": 100
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f158",
+    "entrada": {
+      "capability": "door",
+      "funcao": "check_read",
+      "id": "lab/fornoção✓",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0 1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f159",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "name": "a/b a/b",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].name 'a/b a/b' must not contain '/'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f160",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": " ",
+      "raw": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "capabilities": [
+            {
+              "description": "",
+              "direction": "both",
+              "name": "temperature",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "Alvo",
+              "direction": "write",
+              "name": "set_temperature",
+              "params": {
+                "t": {
+                  "type": "number"
+                }
+              },
+              "requires_confirm": false,
+              "unit": "C",
+              "value_type": "float"
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "door",
+              "params": {},
+              "requires_confirm": true,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "read",
+              "name": "status",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "weird",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            }
+          ],
+          "description": "Forno de teste",
+          "device_id": " ",
+          "device_type": "oven",
+          "documentation_url": "https://exemplo.local/forno",
+          "firmware": "1.0",
+          "location": "bancada 2",
+          "manufacturer": "ACME",
+          "model": "F-1",
+          "safety_limits": [
+            {
+              "description": "faixa segura",
+              "hard": true,
+              "max": 250.0,
+              "min": 20.0,
+              "parameter": "t",
+              "unit": "C"
+            },
+            {
+              "description": "",
+              "hard": false,
+              "max": 10.5,
+              "min": null,
+              "parameter": "rampa",
+              "unit": ""
+            },
+            {
+              "description": "",
+              "hard": true,
+              "max": null,
+              "min": null,
+              "parameter": "x",
+              "unit": ""
+            }
+          ],
+          "serial_number": "123",
+          "state": "online",
+          "tags": [
+            "calor"
+          ]
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f161",
+    "entrada": {
+      "funcao": "COMMAND_ACCEPTED",
+      "payload": {
+        "ok": "sim"
+      },
+      "where": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'COMMAND_ACCEPTED'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f162",
+    "entrada": {
+      "capability": "xção✓",
+      "funcao": "check_read",
+      "id": "lab/vazio",
+      "meta": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/vazio has no capability 'xção✓'. Available: none reported."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f163",
+    "entrada": {
+      "capability": "status",
+      "confirm": true,
+      "funcao": " ",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "0.1",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f164",
+    "entrada": {
+      "capability": "temperature",
+      "funcao": "check_read",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "BANCADA 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f165",
+    "entrada": {
+      "funcao": "segment segment",
+      "valor": "cam-1"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segment segment'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f166",
+    "entrada": {
+      "funcao": " ",
+      "valor": "cam-1"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f167",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "index": 20,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f168",
+    "entrada": {
+      "funcao": "check_read",
+      "id": "LAB/VAZIO",
+      "meta": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "capability precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f169",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 100
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f170",
+    "entrada": {
+      "funcao": "NORMALIZE_META",
+      "id": "lab/forno",
+      "raw": "texto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'NORMALIZE_META'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f171",
+    "entrada": {
+      "capability": "set_temperature",
+      "funcao": "",
+      "id": "LAB/FORNO",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f172",
+    "entrada": {
+      "funcao": "tnemges",
+      "valor": "A B/C?D#E"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tnemges'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f173",
+    "entrada": {
+      "funcao": "segment",
+      "valor": "ação✓ ação✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "a%C3%A7%C3%A3o%E2%9C%93%20a%C3%A7%C3%A3o%E2%9C%93"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f174",
+    "entrada": {
+      "capability": "nada",
+      "funcao": "check_read",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "",
+        "manufacturer": "ACME",
+        "model": "",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability 'nada'. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f175",
+    "entrada": {
+      "funcao": "parse_adapterção✓",
+      "index": 2,
+      "raw": [
+        "lista"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_adapterção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f176",
+    "entrada": {
+      "funcao": "",
+      "valor": "~_.-"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f177",
+    "entrada": {
+      "funcao": "to_content_blocks to_content_blocks",
+      "raw": {
+        "type": ""
+      },
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'to_content_blocks to_content_blocks'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f178",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": "yrammus_ecived_ezilamron",
+      "raw": {
+        "capabilities": {},
+        "device_id": "forno",
+        "summary": -12,
+        "tags": "quente"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'yrammus_ecived_ezilamron'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f179",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": "lab/forno",
+      "raw": "textoção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "metadata for lab/forno is not a map"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f180",
+    "entrada": {
+      "adapter": "LAB",
+      "funcao": "normalize_device_summary normalize_device_summary",
+      "raw": {
+        "capabilities": {
+          "a": 1
+        },
+        "device_id": "forno",
+        "summary": 12,
+        "tags": "quente"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_device_summary normalize_device_summary'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f181",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "raw": {
+        "auth": "x",
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f182",
+    "entrada": {
+      "capability": " ",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability ' '. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f183",
+    "entrada": {
+      "funcao": "PARSE_ADAPTER",
+      "index": 2,
+      "raw": {
+        "name": "lab",
+        "url": "ftp://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_ADAPTER'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f184",
+    "entrada": {
+      "funcao": "segmentção✓",
+      "valor": "a b/c?d#e"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'segmentção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f185",
+    "entrada": {
+      "funcao": "",
+      "index": -1,
+      "raw": {
+        "auth": {
+          "token_env": ""
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f186",
+    "entrada": {
+      "funcao": "retpada_esrap",
+      "index": -1,
+      "raw": {
+        "name": " lab ",
+        "url": " https://hw.local:8443/ "
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'retpada_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f187",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": "lab/forno",
+      "raw": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": " ",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "onlineção✓",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "capabilities": [
+            {
+              "description": "",
+              "direction": "both",
+              "name": "temperature",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "Alvo",
+              "direction": "write",
+              "name": "set_temperature",
+              "params": {
+                "t": {
+                  "type": "number"
+                }
+              },
+              "requires_confirm": false,
+              "unit": "C",
+              "value_type": "float"
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "door",
+              "params": {},
+              "requires_confirm": true,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "read",
+              "name": "status",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "weird",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            }
+          ],
+          "description": "Forno de teste",
+          "device_id": "lab/forno",
+          "device_type": "oven",
+          "documentation_url": "https://exemplo.local/forno",
+          "firmware": "1.0",
+          "location": "bancada 2",
+          "manufacturer": " ",
+          "model": "F-1",
+          "safety_limits": [
+            {
+              "description": "faixa segura",
+              "hard": true,
+              "max": 250.0,
+              "min": 20.0,
+              "parameter": "t",
+              "unit": "C"
+            },
+            {
+              "description": "",
+              "hard": false,
+              "max": 10.5,
+              "min": null,
+              "parameter": "rampa",
+              "unit": ""
+            },
+            {
+              "description": "",
+              "hard": true,
+              "max": null,
+              "min": null,
+              "parameter": "x",
+              "unit": ""
+            }
+          ],
+          "serial_number": "123",
+          "state": "onlineção✓",
+          "tags": [
+            "calor"
+          ]
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f188",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 859.5
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "refused: t=859.5 C is above the declared maximum 250 C. This is a hard safety limit declared by the device and cannot be overridden. Read lab/forno metadata for the permitted range."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f189",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {
+        "ok": "SIM"
+      },
+      "where": "write lab/forno"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "write lab/forno response must contain a boolean 'ok'; command execution is unconfirmed. Check mhs_health_check before retrying."
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f190",
+    "entrada": {
+      "capability": "door",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/fornoção✓",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "capability 'door' on lab/fornoção✓ is marked as requiring confirmation. Re-issue with confirm=true once you are sure this should happen to the physical device."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f191",
+    "entrada": {
+      "capability": " ",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "lab/forno has no capability ' '. Available: temperature, set_temperature, door, status, weird."
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f192",
+    "entrada": {
+      "funcao": "command_accepted",
+      "where": "write lab/fornoção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "payload precisa ser objeto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f193",
+    "entrada": {
+      "funcao": "format_numberção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'format_numberção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f194",
+    "entrada": {
+      "capability": "status",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": " ",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "capability 'status' on lab/forno is read-only"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f195",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "base_path": 5,
+        "name": "lab",
+        "url": "http://h http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].base_path must be a string, got 5"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f196",
+    "entrada": {
+      "funcao": "parse_adapter parse_adapter",
+      "index": 2,
+      "raw": {
+        "name": "lab",
+        "timeout": true,
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_adapter parse_adapter'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f197",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "x": 1000
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f198",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": "normalize_device_summary",
+      "raw": [
+        "não",
+        "é"
+      ]
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f199",
+    "entrada": {
+      "adapter": "LAB",
+      "funcao": "",
+      "raw": {
+        "device_id": "",
+        "state": "x"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f200",
+    "entrada": {
+      "funcao": " ",
+      "valor": 10.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f201",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 2,
+      "raw": {
+        "auth": {
+          "type": "basic"
+        },
+        "name": "lab",
+        "url": " "
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[2].url must be a non-empty string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f202",
+    "entrada": {
+      "funcao": "normalize_metação✓",
+      "id": "lab/forno",
+      "raw": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_metação✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f203",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 20,
+      "raw": {
+        "name": "lab",
+        "url": "http://"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[20].url has no host: 'http://'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f204",
+    "entrada": {
+      "funcao": "parse_adapter",
+      "index": 20,
+      "raw": {
+        "auth": {
+          "type": "basic basic"
+        },
+        "name": "lab",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.config.ConfigError",
+      "mensagem": "adapters[20].auth.type must be \"bearer\", got 'basic basic'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f205",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": "",
+      "raw": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "capabilities": [
+            {
+              "description": "",
+              "direction": "both",
+              "name": "temperature",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "Alvo",
+              "direction": "write",
+              "name": "set_temperature",
+              "params": {
+                "t": {
+                  "type": "number"
+                }
+              },
+              "requires_confirm": false,
+              "unit": "C",
+              "value_type": "float"
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "door",
+              "params": {},
+              "requires_confirm": true,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "read",
+              "name": "status",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "weird",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            }
+          ],
+          "description": "Forno de teste",
+          "device_id": "",
+          "device_type": "oven",
+          "documentation_url": "https://exemplo.local/forno",
+          "firmware": "1.0",
+          "location": "bancada 2",
+          "manufacturer": "ACME",
+          "model": "F-1",
+          "safety_limits": [
+            {
+              "description": "faixa segura",
+              "hard": true,
+              "max": 250.0,
+              "min": 20.0,
+              "parameter": "t",
+              "unit": "C"
+            },
+            {
+              "description": "",
+              "hard": false,
+              "max": 10.5,
+              "min": null,
+              "parameter": "rampa",
+              "unit": ""
+            },
+            {
+              "description": "",
+              "hard": true,
+              "max": null,
+              "min": null,
+              "parameter": "x",
+              "unit": ""
+            }
+          ],
+          "serial_number": "123",
+          "state": "online",
+          "tags": [
+            "calor"
+          ]
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f206",
+    "entrada": {
+      "funcao": "command_accepted",
+      "payload": {},
+      "where": "onrof/bal etirw"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "onrof/bal etirw response must contain a boolean 'ok'; command execution is unconfirmed. Check mhs_health_check before retrying."
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f207",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "x": 10000
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f208",
+    "entrada": {
+      "capability": "door",
+      "confirm": true,
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f209",
+    "entrada": {
+      "capability": "TEMPERATURE",
+      "funcao": " ",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f210",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": "lab/forno",
+      "raw": "texto texto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "qwen_mm_plugins_mhs.protocol.ProtocolError",
+      "mensagem": "metadata for lab/forno is not a map"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f211",
+    "entrada": {
+      "funcao": "to_content_blocksção✓",
+      "raw": [
+        {
+          "text": "olá",
+          "type": "text"
+        },
+        {
+          "text": 5,
+          "type": "text"
+        },
+        {
+          "name": "temp",
+          "type": "value",
+          "unit": "C",
+          "value": 21.5
+        },
+        {
+          "type": "value",
+          "unit": "",
+          "value": [
+            1,
+            {
+              "a": null,
+              "b": true
+            }
+          ]
+        },
+        {
+          "name": "s",
+          "type": "value",
+          "value": "x'y"
+        },
+        {
+          "mimeType": "text/plain",
+          "path": "/nao/existe.png",
+          "type": "image"
+        },
+        {
+          "data": "abc",
+          "type": "image"
+        },
+        {
+          "type": "image"
+        },
+        {
+          "type": "oediv",
+          "x": 3.0
+        },
+        "solto",
+        3,
+        null
+      ],
+      "where": "read lab/forno temp"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'to_content_blocksção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f212",
+    "entrada": {
+      "funcao": "format_number",
+      "valor": -661.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "-661.5"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f213",
+    "entrada": {
+      "funcao": "normalize_meta",
+      "id": "lab/forno",
+      "raw": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "capabilities": [
+            {
+              "description": "",
+              "direction": "both",
+              "name": "temperature",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "Alvo",
+              "direction": "write",
+              "name": "set_temperature",
+              "params": {
+                "t": {
+                  "type": "number"
+                }
+              },
+              "requires_confirm": false,
+              "unit": "C",
+              "value_type": "float"
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "door",
+              "params": {},
+              "requires_confirm": true,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "read",
+              "name": "status",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            },
+            {
+              "description": "",
+              "direction": "both",
+              "name": "weird",
+              "params": {},
+              "requires_confirm": false,
+              "unit": "",
+              "value_type": ""
+            }
+          ],
+          "description": "Forno de teste",
+          "device_id": "lab/forno",
+          "device_type": "oven",
+          "documentation_url": "https://exemplo.local/forno",
+          "firmware": "1.0",
+          "location": "bancada 2",
+          "manufacturer": "ACME",
+          "model": "F-1",
+          "safety_limits": [],
+          "serial_number": "123",
+          "state": "online",
+          "tags": [
+            "calor"
+          ]
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f214",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": "NORMALIZE_DEVICE_SUMMARY",
+      "raw": [
+        "não",
+        "é é",
+        "mapa"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'NORMALIZE_DEVICE_SUMMARY'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f215",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": "yrammus_ecived_ezilamron",
+      "raw": {
+        "capabilities": {
+          "a": 1
+        },
+        "device_id": "forno",
+        "summary": 12,
+        "tags": "quente"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'yrammus_ecived_ezilamron'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f216",
+    "entrada": {
+      "capability": "status",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "params precisa ser objeto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f217",
+    "entrada": {
+      "funcao": "retpada_esrap",
+      "index": 2,
+      "raw": {
+        "name": "a/b",
+        "url": "http://h"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'retpada_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f218",
+    "entrada": {
+      "capability": "set_temperature",
+      "confirm": true,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "FORNO DE TESTE",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {
+        "t": 100
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f219",
+    "entrada": {
+      "capability": "status",
+      "confirm": false,
+      "funcao": "check_write",
+      "id": "lab/forno",
+      "meta": {
+        "capabilities": [
+          "temperature",
+          {
+            "description": "Alvo",
+            "direction": "write",
+            "name": " set_temperature ",
+            "params": {
+              "t": {
+                "type": "number"
+              }
+            },
+            "requires_confirm": false,
+            "unit": "C",
+            "value_type": "float"
+          },
+          {
+            "direction": "both",
+            "name": "door",
+            "requires_confirm": true
+          },
+          {
+            "direction": "read",
+            "name": "status"
+          },
+          {
+            "direction": "read",
+            "name": ""
+          },
+          {
+            "direction": "sideways",
+            "name": "weird",
+            "params": [
+              1
+            ]
+          },
+          42
+        ],
+        "description": "Forno de teste",
+        "device_type": "oven",
+        "documentation_url": "https://exemplo.local/forno",
+        "firmware": "1.0",
+        "location": "bancada 2",
+        "manufacturer": "ACME",
+        "model": "F-1",
+        "safety_limits": [
+          {
+            "description": "faixa segura",
+            "max": 250,
+            "min": 20,
+            "parameter": "t",
+            "unit": "C"
+          },
+          {
+            "hard": false,
+            "max": 10.5,
+            "parameter": "rampa"
+          },
+          {
+            "max": 1,
+            "parameter": " "
+          },
+          {
+            "max": "9",
+            "min": true,
+            "parameter": "x"
+          },
+          "lixo"
+        ],
+        "serial_number": "123",
+        "state": "online",
+        "tags": [
+          "calor"
+        ]
+      },
+      "params": {}
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "capability 'status' on lab/forno is read-only"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f220",
+    "entrada": {
+      "adapter": "lab",
+      "funcao": "yrammus_ecived_ezilamron",
+      "raw": {
+        "device_id": "",
+        "state": "x"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'yrammus_ecived_ezilamron'"
+    },
+    "efeitos": []
+  }
+]
