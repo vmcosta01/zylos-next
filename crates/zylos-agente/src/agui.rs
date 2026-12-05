@@ -260,6 +260,7 @@ impl Tradutor {
                         Some(MotivoFim::Recusa) => "recusa",
                         Some(MotivoFim::RespostaVazia) => "resposta_vazia",
                         Some(MotivoFim::SemEvidencia) => "sem_evidencia",
+                        Some(MotivoFim::SemVerificacao) => "sem_verificacao",
                         _ => "falhou",
                     };
                     v.push(json!({

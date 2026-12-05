@@ -123,6 +123,15 @@ ZYLOS_BOT=noturno ZYLOS_BENCH_TAREFAS=20 ZYLOS_BENCH_REPETICOES=3 \
   ZYLOS_BENCH_SAIDA=codigo-modo.json cargo run -p zylos-exemplos --example 11_codigo_modo
 ```
 
+## 4. Falsas conclusões (F40.13)
+
+"Falsa conclusão" é o agente dizer que terminou sem ter verificado. É o modo de falha central dos agentes, e por isso a medida é de primeira classe:
+
+- **Por execução:** `zylos_agente::conclusao::falsas_conclusoes(&execucao)` conta os passos `verificacao` em que o juiz de objetivo (F32.3) recusou a conclusão e os avisos da verificação antes de encerrar (F40.3). O `11_codigo_modo` grava o número em cada medida (`falsas_conclusoes`).
+- **No agregado:** `zylos_agente::conclusao::Placar` soma as execuções que terminaram: quantas tiveram alguma falsa conclusão, o total, quantas terminaram por insistir (`sem_evidencia`/`sem_verificacao`) e a taxa. A API devolve isso em `GET /api/v1/custos` (`conclusoes` e `conclusoes_por_bot`), e o cockpit mostra no painel de execuções.
+
+O número conta só o que o zylos pegou, então é um piso: uma conclusão falsa que nenhuma das duas regras percebeu não entra. Compare modelos pela taxa no mesmo conjunto de tarefas.
+
 ## Ressalvas
 
 - **O corpus é sintético.** Ele foi feito para ter uma verdade conhecida, e o gerador foi

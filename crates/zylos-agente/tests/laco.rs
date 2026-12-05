@@ -2531,3 +2531,333 @@ fn regra_sempre_cobre_as_irmas_de_verdade() {
         }
     }
 }
+
+// ---------------------------------------------------------------- F40.3: antes de encerrar
+
+/// Escrita de arquivo falsa (só o nome importa para a regra) e `testes.rodar` falso que
+/// devolve, em ordem, se passou.
+struct EscritaFalsa(Perfil);
+
+#[async_trait]
+impl Ferramenta for EscritaFalsa {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(Saida::texto("gravado"))
+    }
+}
+
+struct TestesFalsos {
+    perfil: Perfil,
+    resultados: Mutex<VecDeque<bool>>,
+}
+
+#[async_trait]
+impl Ferramenta for TestesFalsos {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let passou = self.resultados.lock().unwrap().pop_front().unwrap_or(true);
+        Ok(Saida::texto(if passou { "Passou" } else { "Falhou" })
+            .com_dados(json!({"passou": passou})))
+    }
+}
+
+fn com_escrita_e_testes(testes: Option<Vec<bool>>) -> Registro {
+    let esquema = json!({"type":"object","properties":{"texto":{"type":"string"}}});
+    let mut r = Registro::novo();
+    r.registrar(EscritaFalsa(Perfil::novo(
+        "arquivos.escrever",
+        "grava",
+        esquema.clone(),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    if let Some(t) = testes {
+        r.registrar(TestesFalsos {
+            perfil: Perfil::novo("testes.rodar", "testa", esquema, Efeito::Leitura),
+            resultados: Mutex::new(t.into()),
+        })
+        .unwrap();
+    }
+    r
+}
+
+fn notas_de_verificacao(c: &Roteiro) -> Vec<String> {
+    let vistos = c.vistos.lock().unwrap();
+    vistos
+        .last()
+        .unwrap()
+        .iter()
+        .filter_map(|m| match m {
+            Mensagem::Usuario { partes } => match &partes[0] {
+                Parte::Texto { texto } if texto.starts_with("[verificação antes de encerrar]") => {
+                    Some(texto.clone())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn mudou_arquivo_so_encerra_depois_de_testes_verdes() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+        texto("Pronto."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Pronto."),
+        chamadas(&[("t2", "testes.rodar", json!({}))]),
+        texto("Pronto, testes verdes."),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![false, true])));
+    let e = a
+        .executar(pedido("mude a.rs"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Pronto, testes verdes."));
+    let notas = notas_de_verificacao(&c);
+    assert_eq!(notas.len(), 2);
+    assert!(notas[0].contains("ainda não foram compilados e testados"));
+    assert!(notas[1].contains("os testes falharam"));
+    let v: Vec<_> = e
+        .passos
+        .iter()
+        .filter(|p| p.tipo == TipoPasso::Verificacao)
+        .collect();
+    assert_eq!(v.len(), 2);
+    assert_eq!(v[1].detalhe["antes_de_encerrar"]["ultimo_teste"], false);
+    assert!(!e.pre_parada.sujo);
+}
+
+#[tokio::test]
+async fn insistir_em_encerrar_sem_testar_falha_sem_verificacao() {
+    let mut roteiro = vec![chamadas(&[(
+        "w",
+        "arquivos.escrever",
+        json!({"texto": "a.rs"}),
+    )])];
+    for _ in 0..=pre_parada::MAX_AVISOS {
+        roteiro.push(texto("Pronto."));
+    }
+    let c = Roteiro::com(roteiro);
+    let a = Agente::novo(c, com_escrita_e_testes(Some(vec![])));
+    let e = a
+        .executar(pedido("mude a.rs"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemVerificacao));
+    assert!(e.erro.unwrap().starts_with("encerrou sem verificação"));
+}
+
+#[tokio::test]
+async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
+    for (testes, cfg) in [
+        (None, pre_parada::Config::default()),
+        (
+            Some(vec![]),
+            pre_parada::Config {
+                testar: false,
+                exigir_mudanca: false,
+            },
+        ),
+    ] {
+        let c = Roteiro::com(vec![
+            chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+            texto("Pronto."),
+        ]);
+        let a = Agente::novo(c, com_escrita_e_testes(testes)).com_pre_parada(cfg);
+        let e = a
+            .executar(pedido("mude a.rs"), CancellationToken::new())
+            .await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    }
+}
+
+#[tokio::test]
+async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
+    let c = Roteiro::com(vec![
+        texto("Já está feito."),
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+        texto("Pronto."),
+    ]);
+    let a =
+        Agente::novo(c.clone(), com_escrita_e_testes(None)).com_pre_parada(pre_parada::Config {
+            testar: true,
+            exigir_mudanca: true,
+        });
+    let e = a
+        .executar(pedido("mude a.rs"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    let notas = notas_de_verificacao(&c);
+    assert_eq!(notas.len(), 1);
+    assert!(notas[0].contains("nenhum arquivo foi alterado"));
+}
+
+// ---------------------------------------------------------------- F40.5: verificador final
+
+struct VerificadorFixo {
+    vereditos: Mutex<VecDeque<bool>>,
+    chamadas: Mutex<u32>,
+}
+
+#[async_trait]
+impl verificador::VerificadorFinal for VerificadorFixo {
+    fn nome(&self) -> String {
+        "verificador:teste".into()
+    }
+    async fn verificar(
+        &self,
+        _: &Execucao,
+        _: &str,
+        _: &[objetivo::Evidencia],
+    ) -> Option<objetivo::Veredito> {
+        *self.chamadas.lock().unwrap() += 1;
+        let ok = self.vereditos.lock().unwrap().pop_front()?;
+        Some(if ok {
+            objetivo::Veredito::Comprovado {
+                motivo: "confere".into(),
+                evidencias: vec![],
+            }
+        } else {
+            objetivo::Veredito::SemEvidencia {
+                motivo: "o arquivo não tem o que a resposta diz".into(),
+            }
+        })
+    }
+}
+
+fn verificador_fixo(v: Vec<bool>) -> Arc<VerificadorFixo> {
+    Arc::new(VerificadorFixo {
+        vereditos: Mutex::new(v.into()),
+        chamadas: Mutex::new(0),
+    })
+}
+
+fn com_gravar() -> Registro {
+    let mut r = Registro::novo();
+    r.registrar(EscritaFalsa(Perfil::novo(
+        "notas.gravar",
+        "grava",
+        json!({"type":"object","properties":{"texto":{"type":"string"}}}),
+        Efeito::EscritaLocal,
+    )))
+    .unwrap();
+    r
+}
+
+#[tokio::test]
+async fn verificador_reprova_e_o_agente_corrige() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("g1", "notas.gravar", json!({"texto": "a"}))]),
+        texto("Pronto."),
+        chamadas(&[("g2", "notas.gravar", json!({"texto": "b"}))]),
+        texto("Pronto, corrigido."),
+    ]);
+    let v = verificador_fixo(vec![false, true]);
+    let a = Agente::novo(c.clone(), com_gravar()).com_verificador_final(v.clone());
+    let e = a.executar(pedido("grave"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(*v.chamadas.lock().unwrap(), 2);
+    assert_eq!(e.reprovacoes_verificador, 1);
+    assert_eq!(conclusao::falsas_conclusoes(&e), 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.contains("verificador separado reprovou"))
+    )));
+}
+
+#[tokio::test]
+async fn verificador_reprova_duas_vezes_e_falha() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("g1", "notas.gravar", json!({"texto": "a"}))]),
+        texto("Pronto."),
+        texto("Pronto mesmo."),
+    ]);
+    let a =
+        Agente::novo(c, com_gravar()).com_verificador_final(verificador_fixo(vec![false, false]));
+    let e = a.executar(pedido("grave"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEvidencia));
+    assert!(e.erro.unwrap().contains("verificador reprovou"));
+}
+
+#[tokio::test]
+async fn sem_mudanca_ou_sem_veredito_o_verificador_nao_segura() {
+    // Só leitura: nem chama o verificador.
+    let c = Roteiro::com(vec![texto("A resposta é 4.")]);
+    let v = verificador_fixo(vec![false]);
+    let a = Agente::novo(c, com_gravar()).com_verificador_final(v.clone());
+    let e = a
+        .executar(pedido("quanto é 2+2"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(*v.chamadas.lock().unwrap(), 0);
+    // Verificador sem veredito (fora do ar): encerra.
+    let c = Roteiro::com(vec![
+        chamadas(&[("g1", "notas.gravar", json!({"texto": "a"}))]),
+        texto("Pronto."),
+    ]);
+    let v = verificador_fixo(vec![]);
+    let a = Agente::novo(c, com_gravar()).com_verificador_final(v.clone());
+    let e = a.executar(pedido("grave"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(*v.chamadas.lock().unwrap(), 1);
+}
+
+// ---------------------------------------------------------------- F40.1: assinaturas de falha
+
+struct SempreFalha(Perfil);
+
+#[async_trait]
+impl Ferramenta for SempreFalha {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Err(ErroFerramenta::falhou("arquivo 42 não encontrado"))
+    }
+}
+
+#[tokio::test]
+async fn erros_seguidos_avisam_e_viram_assinatura() {
+    let mut r = Registro::novo();
+    r.registrar(SempreFalha(Perfil::novo(
+        "x.ler",
+        "lê",
+        json!({"type":"object","properties":{"n":{"type":"integer"}}}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let c = Roteiro::com(vec![
+        chamadas(&[("1", "x.ler", json!({"n": 1}))]),
+        chamadas(&[("2", "x.ler", json!({"n": 2}))]),
+        chamadas(&[("3", "x.ler", json!({"n": 3}))]),
+        texto("Não consegui ler: o arquivo não existe."),
+    ]);
+    let a = Agente::novo(c, r);
+    let e = a.executar(pedido("leia"), CancellationToken::new()).await;
+    assert_eq!(e.erros_seguidos, 3);
+    let res = resultados(&e);
+    assert!(
+        res[2]
+            .1
+            .contains("3 chamadas de ferramenta seguidas deram erro"),
+        "{:?}",
+        res[2]
+    );
+    assert!(!res[1].1.contains("seguidas deram erro"));
+    let v = assinaturas::detectar(&e);
+    assert!(v.contains(&assinaturas::Assinatura::ErrosSeguidos {
+        ferramenta: "x.ler".into(),
+        vezes: 3
+    }));
+    assert!(v
+        .iter()
+        .any(|s| s.chave() == "mesmo_erro:x.ler:arquivo # não encontrado"));
+}

@@ -136,6 +136,9 @@ pub enum MotivoFim {
     /// O juiz de objetivo (F32.3) não achou evidência para a conclusão, depois de devolver a
     /// resposta ao modelo.
     SemEvidencia,
+    /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
+    /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
+    SemVerificacao,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,6 +323,15 @@ pub struct Execucao {
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
+    /// F40.3: o que mudou e o que foi testado (verificação antes de encerrar).
+    #[serde(default, skip_serializing_if = "crate::pre_parada::Estado::vazio")]
+    pub pre_parada: crate::pre_parada::Estado,
+    /// F40.5: quantas vezes o verificador separado reprovou a conclusão (não zera).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub reprovacoes_verificador: u32,
+    /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub erros_seguidos: u32,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -472,4 +484,9 @@ pub enum EventoAgente {
         estado: EstadoExecucao,
         motivo: Option<MotivoFim>,
     },
+}
+
+/// Para `skip_serializing_if` de contadores.
+fn contador_zero(n: &u32) -> bool {
+    *n == 0
 }
