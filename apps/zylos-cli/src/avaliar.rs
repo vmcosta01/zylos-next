@@ -729,10 +729,10 @@ mod tests {
         let v = serde_json::json!([{"messages": [{"role": "user", "content": "a\nb"}]}, {"messages": []}]);
         let t = jsonl(&v);
         assert_eq!(t.lines().count(), 2);
-        assert!(
-            t.starts_with("{\"messages\":[{\"content\":\"a\\nb\""),
-            "{t}"
-        );
+        // A ordem das chaves muda com o recurso `preserve_order` do serde_json, ligado por
+        // outros pacotes do workspace: confere a linha lida de volta.
+        let primeira: Value = serde_json::from_str(t.lines().next().unwrap()).unwrap();
+        assert_eq!(primeira, v[0], "{t}");
         assert_eq!(jsonl(&Value::Null), "");
         assert_eq!(url_cod("a b&c"), "a%20b%26c");
     }
