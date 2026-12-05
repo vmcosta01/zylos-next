@@ -417,6 +417,12 @@ pub struct Execucao {
         skip_serializing_if = "crate::arquivo_contexto::ArquivoContexto::vazio"
     )]
     pub arquivo_contexto: crate::arquivo_contexto::ArquivoContexto,
+    /// F39.19: impressões do prefixo enviado na última chamada e totais do cache de prompt.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::cache_prefixo::EstadoCache::vazio"
+    )]
+    pub cache_prompt: crate::cache_prefixo::EstadoCache,
 }
 
 /// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de

@@ -319,6 +319,7 @@ impl Execucao {
             voltas_condicao: 0,
             ultima_chamada_modelo: None,
             arquivo_contexto: Default::default(),
+            cache_prompt: Default::default(),
         }
     }
 
@@ -1734,6 +1735,10 @@ impl Agente {
                 Some((s, m, _)) => (s, m),
                 None => (&sistema, &e.mensagens),
             };
+            // F39.19: quanto do prefixo enviado é igual ao da chamada anterior.
+            let comparacao = e.cache_prompt.comparar(sis_uso, msgs_uso);
+            let imp_sis = cache_prefixo::impressao_sistema(sis_uso);
+            let imp_msgs: Vec<String> = msgs_uso.iter().map(cache_prefixo::impressao).collect();
             let resposta = tokio::select! {
                 biased;
                 _ = cancelar.cancelled() => None,
@@ -1768,6 +1773,14 @@ impl Agente {
             let mut resposta = resposta;
 
             e.gasto.chamadas_modelo += 1;
+            let (u_ent, u_lido, u_escr) = resposta
+                .uso
+                .as_ref()
+                .map(|u| (u.entrada, u.cache_lido, u.cache_escrito))
+                .unwrap_or_default();
+            e.cache_prompt
+                .registrar_impressoes(imp_sis, imp_msgs, u_ent, u_lido, u_escr);
+            let taxa = e.cache_prompt.taxa_acerto();
             let custo = resposta.uso.as_ref().and_then(|u| {
                 e.gasto.somar_uso(u);
                 self.precificador
@@ -1791,6 +1804,13 @@ impl Agente {
                         "caracteres_depois": r.caracteres_depois,
                         "tokens_poupados": r.tokens_poupados(),
                     })),
+                    "cache": json!({
+                        "prefixo_estavel": comparacao.prefixo_estavel,
+                        "primeira_edicao": comparacao.primeira_edicao,
+                        "sistema_mudou": comparacao.sistema_mudou,
+                        "mensagens": comparacao.mensagens,
+                        "taxa_acerto": taxa,
+                    }),
                 });
             }
             let pensado = resposta.raciocinio();

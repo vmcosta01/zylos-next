@@ -39,7 +39,7 @@ pub fn chave_cache(
     mtime_seg: i64,
     conteudo_hash: Option<u64>,
 ) -> String {
-    let hash = conteudo_hash.map_or_else(|| "-".to_string(), |h| h.to_string());
+    let hash = conteudo_hash.map_or_else(|| "-".to_string(), |h| format!("{h:x}"));
     let entrada = format!(
         "{VERSAO_EXTRATOR}|{}|{tamanho}|{mtime_seg}|{hash}",
         caminho_relativo.replace('\\', "/")

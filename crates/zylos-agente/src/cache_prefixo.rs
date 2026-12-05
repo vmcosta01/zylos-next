@@ -21,6 +21,11 @@ pub fn impressao(m: &Mensagem) -> String {
         .unwrap_or_default()
 }
 
+/// Impressão do prompt de sistema (16 hex do sha256).
+pub fn impressao_sistema(sistema: &str) -> String {
+    hash16(sistema.as_bytes())
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct EstadoCache {
     pub impressoes: Vec<String>,
@@ -41,8 +46,13 @@ pub struct Comparacao {
 }
 
 impl EstadoCache {
+    /// Nada registrado ainda (para não gravar o campo vazio na execução).
+    pub fn vazio(&self) -> bool {
+        self.chamadas == 0 && self.impressoes.is_empty() && self.sistema.is_empty()
+    }
+
     pub fn comparar(&self, sistema: &str, mensagens: &[Mensagem]) -> Comparacao {
-        let sistema_mudou = self.sistema != hash16(sistema.as_bytes());
+        let sistema_mudou = self.sistema != impressao_sistema(sistema);
         let mut prefixo_estavel = 0;
         let mut primeira_edicao = None;
         for (i, (msg, antiga)) in mensagens.iter().zip(&self.impressoes).enumerate() {
@@ -54,7 +64,9 @@ impl EstadoCache {
             }
         }
         if sistema_mudou {
+            // Sistema novo invalida o cache inteiro.
             prefixo_estavel = 0;
+            primeira_edicao = Some(0);
         }
         Comparacao {
             prefixo_estavel,
@@ -72,8 +84,28 @@ impl EstadoCache {
         cache_lido: u64,
         cache_escrito: u64,
     ) {
-        self.sistema = hash16(sistema.as_bytes());
-        self.impressoes = mensagens.iter().map(impressao).collect();
+        let imps = mensagens.iter().map(impressao).collect();
+        self.registrar_impressoes(
+            impressao_sistema(sistema),
+            imps,
+            entrada,
+            cache_lido,
+            cache_escrito,
+        );
+    }
+
+    /// Como `registrar_chamada`, com as impressões já calculadas (o laço calcula antes de
+    /// chamar o modelo, enquanto ainda tem as mensagens enviadas emprestadas).
+    pub fn registrar_impressoes(
+        &mut self,
+        sistema: String,
+        impressoes: Vec<String>,
+        entrada: u64,
+        cache_lido: u64,
+        cache_escrito: u64,
+    ) {
+        self.sistema = sistema;
+        self.impressoes = impressoes;
         self.chamadas += 1;
         self.entrada_total += entrada;
         self.cache_lido_total += cache_lido;
@@ -167,6 +199,7 @@ mod testes {
         est.registrar_chamada("sys1", &[Mensagem::usuario("oi")], 10, 0, 0);
         let comp = est.comparar("sys2", &[Mensagem::usuario("oi")]);
         assert_eq!(comp.prefixo_estavel, 0);
+        assert_eq!(comp.primeira_edicao, Some(0));
         assert!(comp.sistema_mudou);
     }
 
