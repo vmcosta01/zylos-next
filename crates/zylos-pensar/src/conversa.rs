@@ -122,6 +122,8 @@ pub enum MotivoParada {
 /// Tokens informados pelo provedor numa resposta.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsoConversa {
+    /// Tokens de entrada que NÃO vieram do cache. O formato OpenAI conta os do cache dentro
+    /// de `prompt_tokens`; o leitor tira a parte do cache para valer o mesmo que no Anthropic.
     pub entrada: u64,
     pub saida: u64,
     /// Lidos do cache de prompt (cobrados mais barato).
@@ -639,7 +641,8 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
             };
             let u = &v["usage"];
             let uso = u.is_object().then(|| UsoConversa {
-                entrada: numero(&u["prompt_tokens"]),
+                entrada: numero(&u["prompt_tokens"])
+                    .saturating_sub(numero(&u["prompt_tokens_details"]["cached_tokens"])),
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
                 cache_escrito: 0,
@@ -943,7 +946,7 @@ mod tests {
             "nao json"
         );
         let u = r.uso.unwrap();
-        assert_eq!((u.entrada, u.saida, u.cache_lido), (10, 5, 3));
+        assert_eq!((u.entrada, u.saida, u.cache_lido), (7, 5, 3));
     }
 
     #[test]

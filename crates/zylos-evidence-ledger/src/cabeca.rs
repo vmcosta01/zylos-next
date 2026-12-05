@@ -8,8 +8,11 @@ pub struct Cabeca {
     pub assinatura: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(tag = "problema", rename_all = "snake_case")]
 pub enum ProblemaCabeca {
+    /// `entry_hash` da cabeça não tem 64 hex: arquivo corrompido ou forjado.
+    HashInvalido,
     AssinaturaInvalida,
     ChaveNaoConfiavel,
     Truncado {
@@ -65,7 +68,7 @@ pub fn conferir_cabecas(
         let hash_ok = cabeca.entry_hash.len() == 64
             && cabeca.entry_hash.bytes().all(|b| b.is_ascii_hexdigit());
         if !hash_ok {
-            problemas.push(ProblemaCabeca::AssinaturaInvalida);
+            problemas.push(ProblemaCabeca::HashInvalido);
             continue;
         }
         // 1. Verificar se a chave é confiável

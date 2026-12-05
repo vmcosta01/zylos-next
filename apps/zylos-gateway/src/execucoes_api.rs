@@ -495,8 +495,7 @@ struct PrecosDoOperador(Arc<crate::precos::Precos>);
 
 impl Precificador for PrecosDoOperador {
     fn custo_usd(&self, provedor: &str, modelo: &str, uso: &UsoConversa) -> Option<f64> {
-        self.0
-            .custo_usd_modo(provedor, modelo, uso.entrada, uso.saida, uso.rapido)
+        self.0.custo_usd_uso(provedor, modelo, uso)
     }
 }
 

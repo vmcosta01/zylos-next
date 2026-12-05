@@ -72,15 +72,12 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
     let entradas = ler_jsonl(&texto).map_err(|e| format!("{arquivo}: JSONL inválido: {e}"))?;
     let r = verificar_cadeia(&entradas, &chave);
     let invalidas: Vec<_> = r.iter().zip(&entradas).filter(|(v, _)| !v.valid).collect();
-    let problemas_cabecas: Vec<String> = match &cabecas {
+    let problemas_cabecas: Vec<zylos_evidence_ledger::cabeca::ProblemaCabeca> = match &cabecas {
         Some(c) => {
             let t = std::fs::read_to_string(c).map_err(|e| format!("{c}: {e}"))?;
             let lidas = zylos_evidence_ledger::cabeca::ler_jsonl(&t)
                 .map_err(|e| format!("{c}: JSONL inválido: {e}"))?;
             zylos_evidence_ledger::cabeca::conferir_cabecas(&entradas, &chave, &lidas)
-                .iter()
-                .map(|p| format!("{p:?}"))
-                .collect()
         }
         None => Vec::new(),
     };
@@ -127,7 +124,7 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
         }
     }
     for p in &problemas_cabecas {
-        s.push_str(&format!("\nPROBLEMA nas cabeças: {p}"));
+        s.push_str(&format!("\nPROBLEMA nas cabeças: {p:?}"));
     }
     Ok((s, ok))
 }

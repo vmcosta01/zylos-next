@@ -197,7 +197,7 @@ impl LivroGateway {
             .open(caminho)
             .and_then(|mut f| f.write_all(linha.as_bytes()));
         if let Err(e) = res {
-            tracing::warn!(erro = %e, "falha ao gravar cabeça de evidência");
+            tracing::error!(erro = %e, "falha ao gravar cabeça de evidência: o livro segue, mas sem recibo externo deste ponto");
         }
     }
 }

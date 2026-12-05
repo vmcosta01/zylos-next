@@ -23,14 +23,6 @@ use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
 
 use crate::identidade::Identidade;
 
-/// Nonces de assinaturas já conferidas para evitar reuso.
-static NONCES: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> =
-    std::sync::OnceLock::new();
-
-fn nonces_guardados() -> &'static std::sync::Mutex<std::collections::HashSet<String>> {
-    NONCES.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()))
-}
-
 /// Assinatura ligada quando a variável de ambiente vale "1".
 fn assinatura_ligada() -> bool {
     std::env::var("ZYLOS_APROVACAO_ASSINADA").as_deref() == Ok("1")
@@ -78,6 +70,9 @@ pub struct ApprovalsState {
     /// F39.48: chaves públicas que podem assinar aprovações de alta consequência.
     /// `None` = assinatura desligada (lida de `ZYLOS_APROVACAO_ASSINADA`/`_CHAVES`).
     assinatura: Option<Arc<Vec<String>>>,
+    /// Nonces já usados e quando: uma assinatura vale uma vez. Os mais velhos que a
+    /// validade (com folga do relógio) saem a cada conferência, então não cresce sem fim.
+    nonces: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
 }
 
 impl ApprovalsState {
@@ -88,6 +83,7 @@ impl ApprovalsState {
             ponte: None,
             sentinela: None,
             assinatura: assinatura_ligada().then(|| Arc::new(chaves_cadastradas())),
+            nonces: Arc::default(),
         }
     }
 
@@ -558,7 +554,17 @@ async fn aplicar_decisao_com(
         state.assinatura.clone(),
         decision != ApprovalDecision::Refuse,
     ) {
-        if let Ok(pedido) = state.store.get(id).await {
+        // Fecha na dúvida: sem ler o pedido não há como saber se exige assinatura. E só
+        // pedido pendente gasta o nonce (decidido/vencido devolve o erro de sempre abaixo).
+        let pedido = match state.store.get(id).await {
+            Ok(p) => p,
+            Err(zylos_approval::ApprovalError::NotFound(_)) => return Err(StatusCode::NOT_FOUND),
+            Err(e) => {
+                tracing::error!(error = %e, "falha ao ler pedido para conferir assinatura");
+                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+            }
+        };
+        if pedido.status == "pending" {
             if zylos_approval::assinatura_local::exige_assinatura(&pedido.action_category) {
                 let Some(ass) = assinada else {
                     return Err(StatusCode::PRECONDITION_REQUIRED);
@@ -571,12 +577,15 @@ async fn aplicar_decisao_com(
                 let agora = chrono::Utc::now();
                 // O cadeado fica preso da conferência até guardar o nonce: duas decisões
                 // com a mesma assinatura ao mesmo tempo não passam as duas.
-                let mut vistos = nonces_guardados().lock().unwrap_or_else(|e| e.into_inner());
+                let mut nonces = state.nonces.lock().unwrap_or_else(|e| e.into_inner());
+                let validade = std::time::Duration::from_secs(300 + 120);
+                nonces.retain(|_, quando| quando.elapsed() < validade);
+                let vistos: std::collections::HashSet<String> = nonces.keys().cloned().collect();
                 match zylos_approval::assinatura_local::conferir(
                     ass, id, &h, &chaves, agora, 300, &vistos,
                 ) {
                     Ok(()) => {
-                        vistos.insert(ass.nonce.clone());
+                        nonces.insert(ass.nonce.clone(), std::time::Instant::now());
                     }
                     Err(recusa) => {
                         tracing::warn!(?recusa, %id, "assinatura recusada");
