@@ -1042,6 +1042,11 @@ mod tests {
             })
         );
         assert_eq!(botao_pr("prsim:42:abcdef123456"), None);
+        assert_eq!(botao_pr(&format!("prsim:42:{}a", "a1".repeat(20))), None);
+        assert_eq!(
+            botao_pr(&format!("prsim:42:{}g{}", "a".repeat(20), "a".repeat(19))),
+            None
+        );
         assert_eq!(botao_pr("prnao:9"), Some(BotaoPr::Nao { numero: 9 }));
         assert_eq!(botao_pr("prsim:42:abc"), None);
         assert_eq!(botao_pr("prsim:42:zzzzzzzz"), None);

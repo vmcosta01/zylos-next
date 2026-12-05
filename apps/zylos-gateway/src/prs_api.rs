@@ -161,7 +161,12 @@ pub async fn sim_por_botao(numero: u64, sha_prefixo: &str, canal: &str) -> Strin
     };
     let pr = match forja.prs_abertos().await {
         Ok(l) => l.into_iter().find(|p| p.numero == numero),
-        Err(e) => return format!("Não consegui ler os PRs: {e}"),
+        Err(e) => {
+            return zylos_prs::seguranca::mascarar(
+                &format!("Não consegui ler os PRs: {e}"),
+                std::slice::from_ref(&token),
+            )
+        }
     };
     let Some(pr) = pr else {
         return format!("O #{numero} não está mais aberto.");
