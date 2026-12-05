@@ -23,6 +23,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`mobile`](#mobile) | 9 |
 | [`navegador`](#navegador) | 7 |
 | [`plano`](#plano) | 3 |
+| [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
 | [`skills`](#skills) | 3 |
@@ -161,6 +162,14 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `plano.apresentar` | leitura | `resumo`* | Só no modo plano: mostra o plano à pessoa e espera ela aprovar. Escreva antes os passos com plano.escrever; aqui vai um resumo curto, em português simples, do que vai mudar e por quê. Aprovado, você sai do modo plano e pode executar; recusado, você recebe o motivo e ajusta o plano. |
 | `plano.atualizar` | leitura | `descricao`, `estado`*, `id`* | Muda o estado de um item do plano (pendente, fazendo, feito, cancelado) e, se quiser, a descrição. |
 | `plano.escrever` | leitura | `itens`* | Escreve (ou reescreve) o plano da tarefa: uma lista curta de passos. Use no começo de tarefas com várias etapas e mantenha atualizado com plano.atualizar. |
+
+## previa
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `previa.abrir` | escrita externa, sai (egress) | `caminho`, `espera_s`, `script`, `url` | Sobe o servidor de desenvolvimento do app (npm run dev/start ou trunk serve, descoberto pelos arquivos) em segundo plano, acha a URL local e confere a página. Depois disso, cada edição de arquivo confere a página sozinha e avisa se ela quebrou. |
+| `previa.conferir` | leitura | `rota` | Confere a prévia do app agora (ou outra rota dela, como "/login"). |
+| `previa.fechar` | leitura | — | Para o servidor de desenvolvimento da prévia e para de conferir depois das edições. |
 
 ## processo
 

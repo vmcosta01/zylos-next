@@ -29,6 +29,8 @@ dom_smoothie = "0.12"
 htmd = "0.6"
 texting_robots = "0.2"
 url = "2"
+sha2 = { workspace = true }
+rand = { workspace = true }
 toml = "0.8"
 tracing = { workspace = true }
 zylos-vlm-ocr = { path = "../zylos-vlm-ocr" }

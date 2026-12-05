@@ -2704,3 +2704,19 @@ async fn interruptores_da_conversa() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[tokio::test]
+async fn previas_do_app_listam_e_recusam_chave_alheia() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/previas", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["previas"].is_array(), "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/previas",
+        Some(json!({"chave": "nao-existe", "acao": "conferir"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

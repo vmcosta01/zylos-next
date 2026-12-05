@@ -2326,3 +2326,8 @@ body {
 .chat-diff-comentar textarea { width: 100%; }
 .chat-ditado-erro:empty { display: none; }
 .chat-ditado-erro { font-size: var(--text-sm, .85rem); color: var(--danger, #c0392b); align-self: center; }
+
+/* F37.22 prévia do app */
+.previa-app .previa-ok { color: var(--success, #2e7d32); margin: .25rem 0; }
+.previa-app .previa-erros { margin: .25rem 0 .5rem 1.25rem; font-size: .9em; }
+.previa-app .previa-frame { width: 100%; height: 60vh; border: 1px solid var(--border, #ccc); border-radius: 6px; background: #fff; margin-top: .5rem; }

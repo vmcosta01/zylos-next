@@ -974,6 +974,8 @@ async fn abrir_na_caixa(
 pub fn create_execucoes_router(st: ExecucoesState) -> Router {
     Router::new()
         .merge(crate::ferramentas_api::rotas())
+        .merge(crate::mcp_perguntas::rotas())
+        .merge(crate::mcp_projetos::rotas())
         .merge(crate::mcp_servidor_api::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
@@ -1007,6 +1009,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/eventos/:token", post(crate::eventos_api::post_evento))
         .route("/execucoes/:id/contexto", get(get_contexto))
         .route("/execucoes/:id/pontos", get(get_pontos))
+        .route("/previas", get(get_previas).post(post_previa))
         .route("/execucoes/:id/diff", get(get_diff))
         .route("/execucoes/:id/voltar", post(post_voltar))
         .route("/execucoes/:id/compactar", post(post_compactar))
@@ -1523,6 +1526,12 @@ async fn montar(
             }
         }
     };
+    // F37.16: `.zylos/mcp.toml` do repositório pede aprovação (ou liga o já aprovado).
+    if pasta_real {
+        if let Some(p) = &pasta_fixa {
+            crate::mcp_projetos::ao_iniciar(st, p, tenant).await;
+        }
+    }
     if pasta_real {
         let so_le = pronto.bot.agente.espaco.somente_leitura;
         ferramentas = ajustar_para_pasta_real(ferramentas, &mut pronto.bot.agente.aprovacao, so_le);
@@ -2473,6 +2482,60 @@ fn passo_em(passos: &[zylos_agente::Passo], em: chrono::DateTime<chrono::Utc>) -
 }
 
 /// `GET /execucoes/:id/pontos` (F37.5): os arquivos que a execução mudou, por passo.
+/// Prévias do app abertas no tenant de quem pede (F37.22): URL e última conferência.
+async fn get_previas(quem: Identidade) -> Json<Value> {
+    let tenant = Some(quem.tenant.as_str());
+    Json(json!({"previas": zylos_ferramentas::previa::do_tenant(tenant)}))
+}
+
+#[derive(serde::Deserialize)]
+struct CorpoPrevia {
+    chave: String,
+    acao: String,
+}
+
+/// Confere a prévia agora ou a fecha, a pedido da pessoa no cockpit.
+async fn post_previa(quem: Identidade, Json(c): Json<CorpoPrevia>) -> Response {
+    if !quem.pode_executar() {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"erro": "precisa de papel de operador para mexer na prévia"})),
+        )
+            .into_response();
+    }
+    let tenant = Some(quem.tenant.as_str());
+    let nao_achou = || {
+        (
+            StatusCode::NOT_FOUND,
+            Json(json!({"erro": "essa prévia já não está aberta"})),
+        )
+            .into_response()
+    };
+    // Só a prévia do próprio tenant.
+    let Some(p) = zylos_ferramentas::previa::pela_chave(&c.chave) else {
+        return nao_achou();
+    };
+    if p.tenant.as_deref() != tenant {
+        return nao_achou();
+    }
+    match c.acao.as_str() {
+        "conferir" => match zylos_ferramentas::previa::conferir_agora(&c.chave).await {
+            Some(conf) => Json(json!({"conferencia": conf})).into_response(),
+            None => nao_achou(),
+        },
+        "fechar" => {
+            zylos_ferramentas::previa::fechar(&c.chave);
+            tracing::info!(quem = %quem.dono, "prévia do app fechada pelo cockpit");
+            Json(json!({"ok": true})).into_response()
+        }
+        _ => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"erro": "acao deve ser conferir ou fechar"})),
+        )
+            .into_response(),
+    }
+}
+
 async fn get_pontos(
     State(st): State<ExecucoesState>,
     quem: Identidade,
