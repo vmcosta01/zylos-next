@@ -154,7 +154,12 @@ pub fn guardrail_deterministico(conteudo: &str) -> Option<String> {
 /// Aggregate judge votes into a single panel decision, applying all guardrails.
 pub fn aggregate_votes(config: &PanelConfig, votos: &[JudgeVote]) -> PanelDecision {
     let (filtrados, auto_filtrados) = filtrar_auto_julgamento(votos);
-    let guard = guardrail_deterministico("");
+    // O guardrail confere o texto de cada refutação (antes olhava uma string vazia e
+    // ficava sempre ativo).
+    let guard = filtrados
+        .iter()
+        .filter_map(|v| v.refutacao_aterrada.as_deref())
+        .find_map(guardrail_deterministico);
     let falso_sucesso = detector_falso_sucesso(&filtrados, config.falso_sucesso_min_vestigios);
     let total = filtrados.len();
     let aprovados = filtrados.iter().filter(|v| v.aprovado).count();

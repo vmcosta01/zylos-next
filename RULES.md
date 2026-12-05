@@ -9,7 +9,7 @@
 ## 1. Contexto do Projeto
 
 - **Nome:** Zylos-Next
-- **Linguagem:** Rust 1.82+ (stable)
+- **Linguagem:** Rust 1.95+ (stable)
 - **Frameworks:** Axum 0.7 (gateway), Leptos 0.7 (cockpit WASM), Tauri v2 (desktop)
 - **Propósito:** Sistema multi-agente com cockpit de operação, orquestração SOAR, governança de AI employees e persistência em SQLite
 - **Documentos base:**
