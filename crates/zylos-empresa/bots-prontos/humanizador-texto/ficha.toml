@@ -1,0 +1,24 @@
+id = "humanizador-texto"
+titulo = "Humanizador de Texto"
+area = "escrita"
+prioridade = "P0"
+resumo = "Remove padrões de escrita de inteligência artificial e aplica voz humana real preservando o sentido original."
+origem = ["https://github.com/NousResearch/hermes-agent/blob/main/skills/creative/humanizer/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O nosso integra o processo de humanização diretamente no fluxo de trabalho com memória persistente de voz do usuário entre sessões, e permite modificações cirúrgicas em arquivos em vez de reescrever documentos inteiros desnecessariamente."
+
+[[avaliacao]]
+pedido = "Humanize este texto sobre o lançamento do nosso produto para não parecer gerado por IA."
+contem = ["Alterações principais", "texto reescrito", "padrões artificiais"]
+
+[[avaliacao]]
+pedido = "Reescreva este artigo técnico removendo marcas de linguagem artificial mantendo os termos precisos."
+contem = ["jargão técnico", "Alterações principais", "precisão"]
+
+[[avaliacao]]
+pedido = "Quero que este email soe como eu escrevi. Aqui está um texto antigo meu para você usar de base."
+contem = ["calibração de voz", "perfil analisado", "amostra_voz"]
+
+[[avaliacao]]
+pedido = "Limpe o arquivo relatorio.md que está cheio de clichês de modelo de linguagem."
+contem = ["Alterações principais", "texto reescrito", "clichês"]

@@ -35,10 +35,12 @@ pub enum Tipo {
     Telefone,
     /// IBAN com dígito verificador (mod 97).
     Iban,
+    /// Senha escrita junto da palavra que a anuncia ("senha: Casa@2024", "password=...").
+    Senha,
 }
 
 impl Tipo {
-    pub const TODOS: [Tipo; 8] = [
+    pub const TODOS: [Tipo; 9] = [
         Tipo::Segredo,
         Tipo::ChaveApi,
         Tipo::Cpf,
@@ -47,6 +49,7 @@ impl Tipo {
         Tipo::Email,
         Tipo::Telefone,
         Tipo::Iban,
+        Tipo::Senha,
     ];
 
     pub fn nome(self) -> &'static str {
@@ -59,6 +62,7 @@ impl Tipo {
             Tipo::Email => "email",
             Tipo::Telefone => "telefone",
             Tipo::Iban => "iban",
+            Tipo::Senha => "senha",
         }
     }
 
@@ -77,6 +81,7 @@ impl Tipo {
             Tipo::Email => "e-mail",
             Tipo::Telefone => "telefone",
             Tipo::Iban => "IBAN",
+            Tipo::Senha => "uma senha",
         }
     }
 }
@@ -174,6 +179,33 @@ impl Segredos {
     }
 }
 
+impl Segredos {
+    /// Onde os segredos aparecem em `texto` (início, fim), só em limites de caractere.
+    pub fn trechos(&self, texto: &str) -> Vec<(usize, usize)> {
+        let b = texto.as_bytes();
+        let mut r = Vec::new();
+        // Do maior para o menor: um segredo que contém outro vence.
+        for &n in self.tamanhos.iter().rev() {
+            if n > b.len() {
+                continue;
+            }
+            let mut i = 0;
+            while i + n <= b.len() {
+                if texto.is_char_boundary(i)
+                    && texto.is_char_boundary(i + n)
+                    && self.hashes.contains(&(n, hash(&b[i..i + n])))
+                {
+                    r.push((i, i + n));
+                    i += n;
+                } else {
+                    i += 1;
+                }
+            }
+        }
+        r
+    }
+}
+
 fn hash(b: &[u8]) -> [u8; 32] {
     Sha256::digest(b).into()
 }
@@ -235,6 +267,122 @@ fn iban_ok(s: &str) -> bool {
     r == 1
 }
 
+/// Palavra que anuncia uma senha. O valor vem depois de um separador (`:`, `=`, "é", "is").
+static SENHA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?i)\b(senhas?|passwords?|passwd|pwd|passphrase|contrase(?:ñ|n)a|pin|segredo|secret|token)\b[^\n:=]{0,40}?(?:[:=]|\s(?:é|eh|is|era|será|vai ser|=)\s)\s*["'`]?([^\s"'`,;]+)"#,
+    )
+    .expect("padrão de senha")
+});
+
+/// Palavras que vêm depois de "senha é" sem serem a senha ("a senha é forte").
+const NAO_SENHA: [&str; 22] = [
+    "forte",
+    "fraca",
+    "segura",
+    "secreta",
+    "nova",
+    "novo",
+    "antiga",
+    "antigo",
+    "errada",
+    "errado",
+    "certa",
+    "certo",
+    "obrigatória",
+    "obrigatoria",
+    "necessária",
+    "necessaria",
+    "pessoal",
+    "temporária",
+    "a",
+    "o",
+    "um",
+    "uma",
+];
+
+/// Trechos de `texto` que são senhas anunciadas. `rigoroso` só aceita valores com cara de
+/// senha (dígito, símbolo ou maiúscula no meio) quando o separador é uma palavra ("é"):
+/// é o modo do egress, onde um falso positivo vira um pedido de aprovação. Sem `rigoroso`
+/// (a memória), qualquer valor de 4 ou mais caracteres conta: guardar a mais custa pouco,
+/// guardar a senha custa muito.
+pub fn senhas(texto: &str, rigoroso: bool) -> Vec<std::ops::Range<usize>> {
+    SENHA
+        .captures_iter(texto)
+        .filter_map(|c| {
+            let todo = c.get(0)?;
+            let palavra = c.get(1)?.as_str().to_lowercase();
+            let v = c.get(2)?;
+            // "token=" e "pin=" aparecem demais em URL legítima para pedir aprovação.
+            if rigoroso && matches!(palavra.as_str(), "token" | "pin") {
+                return None;
+            }
+            let valor = v.as_str().trim_end_matches(['.', ')', ']', '!', '?']);
+            if valor.chars().count() < 4 || NAO_SENHA.contains(&valor.to_lowercase().as_str()) {
+                return None;
+            }
+            let separador_forte = texto[todo.start()..v.start()].contains([':', '=']);
+            let cara_de_senha = valor
+                .chars()
+                .any(|ch| ch.is_ascii_digit() || ch.is_ascii_punctuation())
+                || valor.chars().skip(1).any(char::is_uppercase);
+            if rigoroso && !separador_forte && !cara_de_senha {
+                return None;
+            }
+            Some(v.start()..v.start() + valor.len())
+        })
+        .collect()
+}
+
+/// `texto` com chaves de API, segredos conhecidos e senhas anunciadas trocados por
+/// `[segredo removido]`, e os tipos que foram trocados. Para o que fica guardado na
+/// máquina (memória): CPF, e-mail e afins não são trocados, porque lembrar deles é um
+/// uso legítimo da memória.
+pub fn mascarar(texto: &str, segredos: &Segredos) -> (String, BTreeSet<Tipo>) {
+    const MARCA: &str = "[segredo removido]";
+    let mut trechos: Vec<(std::ops::Range<usize>, Tipo)> = Vec::new();
+    for r in CHAVES_API.iter() {
+        trechos.extend(r.find_iter(texto).map(|m| (m.range(), Tipo::ChaveApi)));
+    }
+    trechos.extend(senhas(texto, false).into_iter().map(|r| (r, Tipo::Senha)));
+    // Segredos conhecidos: procura a janela exata (só por hash).
+    let b = texto.as_bytes();
+    for &n in &segredos.tamanhos {
+        let mut i = 0;
+        while n <= b.len() && i + n <= b.len() {
+            if texto.is_char_boundary(i)
+                && texto.is_char_boundary(i + n)
+                && segredos.hashes.contains(&(n, hash(&b[i..i + n])))
+            {
+                trechos.push((i..i + n, Tipo::Segredo));
+                i += n;
+            } else {
+                i += 1;
+            }
+        }
+    }
+    if trechos.is_empty() {
+        return (texto.to_string(), BTreeSet::new());
+    }
+    trechos.sort_by_key(|(r, _)| (r.start, std::cmp::Reverse(r.end)));
+    let mut saida = String::with_capacity(texto.len());
+    let mut tipos = BTreeSet::new();
+    let mut fim = 0;
+    for (r, t) in trechos {
+        tipos.insert(t);
+        if r.start < fim {
+            // Sobreposto ao anterior: estende o que já foi trocado.
+            fim = fim.max(r.end);
+            continue;
+        }
+        saida.push_str(&texto[fim..r.start]);
+        saida.push_str(MARCA);
+        fim = r.end;
+    }
+    saida.push_str(&texto[fim..]);
+    (saida, tipos)
+}
+
 fn digitos(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }
@@ -274,6 +422,67 @@ pub fn tipos_no_texto(texto: &str, segredos: &Segredos) -> BTreeSet<Tipo> {
     if IBAN.find_iter(texto).any(|m| iban_ok(m.as_str())) {
         t.insert(Tipo::Iban);
     }
+    if !senhas(texto, true).is_empty() {
+        t.insert(Tipo::Senha);
+    }
+    t
+}
+
+/// Onde cada achado está no texto: `(tipo, início, fim)` em bytes, sempre em limites de
+/// caractere. Mesmas regras de [`tipos_no_texto`]. Usado pela máscara (35.7), que precisa
+/// trocar o trecho; o resultado tem o texto puro implícito, então nunca vai para log.
+pub fn trechos_no_texto(texto: &str, segredos: &Segredos) -> Vec<(Tipo, usize, usize)> {
+    let mut t = Vec::new();
+    for (i, f) in segredos.trechos(texto) {
+        t.push((Tipo::Segredo, i, f));
+    }
+    for r in CHAVES_API.iter() {
+        t.extend(
+            r.find_iter(texto)
+                .map(|m| (Tipo::ChaveApi, m.start(), m.end())),
+        );
+    }
+    t.extend(
+        EMAIL
+            .find_iter(texto)
+            .map(|m| (Tipo::Email, m.start(), m.end())),
+    );
+    t.extend(
+        CPF.find_iter(texto)
+            .filter(|m| validate_cpf(m.as_str()))
+            .map(|m| (Tipo::Cpf, m.start(), m.end())),
+    );
+    t.extend(
+        CNPJ.find_iter(texto)
+            .filter(|m| validate_cnpj(m.as_str()))
+            .map(|m| (Tipo::Cnpj, m.start(), m.end())),
+    );
+    t.extend(
+        CARTAO
+            .find_iter(texto)
+            .filter(|m| {
+                let d = digitos(m.as_str());
+                (13..=19).contains(&d.len())
+                    && luhn_check(&d)
+                    && !(d.len() == 14 && validate_cnpj(&d))
+            })
+            .map(|m| (Tipo::Cartao, m.start(), m.end())),
+    );
+    t.extend(
+        TELEFONE
+            .find_iter(texto)
+            .filter(|m| {
+                let d = digitos(m.as_str());
+                let d = d.strip_prefix("55").filter(|r| r.len() >= 10).unwrap_or(&d);
+                (10..=11).contains(&d.len()) && !validate_cpf(d)
+            })
+            .map(|m| (Tipo::Telefone, m.start(), m.end())),
+    );
+    t.extend(
+        IBAN.find_iter(texto)
+            .filter(|m| iban_ok(m.as_str()))
+            .map(|m| (Tipo::Iban, m.start(), m.end())),
+    );
     t
 }
 
@@ -439,6 +648,42 @@ mod tests {
         assert_eq!(tipos("IBAN GB82 WEST 1234 5698 7654 32"), ["iban"]);
         assert!(tipos("IBAN GB82 WEST 1234 5698 7654 33").is_empty());
         assert!(tipos("são 12 maçãs e 3 peras").is_empty());
+    }
+
+    #[test]
+    fn senha_anunciada() {
+        assert_eq!(tipos("a senha do wifi é Casa@2024"), ["senha"]);
+        assert_eq!(tipos("login: ana, password=hunter2x"), ["senha"]);
+        assert_eq!(tipos("Senha: girassol"), ["senha"]);
+        // Sem cara de senha e sem dois-pontos: no egress não conta.
+        assert!(tipos("minha senha do banco é girassol").is_empty());
+        assert!(tipos("a senha é forte").is_empty());
+        assert!(tipos("troque a senha amanhã").is_empty());
+        assert!(tipos("https://x.com/a?token=abc123def").is_empty());
+    }
+
+    #[test]
+    fn mascarar_tira_senha_chave_e_segredo() {
+        let mut s = Segredos::novo();
+        s.acrescentar("valor-do-cofre-77");
+        let (t, ti) = mascarar(
+            "senha do wifi: Casa@2024. Banco: minha senha é girassol. \
+             chave sk-ant-api03-abcdefghijklmnopqrstuvwxyz e valor-do-cofre-77; CPF 529.982.247-25",
+            &s,
+        );
+        assert!(!t.contains("Casa@2024"), "{t}");
+        assert!(!t.contains("girassol"), "{t}");
+        assert!(!t.contains("sk-ant"), "{t}");
+        assert!(!t.contains("valor-do-cofre"), "{t}");
+        assert!(t.contains("senha do wifi: [segredo removido]"), "{t}");
+        assert!(t.contains("529.982.247-25"), "{t}");
+        assert_eq!(
+            ti.into_iter().collect::<Vec<_>>(),
+            [Tipo::Segredo, Tipo::ChaveApi, Tipo::Senha]
+        );
+        let (t, ti) = mascarar("a senha é forte e o pin é novo", &s);
+        assert_eq!(t, "a senha é forte e o pin é novo");
+        assert!(ti.is_empty());
     }
 
     #[test]

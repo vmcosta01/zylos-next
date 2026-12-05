@@ -90,6 +90,10 @@ async fn main() -> anyhow::Result<()> {
 
     // F18.1/18.2: bancos na pasta de dados (`ZYLOS_DADOS`, senão ~/.zylos).
     let (swarm, api_handles) = zylos_gateway::dados::abrir_bancos().await?;
+    // F37.5: checkpoints dos arquivos que os bots mudam (`ZYLOS_PONTOS=desligado` desliga).
+    if std::env::var("ZYLOS_PONTOS").ok().as_deref() != Some("desligado") {
+        zylos_ferramentas::pontos::configurar(Some(zylos_gateway::dados::caminho("pontos")));
+    }
 
     // Readiness flag — set after all subsystems are up
     let ready = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -144,6 +148,12 @@ async fn main() -> anyhow::Result<()> {
             std::process::exit(0);
         });
     }
+
+    // N1: runtimes WASM (Python 26 MB, JavaScript) baixados e compilados agora, em segundo
+    // plano, em vez de na primeira execução. `ZYLOS_RUNTIMES_DOWNLOAD=0` só compila o que já
+    // está no disco.
+    zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok())
+        .preparar_runtimes_em_segundo_plano();
 
     // F22: sem modelo de embeddings local, baixa em segundo plano (hash fixo) para a
     // próxima subida usar busca por significado de verdade. `ZYLOS_MODELOS_BAIXAR=0` desliga.

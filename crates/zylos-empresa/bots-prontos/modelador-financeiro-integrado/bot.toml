@@ -1,0 +1,16 @@
+provedor = "padrao"
+nome_exibicao = "Modelador Financeiro Integrado"
+
+[ferramentas]
+permitidas = ["arquivos.*", "codigo.executar", "humano.perguntar", "web.buscar", "web.ler", "matematica.calcular"]
+negadas = []
+
+[aprovacao]
+sempre = ["web.buscar", "web.ler"]
+
+[limites]
+max_passos = 100
+max_custo_usd = 4.0
+
+[egress]
+bloquear = ["segredo", "chave_api"]

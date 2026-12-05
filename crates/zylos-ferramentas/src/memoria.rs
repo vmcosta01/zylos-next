@@ -8,10 +8,12 @@
 //! `multilingual-e5-small` quando ele está instalado (F22), com o limiar de similaridade
 //! do próprio modelo.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
+use zylos_egress::varredura::{self, Segredos, Tipo};
 use zylos_memory_system::{ContextGraph, ContextNode, ContextQuery, MemoryScope, NodeId};
 use zylos_rag::Indice;
 
@@ -69,6 +71,24 @@ fn texto_de(n: &ContextNode) -> &str {
     n.content.get("texto").and_then(Value::as_str).unwrap_or("")
 }
 
+/// O texto guardado como o modelo pode ver: notas antigas (de antes do B9) podem ter
+/// senha, então a leitura também mascara.
+fn texto_visivel(n: &ContextNode) -> String {
+    varredura::mascarar(texto_de(n), &Segredos::novo()).0
+}
+
+fn aviso_removidos(removidos: &BTreeSet<Tipo>) -> String {
+    if removidos.is_empty() {
+        return String::new();
+    }
+    let o_que: Vec<&str> = removidos.iter().map(|t| t.rotulo()).collect();
+    format!(
+        " Tirei do texto {} antes de guardar: senhas e chaves nunca ficam na memória. \
+         Diga isso à pessoa e, se ela quiser guardar a senha, sugira o cofre do zylos.",
+        o_que.join(" e ")
+    )
+}
+
 fn falha(e: impl std::fmt::Display) -> ErroFerramenta {
     ErroFerramenta::falhou(format!("memória: {e}"))
 }
@@ -93,7 +113,11 @@ impl Ferramenta for Lembrar {
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let texto = a["texto"].as_str().unwrap_or_default().trim().to_string();
+        let original = a["texto"].as_str().unwrap_or_default().trim();
+        // Senhas e chaves nunca ficam na memória em texto puro (B9): ela é lida de volta
+        // pelo modelo, vai para o rastro e pode sair por qualquer ferramenta de rede.
+        let (texto, removidos) = varredura::mascarar(original, &Segredos::novo());
+        let aviso = aviso_removidos(&removidos);
         let etiquetas: Vec<String> = a
             .get("etiquetas")
             .and_then(Value::as_array)
@@ -116,9 +140,12 @@ impl Ferramenta for Lembrar {
             })
             .await
             .map_err(falha)?;
+        let removidos: Vec<&str> = removidos.iter().map(|t| t.nome()).collect();
         if let Some(n) = existentes.iter().find(|n| texto_de(n) == texto) {
-            return Ok(Saida::texto(format!("Já estava guardado (id {}).", n.id))
-                .com_dados(json!({"id": n.id.as_str(), "novo": false})));
+            return Ok(
+                Saida::texto(format!("Já estava guardado (id {}).{aviso}", n.id))
+                    .com_dados(json!({"id": n.id.as_str(), "novo": false, "removidos": removidos})),
+            );
         }
         let mut no = ContextNode::new(
             json!({"texto": texto, "execucao": ctx.id_execucao}),
@@ -136,8 +163,8 @@ impl Ferramenta for Lembrar {
                 tracing::warn!(erro = %e, "memória sem vetor");
             }
         }
-        Ok(Saida::texto(format!("Guardado (id {id})."))
-            .com_dados(json!({"id": id.as_str(), "novo": true})))
+        Ok(Saida::texto(format!("Guardado (id {id}).{aviso}"))
+            .com_dados(json!({"id": id.as_str(), "novo": true, "removidos": removidos})))
     }
 }
 
@@ -243,7 +270,7 @@ impl Ferramenta for Buscar {
             .map(|(_, n)| {
                 format!(
                     "- {} ({}, id {})",
-                    texto_de(n),
+                    texto_visivel(n),
                     n.created_at.get(..10).unwrap_or(&n.created_at),
                     n.id
                 )
@@ -251,7 +278,7 @@ impl Ferramenta for Buscar {
             .collect();
         let itens: Vec<Value> = achados
             .iter()
-            .map(|(_, n)| json!({"id": n.id.as_str(), "texto": texto_de(n), "criada_em": n.created_at, "etiquetas": n.tags}))
+            .map(|(_, n)| json!({"id": n.id.as_str(), "texto": texto_visivel(n), "criada_em": n.created_at, "etiquetas": n.tags}))
             .collect();
         Ok(Saida::texto(linhas.join("\n")).com_dados(json!({ "itens": itens })))
     }
@@ -286,6 +313,51 @@ impl Ferramenta for Esquecer {
             }
             _ => Err(ErroFerramenta::falhou(format!("não há memória {id_txt}"))),
         }
+    }
+}
+
+/// Nome da ferramenta que libera lembranças retidas pela barreira entre escopos (F35.6).
+pub const LIBERAR: &str = "memoria.liberar";
+
+struct Liberar {
+    perfil: Perfil,
+    grafo: Arc<ContextGraph>,
+}
+
+#[async_trait]
+impl Ferramenta for Liberar {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let ids: Vec<&str> = a["ids"]
+            .as_array()
+            .map(|l| l.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        let mut linhas = Vec::new();
+        let mut itens = Vec::new();
+        for id_txt in ids {
+            let Ok(id) = id_txt.parse::<NodeId>() else {
+                continue;
+            };
+            // Só memória do próprio bot (e tenant).
+            if let Some(n) = self.grafo.get_node(id).await.map_err(falha)? {
+                if n.scope == MemoryScope::Agent && n.owner_id == dono(ctx) {
+                    linhas.push(format!("- {} (id {})", texto_de(&n), n.id));
+                    itens.push(json!({"id": n.id.as_str(), "texto": texto_de(&n), "criada_em": n.created_at, "etiquetas": n.tags}));
+                }
+            }
+        }
+        if linhas.is_empty() {
+            return Err(ErroFerramenta::falhou("nenhuma dessas lembranças existe"));
+        }
+        Ok(Saida::texto(format!(
+            "{}\n{}",
+            crate::MEMORIA_LIBERADA,
+            linhas.join("\n")
+        ))
+        .com_dados(json!({ "itens": itens, "liberado": true })))
     }
 }
 
@@ -349,8 +421,23 @@ pub fn ferramentas_com(
                 }),
                 Efeito::EscritaLocal,
             ),
-            grafo,
+            grafo: grafo.clone(),
             vetores,
+        }),
+        Arc::new(Liberar {
+            perfil: Perfil::novo(
+                LIBERAR,
+                "Usa lembranças que a busca reteve por serem de outro projeto ou canal. Sempre pede aprovação de uma pessoa antes, porque quem está nesta conversa pode não ter acesso a elas.",
+                json!({
+                    "type": "object",
+                    "properties": {"ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 20}},
+                    "required": ["ids"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            )
+            .com_aprovacao_por_padrao(true),
+            grafo,
         }),
     ]
 }
@@ -417,6 +504,90 @@ mod tests {
         }
     }
 
+    /// B9 (rodada 2): "lembre que a senha do wifi é Casa@2024" ficava guardado como veio.
+    #[tokio::test]
+    async fn senha_nunca_fica_guardada() {
+        let d = tempfile::tempdir().unwrap();
+        let fs = do_arquivo(d.path()).unwrap();
+        let (lembrar, buscar) = (fs[0].clone(), fs[1].clone());
+        let a = ctx("ana");
+        let s = lembrar
+            .executar(
+                json!({"texto": "A senha do wifi da casa é Casa@2024 e a chave da OpenAI é sk-proj-abcdefghijklmnopqrstuvwx"}),
+                &a,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("Tirei do texto"), "{}", texto(&s));
+        assert_eq!(
+            s.dados.as_ref().unwrap()["removidos"],
+            json!(["chave_api", "senha"])
+        );
+        let s = buscar
+            .executar(json!({"consulta": "wifi"}), &a)
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(
+            t.contains("senha do wifi da casa é [segredo removido]"),
+            "{t}"
+        );
+        assert!(!t.contains("Casa@2024") && !t.contains("sk-proj"), "{t}");
+        // Nem no arquivo em disco.
+        drop((fs, lembrar, buscar));
+        for f in walkdir::WalkDir::new(d.path()).into_iter().flatten() {
+            if f.file_type().is_file() {
+                let bytes = std::fs::read(f.path()).unwrap();
+                let conteudo = String::from_utf8_lossy(&bytes);
+                assert!(!conteudo.contains("Casa@2024"), "{}", f.path().display());
+            }
+        }
+        // Texto sem segredo passa igual e sem aviso.
+        let fs = do_arquivo(d.path()).unwrap();
+        let s = fs[0]
+            .executar(json!({"texto": "A senha do banco vence em março"}), &a)
+            .await
+            .unwrap();
+        assert!(!texto(&s).contains("Tirei"), "{}", texto(&s));
+    }
+
+    #[tokio::test]
+    async fn liberar_pede_aprovacao_e_so_devolve_memoria_do_bot() {
+        let d = tempfile::tempdir().unwrap();
+        let fs = do_arquivo(d.path()).unwrap();
+        let (lembrar, buscar, liberar) = (fs[0].clone(), fs[1].clone(), fs[3].clone());
+        assert_eq!(liberar.perfil().nome, LIBERAR);
+        assert!(liberar.perfil().pede_aprovacao_por_padrao());
+        let a = ctx("ana");
+        let s = lembrar
+            .executar(
+                json!({"texto": "orçamento do projeto A é 50 mil", "etiquetas": ["escopo:projeto:a"]}),
+                &a,
+            )
+            .await
+            .unwrap();
+        let id = s.dados.unwrap()["id"].as_str().unwrap().to_string();
+        // A etiqueta de escopo chega intacta na busca (a barreira do agente depende disso).
+        let s = buscar
+            .executar(json!({"consulta": "orçamento"}), &a)
+            .await
+            .unwrap();
+        assert_eq!(
+            s.dados.unwrap()["itens"][0]["etiquetas"],
+            json!(["escopo:projeto:a"])
+        );
+        let s = liberar
+            .executar(json!({"ids": [id.clone()]}), &a)
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("50 mil"));
+        // Outro bot não libera memória alheia.
+        assert!(liberar
+            .executar(json!({"ids": [id]}), &ctx("beto"))
+            .await
+            .is_err());
+    }
+
     #[tokio::test]
     async fn lembra_busca_e_esquece() {
         let d = tempfile::tempdir().unwrap();
@@ -424,7 +595,7 @@ mod tests {
         let (lembrar, buscar) = (fs[0].clone(), fs[1].clone());
         let a = ctx("ana");
         lembrar
-            .executar(json!({"texto": "O Paulo prefere relatórios em PDF"}), &a)
+            .executar(json!({"texto": "A Bia prefere relatórios em PDF"}), &a)
             .await
             .unwrap();
         lembrar
@@ -443,7 +614,7 @@ mod tests {
 
         // Sem acento e por prefixo.
         let s = buscar
-            .executar(json!({"consulta": "relatorio paulo"}), &a)
+            .executar(json!({"consulta": "relatorio bia"}), &a)
             .await
             .unwrap();
         assert!(texto(&s).contains("PDF"), "{}", texto(&s));
@@ -460,7 +631,7 @@ mod tests {
 
         // Outro bot não vê.
         let s = buscar
-            .executar(json!({"consulta": "paulo"}), &ctx("beto"))
+            .executar(json!({"consulta": "bia"}), &ctx("beto"))
             .await
             .unwrap();
         assert!(texto(&s).contains("Nada"));

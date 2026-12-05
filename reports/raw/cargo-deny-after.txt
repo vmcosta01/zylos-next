@@ -1,5 +1,5 @@
 warning[duplicate]: found 2 duplicate entries for crate 'addr2line'
-  ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:1:1
+  ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:1:1
   │  
 1 │ ╭ addr2line 0.25.1 registry+https://github.com/rust-lang/crates.io-index
 2 │ │ addr2line 0.27.1 registry+https://github.com/rust-lang/crates.io-index
@@ -23,7 +23,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'addr2line'
                 └── sentry v0.46.2 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'base64'
-   ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:49:1
+   ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:49:1
    │  
 49 │ ╭ base64 0.13.1 registry+https://github.com/rust-lang/crates.io-index
 50 │ │ base64 0.21.7 registry+https://github.com/rust-lang/crates.io-index
@@ -238,7 +238,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'base64'
          └── tauri-runtime-wry v2.12.3 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'bit-set'
-   ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:54:1
+   ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:54:1
    │  
 54 │ ╭ bit-set 0.5.3 registry+https://github.com/rust-lang/crates.io-index
 55 │ │ bit-set 0.8.0 registry+https://github.com/rust-lang/crates.io-index
@@ -285,7 +285,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'bit-set'
              └── tauri-runtime-wry v2.12.3 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'bit-vec'
-   ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:57:1
+   ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:57:1
    │  
 57 │ ╭ bit-vec 0.6.3 registry+https://github.com/rust-lang/crates.io-index
 58 │ │ bit-vec 0.8.0 registry+https://github.com/rust-lang/crates.io-index
@@ -334,7 +334,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'bit-vec'
                  └── tauri-runtime-wry v2.12.3 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'bitflags'
-   ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:60:1
+   ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:60:1
    │  
 60 │ ╭ bitflags 1.3.2 registry+https://github.com/rust-lang/crates.io-index
 61 │ │ bitflags 2.13.2 registry+https://github.com/rust-lang/crates.io-index
@@ -999,7 +999,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'bitflags'
      └── zbus v6.2.1 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'convert_case'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:119:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:119:1
     │  
 119 │ ╭ convert_case 0.6.0 registry+https://github.com/rust-lang/crates.io-index
 120 │ │ convert_case 0.7.1 registry+https://github.com/rust-lang/crates.io-index
@@ -1032,7 +1032,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'convert_case'
                       └── leptos v0.7.8 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'core-foundation'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:122:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:122:1
     │  
 122 │ ╭ core-foundation 0.9.4 registry+https://github.com/rust-lang/crates.io-index
 123 │ │ core-foundation 0.10.1 registry+https://github.com/rust-lang/crates.io-index
@@ -1164,7 +1164,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'core-foundation'
       └── tao v0.37.2 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'cpufeatures'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:129:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:129:1
     │  
 129 │ ╭ cpufeatures 0.2.17 registry+https://github.com/rust-lang/crates.io-index
 130 │ │ cpufeatures 0.3.1 registry+https://github.com/rust-lang/crates.io-index
@@ -1316,7 +1316,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'cpufeatures'
                   └── zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'dirs'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:178:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:178:1
     │  
 178 │ ╭ dirs 5.0.1 registry+https://github.com/rust-lang/crates.io-index
 179 │ │ dirs 7.0.0 registry+https://github.com/rust-lang/crates.io-index
@@ -1347,7 +1347,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'dirs'
               └── tauri v2.12.5 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'dirs-sys'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:180:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:180:1
     │  
 180 │ ╭ dirs-sys 0.4.1 registry+https://github.com/rust-lang/crates.io-index
 181 │ │ dirs-sys 0.5.0 registry+https://github.com/rust-lang/crates.io-index
@@ -1380,7 +1380,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'dirs-sys'
                   └── tauri v2.12.5 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'foldhash'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:225:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:225:1
     │  
 225 │ ╭ foldhash 0.1.5 registry+https://github.com/rust-lang/crates.io-index
 226 │ │ foldhash 0.2.0 registry+https://github.com/rust-lang/crates.io-index
@@ -1477,7 +1477,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'foldhash'
               └── tauri-runtime-wry v2.12.3 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'foreign-types'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:227:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:227:1
     │  
 227 │ ╭ foreign-types 0.3.2 registry+https://github.com/rust-lang/crates.io-index
 228 │ │ foreign-types 0.5.0 registry+https://github.com/rust-lang/crates.io-index
@@ -1545,7 +1545,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'foreign-types'
                       └── zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'foreign-types-shared'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:230:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:230:1
     │  
 230 │ ╭ foreign-types-shared 0.1.1 registry+https://github.com/rust-lang/crates.io-index
 231 │ │ foreign-types-shared 0.3.1 registry+https://github.com/rust-lang/crates.io-index
@@ -1615,7 +1615,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'foreign-types-shared'
                           └── zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'getrandom'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:258:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:258:1
     │  
 258 │ ╭ getrandom 0.2.17 registry+https://github.com/rust-lang/crates.io-index
 259 │ │ getrandom 0.3.4 registry+https://github.com/rust-lang/crates.io-index
@@ -2369,7 +2369,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'getrandom'
           └── zylos-verification v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'gimli'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:262:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:262:1
     │  
 262 │ ╭ gimli 0.32.3 registry+https://github.com/rust-lang/crates.io-index
 263 │ │ gimli 0.34.0 registry+https://github.com/rust-lang/crates.io-index
@@ -2409,7 +2409,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'gimli'
                       └── sentry v0.46.2 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'h2'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:279:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:279:1
     │  
 279 │ ╭ h2 0.3.27 registry+https://github.com/rust-lang/crates.io-index
 280 │ │ h2 0.4.20 registry+https://github.com/rust-lang/crates.io-index
@@ -2493,7 +2493,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'h2'
       └── reqwest v0.12.28 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'hashbrown'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:283:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:283:1
     │  
 283 │ ╭ hashbrown 0.12.3 registry+https://github.com/rust-lang/crates.io-index
 284 │ │ hashbrown 0.14.5 registry+https://github.com/rust-lang/crates.io-index
@@ -3006,7 +3006,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'hashbrown'
               └── wasmtime-internal-wit-bindgen v36.0.21 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'hashlink'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:287:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:287:1
     │  
 287 │ ╭ hashlink 0.9.1 registry+https://github.com/rust-lang/crates.io-index
 288 │ │ hashlink 0.10.0 registry+https://github.com/rust-lang/crates.io-index
@@ -3065,7 +3065,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'hashlink'
               └── sqlx-macros-core v0.8.6 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'heck'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:289:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:289:1
     │  
 289 │ ╭ heck 0.4.1 registry+https://github.com/rust-lang/crates.io-index
 290 │ │ heck 0.5.0 registry+https://github.com/rust-lang/crates.io-index
@@ -3360,7 +3360,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'heck'
               └── wiggle v36.0.21 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'http'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:297:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:297:1
     │  
 297 │ ╭ http 0.2.12 registry+https://github.com/rust-lang/crates.io-index
 298 │ │ http 1.5.0 registry+https://github.com/rust-lang/crates.io-index
@@ -3525,7 +3525,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'http'
           └── tauri-runtime-wry v2.12.3 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'http-body'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:299:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:299:1
     │  
 299 │ ╭ http-body 0.4.6 registry+https://github.com/rust-lang/crates.io-index
 300 │ │ http-body 1.1.0 registry+https://github.com/rust-lang/crates.io-index
@@ -3631,7 +3631,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'http-body'
           └── zylos-live-comm v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'hyper'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:305:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:305:1
     │  
 305 │ ╭ hyper 0.14.32 registry+https://github.com/rust-lang/crates.io-index
 306 │ │ hyper 1.12.0 registry+https://github.com/rust-lang/crates.io-index
@@ -3711,7 +3711,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'hyper'
       └── wiremock v0.6.5 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'hyper-rustls'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:308:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:308:1
     │  
 308 │ ╭ hyper-rustls 0.24.2 registry+https://github.com/rust-lang/crates.io-index
 309 │ │ hyper-rustls 0.27.10 registry+https://github.com/rust-lang/crates.io-index
@@ -3747,7 +3747,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'hyper-rustls'
           └── zylos-vlm-ocr v0.1.0
 
 warning[duplicate]: found 2 duplicate entries for crate 'indexmap'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:327:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:327:1
     │  
 327 │ ╭ indexmap 1.9.3 registry+https://github.com/rust-lang/crates.io-index
 328 │ │ indexmap 2.14.2 registry+https://github.com/rust-lang/crates.io-index
@@ -4159,7 +4159,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'indexmap'
           └── wasmtime-internal-wit-bindgen v36.0.21 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'linux-raw-sys'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:379:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:379:1
     │  
 379 │ ╭ linux-raw-sys 0.4.15 registry+https://github.com/rust-lang/crates.io-index
 380 │ │ linux-raw-sys 0.12.1 registry+https://github.com/rust-lang/crates.io-index
@@ -4325,7 +4325,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'linux-raw-sys'
               └── zbus v6.2.1 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'miniz_oxide'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:400:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:400:1
     │  
 400 │ ╭ miniz_oxide 0.8.9 registry+https://github.com/rust-lang/crates.io-index
 401 │ │ miniz_oxide 0.9.1 registry+https://github.com/rust-lang/crates.io-index
@@ -4380,7 +4380,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'miniz_oxide'
               └── tray-icon v0.25.1 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'nom'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:415:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:415:1
     │  
 415 │ ╭ nom 7.1.3 registry+https://github.com/rust-lang/crates.io-index
 416 │ │ nom 8.0.0 registry+https://github.com/rust-lang/crates.io-index
@@ -4402,7 +4402,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'nom'
                           └── zylos-gateway v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'object'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:449:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:449:1
     │  
 449 │ ╭ object 0.37.3 registry+https://github.com/rust-lang/crates.io-index
 450 │ │ object 0.40.0 registry+https://github.com/rust-lang/crates.io-index
@@ -4435,7 +4435,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'object'
                   └── sentry v0.46.2 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'proc-macro-crate'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:508:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:508:1
     │  
 508 │ ╭ proc-macro-crate 1.3.1 registry+https://github.com/rust-lang/crates.io-index
 509 │ │ proc-macro-crate 2.0.0 registry+https://github.com/rust-lang/crates.io-index
@@ -4572,7 +4572,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'proc-macro-crate'
                   └── zbus_macros v5.19.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'r-efi'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:527:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:527:1
     │  
 527 │ ╭ r-efi 5.3.0 registry+https://github.com/rust-lang/crates.io-index
 528 │ │ r-efi 6.0.0 registry+https://github.com/rust-lang/crates.io-index
@@ -5116,7 +5116,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'r-efi'
               └── zylos-verification v0.1.0 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'rand'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:529:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:529:1
     │  
 529 │ ╭ rand 0.8.8 registry+https://github.com/rust-lang/crates.io-index
 530 │ │ rand 0.9.5 registry+https://github.com/rust-lang/crates.io-index
@@ -5186,7 +5186,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'rand'
           └── zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'rand_chacha'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:532:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:532:1
     │  
 532 │ ╭ rand_chacha 0.3.1 registry+https://github.com/rust-lang/crates.io-index
 533 │ │ rand_chacha 0.9.0 registry+https://github.com/rust-lang/crates.io-index
@@ -5246,7 +5246,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'rand_chacha'
               └── sentry-core v0.46.2 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'rand_core'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:534:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:534:1
     │  
 534 │ ╭ rand_core 0.6.4 registry+https://github.com/rust-lang/crates.io-index
 535 │ │ rand_core 0.9.5 registry+https://github.com/rust-lang/crates.io-index
@@ -5902,7 +5902,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'rand_core'
           └── proptest v1.12.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'redox_users'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:546:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:546:1
     │  
 546 │ ╭ redox_users 0.4.6 registry+https://github.com/rust-lang/crates.io-index
 547 │ │ redox_users 0.5.3 registry+https://github.com/rust-lang/crates.io-index
@@ -5948,7 +5948,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'redox_users'
                       └── tauri v2.12.5 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'reqwest'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:552:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:552:1
     │  
 552 │ ╭ reqwest 0.11.27 registry+https://github.com/rust-lang/crates.io-index
 553 │ │ reqwest 0.12.28 registry+https://github.com/rust-lang/crates.io-index
@@ -5993,7 +5993,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'reqwest'
           └── zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'rustix'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:561:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:561:1
     │  
 561 │ ╭ rustix 0.38.44 registry+https://github.com/rust-lang/crates.io-index
 562 │ │ rustix 1.1.6 registry+https://github.com/rust-lang/crates.io-index
@@ -6157,7 +6157,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'rustix'
           └── zbus v6.2.1 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'rustls'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:564:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:564:1
     │  
 564 │ ╭ rustls 0.21.12 registry+https://github.com/rust-lang/crates.io-index
 565 │ │ rustls 0.23.46 registry+https://github.com/rust-lang/crates.io-index
@@ -6231,7 +6231,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'rustls'
           └── reqwest v0.12.28 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'rustls-webpki'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:568:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:568:1
     │  
 568 │ ╭ rustls-webpki 0.101.7 registry+https://github.com/rust-lang/crates.io-index
 569 │ │ rustls-webpki 0.103.16 registry+https://github.com/rust-lang/crates.io-index
@@ -6307,7 +6307,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'rustls-webpki'
               └── reqwest v0.12.28 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'serde_spanned'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:602:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:602:1
     │  
 602 │ ╭ serde_spanned 0.6.9 registry+https://github.com/rust-lang/crates.io-index
 603 │ │ serde_spanned 1.1.2 registry+https://github.com/rust-lang/crates.io-index
@@ -6517,7 +6517,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'serde_spanned'
           └── tauri-winres v0.3.7 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'socket2'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:628:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:628:1
     │  
 628 │ ╭ socket2 0.5.10 registry+https://github.com/rust-lang/crates.io-index
 629 │ │ socket2 0.6.5 registry+https://github.com/rust-lang/crates.io-index
@@ -6808,7 +6808,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'socket2'
           └── zbus v6.2.1 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'strsim'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:644:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:644:1
     │  
 644 │ ╭ strsim 0.10.0 registry+https://github.com/rust-lang/crates.io-index
 645 │ │ strsim 0.11.1 registry+https://github.com/rust-lang/crates.io-index
@@ -6882,7 +6882,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'strsim'
       └── tauri-build v2.7.4 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'syn'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:648:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:648:1
     │  
 648 │ ╭ syn 1.0.109 registry+https://github.com/rust-lang/crates.io-index
 649 │ │ syn 2.0.119 registry+https://github.com/rust-lang/crates.io-index
@@ -9020,7 +9020,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'syn'
       └── zvariant_utils v4.2.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'sync_wrapper'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:652:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:652:1
     │  
 652 │ ╭ sync_wrapper 0.1.2 registry+https://github.com/rust-lang/crates.io-index
 653 │ │ sync_wrapper 1.0.2 registry+https://github.com/rust-lang/crates.io-index
@@ -9090,7 +9090,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'sync_wrapper'
           └── (dev) zylos-soar v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'system-configuration'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:655:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:655:1
     │  
 655 │ ╭ system-configuration 0.5.1 registry+https://github.com/rust-lang/crates.io-index
 656 │ │ system-configuration 0.7.0 registry+https://github.com/rust-lang/crates.io-index
@@ -9159,7 +9159,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'system-configuration'
               └── (dev) zylos-vlm-ocr v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'system-configuration-sys'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:657:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:657:1
     │  
 657 │ ╭ system-configuration-sys 0.5.0 registry+https://github.com/rust-lang/crates.io-index
 658 │ │ system-configuration-sys 0.6.0 registry+https://github.com/rust-lang/crates.io-index
@@ -9230,7 +9230,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'system-configuration-sy
                   └── (dev) zylos-vlm-ocr v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'target-lexicon'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:664:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:664:1
     │  
 664 │ ╭ target-lexicon 0.12.16 registry+https://github.com/rust-lang/crates.io-index
 665 │ │ target-lexicon 0.13.6 registry+https://github.com/rust-lang/crates.io-index
@@ -9411,7 +9411,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'target-lexicon'
       └── wasmtime-internal-cranelift v36.0.21 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'thiserror'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:682:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:682:1
     │  
 682 │ ╭ thiserror 1.0.69 registry+https://github.com/rust-lang/crates.io-index
 683 │ │ thiserror 2.0.21 registry+https://github.com/rust-lang/crates.io-index
@@ -9772,7 +9772,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'thiserror'
       └── zylos-vlm-ocr v0.1.0
 
 warning[duplicate]: found 2 duplicate entries for crate 'thiserror-impl'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:684:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:684:1
     │  
 684 │ ╭ thiserror-impl 1.0.69 registry+https://github.com/rust-lang/crates.io-index
 685 │ │ thiserror-impl 2.0.21 registry+https://github.com/rust-lang/crates.io-index
@@ -10135,7 +10135,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'thiserror-impl'
           └── zylos-vlm-ocr v0.1.0
 
 warning[duplicate]: found 2 duplicate entries for crate 'tokio-rustls'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:696:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:696:1
     │  
 696 │ ╭ tokio-rustls 0.24.1 registry+https://github.com/rust-lang/crates.io-index
 697 │ │ tokio-rustls 0.26.6 registry+https://github.com/rust-lang/crates.io-index
@@ -10175,7 +10175,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'tokio-rustls'
       └── reqwest v0.12.28 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'toml'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:702:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:702:1
     │  
 702 │ ╭ toml 0.8.23 registry+https://github.com/rust-lang/crates.io-index
 703 │ │ toml 1.1.8+spec-1.1.0 registry+https://github.com/rust-lang/crates.io-index
@@ -10381,7 +10381,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'toml'
       └── tauri-winres v0.3.7 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'toml_datetime'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:704:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:704:1
     │  
 704 │ ╭ toml_datetime 0.6.11 registry+https://github.com/rust-lang/crates.io-index
 705 │ │ toml_datetime 1.1.2+spec-1.1.0 registry+https://github.com/rust-lang/crates.io-index
@@ -10620,7 +10620,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'toml_datetime'
                           └── zbus_macros v5.19.0 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'toml_edit'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:706:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:706:1
     │  
 706 │ ╭ toml_edit 0.19.15 registry+https://github.com/rust-lang/crates.io-index
 707 │ │ toml_edit 0.20.7 registry+https://github.com/rust-lang/crates.io-index
@@ -10924,7 +10924,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'toml_edit'
                       └── zbus_macros v5.19.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'tower-http'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:714:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:714:1
     │  
 714 │ ╭ tower-http 0.5.2 registry+https://github.com/rust-lang/crates.io-index
 715 │ │ tower-http 0.6.11 registry+https://github.com/rust-lang/crates.io-index
@@ -10971,7 +10971,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'tower-http'
       └── zylos-live-comm v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'wasm-encoder'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:771:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:771:1
     │  
 771 │ ╭ wasm-encoder 0.236.1 registry+https://github.com/rust-lang/crates.io-index
 772 │ │ wasm-encoder 0.262.0 registry+https://github.com/rust-lang/crates.io-index
@@ -11003,7 +11003,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'wasm-encoder'
                   └── zylos-sandbox v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'wasm-streams'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:773:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:773:1
     │  
 773 │ ╭ wasm-streams 0.4.2 registry+https://github.com/rust-lang/crates.io-index
 774 │ │ wasm-streams 0.5.0 registry+https://github.com/rust-lang/crates.io-index
@@ -11051,7 +11051,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'wasm-streams'
               └── zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'wast'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:794:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:794:1
     │  
 794 │ ╭ wast 35.0.2 registry+https://github.com/rust-lang/crates.io-index
 795 │ │ wast 262.0.0 registry+https://github.com/rust-lang/crates.io-index
@@ -11076,7 +11076,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'wast'
               └── zylos-sandbox v0.1.0 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'webpki-roots'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:802:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:802:1
     │  
 802 │ ╭ webpki-roots 0.25.4 registry+https://github.com/rust-lang/crates.io-index
 803 │ │ webpki-roots 0.26.11 registry+https://github.com/rust-lang/crates.io-index
@@ -11173,7 +11173,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'webpki-roots'
                   └── sqlx-macros-core v0.8.6 (*)
 
 warning[duplicate]: found 6 duplicate entries for crate 'windows-sys'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:827:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:827:1
     │  
 827 │ ╭ windows-sys 0.45.0 registry+https://github.com/rust-lang/crates.io-index
 828 │ │ windows-sys 0.48.0 registry+https://github.com/rust-lang/crates.io-index
@@ -11843,7 +11843,7 @@ warning[duplicate]: found 6 duplicate entries for crate 'windows-sys'
       └── zruntime v0.2.2 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows-targets'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:833:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:833:1
     │  
 833 │ ╭ windows-targets 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 834 │ │ windows-targets 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -12111,7 +12111,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows-targets'
           └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows_aarch64_gnullvm'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:839:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:839:1
     │  
 839 │ ╭ windows_aarch64_gnullvm 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 840 │ │ windows_aarch64_gnullvm 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -12383,7 +12383,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows_aarch64_gnullvm
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows_aarch64_msvc'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:843:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:843:1
     │  
 843 │ ╭ windows_aarch64_msvc 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 844 │ │ windows_aarch64_msvc 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -12655,7 +12655,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows_aarch64_msvc'
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows_i686_gnu'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:847:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:847:1
     │  
 847 │ ╭ windows_i686_gnu 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 848 │ │ windows_i686_gnu 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -12927,7 +12927,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows_i686_gnu'
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'windows_i686_gnullvm'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:851:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:851:1
     │  
 851 │ ╭ windows_i686_gnullvm 0.52.6 registry+https://github.com/rust-lang/crates.io-index
 852 │ │ windows_i686_gnullvm 0.53.1 registry+https://github.com/rust-lang/crates.io-index
@@ -13162,7 +13162,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'windows_i686_gnullvm'
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows_i686_msvc'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:853:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:853:1
     │  
 853 │ ╭ windows_i686_msvc 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 854 │ │ windows_i686_msvc 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -13434,7 +13434,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows_i686_msvc'
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows_x86_64_gnu'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:857:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:857:1
     │  
 857 │ ╭ windows_x86_64_gnu 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 858 │ │ windows_x86_64_gnu 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -13706,7 +13706,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows_x86_64_gnu'
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows_x86_64_gnullvm'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:861:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:861:1
     │  
 861 │ ╭ windows_x86_64_gnullvm 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 862 │ │ windows_x86_64_gnullvm 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -13978,7 +13978,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows_x86_64_gnullvm'
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 4 duplicate entries for crate 'windows_x86_64_msvc'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:865:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:865:1
     │  
 865 │ ╭ windows_x86_64_msvc 0.42.2 registry+https://github.com/rust-lang/crates.io-index
 866 │ │ windows_x86_64_msvc 0.48.5 registry+https://github.com/rust-lang/crates.io-index
@@ -14250,7 +14250,7 @@ warning[duplicate]: found 4 duplicate entries for crate 'windows_x86_64_msvc'
               └── wasmtime-wasi v36.0.21 (*)
 
 warning[duplicate]: found 3 duplicate entries for crate 'winnow'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:869:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:869:1
     │  
 869 │ ╭ winnow 0.5.40 registry+https://github.com/rust-lang/crates.io-index
 870 │ │ winnow 0.7.15 registry+https://github.com/rust-lang/crates.io-index
@@ -14572,7 +14572,7 @@ warning[duplicate]: found 3 duplicate entries for crate 'winnow'
           └── zvariant_derive v5.15.1 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'winreg'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:872:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:872:1
     │  
 872 │ ╭ winreg 0.50.0 registry+https://github.com/rust-lang/crates.io-index
 873 │ │ winreg 0.56.0 registry+https://github.com/rust-lang/crates.io-index
@@ -14598,7 +14598,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'winreg'
                   └── (build) zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'zbus'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:887:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:887:1
     │  
 887 │ ╭ zbus 5.19.0 registry+https://github.com/rust-lang/crates.io-index
 888 │ │ zbus 6.2.1 registry+https://github.com/rust-lang/crates.io-index
@@ -14617,7 +14617,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'zbus'
               └── zylos-desktop-app v0.1.0 (*)
 
 warning[duplicate]: found 2 duplicate entries for crate 'zbus_macros'
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:889:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:889:1
     │  
 889 │ ╭ zbus_macros 5.19.0 registry+https://github.com/rust-lang/crates.io-index
 890 │ │ zbus_macros 6.2.1 registry+https://github.com/rust-lang/crates.io-index
@@ -14638,7 +14638,7 @@ warning[duplicate]: found 2 duplicate entries for crate 'zbus_macros'
                   └── zylos-desktop-app v0.1.0 (*)
 
 error[unmaintained]: chrono is unmaintained
-   ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:98:1
+   ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:98:1
    │
 98 │ chrono 0.4.39 registry+https://github.com/rust-lang/crates.io-index
    │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ unmaintained advisory detected
@@ -14778,7 +14778,7 @@ error[unmaintained]: chrono is unmaintained
          └── zylos-gateway v0.1.0 (*)
 
 error[vulnerability]: h2 unbounded empty DATA frames
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:279:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:279:1
     │
 279 │ h2 0.3.27 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -14803,7 +14803,7 @@ error[vulnerability]: h2 unbounded empty DATA frames
       └── reqwest v0.11.27 (*)
 
 error[vulnerability]: `libsqlite3-sys` via C SQLite CVE-2026-119375
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:377:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:377:1
     │
 377 │ libsqlite3-sys 0.30.1 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -14865,7 +14865,7 @@ error[vulnerability]: `libsqlite3-sys` via C SQLite CVE-2026-119375
                   └── sqlx v0.8.6 (*)
 
 error[vulnerability]: `Debug` impls for client session values expose TLS secrets
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:564:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:564:1
     │
 564 │ rustls 0.21.12 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -14896,7 +14896,7 @@ error[vulnerability]: `Debug` impls for client session values expose TLS secrets
           └── reqwest v0.11.27 (*)
 
 error[vulnerability]: Unauthenticated ServerHello can downgrade later connections to classical key exchange
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:564:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:564:1
     │
 564 │ rustls 0.21.12 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -14942,7 +14942,7 @@ error[vulnerability]: Unauthenticated ServerHello can downgrade later connection
           └── reqwest v0.11.27 (*)
 
 error[vulnerability]: Name constraints for URI names were incorrectly accepted
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:568:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:568:1
     │
 568 │ rustls-webpki 0.101.7 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -14969,7 +14969,7 @@ error[vulnerability]: Name constraints for URI names were incorrectly accepted
               └── reqwest v0.11.27 (*)
 
 error[vulnerability]: Name constraints were accepted for certificates asserting a wildcard name
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:568:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:568:1
     │
 568 │ rustls-webpki 0.101.7 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -14997,7 +14997,7 @@ error[vulnerability]: Name constraints were accepted for certificates asserting 
               └── reqwest v0.11.27 (*)
 
 error[vulnerability]: Reachable panic in certificate revocation list parsing
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:568:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:568:1
     │
 568 │ rustls-webpki 0.101.7 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -15026,7 +15026,7 @@ error[vulnerability]: Reachable panic in certificate revocation list parsing
               └── reqwest v0.11.27 (*)
 
 error[vulnerability]: Certificate verification may accept distrusted intermediates
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:568:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:568:1
     │
 568 │ rustls-webpki 0.101.7 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected
@@ -15052,7 +15052,7 @@ error[vulnerability]: Certificate verification may accept distrusted intermediat
               └── reqwest v0.11.27 (*)
 
 error[vulnerability]: Bundled root certificates allow trust in distrusted emSign intermediates
-    ┌─ C:\Users\Paulo\zylos-wt\security/Cargo.lock:802:1
+    ┌─ C:\Users\<usuario>\zylos-wt\security/Cargo.lock:802:1
     │
 802 │ webpki-roots 0.25.4 registry+https://github.com/rust-lang/crates.io-index
     │ ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ security vulnerability detected

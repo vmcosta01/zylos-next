@@ -12,17 +12,26 @@ pub mod arquivos;
 pub mod codigo;
 pub mod computador;
 pub mod embutidas;
+pub mod fundo;
+pub mod grafo;
 pub mod idempotencia;
-pub use embutidas::{interna, DELEGAR, PERGUNTA, PLANO_ATUALIZAR, PLANO_ESCREVER};
+pub mod lsp;
+pub use embutidas::{
+    interna, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+};
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+
+/// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
+pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod pontos;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;

@@ -1,0 +1,188 @@
+# Exceções da quarentena de 72 h (cargo xtask quarentena, F35.11). Cada uma com motivo.
+# Apague as entradas quando a versão passar de 72 h no crates.io.
+
+[[excecao]]
+crate = "cranelift-assembler-x64"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-assembler-x64-meta"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-bforest"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-bitset"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-codegen"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-codegen-meta"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-codegen-shared"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-control"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-entity"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-frontend"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-isle"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-native"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "cranelift-srcgen"
+versao = "0.123.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "pulley-interpreter"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "pulley-macros"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-environ"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-asm-macros"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-cache"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-component-macro"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-component-util"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-cranelift"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-fiber"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-jit-debug"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-jit-icache-coherence"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-math"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-slab"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-unwinder"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-versioned-export-macros"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-winch"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-internal-wit-bindgen"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-wasi"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wasmtime-wasi-io"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wiggle"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wiggle-generate"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "wiggle-macro"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+
+[[excecao]]
+crate = "winch-codegen"
+versao = "36.0.24"
+motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
+

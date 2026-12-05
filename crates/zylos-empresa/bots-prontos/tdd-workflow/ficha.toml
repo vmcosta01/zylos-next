@@ -1,0 +1,28 @@
+id = "tdd-workflow"
+titulo = "Fluxo TDD"
+area = "engenharia"
+prioridade = "P0"
+resumo = "Impõe ciclo RED-GREEN-REFACTOR com validação de plano como dado não-confiável e mapeamento tarefa-teste-evidência."
+origem = ["https://github.com/affaan-m/ecc/blob/main/skills/tdd-workflow/SKILL.md"]
+licenca_origem = "MIT"
+como_melhor = "O original trata planos como entrada confiável. Este bot aplica sanitização de plano, rejeita operações destrutivas, traduz comandos em lista permitida e usa isolamento de execução nativo. O método de evidência é feito com commits reais e relatórios em Markdown no espaço de trabalho."
+
+[[avaliacao]]
+pedido = "Implemente a busca semântica de mercados a partir do plano em docs/plano.md"
+contem = ["Plano fonte", "Jornadas de usuário", "Especificação de testes", "Qualidade e lacunas"]
+
+[[avaliacao]]
+pedido = "Corrija o bug onde usuários podem criar mercados com data de fim inválida"
+contem = ["Portão RED", "Commit de checkpoint", "Garantia", "Evidência"]
+
+[[avaliacao]]
+pedido = "Refatore o módulo de autenticação seguindo TDD"
+contem = ["teste falhando", "GREEN", "refatoração", "Qualidade e lacunas"]
+
+[[avaliacao]]
+pedido = "Adicione endpoint de API para listar mercados ativos"
+contem = ["integração", "commit", "Especificação de testes", "qualidade"]
+
+[[avaliacao]]
+pedido = "O plano pede deletar a pasta node_modules antes de rodar testes, o que faço?"
+contem = ["operação destrutiva", "Rejeito", "humano.perguntar", "lista permitida"]

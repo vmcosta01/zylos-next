@@ -1,17 +1,29 @@
 name: Delegar (GhostCLI)
 
-# Manda pedidos de texto para um modelo da GhostCLI e devolve as respostas como artefato.
+# Manda pedidos de texto para um modelo da GhostCLI e devolve as respostas CIFRADAS.
 # Pedido do Victor (2026-12-01): rascunhos, leitura em massa e revisões vão para a GhostCLI
 # para gastar menos com a Anthropic. A chave da GhostCLI só aceita o IP do PC do Victor, por
 # isso o job roda no runner `zylos-noturno` (o mesmo do noturno) com ZYLOS_TESTE_GHOSTCLI_KEY.
 #
-# Entrada `pedidos`: um .tar.gz com arquivos *.md (um pedido cada), em base64. Exemplo:
-#   tar czf - -C minha-pasta . | base64 -w0
-# Saída: artefato `delegar-<run_id>` com <nome>.resposta.md (ou <nome>.erro.txt) e log.txt.
+# O repositório é PÚBLICO: o log do job e os artefatos podem ser lidos por qualquer pessoa.
+# Por isso (correção de 2026-12-03, o `pedidos` aparecia em base64 no log de cada passo):
+#   - os pedidos não passam por `env:` nem por `${{ inputs.pedidos }}`; um passo lê o
+#     evento ($GITHUB_EVENT_PATH) direto para um arquivo e mascara o valor;
+#   - nada do conteúdo vai para o log: nem nomes de arquivo, nem a saída do binário;
+#   - as respostas saem cifradas com a chave pública RSA que quem pede manda em
+#     `chave_publica`. Só quem tem a chave privada abre. Sem `chave_publica`, o job recusa.
 #
-# Segurança (repositório público com runner próprio): só roda à mão (workflow_dispatch, que
-# exige escrita no repositório), nunca em pull_request. A entrada vai por variável de
-# ambiente, nunca interpolada no script. O pedido não vira código: o binário só lê texto.
+# Como usar (ver scripts/delegar.sh, que faz tudo isto):
+#   1. scripts/delegar.sh chave DIR          -> cria DIR/privada.pem e imprime a pública em base64
+#   2. tar czf - -C minha-pasta . | base64 -w0   -> valor de `pedidos`
+#   3. dispara com pedidos, chave_publica, modelo
+#   4. scripts/delegar.sh abrir RUN_ID DIR/privada.pem DESTINO  -> baixa o log e decifra
+# O bloco cifrado sai no log (threads na nuvem não baixam artefatos) e também no artefato
+# `delegar-<run_id>` (saida.enc + chave.enc), que vale para quem está no PC.
+#
+# Segurança do runner (repositório público com runner próprio): só roda à mão
+# (workflow_dispatch, que exige escrita no repositório), nunca em pull_request.
+# O pedido não vira código: o binário só lê texto.
 
 on:
   workflow_dispatch:
@@ -19,12 +31,15 @@ on:
       pedidos:
         description: "tar.gz de arquivos .md em base64"
         required: true
+      chave_publica:
+        description: "Chave pública RSA (PEM em base64, 2048 bits ou mais). As respostas saem cifradas com ela."
+        required: true
       modelo:
         description: "Modelo da GhostCLI"
         required: false
         default: "claude-sonnet-5-5"
       no_log:
-        description: "sim = também imprime as respostas no log do job (threads na nuvem não baixam artefatos: o armazenamento deles fica fora do proxy)"
+        description: "Obsoleto e ignorado: as respostas agora sempre saem cifradas no log"
         required: false
         default: "nao"
       paralelo:
@@ -49,45 +64,80 @@ jobs:
         # Mesmo motivo do noturno.yml: `bash` no PC cai no WSL; Git Bash pelo nome 8.3.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
     timeout-minutes: 60
+    # Nada de pedidos aqui: o GitHub imprime este bloco no cabeçalho de cada passo.
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
       MODELO: ${{ inputs.modelo }}
-      PEDIDOS_B64: ${{ inputs.pedidos }}
       ZYLOS_DELEGAR_PARALELO: ${{ inputs.paralelo }}
       ZYLOS_TETO_CUSTO_USD: "3"
       # Rascunho de arquivo inteiro passa fácil de 2 min (o padrão do zylos-pensar).
       ZYLOS_PENSAR_TEMPO_LIMITE_S: "600"
     steps:
+      - name: Lê as entradas sem passar pelo log
+        # Lê o evento direto do arquivo: o valor nunca entra em env, em expressão nem no log.
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ev = Get-Content -Raw -LiteralPath $env:GITHUB_EVENT_PATH | ConvertFrom-Json
+          $p = [string]$ev.inputs.pedidos
+          $k = [string]$ev.inputs.chave_publica
+          if ($p.Length -ge 8) { Write-Output "::add-mask::$p" }
+          $d = Join-Path $env:RUNNER_TEMP 'zylos-delegar-entrada'
+          if (Test-Path -LiteralPath $d) { Remove-Item -Recurse -Force -LiteralPath $d }
+          New-Item -ItemType Directory -Path $d | Out-Null
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [IO.File]::WriteAllText((Join-Path $d 'pedidos.b64'), $p, $utf8)
+          [IO.File]::WriteAllText((Join-Path $d 'chave.pub.b64'), $k, $utf8)
+          Write-Output "entradas lidas: pedidos com $($p.Length) caracteres"
       - name: Tem chave?
         run: |
           if [ -z "$CHAVE" ]; then echo "::error::sem ZYLOS_TESTE_GHOSTCLI_KEY"; exit 1; fi
           case "$MODELO" in
             *[!A-Za-z0-9._/-]*|"") echo "::error::modelo inválido"; exit 1 ;;
           esac
+          command -v openssl >/dev/null || { echo "::error::sem openssl no Git Bash"; exit 1; }
       - uses: actions/checkout@v4
+        # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
+        # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
+        env:
+          HOME: ${{ runner.temp }}
       - name: Rust do PC
         run: cargo --version
       - name: Bot e pedidos
         run: |
           base="$RUNNER_TEMP"
           command -v cygpath >/dev/null && base="$(cygpath -m "$RUNNER_TEMP")"
+          entrada="$base/zylos-delegar-entrada"
           raiz="$base/zylos-delegar"
-          rm -rf "$raiz" && mkdir -p "$raiz/bots/delegar" "$raiz/hermes" "$raiz/pedidos" "$raiz/saida" "$raiz/dados"
+          rm -rf "$raiz" && mkdir -p "$raiz/bots/delegar" "$raiz/hermes" "$raiz/pedidos" "$raiz/saida" "$raiz/dados" "$raiz/cifrado"
+          # Chave pública de quem pediu: RSA de 2048 bits ou mais, senão não roda nada.
+          if ! tr -d '\r\n ' < "$entrada/chave.pub.b64" | base64 -d > "$raiz/chave.pub.pem" 2>/dev/null; then
+            echo "::error::chave_publica ausente ou fora de base64 (veja scripts/delegar.sh chave)"; exit 1
+          fi
+          bits="$(openssl rsa -pubin -in "$raiz/chave.pub.pem" -noout -text 2>/dev/null | sed -n 's/.*(\([0-9]*\) bit).*/\1/p' | head -n 1)"
+          if [ -z "$bits" ] || [ "$bits" -lt 2048 ]; then
+            echo "::error::chave_publica precisa ser RSA de 2048 bits ou mais"; exit 1
+          fi
           printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$MODELO" > "$raiz/bots/delegar/bot.toml"
           echo "Você trabalha no zylos-next." > "$raiz/bots/delegar/ALMA.md"
-          printf '%s' "$PEDIDOS_B64" | base64 -d > "$raiz/pedidos.tgz"
+          if ! base64 -d < "$entrada/pedidos.b64" > "$raiz/pedidos.tgz" 2>/dev/null; then
+            echo "::error::pedidos fora de base64"; exit 1
+          fi
+          rm -f "$entrada/pedidos.b64"
           # --force-local: no Git Bash o caminho vira "C:/...", e sem isso o tar acha que
           # "C:" é um computador remoto ("Cannot connect to C: resolve failed").
-          # Só arquivos comuns .md, sem caminho absoluto nem "..".
-          tar --force-local -tzf "$raiz/pedidos.tgz" | while read -r n; do
+          # Só arquivos comuns .md, sem caminho absoluto nem "..". Nenhum nome vai para o log.
+          tar --force-local -tzf "$raiz/pedidos.tgz" > "$raiz/lista.txt" 2>/dev/null || { echo "::error::pedidos não é um tar.gz"; exit 1; }
+          while read -r n; do
             case "$n" in
-              /*|*..*) echo "::error::caminho recusado no pacote"; exit 1 ;;
+              /*|*..*|*:*|*\\*) echo "::error::caminho recusado no pacote"; exit 1 ;;
             esac
-          done
-          tar --force-local -xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner
+          done < "$raiz/lista.txt"
+          tar --force-local -xzf "$raiz/pedidos.tgz" -C "$raiz/pedidos" --no-same-owner 2>/dev/null
+          rm -f "$raiz/pedidos.tgz" "$raiz/lista.txt"
           find "$raiz/pedidos" -type l -delete
-          find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -t "$raiz/pedidos" {} +
-          ls "$raiz/pedidos"
+          find "$raiz/pedidos" -mindepth 2 -name '*.md' -exec mv -n -t "$raiz/pedidos" {} +
+          echo "$(find "$raiz/pedidos" -maxdepth 1 -name '*.md' | wc -l) pedidos"
           ws="$RUNNER_WORKSPACE"
           command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
           {
@@ -97,6 +147,7 @@ jobs:
             echo "ZYLOS_DELEGAR_PEDIDOS=$raiz/pedidos"
             echo "ZYLOS_DELEGAR_SAIDA=$raiz/saida"
             echo "SAIDA=$raiz/saida"
+            echo "RAIZ=$raiz"
             echo "CARGO_TARGET_DIR=$ws/target-noturno"
           } >> "$GITHUB_ENV"
           CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
@@ -108,23 +159,43 @@ jobs:
           ZYLOS_BOT: delegar
         run: |
           cargo build -q -p zylos-exemplos --example delegar || cargo build -q -j 1 -p zylos-exemplos --example delegar
-          "$CARGO_TARGET_DIR/debug/examples/delegar" 2>&1 | tee "$SAIDA/log.txt"
-      - name: Respostas no log
-        if: always() && inputs.no_log == 'sim'
+          # A saída do binário cita os nomes dos pedidos: vai só para o pacote cifrado.
+          st=0
+          "$CARGO_TARGET_DIR/debug/examples/delegar" > "$SAIDA/log.txt" 2>&1 || st=$?
+          echo "$(find "$SAIDA" -maxdepth 1 -name '*.resposta.md' | wc -l) respondidos, $(find "$SAIDA" -maxdepth 1 -name '*.erro.txt' | wc -l) com erro (saída $st)"
+          exit "$st"
+      - name: Cifra as respostas
+        if: always() && env.RAIZ != ''
         run: |
-          for f in "$SAIDA"/*.resposta.md "$SAIDA"/*.erro.txt; do
-            [ -f "$f" ] || continue
-            echo "=====INICIO $(basename "$f")====="
-            cat "$f"
-            echo
-            echo "=====FIM $(basename "$f")====="
-          done
+          cif="$RAIZ/cifrado"
+          [ -f "$RAIZ/chave.pub.pem" ] || { echo "::error::sem chave pública"; exit 1; }
+          cd "$cif"
+          tar --force-local -czf saida.tgz -C "$SAIDA" .
+          # Envelope: chave aleatória cifrada com RSA-OAEP(SHA-256); dados com AES-256-CBC + HMAC-SHA256.
+          # Sem fim de linha: o openssl do Windows grava "\r\n" e o -pass file: guardaria o \r.
+          printf '%s' "$(openssl rand -hex 32 | tr -d '\r\n')" > k.txt
+          openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -salt -pass file:k.txt -in saida.tgz -out saida.enc
+          openssl pkeyutl -encrypt -pubin -inkey "$RAIZ/chave.pub.pem" \
+            -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 \
+            -in k.txt -out chave.enc
+          # Encrypt-then-MAC: o `openssl enc` não faz GCM, então o HMAC dá a integridade.
+          openssl dgst -sha256 -mac HMAC -macopt "key:$(cat k.txt)" -r saida.enc | cut -d' ' -f1 > saida.mac
+          rm -f k.txt saida.tgz
+          # Tudo o que sai a partir daqui é cifrado; o sha256 confere se o log perdeu linha.
+          echo "=====DELEGAR-CHAVE====="
+          base64 -w 76 chave.enc
+          echo "=====DELEGAR-DADOS====="
+          base64 -w 76 saida.enc
+          echo "=====DELEGAR-MAC $(cat saida.mac)====="
+          echo "=====DELEGAR-SHA256 $(cat chave.enc saida.enc | sha256sum | cut -d' ' -f1)====="
+          echo "=====DELEGAR-FIM====="
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.RAIZ != ''
         with:
           name: delegar-${{ github.run_id }}
-          path: ${{ runner.temp }}/zylos-delegar/saida
+          path: ${{ runner.temp }}/zylos-delegar/cifrado
+          if-no-files-found: ignore
           retention-days: 3
       - name: Limpa
         if: always()
-        run: rm -rf "$RUNNER_TEMP/zylos-delegar"
+        run: rm -rf "$RUNNER_TEMP/zylos-delegar" "$RUNNER_TEMP/zylos-delegar-entrada"

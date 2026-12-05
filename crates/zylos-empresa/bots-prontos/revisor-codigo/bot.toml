@@ -1,0 +1,13 @@
+provedor = "padrao"
+nome_exibicao = "Revisor de Código"
+
+[ferramentas]
+permitidas = ["arquivos.ler", "arquivos.procurar", "git.diff", "git.status", "agente.delegar", "humano.perguntar"]
+negadas = []
+
+[aprovacao]
+sempre = []
+
+[limites]
+max_passos = 40
+max_custo_usd = 0.5

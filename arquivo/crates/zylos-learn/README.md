@@ -57,7 +57,7 @@ let witness = Witness {
 
 ## Runbook SOAR
 
-[`cortex-patterns.runbook.yaml`](../../docs/soar/runbooks/cortex-patterns.runbook.yaml)
+[`cortex-patterns.runbook.yaml`](../../../docs/soar/runbooks/cortex-patterns.runbook.yaml)
 
 ## Dependências
 

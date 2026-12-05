@@ -1,0 +1,24 @@
+id = "arquiteto-workflows"
+titulo = "Arquiteto de Workflows"
+area = "engenharia"
+prioridade = "P0"
+resumo = "Mapeia árvores completas de workflow para sistemas, jornadas de usuário e interações entre agentes, cobrindo caminhos felizes, ramificações, exceções e handoffs."
+origem = ["https://github.com/msitarzewski/agency-agents/blob/main/specialized/specialized-workflow-architect.md"]
+licenca_origem = "MIT"
+como_melhor = "O original é prosa longa sem execução prática. O zylos transforma workflows em planos executáveis com plano.escrever, valida cada ramo com agente.delegar para subagentes especializados e mantém um registro cruzado de quatro visões. O original desenha; o zylos desenha e prova que funciona."
+
+[[avaliacao]]
+pedido = "Descubra todos os workflows do sistema de autenticação deste projeto"
+contem = ["REGISTRY.md", "WORKFLOW-", "Descoberta", "Premissas"]
+
+[[avaliacao]]
+pedido = "Especifique o workflow de checkout de pedido, incluindo o que acontece se o pagamento falhar"
+contem = ["ABORT_CLEANUP", "Contratos de Passagem", "Casos de Teste", "FALHA"]
+
+[[avaliacao]]
+pedido = "Valide se a especificação do workflow de criação de usuário está de acordo com o código"
+contem = ["agente.delegar", "validação", "divergências", "atualizada"]
+
+[[avaliacao]]
+pedido = "Mantenha o registro de workflows atualizado depois que eu implementei mudanças no fluxo de recuperação de senha"
+contem = ["REGISTRY.md", "atualizado", "Status", "Aprovado"]

@@ -110,6 +110,7 @@ async fn replay_recusa_candidato_e_pasta_vazia_da_zero_casos() {
         tokens: 0,
         rodada: 0,
         linhas_mudadas: 1,
+        componente: None,
     };
     let caso = zylos_evolucao::portao::CasoAval {
         id: "x".into(),
@@ -118,5 +119,5 @@ async fn replay_recusa_candidato_e_pasta_vazia_da_zero_casos() {
         marcas: vec![],
     };
     let e = av.rodar(&caso, Some(&c)).await.unwrap_err();
-    assert!(e.contains("modelo"), "{e}");
+    assert!(e.motivo.contains("modelo"), "{e}");
 }

@@ -5,6 +5,9 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+pub use crate::permissoes::{
+    casa_regra, casa_regra_restritiva, regra_cita, validar_regra, ModoPermissao,
+};
 use crate::texto::{self, ErroTexto};
 
 /// Tamanho máximo do `ALMA.md` (vai inteiro em cada pergunta e custa tokens).
@@ -119,6 +122,26 @@ pub struct SecaoModelos {
     /// Use um modelo diferente do principal. Sem ele, vale só o juiz heurístico.
     #[serde(default)]
     pub juiz: Option<String>,
+    /// Nível de raciocínio padrão do bot (F37.24): `baixo`, `medio`, `alto`, `muito_alto` ou
+    /// `maximo`. Sem ele, o padrão do provedor. O chat pode trocar por conversa.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raciocinio: Option<crate::raciocinio::NivelRaciocinio>,
+    /// Modo rápido ou de prioridade por padrão (F37.25), onde o provedor oferece. Custa mais
+    /// por token; o chat pode ligar ou desligar por mensagem.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapido: Option<bool>,
+    /// Modelos (`provedor/modelo`) que outros tenants podem escolher no chat além do
+    /// principal, das reservas e dos ajudantes (F37.23). O tenant da instalação escolhe
+    /// qualquer modelo configurado.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permitidos: Vec<String>,
+    /// Conselheiro (F37.9): modelo forte consultado só nos momentos difíceis, pela ferramenta
+    /// `conselheiro.perguntar` e sozinho depois de 2 falhas de ferramenta seguidas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
+    /// Quantas consultas ao conselheiro por execução (padrão 3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro_max: Option<u32>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -143,6 +166,10 @@ pub struct SecaoEspaco {
     /// na pasta real pede aprovação.
     #[serde(default)]
     pub somente_leitura: bool,
+    /// F37.2: não ler `ZYLOS.md`, `AGENTS.md`, `CLAUDE.md` nem as regras da pasta (nem o
+    /// `ZYLOS.md` da pasta de dados do zylos).
+    #[serde(default)]
+    pub ignorar_instrucoes: bool,
 }
 
 /// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).
@@ -164,6 +191,9 @@ pub struct SecaoLimites {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Quantos subagentes (`agente.delegar`) uma execução do bot pode criar ao todo
+    /// (padrão 10; 0 desliga a delegação).
+    pub max_subagentes: Option<u32>,
 }
 
 /// `[aprovacao]` do `bot.toml`: ferramentas que sempre ou nunca pedem aprovação humana.
@@ -187,6 +217,14 @@ pub struct SecaoAprovacao {
     /// enviar para fora, segredos, irreversível, regra `sempre`) vão sempre para a pessoa.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisor: Option<String>,
+    /// Modo de permissão (37.4): `manual`, `aceitar_edicoes` (padrão, o comportamento de
+    /// sempre), `plano`, `automatico` ou `sem_perguntar`. A execução pode trocar de modo.
+    #[serde(default, skip_serializing_if = "ModoPermissao::e_padrao")]
+    pub modo: ModoPermissao,
+    /// Regras que negam a chamada em qualquer modo, sem perguntar (37.4). Aceitam argumentos:
+    /// `arquivos.escrever(caminho: src/**)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub negar: Vec<String>,
 }
 
 /// `[aprovacao] ao_expirar`.
@@ -233,7 +271,7 @@ pub struct SecaoEgress {
 }
 
 /// Os tipos que o `[egress]` aceita (os mesmos de `zylos_egress::varredura::Tipo`).
-pub const TIPOS_EGRESS: [&str; 8] = [
+pub const TIPOS_EGRESS: [&str; 9] = [
     "segredo",
     "chave_api",
     "cpf",
@@ -242,6 +280,7 @@ pub const TIPOS_EGRESS: [&str; 8] = [
     "email",
     "telefone",
     "iban",
+    "senha",
 ];
 
 impl SecaoEgress {
@@ -263,7 +302,9 @@ fn egress_bloquear() -> Vec<String> {
 }
 
 fn egress_aprovar() -> Vec<String> {
-    ["cpf", "cnpj", "cartao", "iban"].map(String::from).to_vec()
+    ["cpf", "cnpj", "cartao", "iban", "senha"]
+        .map(String::from)
+        .to_vec()
 }
 
 impl Default for SecaoEgress {
@@ -386,6 +427,15 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
     let cfg: BotToml = toml::from_str(&txt)
         .map_err(|e| ErroBot::MalFeito(format!("bot.toml inválido: {}", e.message())))?;
     cfg.egress.validar().map_err(ErroBot::MalFeito)?;
+    for r in cfg
+        .aprovacao
+        .sempre
+        .iter()
+        .chain(&cfg.aprovacao.nunca)
+        .chain(&cfg.aprovacao.negar)
+    {
+        validar_regra(r).map_err(|m| ErroBot::MalFeito(format!("[aprovacao] regra {r:?}: {m}")))?;
+    }
     let alma = ler_arquivo(&pasta.join("ALMA.md"), LIMITE_ALMA, "ALMA.md")?;
     let modelo = cfg
         .modelo
@@ -671,13 +721,14 @@ mod testes_agente {
         std::fs::create_dir(&p).unwrap();
         std::fs::write(
             p.join("bot.toml"),
-            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
+            "provedor = \"anthropic\"\n[ferramentas]\npermitidas = [\"web.*\"]\n[limites]\nmax_passos = 7\nmax_custo_usd = 0.5\nmax_subagentes = 3\n[aprovacao]\nsempre = [\"codigo.executar\"]\n",
         )
         .unwrap();
         std::fs::write(p.join("ALMA.md"), "oi").unwrap();
         let b = carregar(d.path(), "ag").unwrap();
         assert!(b.agente.ferramentas.permite("web.ler"));
         assert_eq!(b.agente.limites.max_passos, Some(7));
+        assert_eq!(b.agente.limites.max_subagentes, Some(3));
         assert_eq!(b.agente.limites.max_custo_usd, Some(0.5));
         assert_eq!(
             b.agente.aprovacao.sempre,
@@ -694,11 +745,11 @@ mod testes_agente {
         assert!(b.agente.egress.aprovar.is_empty());
         std::fs::write(
             p.join("bot.toml"),
-            "provedor = \"x\"\n[egress]\nbloquear = [\"senha\"]\n",
+            "provedor = \"x\"\n[egress]\nbloquear = [\"placa_de_carro\"]\n",
         )
         .unwrap();
         assert!(
-            matches!(carregar(d.path(), "ag"), Err(ErroBot::MalFeito(m)) if m.contains("senha"))
+            matches!(carregar(d.path(), "ag"), Err(ErroBot::MalFeito(m)) if m.contains("placa_de_carro"))
         );
         std::fs::write(
             p.join("bot.toml"),

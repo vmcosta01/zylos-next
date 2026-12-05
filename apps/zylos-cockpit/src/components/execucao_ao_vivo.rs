@@ -38,6 +38,8 @@ pub struct Pergunta {
 pub struct AoVivo {
     pub execucao_id: String,
     pub texto: String,
+    /// O raciocínio que o modelo mostrou (F37.24), dobrado na tela.
+    pub raciocinio: String,
     pub ferramentas: Vec<Cartao>,
     /// Chamadas à espera de aprovação (nome e argumentos).
     pub aprovacao: Option<Vec<(String, String)>>,
@@ -93,6 +95,14 @@ impl AoVivo {
             }
             "TEXT_MESSAGE_CONTENT" => self
                 .texto
+                .push_str(ev["delta"].as_str().unwrap_or_default()),
+            "REASONING_MESSAGE_START" => {
+                if !self.raciocinio.is_empty() {
+                    self.raciocinio.push_str("\n\n");
+                }
+            }
+            "REASONING_MESSAGE_CONTENT" => self
+                .raciocinio
                 .push_str(ev["delta"].as_str().unwrap_or_default()),
             "TOOL_CALL_START" => self.ferramentas.push(Cartao {
                 id: s(ev, "toolCallId"),
@@ -180,6 +190,45 @@ impl AoVivo {
                         }
                     }
                     "zylos.delegou" => self.subagentes.push((s(v, "perfil"), s(v, "execucaoId"))),
+                    // Um subagente parou esperando a pessoa (B7): o pedido aparece aqui, e
+                    // decidir/responder nesta execução chega a ele.
+                    "zylos.subagente_aguardando" => {
+                        let pendentes = v["pendentes"].as_array().cloned().unwrap_or_default();
+                        let pergunta = pendentes.iter().find(|c| c["nome"] == "humano.perguntar");
+                        match (s(v, "estado").as_str(), pergunta) {
+                            ("aguardando_resposta", Some(c)) => {
+                                let a = &c["argumentos"];
+                                self.pergunta = Some(Pergunta {
+                                    texto: format!("({}) {}", s(v, "bot"), s(a, "pergunta")),
+                                    opcoes: a["opcoes"]
+                                        .as_array()
+                                        .into_iter()
+                                        .flatten()
+                                        .filter_map(|o| o.as_str().map(str::to_string))
+                                        .collect(),
+                                    campos: a["campos"].as_array().cloned().unwrap_or_default(),
+                                })
+                            }
+                            _ => {
+                                let bot = s(v, "bot");
+                                self.aprovacao = Some(
+                                    pendentes
+                                        .iter()
+                                        .map(|c| {
+                                            (
+                                                format!("{bot}: {}", s(c, "nome")),
+                                                c["argumentos"].to_string(),
+                                            )
+                                        })
+                                        .collect(),
+                                )
+                            }
+                        }
+                    }
+                    "zylos.subagente_retomou" => {
+                        self.aprovacao = None;
+                        self.pergunta = None;
+                    }
                     "zylos.decidido" => {
                         self.aprovacao = None;
                         self.pergunta = None;
@@ -315,6 +364,20 @@ async fn acao(id: &str, acao: &str, corpo: Value) -> Result<(), String> {
 }
 
 /// Barra, cartões, aprovação e pergunta da execução em andamento.
+/// O raciocínio do modelo, fechado por padrão (como no app do Claude): abre com um clique.
+#[component]
+pub fn RaciocinioDobrado(texto: String) -> impl IntoView {
+    view! {
+        <details class="reasoning-card">
+            <summary>
+                <i class="ph ph-brain" aria-hidden="true"></i>
+                " " {crate::t!("Raciocínio do modelo", "Model reasoning")}
+            </summary>
+            <div class="reasoning-text">{texto}</div>
+        </details>
+    }
+}
+
 #[component]
 pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
     let resposta = RwSignal::new(String::new());
@@ -357,6 +420,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 }
             })
             .collect_view();
+        let id_execucao = e.execucao_id.clone();
         let aprovacao = e.aprovacao.clone().map(|chamadas| {
             let lista = chamadas
                 .into_iter()
@@ -370,6 +434,11 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                         <button class="btn btn-primary" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": true}))>{crate::t!("Aprovar", "Approve")}</button>
                         <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "recusado no cockpit"}))>{crate::t!("Recusar", "Reject")}</button>
                     </div>
+                    // F37.4: com a execução parada, dá para trocar o modo antes de decidir.
+                    <details class="trocar-modo">
+                        <summary>{crate::t!("Trocar o modo de permissão", "Change the permission mode")}</summary>
+                        <crate::components::seletor_modo::TrocarModoExecucao id=id_execucao modo_atual=None />
+                    </details>
                 </div>
             }
         });
@@ -479,6 +548,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                         <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>{crate::t!("Parar", "Stop")}</button>
                     })}
                 </div>
+                {(!e.raciocinio.is_empty()).then(|| view! { <RaciocinioDobrado texto=e.raciocinio.clone() /> })}
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
                 {fontes}
                 {plano}
@@ -552,6 +622,44 @@ mod tests {
             &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto"}}),
         );
         assert_eq!(e.texto_final(), "pronto");
+    }
+
+    #[test]
+    fn pedido_do_subagente_aparece_na_mae() {
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            Some(1),
+            &json!({"type": "CUSTOM", "name": "zylos.subagente_aguardando", "value": {
+                "execucaoId": "f1", "bot": "revisor", "estado": "aguardando_aprovacao",
+                "pendentes": [{"id": "c1", "nome": "arquivos.escrever", "argumentos": {"caminho": "a.txt"}}]
+            }}),
+        );
+        let a = e.aprovacao.clone().unwrap();
+        assert_eq!(a[0].0, "revisor: arquivos.escrever");
+        assert!(a[0].1.contains("a.txt"));
+        e.aplicar(
+            Some(2),
+            &json!({"type": "CUSTOM", "name": "zylos.subagente_retomou", "value": {"execucaoId": "f1"}}),
+        );
+        assert!(e.aprovacao.is_none());
+    }
+
+    #[test]
+    fn raciocinio_fica_separado_do_texto() {
+        let mut e = AoVivo::novo("x");
+        for ev in [
+            json!({"type": "REASONING_START", "messageId": "r1"}),
+            json!({"type": "REASONING_MESSAGE_START", "messageId": "r1"}),
+            json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": "r1", "delta": "somo"}),
+            json!({"type": "REASONING_MESSAGE_START", "messageId": "r2"}),
+            json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": "r2", "delta": "confiro"}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "4"}),
+        ] {
+            e.aplicar(None, &ev);
+        }
+        assert_eq!(e.raciocinio, "somo\n\nconfiro");
+        assert_eq!(e.texto, "4");
     }
 
     #[test]

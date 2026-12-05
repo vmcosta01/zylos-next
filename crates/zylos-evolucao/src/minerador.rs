@@ -30,7 +30,8 @@ use zylos_regressao::{Caso, Contrato};
 
 use crate::evolucao::Pastas;
 use crate::portao::{
-    classificar_falha, placar, Avaliador, Candidato, CasoAval, Regras, Rodagem, TipoFalha,
+    classificar_falha, placar, Avaliador, AvaliadorIndisponivel, Candidato, CasoAval, Regras,
+    Rodagem, TipoFalha,
 };
 
 /// Fração aproximada dos grupos que vai para o separado (`heldout`): 52/256 ≈ 20%.
@@ -60,7 +61,7 @@ pub fn texto_da_falha(e: &Execucao) -> String {
                     .iter()
                     .filter_map(|p| match p {
                         Parte::Texto { texto } => Some(texto.as_str()),
-                        Parte::Imagem { .. } => None,
+                        Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),
@@ -242,18 +243,18 @@ impl Avaliador for ReplayHermetico {
         &self,
         caso: &CasoAval,
         candidato: Option<&Candidato>,
-    ) -> Result<Rodagem, String> {
+    ) -> Result<Rodagem, AvaliadorIndisponivel> {
         if let Some(c) = candidato {
-            return Err(format!(
+            return Err(AvaliadorIndisponivel::new(format!(
                 "o replay hermético mede só o harness de agora; o candidato {} ({:?}) precisa \
                  de avaliador com modelo",
                 c.id, c.superficie
-            ));
+            )));
         }
         let c = self
             .casos
             .get(&caso.id)
-            .ok_or_else(|| format!("caso {} não carregado", caso.id))?;
+            .ok_or_else(|| AvaliadorIndisponivel::new(format!("caso {} não carregado", caso.id)))?;
         let r = zylos_regressao::rodar_caso(c).await;
         Ok(Rodagem {
             passou: r.veredito.passou,
@@ -282,7 +283,7 @@ pub async fn saude(pastas: &Pastas, k: u32) -> Result<Saude, String> {
         k: k.max(1),
         ..Regras::default()
     };
-    let p = placar(&av, &casos, None, &r).await?;
+    let p = placar(&av, &casos, None, &r).await;
     let separados: std::collections::BTreeSet<&str> = casos
         .iter()
         .filter(|c| c.separado)
