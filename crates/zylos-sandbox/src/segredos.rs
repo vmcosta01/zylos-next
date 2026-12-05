@@ -162,6 +162,15 @@ pub fn host_casa(padrao: &str, host: &str) -> bool {
 
     if padrao.starts_with("*.") {
         let sufixo = &padrao[1..]; // inclui o ponto: ".x.com"
+        // `*.` sozinho (ou com rótulo vazio) não vale: liberaria qualquer host com ponto.
+        let dominio = &sufixo[1..];
+        if dominio.is_empty()
+            || dominio
+                .split('.')
+                .any(|r| r.is_empty() || !r.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        {
+            return false;
+        }
         host_limpo.ends_with(sufixo) && host_limpo.len() > sufixo.len()
     } else {
         padrao == host_limpo
@@ -269,6 +278,9 @@ mod testes {
         assert!(!host_casa("*.openai.com", "notopenai.com"));
         assert!(host_casa("API.OPENAI.COM", "api.openai.com"));
         assert!(host_casa("api.openai.com", "API.OPENAI.COM:443"));
+        assert!(!host_casa("*.", "qualquer.coisa"));
+        assert!(!host_casa("*. ", "qualquer.coisa"));
+        assert!(!host_casa("*..com", "x..com"));
     }
 
     #[test]
