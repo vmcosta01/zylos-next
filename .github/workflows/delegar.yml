@@ -1,4 +1,7 @@
 name: Delegar (GhostCLI)
+# O rótulo (aleatório, escolhido por quem dispara) vai no nome da execução: com várias frentes
+# disparando juntas, é assim que o scripts/delegar.sh acha a SUA execução, e não a de outra.
+run-name: Delegar (GhostCLI) ${{ inputs.rotulo }}
 
 # Manda pedidos de texto para um modelo da GhostCLI e devolve as respostas CIFRADAS.
 # Pedido do Victor (2026-12-01): rascunhos, leitura em massa e revisões vão para a GhostCLI
@@ -46,6 +49,10 @@ on:
         description: "Pedidos ao mesmo tempo"
         required: false
         default: "4"
+      rotulo:
+        description: "Rótulo aleatório para achar esta execução (só letras e números)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
