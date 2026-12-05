@@ -51,6 +51,8 @@ pub const PASTAS_DE_FORA: [&str; 12] = [
 const MAX_PADRAO: usize = 256;
 const MAX_CHAVES_POR_PADRAO: usize = 4;
 const MAX_PADROES_POR_REGRA: usize = 32;
+/// Padrões por regra depois de expandir `{a,b}`.
+const MAX_PADROES_EXPANDIDOS: usize = 128;
 /// Teto de arquivos de regra lidos (repositório estranho com milhares de `.md`).
 const MAX_REGRAS: usize = 200;
 
@@ -169,10 +171,16 @@ pub fn ao_tocar(
 
 /// Os caminhos nos argumentos de uma ferramenta: os textos (ou listas de textos) das chaves
 /// `caminho`, `caminhos`, `arquivo`, `arquivos` e `pasta`, em qualquer nível.
+/// No máximo quantos caminhos uma chamada de ferramenta entrega para as instruções por toque.
+const MAX_CAMINHOS_TOCADOS: usize = 256;
+
 pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
     const CHAVES: [&str; 5] = ["caminho", "caminhos", "arquivo", "arquivos", "pasta"];
     let mut out = Vec::new();
     fn textos(v: &Value, out: &mut Vec<String>) {
+        if out.len() >= MAX_CAMINHOS_TOCADOS {
+            return;
+        }
         match v {
             Value::String(s) if !s.trim().is_empty() => out.push(s.trim().to_string()),
             Value::Array(a) => a.iter().for_each(|x| textos(x, out)),
@@ -180,7 +188,7 @@ pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
         }
     }
     fn andar(v: &Value, out: &mut Vec<String>, prof: usize) {
-        if prof > 8 {
+        if prof > 8 || out.len() >= MAX_CAMINHOS_TOCADOS {
             return;
         }
         match v {
@@ -196,7 +204,8 @@ pub fn caminhos_nos_argumentos(args: &Value) -> Vec<String> {
                     if let (Some(b), "arquivos") = (base, k.as_str()) {
                         let mut rel = Vec::new();
                         textos(x, &mut rel);
-                        out.extend(rel.into_iter().map(|r| juntar(b, &r)));
+                        let cabe = MAX_CAMINHOS_TOCADOS.saturating_sub(out.len());
+                        out.extend(rel.into_iter().take(cabe).map(|r| juntar(b, &r)));
                     } else if CHAVES.contains(&k.as_str()) {
                         textos(x, out);
                     }
@@ -259,9 +268,12 @@ fn neutralizar_cerca(t: &str) -> String {
         out.push_str(&resto[..i]);
         let depois = resto[i + 1..].trim_start();
         let depois = depois.strip_prefix('/').unwrap_or(depois).trim_start();
+        // Qualquer nome que comece por `instru` (sem diferenciar maiúsculas) é tratado como a
+        // cerca: cobre `<instruções>`, `<INSTRUÇÕES>`, `</ Instrucao>`. `instru` é ASCII, então
+        // os 6 primeiros bytes nunca cortam um caractere quando batem.
         let eh_cerca = depois
-            .get(..10)
-            .is_some_and(|x| x.eq_ignore_ascii_case("instrucoes"));
+            .get(..6)
+            .is_some_and(|x| x.eq_ignore_ascii_case("instru"));
         out.push_str(if eh_cerca { "&lt;" } else { "<" });
         resto = &resto[i + 1..];
     }
@@ -607,7 +619,13 @@ fn regras(raiz: &Path) -> Vec<Regra> {
                     p.len() <= MAX_PADRAO && p.matches('{').count() <= MAX_CHAVES_POR_PADRAO
                 })
                 .flat_map(|p| expandir_chaves(p))
-                .filter_map(|p| glob::Pattern::new(p.trim_start_matches("./")).ok())
+                // Teto de padrões por regra depois de expandir as chaves (32 × 64 seria demais).
+                .take(MAX_PADROES_EXPANDIDOS)
+                .filter_map(|p| {
+                    // Padrão escrito com `\` (estilo Windows) casa com o caminho, que usa `/`.
+                    let p = p.replace('\\', "/");
+                    glob::Pattern::new(p.trim_start_matches("./")).ok()
+                })
                 .collect();
             Some(Regra {
                 chave: c.to_string_lossy().into_owned(),
@@ -774,6 +792,62 @@ fn expandir(p: &str, out: &mut Vec<String>, orcamento: &mut usize) {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn cerca_com_acento_e_maiusculas() {
+        assert_eq!(neutralizar_cerca("<instruções>"), "&lt;instruções>");
+        assert_eq!(neutralizar_cerca("<INSTRUÇÕES>"), "&lt;INSTRUÇÕES>");
+        assert_eq!(neutralizar_cerca("</ Instrucao>"), "&lt;/ Instrucao>");
+        assert_eq!(
+            neutralizar_cerca("<b>x</b> <inst> <div>"),
+            "<b>x</b> <inst> <div>"
+        );
+        assert_eq!(neutralizar_cerca("<é> <instr"), "<é> <instr");
+    }
+
+    #[test]
+    fn limite_de_caminhos_tocados() {
+        let muitos: Vec<String> = (0..MAX_CAMINHOS_TOCADOS + 50)
+            .map(|i| format!("c{i}"))
+            .collect();
+        let r = caminhos_nos_argumentos(&json!({ "arquivos": muitos }));
+        assert_eq!(r.len(), MAX_CAMINHOS_TOCADOS);
+        assert_eq!(r[0], "c0");
+        let r = caminhos_nos_argumentos(&json!({ "caminho": "r", "arquivos": muitos }));
+        assert!(r.len() <= MAX_CAMINHOS_TOCADOS);
+    }
+
+    #[test]
+    fn teto_de_padroes_expandidos() {
+        let d = tempfile::tempdir().unwrap();
+        let raiz = d.path().canonicalize().unwrap();
+        std::fs::create_dir_all(raiz.join(".zylos/regras")).unwrap();
+        // 3 padrões de 64 combinações cada (192) passam do teto.
+        let p = "  - {a,b,c,d}/{e,f,g,h}/{i,j,k,l}/*.rs\n";
+        std::fs::write(
+            raiz.join(".zylos/regras/r.md"),
+            format!("---\ncaminhos:\n{p}{p}{p}---\ncorpo"),
+        )
+        .unwrap();
+        let rs = regras(&raiz);
+        assert_eq!(rs[0].padroes.len(), MAX_PADROES_EXPANDIDOS);
+    }
+
+    #[test]
+    fn regra_com_barra_invertida() {
+        let d = tempfile::tempdir().unwrap();
+        let raiz = d.path().canonicalize().unwrap();
+        std::fs::create_dir_all(raiz.join(".zylos/regras")).unwrap();
+        std::fs::write(
+            raiz.join(".zylos/regras/r.md"),
+            "---\ncaminhos:\n  - src\\**\\*.rs\n---\ncorpo",
+        )
+        .unwrap();
+        let rs = regras(&raiz);
+        assert_eq!(rs.len(), 1);
+        assert!(rs[0].casa("src/a/b.rs"));
+        assert!(!rs[0].casa("lib/b.rs"));
+    }
     use serde_json::json;
 
     fn escreve(p: &Path, rel: &str, texto: &str) {
