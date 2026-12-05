@@ -153,7 +153,8 @@ impl GitLocal {
         self.repo.join(".zylos-fila")
     }
 
-    fn git_em(&self, dir: &Path, args: &[&str]) -> Result<String, ErroGit> {
+    /// Comando git com a identidade e as opções da fila (sem prompt, sem editor).
+    fn comando_git(&self, dir: &Path, args: &[&str]) -> Command {
         let mut c = Command::new("git");
         c.current_dir(dir)
             .args([
@@ -173,7 +174,14 @@ impl GitLocal {
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_EDITOR", "true")
             .stdin(Stdio::null());
-        let s = c.output().map_err(|e| ErroGit::Io("git".into(), e))?;
+        c
+    }
+
+    fn git_em(&self, dir: &Path, args: &[&str]) -> Result<String, ErroGit> {
+        let s = self
+            .comando_git(dir, args)
+            .output()
+            .map_err(|e| ErroGit::Io("git".into(), e))?;
         let mut saida = String::from_utf8_lossy(&s.stdout).into_owned();
         if !s.status.success() {
             saida.push_str(&String::from_utf8_lossy(&s.stderr));
@@ -432,6 +440,107 @@ impl GitLocal {
         self.wt(&["push", "--quiet", &self.remoto, &destino])?;
         Ok(ramo)
     }
+
+    /// Como `git_em` no clone, mas devolve (código de saída, stdout) sem tratar código
+    /// diferente de zero como erro. Só falha se o git não rodar.
+    fn git_bruto(&self, args: &[&str]) -> Result<(i32, String), ErroGit> {
+        let s = self
+            .comando_git(&self.repo, args)
+            .output()
+            .map_err(|e| ErroGit::Io("git".into(), e))?;
+        Ok((
+            s.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&s.stdout).into_owned(),
+        ))
+    }
+
+    /// Trechos em conflito entre o master e o ramo de um PR, sem tocar na worktree.
+    ///
+    /// Usa `git merge-tree --write-tree` (git >= 2.38), que monta a junção só no banco de
+    /// objetos. Sem conflito devolve texto vazio. Com conflito, devolve os blocos `<<<<<<<` …
+    /// `>>>>>>>` (com 3 linhas de contexto) de até 8 arquivos, cada um sob `### <caminho>`,
+    /// sem segredos e com no máximo 12000 caracteres.
+    pub fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
+        self.buscar()?;
+        let principal = self.ref_remota(&self.principal);
+        let ramo = self.ref_remota(&pr.ramo);
+        let args = ["merge-tree", "--write-tree", "--name-only", &principal, &ramo];
+        let (codigo, saida) = self.git_bruto(&args)?;
+        match codigo {
+            0 => return Ok(String::new()),
+            1 => {}
+            _ => {
+                return Err(ErroGit::Falhou {
+                    args: args.join(" "),
+                    saida: format!(
+                        "código {codigo}: {}",
+                        mascarar(&cortar_fim(saida.trim(), 2000), &self.segredos)
+                    ),
+                })
+            }
+        }
+        let mut linhas = saida.lines();
+        let Some(oid) = linhas.next().map(str::trim).filter(|l| !l.is_empty()) else {
+            return Err(ErroGit::Falhou {
+                args: args.join(" "),
+                saida: "conflito sem o oid da árvore".into(),
+            });
+        };
+        let mut texto = String::new();
+        for caminho in linhas
+            .take_while(|l| !l.trim().is_empty())
+            .take(MAX_ARQUIVOS_CONFLITO)
+        {
+            let (cod, conteudo) = self.git_bruto(&["show", &format!("{oid}:{caminho}")])?;
+            if cod != 0 {
+                texto.push_str(&format!("### {caminho}
+(não consegui ler: git show saiu com {cod})
+"));
+                continue;
+            }
+            let blocos = blocos_com_contexto(&conteudo, 3);
+            if !blocos.is_empty() {
+                texto.push_str(&format!("### {caminho}\n{blocos}\n"));
+            }
+        }
+        // Mascara antes de cortar: um segredo partido no corte não escaparia da máscara.
+        let limpo = mascarar(&texto, &self.segredos);
+        Ok(mascarar(&cortar_fim(&limpo, TETO_TRECHOS), &self.segredos))
+    }
+}
+
+/// Máximo de arquivos em conflito lidos por PR.
+const MAX_ARQUIVOS_CONFLITO: usize = 8;
+
+/// Teto de caracteres dos trechos em conflito.
+const TETO_TRECHOS: usize = 12000;
+
+/// Só os blocos de conflito (`<<<<<<<` até `>>>>>>>`, inclusive) com `contexto` linhas antes e
+/// depois. Blocos cujos contextos se sobrepõem ou encostam viram um trecho só (sem repetir
+/// linhas); trechos separados ficam divididos por uma linha `...`. Sem marcadores: vazio.
+fn blocos_com_contexto(texto: &str, contexto: usize) -> String {
+    let linhas: Vec<&str> = texto.lines().collect();
+    let mut trechos: Vec<(usize, usize)> = Vec::new();
+    let mut abertura = None;
+    for (i, l) in linhas.iter().enumerate() {
+        if l.starts_with("<<<<<<<") {
+            abertura = Some(i);
+        } else if l.starts_with(">>>>>>>") {
+            if let Some(a) = abertura.take() {
+                let ini = a.saturating_sub(contexto);
+                let fim = (i + contexto + 1).min(linhas.len());
+                match trechos.last_mut() {
+                    Some(ultimo) if ini <= ultimo.1 => ultimo.1 = ultimo.1.max(fim),
+                    _ => trechos.push((ini, fim)),
+                }
+            }
+        }
+    }
+    trechos
+        .iter()
+        .map(|&(ini, fim)| linhas[ini..fim].join("\n"))
+        .collect::<Vec<_>>()
+        .join("\n...\n")
 }
 
 /// Teto da saída guardada de cada pipe do teste (o fim é o que interessa).
@@ -600,5 +709,110 @@ mod testes_ambiente {
         assert!(casa.is_dir());
         assert_eq!(std::fs::read_dir(&casa).expect("ler").count(), 0);
         assert!(raiz.path().join("vizinho.txt").exists());
+    }
+}
+
+#[cfg(test)]
+mod testes_trechos {
+    use super::*;
+
+    #[test]
+    fn um_bloco_traz_tres_linhas_de_contexto() {
+        let t = "l0\nl1\nl2\nl3\n<<<<<<< a\nx\n=======\ny\n>>>>>>> b\nl4\nl5\nl6\nl7\n";
+        assert_eq!(
+            blocos_com_contexto(t, 3),
+            "l1\nl2\nl3\n<<<<<<< a\nx\n=======\ny\n>>>>>>> b\nl4\nl5\nl6"
+        );
+    }
+
+    #[test]
+    fn blocos_proximos_nao_duplicam_linhas() {
+        let t = "a\n<<<<<<<\nx\n=======\ny\n>>>>>>>\nc\nd\n<<<<<<<\np\n=======\nq\n>>>>>>>\ne\n";
+        let r = blocos_com_contexto(t, 3);
+        assert_eq!(r.matches("c\n").count(), 1);
+        assert_eq!(r.matches("d\n").count(), 1);
+        assert!(!r.contains("..."));
+        assert_eq!(r.lines().count(), t.lines().count());
+    }
+
+    #[test]
+    fn blocos_distantes_ficam_separados() {
+        let meio = "m\n".repeat(10);
+        let t = format!("<<<<<<<\nx\n>>>>>>>\n{meio}<<<<<<<\ny\n>>>>>>>\n");
+        let r = blocos_com_contexto(&t, 3);
+        assert_eq!(r.matches("\n...\n").count(), 1);
+        assert_eq!(r.matches('m').count(), 6);
+    }
+
+    #[test]
+    fn sem_marcadores_e_vazio() {
+        assert_eq!(blocos_com_contexto("a\nb\n", 3), "");
+    }
+
+    fn git_teste(dir: &Path, args: &[&str]) -> (i32, String) {
+        let s = Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+            .args(["-c", "core.autocrlf=false"])
+            .args(args)
+            .output()
+            .expect("rodar git");
+        (
+            s.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&s.stdout).into_owned(),
+        )
+    }
+
+    /// git >= 2.38 (merge-tree --write-tree).
+    fn git_novo() -> bool {
+        let (_, v) = git_teste(Path::new("."), &["--version"]);
+        let nums: Vec<u32> = v
+            .split_whitespace()
+            .nth(2)
+            .unwrap_or("")
+            .split('.')
+            .take(2)
+            .filter_map(|n| n.parse().ok())
+            .collect();
+        matches!(nums.as_slice(), [maior, menor] if (*maior, *menor) >= (2, 38))
+    }
+
+    #[test]
+    fn merge_tree_mostra_o_bloco_sem_tocar_na_pasta() {
+        if !git_novo() {
+            eprintln!("pulado: merge-tree --write-tree pede git >= 2.38");
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let r = dir.path();
+        let escrever = |t: &str| std::fs::write(r.join("a.txt"), t).expect("escrever");
+        let ok = |args: &[&str]| assert_eq!(git_teste(r, args).0, 0, "git {args:?}");
+        ok(&["init", "-q", "-b", "master"]);
+        escrever("um\ndois\ntres\nquatro\ncinco\n");
+        ok(&["add", "a.txt"]);
+        ok(&["commit", "-qm", "base"]);
+        ok(&["checkout", "-qb", "ramo"]);
+        escrever("um\ndois\nDO-RAMO\nquatro\ncinco\n");
+        ok(&["commit", "-qam", "ramo"]);
+        ok(&["checkout", "-q", "master"]);
+        escrever("um\ndois\nDO-MASTER\nquatro\ncinco\n");
+        ok(&["commit", "-qam", "master"]);
+
+        let (cod, saida) = git_teste(
+            r,
+            &["merge-tree", "--write-tree", "--name-only", "master", "ramo"],
+        );
+        assert_eq!(cod, 1, "esperava conflito: {saida}");
+        let mut linhas = saida.lines();
+        let oid = linhas.next().expect("oid");
+        let caminhos: Vec<&str> = linhas.take_while(|l| !l.trim().is_empty()).collect();
+        assert_eq!(caminhos, ["a.txt"]);
+        let (_, conteudo) = git_teste(r, &["show", &format!("{oid}:a.txt")]);
+        let b = blocos_com_contexto(&conteudo, 3);
+        assert!(b.contains("<<<<<<<") && b.contains(">>>>>>>"), "{b}");
+        assert!(b.contains("DO-MASTER") && b.contains("DO-RAMO"), "{b}");
+        // A pasta continua no master, sem marcadores.
+        let disco = std::fs::read_to_string(r.join("a.txt")).expect("ler");
+        assert!(!disco.contains("<<<<<<<"));
     }
 }
