@@ -3233,3 +3233,27 @@ async fn limites_do_ambiente_vao_no_comeco_so_com_o_que_vale() {
     let vistos = c.vistos.lock().unwrap()[0].clone();
     assert!(!format!("{vistos:?}").contains(limites_ambiente::MARCA));
 }
+
+#[tokio::test]
+async fn revisor_automatico_nao_libera_o_que_o_juiz_mandou_para_a_pessoa() {
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "n1",
+            "notas.anotar",
+            json!({"texto": "pão", "arriscada": true, "motivo_risco": "vai para fora"}),
+        )]),
+        texto("anotei"),
+    ]);
+    let (r, feitas) = com_anotar();
+    let (j, _) = juiz_fixo(false);
+    let (rev, n) = revisor_fixo(true);
+    let a = Agente::novo(c, r).com_juiz_risco(j).com_revisor(rev);
+    let e = a.executar(pedido("anota"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty());
+    assert_eq!(
+        *n.lock().unwrap(),
+        0,
+        "a opinião do juiz é piso: o revisor nem vê"
+    );
+}
