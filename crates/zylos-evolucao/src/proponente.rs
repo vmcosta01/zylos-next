@@ -368,6 +368,7 @@ mod testes {
                     saida: 40,
                     cache_lido: 0,
                     cache_escrito: 0,
+                    rapido: false,
                 }),
             })
         }
