@@ -844,4 +844,130 @@ mod tests {
         assert!(t.contains("#5 espera o seu sim"));
         assert_eq!(Relatorio::default().texto(), "Nada a fazer na fila agora.");
     }
+
+    // --- Revisor de conflito na rodada (tarefa 4) ---
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct RepoFalso {
+        trechos: String,
+    }
+
+    impl Bancada for RepoFalso {
+        fn testar(&mut self, _prefixo: &[Pr], _lote: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+
+    impl Repositorio for RepoFalso {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _sha: &str, _numero: u64) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(self.trechos.clone())
+        }
+    }
+
+    struct RevisorFalso {
+        chamadas: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl RevisorConflito for RevisorFalso {
+        fn custo_estimado(&self) -> f64 {
+            0.05
+        }
+        fn nome(&self) -> String {
+            "falso".into()
+        }
+        async fn revisar(&self, _pr: &Pr, _trechos: &str) -> Result<(String, f64), String> {
+            self.chamadas.fetch_add(1, Ordering::SeqCst);
+            Ok(("EXPLICAÇÃO".into(), 0.05))
+        }
+    }
+
+    fn revisor_falso() -> RevisorFalso {
+        RevisorFalso {
+            chamadas: AtomicUsize::new(0),
+        }
+    }
+
+    #[tokio::test]
+    async fn conflito_ganha_explicacao_e_soma_o_gasto() {
+        let repo = RepoFalso {
+            trechos: "### a.rs\n<<<<<<< x\n>>>>>>> y".into(),
+        };
+        let rev = revisor_falso();
+        let mut estado = Estado::default();
+        let mut r = Relatorio::default();
+        let extra = explicar_conflito(
+            &repo,
+            &rev,
+            &mut estado,
+            &cfg(),
+            &pr("dono", "x"),
+            "2026-12-05",
+            &mut r,
+        )
+        .await
+        .expect("explicação");
+        assert!(extra.contains("EXPLICAÇÃO"));
+        assert!(extra.contains("nada foi aplicado"));
+        assert!((estado.gasto_do_dia("2026-12-05") - 0.05).abs() < 1e-9);
+        assert_eq!(rev.chamadas.load(Ordering::SeqCst), 1);
+        assert!(r.erros.is_empty());
+    }
+
+    #[tokio::test]
+    async fn teto_gasto_nao_chama_o_revisor() {
+        let repo = RepoFalso {
+            trechos: "### a.rs\n<<<<<<< x".into(),
+        };
+        let rev = revisor_falso();
+        let mut estado = Estado::default();
+        estado.gastar("2026-12-05", 1.99);
+        let mut r = Relatorio::default();
+        let extra = explicar_conflito(
+            &repo,
+            &rev,
+            &mut estado,
+            &cfg(),
+            &pr("dono", "x"),
+            "2026-12-05",
+            &mut r,
+        )
+        .await
+        .expect("frase do teto");
+        assert!(extra.contains("teto de gasto do dia acabou"));
+        assert_eq!(rev.chamadas.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn sem_trechos_ou_sem_revisor_nao_anexa_nada() {
+        let vazio = RepoFalso {
+            trechos: "  ".into(),
+        };
+        let rev = revisor_falso();
+        let mut estado = Estado::default();
+        let mut r = Relatorio::default();
+        let p = pr("dono", "x");
+        assert!(
+            explicar_conflito(&vazio, &rev, &mut estado, &cfg(), &p, "d", &mut r)
+                .await
+                .is_none()
+        );
+        assert_eq!(rev.chamadas.load(Ordering::SeqCst), 0);
+        let cheio = RepoFalso {
+            trechos: "<<<<<<<".into(),
+        };
+        assert!(
+            explicar_conflito(&cheio, &SemRevisor, &mut estado, &cfg(), &p, "d", &mut r)
+                .await
+                .is_none()
+        );
+        assert!(r.erros.is_empty(), "SemRevisor não é erro");
+    }
 }
