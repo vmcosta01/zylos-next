@@ -55,3 +55,12 @@ requisição 4xx/5xx) o começo do texto que a pessoa vê e a situação: **real
 | Documentos | `tab-documentos` | `GET /api/v1/documentos/colecoes` 200 | ok | real | Documentos Atualizar Embeddings: hash-512 Coleção Adicionar documento Importar um rastreamento Reindexar Buscar Documentos em documentos |
 | Tokens e cofre | `tab-tokens` | `GET /api/v1/cofre` 200<br>`GET /api/v1/tokens` 200 | ok | real | Tokens pessoais Atualizar Para a CLI (zylos-cli login), scripts e clientes MCP. O valor aparece uma vez só. Validade (dias) Só leitura Criar |
 | Preferências | `tab-preferencias` | `GET /api/v1/provedores/padrao` 200<br>`GET /api/v1/provedores` 200<br>`GET /api/v1/sistema/busca` 200<br>`GET /api/v1/sistema/executores` 200 | ok | real | Preferências Assistente inicial Passa de novo por provedor, modelo, busca e primeiro bot. Abrir o assistente Aparência e idioma Idioma Portu |
+
+## Aba sem rota não aparece (F39.76)
+
+`apps/zylos-cockpit/abas_rotas.txt` diz a rota GET principal de cada aba (só rota sem
+parâmetro; `-` para aba local). O teste `toda_aba_tem_rota_no_gateway` (gateway,
+`tests/e2e_integration.rs`) reprova se alguma rota não existe no roteador real. Ao subir, o
+gateway confere a lista com OPTIONS no próprio roteador (sem rodar handler) e responde em
+`GET /api/v1/rotas/abas` quais abas faltam; a barra lateral do cockpit esconde essas abas. Gateway
+antigo, sem essa rota, mostra todas.

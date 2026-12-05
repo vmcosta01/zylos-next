@@ -38,8 +38,28 @@ use zylos_pensar::{Config, ErroPensar, LIMITE_PERGUNTA};
 pub const MAX_GUARDADAS: usize = 500;
 
 /// Eventos AG-UI guardados por execução (para replay); acima disto, os novos são descartados
-/// menos o fim.
+/// menos o fim e os essenciais (F39.78), com um marcador `zylos.eventos_cortados`.
 pub const MAX_EVENTOS: usize = 10_000;
+
+/// Folga, depois de `MAX_EVENTOS`, só para eventos essenciais.
+pub const MAX_EVENTOS_ESSENCIAIS: usize = 1_000;
+
+/// Evento sem o qual o painel trava ou fica errado: fim, pedido de aprovação, pergunta e
+/// mudança de espera de subagente.
+fn evento_essencial(ev: &Value) -> bool {
+    zylos_agente::agui::e_fim(ev)
+        || (ev["type"] == "CUSTOM"
+            && matches!(
+                ev["name"].as_str(),
+                Some(
+                    "zylos.aprovacao_pendente"
+                        | "zylos.pergunta"
+                        | "zylos.decidido"
+                        | "zylos.subagente_aguardando"
+                        | "zylos.subagente_retomou"
+                )
+            ))
+}
 
 pub(crate) struct Entrada {
     id: String,
@@ -131,10 +151,28 @@ impl Entrada {
                 let desde = v.len();
                 let mut aceitos = Vec::new();
                 for ev in novos {
-                    if v.len() < MAX_EVENTOS || zylos_agente::agui::e_fim(&ev) {
-                        aceitos.push(ev.clone());
-                        v.push(ev);
+                    let n = v.len();
+                    let aceita = n < MAX_EVENTOS
+                        || zylos_agente::agui::e_fim(&ev)
+                        || (evento_essencial(&ev) && n < MAX_EVENTOS + MAX_EVENTOS_ESSENCIAIS);
+                    if !aceita {
+                        // Quem acompanha fica sabendo, uma vez, que daqui em diante faltam eventos.
+                        let marcado = v[MAX_EVENTOS.min(n)..]
+                            .iter()
+                            .any(|e| e["name"] == "zylos.eventos_cortados");
+                        if !marcado {
+                            let m = serde_json::json!({
+                                "type": "CUSTOM",
+                                "name": "zylos.eventos_cortados",
+                                "value": {"a_partir": n, "limite": MAX_EVENTOS},
+                            });
+                            aceitos.push(m.clone());
+                            v.push(m);
+                        }
+                        continue;
                     }
+                    aceitos.push(ev.clone());
+                    v.push(ev);
                 }
                 (desde, aceitos, v.len())
             }
@@ -3648,6 +3686,55 @@ mod tests {
             &st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap()
         ));
         assert!(acme.perfil("matematica.calcular").is_some());
+    }
+
+    /// F39.78: passado o teto, o painel ainda recebe aprovação, pergunta e fim, e fica
+    /// sabendo (uma vez) que faltam eventos.
+    #[test]
+    fn eventos_acima_do_teto_guardam_os_essenciais_e_avisam() {
+        let e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: "s".into(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+        });
+        let delta =
+            serde_json::json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "a"});
+        let cheio = vec![delta.clone(); MAX_EVENTOS];
+        let ent = Entrada::nova(e, None, None, cheio);
+        let aprovacao =
+            serde_json::json!({"type": "CUSTOM", "name": "zylos.aprovacao_pendente", "value": {}});
+        let fim = serde_json::json!({"type": "RUN_FINISHED"});
+        ent.registrar(vec![
+            delta.clone(),
+            aprovacao.clone(),
+            delta.clone(),
+            fim.clone(),
+        ]);
+        let v = ent.eventos.lock().unwrap();
+        let resto: Vec<_> = v[MAX_EVENTOS..]
+            .iter()
+            .map(|e| {
+                e["name"]
+                    .as_str()
+                    .or(e["type"].as_str())
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
+        assert_eq!(
+            resto,
+            vec![
+                "zylos.eventos_cortados",
+                "zylos.aprovacao_pendente",
+                "RUN_FINISHED"
+            ]
+        );
+        assert_eq!(v[MAX_EVENTOS]["value"]["a_partir"], MAX_EVENTOS);
+        assert!(!evento_essencial(&delta));
     }
 
     #[test]

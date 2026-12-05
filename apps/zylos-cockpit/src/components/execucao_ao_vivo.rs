@@ -2,7 +2,7 @@
 //! pergunta, gasto e botão parar.
 //!
 //! Lê o fluxo AG-UI de `GET /api/v1/execucoes/:id/eventos` (EventSource, que reconecta
-//! sozinho com `Last-Event-ID`). [`AoVivo::aplicar`] é a parte pura (testada fora do
+//! sozinho com `Last-Event-ID`; se o navegador desistir, reabrimos com `?desde=`, F39.78). [`AoVivo::aplicar`] é a parte pura (testada fora do
 //! navegador); [`acompanhar`] liga o EventSource; [`PainelAoVivo`] desenha.
 
 use leptos::prelude::*;
@@ -314,31 +314,59 @@ pub fn bonito(json: &str) -> String {
         .unwrap_or_else(|| json.to_string())
 }
 
+/// F39.78: espera antes de reabrir o fluxo que o navegador largou (1 s, 2 s, 4 s, 8 s, 16 s,
+/// depois 30 s).
+pub fn atraso_reconexao_ms(tentativa: u32) -> u32 {
+    if tentativa >= 5 {
+        30_000
+    } else {
+        1_000 << tentativa
+    }
+}
+
+/// Caminho do fluxo da execução, continuando depois do evento `desde` (0 = do começo).
+pub fn caminho_eventos(id_codificado: &str, desde: usize) -> String {
+    if desde > 0 {
+        format!("/api/v1/execucoes/{id_codificado}/eventos?desde={desde}")
+    } else {
+        format!("/api/v1/execucoes/{id_codificado}/eventos")
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod navegador {
     use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
     use wasm_bindgen::prelude::*;
     use wasm_bindgen::JsCast;
 
-    /// Abre o EventSource da execução e aplica cada evento em `estado`. Fecha no fim e chama
-    /// `ao_terminar` uma vez.
-    pub fn acompanhar(
+    /// Abre o EventSource continuando do último evento visto. O navegador reconecta sozinho
+    /// quando a conexão cai, mas desiste (CLOSED) se a reconexão volta com erro, como no
+    /// gateway reiniciando: aí reabrimos com espera crescente (F39.78).
+    fn abrir(
         estado: RwSignal<Option<AoVivo>>,
-        ao_terminar: impl Fn(AoVivo) + 'static,
+        ao_terminar: Rc<dyn Fn(AoVivo)>,
+        terminou: Rc<Cell<bool>>,
+        tentativa: Rc<Cell<u32>>,
     ) -> Result<(), String> {
-        let id = estado
+        let (id, desde) = estado
             .get_untracked()
-            .map(|e| e.execucao_id)
+            .map(|e| (e.execucao_id, e.vistos))
             .ok_or("sem execução")?;
         let base = crate::gateway_config::gateway_base().ok_or("gateway não configurado")?;
-        let url = crate::auth::authed_url(&crate::gateway_config::join_url(
-            &base,
-            &format!("/api/v1/execucoes/{}/eventos", crate::auth::url_encode(&id)),
-        ));
+        let caminho = caminho_eventos(&crate::auth::url_encode(&id), desde);
+        let url = crate::auth::authed_url(&crate::gateway_config::join_url(&base, &caminho));
         let es = web_sys::EventSource::new(&url).map_err(|e| format!("{e:?}"))?;
-        let es2 = es.clone();
-        let terminou = std::rc::Rc::new(std::cell::Cell::new(false));
+
+        let (es2, t2, fim2, tent2) = (
+            es.clone(),
+            terminou.clone(),
+            ao_terminar.clone(),
+            tentativa.clone(),
+        );
         let on_message = Closure::wrap(Box::new(move |ev: web_sys::MessageEvent| {
+            tent2.set(0);
             let Some(dados) = ev.data().as_string() else {
                 return;
             };
@@ -353,15 +381,58 @@ mod navegador {
             });
             let atual = estado.get_untracked();
             if let Some(e) = atual.filter(|e| e.fim.is_some()) {
-                if !terminou.replace(true) {
+                if !t2.replace(true) {
                     es2.close();
-                    ao_terminar(e);
+                    fim2(e);
                 }
             }
         }) as Box<dyn FnMut(web_sys::MessageEvent)>);
         es.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
         on_message.forget();
+
+        let es3 = es.clone();
+        let on_error = Closure::wrap(Box::new(move |_ev: web_sys::Event| {
+            if es3.ready_state() != web_sys::EventSource::CLOSED || terminou.get() {
+                return;
+            }
+            // Painel fechado ou outra execução na tela: não reabre (vale também na hora do
+            // timer, porque a tela pode mudar durante a espera).
+            let id = id.clone();
+            let mesma = move || {
+                estado
+                    .get_untracked()
+                    .is_some_and(|e| e.execucao_id == id && e.fim.is_none())
+            };
+            if !mesma() {
+                return;
+            }
+            let t = tentativa.get();
+            tentativa.set(t.saturating_add(1));
+            let (fim3, t3, tent3) = (ao_terminar.clone(), terminou.clone(), tentativa.clone());
+            gloo_timers::callback::Timeout::new(atraso_reconexao_ms(t), move || {
+                if !t3.get() && mesma() {
+                    let _ = abrir(estado, fim3, t3, tent3);
+                }
+            })
+            .forget();
+        }) as Box<dyn FnMut(web_sys::Event)>);
+        es.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+        on_error.forget();
         Ok(())
+    }
+
+    /// Abre o EventSource da execução e aplica cada evento em `estado`. Fecha no fim e chama
+    /// `ao_terminar` uma vez.
+    pub fn acompanhar(
+        estado: RwSignal<Option<AoVivo>>,
+        ao_terminar: impl Fn(AoVivo) + 'static,
+    ) -> Result<(), String> {
+        abrir(
+            estado,
+            Rc::new(ao_terminar),
+            Rc::new(Cell::new(false)),
+            Rc::new(Cell::new(0)),
+        )
     }
 }
 
@@ -588,6 +659,28 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconexao_espera_cada_vez_mais_ate_30_s() {
+        let v: Vec<u32> = (0..8).map(atraso_reconexao_ms).collect();
+        assert_eq!(
+            v,
+            [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]
+        );
+        assert_eq!(atraso_reconexao_ms(u32::MAX), 30_000);
+    }
+
+    #[test]
+    fn reconexao_continua_do_ultimo_evento() {
+        assert_eq!(
+            caminho_eventos("a%2Fb", 0),
+            "/api/v1/execucoes/a%2Fb/eventos"
+        );
+        assert_eq!(
+            caminho_eventos("x", 42),
+            "/api/v1/execucoes/x/eventos?desde=42"
+        );
+    }
     use serde_json::json;
 
     #[test]

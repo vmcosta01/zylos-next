@@ -1740,7 +1740,8 @@ impl Agente {
         let mut cortado = String::new();
         let mut lembrou_fundo = false;
         // F39.14: perto do fim de custo, passos ou tempo, o modelo é avisado uma vez para fechar.
-        let mut avisou_fechamento = false;
+        // Na volta depois de uma pausa (aprovação, pergunta) o aviso já dado não se repete.
+        let mut avisou_fechamento = e.passos.iter().any(|p| p.detalhe["aviso"] == "fechamento");
         // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
         let mut compactou_por_falha = false;
         loop {
@@ -1836,7 +1837,11 @@ impl Agente {
                         .terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
                         .await;
                 }
-                Some(Ok(Ok(r))) => r,
+                Some(Ok(Ok(r))) => {
+                    // Contexto que enche de novo mais adiante ganha outra compactação.
+                    compactou_por_falha = false;
+                    r
+                }
             };
             let mut resposta = resposta;
 
