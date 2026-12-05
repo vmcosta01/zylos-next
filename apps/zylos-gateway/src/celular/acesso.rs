@@ -185,8 +185,10 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
                     "o papel deste aparelho não permite; mude no PC",
                 );
             }
+            let metodo = req.method().clone();
             req.extensions_mut().insert(a);
             let resp = next.run(req).await;
+            let resp = so_campos_da_visao(&metodo, &caminho, resp).await;
             cortar_stream_ao_revogar(resp, st.store.clone(), token)
         }
         Autenticacao::Pendente { id, conferencia }
@@ -211,12 +213,49 @@ pub async fn so_celular(State(st): State<RelayState>, mut req: Request, next: Ne
 
 /// Confere o token no banco fora do executor (o SQLite bloqueia).
 async fn conferir(store: std::sync::Arc<RelayStore>, token: String) -> Autenticacao {
+    conferir_firme(store, token)
+        .await
+        .unwrap_or(Autenticacao::Invalido)
+}
+
+/// Como [`conferir`], mas `None` quando o banco falhou (não dá para saber o estado).
+async fn conferir_firme(store: std::sync::Arc<RelayStore>, token: String) -> Option<Autenticacao> {
     let agora = crate::relay_api::agora();
     tokio::task::spawn_blocking(move || store.authenticate(&token, agora))
         .await
         .ok()
         .and_then(Result::ok)
-        .unwrap_or(Autenticacao::Invalido)
+}
+
+/// Maior corpo JSON que passa pela visão remota (38.4).
+const MAX_CORPO_VISAO: usize = 16 * 1024 * 1024;
+
+/// Resposta JSON de sucesso sai só com os campos da visão remota (38.4). Stream, texto e
+/// erro (status fora de 2xx) passam como vieram.
+async fn so_campos_da_visao(metodo: &Method, caminho: &str, resp: Response) -> Response {
+    let json = resp
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("application/json"));
+    if !json || !resp.status().is_success() {
+        return resp;
+    }
+    let (mut partes, corpo) = resp.into_parts();
+    let Ok(bytes) = axum::body::to_bytes(corpo, MAX_CORPO_VISAO).await else {
+        return recusar(
+            StatusCode::BAD_GATEWAY,
+            "resposta",
+            "resposta grande demais para o celular",
+        );
+    };
+    let Ok(valor) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return recusar(StatusCode::BAD_GATEWAY, "resposta", "resposta inválida");
+    };
+    let visto = super::visao::visao_remota(metodo, caminho, valor);
+    let novo = serde_json::to_vec(&visto).unwrap_or_else(|_| b"{}".to_vec());
+    partes.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(partes, axum::body::Body::from(novo))
 }
 
 /// Resposta de stream (`text/event-stream`) passa a reconferir o token a cada
@@ -231,7 +270,7 @@ fn cortar_stream_ao_revogar(
         .headers()
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|ct| ct.starts_with("text/event-stream"));
+        .is_some_and(|ct| ct.to_ascii_lowercase().starts_with("text/event-stream"));
     if !stream {
         return resp;
     }
@@ -244,11 +283,15 @@ fn cortar_stream_ao_revogar(
         loop {
             tokio::select! {
                 _ = relogio.tick() => {
-                    if !matches!(
-                        conferir(store.clone(), token.clone()).await,
-                        Autenticacao::Ativo(_)
-                    ) {
+                    // Banco com falha momentânea (`None`) não derruba o stream; tenta no
+                    // próximo tique.
+                    let estado = conferir_firme(store.clone(), token.clone()).await;
+                    if estado.is_some_and(|a| !matches!(a, Autenticacao::Ativo(_))) {
                         tracing::info!(target: "auditoria", "celular: stream encerrado, aparelho não está mais ativo");
+                        // Avisa o app antes de fechar, para ele não reconectar em silêncio.
+                        yield Ok(axum::body::Bytes::from_static(
+                            b"event: revogado\ndata: {}\n\n",
+                        ));
                         break;
                     }
                 }
@@ -533,13 +576,17 @@ mod tests {
         st.store.revoke(zylos_agente::TENANT_LOCAL, &id).unwrap();
         let inicio = tokio::time::Instant::now();
         // O relógio pausado anda sozinho quando tudo espera: lê até o fim.
-        while dados.next().await.is_some() {
+        let mut ultimo = Vec::new();
+        while let Some(p) = dados.next().await {
             assert!(
                 inicio.elapsed() <= Duration::from_secs(10),
                 "stream ainda vivo"
             );
+            ultimo = p.unwrap().to_vec();
         }
         assert!(inicio.elapsed() <= Duration::from_secs(10));
+        // O app recebe o aviso antes de a conexão fechar.
+        assert!(String::from_utf8_lossy(&ultimo).contains("event: revogado"));
     }
 
     #[tokio::test(start_paused = true)]

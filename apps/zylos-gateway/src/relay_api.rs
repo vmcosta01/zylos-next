@@ -1109,6 +1109,30 @@ mod tests {
         (p.device.id, p.token)
     }
 
+    /// `papeis_efetivos` depende desta ordem (menor = mais forte); papel novo fora do lugar
+    /// derruba este teste antes de virar escalada de privilégio.
+    #[test]
+    fn ordem_dos_papeis_do_mais_forte_ao_mais_fraco() {
+        let mut p = vec![
+            Papel::Leitor,
+            Papel::Admin,
+            Papel::Aprovador,
+            Papel::DonoTenant,
+            Papel::Operador,
+        ];
+        p.sort();
+        assert_eq!(
+            p,
+            vec![
+                Papel::DonoTenant,
+                Papel::Admin,
+                Papel::Operador,
+                Papel::Aprovador,
+                Papel::Leitor
+            ]
+        );
+    }
+
     #[test]
     fn papel_do_aparelho_nunca_passa_de_quem_gerou_o_codigo() {
         assert_eq!(

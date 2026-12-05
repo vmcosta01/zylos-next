@@ -5,3 +5,4 @@
 pub mod acesso;
 pub mod porta;
 pub mod tls;
+pub mod visao;
