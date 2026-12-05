@@ -3138,6 +3138,9 @@ impl Agente {
             }
         }
         let mut resumiu = false;
+        // F39.24/25: quanto o resumo preservou; resumo que perdeu demais não entra.
+        let mut recusado = false;
+        let mut f_opt: Option<fidelidade::Fidelidade> = None;
         // Camada 2: o que ainda não foi para a memória vai agora (podados já foram).
         let novos: Vec<String> = textos
             .iter()
@@ -3157,7 +3160,13 @@ impl Agente {
                         e.gasto.somar_custo(c);
                     }
                 }
-                if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                let f = fidelidade::medir(&textos.join("\n"), &resumo);
+                let (teto, piso) = fidelidade::limites_do_ambiente(&|k| std::env::var(k).ok());
+                f_opt = Some(f);
+                if fidelidade::perdeu_demais(&f, teto, piso) {
+                    // O texto inteiro já está no arquivo da execução e a conversa mostra o marcador.
+                    recusado = true;
+                } else if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
                     *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
                     resumiu = true;
                 }
@@ -3167,7 +3176,10 @@ impl Agente {
             tirar_raciocinio(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
-                json!({ "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco }),
+                json!({
+                    "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco,
+                    "fidelidade": f_opt, "resumo_recusado": recusado,
+                }),
             );
             e.fechar_passo(i);
             self.emitir(&EventoAgente::Compactou { removidos }, e).await;

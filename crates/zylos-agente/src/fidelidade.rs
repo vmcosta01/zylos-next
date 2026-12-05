@@ -185,6 +185,18 @@ mod testes {
     use super::*;
 
     #[test]
+    fn resumo_que_inventa_e_recusado_com_limites_padrao() {
+        let original = "sistema distribuido com arquitetura baseada em eventos utiliza mensageria assincrona para processamento de dados em tempo real garantindo alta disponibilidade tolerancia falhas escalabilidade horizontal cluster nodos replicacao particionamento consistencia eventual";
+        let (teto, piso) = limites_do_ambiente(&|_| None);
+        // Resumo com 20 palavras inventadas: recusado.
+        let resumo_ruim = "gato cachorro passarinho arvore rio montanha sol lua estrela nuvem chuva vento fogo terra mar oceano peixe flor pedra areia";
+        assert!(perdeu_demais(&medir(original, resumo_ruim), teto, piso));
+        // Resumo que copia 15 palavras importantes do original: aceito.
+        let resumo_bom = "sistema distribuido arquitetura eventos mensageria assincrona processamento dados tempo real disponibilidade tolerancia falhas escalabilidade cluster";
+        assert!(!perdeu_demais(&medir(original, resumo_bom), teto, piso));
+    }
+
+    #[test]
     fn comprimido_igual_original() {
         let texto = "compactação de contexto rápido";
         let f = medir(texto, texto);
