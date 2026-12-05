@@ -49,7 +49,34 @@ pub struct Exposta {
 
 impl PoliticaMcp {
     pub fn de_toml(texto: &str) -> Result<Self, String> {
-        toml::from_str(texto).map_err(|e| format!("erro ao ler TOML: {}", e))
+        let p: Self = toml::from_str(texto).map_err(|e| format!("erro ao ler TOML: {}", e))?;
+        p.validar()?;
+        Ok(p)
+    }
+
+    /// Recusa políticas ambíguas (revisão Opus do F39.33): coringa fora do fim, reescrita de
+    /// nome numa regra com coringa e dois nomes reescritos iguais (a lista mostraria uma
+    /// ferramenta e a chamada rodaria outra).
+    fn validar(&self) -> Result<(), String> {
+        let mut nomes = HashSet::new();
+        for r in &self.regras {
+            let sem_fim = r.ferramenta.strip_suffix('*').unwrap_or(&r.ferramenta);
+            if r.ferramenta.is_empty() || sem_fim.contains('*') {
+                return Err(format!("regra '{}': '*' só no fim do nome", r.ferramenta));
+            }
+            if let Some(n) = &r.nome {
+                if r.ferramenta.ends_with('*') {
+                    return Err(format!(
+                        "regra '{}': reescrita de nome só vale para uma ferramenta exata",
+                        r.ferramenta
+                    ));
+                }
+                if !nomes.insert(n.clone()) {
+                    return Err(format!("nome reescrito '{n}' aparece em mais de uma regra"));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Lê `ZYLOS_MCP_POLITICA` (caminho de um arquivo TOML); sem a variável, política vazia (libera tudo).
@@ -353,7 +380,7 @@ padrao = "so_leitura"
     }
 
     #[test]
-    fn colisao_de_nomes_descarta_segunda() {
+    fn colisao_de_nomes_e_recusada_no_carregamento() {
         let toml_texto = r#"
 [[regra]]
 ferramenta = "web.buscar"
@@ -363,16 +390,8 @@ nome = "busca_unica"
 ferramenta = "web.salvar"
 nome = "busca_unica"
 "#;
-        let pol = PoliticaMcp::de_toml(toml_texto).unwrap();
-        let ferramentas = vec![
-            ("web.buscar".into(), "Buscar".into(), true),
-            ("web.salvar".into(), "Salvar".into(), false),
-        ];
-        let expostas = pol.expor(&ferramentas);
-
-        assert_eq!(expostas.len(), 1);
-        assert_eq!(expostas[0].nome_real, "web.buscar");
-        assert_eq!(expostas[0].nome, "busca_unica");
+        // Antes a lista mostrava uma e a chamada podia rodar a outra; agora nem carrega.
+        assert!(PoliticaMcp::de_toml(toml_texto).is_err());
     }
 
     #[test]
@@ -394,5 +413,15 @@ campo_inventado = true
         let res = pol.decidir_chamada("buscar", json!([1, 2, 3]), &so_le);
         assert!(res.is_err());
         assert_eq!(res.unwrap_err(), "argumentos precisam ser um objeto JSON");
+    }
+
+    #[test]
+    fn politica_ambigua_e_recusada() {
+        let repetido = "[[regra]]\nferramenta = \"a.x\"\nnome = \"x\"\n[[regra]]\nferramenta = \"b.y\"\nnome = \"x\"\n";
+        assert!(PoliticaMcp::de_toml(repetido).is_err());
+        let coringa_com_nome = "[[regra]]\nferramenta = \"integracoes.*\"\nnome = \"x\"\n";
+        assert!(PoliticaMcp::de_toml(coringa_com_nome).is_err());
+        let coringa_no_meio = "[[regra]]\nferramenta = \"a.*.b\"\nacao = \"negar\"\n";
+        assert!(PoliticaMcp::de_toml(coringa_no_meio).is_err());
     }
 }

@@ -115,6 +115,28 @@ pub async fn gravar_marca(
     Ok(())
 }
 
+/// Saída de emergência para um relógio que esteve adiantado por engano (ex.: ano 2099):
+/// troca a marca pelo instante dado, mesmo que seja menor. Só para a CLI do operador; nunca
+/// exponha numa rota que o agente alcance.
+pub async fn forcar_marca(
+    pool: &SqlitePool,
+    t: DateTime<Utc>,
+) -> Result<(), crate::ApprovalError> {
+    sqlx::query(CRIAR_TABELA)
+        .execute(pool)
+        .await
+        .map_err(crate::ApprovalError::Database)?;
+    sqlx::query(
+        "INSERT INTO relogio_marca (id, maior_visto) VALUES (1, ?1) \
+         ON CONFLICT(id) DO UPDATE SET maior_visto = excluded.maior_visto",
+    )
+    .bind(formatar(t))
+    .execute(pool)
+    .await
+    .map_err(crate::ApprovalError::Database)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -172,5 +194,14 @@ mod testes {
         let (tempo2, aviso2) = agora_confiavel(&pool, bem_futuro).await.unwrap();
         assert_eq!(tempo2, bem_futuro);
         assert_eq!(aviso2, None);
+    }
+
+    #[tokio::test]
+    async fn forcar_marca_desfaz_relogio_adiantado() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        gravar_marca(&pool, Utc::now() + Duration::days(365 * 70)).await.unwrap();
+        forcar_marca(&pool, Utc::now()).await.unwrap();
+        let (_, aviso) = agora_confiavel(&pool, Utc::now() + Duration::seconds(1)).await.unwrap();
+        assert_eq!(aviso, None);
     }
 }

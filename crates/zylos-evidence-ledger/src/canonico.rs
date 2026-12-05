@@ -198,6 +198,9 @@ mod tests {
         assert_eq!(jcs(&json!(123)), "123");
         assert_eq!(jcs(&json!(-5)), "-5");
         assert_eq!(jcs(&json!(-1.5e30)), "-1.5e+30");
+        assert_eq!(jcs(&json!(u64::MAX)), "18446744073709552000");
+        assert_eq!(jcs(&json!(1.2e20)), "120000000000000000000");
+        assert_eq!(jcs(&json!(1.2e25)), "1.2e+25");
         assert_eq!(jcs(&json!(1e-6)), "0.000001");
         assert_eq!(jcs(&json!(9007199254740993u64)), "9007199254740992");
     }

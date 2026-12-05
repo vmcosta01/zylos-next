@@ -8,6 +8,7 @@
 //!   `matematica.calcular`).
 
 pub mod arquivos;
+pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;

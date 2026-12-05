@@ -7,7 +7,9 @@
 //! - Chain linking via previous-entry hash for sequential integrity
 //! - SQLite WAL-backed persistence with export/import capability
 
+pub mod cabeca;
 pub mod canonico;
+pub mod fatos;
 pub use canonico::{hash_jcs, jcs};
 
 use chrono::{DateTime, Utc};
@@ -751,6 +753,15 @@ pub fn verificar_cadeia(entradas: &[LedgerEntry], chave_atual: &str) -> Vec<Veri
             "payload_hash",
             LedgerEntry::payload_hash_confere(&e.payload, &e.payload_hash),
             "o conteúdo não bate com o hash gravado",
+        );
+        // Sem volta ao formato antigo: depois da primeira entrada `jcs1:`, uma entrada com
+        // hash antigo é sinal de remendo (revisão Opus do F39.32).
+        let formato_antigo_depois_do_novo = !e.payload_hash.starts_with("jcs1:")
+            && entradas[..i].iter().any(|x| x.payload_hash.starts_with("jcs1:"));
+        checar(
+            "payload_hash_formato",
+            !formato_antigo_depois_do_novo,
+            "hash no formato antigo depois de entradas no formato novo",
         );
         checar(
             "entry_hash",

@@ -1,0 +1,531 @@
+//! # Assinatura Local para Aprovações de Alta Consequência
+//!
+//! Este módulo implementa assinatura criptográfica local usando Ed25519 para
+//! garantir que aprovações sensíveis (pagamentos, exclusões, envios externos)
+//! sejam feitas na própria máquina do usuário, não apenas através de sessão web.
+
+use chrono::{DateTime, Utc};
+use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use rand::rngs::OsRng;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::path::Path;
+
+/// Mensagem assinada no formato: "zylos-aprovacao-v1\n{aprovacao_id}\n{decisao}\n{hash_argumentos}\n{emitida_em RFC3339 segundos}\n{nonce}"
+pub fn mensagem(
+    aprovacao_id: &str,
+    decisao: &str,
+    hash_argumentos: &str,
+    emitida_em: &DateTime<Utc>,
+    nonce: &str,
+) -> Vec<u8> {
+    format!(
+        "zylos-aprovacao-v1\n{}\n{}\n{}\n{}\n{}",
+        aprovacao_id,
+        decisao,
+        hash_argumentos,
+        emitida_em.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        nonce
+    )
+    .into_bytes()
+}
+
+/// Decisão assinada que será enviada ao servidor para validação
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisaoAssinada {
+    pub aprovacao_id: String,
+    pub decisao: String,
+    pub hash_argumentos: String,
+    pub emitida_em: DateTime<Utc>,
+    pub nonce: String,
+    pub chave_publica: String,
+    pub assinatura: String,
+}
+
+/// Chave criptográfica local da máquina do usuário
+pub struct ChaveLocal {
+    signing_key: SigningKey,
+}
+
+impl ChaveLocal {
+    /// Abre uma chave existente ou cria uma nova no caminho especificado.
+    /// A chave é armazenada em formato hexadecimal (32 bytes = 64 caracteres hex).
+    /// No Unix, o arquivo recebe permissão 0600 (somente leitura/escrita para o dono).
+    pub fn abrir_ou_criar(caminho: &Path) -> Result<Self, String> {
+        if caminho.exists() {
+            let hex_content = std::fs::read_to_string(caminho)
+                .map_err(|e| format!("Falha ao ler arquivo de chave: {}", e))?;
+            
+            let bytes = hex::decode(hex_content.trim())
+                .map_err(|e| format!("Chave inválida no arquivo: {}", e))?;
+            
+            if bytes.len() != 32 {
+                return Err(format!(
+                    "Tamanho de chave inválido: esperado 32 bytes, encontrado {}",
+                    bytes.len()
+                ));
+            }
+            
+            let mut key_bytes = [0u8; 32];
+            key_bytes.copy_from_slice(&bytes);
+            
+            let signing_key = SigningKey::from_bytes(&key_bytes);
+            Ok(Self { signing_key })
+        } else {
+            let mut csprng = OsRng;
+            let signing_key = SigningKey::generate(&mut csprng);
+            let hex_key = hex::encode(signing_key.to_bytes());
+            
+            std::fs::write(caminho, hex_key)
+                .map_err(|e| format!("Falha ao gravar arquivo de chave: {}", e))?;
+            
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mut perms = std::fs::metadata(caminho)
+                    .map_err(|e| format!("Falha ao ler metadados: {}", e))?
+                    .permissions();
+                perms.set_mode(0o600);
+                std::fs::set_permissions(caminho, perms)
+                    .map_err(|e| format!("Falha ao definir permissões: {}", e))?;
+            }
+            
+            Ok(Self { signing_key })
+        }
+    }
+
+    /// Retorna a chave pública em formato hexadecimal
+    pub fn publica_hex(&self) -> String {
+        hex::encode(self.signing_key.verifying_key().to_bytes())
+    }
+
+    /// Assina uma decisão de aprovação com nonce aleatório de 16 bytes (32 caracteres hex)
+    pub fn assinar(
+        &self,
+        aprovacao_id: &str,
+        decisao: &str,
+        hash_argumentos: &str,
+        agora: DateTime<Utc>,
+    ) -> DecisaoAssinada {
+        let mut nonce_bytes = [0u8; 16];
+        rand::RngCore::fill_bytes(&mut OsRng, &mut nonce_bytes);
+        let nonce = hex::encode(nonce_bytes);
+        
+        let msg = mensagem(aprovacao_id, decisao, hash_argumentos, &agora, &nonce);
+        let signature = self.signing_key.sign(&msg);
+        
+        DecisaoAssinada {
+            aprovacao_id: aprovacao_id.to_string(),
+            decisao: decisao.to_string(),
+            hash_argumentos: hash_argumentos.to_string(),
+            emitida_em: agora,
+            nonce,
+            chave_publica: self.publica_hex(),
+            assinatura: hex::encode(signature.to_bytes()),
+        }
+    }
+}
+
+/// Razões para recusa de uma decisão assinada
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recusa {
+    ChaveNaoCadastrada,
+    AssinaturaInvalida,
+    OutraAprovacao,
+    ArgumentosMudaram,
+    Velha { segundos: i64 },
+    NonceRepetido,
+}
+
+/// Valida uma decisão assinada no servidor
+///
+/// # Parâmetros
+/// - `d`: Decisão assinada a ser validada
+/// - `aprovacao_id`: ID da aprovação original
+/// - `hash_argumentos`: Hash dos argumentos da aprovação original
+/// - `cadastradas`: Lista de chaves públicas cadastradas (em hex)
+/// - `agora`: Timestamp atual para validação de tempo
+/// - `validade_s`: Validade máxima da assinatura em segundos
+/// - `vistos`: Conjunto de nonces já vistos (para prevenir replay)
+///
+/// # Retorno
+/// - `Ok(())` se a assinatura for válida
+/// - `Err(Recusa)` com o motivo da recusa
+pub fn conferir(
+    d: &DecisaoAssinada,
+    aprovacao_id: &str,
+    hash_argumentos: &str,
+    cadastradas: &[String],
+    agora: DateTime<Utc>,
+    validade_s: i64,
+    vistos: &HashSet<String>,
+) -> Result<(), Recusa> {
+    // Verifica se a chave está cadastrada
+    if !cadastradas.contains(&d.chave_publica) {
+        return Err(Recusa::ChaveNaoCadastrada);
+    }
+    
+    // Verifica se o ID da aprovação corresponde
+    if d.aprovacao_id != aprovacao_id {
+        return Err(Recusa::OutraAprovacao);
+    }
+    
+    // Verifica se o hash dos argumentos corresponde
+    if d.hash_argumentos != hash_argumentos {
+        return Err(Recusa::ArgumentosMudaram);
+    }
+    
+    // Verifica se o nonce já foi usado
+    if vistos.contains(&d.nonce) {
+        return Err(Recusa::NonceRepetido);
+    }
+    
+    // Verifica a validade temporal
+    let diff = agora.signed_duration_since(d.emitida_em);
+    let diff_seconds = diff.num_seconds();
+    
+    // Não pode ser mais velha que validade_s segundos
+    if diff_seconds > validade_s {
+        return Err(Recusa::Velha { segundos: diff_seconds });
+    }
+    
+    // Não pode estar mais de 60 segundos no futuro
+    if diff_seconds < -60 {
+        return Err(Recusa::Velha { segundos: diff_seconds });
+    }
+    
+    // Verifica a assinatura
+    let public_key_bytes = hex::decode(&d.chave_publica)
+        .map_err(|_| Recusa::AssinaturaInvalida)?;
+    
+    if public_key_bytes.len() != 32 {
+        return Err(Recusa::AssinaturaInvalida);
+    }
+    
+    let mut pk_bytes = [0u8; 32];
+    pk_bytes.copy_from_slice(&public_key_bytes);
+    
+    let verifying_key = VerifyingKey::from_bytes(&pk_bytes)
+        .map_err(|_| Recusa::AssinaturaInvalida)?;
+    
+    let signature_bytes = hex::decode(&d.assinatura)
+        .map_err(|_| Recusa::AssinaturaInvalida)?;
+    
+    if signature_bytes.len() != 64 {
+        return Err(Recusa::AssinaturaInvalida);
+    }
+    
+    let mut sig_bytes = [0u8; 64];
+    sig_bytes.copy_from_slice(&signature_bytes);
+    
+    let signature = Signature::from_bytes(&sig_bytes);
+    
+    let msg = mensagem(
+        &d.aprovacao_id,
+        &d.decisao,
+        &d.hash_argumentos,
+        &d.emitida_em,
+        &d.nonce,
+    );
+    
+    verifying_key
+        .verify(&msg, &signature)
+        .map_err(|_| Recusa::AssinaturaInvalida)?;
+    
+    Ok(())
+}
+
+/// Verifica se uma categoria de ação exige assinatura local quando ZYLOS_APROVACAO_ASSINADA=1
+///
+/// Categorias que exigem assinatura:
+/// - payment (pagamentos/transferências)
+/// - delete_resource (exclusão de recursos)
+/// - send_message (envio para externos)
+/// - sign_document (assinatura de documentos legais)
+pub fn exige_assinatura(categoria: &str) -> bool {
+    matches!(
+        categoria,
+        "payment" | "delete_resource" | "send_message" | "sign_document"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn teste_ida_e_volta_assinar_conferir() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let agora = Utc::now();
+        
+        let decisao = chave.assinar(
+            "aprov-123",
+            "permitir",
+            "hash-abc123",
+            agora,
+        );
+        
+        let cadastradas = vec![chave.publica_hex()];
+        let vistos = HashSet::new();
+        
+        let resultado = conferir(
+            &decisao,
+            "aprov-123",
+            "hash-abc123",
+            &cadastradas,
+            agora,
+            300,
+            &vistos,
+        );
+        
+        assert!(resultado.is_ok());
+    }
+
+    #[test]
+    fn teste_recusa_chave_nao_cadastrada() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let agora = Utc::now();
+        
+        let decisao = chave.assinar(
+            "aprov-123",
+            "permitir",
+            "hash-abc123",
+            agora,
+        );
+        
+        let cadastradas = vec!["outra-chave".to_string()];
+        let vistos = HashSet::new();
+        
+        let resultado = conferir(
+            &decisao,
+            "aprov-123",
+            "hash-abc123",
+            &cadastradas,
+            agora,
+            300,
+            &vistos,
+        );
+        
+        assert_eq!(resultado, Err(Recusa::ChaveNaoCadastrada));
+    }
+
+    #[test]
+    fn teste_recusa_assinatura_invalida() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let agora = Utc::now();
+        
+        let mut decisao = chave.assinar(
+            "aprov-123",
+            "permitir",
+            "hash-abc123",
+            agora,
+        );
+        
+        // Corrompe a assinatura
+        decisao.assinatura = "a".repeat(128);
+        
+        let cadastradas = vec![chave.publica_hex()];
+        let vistos = HashSet::new();
+        
+        let resultado = conferir(
+            &decisao,
+            "aprov-123",
+            "hash-abc123",
+            &cadastradas,
+            agora,
+            300,
+            &vistos,
+        );
+        
+        assert_eq!(resultado, Err(Recusa::AssinaturaInvalida));
+    }
+
+    #[test]
+    fn teste_recusa_outra_aprovacao() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let agora = Utc::now();
+        
+        let decisao = chave.assinar(
+            "aprov-123",
+            "permitir",
+            "hash-abc123",
+            agora,
+        );
+        
+        let cadastradas = vec![chave.publica_hex()];
+        let vistos = HashSet::new();
+        
+        let resultado = conferir(
+            &decisao,
+            "aprov-999",
+            "hash-abc123",
+            &cadastradas,
+            agora,
+            300,
+            &vistos,
+        );
+        
+        assert_eq!(resultado, Err(Recusa::OutraAprovacao));
+    }
+
+    #[test]
+    fn teste_recusa_argumentos_mudaram() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let agora = Utc::now();
+        
+        let decisao = chave.assinar(
+            "aprov-123",
+            "permitir",
+            "hash-abc123",
+            agora,
+        );
+        
+        let cadastradas = vec![chave.publica_hex()];
+        let vistos = HashSet::new();
+        
+        let resultado = conferir(
+            &decisao,
+            "aprov-123",
+            "hash-diferente",
+            &cadastradas,
+            agora,
+            300,
+            &vistos,
+        );
+        
+        assert_eq!(resultado, Err(Recusa::ArgumentosMudaram));
+    }
+
+    #[test]
+    fn teste_recusa_velha() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let antiga = Utc::now() - chrono::Duration::seconds(600);
+        
+        let decisao = chave.assinar(
+            "aprov-123",
+            "permitir",
+            "hash-abc123",
+            antiga,
+        );
+        
+        let cadastradas = vec![chave.publica_hex()];
+        let vistos = HashSet::new();
+        let agora = Utc::now();
+        
+        let resultado = conferir(
+            &decisao,
+            "aprov-123",
+            "hash-abc123",
+            &cadastradas,
+            agora,
+            300,
+            &vistos,
+        );
+        
+        assert!(matches!(resultado, Err(Recusa::Velha { .. })));
+    }
+
+    #[test]
+    fn teste_recusa_nonce_repetido() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let agora = Utc::now();
+        
+        let decisao = chave.assinar(
+            "aprov-123",
+            "permitir",
+            "hash-abc123",
+            agora,
+        );
+        
+        let cadastradas = vec![chave.publica_hex()];
+        let mut vistos = HashSet::new();
+        vistos.insert(decisao.nonce.clone());
+        
+        let resultado = conferir(
+            &decisao,
+            "aprov-123",
+            "hash-abc123",
+            &cadastradas,
+            agora,
+            300,
+            &vistos,
+        );
+        
+        assert_eq!(resultado, Err(Recusa::NonceRepetido));
+    }
+
+    #[test]
+    fn teste_chave_gravada_e_relida() {
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let chave1 = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let publica1 = chave1.publica_hex();
+        
+        // Fecha e reabre
+        drop(chave1);
+        
+        let chave2 = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        let publica2 = chave2.publica_hex();
+        
+        assert_eq!(publica1, publica2);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn teste_permissao_0600_no_unix() {
+        use std::os::unix::fs::PermissionsExt;
+        
+        let temp = tempfile::tempdir().unwrap();
+        let caminho_buf = temp.path().join("chave_local");
+        let caminho = caminho_buf.as_path();
+        
+        let _chave = ChaveLocal::abrir_ou_criar(caminho).unwrap();
+        
+        let metadata = std::fs::metadata(caminho).unwrap();
+        let mode = metadata.permissions().mode() & 0o777;
+        
+        assert_eq!(mode, 0o600);
+    }
+
+    #[test]
+    fn teste_exige_assinatura() {
+        assert!(exige_assinatura("payment"));
+        assert!(exige_assinatura("delete_resource"));
+        assert!(exige_assinatura("send_message"));
+        assert!(exige_assinatura("sign_document"));
+        
+        assert!(!exige_assinatura("deploy"));
+        assert!(!exige_assinatura("read_sensitive"));
+        assert!(!exige_assinatura("low_risk"));
+    }
+}
