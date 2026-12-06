@@ -259,7 +259,7 @@ impl Zylos {
             return Vec::new();
         };
         r.nomes()
-            .filter(|n| *n != zylos_ferramentas::PERGUNTA && !zylos_ferramentas::interna(n))
+            .filter(|n| !zylos_ferramentas::pedido_humano(n) && !zylos_ferramentas::interna(n))
             // As integrações da instalação não são de outro tenant (cada um tem o cofre dele).
             .filter(|n| !(outro_tenant && n.starts_with("integracoes.")))
             .filter(|n| filtro.as_ref().is_none_or(|f| f.iter().any(|p| casa(p, n))))

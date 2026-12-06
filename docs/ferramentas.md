@@ -18,7 +18,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`github`](#github) | 2 |
 | [`grafico`](#grafico) | 1 |
 | [`http`](#http) | 2 |
-| [`humano`](#humano) | 1 |
+| [`humano`](#humano) | 4 |
 | [`interface`](#interface) | 1 |
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
@@ -127,6 +127,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `humano.passar_controle` | leitura | `motivo`*, `onde`* | Passa o controle do navegador ou do computador para a pessoa (captcha, confirmação no banco, passo que só ela pode fazer) e espera ela devolver. |
+| `humano.pedir_login` | leitura | `motivo`*, `servidor`*, `url` | Pede à pessoa para entrar (login) num servidor MCP ou site e avisar quando terminar. Use quando uma ferramenta falhar por falta de login. |
+| `humano.pedir_segredo` | leitura | `motivo`*, `nome`* | Pede à pessoa um segredo (senha, chave de API, token). O valor vai direto para o cofre e você nunca vê; depois as ferramentas que usam esse nome já o recebem. Diga em `motivo` para que serve. |
 | `humano.perguntar` | leitura | `campos`, `motivo`, `opcoes`, `pergunta`*, `recomendada`, `sem_volta` | Faz uma pergunta à pessoa que acompanha a execução e espera a resposta. Use só quando faltar uma informação ou decisão que você não consegue obter sozinho. Para uma decisão, dê 2 a 4 opções {rotulo, consequencia} e a `recomendada`: você segue nela sem esperar, a não ser que marque `sem_volta`. |
 
 ## interface

@@ -2947,6 +2947,7 @@ pub(crate) async fn escolha_para_a_conversa(
         == Some(EstadoExecucao::AguardandoResposta);
     if esperando && c.sem_volta {
         let d = Decisao {
+            valor_usd: None,
             aprovar: true,
             motivo: None,
             quem: Some(quem.dono.clone()),

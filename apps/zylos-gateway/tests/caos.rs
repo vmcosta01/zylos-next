@@ -15,6 +15,10 @@
 //! Em todos: a execução termina, o efeito acontece exatamente uma vez e o rastro tem o
 //! passo de recuperação. `ZYLOS_CAOS_REPETICOES` (padrão 2) repete cada cenário; o CI usa 10.
 //!
+//! F35.3: `caos_durante_os_pedidos_ao_humano` mata o gateway com a execução parada em cada
+//! pedido ao humano (pergunta, segredo, login, tomar o controle) e confere que o mesmo
+//! cartão volta.
+//!
 //! No fim, os testes `egress_*` (F14) usam o mesmo binário: um segredo do operador nos
 //! argumentos bloqueia a ferramenta; um CPF pede aprovação mesmo com `[aprovacao] nunca`,
 //! e o motivo sobrevive a um `kill -9`.
@@ -61,6 +65,9 @@ struct Falsos {
     argumentos: std::sync::Mutex<Option<Value>>,
     /// Avisa o teste de que o servidor chegou ao ponto da pausa (ou respondeu a ferramenta).
     chegou: Notify,
+    /// F35.3: em vez de `registrar`, o modelo chama esta ferramenta `humano.*` (nome no fio
+    /// e argumentos).
+    pedido: std::sync::Mutex<Option<(String, Value)>>,
     /// F32.4: a ferramenta anuncia `idempotentHint` e deduplica pela chave do `_meta`.
     idempotente: std::sync::atomic::AtomicBool,
     /// Chaves de idempotência recebidas em cada `tools/call` (vazia = sem chave).
@@ -110,6 +117,16 @@ async fn modelo(State(f): State<Arc<Falsos>>, Json(c): Json<Value>) -> Json<Valu
         .clone()
         .unwrap_or_else(|| json!({"chave": "k1"}))
         .to_string();
+    let pedido = f.pedido.lock().unwrap().clone();
+    if let (None, Some((nome, args))) = (resultado, pedido) {
+        return Json(json!({
+            "choices": [{"message": {"content": null, "tool_calls": [{
+                "id": "c-pedido", "type": "function",
+                "function": {"name": nome, "arguments": args.to_string()}
+            }]}, "finish_reason": "tool_calls"}],
+            "usage": {"prompt_tokens": 10, "completion_tokens": 5}
+        }));
+    }
     match resultado {
         None => Json(json!({
             "choices": [{"message": {"content": null, "tool_calls": [{
@@ -252,6 +269,15 @@ impl Gateway {
         )
         .unwrap();
         std::fs::write(bot.join("ALMA.md"), "Bot do teste de caos.").unwrap();
+        // F35.3: bot que só faz pedidos à pessoa.
+        let pedinte = zylos.join("bots").join("pedinte");
+        std::fs::create_dir_all(&pedinte).unwrap();
+        std::fs::write(
+            pedinte.join("bot.toml"),
+            "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\"]\n",
+        )
+        .unwrap();
+        std::fs::write(pedinte.join("ALMA.md"), "Bot que pede coisas.").unwrap();
     }
 
     fn novo(pasta: PathBuf) -> Self {
@@ -355,9 +381,13 @@ impl Gateway {
     }
 
     async fn executar(&self) -> String {
+        self.executar_bot("caos").await
+    }
+
+    async fn executar_bot(&self, bot: &str) -> String {
         let r = self
             .http
-            .post(self.url("/bots/caos/executar"))
+            .post(self.url(&format!("/bots/{bot}/executar")))
             .json(&json!({"tarefa": "registre o efeito"}))
             .send()
             .await
@@ -607,15 +637,95 @@ async fn caos_durante_a_espera_de_aprovacao() {
         let (f, mut gw, _d) = cenario(true).await;
         let id = gw.executar().await;
         gw.esperar(&id, &["aguardando_aprovacao"]).await;
+        let antes = gw.execucao(&id).await["pedido"].clone();
+        assert_eq!(antes["tipo"], "aprovar", "{antes}");
         gw.matar();
         gw.subir().await;
-        gw.esperar(&id, &["aguardando_aprovacao"]).await;
+        let v = gw.esperar(&id, &["aguardando_aprovacao"]).await;
+        // F35.3: o mesmo pedido tipado volta depois do kill -9.
+        assert_eq!(v["pedido"], antes, "{v}");
         assert_eq!(f.efeitos.load(Ordering::SeqCst), 0);
         gw.decidir(&id, true).await;
         let v = gw.esperar(&id, &["concluida", "falhou"]).await;
         assert_eq!(v["estado"], "concluida", "{v}\n{}", gw.log());
         assert_eq!(f.efeitos.load(Ordering::SeqCst), 1, "{v}");
         assert!(tem_recuperacao(&v) || v["passos"].to_string().contains("aprovada"));
+        // F35.1: a chave dos recibos voltou do disco; o recibo do efeito confere.
+        let r = gw.json(&format!("/execucoes/{id}/recibos")).await;
+        assert_eq!(r["marcado"], false, "{r}");
+        assert_eq!(r["relatorio"]["validos"], 1, "{r}");
+    }
+}
+
+/// F35.3: execução parada em cada pedido ao humano sobrevive a `kill -9` com o mesmo
+/// cartão, aparece em `/pedidos` e continua quando a pessoa responde.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn caos_durante_os_pedidos_ao_humano() {
+    let casos = [
+        (
+            "humano__perguntar",
+            json!({"pergunta": "Qual cidade?"}),
+            "perguntar",
+            "Recife",
+        ),
+        (
+            "humano__pedir_segredo",
+            json!({"nome": "API_TESTE", "motivo": "chamar a API"}),
+            "segredo",
+            "valor-secreto-do-caos",
+        ),
+        (
+            "humano__pedir_login",
+            json!({"servidor": "notion", "motivo": "ler a página"}),
+            "login_mcp",
+            "Já entrei",
+        ),
+        (
+            "humano__passar_controle",
+            json!({"onde": "navegador", "motivo": "captcha"}),
+            "tomar_controle",
+            "resolvi",
+        ),
+    ];
+    for _ in 0..repeticoes() {
+        let (f, mut gw, _d) = cenario(false).await;
+        for (nome, args, tipo, resposta) in &casos {
+            *f.pedido.lock().unwrap() = Some((nome.to_string(), args.clone()));
+            let id = gw.executar_bot("pedinte").await;
+            let v = gw.esperar(&id, &["aguardando_resposta"]).await;
+            assert_eq!(v["pedido"]["tipo"], *tipo, "{v}");
+            let antes = v["pedido"].clone();
+            gw.matar();
+            gw.subir().await;
+            let v = gw.esperar(&id, &["aguardando_resposta"]).await;
+            assert_eq!(
+                v["pedido"], antes,
+                "{tipo}: o pedido mudou depois do kill -9"
+            );
+            let lista = gw.json("/pedidos").await;
+            assert!(
+                lista["pedidos"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|p| p["execucao_id"] == id.as_str()),
+                "{tipo}: {lista}"
+            );
+            let r = gw
+                .http
+                .post(gw.url(&format!("/execucoes/{id}/responder")))
+                .json(&json!({"resposta": resposta, "quem": "caos"}))
+                .send()
+                .await
+                .unwrap();
+            assert!(r.status().is_success(), "{tipo}: responder {}", r.status());
+            let v = gw.esperar(&id, &["concluida", "falhou"]).await;
+            assert_eq!(v["estado"], "concluida", "{tipo}: {v}\n{}", gw.log());
+            assert!(v["pedido"].is_null(), "{tipo}: {v}");
+            if *tipo == "segredo" {
+                assert!(!v.to_string().contains(resposta), "o segredo vazou: {v}");
+            }
+        }
     }
 }
 

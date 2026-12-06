@@ -8,8 +8,8 @@
 //! | `TextoDescartado` | `CUSTOM zylos.texto_descartado` (a tela apaga a resposta recusada) |
 //! | `ChamadaFerramenta` | `TOOL_CALL_START` / `_ARGS` / `_END` |
 //! | `ResultadoFerramenta` | `TOOL_CALL_RESULT` |
-//! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
-//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário) |
+//! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` (com o `pedido` tipado, F35.3) |
+//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário e o `pedido` tipado) |
 //! | `Interface` | `CUSTOM zylos.interface` (tabela ou gráfico Vega-Lite para desenhar) |
 //! | `Progresso` | `CUSTOM zylos.progresso` (passo de uma ferramenta longa, ex. agente A2A) |
 //! | `Fontes` | `CUSTOM zylos.fontes` (trechos de documento para citar na resposta) |
@@ -55,6 +55,7 @@ pub fn estado_publico(e: &Execucao) -> Value {
         "pendentes": e.pendentes,
         "plano": e.plano,
         "pai_id": e.pai_id,
+        "pedido": e.pedido,
     })
 }
 
@@ -166,6 +167,7 @@ impl Tradutor {
                 "value": {
                     "execucaoId": run,
                     "chamadas": chamadas,
+                    "pedido": e.pedido,
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
             })],
@@ -181,6 +183,7 @@ impl Tradutor {
                     "pergunta": pergunta,
                     "opcoes": opcoes,
                     "campos": campos,
+                    "pedido": e.pedido,
                     "responder": format!("/api/v1/execucoes/{run}/responder"),
                 },
             })],

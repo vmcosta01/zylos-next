@@ -470,6 +470,7 @@ async fn aprovacao_pausa_e_retoma() {
             motivo: None,
             quem: Some("victor".into()),
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -496,6 +497,7 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
             motivo: Some("não agora".into()),
             quem: None,
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -514,6 +516,7 @@ async fn aprovacao_negada_vira_erro_para_o_modelo() {
                 motivo: None,
                 quem: None,
                 resposta: None,
+                valor_usd: None,
             },
             CancellationToken::new()
         )
@@ -815,6 +818,7 @@ async fn aprovacao_vale_para_chamada_equivalente() {
         motivo: None,
         quem: None,
         resposta: None,
+        valor_usd: None,
     };
     a.retomar(&mut e, sim.clone(), CancellationToken::new())
         .await
@@ -856,6 +860,7 @@ async fn pergunta_ao_humano_pausa_e_usa_a_resposta() {
             motivo: None,
             quem: Some("ana".into()),
             resposta: Some("Recife".into()),
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -898,6 +903,7 @@ async fn pergunta_sem_resposta_segue_com_erro() {
             motivo: Some("sem tempo".into()),
             quem: None,
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -940,6 +946,7 @@ async fn recuperar_nao_repete_efeito_sem_confirmar() {
             motivo: None,
             quem: None,
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -1275,6 +1282,7 @@ async fn egress_bloqueio_vale_mesmo_depois_de_aprovar() {
             motivo: None,
             quem: Some("ana".into()),
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -1311,6 +1319,7 @@ async fn egress_cpf_exige_aprovacao_mesmo_com_nunca() {
             motivo: None,
             quem: Some("ana".into()),
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -1406,6 +1415,7 @@ async fn cada_chamada_vira_evidencia_com_quem_aprovou() {
             motivo: None,
             quem: Some("ana".into()),
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -1895,6 +1905,7 @@ fn caiu_no_envio() -> Execucao {
 
 fn aprovar() -> Decisao {
     Decisao {
+        valor_usd: None,
         aprovar: true,
         motivo: None,
         quem: None,
@@ -2359,6 +2370,7 @@ async fn pessoa_nega_e_a_liberacao_do_revisor_some() {
     a.retomar(
         &mut e,
         Decisao {
+            valor_usd: None,
             aprovar: false,
             motivo: Some("não".into()),
             quem: Some("ana".into()),
@@ -2469,6 +2481,7 @@ fn pedido_sempre(sempre: &[&str], nunca: &[&str]) -> PedidoExecucao {
 
 fn negar() -> Decisao {
     Decisao {
+        valor_usd: None,
         aprovar: false,
         motivo: Some("não grave".into()),
         quem: Some("victor".into()),
