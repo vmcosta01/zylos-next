@@ -239,8 +239,9 @@ pub async fn post_dormir(
     State(st): State<BotsState>,
     quem: Identidade,
     Path(provedor): Path<String>,
-    Json(pedido): Json<Pedido>,
+    pedido: Option<Json<Pedido>>,
 ) -> Response {
+    let pedido = pedido.map(|j| j.0).unwrap_or_default();
     if !quem.administra_a_instalacao() {
         return erro(
             axum::http::StatusCode::FORBIDDEN,
@@ -318,8 +319,9 @@ pub async fn post_acordar(
     State(st): State<BotsState>,
     quem: Identidade,
     Path(provedor): Path<String>,
-    Json(pedido): Json<Pedido>,
+    pedido: Option<Json<Pedido>>,
 ) -> Response {
+    let pedido = pedido.map(|j| j.0).unwrap_or_default();
     if !quem.administra_a_instalacao() {
         return erro(
             axum::http::StatusCode::FORBIDDEN,
