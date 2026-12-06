@@ -112,6 +112,16 @@ Com `<pasta de dados>/prs/config.json` presente, o gateway liga a fila:
   o segredo que a rota sim-janela exige (novo a cada partida, passado ao gateway embutido e
   apagado do ambiente dele). Fora isso, o sim vem da CLI ou do botão no Telegram.
 - Simular não muda nada: nem o estado, nem avisos, nem comentários.
+- A janela mostra título e commit lidos do gateway (nunca da página), abre uma por vez e
+  espera 5 s entre uma e outra. "Pedir no Telegram" aceita um pedido por PR a cada minuto.
+
+### Limite da janela do desktop
+
+O segredo da janela fica na memória do app de desktop e do gateway. Um processo que rode
+com o mesmo usuário do Windows poderia lê-lo de lá e aprovar sem a janela. Apagar a variável
+do ambiente impede só a herança pelos processos filhos. A proteção completa vem com os
+agentes isolados do PC (17.10). O botão do Telegram não depende disso: ele roda em outro
+aparelho.
 
 ## Revisor de conflito
 
