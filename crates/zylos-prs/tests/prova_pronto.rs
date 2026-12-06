@@ -454,6 +454,10 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         .into_iter()
         .find(|p| p.numero == 10)
         .unwrap();
+    // O cockpit lista os pedidos daqui: só o 10, no commit que estava verde.
+    assert_eq!(estado.pedidos.keys().copied().collect::<Vec<_>>(), vec![10]);
+    assert_eq!(estado.pedidos[&10].sha, pr10.sha);
+    assert_eq!(estado.pedidos[&10].quando, "2026-12-03T12:00:00Z");
     estado.dar_sim(10, &pr10.sha, "telegram", "2026-12-03T12:10:00Z");
     let r2 = rodar(
         Ambiente {
@@ -472,6 +476,8 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
     m = forja.mesclados.lock().unwrap().clone();
     assert_eq!(m, vec![1, 2, 3, 4, 5, 7, 8, 9, 10]);
     assert_eq!(m.len(), 9);
+    // O 10 entrou: sai da lista de pedidos.
+    assert!(estado.pedidos.is_empty(), "{:?}", estado.pedidos);
     // O 6 continua de fora (não é testado de novo no mesmo commit), sem aviso repetido.
     assert!(r2.fora_da_fila.iter().any(|(n, _)| *n == 6));
     assert_eq!(r2.testes, 1);

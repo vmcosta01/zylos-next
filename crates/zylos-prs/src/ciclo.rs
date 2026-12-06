@@ -4,7 +4,7 @@
 
 pub use crate::aviso::Aviso;
 use crate::ci::{self, Acao};
-use crate::estado::{Estado, MergeFeito};
+use crate::estado::{Estado, MergeFeito, Pedido};
 use crate::fila::{self, Bancada};
 use crate::forja::{ErroForja, Forja};
 use crate::git::{Atualizacao, ErroGit, GitLocal};
@@ -13,6 +13,7 @@ use crate::regras::{self, Decisao, RegraAutoMerge};
 use crate::revisor::{RevisorConflito, SemRevisor, SEM_REVISOR};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// Operações de git que o ciclo usa além do teste do lote.
 pub trait Repositorio: Bancada {
@@ -367,6 +368,8 @@ async fn rodar_dentro(
 
     let autores = cfg.autores();
     let mut candidatos: Vec<Pr> = vec![];
+    // PRs que pediram sim nesta rodada: os outros saem de `estado.pedidos`.
+    let mut pedindo: BTreeSet<u64> = BTreeSet::new();
     for pr in &prs {
         let commits = match forja.autores_commits(pr.numero).await {
             Ok(c) => c,
@@ -501,6 +504,17 @@ async fn rodar_dentro(
         match regras::avaliar(&cfg.origem(pr), &arquivos, &cfg.regras) {
             Decisao::PorRegra { .. } => candidatos.push(pr.clone()),
             Decisao::PedirSim { motivos } => {
+                estado.pedidos.insert(
+                    pr.numero,
+                    Pedido {
+                        numero: pr.numero,
+                        sha: pr.sha.clone(),
+                        titulo: pr.titulo.clone(),
+                        motivos: motivos.clone(),
+                        quando: agora.to_string(),
+                    },
+                );
+                pedindo.insert(pr.numero);
                 let chave = format!("{}:{}:sim", pr.numero, pr.sha);
                 if estado.avisar_uma_vez(chave) {
                     let linhas: u32 = arquivos.iter().map(|a| a.adicionadas + a.removidas).sum();
@@ -522,6 +536,8 @@ async fn rodar_dentro(
             }
         }
     }
+
+    estado.pedidos.retain(|n, _| pedindo.contains(n));
 
     if candidatos.is_empty() {
         return r;
@@ -645,6 +661,7 @@ async fn rodar_dentro(
             Ok(sha_merge) => {
                 r.mesclados.push(pr.numero);
                 estado.sims.remove(&pr.numero);
+                estado.pedidos.remove(&pr.numero);
                 estado.merges.push(MergeFeito {
                     numero: pr.numero,
                     sha: sha_merge,
