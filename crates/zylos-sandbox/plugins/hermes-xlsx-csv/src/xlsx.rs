@@ -862,7 +862,7 @@ pub fn repr_float(x: f64) -> String {
 }
 
 /// Uma linha do `csv.writer` do Python (QUOTE_MINIMAL, aspas duplas, fim `\r\n`).
-fn escrever_linha(out: &mut String, campos: &[String], delim: char) {
+pub fn escrever_linha(out: &mut String, campos: &[String], delim: char) {
     if campos.len() == 1 && campos[0].is_empty() {
         out.push_str("\"\"\r\n");
         return;

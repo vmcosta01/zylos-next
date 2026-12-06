@@ -31,6 +31,20 @@ const XLSX: Skill = Skill {
     modulo_python: "openpyxl",
 };
 
+const DOCX: Skill = Skill {
+    fixture: "hermes_docx_read",
+    script: "docx_read.py",
+    plugin: "hermes-docx-read",
+    modulo_python: "docx",
+};
+
+const PPTX: Skill = Skill {
+    fixture: "hermes_pptx_read",
+    script: "pptx_read.py",
+    plugin: "hermes-pptx-read",
+    modulo_python: "pptx",
+};
+
 fn pasta(s: &Skill) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(s.fixture)
 }
@@ -84,4 +98,24 @@ fn porte_wasm_do_xlsx_read_passa_no_portao() {
 #[test]
 fn gravacao_do_xlsx_read_ainda_bate_com_o_original() {
     deriva(&XLSX);
+}
+
+#[test]
+fn porte_wasm_do_pptx_read_passa_no_portao() {
+    portao(&PPTX);
+}
+
+#[test]
+fn gravacao_do_pptx_read_ainda_bate_com_o_original() {
+    deriva(&PPTX);
+}
+
+#[test]
+fn porte_wasm_do_docx_read_passa_no_portao() {
+    portao(&DOCX);
+}
+
+#[test]
+fn gravacao_do_docx_read_ainda_bate_com_o_original() {
+    deriva(&DOCX);
 }
