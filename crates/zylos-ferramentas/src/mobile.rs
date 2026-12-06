@@ -742,15 +742,23 @@ async fn ler_captura<A: Aparelho + ?Sized>(
             return Ok(None);
         }
     };
+    Ok(ler_png(l, png).await)
+}
+
+/// Passa uma captura já tirada pelo OCR (erro do leitor = `None`, com aviso).
+async fn ler_png(
+    l: Arc<dyn localizar::LeitorTexto>,
+    png: Vec<u8>,
+) -> Option<Vec<localizar::LinhaLida>> {
     match tokio::task::spawn_blocking(move || l.ler(&png)).await {
-        Ok(Ok(v)) => Ok(Some(v)),
+        Ok(Ok(v)) => Some(v),
         Ok(Err(m)) => {
             tracing::warn!("OCR falhou: {m}");
-            Ok(None)
+            None
         }
         Err(e) => {
             tracing::warn!("OCR falhou: {e}");
-            Ok(None)
+            None
         }
     }
 }
@@ -787,10 +795,14 @@ async fn verificar_depois(
         _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
     }
     let depois = ap.tela(c).await?;
+    // Uma captura só depois da ação: serve para comparar com a de antes e para o OCR.
+    let mut png_depois: Option<Vec<u8>> = None;
     let mut tela_mudou = assinatura(antes) != assinatura(&depois);
     if !tela_mudou {
         if let Some(p) = png_antes {
-            tela_mudou = ap.captura(c).await? != p;
+            let agora = ap.captura(c).await?;
+            tela_mudou = agora != p;
+            png_depois = Some(agora);
         }
     }
     let alvo_esperado_visto = match esperar_ver {
@@ -798,7 +810,11 @@ async fn verificar_depois(
         Some(alvo) => {
             let mut visto = localizar::localizar(&depois, alvo, None).is_some();
             if !visto && matches!(alvo, Alvo::Texto(_)) {
-                if let Some(linhas) = ler_captura(ap, c).await? {
+                let linhas = match (ap.leitor(), png_depois) {
+                    (Some(l), Some(png)) => ler_png(l, png).await,
+                    _ => ler_captura(ap, c).await?,
+                };
+                if let Some(linhas) = linhas {
                     visto = localizar::localizar(&depois, alvo, Some(&linhas)).is_some();
                 }
             }

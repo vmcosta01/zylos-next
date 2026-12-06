@@ -31,7 +31,7 @@ pub(crate) struct Tela {
     #[serde(default)]
     #[allow(dead_code)]
     pub descricao: String,
-    #[allow(dead_code)]
+    #[allow(dead_code)] // idem
     pub alvo: String,
     pub caixa: [i32; 4],
     #[serde(default)]
@@ -117,6 +117,16 @@ fn validar(e: &Espec) -> Result<()> {
         if let Some(f) = &t.fundo {
             cor(f).with_context(|| format!("tela {}: fundo", t.nome))?;
         }
+        let iguais = t
+            .elementos
+            .iter()
+            .filter(|el| el.limites == t.caixa)
+            .count();
+        ensure!(
+            iguais == 1,
+            "tela {}: a caixa do alvo precisa ser os limites de exatamente um elemento (achei {iguais})",
+            t.nome
+        );
     }
     Ok(())
 }
@@ -139,6 +149,7 @@ fn escapar(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
+#[allow(clippy::too_many_arguments)] // um atributo do XML por argumento
 fn no(
     index: usize,
     texto: &str,
@@ -376,9 +387,14 @@ telas:
     fn valida_nome_cor_e_limites() {
         let dup = EXEMPLO.replace(
             "telas:\n",
-            "telas:\n  - {nome: \"01-teste\", alvo: x, caixa: [0, 0, 10, 10], elementos: []}\n",
+            "telas:\n  - {nome: \"01-teste\", alvo: x, caixa: [0, 0, 10, 10], elementos: [{limites: [0, 0, 10, 10]}]}\n",
         );
         assert!(ler(&dup).unwrap_err().to_string().contains("repetido"));
+        let sem_alvo = EXEMPLO.replace("caixa: [40, 100, 500, 200]", "caixa: [40, 100, 500, 201]");
+        assert!(ler(&sem_alvo)
+            .unwrap_err()
+            .to_string()
+            .contains("exatamente um"));
         assert!(ler(&EXEMPLO.replace("#1a73e8", "azul")).is_err());
         assert!(ler(&EXEMPLO.replace("[0, 300, 300, 400]", "[0, 300, 600, 400]")).is_err());
     }

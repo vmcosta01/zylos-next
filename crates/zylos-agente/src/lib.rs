@@ -3944,8 +3944,8 @@ impl Agente {
         // O resultado da ação ainda não entrou em `e.mensagens`.
         let antes = cuidadoso::ultima_tela(&e.mensagens);
         let depois = if self.ferramentas.perfil("mobile.tela").is_some() {
-            let args = match c.argumentos.get("dispositivo") {
-                Some(d) if !d.is_null() => json!({ "dispositivo": d }),
+            let args = match c.argumentos.get("aparelho") {
+                Some(d) if !d.is_null() => json!({ "aparelho": d }),
                 _ => json!({}),
             };
             let ctx = Contexto {

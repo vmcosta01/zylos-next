@@ -15,3 +15,7 @@
 | D-T9 | Docs (`docs/mobile.md`), `docs/trackrecord.d/<PR>.md`, revisão da etapa (`REVISAO-D.md`) | docs | Juiz diferente do autor; achados tratados |
 
 As telas são sintéticas: são desenhadas a partir de uma descrição, imitando layouts reais do Android, para que a caixa certa de cada alvo seja exata. A medida com telas reais fica para o 29.D4, nas tarefas no emulador.
+
+## Situação (2026-12-06)
+
+D-T1 a D-T8 feitas e testadas; D-T9 com `docs/mobile.md`, `docs/trackrecord.d/` e `REVISAO-D.md`. Fica de fora do D-T5 o passo da CI que baixa os modelos: mudar workflow precisa de aprovação; a medida com OCR roda no PC e o resultado está em `evals/mobile/medidas.json`.
