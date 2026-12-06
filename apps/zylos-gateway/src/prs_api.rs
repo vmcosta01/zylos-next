@@ -400,6 +400,11 @@ async fn rota_pedir(
         pedido.motivos.join("; ")
     );
     if crate::canais_api::avisar_pr(&texto, numero, &pedido.sha).await == 0 {
+        // Nada foi mandado: o minuto de espera não conta.
+        ULTIMOS_PEDIDOS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&numero);
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"error": "o Telegram não está configurado para a fila"})),
