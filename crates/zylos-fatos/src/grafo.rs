@@ -96,9 +96,11 @@ pub struct Grafo {
 
 impl Grafo {
     fn configurar(conn: Connection) -> Resultado<Self> {
+        // A espera vem antes do WAL: trocar o modo do diario pede trava e, com varias
+        // conexoes abrindo juntas, sem espera a troca falha na hora com "database is locked".
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
-             PRAGMA busy_timeout=5000;
              CREATE TABLE IF NOT EXISTS fato (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  sujeito TEXT NOT NULL,
@@ -353,6 +355,8 @@ mod testes {
     fn concorrencia() {
         let tmp = NamedTempFile::new().unwrap();
         let caminho = tmp.path().to_path_buf();
+        // Cria o banco (e o modo WAL) uma vez, como o daemon faz ao iniciar.
+        drop(Grafo::abrir(&caminho).unwrap());
 
         let mut handles = Vec::new();
         for i in 0..4u32 {
