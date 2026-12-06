@@ -43,12 +43,18 @@ zylos-risco-comando = { workspace = true, optional = true }
 zylos-memory-system = { workspace = true, optional = true }
 zylos-rag = { workspace = true, optional = true }
 zylos-browser = { workspace = true, optional = true }
+# F29 29.D2: OCR local (feature `ocr`); versões fixas porque a medida grava a versão.
+ocrs = { version = "=0.14.0", optional = true }
+rten = { version = "=0.28.0", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [features]
 # codigo.executar (Docker, Podman, WASM, WSL), codigo.executar_wasm. Puxa o zylos-sandbox.
 codigo = ["dep:zylos-sandbox", "dep:zylos-risco-comando"]
 memoria = ["dep:zylos-memory-system", "dep:zylos-rag"]
 navegador = ["dep:zylos-browser"]
+# mobile.*: lê o texto da captura quando o alvo não está na árvore (modelos em ZYLOS_OCR_MODELOS).
+ocr = ["dep:ocrs", "dep:rten", "dep:image"]
 
 [dev-dependencies]
 tokio = { workspace = true }

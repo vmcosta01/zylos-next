@@ -29,6 +29,7 @@ pub mod condicao;
 pub mod conselheiro;
 pub mod contexto;
 pub mod coordenacao;
+pub mod cuidadoso;
 pub mod duravel;
 pub mod efeitos;
 pub mod experiencia;
@@ -498,6 +499,8 @@ pub struct Agente {
     limites_ambiente: Option<(bool, bool)>,
     /// F40.5: verificador separado antes de encerrar (o gateway liga no coordenador).
     verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
+    /// F29 D3: verificador das ações no celular (modo cuidadoso; `None` no modo rápido).
+    verificador_acao: Option<Arc<dyn cuidadoso::VerificadorAcao>>,
 }
 
 enum Fim {
@@ -549,6 +552,7 @@ impl Agente {
             catalogo_memoria: false,
             limites_ambiente: None,
             verificador: None,
+            verificador_acao: None,
         }
     }
 
@@ -917,6 +921,17 @@ impl Agente {
     /// Liga o verificador separado antes de encerrar (F40.5).
     pub fn com_verificador_final(mut self, v: Arc<dyn verificador::VerificadorFinal>) -> Self {
         self.verificador = Some(v);
+        self
+    }
+
+    /// F29 D3 (`[mobile] modo`): no modo cuidadoso, cada ação `mobile.*` que mexe na tela passa
+    /// por `v`, que compara a tela antes e depois. No modo rápido `v` não é guardado.
+    pub fn com_modo_mobile(
+        mut self,
+        modo: zylos_pensar::bots::ModoMobile,
+        v: Arc<dyn cuidadoso::VerificadorAcao>,
+    ) -> Self {
+        self.verificador_acao = (modo == zylos_pensar::bots::ModoMobile::Cuidadoso).then_some(v);
         self
     }
 
@@ -3576,6 +3591,18 @@ impl Agente {
                 e.passos[i].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
             }
+            // F29 D3: modo cuidadoso. Antes do recibo, para o recibo assinar o que o modelo vê.
+            if !erro && cuidadoso::e_acao_mobile(&c.nome) {
+                if let Some(conf) = self.conferir_acao_mobile(e, &c, &partes, &cancelar).await {
+                    let quem = self.verificador_acao.as_ref().map(|v| v.nome());
+                    e.passos[i].detalhe["verificador_acao"] =
+                        json!({ "quem": quem, "veredito": conf.veredito, "motivo": conf.motivo });
+                    if let Some(u) = &conf.uso {
+                        e.gasto.somar_uso(u);
+                    }
+                    partes.push(Parte::texto(cuidadoso::texto_para_conversa(&conf)));
+                }
+            }
             if let Some(k) = &self.recibos {
                 // F35.1: o recibo assina o resultado exatamente como o modelo vai vê-lo.
                 let r = recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
@@ -3904,6 +3931,48 @@ impl Agente {
     }
 
     /// Contexto das chamadas internas à memória (F40.4, F35.8).
+    /// F29 D3: confere uma ação no celular com o verificador do modo cuidadoso. A tela antes é
+    /// o último `mobile.tela` da conversa; a depois, um `mobile.tela` novo (mesmo aparelho).
+    async fn conferir_acao_mobile(
+        &self,
+        e: &Execucao,
+        c: &ChamadaFerramenta,
+        partes: &[Parte],
+        cancelar: &CancellationToken,
+    ) -> Option<cuidadoso::Conferencia> {
+        let v = self.verificador_acao.as_ref()?;
+        // O resultado da ação ainda não entrou em `e.mensagens`.
+        let antes = cuidadoso::ultima_tela(&e.mensagens);
+        let depois = if self.ferramentas.perfil("mobile.tela").is_some() {
+            let args = match c.argumentos.get("aparelho") {
+                Some(d) if !d.is_null() => json!({ "aparelho": d }),
+                _ => json!({}),
+            };
+            let ctx = Contexto {
+                cancelar: cancelar.clone(),
+                ..Self::contexto_memoria(e)
+            };
+            match self.ferramentas.chamar("mobile.tela", args, &ctx).await {
+                Ok(s) => Some(cuidadoso::texto_partes(&s.partes)),
+                Err(err) => {
+                    tracing::warn!(erro = %err, "modo cuidadoso: não leu a tela depois da ação");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        let pedido = cuidadoso::pedido(
+            &e.tarefa,
+            &c.nome,
+            &c.argumentos,
+            &cuidadoso::texto_partes(partes),
+            antes.as_deref(),
+            depois.as_deref(),
+        );
+        v.conferir(&pedido).await
+    }
+
     fn contexto_memoria(e: &Execucao) -> Contexto {
         Contexto {
             id_execucao: e.id.clone(),

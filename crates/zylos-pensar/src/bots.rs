@@ -47,6 +47,8 @@ struct BotToml {
     encerrar: SecaoEncerrar,
     #[serde(default)]
     contexto: SecaoContexto,
+    #[serde(default)]
+    mobile: SecaoMobile,
 }
 
 /// `[encerrar]` do `bot.toml` (F40.3): o que o agente precisa ter feito antes de dar a
@@ -104,6 +106,30 @@ pub struct SecaoContexto {
     /// `ambiente.relatar_fragilidade` (relatar uma brecha em vez de usá-la).
     #[serde(default)]
     pub limites_ambiente: bool,
+}
+
+/// Modo das ações no celular (F29 D3).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModoMobile {
+    /// Age e segue (padrão).
+    #[default]
+    Rapido,
+    /// Depois de cada ação `mobile.*`, um verificador compara a tela antes e depois.
+    Cuidadoso,
+}
+
+/// `[mobile]` do `bot.toml` (F29 D3).
+///
+/// ```toml
+/// [mobile]
+/// modo = "cuidadoso"   # "rapido" (padrão) ou "cuidadoso"
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SecaoMobile {
+    #[serde(default)]
+    pub modo: ModoMobile,
 }
 
 /// `[codigo_modo]` do `bot.toml` (F30): o bot pode escrever um programa que chama as
@@ -475,6 +501,8 @@ pub struct ConfigAgente {
     pub codigo_modo: SecaoCodigoModo,
     pub encerrar: SecaoEncerrar,
     pub contexto: SecaoContexto,
+    /// `[mobile]` (F29 D3): modo rápido ou cuidadoso.
+    pub mobile: SecaoMobile,
 }
 
 /// `nome` casa com `padrao`? Os segmentos são separados por ponto; `*` casa um segmento
@@ -606,6 +634,7 @@ pub fn carregar(pasta_bots: &Path, nome: &str) -> Result<Bot, ErroBot> {
             codigo_modo: cfg.codigo_modo,
             encerrar: cfg.encerrar,
             contexto: cfg.contexto,
+            mobile: cfg.mobile,
         },
     })
 }
@@ -1013,6 +1042,36 @@ mod testes_agente {
         )
         .unwrap();
         assert!(carregar(d.path(), "cx").is_err());
+    }
+
+    #[test]
+    fn secao_mobile() {
+        let d = tempfile::tempdir().unwrap();
+        let b = d.path().join("cel");
+        std::fs::create_dir_all(&b).unwrap();
+        std::fs::write(b.join("ALMA.md"), "oi").unwrap();
+        std::fs::write(b.join("bot.toml"), "provedor = \"x\"\n").unwrap();
+        let bot = carregar(d.path(), "cel").unwrap();
+        assert_eq!(bot.agente.mobile.modo, ModoMobile::Rapido);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[mobile]\nmodo = \"cuidadoso\"\n",
+        )
+        .unwrap();
+        let bot = carregar(d.path(), "cel").unwrap();
+        assert_eq!(bot.agente.mobile.modo, ModoMobile::Cuidadoso);
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[mobile]\nmodo = \"lento\"\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "cel").is_err());
+        std::fs::write(
+            b.join("bot.toml"),
+            "provedor = \"x\"\n[mobile]\nvoz = \"grave\"\n",
+        )
+        .unwrap();
+        assert!(carregar(d.path(), "cel").is_err());
     }
 
     #[test]
