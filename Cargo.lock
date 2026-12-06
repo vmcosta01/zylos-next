@@ -16838,6 +16838,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing-subscriber",
  "zylos-agente",
+ "zylos-approval",
  "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",

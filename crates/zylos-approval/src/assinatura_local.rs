@@ -266,6 +266,24 @@ pub fn conferir(
     Ok(())
 }
 
+/// SHA-256 em hexadecimal do JSON de argumentos de um pedido: o que a decisão assinada
+/// prende (o gateway e o `zylos-cli aprovacoes assinar` calculam igual).
+pub fn hash_argumentos(arguments_json: &str) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(arguments_json.as_bytes()))
+}
+
+#[cfg(test)]
+mod tests_hash {
+    #[test]
+    fn hash_argumentos_e_sha256_hex() {
+        assert_eq!(
+            super::hash_argumentos("abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}
+
 /// Verifica se uma categoria de ação exige assinatura local quando ZYLOS_APROVACAO_ASSINADA=1
 ///
 /// Categorias que exigem assinatura:

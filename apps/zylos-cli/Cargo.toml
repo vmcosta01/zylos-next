@@ -31,6 +31,7 @@ zylos-agente = { workspace = true }
 zylos-ganchos = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-approval = { path = "../../crates/zylos-approval" }
 serde = { workspace = true }
 
 [dev-dependencies]

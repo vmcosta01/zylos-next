@@ -15,6 +15,7 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
+mod aprovacoes;
 mod avaliar;
 mod canais;
 mod doutor;
@@ -115,6 +116,11 @@ enum Commands {
     Canais {
         #[command(subcommand)]
         action: canais::CanaisAcao,
+    },
+    /// Aprovações assinadas com a chave deste computador (F39.48)
+    Aprovacoes {
+        #[command(subcommand)]
+        action: aprovacoes::AprovacoesAcao,
     },
     /// Manage agents
     Agent {
@@ -361,6 +367,7 @@ async fn main() -> Result<()> {
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
+        Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,
         Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,

@@ -16,7 +16,6 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use zylos_approval::{ApprovalDecision, ApprovalRequest, ApprovalStore, CreateApprovalRequest};
 use zylos_live_comm::{CustomEvent, EventBus, ZylosEvent};
@@ -46,9 +45,7 @@ fn chaves_cadastradas() -> Vec<String> {
 
 /// SHA-256 em hexadecimal dos argumentos do pedido.
 fn hash_argumentos(p: &ApprovalRequest) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(p.arguments_json.as_bytes());
-    hex::encode(hasher.finalize())
+    zylos_approval::assinatura_local::hash_argumentos(&p.arguments_json)
 }
 
 fn sem_permissao() -> axum::response::Response {
