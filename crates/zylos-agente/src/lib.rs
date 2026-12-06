@@ -301,6 +301,14 @@ enum FimCondicao {
     Parar(MotivoFim),
 }
 
+/// `[aprovacao] nunca` dispensa a aprovação pelo alvo (celular de verdade) só com um padrão
+/// escrito para a ferramenta, como `mobile.tocar` ou `mobile.*`; `*` sozinho não basta.
+pub fn dispensa_aprovacao_pelo_alvo(nome: &str, cfg: &SecaoAprovacao) -> bool {
+    cfg.nunca
+        .iter()
+        .any(|p| p.trim() != "*" && casa_padrao(p, nome))
+}
+
 impl Execucao {
     pub fn nova(p: PedidoExecucao) -> Self {
         let agora = Utc::now();
@@ -1362,6 +1370,22 @@ impl Agente {
             .map(|p| (p.numero, p.detalhe["quem"].as_str().map(str::to_string)))
     }
 
+    /// O motivo de aprovação que vem do alvo da chamada (29.C3), já descontado o `nunca`
+    /// explícito.
+    async fn exigencia_do_alvo(
+        &self,
+        e: &Execucao,
+        c: &ChamadaFerramenta,
+        cancelar: &CancellationToken,
+    ) -> Option<String> {
+        if dispensa_aprovacao_pelo_alvo(&c.nome, &e.aprovacao) {
+            return None;
+        }
+        self.ferramentas
+            .aprovacao_pelo_alvo(&c.nome, &c.argumentos, cancelar)
+            .await
+    }
+
     async fn governar(&self, e: &Execucao, c: &ChamadaFerramenta) -> governanca::Decisao {
         match self.ferramentas.perfil(&c.nome) {
             Some(p) => {
@@ -1812,10 +1836,16 @@ impl Agente {
                     "Não executada ({}): só um pedido à pessoa por vez. Chame de novo se ainda precisar.",
                     c.nome
                 )
-            } else if self.ferramentas.perfil(&c.nome).is_some_and(|p| {
-                self.escolha(e, &c, false) == modos::Escolha::Perguntar
-                    && !e.aprovadas.contains(&p.assinatura(&c.argumentos))
-            }) {
+            } else if self
+                .ferramentas
+                .perfil(&c.nome)
+                .is_some_and(|p| !e.aprovadas.contains(&p.assinatura(&c.argumentos)))
+                && self.escolha(
+                    e,
+                    &c,
+                    self.exigencia_do_alvo(e, &c, &cancelar).await.is_some(),
+                ) == modos::Escolha::Perguntar
+            {
                 format!(
                     "Não executada ({}): pede aprovação e veio junto com uma pergunta. Chame de novo se ainda fizer sentido.",
                     c.nome
@@ -2547,6 +2577,9 @@ impl Agente {
                 }
                 if e.negadas_gancho.contains_key(&c.id) || e.negadas_risco.contains_key(&c.id) {
                     barradas.insert(c.id.clone());
+                }
+                if let Some(m) = self.exigencia_do_alvo(e, c, cancelar).await {
+                    motivos.entry(c.id.clone()).or_insert_with(Vec::new).push(m);
                 }
             }
             self.julgar_arriscadas(
