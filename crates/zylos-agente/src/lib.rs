@@ -1312,8 +1312,9 @@ impl Agente {
         let mut e = Execucao::nova(pedido);
         self.carregar_instrucoes(&mut e);
         self.emitir(&EventoAgente::Iniciou, &mut e).await;
-        self.ganchos_inicio(&mut e).await;
-        self.continuar(&mut e, &cancelar).await;
+        if self.ganchos_inicio(&mut e).await {
+            self.continuar(&mut e, &cancelar).await;
+        }
         e
     }
 
@@ -1322,12 +1323,38 @@ impl Agente {
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
-        self.ganchos_inicio(e).await;
-        self.continuar(e, &cancelar).await;
+        if self.ganchos_inicio(e).await {
+            self.continuar(e, &cancelar).await;
+        }
     }
 
-    /// `inicio_sessao`: o contexto dos ganchos vai para o sistema da execução.
-    async fn ganchos_inicio(&self, e: &mut Execucao) {
+    /// `enviar_mensagem` (F41): a mensagem da pessoa passa pelos ganchos antes de ir ao
+    /// modelo; podem reescrevê-la (esconder um segredo, por exemplo) ou barrar o envio.
+    /// Depois, `inicio_sessao`: o contexto dos ganchos vai para o sistema da execução.
+    /// Devolve `false` quando um gancho barrou (a execução já terminou).
+    async fn ganchos_inicio(&self, e: &mut Execucao) -> bool {
+        let entrada = zylos_ganchos::Entrada {
+            mensagem: Some(e.tarefa.clone()),
+            ..self.entrada_gancho(e, zylos_ganchos::Evento::EnviarMensagem)
+        };
+        if let Some(r) = self.disparar_gancho(e, entrada).await {
+            if let Some(m) = r.bloquear {
+                e.erro = Some(format!("mensagem barrada por regra: {m}"));
+                self.terminar(e, EstadoExecucao::Falhou, MotivoFim::Recusa)
+                    .await;
+                return false;
+            }
+            if let Some(nova) = r.mensagem {
+                let velha = Mensagem::usuario(e.tarefa.clone());
+                if let Some(m) = e.mensagens.iter_mut().rev().find(|m| **m == velha) {
+                    *m = Mensagem::usuario(nova.clone());
+                }
+                e.tarefa = nova;
+            }
+            if !r.contexto.is_empty() {
+                e.mensagens.push(Mensagem::usuario(r.contexto.join("\n")));
+            }
+        }
         let entrada = self.entrada_gancho(e, zylos_ganchos::Evento::InicioSessao);
         if let Some(r) = self.disparar_gancho(e, entrada).await {
             if !r.contexto.is_empty() {
@@ -1335,6 +1362,7 @@ impl Agente {
                 e.sistema.push_str(&r.contexto.join("\n"));
             }
         }
+        true
     }
 
     /// Continua uma execução que estava rodando quando o processo caiu (ver [`duravel`]).
@@ -1709,6 +1737,9 @@ impl Agente {
             self.compactar_se_preciso(e).await;
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
+            // F41: `inicio_turno` (só contexto, não barra).
+            self.ganchos_contexto(e, zylos_ganchos::Evento::InicioTurno)
+                .await;
 
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));

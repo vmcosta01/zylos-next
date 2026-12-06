@@ -471,3 +471,50 @@ async fn sem_nenhum_gancho_as_regras_continuam_protegidas() {
     );
     assert!(feitas.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn enviar_mensagem_reescreve_e_inicio_turno_da_contexto() {
+    // F41: a mensagem passa pelos ganchos antes do modelo; cada turno ganha o contexto.
+    let c = Roteiro::com(vec![texto("pronto")]);
+    let (r, _) = registro();
+    let a = agente(
+        c,
+        r,
+        vec![
+            gancho("esconder", Evento::EnviarMensagem, &[]),
+            gancho("contar", Evento::InicioTurno, &[]),
+        ],
+        |g, e| match g.evento {
+            Evento::EnviarMensagem => {
+                assert_eq!(e.mensagem.as_deref(), Some("faça"));
+                r#"{"mensagem": "faça [escondido]"}"#.into()
+            }
+            _ => r#"{"contexto": "turno novo"}"#.into(),
+        },
+    );
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(e.tarefa, "faça [escondido]");
+    assert!(e.mensagens.contains(&Mensagem::usuario("faça [escondido]".to_string())));
+    assert!(!e.mensagens.contains(&Mensagem::usuario("faça".to_string())));
+    assert!(e
+        .mensagens
+        .iter()
+        .any(|m| matches!(m, Mensagem::Usuario { .. }) && format!("{m:?}").contains("turno novo")));
+}
+
+#[tokio::test]
+async fn enviar_mensagem_barrada_nao_chama_o_modelo() {
+    let c = Roteiro::com(vec![texto("não devia")]);
+    let (r, _) = registro();
+    let a = agente(
+        c.clone(),
+        r,
+        vec![gancho("segredo", Evento::EnviarMensagem, &[])],
+        |_, _| r#"{"decisao": "bloquear", "motivo": "tem segredo"}"#.into(),
+    );
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(c.vezes(), 0);
+    assert!(e.erro.unwrap_or_default().contains("tem segredo"));
+}
