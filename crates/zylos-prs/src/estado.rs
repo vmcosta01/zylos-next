@@ -27,6 +27,20 @@ pub struct MergeFeito {
     pub conferido: bool,
 }
 
+/// PR verde esperando o sim do Victor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pedido {
+    pub numero: u64,
+    /// Commit que estava verde quando o pedido foi feito.
+    pub sha: String,
+    /// Título do PR na hora do pedido.
+    pub titulo: String,
+    /// Por que precisa do sim (motivos das regras).
+    pub motivos: Vec<String>,
+    /// Rodada em que o pedido foi visto pela última vez (ISO 8601).
+    pub quando: String,
+}
+
 /// Tudo o que persiste.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Estado {
@@ -46,6 +60,9 @@ pub struct Estado {
     /// Revisões duplas (autor + auditor) por `numero:sha` (F39.9).
     #[serde(default)]
     pub revisoes: BTreeMap<String, crate::revisao::RegistroRevisao>,
+    /// PRs verdes esperando o sim, refeito a cada rodada (o cockpit lista daqui).
+    #[serde(default)]
+    pub pedidos: BTreeMap<u64, Pedido>,
 }
 
 impl Estado {
