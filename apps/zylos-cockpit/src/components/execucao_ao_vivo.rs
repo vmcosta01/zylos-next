@@ -656,32 +656,14 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                     </div>
                 }
                 .into_any(),
-                "login_mcp" => {
+                // Login e tomar o controle: os dois botões respondem com o texto da opção.
+                _ => {
                     let (s1, s2) = (sim.clone(), nao.clone());
                     view! {
                         {c.url.clone().map(|u| view! { <p><a class="btn" href=u target="_blank" rel="noopener noreferrer">{crate::t!("Abrir a página de login", "Open the login page")}</a></p> })}
                         <div class="approval-actions">
-                            <button class="btn btn-primary" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s1.clone()}))>{sim.clone()}</button>
-                            <button class="btn" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s2.clone()}))>{nao.clone()}</button>
-                        </div>
-                    }
-                    .into_any()
-                }
-                _ => {
-                    let s1 = sim.clone();
-                    view! {
-                        <div class="chat-input-wrapper">
-                            <input class="input" aria-label={crate::t!("O que você fez (opcional)", "What you did (optional)")} prop:value=move || resposta.get()
-                                on:input=move |ev| resposta.set(event_target_value(&ev)) />
-                        </div>
-                        <div class="approval-actions">
-                            <button class="btn btn-primary" on:click=move |_| {
-                                let r = resposta.get_untracked();
-                                resposta.set(String::new());
-                                let r = if r.trim().is_empty() { s1.clone() } else { r };
-                                mandar("responder", serde_json::json!({"resposta": r}));
-                            }>{sim.clone()}</button>
-                            <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "a pessoa pediu para parar"}))>{nao.clone()}</button>
+                            <button class="btn btn-primary" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s1.clone()}))>{sim}</button>
+                            <button class="btn" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s2.clone()}))>{nao}</button>
                         </div>
                     }
                     .into_any()
