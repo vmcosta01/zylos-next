@@ -487,8 +487,12 @@ mod tests {
             json!({"device": {"id": "dev-1", "estado": "pendente", "segredo_interno": "x"}, "token": "zyl_cel_x",
                 "conferencia": "1234", "pendente_ate": 9, "segredo_interno": "x"}),
         );
-        assert!(
-            s.contains("\"device\":{\"estado\":\"pendente\",\"id\":\"dev-1\"}"),
+        // Compara o valor, não o texto: a ordem das chaves depende do recurso
+        // `preserve_order` do serde_json, que outro crate do workspace pode ligar.
+        let v: serde_json::Value = serde_json::from_str(&s).unwrap();
+        assert_eq!(
+            v["device"],
+            json!({"estado": "pendente", "id": "dev-1"}),
             "{s}"
         );
     }
