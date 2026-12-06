@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-858 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+862 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 64 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 5, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 529 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 533 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,7 +34,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (28)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (82)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (86)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (306)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (45)
@@ -499,6 +499,7 @@ README de cada pacote do workspace.
 - [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
 - [Origem](../crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md) · `crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_core/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_core/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md`
@@ -561,7 +562,10 @@ README de cada pacote do workspace.
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
 - [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-mhs/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-mhs/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-nifti/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-nifti/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-shared/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-shared/NOTICE.md`
 - [zylos-search-mcp](../crates/zylos-search-mcp/README.md) · `crates/zylos-search-mcp/README.md`
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
