@@ -34,10 +34,14 @@ pub enum Evento {
     /// Antes de criar um subagente: pode barrar.
     SubagenteInicio,
     SubagenteFim,
+    /// Antes de mandar a mensagem da pessoa ao modelo; pode reescrever a mensagem ou barrar o envio.
+    EnviarMensagem,
+    /// No começo de cada turno do agente; só contexto.
+    InicioTurno,
 }
 
 impl Evento {
-    pub const TODOS: [Evento; 11] = [
+    pub const TODOS: [Evento; 13] = [
         Evento::AntesFerramenta,
         Evento::DepoisFerramenta,
         Evento::PedidoAprovacao,
@@ -49,6 +53,8 @@ impl Evento {
         Evento::ArquivoMudou,
         Evento::SubagenteInicio,
         Evento::SubagenteFim,
+        Evento::EnviarMensagem,
+        Evento::InicioTurno,
     ];
 
     /// Pode barrar a ação (nos outros, "bloquear" vira só aviso).
@@ -58,6 +64,7 @@ impl Evento {
             Evento::AntesFerramenta
                 | Evento::DepoisFerramenta
                 | Evento::PedidoAprovacao
+                | Evento::EnviarMensagem
                 | Evento::FimTurno
                 | Evento::SubagenteInicio
         )
@@ -88,6 +95,8 @@ impl Evento {
             Evento::ArquivoMudou => "quando um arquivo é gravado",
             Evento::SubagenteInicio => "antes de criar um subagente",
             Evento::SubagenteFim => "quando um subagente termina",
+            Evento::EnviarMensagem => "antes de enviar a mensagem ao modelo",
+            Evento::InicioTurno => "no começo de cada turno",
         }
     }
 }
@@ -103,6 +112,8 @@ pub enum Tipo {
     Modelo,
     /// Um subagente que investiga com as ferramentas e responde.
     Verificador,
+    /// Um mod wasm (F41): roda isolado, só com as permissões aprovadas do mod.
+    Wasm,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +146,9 @@ pub struct Gancho {
     pub tempo_limite_s: Option<u64>,
     #[serde(default)]
     pub se_falhar: Option<SeFalhar>,
+    /// Nome do mod, para o tipo `wasm`.
+    #[serde(default)]
+    pub modulo: Option<String>,
     /// De que arquivo veio (preenchido ao carregar).
     #[serde(skip)]
     pub fonte: String,
@@ -185,6 +199,12 @@ impl Gancho {
                     "gancho '{n}': tipo {:?} sem `instrucao`",
                     self.tipo
                 ))
+            }
+            Tipo::Wasm if vazio(&self.modulo) => {
+                return Err(format!("gancho '{n}': tipo wasm sem `modulo`"))
+            }
+            Tipo::Wasm if self.tempo_limite_s.is_some_and(|t| t > 60) => {
+                return Err(format!("gancho '{n}': tipo wasm aceita no máximo 60 s"))
             }
             _ => {}
         }
@@ -309,6 +329,19 @@ se_falhar = "seguir"
     }
 
     #[test]
+    fn tipo_wasm_valido() {
+        let v = ler_toml(
+            "[[gancho]]\nnome = \"m\"\nevento = \"enviar_mensagem\"\ntipo = \"wasm\"\nmodulo = \"guarda\"\ntempo_limite_s = 10",
+            "a.toml",
+        )
+        .unwrap();
+        assert_eq!(v[0].tipo, Tipo::Wasm);
+        assert_eq!(v[0].modulo.as_deref(), Some("guarda"));
+        assert!(Evento::EnviarMensagem.pode_bloquear());
+        assert!(!Evento::InicioTurno.pode_bloquear());
+    }
+
+    #[test]
     fn arquivos_invalidos() {
         for t in [
             "[[gancho]]\nnome = \"\"\nevento = \"fim_turno\"\ntipo = \"modelo\"\ninstrucao = \"x\"",
@@ -319,6 +352,8 @@ se_falhar = "seguir"
             "[[gancho]]\nnome = \"a\"\nevento = \"fim_turno\"\ntipo = \"comando\"\ncomando = \"x\"\nferramentas = [\"git.*\"]",
             "[[gancho]]\nnome = \"a\"\nevento = \"fim_turno\"\ntipo = \"comando\"\ncomando = \"x\"\ntempo_limite_s = 0",
             "[[gancho]]\nnome = \"a\"\nevento = \"fim_turno\"\ntipo = \"comando\"\ncomando = \"x\"\nextra = 1",
+            "[[gancho]]\nnome = \"a\"\nevento = \"inicio_turno\"\ntipo = \"wasm\"",
+            "[[gancho]]\nnome = \"a\"\nevento = \"inicio_turno\"\ntipo = \"wasm\"\nmodulo = \"m\"\ntempo_limite_s = 61",
         ] {
             assert!(ler_toml(t, "x").is_err(), "{t}");
         }

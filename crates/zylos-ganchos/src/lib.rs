@@ -49,6 +49,9 @@ pub struct Entrada {
     pub caminho: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tarefa: Option<String>,
+    /// A mensagem da pessoa, em `enviar_mensagem`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mensagem: Option<String>,
     /// Quantas vezes seguidas um `fim_turno` já mandou continuar.
     #[serde(skip_serializing_if = "is_zero")]
     pub vezes_continuou: u32,
@@ -82,6 +85,8 @@ pub struct Resposta {
     pub continuar: Option<bool>,
     /// Atalho dos tipos modelo e verificador: `ok: false` = barrar (ou continuar, no fim).
     pub ok: Option<bool>,
+    /// Reescreve a mensagem (só em `enviar_mensagem`).
+    pub mensagem: Option<String>,
 }
 
 impl Resposta {
@@ -131,6 +136,7 @@ impl Resposta {
             || self.argumentos.is_some()
             || self.resultado.is_some()
             || self.contexto.is_some()
+            || self.mensagem.is_some()
     }
 
     fn quer_bloquear(&self) -> bool {
@@ -150,12 +156,13 @@ pub struct Resultado {
     pub contexto: Vec<String>,
     /// Motivo para continuar (`fim_turno`).
     pub continuar: Option<String>,
+    pub mensagem: Option<String>,
     pub avisos: Vec<String>,
     /// Nomes dos ganchos que rodaram.
     pub rodados: Vec<String>,
 }
 
-/// Os tipos que dependem do agente: `modelo` e `verificador`. Devolvem o texto da resposta
+/// Os tipos que dependem do agente: `modelo`, `verificador` e `wasm`. Devolvem o texto da resposta
 /// (que passa por [`Resposta::de_texto`]).
 #[async_trait]
 pub trait Avaliadores: Send + Sync {
@@ -163,11 +170,19 @@ pub trait Avaliadores: Send + Sync {
     async fn verificador(&self, g: &Gancho, entrada: &Entrada) -> Result<String, String>;
 }
 
+/// Quem roda os ganchos do tipo `wasm` (F41): o gerente de mods do crate `zylos-mods`. Chama o
+/// mod `g.modulo` com a entrada e devolve o texto JSON da resposta.
+#[async_trait]
+pub trait ExecutorWasm: Send + Sync {
+    async fn chamar(&self, g: &Gancho, entrada: &Entrada) -> Result<String, String>;
+}
+
 /// Os ganchos ativos de um agente.
 #[derive(Clone, Default)]
 pub struct Ganchos {
     ganchos: Vec<Gancho>,
     avaliadores: Option<Arc<dyn Avaliadores>>,
+    wasm: Option<Arc<dyn ExecutorWasm>>,
 }
 
 impl std::fmt::Debug for Ganchos {
@@ -210,6 +225,7 @@ impl Ganchos {
         Ganchos {
             ganchos,
             avaliadores: None,
+            wasm: None,
         }
     }
 
@@ -247,6 +263,7 @@ impl Ganchos {
             Ganchos {
                 ganchos,
                 avaliadores: None,
+                wasm: None,
             },
             avisos,
         )
@@ -269,6 +286,18 @@ impl Ganchos {
 
     pub fn com_avaliadores(mut self, a: Arc<dyn Avaliadores>) -> Self {
         self.avaliadores = Some(a);
+        self
+    }
+
+    /// Liga os ganchos do tipo `wasm` aos mods carregados (F41).
+    pub fn com_wasm(mut self, w: Arc<dyn ExecutorWasm>) -> Self {
+        self.wasm = Some(w);
+        self
+    }
+
+    /// Junta mais ganchos no fim da lista (os dos mods vêm depois dos do dono).
+    pub fn juntar(mut self, mais: Vec<Gancho>) -> Self {
+        self.ganchos.extend(mais);
         self
     }
 
@@ -374,6 +403,17 @@ impl Ganchos {
                     ));
                 }
             }
+            if let Some(t) = resp.mensagem {
+                if ev == Evento::EnviarMensagem {
+                    atual.mensagem = Some(t.clone());
+                    r.mensagem = Some(t);
+                } else {
+                    r.avisos.push(format!(
+                        "o gancho '{}' tentou reescrever a mensagem fora de enviar_mensagem",
+                        g.nome
+                    ));
+                }
+            }
         }
         r
     }
@@ -401,8 +441,23 @@ impl Ganchos {
                     Ok(Ok(t)) => t,
                 }
             }
+            Tipo::Wasm => {
+                let Some(w) = &self.wasm else {
+                    return Saida::Falhou("este agente não carregou mods".into());
+                };
+                let f = w.chamar(g, entrada);
+                match tokio::time::timeout(g.tempo_limite(), f).await {
+                    Err(_) => {
+                        return Saida::Falhou(format!("passou de {} s", g.tempo_limite().as_secs()))
+                    }
+                    Ok(Err(m)) => return Saida::Falhou(m),
+                    Ok(Ok(t)) => t,
+                }
+            }
         };
         match Resposta::de_texto(&texto) {
+            // Para wasm, um `{}` vale como "liberar" (o mod é código determinístico, não modelo).
+            Some(r) if g.tipo == Tipo::Wasm => Saida::Resposta(r),
             // Do modelo, só vale uma resposta que diz algo (um `{}` solto não libera).
             Some(r) if r.decide() => Saida::Resposta(r),
             Some(_) => Saida::Falhou("o modelo respondeu um JSON vazio".into()),
@@ -440,6 +495,7 @@ pub fn explicar(g: &Gancho) -> String {
             "um subagente verifica: \"{}\"",
             g.instrucao.as_deref().unwrap_or_default()
         ),
+        Tipo::Wasm => format!("roda o mod `{}`", g.modulo.as_deref().unwrap_or_default()),
     };
     let falha = if g.bloqueia_se_falhar() {
         "se a regra falhar, a ação é barrada"
@@ -466,6 +522,7 @@ mod tests {
             bot: None,
             tempo_limite_s: Some(5),
             se_falhar: None,
+            modulo: None,
             fonte: "teste".into(),
         }
     }
@@ -499,6 +556,72 @@ mod tests {
         async fn verificador(&self, _: &Gancho, e: &Entrada) -> Result<String, String> {
             Ok(format!("{} {}", self.0, e.execucao_id))
         }
+    }
+
+    #[async_trait]
+    impl ExecutorWasm for Fixo {
+        async fn chamar(&self, _: &Gancho, _: &Entrada) -> Result<String, String> {
+            Ok(self.0.to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn wasm_vazio_libera() {
+        let mut gancho = g("w1", Evento::AntesFerramenta, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]).com_wasm(Arc::new(Fixo("{}")));
+        let entrada = entrada(Evento::AntesFerramenta);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.bloquear.is_none());
+        assert!(r.avisos.is_empty());
+        assert_eq!(r.rodados, vec!["w1"]);
+    }
+
+    #[tokio::test]
+    async fn wasm_bloqueia_em_antes_ferramenta() {
+        let mut gancho = g("w2", Evento::AntesFerramenta, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho])
+            .com_wasm(Arc::new(Fixo(r#"{"decisao":"bloquear","motivo":"x"}"#)));
+        let entrada = entrada(Evento::AntesFerramenta);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.bloquear.is_some());
+        assert!(r.bloquear.unwrap().contains("x"));
+    }
+
+    #[tokio::test]
+    async fn wasm_reescreve_mensagem_em_enviar_mensagem() {
+        let mut gancho = g("w3", Evento::EnviarMensagem, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]).com_wasm(Arc::new(Fixo(r#"{"mensagem":"nova"}"#)));
+        let mut entrada = entrada(Evento::EnviarMensagem);
+        entrada.mensagem = Some("original".into());
+        let r = ganchos.disparar(&entrada, None).await;
+        assert_eq!(r.mensagem, Some("nova".into()));
+        assert!(r.avisos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn wasm_reescreve_mensagem_fora_do_evento_gera_aviso() {
+        let mut gancho = g("w4", Evento::InicioTurno, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]).com_wasm(Arc::new(Fixo(r#"{"mensagem":"nova"}"#)));
+        let entrada = entrada(Evento::InicioTurno);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.mensagem.is_none());
+        assert_eq!(r.avisos.len(), 1);
+        assert!(r.avisos[0].contains("tentou reescrever a mensagem fora de enviar_mensagem"));
+    }
+
+    #[tokio::test]
+    async fn wasm_sem_avaliador_falha_e_bloqueia() {
+        let mut gancho = g("w5", Evento::AntesFerramenta, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]);
+        let entrada = entrada(Evento::AntesFerramenta);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.bloquear.is_some());
+        assert!(r.bloquear.unwrap().contains("não carregou mods"));
     }
 
     #[test]

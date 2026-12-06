@@ -1,0 +1,24 @@
+[package]
+name = "zylos-mods"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Mods do zylos (F41): pacote mod.toml com permissões e assinatura, caixa de areia wasm, ganchos wasm, modo seguro."
+
+[dependencies]
+zylos-assinatura = { workspace = true }
+wasmtime = "36.0.24"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = "0.8"
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+hex = "0.4"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
