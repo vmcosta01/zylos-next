@@ -1,0 +1,1630 @@
+[
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "index.html": "<style>.caption{position:absolute;bottom:48px;left:50%;transform:translateX(-50%)}</style><div class=\"caption\">OK</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "compositions/s1.html": "<div class=\"my-caption\">Texto</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "compositions/s2.html": "<style>.scene-caption{position:absolute;top:20px}</style>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "index.html": "<style>.caption-bar{display:flex;font-size:36px}</style><div class=\"caption-bar\">Sem pos</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "index.html": "<style>.caption{position:absolute;left:0}</style><div class=\"caption\">Sem bottom</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "index.html": "<style>.caption{position:absolute;top:10vh;bottom:48px}</style><div class=\"caption\">Tem top</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "index.html": "<!-- sem legendas -->"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "index.html": "<style>.CAPTION{POSITION:ABSOLUTE;BOTTOM:48PX}</style><div class='caption'>Aspas simples e maiúsculas</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "compositions/s3.html": "<style>.x-caption{bottom:10px}</style>",
+   "index.html": "<style>.caption{position:fixed;bottom:0}</style>"
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "index.html": "<style>.caption{position:absolute;top:auto;bottom:48px}</style><div class=\"caption\">top auto é ignorado</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/ok.html": "<style>.scene-content{padding-bottom:180px;height:100%}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/fail-pad.html": "<style>.scene-content{padding-bottom:100px}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/fail-short.html": "<style>.scene-content{padding:40px 60px 80px}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/calc-ok.html": "<style>.scene-content{height:calc(100% - 150px)}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/var-ok.html": "<div class=\"scene-content\" style=\"padding-bottom:var(--caption-safe-bottom)\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/none.html": "<div class=\"wrapper\">sem scene-content</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/inline-fail.html": "<div class=\"scene-content\" style=\"padding-bottom:50px\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/shorthand-2.html": "<style>.scene-content{padding:200px 40px}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/multi.html": "<style>.scene-content{padding-bottom:10px}.scene-content{padding-bottom:160px}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/fail-zero.html": "<style>.scene-content{height:100%;padding:0}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<style>.caption{font-size:36px}</style><div class=\"caption\">OK</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<style>.caption-text{font-size:64px}</style>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "compositions/s1.html": "<div class=\"sub-caption\" style=\"font-size:50px\">Grande</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<style>.CAPTION{FONT-SIZE:44PX}</style>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<style>.caption{font-size:44.5px}</style>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "compositions/ok-inline.html": "<div class=\"caption\" style=\"font-size:40px\">Limite</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<style>.no-caption{font-size:99px}</style>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<style>.caption{color:red}</style><div class=\"caption\">Sem font-size</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "compositions/multi.html": "<style>.a-caption{font-size:30px}.b-caption{font-size:60px}</style>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<div class='my-caption' style=\"font-size:45px\">Aspas simples</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g id=\"a\" transform=\"translate(100,200)\"><rect/></g></svg><script>gsap.to(\"#a\", {x:50});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "compositions/s1.html": "<svg><g class=\"pos\" transform=\"rotate(45)\"><circle/></g></svg><script>gsap.fromTo(\".pos\", {y:0}, {y:10});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g transform=\"scale(2)\"><path/></g></svg><script>gsap.to(\"g[transform]\", {rotation:90});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "compositions/s2.html": "<svg><g id=\"r1\"><rect/></g></svg><script>gsap.to(\"#r1\", {scale:0.5, transformOrigin:\"470px 270px\"});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g class=\"spin\" transform=\"translate(10,10)\"><line/></g></svg><script>gsap.to(\".spin\", {scaleX:2, transformOrigin:'100px 50px'});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "compositions/s3.html": "<svg><g id=\"b\" transform=\"matrix(1,0,0,1,50,50)\"><text/></g></svg><script>gsap.to(\"#b\", {skewX:20});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><rect id=\"ok\" x=\"10\" y=\"10\"/></svg><script>gsap.to(\"#ok\", {opacity:0});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "compositions/s4.html": "<div>No SVG here</div><script>gsap.to(\"div\", {x:100});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g id=\"safe\" transform=\"translate(0,0)\"><rect/></g></svg><script>gsap.to(\"#safe\", {autoAlpha:0});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "compositions/s5.html": "<svg><g id=\"pct\"><circle/></g></svg><script>gsap.to(\"#pct\", {scale:1.5, transformOrigin:\"50% 50%\"});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g transform=\"translate(200,300)\"><path/></g></svg><script>gsap.to(\"g\", {attr:{transform:\"translate(200,300) rotate(10)\"}});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "compositions/s6.html": "<!-- comment --><svg><g id=\"c\" TRANSFORM=\"translate(5,5)\"><rect/></g></svg><script>gsap.to('#c', {Y:20});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g id=\"mix\" transform=\"translate(10,10)\"><rect/></g></svg><script>gsap.to(\"#mix\", {x:5, opacity:1});</script>",
+   "compositions/s7.html": "<svg><g id=\"r2\"><rect/></g></svg><script>gsap.to(\"#r2\", {rotationZ:45, transformOrigin:\"10px 20px\"});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<html><body><p>物体飞出画面 test</p></body></html>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "index.html": "<!DOCTYPE html><html><body><p>Conteúdo apenas em português.</p></body></html>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/s1.html": "<svg><text font-family=\"Noto Sans SC, Inter\">常量</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/fail_svg.html": "<svg><text font-family=\"Inter, sans-serif\">对称性 v=1</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/fail_inline.html": "<div style=\"font-family: 'JetBrains Mono';\">中文变成 teste</div>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/fail_class.html": "<style>.lbl{font-family:Arial,sans-serif;}</style><div class=\"lbl\">宋体 erro</div>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/ok_inherit.html": "<svg><text>继承字体</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/fail_tspan.html": "<svg><text><tspan font-family='Roboto'>豆腐块</tspan></text></svg>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/ok_latin.html": "<svg><text font-family=\"Inter\">F = ma</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/fail_mixed.html": "<style>.x{font-family:Verdana;}</style><span class=\"x\" style=\"font-family:'Noto Sans SC'\">测试</span><b class=\"x\">错误</b>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/fail_katex_exception.html": "<style>.katex-display{font-family:Times;}</style><div class=\"katex-display\">数学</div>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "index.html": "<div id=\"main\"><h1>Início</h1></div>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/ok_both.html": "<div data-composition-id=\"mt-ok\" id=\"mt-ok\"></div><style>#mt-ok{color:red;}</style>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/fail_katex.html": "<div data-composition-id=\"mt-fail\"></div><script>document.querySelectorAll(\"#mt-fail [data-tex]\")</script>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/fail_css.html": "<div data-composition-id=\"scene-css\"></div><style>#scene-css .box{width:100px;}</style>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/ok_no_ref.html": "<div data-composition-id=\"unused-id\"></div><div class=\"content\">Sem referência ao id</div>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/fail_partial.html": "<div data-composition-id=\"base\"></div><style>#base-extra{margin:0;}</style><div id=\"base\"></div>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/ok_attr_selector.html": "<div data-composition-id=\"attr-sel\"></div><style>[data-composition-id=\"attr-sel\"]{display:block;}</style>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/fail_js_generic.html": "<div data-composition-id=\"js-gen\"></div><script>const el = document.querySelector(\"#js-gen\");</script>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "index.html": "<p>A fração (fraction) é um conceito matemático válido.</p>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/ok_rendered.html": "<span class=\"cm\">\\frac{a}{b}</span><script>var x = \"dfrac\";</script>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/fail_dfrac.html": "<p>O resultado é dfrac12 aproximadamente.</p>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/fail_tfrac.html": "<div>Valor calculado: tfrac{x}{y}</div>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/fail_raw_frac.html": "<p>Expressão frac{a+b}{c} não renderizada.</p>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/fail_rac.html": "<span>Erro de escape: rac{1}{2}</span>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/ok_data_tex.html": "<div data-tex=\"dfrac{test}{ok}\">Texto visível limpo.</div>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/fail_dfrac_brace.html": "<p>Fórmula dfrac{num}{den} vazou.</p>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/ok_diffraction.html": "<p>Estudo sobre diffraction e refraction da luz.</p>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/fail_style_leak.html": "<style>.x{content:\"dfrac\"}</style><p>Texto com tfrac34 visível.</p>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><g><rect x='0' y='0' width='100' height='50' stroke='black'/><text x='50' y='30' fill='white'>OK</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/s1.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='black'/><text x='50' y='30' fill='#FFFFFF'>独立标签</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><circle cx='50' cy='50' r='40' fill='none'/><text x='50' y='55' fill='white' text-anchor='middle'>无背景</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/s2.html": "<svg><rect x='0' y='0' width='100' height='60' stroke='#333'/><line x1='120' y1='30' x2='95' y2='30' marker-end='url(#arr)'/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><rect x='10' y='10' width='80' height='40' stroke='red'/><path d='M200,30 L85,30' marker-end='url(#a)'/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/s3.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='blue'/><text x='10' y='25' font-size='30'>重叠标签测试</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<style>.lbl{fill:#fff;font-size:20px}</style><svg><rect x='0' y='0' width='90' height='45' stroke='green'/><text x='5' y='20' class='lbl'>CSS白字</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/ok.html": "<svg><g><rect x='0' y='0' width='120' height='60' fill='#222' stroke='#222'/><text x='60' y='35' fill='white' text-anchor='middle'>正确分组</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='black'/><line x1='200' y1='25' x2='110' y2='25' marker-end='url(#x)'/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/s4.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='gray'/><text x='300' y='25'>远离标签</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><g><circle cx='50' cy='50' r='30' fill='rgba(0,0,0,0.9)'/><text x='50' y='55' fill='#FFF' text-anchor='middle'>RGBA</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/fail_path.html": "<svg><rect x='10' y='10' width='80' height='40' stroke='purple'/><path d='M200,30 C150,30 100,30 88,30' marker-end='url(#p)'/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<!-- apenas comentario --><div>sem svg</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/multi.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='black'/><text x='50' y='30' fill='WHITE'>大写失败</text></svg><svg><g><rect x='0' y='0' width='100' height='50' fill='#000' stroke='#000'/><text x='50' y='30' fill='white'>OK2</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "index.html": "<!DOCTYPE html><html><body><script>katex.render(\"4 \\times 3\", el);</script></body></html>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "compositions/s1.html": "<div><script>var x = {tex: \"\\frac{a}{b}\"};</script></div>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "compositions/s2.html": "<script>katex.render('\\neq y', el);</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "index.html": "<script>var m = {math: \"\\dfrac{1}{2}\"};</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "compositions/s3.html": "<script>katex.render(\"\\\\sqrt{x}\", el); var ok = {tex: \"\\\\alpha\"};</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "index.html": "<span data-tex=\"4\\times3\">ok</span><div class=\"cm\">\\neq</div>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "compositions/s4.html": "<!-- katex.render(\"\\bad\", el) --><script>console.log('no math');</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "index.html": "<script>var a={formula:\"x^2\"}; katex.render(\"y\",el);</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "compositions/s5.html": "<script>katex.render(\"\\t est\", el);</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "index.html": "<script>var o={expr:\"\\sum_{i=0}^n i\"};</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "compositions/s6.html": "<script>katex.render('\\\\pi r^2', el);</script>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "index.html": "<script>var z={eq:\"a \\\\neq b\"};</script>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "index.html": "<style>.hero { opacity: 0; }</style><div class=\"hero\">Hi</div>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "compositions/c1.html": "<style>body { visibility: hidden; }</style>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "compositions/c2.html": "<style>.fade { opacity: 0 !important; }</style>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "index.html": "<style>.katex-mathml { display:none; }</style>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "compositions/c3.html": "<script>gsap.fromTo(el, {autoAlpha:0}, {autoAlpha:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "index.html": "<style>.box { opacity: 0.5; visibility: visible; }</style>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "compositions/c4.html": "<!-- <style>.old { opacity: 0; }</style> --><p>ok</p>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "index.html": "<style>@media print { .noprint { visibility: hidden; } }</style>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "compositions/c5.html": "<style>.a{color:red}.b{opacity:0}.c{margin:0}</style>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "index.html": "<style>:root{--o:0} .x{opacity:var(--o)}</style>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "compositions/c6.html": "<div style=\"opacity:0\">inline ok</div><style>.ok{color:green}</style>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-src=\"compositions/scene-1.html\"></div>",
+   "compositions/scene-1.html": "<div data-composition-id=\"s1\" data-width=\"1920\" data-height=\"1080\">ok</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div src=\"compositions/scene-2.html\"></div>",
+   "compositions/scene-2.html": "<div data-composition-id=\"s2\" data-width=\"1920\" data-height=\"1080\">ok</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<p>no clips here</p>",
+   "compositions/orphan.html": "<div data-composition-id=\"orphan\" data-width=\"1920\" data-height=\"1080\">lonely</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/missing.html\" data-width=\"1920\" data-height=\"1080\"></div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/nosize.html\"></div>",
+   "compositions/nosize.html": "<div data-composition-id=\"nosize\" data-width=\"1920\" data-height=\"1080\">root ok</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/badroot.html\" data-width=\"1920\" data-height=\"1080\"></div>",
+   "compositions/badroot.html": "<div data-composition-id=\"badroot\">no size attrs</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/good.html\" data-width=\"1920\" data-height=\"1080\"></div>",
+   "compositions/good.html": "<div data-composition-id=\"good\" data-width=\"1920\" data-height=\"1080\">perfect</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/partial.html\" data-width=\"1920\"></div>",
+   "compositions/partial.html": "<div data-composition-id=\"partial\" data-height=\"1080\">missing w</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src='compositions/singleq.html' data-width='1920' data-height='1080'></div>",
+   "compositions/singleq.html": "<div data-composition-id='singleq' data-width='1920' data-height='1080'>sq</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<!-- <div data-composition-src=\"compositions/commented.html\"></div> -->"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"./compositions/dotpath.html\" data-width=\"1920\" data-height=\"1080\"></div>",
+   "compositions/dotpath.html": "<div data-composition-id=\"dotpath\" data-width=\"1920\" data-height=\"1080\">dot</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<html><body><svg viewBox=\"0 0 100 100\" style=\"width:100%;height:auto\"></svg></body></html>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>.panel{max-width:1480px}</style><svg id=\"graph\" viewBox=\"0 0 500 600\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<style>#art{aspect-ratio:1/1.2;width:100%}</style><svg id=\"art\" viewBox=\"0 0 10 10\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s2.html": "<svg class=\"tall\" VIEWBOX=\"0 0 800 900\" WIDTH=\"100%\" HEIGHT=\"AUTO\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<!-- no svgs here -->\n<div>apenas texto</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s3.html": "<svg viewBox=\"0 0 1920 200\" style=\"width:100%;height:auto\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<svg viewBox=\"0 0 100 200\" style=\"width:100%;max-height:700px;height:auto\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s4.html": "<svg viewBox=\"0 0 100 100\" width=\"500px\" height=\"auto\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<svg viewBox=\"invalid box\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s5.html": "<style>.box{max-width:300px}</style><svg viewBox=\"0 0 100 100\" style=\"width:100%;height:auto\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<svg viewBox=\"0 0 1000 760\" style='width:100%; height:auto'></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s6.html": "<svg viewBox=\"0 0 100 100\" style=\"width:100vw;height:auto\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<style>#safe{max-height:800px;width:100%}</style><svg id=\"safe\" viewBox=\"0 0 100 200\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "index.html": "<!DOCTYPE html><html><body><div class=\"scene-content\" style=\"position:absolute;inset:0;display:flex;align-items:center;justify-content:center;\"><div>OK</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s1.html": "<!DOCTYPE html><html><head><style>.scene-content{position:absolute;inset:0}</style></head><body><div class=\"scene-content\"><div class=\"panel\">FAIL TOP</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s2.html": "<!DOCTYPE html><html><body><div class=\"scene-content\" style=\"position:absolute;inset:0;\"><div style=\"height:100%\">OK CHILD FILLS</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s3.html": "<!DOCTYPE html><html><body><div class=\"wrapper\"><div style=\"height:100%\">NO SCENE CONTENT</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s4.html": "<!DOCTYPE html><html><body><div class=\"scene-content\"><div style=\"height:50%\">FAIL NO HEIGHT NO CENTER</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s5.html": "<!DOCTYPE html><html><head><style>.scene-content{display:flex;align-items:center;justify-content:center;height:1080px}</style></head><body><div class=\"scene-content\"><div>排版 OK</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s6.html": "<!DOCTYPE html><html><body><div class='scene-content' style='position:absolute;top:0;bottom:0;left:0;right:0'><div style='display:flex;align-items:center;justify-content:center'>OK CHILD CENTERS</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s7.html": "<!DOCTYPE html><html><body><div class=\"scene-content\" style=\"height:auto\"><div style=\"height:100%\">FAIL RELIES ON 100 PCT</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s8.html": "<!DOCTYPE html><html><head><style>.scene-content{position:absolute;inset:0;display:grid;place-items:center}</style></head><body><div class=\"scene-content\"><div>OK GRID</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s9.html": "<!DOCTYPE html><html><body><div class=\"scene-content\" style=\"POSITION:ABSOLUTE;INSET:0\"><DIV>FAIL CASE INSENSITIVE</DIV></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/s10.html": "<!-- comment --><!DOCTYPE html><html><body><div class=\"scene-content\" style=\"position:absolute;inset:0;display:flex;align-items:center\"><div>FAIL MISSING JUSTIFY</div></div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "index.html": "<!DOCTYPE html><html><body><div style=\"width:1920px;height:1080px\">OK LIMIT</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o1.html": "<!DOCTYPE html><html><body><div style=\"width:1921px\">FAIL WIDTH</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o2.html": "<!DOCTYPE html><html><body><div style=\"height:1081px\">FAIL HEIGHT</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o3.html": "<!DOCTYPE html><html><body><div style=\"transform:scale(3.0)\">OK SCALE LIMIT</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o4.html": "<!DOCTYPE html><html><body><div style=\"transform:scale(3.1)\">FAIL SCALE</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o5.html": "<!DOCTYPE html><html><body><svg width=\"2000\" height=\"2000\" viewBox=\"0 0 100 100\"><rect/></svg></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o6.html": "<!DOCTYPE html><html><body><div style=\"max-width:3000px;line-height:2000px\">OK IGNORED PROPS</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o7.html": "<!DOCTYPE html><html><body><div style=\"WIDTH:2000PX;HEIGHT:2000PX\">FAIL UPPER CASE</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o8.html": "<!DOCTYPE html><html><body><div style=\"transform:scale3d(4,1,1)\">FAIL SCALE3D</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o9.html": "<!DOCTYPE html><html><body><div style=\"font-size:500px;width:100px\">字体 OK WIDTH OK</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/o10.html": "<!DOCTYPE html><html><body><div style='width:1920.5px'>FAIL FLOAT WIDTH</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "../outside.html": "<!DOCTYPE html><html><body><div style=\"width:5000px\">FORA DO DIST</div></body></html>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg viewBox='0 0 100 100'><text x='50' y='50' font-size='20'>支点O</text><text x='52' y='52' font-size='20'>动力臂</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "compositions/s1.html": "<svg><text x='10' y='20' font-size='10'>A</text><text x='80' y='90' font-size='10'>B</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='50' y='50' font-size='24' text-anchor='middle'>中心</text><text x='50' y='52' font-size='24' text-anchor='middle'>重叠</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "compositions/s2.html": "<style>.lbl{font-size:30px}</style><svg><text x='10' y='40' class='lbl'>X</text><text x='12' y='42' class='lbl'>Y</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><g transform='translate(10,10)'><text x='0' y='0' font-size='15'>G1</text><text x='2' y='2' font-size='15'>G2</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "compositions/s3.html": "<svg><text x='10' y='10' font-size='10'>OK</text></svg><!-- only one label -->"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='50' y='50' font-size='20' transform='rotate(45)'>R1</text><text x='50' y='50' font-size='20'>R2</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "compositions/s4.html": "<script>gsap.to('.mov',{x:100})</script><svg><text x='0' y='0' class='mov' font-size='20'>M1</text><text x='5' y='5' font-size='20'>M2</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='10' y='10' style='font-size:18px'>S1</text><text x='11' y='11' style='font-size:18px'>S2</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "compositions/s5.html": "<svg><text x='10' y='10' font-size='10'>A</text><tspan dy='5'>B</tspan></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='10' y='10'>NoSize</text><text x='12' y='12'>NoSize2</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "compositions/s6.html": "<svg><text x='10' y='10' font-size='10' text-anchor='end'>End1</text><text x='10' y='10' font-size='10' text-anchor='start'>Start1</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "../outside.html": "<svg><text x='0' y='0' font-size='10'>Ignored</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<div>No SVG here</div>",
+   "compositions/empty.html": ""
+  }
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_caption_position",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_composition_root_id",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_katex_escaping",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_no_hidden_content",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_scene_overflow",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {}
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "compositions/notas.txt": "x",
+   "outro.html": "<div class=\"caption\">a</div>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "index.html": "<div style=\"font-family: 'Inter', sans-serif;\">Chinese test</div>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/scene1.html": "<style>.no-ff-class { color: red; }</style><div class=\"no-ff-class\">pure Latin</div>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/scene2.html": "<style>.bad-font { font-family: Inter; } .good-font { font-family: 'Noto Sans SC'; }</style><div class=\"bad-font good-font\">Override test</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/aspect_ratio_auto.html": "<style>#s{width:100%;aspect-ratio:auto;}</style><svg id=\"s\" viewBox=\"0 0 100 200\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/aspect_ratio_invalid.html": "<style>#s{width:100%;aspect-ratio:foo/bar;}</style><svg id=\"s\" viewBox=\"0 0 100 200\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/aspect_ratio_zero.html": "<style>#s{width:100%;aspect-ratio:0/1;}</style><svg id=\"s\" viewBox=\"0 0 100 200\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/aspect_ratio_valid.html": "<style>#s{width:100%;aspect-ratio:1/2;}</style><svg id=\"s\" viewBox=\"0 0 100 100\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/css_index_merge.html": "<style>.c{color:red} .c{height:auto}</style><svg class=\"c\" style=\"width:100%\" viewBox=\"0 0 100 200\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/css_id_resolve.html": "<style>#my-svg{height:auto}</style><svg id=\"my-svg\" style=\"width:100%\" viewBox=\"0 0 100 200\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/no_viewbox.html": "<svg style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/viewbox_parse_error.html": "<svg style=\"width:100%\" viewBox=\"0 0 abc 200\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/viewbox_zero_height.html": "<svg style=\"width:100%\" viewBox=\"0 0 100 0\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/fixed_height_skip.html": "<svg style=\"width:100%;height:500px\" viewBox=\"0 0 100 200\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><text fill=\"\">A</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><text fill=\"rgba(200, 100, 50)\">A</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><text x=\"100\" y=\"100\" font-size=\"20\">A B</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><text x=\"100\" y=\"100\" text-anchor=\"end\">Fim</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><path marker-end=\"url(#a)\" d=\"M0 0\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><rect x=\"a\" y=\"0\" width=\"100\" height=\"50\" stroke=\"#000\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><rect x=\"0\" y=\"0\" width=\"100\" height=\"50\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"10\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><line marker-end=\"url(#a)\" x1=\"0\" y1=\"0\" x2=\"bad\" y2=\"0\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><path marker-end=\"url(#a)\" d=\"M0 0 L10 10\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><script>var x=1;</script><g transform=\"translate(10,10)\"><rect/></g></svg><script>gsap.to('script',{x:10});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g transform=\"translate(5,5)\"/></svg><script>gsap.to(', , #a', {x:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g transform=\"translate(1,1)\"/></svg><script>gsap.to('div > g.foo#bar[baz]', {x:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g transform=\"translate(1,1)\"/></svg><script>gsap.to('g.active', {x:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_transform_anim",
+  "arquivos": {
+   "index.html": "<svg><g transform=\"translate(1,1)\"/></svg><script>gsap.to('text', {x:1});</script>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<style>.x{color:red}</style><svg><text x='0' y='0' font-size='10'>A</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='0' y='0' font-size='20'>A B</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text font-size='10'>SemXY</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='0' y='0' font-size='10'>A</text><text x='0' y='0.01' font-size='10'>B</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><g id='meuId'><text x='0' y='0' font-size='10'>A</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<script>gsap.to('.mover', {x:10}); gsap.to('.outra', {opacity:0});</script><svg><text class='mover' x='0' y='0' font-size='10'>A</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><g transform='rotate(45)'><text x='0' y='0' font-size='10'>A</text></g></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><g class='c1'><text x='0' y='0' font-size='10'>A</text></g></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><g transform='scale(2)'><text x='0' y='0' font-size='10'>A</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><g transform='rotate(10)'><text x='0' y='0' font-size='10'>Ignorado</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='0' y='0' font-size='10'></text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='0' y='0' font-size='10' transform='skewX(10)'>A</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text font-size='10' transform='translate(10,10)'>SemBase</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/scene1.html": "<style>.scene-content { padding: 10px; }</style><div class=\"scene-content\">A</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/scene2.html": "<style>.scene-content { padding: 10px auto; }</style><div class=\"scene-content\">B</div>"
+  }
+ },
+ {
+  "funcao": "check_caption_size",
+  "arquivos": {
+   "index.html": "<style>.normal-text { font-size: 60px; }</style><div class=\"normal-text\">Ok</div>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "index.html": "<div>The fraction of users is high.</div>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "index.html": "<script>var x = 'dfrac';</script><div>dfrac</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<!-- empty index -->"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/orphan.html\" data-width=\"1920\" data-height=\"1080\"></div>",
+   "compositions/orphan.html": "<div class=\"root\">No composition id here</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:1}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:1 / 2}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:auto 1/1}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:auto}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:0/1}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:2/0}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:3 / 1.5}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:abc}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:1.5/}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:  }</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{aspect-ratio:4/3 auto}</style><svg id=\"g\" viewBox=\"0 0 100 50\" style=\"width:100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>#g{color:red}\n#g{ aspect-ratio : 1/3 ; height:auto}\n.c{max-height:none}</style><svg id=\"g\" class=\"c d\" viewBox=\"0 0 400 100\" width=\"100%\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<style>.d{aspect-ratio:1}</style><svg class=\"c d\" viewBox=\"0,0,10,10\" style=\"width:100vw;height:auto\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "compositions/s1.html": "<svg viewBox=\"0 0 100 300\" style=\"width:100%; ASPECT-RATIO: 1/2\"></svg><svg viewBox=\"0 0 10 10\" style=\"width:100%;aspect-ratio:2\"></svg>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "index.html": "<p style=\"font-family: Arial, sans-serif\">中文标题</p><span style='font-family:\"Noto Sans SC\"'>好</span><b style=\"color:red;font-family:Courier\">English only</b>"
+  }
+ },
+ {
+  "funcao": "check_cjk_font",
+  "arquivos": {
+   "compositions/s1.html": "<div\nstyle=\"font-family:Georgia;font-size:20px\"\n>\n  公式说明</div>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "index.html": "<p>The fraction frac{1}{2} here</p><p>rac{3}{4} and diffraction</p>"
+  }
+ },
+ {
+  "funcao": "check_frac_unrendered",
+  "arquivos": {
+   "compositions/s1.html": "<p>REFRACTION: frac{a}{b}</p><p>x frac{1}{2}</p>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/s1.html": "<style>.scene-content{padding: ;}</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_caption_safe_zone",
+  "arquivos": {
+   "compositions/s2.html": "<style>.scene-content{padding:  }</style><div class=\"scene-content\"></div>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='black'/><text x='50' y='30' fill='rgb(255, 255, 255)'>白字</text><path d='M' marker-end='url(#a)'/><path d='M 5' marker-end='url(#a)'/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><g><rect x='0' y='0' width='100' height='50' fill='rgb(10,10,10)'/><text x='50' y='30' fill='rgba(250,250,250,1)'>OK</text></g><line x1='1' y1='2' x2='abc' y2='3' marker-end='url(#a)'/><line x1='1' marker-end='url(#a)'/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg viewBox='0 0 100 100'><text x='50' y='50' font-size='20' transform='matrix(1,0,0,1,0,0)'>支点O</text><text x='52' y='52' font-size='20' transform='translate(1,1) scale(2)'>动力臂</text><g transform='skewX(10)'><text x='50' y='50' font-size='20'>阻力</text><text x='50' y='50' font-size='20'>阻力</text></g></svg>"
+  }
+ }
+]
