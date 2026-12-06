@@ -1777,3 +1777,7 @@ Revisão Fable 5.2 (GhostCLI) de 38.2b e 38.3: corrigidos o fim de stream sem av
 ### 2026-12-06 — limite de documentos abertos no LSP e respostas aos pedidos do servidor (#178)
 
 - Cliente LSP: no máximo 64 documentos abertos no servidor (os mais antigos recebem `didClose` e saem da memória; a versão nunca volta para trás ao reabrir, e publicações de documento fechado são ignoradas); pedidos do servidor recebem a resposta certa (`workspace/applyEdit` recusado, `window/showDocument` com `success: false`, método desconhecido com erro -32601 em vez de `null`). Testes: `limite_documentos_abertos` e 4 de `resposta_a_pedido`; `lsp_real` ok. Escrita: GPT-6 Astra (GhostCLI) + coordenação; revisão: Claude Opus 5.5 (GhostCLI), corrida ao fechar e versão voltando para trás corrigidas.
+
+### 2026-12-06 — tamanho do módulo principal do cockpit (#152)
+
+Depois da junção, o módulo principal do cockpit ficou com 1 051 056 bytes em gzip, 2,4 KB acima da meta de 1 MB do "WASM Size Check" (no master, 1 039 101). As abas Avaliações e Rastreios passaram para o módulo "extras", que carrega sob demanda, como as outras abas secundárias. Medido localmente com `trunk build --release`: principal 1 023 426 bytes em gzip, extras 751 667.
