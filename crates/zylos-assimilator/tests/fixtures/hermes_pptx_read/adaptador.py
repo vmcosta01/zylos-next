@@ -12,6 +12,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -61,10 +62,9 @@ def ler_entrada():
     return dados, modo
 
 
-def main():
+def _executar(pasta):
     dados, modo = ler_entrada()
 
-    pasta = tempfile.mkdtemp()
     caminho_pptx = os.path.join(pasta, "entrada.pptx")
 
     with open(caminho_pptx, "wb") as fh:
@@ -92,8 +92,8 @@ def main():
     saida_bruta = relato.getvalue()
 
     # Remove qualquer vestígio do caminho temporário por segurança
-    saida_bruta = saida_bruta.replace(pasta, "<tempdir>")
-    saida_bruta = saida_bruta.replace(pasta.replace("\\", "/"), "<tempdir>")
+    saida_bruta = saida_bruta.replace(caminho_pptx, "entrada.pptx")
+    saida_bruta = saida_bruta.replace(pasta, ".")
 
     # Tenta decodificar como JSON; se falhar, mantém como texto
     try:
@@ -108,6 +108,14 @@ def main():
 
     # Imprime garantindo que caracteres fora do ASCII não sejam escapados
     print(json.dumps(resposta, ensure_ascii=False))
+
+
+def main():
+    pasta = tempfile.mkdtemp()
+    try:
+        _executar(pasta)
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
 
 
 if __name__ == "__main__":

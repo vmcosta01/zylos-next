@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Gera os documentos .docx de entrada da gravação de `docx_read.py` (Hermes).
 
 Rodar só para refazer os documentos: `python3 gerar_documentos.py`. Os arquivos .docx ficam

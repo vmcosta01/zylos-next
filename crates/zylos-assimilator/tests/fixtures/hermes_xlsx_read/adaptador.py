@@ -13,6 +13,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import tempfile
 
@@ -76,11 +77,10 @@ def ler_entrada():
     return dados, modo, aba, so_valores
 
 
-def main():
+def _executar(pasta):
     dados, modo, aba, so_valores = ler_entrada()
 
     # Grava o arquivo num tempdir para o openpyxl ler
-    pasta = tempfile.mkdtemp()
     xlsx = os.path.join(pasta, "entrada.xlsx")
     with open(xlsx, "wb") as fh:
         fh.write(dados)
@@ -137,6 +137,14 @@ def main():
         resultado = saida
 
     print(json.dumps({"modo": modo, "resultado": resultado}, ensure_ascii=False))
+
+
+def main():
+    pasta = tempfile.mkdtemp()
+    try:
+        _executar(pasta)
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
 
 
 if __name__ == "__main__":

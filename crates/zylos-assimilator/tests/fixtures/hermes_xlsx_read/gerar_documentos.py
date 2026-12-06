@@ -13,6 +13,7 @@ from datetime import date, time
 
 from openpyxl import Workbook
 from openpyxl.comments import Comment
+from openpyxl.workbook.defined_name import DefinedName
 
 
 def main():
@@ -45,7 +46,6 @@ def main():
     ws2.append([350])
 
     # Nomes definidos
-    from openpyxl.workbook.defined_name import DefinedName
     wb.defined_names.add(DefinedName("ValorInicial", attr_text="Dados!$E$2"))
     wb.defined_names.add(DefinedName("TabelaCompleta", attr_text="Dados!$A$1:$F$4"))
 
