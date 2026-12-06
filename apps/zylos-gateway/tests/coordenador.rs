@@ -1338,7 +1338,7 @@ async fn conversa_no_aparelho_e_cartao_de_conector() {
         Some(json!({"texto": "Quais celulares"})),
     )
     .await;
-    esperar_no_chat(&app, "principal", "emulator-5554 (device)").await;
+    esperar_no_chat(&app, "principal", "emulator-5554 (device, emulador)").await;
 
     pedir(
         &app,
