@@ -24,3 +24,7 @@ wasm = ["dep:zylos-sandbox"]
 
 [lints]
 workspace = true
+
+[[example]]
+name = "portao_json"
+required-features = ["wasm"]

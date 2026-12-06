@@ -148,6 +148,7 @@ fn gancho(nome: &str, evento: Evento, ferramentas: &[&str]) -> Gancho {
         bot: None,
         tempo_limite_s: Some(5),
         se_falhar: None,
+        pausa: false,
         fonte: "teste".into(),
     }
 }

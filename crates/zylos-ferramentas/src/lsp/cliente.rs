@@ -59,6 +59,8 @@ pub struct ClienteLsp {
     progresso: Mutex<std::collections::HashSet<String>>,
     /// `experimental/serverStatus` do rust-analyzer: `false` = ainda trabalhando.
     quieto_servidor: AtomicBool,
+    /// O servidor responde `textDocument/diagnostic` (pull, LSP 3.17).
+    puxa_diagnosticos: AtomicBool,
     /// Última publicação ou mudança de progresso.
     ultimo_evento: Mutex<std::time::Instant>,
     _filho: Mutex<Option<tokio::process::Child>>,
@@ -87,6 +89,7 @@ impl ClienteLsp {
             vivo: AtomicBool::new(true),
             progresso: Mutex::new(std::collections::HashSet::new()),
             quieto_servidor: AtomicBool::new(true),
+            puxa_diagnosticos: AtomicBool::new(false),
             ultimo_evento: Mutex::new(std::time::Instant::now()),
             _filho: Mutex::new(filho),
         });
@@ -135,6 +138,7 @@ impl ClienteLsp {
             "capabilities": {
                 "textDocument": {
                     "publishDiagnostics": {},
+                    "diagnostic": {"dynamicRegistration": false},
                     "definition": {"linkSupport": true},
                     "references": {},
                     "synchronization": {"didSave": true}
@@ -147,7 +151,13 @@ impl ClienteLsp {
         let falha = match cliente.enviar_bruto(Some(id), "initialize", params).await {
             Err(e) => Some(e),
             Ok(()) => match tokio::time::timeout(Duration::from_secs(60), rcv).await {
-                Ok(Ok(Ok(_))) => None,
+                Ok(Ok(Ok(r))) => {
+                    let puxa = r
+                        .pointer("/capabilities/diagnosticProvider")
+                        .is_some_and(|d| !d.is_null() && d != &Value::Bool(false));
+                    cliente.puxa_diagnosticos.store(puxa, Ordering::SeqCst);
+                    None
+                }
                 Ok(Ok(Err(e))) => Some(format!("initialize falhou: {e}")),
                 Ok(Err(_)) | Err(_) => Some("initialize: tempo esgotado ou servidor caiu".into()),
             },
@@ -374,6 +384,15 @@ impl ClienteLsp {
         if !self.vivo() {
             return Err("o servidor de linguagem fechou".into());
         }
+        // Pull diagnostics: o servidor calcula sobre o texto que ele tem agora (o da última
+        // mudança), sem depender de adivinhar quando a publicação push é a definitiva. O
+        // rust-analyzer publica push com a versão nova mesmo quando a lista ainda é do texto
+        // antigo; no Windows lento isso devolvia erros já corrigidos.
+        if self.puxa_diagnosticos.load(Ordering::SeqCst) {
+            if let Some(lista) = self.puxar(caminho, &uri, inicio, espera).await {
+                return Ok(lista);
+            }
+        }
         let lista = self
             .diagnosticos
             .lock()
@@ -382,6 +401,44 @@ impl ClienteLsp {
             .map(|(_, v)| v.clone())
             .unwrap_or_default();
         Ok(lista)
+    }
+
+    /// Pede `textDocument/diagnostic` e converte a resposta `full`. Repete enquanto o
+    /// servidor disser que o texto mudou ou que cancelou (ainda processando). `None` = usar
+    /// a lista push.
+    async fn puxar(
+        &self,
+        caminho: &Path,
+        chave: &str,
+        inicio: std::time::Instant,
+        espera: Duration,
+    ) -> Option<Vec<Diagnostico>> {
+        let uri = url::Url::from_file_path(caminho).ok()?.to_string();
+        loop {
+            let resta = espera
+                .saturating_sub(inicio.elapsed())
+                .max(Duration::from_secs(5));
+            match self
+                .pedir(
+                    "textDocument/diagnostic",
+                    json!({"textDocument": {"uri": uri}}),
+                    resta,
+                )
+                .await
+            {
+                Ok(r) if r.get("kind").and_then(|k| k.as_str()) == Some("full") => {
+                    let itens = r.get("items").and_then(|i| i.as_array())?;
+                    return Some(self.converter_diagnosticos(chave, itens));
+                }
+                Err(e)
+                    if (e.starts_with("código -32801") || e.starts_with("código -32802"))
+                        && inicio.elapsed() < espera =>
+                {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+                _ => return None,
+            }
+        }
     }
 
     // ---------- internos ----------
@@ -513,11 +570,14 @@ impl ClienteLsp {
         let remetente = self.pendentes.lock().ok().and_then(|mut p| p.remove(&id));
         if let Some(esp) = remetente {
             let resultado = if let Some(err) = v.get("error") {
-                Err(err
+                let texto = err
                     .get("message")
                     .and_then(|m| m.as_str())
-                    .unwrap_or("erro do servidor")
-                    .to_string())
+                    .unwrap_or("erro do servidor");
+                Err(match err.get("code").and_then(|c| c.as_i64()) {
+                    Some(c) => format!("código {c}: {texto}"),
+                    None => texto.to_string(),
+                })
             } else {
                 Ok(v.get("result").cloned().unwrap_or(Value::Null))
             };
@@ -546,10 +606,23 @@ impl ClienteLsp {
                 return;
             }
         }
-        let textos = self.textos.lock().ok();
-        let texto = textos.as_ref().and_then(|t| t.get(&uri)).cloned();
+        let lista = v
+            .pointer("/params/diagnostics")
+            .and_then(|d| d.as_array())
+            .map(|arr| self.converter_diagnosticos(&uri, arr))
+            .unwrap_or_default();
+        if let Ok(mut mapa) = self.diagnosticos.lock() {
+            let g = mapa.entry(uri).or_insert((0, Vec::new()));
+            g.0 += 1;
+            g.1 = lista;
+        }
+    }
+
+    /// Converte uma lista de diagnósticos LSP (push ou pull) do arquivo de chave `uri`.
+    fn converter_diagnosticos(&self, uri: &str, arr: &[Value]) -> Vec<Diagnostico> {
+        let texto = self.textos.lock().ok().and_then(|t| t.get(uri).cloned());
         let mut lista = Vec::new();
-        if let Some(arr) = v.pointer("/params/diagnostics").and_then(|d| d.as_array()) {
+        {
             for d in arr {
                 let linha0 = d
                     .pointer("/range/start/line")
@@ -590,11 +663,7 @@ impl ClienteLsp {
                 });
             }
         }
-        if let Ok(mut mapa) = self.diagnosticos.lock() {
-            let g = mapa.entry(uri).or_insert((0, Vec::new()));
-            g.0 += 1;
-            g.1 = lista;
-        }
+        lista
     }
 }
 
@@ -609,5 +678,81 @@ pub(crate) fn chave_uri(uri: &str) -> String {
         Some(c) if cfg!(windows) => c.to_lowercase(),
         Some(c) => c,
         None => uri.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use tokio::io::{duplex, BufReader};
+
+    /// Servidor falso: anuncia pull diagnostics, publica (push) um erro velho logo depois do
+    /// didOpen e responde ao pull com lista vazia, como o rust-analyzer quando a correção já
+    /// foi analisada mas a publicação push ainda é da versão anterior.
+    #[tokio::test]
+    async fn pull_vence_publicacao_velha() {
+        let (cliente_io, servidor_io) = duplex(1 << 16);
+        let (srv_ler, mut srv_esc) = tokio::io::split(servidor_io);
+        let (cli_ler, cli_esc) = tokio::io::split(cliente_io);
+        let pasta = std::env::temp_dir().join(format!("zylos-lsp-pull-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).expect("pasta");
+        let arquivo = pasta.join("a.rs");
+        let uri_arquivo = url::Url::from_file_path(&arquivo).expect("uri").to_string();
+        let servidor = tokio::spawn(async move {
+            let mut ler = BufReader::new(srv_ler);
+            let mut pulls = 0;
+            while let Ok(Some(v)) = quadro::ler_quadro(&mut ler).await {
+                let id = v.get("id").cloned();
+                match v.get("method").and_then(|m| m.as_str()) {
+                    Some("initialize") => {
+                        let r = json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{
+                            "diagnosticProvider":{"interFileDependencies":true,"workspaceDiagnostics":false}}}});
+                        quadro::escrever_quadro(&mut srv_esc, &r)
+                            .await
+                            .expect("init");
+                    }
+                    Some("textDocument/didOpen") => {
+                        let uri = v.pointer("/params/textDocument/uri").cloned();
+                        let n = json!({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{
+                            "uri":uri,"version":1,"diagnostics":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},
+                            "severity":1,"message":"erro velho","source":"falso"}]}});
+                        quadro::escrever_quadro(&mut srv_esc, &n)
+                            .await
+                            .expect("pub");
+                    }
+                    Some("textDocument/diagnostic") => {
+                        pulls += 1;
+                        // Primeiro pull: ainda processando (ContentModified); depois, a lista certa.
+                        let r = if pulls == 1 {
+                            json!({"jsonrpc":"2.0","id":id,"error":{"code":-32801,"message":"content modified"}})
+                        } else {
+                            json!({"jsonrpc":"2.0","id":id,"result":{"kind":"full","items":[]}})
+                        };
+                        quadro::escrever_quadro(&mut srv_esc, &r)
+                            .await
+                            .expect("pull");
+                    }
+                    _ => {}
+                }
+            }
+        });
+        let c = ClienteLsp::conectar(cli_ler, cli_esc, &pasta, None)
+            .await
+            .expect("conectar");
+        let lista = c
+            .diagnosticos(
+                &arquivo,
+                "fn main() {}\n",
+                "rust",
+                Duration::from_secs(5),
+                Duration::from_millis(50),
+            )
+            .await
+            .expect("diagnósticos");
+        assert!(lista.is_empty(), "{lista:?} ({uri_arquivo})");
+        c.encerrar();
+        drop(c);
+        servidor.abort();
+        let _ = std::fs::remove_dir_all(&pasta);
     }
 }
