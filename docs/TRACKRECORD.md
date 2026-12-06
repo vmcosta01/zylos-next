@@ -1773,3 +1773,7 @@ Em cima do PR #165 (F29). Escrito com o método de subagentes (lista de tarefas 
 Revisão Fable 5.2 (GhostCLI) de 38.2b e 38.3: corrigidos o fim de stream sem aviso (agora manda `event: revogado` antes de fechar), Content-Type comparado sem caixa, e falha momentânea do banco não derruba mais o stream; teste novo trava a ordem dos papéis (`ordem_dos_papeis_do_mais_forte_ao_mais_fraco`). Não procedem: rotas `celular/eu`/`parear` já têm o método restrito pela lista de rotas; operador aprova por definição do `Identidade`.
 
 `cargo test -p zylos-gateway --lib` 361 ok; `--test celular` 9 ok; clippy limpo; `cargo xtask deriva` sem deriva nova.
+
+### 2026-12-06 — limite de documentos abertos no LSP e respostas aos pedidos do servidor (#178)
+
+- Cliente LSP: no máximo 64 documentos abertos no servidor (os mais antigos recebem `didClose` e saem da memória; a versão nunca volta para trás ao reabrir, e publicações de documento fechado são ignoradas); pedidos do servidor recebem a resposta certa (`workspace/applyEdit` recusado, `window/showDocument` com `success: false`, método desconhecido com erro -32601 em vez de `null`). Testes: `limite_documentos_abertos` e 4 de `resposta_a_pedido`; `lsp_real` ok. Escrita: GPT-6 Astra (GhostCLI) + coordenação; revisão: Claude Opus 5.5 (GhostCLI), corrida ao fechar e versão voltando para trás corrigidas.
