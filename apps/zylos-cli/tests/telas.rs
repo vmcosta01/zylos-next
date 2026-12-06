@@ -144,12 +144,23 @@ fn normalizar(texto: &str, tmp: &Path) -> String {
     let tmp_str = tmp.to_string_lossy().to_string();
     if !tmp_str.is_empty() {
         // Tenta substituir a forma canônica e variações comuns
-        let variantes = [
+        let mut variantes = vec![
             tmp_str.clone(),
             tmp_str.replace("\\\\?\\", ""),
             tmp_str.replace('\\', "/"),
             tmp_str.replace('/', "\\"),
         ];
+        // No Windows o TEMP do runner vem no nome curto (RUNNER~1) e o programa mostra o nome
+        // longo: compara também com o caminho canônico.
+        if let Ok(c) = std::fs::canonicalize(tmp) {
+            let c = c.to_string_lossy().to_string();
+            let sem_prefixo = c.replace("\\\\?\\", "");
+            variantes.push(sem_prefixo.replace('\\', "/"));
+            variantes.push(sem_prefixo);
+            variantes.push(c);
+        }
+        // Os mais longos primeiro, para um prefixo não cortar outro.
+        variantes.sort_by_key(|v| std::cmp::Reverse(v.len()));
         for v in variantes.iter() {
             if !v.is_empty() {
                 s = s.replace(v.as_str(), "<TMP>");
@@ -190,7 +201,7 @@ fn normalizar(texto: &str, tmp: &Path) -> String {
     s = re_data.replace_all(&s, "<DATA>").to_string();
 
     // 8. Erros de conexão variáveis por SO
-    let re_conn = Regex::new(r"(?i)(Connection refused|No connection could be made because the target machine actively refused it|os error \d+)").unwrap();
+    let re_conn = Regex::new(r"(?i)(Connection refused|No connection could be made because the target machine actively refused it\.?|os error \d+)").unwrap();
     s = re_conn.replace_all(&s, "<CONEXÃO RECUSADA>").to_string();
 
     // 9. Remove .exe do nome do binário

@@ -144,7 +144,13 @@ fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     // O buffer tem tamanho fixo PROC_PIDPATHINFO_MAXSIZE (4096) conforme documentação da Apple.
     // pid_t no macOS é i32, então a conversão de u32 é segura para PIDs válidos.
     let mut buf: [libc::c_char; 4096] = unsafe { std::mem::zeroed() };
-    let ret = unsafe { libc::proc_pidpath(pid as libc::pid_t, buf.as_mut_ptr(), buf.len() as u32) };
+    let ret = unsafe {
+        libc::proc_pidpath(
+            pid as libc::pid_t,
+            buf.as_mut_ptr() as *mut libc::c_void,
+            buf.len() as u32,
+        )
+    };
 
     if ret <= 0 {
         let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
