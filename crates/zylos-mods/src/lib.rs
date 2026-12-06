@@ -12,6 +12,7 @@
 
 pub mod aprovacao;
 pub mod caixa;
+pub mod gerente;
 pub mod pacote;
 
 pub use aprovacao::{
@@ -20,4 +21,7 @@ pub use aprovacao::{
 
 pub use caixa::{CaixaMod, ClienteHttp, Contexto, ErroMod, EstadoMod, SemRede};
 
+pub use gerente::{
+    validar_pasta, Escopo, Gerente, GerenteCompartilhado, InfoMod, Opcoes, Relatorio,
+};
 pub use pacote::{ler_pacote, ler_pasta, ErroPacote, Pacote, Permissoes, API_ATUAL};
