@@ -9,9 +9,9 @@ use ocrs::TextItem;
 use super::localizar::{LeitorTexto, LinhaLida, PalavraLida};
 
 /// Modelo de detecção dentro da pasta.
-pub const MODELO_DETECCAO: &str = "text-detection.rten";
+pub const MODELO_DETECCAO: &str = "text-detection.onnx";
 /// Modelo de reconhecimento dentro da pasta.
-pub const MODELO_RECONHECIMENTO: &str = "text-recognition.rten";
+pub const MODELO_RECONHECIMENTO: &str = "text-recognition.onnx";
 /// Variável de ambiente com a pasta dos modelos.
 pub const VAR_MODELOS: &str = "ZYLOS_OCR_MODELOS";
 const URL_MODELOS: &str = "https://ocrs-models.s3-accelerate.amazonaws.com";

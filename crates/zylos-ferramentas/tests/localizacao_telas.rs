@@ -99,6 +99,21 @@ fn imprimir(m: &Medida, rotulo: &str) {
     }
 }
 
+/// SHA-256 dos modelos do OCR usados na medida (a medida só vale com estes arquivos).
+fn modelos() -> serde_json::Value {
+    use sha2::{Digest, Sha256};
+    let Ok(p) = std::env::var("ZYLOS_OCR_MODELOS") else {
+        return serde_json::Value::Null;
+    };
+    let mut m = serde_json::Map::new();
+    for n in ["text-detection.onnx", "text-recognition.onnx"] {
+        if let Ok(b) = std::fs::read(Path::new(&p).join(n)) {
+            m.insert(n.into(), hex::encode(Sha256::digest(&b)).into());
+        }
+    }
+    m.into()
+}
+
 /// Grava a medida; sem OCR, mantém o `arvore_ocr` que já estava no arquivo.
 fn gravar(so_arvore: &Medida, com_ocr: Option<(&Medida, String)>) {
     if std::env::var("ZYLOS_ATUALIZAR_MEDIDAS").as_deref() != Ok("1") {
@@ -111,7 +126,7 @@ fn gravar(so_arvore: &Medida, com_ocr: Option<(&Medida, String)>) {
         .unwrap_or_default();
     let arvore_ocr = match com_ocr {
         Some((m, leitor)) => serde_json::json!({
-            "acertos": m.acertos, "leitor": leitor, "por_tela": m.por_tela
+            "acertos": m.acertos, "leitor": leitor, "modelos": modelos(), "por_tela": m.por_tela
         }),
         None => anterior.get("arvore_ocr").cloned().unwrap_or_default(),
     };
