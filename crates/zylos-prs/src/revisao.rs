@@ -126,7 +126,7 @@ pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
     }
 }
 
-/// "o autor aprovou e o auditor reprovou: <pontos>" (ou o contrário); None se concordam ou se algum foi pulado.
+/// "o autor aprovou e o auditor reprovou: `<pontos>`" (ou o contrário); None se concordam ou se algum foi pulado.
 pub fn divergencia(autor: &Parecer, auditor: &Parecer) -> Option<String> {
     match (&autor.veredito, &auditor.veredito) {
         (Veredito::Aprova, Veredito::Reprova { pontos }) => Some(format!(
