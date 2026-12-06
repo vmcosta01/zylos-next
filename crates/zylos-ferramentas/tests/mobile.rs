@@ -214,6 +214,7 @@ async fn wifi_pareia_e_celular_real_pede_aprovacao() {
         pasta_trabalho: None,
         bot: None,
         tenant: None,
+        ..Default::default()
     };
 
     // Parear: código certo pareia e conecta; errado, público ou incompleto falha.
@@ -343,6 +344,7 @@ async fn sem_serial_o_alvo_fica_fixo_e_celular_real_precisa_do_argumento() {
         pasta_trabalho: None,
         bot: None,
         tenant: None,
+        ..Default::default()
     };
     // Só o emulador: a ação vai com o serial dele, fixo.
     reg.chamar("mobile.tocar", json!({"x": 5, "y": 6}), &ctx)

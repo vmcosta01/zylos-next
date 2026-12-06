@@ -4090,6 +4090,7 @@ async fn aparelho_real_pede_aprovacao() {
             motivo: None,
             quem: Some("victor".into()),
             resposta: None,
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
@@ -4135,6 +4136,7 @@ async fn aparelho_real_pede_aprovacao() {
             motivo: None,
             quem: Some("ana".into()),
             resposta: Some("sim".into()),
+            valor_usd: None,
         },
         CancellationToken::new(),
     )
