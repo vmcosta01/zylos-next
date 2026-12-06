@@ -359,6 +359,120 @@ pub fn url_de_busca_ok(u: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Commit completo: 40 caracteres hexadecimais.
+fn sha_valido(sha: &str) -> bool {
+    sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Título do PR para a janela: sem caracteres de controle e com no máximo 120 caracteres
+/// (termina com '…' se cortou). O título vem do PR, que qualquer um pode escrever.
+fn titulo_limpo(t: &str) -> String {
+    let filtrado: String = t.chars().filter(|c| !c.is_control()).collect();
+    let filtrado = filtrado.trim();
+    if filtrado.chars().count() <= 120 {
+        return filtrado.to_string();
+    }
+    let mut s: String = filtrado.chars().take(120).collect();
+    s.push('…');
+    s
+}
+
+/// Aprova um PR da fila pela janela de confirmação do sistema (F37.1). Só o app tem o
+/// segredo que a rota `sim-janela` do gateway embutido exige; o segredo nunca aparece nas
+/// mensagens. Cancelar não muda nada.
+#[tauri::command]
+pub async fn aprovar_pr(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    numero: u64,
+    sha: String,
+    titulo: String,
+) -> Result<String, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    if !sha_valido(&sha) {
+        return Err("O commit do PR veio incompleto; atualize a lista e tente de novo.".into());
+    }
+    let Some(segredo) = state.gateway.segredo_janela().map(str::to_string) else {
+        return Err(
+            "A aprovação pela janela só funciona com o gateway embutido do app. Use o botão do Telegram."
+                .into(),
+        );
+    };
+    let token = state.gateway.token().map(str::to_string);
+    let http = state.http.clone();
+    let url = format!(
+        "{}/api/v1/prs/{numero}/sim-janela",
+        state.gateway.situacao().url
+    );
+    let texto = format!(
+        "Aprovar o PR #{numero} \"{}\" para entrar no master?\n\nCommit {}. Ele só entra se o teste do lote passar.",
+        titulo_limpo(&titulo),
+        &sha[..12]
+    );
+    let aprovou = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .message(texto)
+            .title("Aprovar PR")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Aprovar".into(),
+                "Cancelar".into(),
+            ))
+            .blocking_show()
+    })
+    .await
+    .map_err(|_| "a janela de confirmação falhou".to_string())?;
+    if !aprovou {
+        return Ok("Aprovação cancelada.".into());
+    }
+    let mut req = http
+        .post(url)
+        .header("x-zylos-janela", segredo)
+        .json(&serde_json::json!({ "sha": sha }))
+        .timeout(std::time::Duration::from_secs(20));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let r = req
+        .send()
+        .await
+        .map_err(|e| format!("não falei com o gateway: {}", e.without_url()))?;
+    let ok = r.status().is_success();
+    let v: serde_json::Value = r.json().await.unwrap_or_default();
+    if ok {
+        Ok(v["texto"].as_str().unwrap_or("Sim registrado.").into())
+    } else {
+        Err(v["error"]
+            .as_str()
+            .unwrap_or("o gateway recusou a aprovação")
+            .into())
+    }
+}
+
+#[cfg(test)]
+mod testes_aprovar {
+    use super::{sha_valido, titulo_limpo};
+
+    #[test]
+    fn sha() {
+        assert!(sha_valido("0123456789abcdef0123456789abcdef01234567"));
+        assert!(sha_valido("0123456789ABCDEF0123456789ABCDEF01234567"));
+        assert!(!sha_valido("0123456789abcdef0123456789abcdef0123456"));
+        assert!(!sha_valido("0123456789abcdef0123456789abcdef0123456g"));
+        assert!(!sha_valido(""));
+    }
+
+    #[test]
+    fn titulo() {
+        assert_eq!(titulo_limpo("abc\u{7}def"), "abcdef");
+        assert_eq!(titulo_limpo("a\nb\u{1b}[31m"), "ab[31m");
+        assert_eq!(titulo_limpo("  curto  "), "curto");
+        let cortado = titulo_limpo(&"é".repeat(130));
+        assert_eq!(cortado.chars().count(), 121);
+        assert!(cortado.ends_with('…'));
+    }
+}
+
 #[cfg(test)]
 mod testes_busca {
     #[test]

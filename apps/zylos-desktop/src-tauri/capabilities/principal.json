@@ -37,6 +37,7 @@
     "allow-escolher-pasta-dados",
     "allow-mover-dados",
     "allow-definir-controle-computador",
-    "allow-definir-celular"
+    "allow-definir-celular",
+    "allow-aprovar-pr"
   ]
 }
