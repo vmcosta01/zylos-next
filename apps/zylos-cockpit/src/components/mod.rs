@@ -29,6 +29,7 @@ pub mod preferencias;
 pub mod previa_app;
 pub mod processos_fundo;
 pub mod projetos_panel;
+pub mod prs_sim;
 pub mod rastreios_panel;
 pub mod rastro_visual;
 pub mod spaces_rail;
