@@ -3446,7 +3446,10 @@ impl Agente {
             // F40.1: erros de ferramenta seguidos são assinatura de falha; avisa a cada 3.
             if rodou {
                 e.erros_seguidos = if erro { e.erros_seguidos + 1 } else { 0 };
-                if erro && e.erros_seguidos.is_multiple_of(assinaturas::AVISO_ERROS_SEGUIDOS) {
+                if erro
+                    && e.erros_seguidos
+                        .is_multiple_of(assinaturas::AVISO_ERROS_SEGUIDOS)
+                {
                     partes.push(Parte::texto(format!(
                         "Aviso: {} chamadas de ferramenta seguidas deram erro. Pare e mude de \
                          abordagem: releia o erro, confira a premissa ou use outra ferramenta.",
