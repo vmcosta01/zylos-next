@@ -19,6 +19,11 @@
 //!   (sub-teto US$ 0,05). `ZYLOS_EVOLUCAO_BOT` avalia, `ZYLOS_EVOLUCAO_PROPONENTE` (opcional,
 //!   outro modelo) propõe; `ZYLOS_EVOLUCAO_LACO=desligado` desliga.
 //!
+//! - Trilha D (D.3): com `ZYLOS_CACADOR_REPO` apontando para o código do zylos, o caçador de
+//!   falhas roda uma vez por dia ([`cacar_da_noite`]): `ZYLOS_CACADOR_BOT` caça e
+//!   `ZYLOS_CACADOR_JUIZ` (outra família de modelo) julga. Noite sem caçada aparece no resumo
+//!   como falha.
+//!
 //! ## Endpoints (sob `/api/v1`, só quem administra a instalação: o conhecimento é da máquina)
 //! - `GET  /evolucao/resumo?dia=AAAA-MM-DD`  resumo do dia (JSON e `markdown`)
 //! - `GET  /evolucao/historico?limite=N`     últimos commits do conhecimento
@@ -30,6 +35,8 @@
 //! - `GET  /evolucao/lacos`                  laços de melhoria pausados (36.9): retomam
 //!   sozinhos na próxima volta, do ponto em que pararam
 //! - `POST /evolucao/lacos/:id/descartar`    apaga o checkpoint: o laço recomeça do zero
+//! - `POST /evolucao/cacar`                  caça falhas agora (trilha D)
+//! - `GET  /evolucao/cacador?dia=AAAA-MM-DD`  relatório do caçador do dia
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -46,6 +53,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
+use zylos_evolucao::cacador;
 use zylos_evolucao::curador::{self, Contadores, Regras};
 use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
@@ -550,11 +558,19 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
         .ok()?
         .map_err(|x| tracing::warn!(erro = %x, "resumo diário falhou"))
         .ok()?;
-    let md = r.para_markdown();
+    let mut md = r.para_markdown();
+    let mut avisar_mesmo_assim = false;
+    if raiz_do_cacador().is_some() {
+        let linha = cacador::situacao_da_noite(evo.ev.pastas(), dia);
+        avisar_mesmo_assim = linha.starts_with("FALHA")
+            || cacador::ler_relatorio(evo.ev.pastas(), dia)
+                .is_some_and(|c| c.confirmados().next().is_some());
+        md.push_str(&format!("\n## Caçador de falhas\n\n{linha}\n"));
+    }
     let pasta = estado.join("resumos");
     let _ = std::fs::create_dir_all(&pasta);
     let _ = std::fs::write(pasta.join(format!("{}.md", dia.format("%Y-%m-%d"))), &md);
-    if r.tem_novidade() {
+    if r.tem_novidade() || avisar_mesmo_assim {
         let n = crate::canais_api::avisar(&md).await;
         tracing::info!(%dia, chats = n, "resumo diário da evolução");
     }
@@ -613,6 +629,142 @@ pub async fn minerar_do_dia(
     }
 }
 
+/// Trilha D: onde está o código que o caçador lê (`ZYLOS_CACADOR_REPO`). Sem isso o caçador
+/// está desligado e o resumo não fala dele.
+pub fn raiz_do_cacador() -> Option<PathBuf> {
+    std::env::var("ZYLOS_CACADOR_REPO")
+        .ok()
+        .filter(|r| !r.trim().is_empty())
+        .map(|r| PathBuf::from(r.trim()))
+}
+
+/// `cargo check` sem travar o runtime: num runtime de várias linhas de execução, avisa o tokio
+/// que esta vai ficar ocupada.
+struct CargoNoFundo;
+
+impl cacador::Checador for CargoNoFundo {
+    fn cargo_check(&self, raiz: &Path, crate_: &str) -> Result<(), String> {
+        let rodar = || cacador::CargoDeVerdade.cargo_check(raiz, crate_);
+        match tokio::runtime::Handle::try_current() {
+            Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                tokio::task::block_in_place(rodar)
+            }
+            _ => rodar(),
+        }
+    }
+}
+
+/// Os crates com testes, dos caçados há mais tempo (ou nunca) para os mais recentes.
+pub fn ordem_da_cacada(pastas: &zylos_evolucao::Pastas, candidatos: &[String]) -> Vec<String> {
+    let mut ultima: std::collections::BTreeMap<String, NaiveDate> = Default::default();
+    if let Ok(ls) = std::fs::read_dir(cacador::pasta_do_cacador(pastas)) {
+        for e in ls.flatten() {
+            let Some(r) = std::fs::read_to_string(e.path())
+                .ok()
+                .and_then(|t| serde_json::from_str::<cacador::RelatorioCacada>(&t).ok())
+            else {
+                continue;
+            };
+            for c in r.crates {
+                let d = ultima.entry(c).or_insert(r.dia);
+                if r.dia > *d {
+                    *d = r.dia;
+                }
+            }
+        }
+    }
+    let mut v = candidatos.to_vec();
+    v.sort_by(|a, b| (ultima.get(a), a).cmp(&(ultima.get(b), b)));
+    v
+}
+
+fn bot_do_ambiente(var: &str) -> Option<String> {
+    std::env::var(var)
+        .ok()
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| b.trim().to_string())
+}
+
+/// Caça agora (trilha D): monta caçador e juiz pelos bots do ambiente, roda, grava o relatório
+/// e as propostas dos achados confirmados, e avisa se achou algo ou se não conseguiu caçar.
+pub async fn cacar_agora(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    dia: NaiveDate,
+) -> cacador::RelatorioCacada {
+    let mut cfg = cacador::ConfigCacada::default();
+    let r = match montar_cacada(st, &mut cfg).await {
+        Err(motivo) => cacador::RelatorioCacada::sem_cacada(dia, &cfg, motivo),
+        Ok((raiz, c, j)) => {
+            let candidatos = cacador::crates_com_testes(&raiz);
+            let ordem = ordem_da_cacada(evo.ev.pastas(), &candidatos);
+            cacador::cacar(dia, &cfg, &raiz, &ordem, &*c, &*j, &CargoNoFundo).await
+        }
+    };
+    if let Err(e) = cacador::gravar_relatorio(evo.ev.pastas(), &r) {
+        tracing::warn!(erro = %e, "não gravei o relatório do caçador");
+    }
+    let mut propostas = 0;
+    for j in r.confirmados() {
+        match cacador::gravar_proposta(evo.ev.pastas(), j) {
+            Ok(_) => propostas += 1,
+            Err(e) => tracing::warn!(erro = %e, "não gravei a proposta do caçador"),
+        }
+    }
+    tracing::info!(cacou = r.cacou, propostas, "caçador de falhas");
+    if !r.cacou || propostas > 0 {
+        crate::canais_api::avisar(&r.linha_de_resumo()).await;
+    }
+    r
+}
+
+async fn montar_cacada(
+    st: &crate::execucoes_api::ExecucoesState,
+    cfg: &mut cacador::ConfigCacada,
+) -> Result<
+    (
+        PathBuf,
+        Arc<dyn zylos_agente::Cerebro>,
+        Arc<dyn zylos_agente::Cerebro>,
+    ),
+    String,
+> {
+    let raiz = raiz_do_cacador().ok_or("ZYLOS_CACADOR_REPO não diz onde está o código do zylos")?;
+    if !raiz.join("Cargo.toml").is_file() {
+        return Err(format!("{} não tem Cargo.toml", raiz.display()));
+    }
+    let bot_c = bot_do_ambiente("ZYLOS_CACADOR_BOT").ok_or("falta ZYLOS_CACADOR_BOT")?;
+    let bot_j = bot_do_ambiente("ZYLOS_CACADOR_JUIZ").ok_or("falta ZYLOS_CACADOR_JUIZ")?;
+    let c = crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot_c)
+        .await
+        .map_err(|e| format!("bot caçador {bot_c} sem modelo: {e}"))?;
+    let j = crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot_j)
+        .await
+        .map_err(|e| format!("bot juiz {bot_j} sem modelo: {e}"))?;
+    cfg.modelo_cacador = c.modelo().to_string();
+    cfg.modelo_juiz = j.modelo().to_string();
+    cfg.validar()?;
+    Ok((raiz, c, j))
+}
+
+/// Caça uma vez por dia (marca em `estado/cacador.txt`), só com `ZYLOS_CACADOR_REPO`.
+pub async fn cacar_da_noite(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    hoje: NaiveDate,
+) -> Option<cacador::RelatorioCacada> {
+    raiz_do_cacador()?;
+    let marca = evo.ev.pastas().estado.join("cacador.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
+    if ultimo == Some(hoje) {
+        return None;
+    }
+    let _ = std::fs::write(&marca, hoje.format("%Y-%m-%d").to_string());
+    Some(cacar_agora(evo, st, hoje).await)
+}
+
 /// Liga o laço ocioso em segundo plano.
 pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::ExecucoesState) {
     let Ok(h) = tokio::runtime::Handle::try_current() else {
@@ -625,6 +777,7 @@ pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::Ex
             t.tick().await;
             resumo_do_dia(&evo, chrono::Local::now().date_naive()).await;
             minerar_do_dia(&evo, &st, chrono::Local::now().date_naive()).await;
+            cacar_da_noite(&evo, &st, chrono::Local::now().date_naive()).await;
             if let Some(r) = volta_ociosa(&evo, &st, Utc::now()).await {
                 tracing::info!(rodada = ?r, "pesquisador");
             }
@@ -853,6 +1006,41 @@ async fn minerar(
     }
 }
 
+/// Caça agora (trilha D). Precisa das execuções do gateway, para achar os bots.
+async fn cacar_rota(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    execucoes: Option<axum::Extension<crate::execucoes_api::ExecucoesState>>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let Some(axum::Extension(ex)) = execucoes else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "o caçador precisa das execuções do gateway"})),
+        )
+            .into_response();
+    };
+    let r = cacar_agora(&evo, &ex, zylos_evolucao::orcamento::hoje_local()).await;
+    Json(json!({"relatorio": r, "linha": r.linha_de_resumo()})).into_response()
+}
+
+/// Relatório do caçador de um dia (padrão: hoje).
+async fn relatorio_cacador(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Query(q): Query<ConsultaResumo>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let dia = q.dia.unwrap_or_else(zylos_evolucao::orcamento::hoje_local);
+    let linha = cacador::situacao_da_noite(evo.ev.pastas(), dia);
+    let r = cacador::ler_relatorio(evo.ev.pastas(), dia);
+    Json(json!({"relatorio": r, "linha": linha})).into_response()
+}
+
 /// O harness de agora nos casos minerados (replay hermético, sem gasto).
 async fn saude(
     State(st): State<Estado>,
@@ -879,6 +1067,8 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/desfazer", post(desfazer))
         .route("/evolucao/saude", get(saude))
         .route("/evolucao/minerar", post(minerar))
+        .route("/evolucao/cacar", post(cacar_rota))
+        .route("/evolucao/cacador", get(relatorio_cacador))
         .route("/evolucao/lacos", get(lacos))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
@@ -946,6 +1136,34 @@ mod testes_pendente {
         guardar_pendente(dir.path(), "skill-x", "segundo")?;
         let lido = std::fs::read_to_string(caminho_pendente(dir.path(), "skill-x"))?;
         assert_eq!(lido, "segundo");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_cacador {
+    use super::*;
+
+    #[test]
+    fn ordem_poe_nunca_cacados_primeiro_e_depois_os_mais_antigos() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let pastas = zylos_evolucao::Pastas::na_casa(dir.path());
+        let cfg = cacador::ConfigCacada::default();
+        let dia = |d: u32| NaiveDate::from_ymd_opt(2026, 12, d).ok_or("dia");
+        let mut r = cacador::RelatorioCacada::sem_cacada(dia(1)?, &cfg, "x");
+        r.crates = vec!["crates/b".into(), "crates/c".into()];
+        cacador::gravar_relatorio(&pastas, &r)?;
+        let mut r = cacador::RelatorioCacada::sem_cacada(dia(3)?, &cfg, "x");
+        r.crates = vec!["crates/c".into()];
+        cacador::gravar_relatorio(&pastas, &r)?;
+        let cand: Vec<String> = ["crates/c", "crates/b", "crates/a"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            ordem_da_cacada(&pastas, &cand),
+            vec!["crates/a", "crates/b", "crates/c"]
+        );
         Ok(())
     }
 }

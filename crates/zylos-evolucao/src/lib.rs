@@ -45,6 +45,7 @@
 
 mod arquivo;
 pub mod autonomia;
+pub mod cacador;
 pub mod conhecimento;
 pub mod contabilidade;
 pub mod curador;
