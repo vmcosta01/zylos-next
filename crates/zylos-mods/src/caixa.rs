@@ -33,19 +33,24 @@ impl ClienteHttp for SemRede {
     }
 }
 
-/// Implementação real usando reqwest. Chamar só fora do runtime async (o gateway usa spawn_blocking).
+/// Rede de verdade: usa o runtime tokio de quem criou (o gateway) a partir da thread de
+/// `spawn_blocking` onde o mod roda (`Handle::block_on` é permitido ali). Não segue
+/// redirecionamento (um site liberado não pode mandar o mod para outro) e espera até 10 s.
 pub struct RedeReal {
-    cliente: reqwest::blocking::Client,
+    runtime: tokio::runtime::Handle,
+    cliente: reqwest::Client,
 }
 
 impl RedeReal {
+    /// Chame de dentro do runtime tokio.
     pub fn novo() -> Result<Self, String> {
-        let cliente = reqwest::blocking::Client::builder()
+        let runtime = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+        let cliente = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| e.to_string())?;
-        Ok(Self { cliente })
+        Ok(Self { runtime, cliente })
     }
 }
 
@@ -56,10 +61,12 @@ impl ClienteHttp for RedeReal {
         if !corpo.is_empty() {
             req = req.body(corpo.to_string());
         }
-        let resp = req.send().map_err(|e| e.to_string())?;
-        let status = resp.status().as_u16();
-        let texto = resp.text().map_err(|e| e.to_string())?;
-        Ok((status, texto))
+        self.runtime.block_on(async move {
+            let resp = req.send().await.map_err(|e| e.to_string())?;
+            let status = resp.status().as_u16();
+            let texto = resp.text().await.map_err(|e| e.to_string())?;
+            Ok((status, texto))
+        })
     }
 }
 

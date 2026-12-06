@@ -17244,6 +17244,7 @@ dependencies = [
  "zylos-memory-sync",
  "zylos-memory-system",
  "zylos-migracoes",
+ "zylos-mods",
  "zylos-pensar",
  "zylos-personalities",
  "zylos-prs",

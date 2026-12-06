@@ -1311,6 +1311,42 @@ fn ganchos_do_bot(
     zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
 }
 
+/// Carrega os mods (F41) e liga os ganchos deles. Compilar wasm gasta CPU: roda fora do
+/// runtime. Sem mods (o comum), não muda nada.
+async fn juntar_mods(
+    ganchos: zylos_ganchos::Ganchos,
+    projeto: Option<std::path::PathBuf>,
+) -> zylos_ganchos::Ganchos {
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let http: Arc<dyn zylos_mods::ClienteHttp> = match zylos_mods::caixa::RedeReal::novo() {
+        Ok(r) => Arc::new(r),
+        Err(_) => Arc::new(zylos_mods::SemRede),
+    };
+    let carregado = tokio::task::spawn_blocking(move || {
+        zylos_mods::Gerente::carregar(zylos_mods::Opcoes {
+            casa,
+            projeto,
+            modo_seguro: false,
+            http,
+        })
+    })
+    .await;
+    let Ok((gerente, avisos)) = carregado else {
+        tracing::warn!("mods: o carregamento parou no meio; seguindo sem mods");
+        return ganchos;
+    };
+    for a in avisos {
+        tracing::warn!("mods: {a}");
+    }
+    let dos_mods = gerente.ganchos();
+    if dos_mods.is_empty() {
+        return ganchos;
+    }
+    ganchos
+        .juntar(dos_mods)
+        .com_wasm(Arc::new(zylos_mods::GerenteCompartilhado(Arc::new(gerente))))
+}
+
 /// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
 /// o bot já usa ou deixa usar (o principal, as reservas, os ajudantes, `[modelos] permitidos`).
 /// Assim um tenant não gasta a chave da instalação num modelo caro que ninguém liberou.
@@ -1676,6 +1712,9 @@ async fn montar(
     for a in avisos {
         tracing::warn!(bot = %nome, "{a}");
     }
+    // F41: os ganchos dos mods (do usuário e do projeto), só os assinados e aprovados, rodam
+    // depois das regras do dono, cada um na sua caixa de areia wasm.
+    let ganchos = juntar_mods(ganchos, pasta_projeto.clone()).await;
     agente = agente.com_ganchos(Arc::new(ganchos.com_avaliadores(Arc::new(
         zylos_agente::ganchos::AvaliadoresAgente {
             cerebro: cerebro_ganchos,
