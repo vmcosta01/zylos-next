@@ -9,7 +9,62 @@ use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+/// Onde fica a chave de aprovação deste computador: `ZYLOS_APROVACAO_CHAVE_ARQUIVO`, senão
+/// `~/.zylos/aprovacao.chave` (USERPROFILE no Windows, HOME no resto). O CLI e o desktop
+/// usam a mesma, então a chave cadastrada no gateway vale nos dois.
+pub fn caminho_chave_padrao(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
+    if let Some(p) = env("ZYLOS_APROVACAO_CHAVE_ARQUIVO").filter(|p| !p.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    let casa = env("USERPROFILE")
+        .filter(|p| !p.is_empty())
+        .or_else(|| env("HOME").filter(|p| !p.is_empty()))?;
+    Some(PathBuf::from(casa).join(".zylos").join("aprovacao.chave"))
+}
+
+#[cfg(test)]
+mod tests_caminho {
+    use super::*;
+
+    fn de(pares: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
+        move |k| {
+            pares
+                .iter()
+                .find(|(c, _)| *c == k)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn variavel_vence_e_vazia_e_ignorada() {
+        assert_eq!(
+            caminho_chave_padrao(de(&[("ZYLOS_APROVACAO_CHAVE_ARQUIVO", "/tmp/a.chave")])),
+            Some(PathBuf::from("/tmp/a.chave"))
+        );
+        assert_eq!(
+            caminho_chave_padrao(de(&[
+                ("ZYLOS_APROVACAO_CHAVE_ARQUIVO", ""),
+                ("HOME", "/home/u")
+            ])),
+            Some(PathBuf::from("/home/u/.zylos/aprovacao.chave"))
+        );
+    }
+
+    #[test]
+    fn userprofile_antes_de_home_e_none_sem_casa() {
+        assert_eq!(
+            caminho_chave_padrao(de(&[("USERPROFILE", r"C:\Users\t"), ("HOME", "/h")])),
+            Some(
+                PathBuf::from(r"C:\Users\t")
+                    .join(".zylos")
+                    .join("aprovacao.chave")
+            )
+        );
+        assert_eq!(caminho_chave_padrao(de(&[])), None);
+    }
+}
 
 /// Mensagem assinada no formato: "zylos-aprovacao-v1\n{aprovacao_id}\n{decisao}\n{hash_argumentos}\n{emitida_em RFC3339 segundos}\n{nonce}"
 pub fn mensagem(

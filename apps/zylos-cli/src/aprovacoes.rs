@@ -1,11 +1,9 @@
 //! Aprovações assinadas com a chave deste computador (F39.48).
 
-use std::path::PathBuf;
-
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde::Deserialize;
-use zylos_approval::assinatura_local::{ChaveLocal, DecisaoAssinada};
+use zylos_approval::assinatura_local::{caminho_chave_padrao, ChaveLocal, DecisaoAssinada};
 
 #[derive(Subcommand)]
 pub enum AprovacoesAcao {
@@ -28,19 +26,6 @@ async fn json(r: reqwest::Response) -> Result<serde_json::Value> {
     Ok(v)
 }
 
-/// Caminho da chave de aprovação, resolvido por variável de ambiente ou pasta padrão.
-pub fn caminho_chave(env: impl Fn(&str) -> Option<String>) -> Option<PathBuf> {
-    if let Some(p) = env("ZYLOS_APROVACAO_CHAVE_ARQUIVO") {
-        if !p.is_empty() {
-            return Some(PathBuf::from(p));
-        }
-    }
-    let casa = env("USERPROFILE")
-        .filter(|p| !p.is_empty())
-        .or_else(|| env("HOME").filter(|p| !p.is_empty()))?;
-    Some(PathBuf::from(casa).join(".zylos").join("aprovacao.chave"))
-}
-
 #[derive(Deserialize)]
 struct AprovacaoResposta {
     arguments_json: String,
@@ -53,7 +38,7 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> R
     let falar = "não deu para falar com o gateway";
     match acao {
         AprovacoesAcao::Chave => {
-            let caminho = caminho_chave(|k| std::env::var(k).ok())
+            let caminho = caminho_chave_padrao(|k| std::env::var(k).ok())
                 .context("não foi possível determinar o diretório home (HOME ou USERPROFILE)")?;
             if let Some(pai) = caminho.parent() {
                 std::fs::create_dir_all(pai)
@@ -84,7 +69,7 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> R
             println!("Resumo: {}", aprovacao.summary);
             println!("Categoria: {}", aprovacao.action_category);
 
-            let caminho = caminho_chave(|k| std::env::var(k).ok())
+            let caminho = caminho_chave_padrao(|k| std::env::var(k).ok())
                 .context("não foi possível determinar o diretório home (HOME ou USERPROFILE)")?;
             let chave = ChaveLocal::abrir_ou_criar(&caminho).map_err(|e| anyhow::anyhow!(e))?;
 
@@ -129,54 +114,4 @@ pub async fn rodar(cli: &reqwest::Client, base: &str, acao: AprovacoesAcao) -> R
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn caminho_chave_usa_variavel_de_ambiente() {
-        let p = caminho_chave(|k| {
-            if k == "ZYLOS_APROVACAO_CHAVE_ARQUIVO" {
-                Some("/tmp/minha.chave".into())
-            } else {
-                None
-            }
-        });
-        assert_eq!(p, Some(PathBuf::from("/tmp/minha.chave")));
-    }
-
-    #[test]
-    fn caminho_chave_usa_home_quando_variavel_vazia() {
-        let p = caminho_chave(|k| match k {
-            "ZYLOS_APROVACAO_CHAVE_ARQUIVO" => Some(String::new()),
-            "HOME" => Some("/home/user".into()),
-            _ => None,
-        });
-        assert_eq!(p, Some(PathBuf::from("/home/user/.zylos/aprovacao.chave")));
-    }
-
-    #[test]
-    fn caminho_chave_prefere_userprofile_no_windows() {
-        let p = caminho_chave(|k| match k {
-            "USERPROFILE" => Some(r"C:\Users\teste".into()),
-            "HOME" => Some("/home/nao-usado".into()),
-            _ => None,
-        });
-        assert_eq!(
-            p,
-            Some(
-                PathBuf::from(r"C:\Users\teste")
-                    .join(".zylos")
-                    .join("aprovacao.chave")
-            )
-        );
-    }
-
-    #[test]
-    fn caminho_chave_retorna_none_sem_home() {
-        let p = caminho_chave(|_| None);
-        assert_eq!(p, None);
-    }
 }

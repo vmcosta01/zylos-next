@@ -16944,6 +16944,7 @@ version = "1.0.0"
 dependencies = [
  "axum 0.7.9",
  "base64 0.22.1",
+ "chrono",
  "dirs 5.0.1",
  "enigo",
  "futures-util",
@@ -16973,6 +16974,7 @@ dependencies = [
  "windows-sys 0.59.0",
  "xcap",
  "zip",
+ "zylos-approval",
  "zylos-egress",
 ]
 
