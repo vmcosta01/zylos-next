@@ -9,6 +9,8 @@ members = [
     "apps/zylos-desktop/e2e",
     "apps/zylos-desktop/src-tauri",
     "apps/zylos-gateway",
+    "crates/zylos-a2a",
+    "crates/zylos-acp",
     "crates/zylos-adapters",
     "crates/zylos-agent-shield",
     "crates/zylos-agente",
@@ -145,6 +147,8 @@ zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-prs = { path = "crates/zylos-prs" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
 zylos-mcp-servidor = { path = "crates/zylos-mcp-servidor" }
+zylos-acp = { path = "crates/zylos-acp" }
+zylos-a2a = { path = "crates/zylos-a2a" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }

@@ -11,6 +11,7 @@
 //! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
 //! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário) |
 //! | `Interface` | `CUSTOM zylos.interface` (tabela ou gráfico Vega-Lite para desenhar) |
+//! | `Progresso` | `CUSTOM zylos.progresso` (passo de uma ferramenta longa, ex. agente A2A) |
 //! | `Fontes` | `CUSTOM zylos.fontes` (trechos de documento para citar na resposta) |
 //! | `Decidido`, `Compactou` | `CUSTOM zylos.decidido`, `zylos.compactou` |
 //! | `Gasto` | `STATE_DELTA` (JSON Patch em `/gasto`) |
@@ -228,6 +229,11 @@ impl Tradutor {
             EventoAgente::Plano { itens } => vec![json!({
                 "type": "STATE_DELTA",
                 "delta": [{"op": "replace", "path": "/plano", "value": itens}],
+            })],
+            EventoAgente::Progresso { id_chamada, texto } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.progresso",
+                "value": {"toolCallId": id_chamada, "texto": texto},
             })],
             EventoAgente::Delegou {
                 id_chamada,

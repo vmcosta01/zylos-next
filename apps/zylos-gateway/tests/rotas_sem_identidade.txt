@@ -16,6 +16,8 @@ oauth_mcp::post_registrar  # registro dinâmico de cliente (RFC 7591): ainda nã
 oauth_mcp::get_autorizar  # tela de consentimento; a identidade vem do login da própria tela
 oauth_mcp::post_autorizar  # confere o login no corpo antes de emitir o código
 oauth_mcp::post_token  # troca código/renovação; a identidade vem do próprio código
+a2a_api::get_cartao  # cartão A2A público por definição (diz como entrar); sem ALMA, só bots de ZYLOS_A2A_BOTS
+a2a_api::get_cartao_raiz  # o mesmo cartão em /.well-known/agent-card.json
 soar_api::post_webhook  # sem login: a assinatura HMAC da origem (no cofre do tenant) é a autenticação
 approvals_api::ver_link  # link assinado (15.8): o tenant e o dono vêm da assinatura
 approvals_api::decidir_link  # link assinado (15.8): o tenant e o dono vêm da assinatura

@@ -3,6 +3,7 @@
 
 use clap::Subcommand;
 use serde_json::Value;
+use zylos_ferramentas::agentes_externos;
 use zylos_ferramentas::codigo::{self, OpcoesCodigo};
 use zylos_sandbox::executor_wasm::ExecutorWasm;
 use zylos_sandbox::executor_wsl::ExecutorWsl;
@@ -76,11 +77,35 @@ pub fn formatar(v: &Value) -> String {
         "\n  {}\n",
         v["recomendacao"].as_str().unwrap_or("")
     ));
+    if let Some(ags) = v["agentes_externos"].as_array() {
+        s.push_str("\nAgentes de código (codigo.delegar_*)\n");
+        for a in ags {
+            let ok = a["instalado"].as_bool().unwrap_or(false);
+            s.push_str(&format!(
+                "  {} {}{}: {}\n",
+                if ok { "[ok]" } else { "[--]" },
+                a["nome"].as_str().unwrap_or("?"),
+                a["versao"]
+                    .as_str()
+                    .map(|v| format!(" {v}"))
+                    .unwrap_or_default(),
+                a["detalhe"].as_str().unwrap_or("")
+            ));
+            if let Some(r) = a["como_resolver"].as_str() {
+                s.push_str(&format!("       como ligar: {r}\n"));
+            }
+        }
+    }
     s
 }
 
 pub async fn doutor(json: bool) -> anyhow::Result<()> {
-    let v = codigo::diagnostico(&opcoes()).await;
+    let mut v = codigo::diagnostico(&opcoes()).await;
+    let ambiente = |n: &str| std::env::var(n).ok();
+    let agentes =
+        agentes_externos::diagnostico(&agentes_externos::OpcoesAgentes::do_ambiente(&ambiente))
+            .await;
+    v["agentes_externos"] = serde_json::to_value(agentes)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&v)?);
     } else {
@@ -127,7 +152,12 @@ mod tests {
                  "capacidades": {"linguagens": ["python", "javascript"], "isolamento": "forte", "observacao": "z"}}
             ],
             "escolhido_por_linguagem": {"python": "wasm", "javascript": "wasm", "bash": null},
-            "recomendacao": "Só o modo leve"
+            "recomendacao": "Só o modo leve",
+            "agentes_externos": [
+                {"nome": "claude", "instalado": true, "versao": "2.1.0", "detalhe": "pronto"},
+                {"nome": "codex", "instalado": false, "detalhe": "não encontrado",
+                 "como_resolver": "rode codex login"}
+            ]
         });
         let t = formatar(&v);
         assert!(
@@ -138,6 +168,9 @@ mod tests {
         assert!(t.contains("como ligar: abra o Docker Desktop"), "{t}");
         assert!(t.contains("[--] wsl (fora da escada)"), "{t}");
         assert!(t.contains("[ok] wasm: pronto"), "{t}");
+        assert!(t.contains("[ok] claude 2.1.0: pronto"), "{t}");
+        assert!(t.contains("[--] codex: não encontrado"), "{t}");
+        assert!(t.contains("como ligar: rode codex login"), "{t}");
         assert!(t.contains("bash: nenhum"), "{t}");
     }
 }

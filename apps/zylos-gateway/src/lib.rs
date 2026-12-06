@@ -1,5 +1,6 @@
 //! zylos-gateway library — exposes AppState and build_router for integration tests.
 
+pub mod a2a_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
@@ -409,6 +410,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     let _ = ESTADO_EXECUCOES.set(estado_execucoes.clone());
     let tokens_pessoais = estado_execucoes.tokens.clone();
     let auditoria = estado_execucoes.auditoria.clone();
+    let a2a = a2a_api::create_a2a_router(estado_execucoes.clone());
+    let a2a_raiz = a2a_api::create_a2a_raiz(estado_execucoes.clone());
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -603,7 +606,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     ));
 
     let abas_que_faltam = rotas_abas::Faltam::default();
-    let rotas = Router::new().merge(root_health).merge(oauth).nest(
+    let rotas = Router::new().merge(root_health).merge(oauth).merge(a2a_raiz).nest(
         "/api/v1",
         api_health
             .merge(rotas_abas::rotas(abas_que_faltam.clone()))
@@ -617,6 +620,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
             .merge(hermes_employee)
             .merge(bots)
             .merge(execucoes)
+            .merge(a2a)
             .merge(goals)
             .merge(memory)
             .merge(personalities)

@@ -8,6 +8,8 @@
 //!   `matematica.calcular`).
 
 pub mod ambiente;
+pub mod a2a;
+pub mod agentes_externos;
 pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
@@ -18,6 +20,7 @@ pub mod grafo;
 pub mod idempotencia;
 pub mod lsp;
 pub mod retomada;
+pub mod orquestradores;
 pub use embutidas::{
     interna, CONTEXTO_RECUPERAR, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR,
     PLANO_ESCREVER,
@@ -240,6 +243,22 @@ pub struct Contexto {
     pub bot: Option<String>,
     /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
     pub tenant: Option<String>,
+    /// Avisos de progresso de uma chamada longa (ex.: os passos de um agente remoto), que o
+    /// laço mostra ao vivo no chat. `None` fora do laço.
+    pub progresso: Option<Progresso>,
+}
+
+/// Canal de progresso de uma chamada (texto curto por aviso).
+#[derive(Debug, Clone)]
+pub struct Progresso(pub tokio::sync::mpsc::UnboundedSender<String>);
+
+impl Contexto {
+    /// Manda um aviso de progresso (some sem erro quando ninguém escuta).
+    pub fn avisar(&self, texto: impl Into<String>) {
+        if let Some(p) = &self.progresso {
+            let _ = p.0.send(texto.into());
+        }
+    }
 }
 
 /// O que a ferramenta devolve ao modelo.
@@ -407,6 +426,17 @@ impl Registro {
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
+        }
+        for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
+            r.registrar_arc(f).expect("agentes A2A são válidos");
+        }
+        for f in
+            agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))
+        {
+            r.registrar_arc(f).expect("agentes externos são válidos");
+        }
+        for f in orquestradores::ferramentas(ambiente) {
+            r.registrar_arc(f).expect("orquestradores são válidos");
         }
         for f in computador::ferramentas(computador::Canal::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("computador é válida");

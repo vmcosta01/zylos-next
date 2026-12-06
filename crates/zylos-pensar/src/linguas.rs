@@ -34,6 +34,13 @@ pub enum ErroProvedor {
     RespostaEstranha { motivo: String },
 }
 
+/// Fichas `agente_cli`/`agente_acp` não falam HTTP: o laço usa o cérebro por agente externo.
+pub(crate) fn nao_http() -> ErroProvedor {
+    ErroProvedor::RespostaEstranha {
+        motivo: "esta ficha usa um agente externo como cérebro, não um servidor HTTP".into(),
+    }
+}
+
 /// Chaves menores que isto não são trocadas no texto: não são segredo de verdade (o guia de
 /// modelo local manda usar `OLLAMA_KEY=x`) e trocá-las estragaria palavras comuns. Com
 /// `OLLAMA_KEY=x`, todo "x" da resposta virava `***`, inclusive nos argumentos das
@@ -87,6 +94,7 @@ pub(crate) fn por_chave(
         return Ok(());
     }
     match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => {}
         Lingua::OpenaiChat => {
             cab.insert(
                 AUTHORIZATION,
@@ -106,6 +114,7 @@ pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     por_chave(&mut cab, p.provedor.lingua, p.chave)?;
     match p.provedor.lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => {
             let mut mensagens = Vec::new();
             if !p.alma.trim().is_empty() {
@@ -142,6 +151,7 @@ pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor
 pub fn extrair_tokens(lingua: Lingua, v: &Value) -> Option<u64> {
     let u = &v["usage"];
     let n = match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => None,
         Lingua::OpenaiChat => u["total_tokens"]
             .as_u64()
             .or_else(|| Some(u["prompt_tokens"].as_u64()? + u["completion_tokens"].as_u64()?)),
@@ -166,6 +176,7 @@ pub struct Uso {
 pub fn extrair_uso(lingua: Lingua, v: &Value) -> Option<Uso> {
     let u = &v["usage"];
     let (entrada, saida) = match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => return None,
         Lingua::OpenaiChat => (
             u["prompt_tokens"].as_u64()?,
             u["completion_tokens"].as_u64()?,
@@ -178,6 +189,7 @@ pub fn extrair_uso(lingua: Lingua, v: &Value) -> Option<Uso> {
 /// Lê o texto da resposta de cada língua.
 pub fn extrair(lingua: Lingua, v: &Value) -> Result<String, ErroProvedor> {
     let texto = match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => None,
         Lingua::OpenaiChat => v["choices"][0]["message"]["content"]
             .as_str()
             .map(str::to_string),
@@ -260,6 +272,7 @@ pub fn montar_listagem(
     let mut cab = HeaderMap::new();
     por_chave(&mut cab, provedor.lingua, chave)?;
     match provedor.lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => Ok((format!("{}/models", provedor.endereco), cab)),
         Lingua::AnthropicMessages => {
             cab.insert(

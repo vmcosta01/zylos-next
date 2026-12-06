@@ -132,6 +132,7 @@ impl Interna {
     pub fn delegar_para(bots: &[String]) -> Self {
         let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge.".to_string();
         let mut perfil = json!({"type": "string", "maxLength": 64});
+        descricao.push_str(" `destino = \"acp:<agente>\"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina.");
         if !bots.is_empty() {
             descricao.push_str(&format!(
                 " Perfis que existem (use um destes nomes, exato): {}.",
@@ -150,7 +151,8 @@ impl Interna {
                         "perfil": perfil,
                         "skill": {"type": "string", "maxLength": 64},
                         "max_passos": {"type": "integer", "minimum": 1, "maximum": 100},
-                        "isolar": {"type": "boolean"}
+                        "isolar": {"type": "boolean"},
+                        "destino": {"type": "string", "maxLength": 64, "pattern": "^acp:[A-Za-z0-9_.-]+$"}
                     },
                     "required": ["tarefa"],
                     "additionalProperties": false

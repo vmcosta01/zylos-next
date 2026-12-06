@@ -2064,6 +2064,52 @@ fn integracoes_do_tenant(
     r
 }
 
+/// O cérebro de um provedor: HTTP, ou um agente externo logado na assinatura (27.13/27.26,
+/// só com `ZYLOS_ASSINATURA_COMO_CEREBRO=1`, conferido no `preparar`). O agente roda numa
+/// pasta vazia própria do bot, com permissão só de leitura.
+fn cerebro_de(st: &ExecucoesState, p: &zylos_pensar::BotPronto) -> Arc<dyn zylos_agente::Cerebro> {
+    cerebro_com(st, p, None, false)
+}
+
+/// Como [`cerebro_de`], com o nível de raciocínio e o modo rápido (F37.24, F37.25) quando o
+/// cérebro é um provedor HTTP. Agente externo (F27) decide isso sozinho.
+fn cerebro_com(
+    st: &ExecucoesState,
+    p: &zylos_pensar::BotPronto,
+    raciocinio: Option<zylos_pensar::raciocinio::NivelRaciocinio>,
+    rapido: bool,
+) -> Arc<dyn zylos_agente::Cerebro> {
+    use zylos_pensar::provedores::Lingua;
+    let lingua = p.provedor.lingua;
+    if !lingua.e_agente() {
+        return CerebroProvedor::novo(st.cliente.clone(), p)
+            .com_raciocinio(raciocinio)
+            .com_rapido(rapido)
+            .em_arc();
+    }
+    let amb = &crate::bots_api::ambiente;
+    let op = zylos_ferramentas::agentes_externos::OpcoesAgentes::do_ambiente(amb);
+    let nome = p.provedor.endereco.as_str();
+    match op.por_nome(nome, lingua == Lingua::AgenteAcp) {
+        Some(agente) => zylos_agente::CerebroAgente::novo(
+            agente,
+            &p.provedor.nome,
+            &p.modelo,
+            zylos_pensar::casa_zylos(amb)
+                .join("cerebro-agente")
+                .join(&p.bot.nome),
+            p.tempo_limite,
+        )
+        .em_arc(),
+        None => {
+            // O catálogo já validou o nome; uma ficha ACP removida depois cai aqui e o
+            // pedido HTTP falha com a mensagem de língua sem HTTP.
+            tracing::warn!(bot = %p.bot.nome, agente = nome, "agente externo não encontrado");
+            CerebroProvedor::novo(st.cliente.clone(), p).em_arc()
+        }
+    }
+}
+
 /// O cérebro do bot com as reservas de `[modelos] reserva` (na ordem) e o modelo de
 /// `[modelos] resumo`. Reserva mal configurada (provedor que não existe, sem chave) fica de
 /// fora com um aviso no log: a execução não deve parar por causa da reserva.
@@ -2085,7 +2131,7 @@ pub(crate) fn cerebros_do_bot(
     let um = |alvo: &str| match zylos_pensar::preparar_alvo_com_cofre(
         &st.cfg, amb, &do_cofre, pronto, alvo,
     ) {
-        Ok(p) => Some(CerebroProvedor::novo(st.cliente.clone(), &p).em_arc()),
+        Ok(p) => Some(cerebro_de(st, &p)),
         Err(e) => {
             tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo de [modelos] ignorado");
             None
@@ -2096,22 +2142,14 @@ pub(crate) fn cerebros_do_bot(
     // seguem no padrão do provedor: são chamadas pequenas e baratas).
     let n = modelos.raciocinio;
     let rapido = modelos.rapido.unwrap_or(false);
-    let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto)
-        .com_raciocinio(n)
-        .com_rapido(rapido)
-        .em_arc()];
+    let mut todos = vec![cerebro_com(st, pronto, n, rapido)];
     todos.extend(modelos.reserva.iter().filter_map(|a| {
         zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, a)
             .map_err(|e| {
                 tracing::warn!(bot = %pronto.bot.nome, alvo = a, erro = %e, "reserva de [modelos] ignorada");
             })
             .ok()
-            .map(|p| {
-                CerebroProvedor::novo(st.cliente.clone(), &p)
-                    .com_raciocinio(n)
-                    .com_rapido(rapido)
-                    .em_arc()
-            })
+            .map(|p| cerebro_com(st, &p, n, rapido))
     }));
     let resumidor = modelos.resumo.as_deref().and_then(um);
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e

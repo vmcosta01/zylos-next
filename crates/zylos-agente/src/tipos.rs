@@ -544,6 +544,11 @@ pub enum EventoAgente {
     Plano {
         itens: Vec<ItemPlano>,
     },
+    /// Aviso de progresso de uma ferramenta que ainda roda (ex.: passo de um agente A2A).
+    Progresso {
+        id_chamada: String,
+        texto: String,
+    },
     /// Um subagente começou (`execucao_id` é a filha).
     Delegou {
         id_chamada: String,

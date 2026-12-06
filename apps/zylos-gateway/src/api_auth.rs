@@ -122,6 +122,7 @@ pub fn rota_publica(path: &str) -> bool {
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
     ) || webhook_do_soar(path)
+        || crate::a2a_api::rota_publica(path)
 }
 
 /// `POST /api/v1/soar/webhook/:origem` (F21): quem chama é o GitHub, um monitor, um SIEM,

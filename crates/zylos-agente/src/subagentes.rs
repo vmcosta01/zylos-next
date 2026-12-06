@@ -7,7 +7,9 @@
 
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio_util::sync::CancellationToken;
+use zylos_pensar::conversa::ChamadaFerramenta;
 
 use crate::{EstadoExecucao, Gasto, LimitesPedidos};
 
@@ -54,6 +56,32 @@ pub trait Delegador: Send + Sync {
     async fn esperar(&self, execucao_id: &str, cancelar: CancellationToken) -> Delegado;
     /// Cancela a filha sem esperar (F39.14): chamado quando o pai larga a espera no meio.
     fn cancelar(&self, _execucao_id: &str) {}
+}
+
+/// A ferramenta que fala com agentes ACP (27.25).
+pub const DELEGAR_ACP: &str = "codigo.delegar_acp";
+
+/// `agente.delegar` com `destino = "acp:<agente>"` (27.26) vira uma chamada de
+/// `codigo.delegar_acp` só leitura, com o mesmo id: passa pela lista de ferramentas do bot,
+/// pela aprovação e pelo egress como qualquer outra. `None` = não é para um agente ACP.
+pub fn destino_acp(c: &ChamadaFerramenta) -> Option<ChamadaFerramenta> {
+    if c.nome != zylos_ferramentas::DELEGAR {
+        return None;
+    }
+    let agente = c.argumentos["destino"]
+        .as_str()?
+        .trim()
+        .strip_prefix("acp:")?
+        .trim();
+    Some(ChamadaFerramenta {
+        id: c.id.clone(),
+        nome: DELEGAR_ACP.into(),
+        argumentos: json!({
+            "agente": agente,
+            "tarefa": c.argumentos["tarefa"],
+            "permissoes": "so_leitura",
+        }),
+    })
 }
 
 /// O texto que volta ao pai como resultado da ferramenta.
@@ -327,5 +355,28 @@ mod testes {
         let r = tokio::time::timeout(std::time::Duration::from_millis(100), espera).await;
         assert!(r.is_err());
         assert_eq!(*d.0.lock().unwrap(), vec!["filha-3".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destino_acp_vira_delegacao_acp_so_leitura() {
+        let c = |a: serde_json::Value| ChamadaFerramenta {
+            id: "c1".into(),
+            nome: zylos_ferramentas::DELEGAR.into(),
+            argumentos: a,
+        };
+        let n = destino_acp(&c(json!({"tarefa": "revise", "destino": "acp:gemini"}))).unwrap();
+        assert_eq!(n.id, "c1");
+        assert_eq!(n.nome, DELEGAR_ACP);
+        assert_eq!(
+            n.argumentos,
+            json!({"agente": "gemini", "tarefa": "revise", "permissoes": "so_leitura"})
+        );
+        assert!(destino_acp(&c(json!({"tarefa": "x", "perfil": "revisor"}))).is_none());
+        assert!(destino_acp(&c(json!({"tarefa": "x", "destino": "bot"}))).is_none());
     }
 }
