@@ -187,16 +187,26 @@ pub fn reduzir_imagem(img: &ImagemB64, o: &Orcamento) -> Result<ImagemB64, Strin
         .map_err(|e| format!("base64 invalido: {e}"))?;
     // Confere as dimensões no cabeçalho antes de decodificar: um PNG pequeno pode declarar
     // 30000x30000 e pedir gigabytes de memória.
-    let leitor = image::ImageReader::new(Cursor::new(&dados))
+    // Formato que não sabemos decodificar (webp, gif, ...) passa como veio se já cabe no teto
+    // de bytes; só é descartado se for grande demais para entrar sem redução.
+    let cabe_como_veio = img.base64.len() <= o.bytes_max_imagem;
+    let dimensoes = image::ImageReader::new(Cursor::new(&dados))
         .with_guessed_format()
-        .map_err(|e| format!("imagem invalida: {e}"))?;
-    let (lw, la) = leitor
-        .into_dimensions()
-        .map_err(|e| format!("imagem invalida: {e}"))?;
+        .map_err(|e| e.to_string())
+        .and_then(|l| l.into_dimensions().map_err(|e| e.to_string()));
+    let (lw, la) = match dimensoes {
+        Ok(d) => d,
+        Err(_) if cabe_como_veio => return Ok(img.clone()),
+        Err(e) => return Err(format!("imagem invalida: {e}")),
+    };
     if u64::from(lw) * u64::from(la) > MAX_PIXELS {
         return Err(format!("imagem grande demais: {lw}x{la}"));
     }
-    let dyn_img = image::load_from_memory(&dados).map_err(|e| format!("imagem invalida: {e}"))?;
+    let dyn_img = match image::load_from_memory(&dados) {
+        Ok(i) => i,
+        Err(_) if cabe_como_veio => return Ok(img.clone()),
+        Err(e) => return Err(format!("imagem invalida: {e}")),
+    };
     let largura = dyn_img.width();
     let altura = dyn_img.height();
     let (alvo_l, alvo_a) = dimensoes_alvo(largura, altura, o);
@@ -414,6 +424,22 @@ mod testes {
         let (resultado, relatorio) = aplicar(vec![img], &o);
         assert!(resultado.is_empty());
         assert_eq!(relatorio.ilegiveis, 1);
+    }
+
+    #[test]
+    fn formato_desconhecido_pequeno_passa_como_veio() {
+        use base64::Engine;
+        let img = ImagemB64 {
+            mime: "image/png".to_string(),
+            base64: base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nfalso"),
+        };
+        let o = Orcamento::default();
+        assert_eq!(reduzir_imagem(&img, &o), Ok(img.clone()));
+        let pequeno = Orcamento {
+            bytes_max_imagem: 4,
+            ..o
+        };
+        assert!(reduzir_imagem(&img, &pequeno).is_err());
     }
 
     #[test]
