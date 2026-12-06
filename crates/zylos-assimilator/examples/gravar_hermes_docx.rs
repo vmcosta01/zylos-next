@@ -12,12 +12,12 @@ use zylos_assimilator::{record, ComandoOriginal, OpcoesGravacao};
 
 fn main() {
     let pasta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hermes_docx_read");
-    
+
     let b64 = |nome: &str| -> String {
         let bytes = std::fs::read(pasta.join("documentos").join(nome)).expect("documento");
         codificar(&bytes)
     };
-    
+
     let relatorio = b64("relatorio.docx");
     let vazio = b64("vazio.docx");
     let estilos = b64("estilos.docx");
@@ -28,11 +28,9 @@ fn main() {
         json!({"arquivo_b64": relatorio, "modo": "texto"}),
         json!({"arquivo_b64": relatorio, "modo": "estrutura"}),
         json!({"arquivo_b64": relatorio, "modo": "estilos"}),
-        
         json!({"arquivo_b64": vazio, "modo": "texto"}),
         json!({"arquivo_b64": vazio, "modo": "estrutura"}),
         json!({"arquivo_b64": vazio, "modo": "estilos"}),
-        
         json!({"arquivo_b64": estilos, "modo": "texto"}),
         json!({"arquivo_b64": estilos, "modo": "estrutura"}),
         json!({"arquivo_b64": estilos, "modo": "estilos"}),
@@ -40,25 +38,24 @@ fn main() {
         json!({"arquivo_b64": mesclas, "modo": "texto"}),
         json!({"arquivo_b64": mesclas, "modo": "estrutura"}),
         json!({"arquivo_b64": mesclas, "modo": "estilos"}),
-
         // Erros esperados
         json!({"arquivo_b64": relatorio, "modo": "imagens"}), // modo inválido
-        json!({"arquivo_b64": "x!y@z#", "modo": "texto"}), // base64 inválido
-        json!({"arquivo_b64": "bm9wZQ==", "modo": "texto"}), // bytes que não são docx ("nope")
-        json!({"arquivo_b64": relatorio}), // falta campo "modo"
+        json!({"arquivo_b64": "x!y@z#", "modo": "texto"}),    // base64 inválido
+        json!({"arquivo_b64": "bm9wZQ==", "modo": "texto"}),  // bytes que não são docx ("nope")
+        json!({"arquivo_b64": relatorio}),                    // falta campo "modo"
     ];
 
     let original = ComandoOriginal::novo("python3", &["adaptador.py"])
         .com_arquivo(pasta.join("adaptador.py"))
         .com_arquivo(pasta.join("docx_read.py"));
-    
+
     let mut op = OpcoesGravacao::nova("hermes_docx_read");
     op.fuzz = 24;
-    
+
     let rec = record(&original, &entradas, &op).expect("gravação");
     let destino = pasta.join("gravacao");
     rec.salvar(&destino).expect("salvar");
-    
+
     println!(
         "{} casos, {} de fuzz, {} instáveis, fingerprint {} → {}",
         rec.cases.len(),

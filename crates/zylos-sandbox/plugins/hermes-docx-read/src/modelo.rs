@@ -21,7 +21,10 @@ pub enum Filho {
 
 impl No {
     fn attr(&self, nome_local: &str) -> Option<&str> {
-        self.attrs.iter().find(|(k, _)| k == nome_local).map(|(_, v)| v.as_str())
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == nome_local)
+            .map(|(_, v)| v.as_str())
     }
 
     fn filhos_no(&self) -> impl Iterator<Item = &No> {
@@ -49,6 +52,9 @@ pub fn arvore(xml: &str) -> Option<No> {
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(e)) => {
+                if pilha.len() >= 512 {
+                    return None;
+                }
                 let nome = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
                 let mut attrs = Vec::new();
                 for a in e.attributes().flatten() {
@@ -56,7 +62,11 @@ pub fn arvore(xml: &str) -> Option<No> {
                     let val = String::from_utf8_lossy(&a.value).to_string();
                     attrs.push((chave, val));
                 }
-                pilha.push(No { nome, attrs, filhos: Vec::new() });
+                pilha.push(No {
+                    nome,
+                    attrs,
+                    filhos: Vec::new(),
+                });
             }
             Ok(Event::Empty(e)) => {
                 let nome = String::from_utf8_lossy(e.local_name().as_ref()).to_string();
@@ -66,7 +76,11 @@ pub fn arvore(xml: &str) -> Option<No> {
                     let val = String::from_utf8_lossy(&a.value).to_string();
                     attrs.push((chave, val));
                 }
-                let no = No { nome, attrs, filhos: Vec::new() };
+                let no = No {
+                    nome,
+                    attrs,
+                    filhos: Vec::new(),
+                };
                 if let Some(pai) = pilha.last_mut() {
                     pai.filhos.push(Filho::No(no));
                 } else {
@@ -440,9 +454,10 @@ fn ref_parte_sect<'a>(sect: &'a No, tag: &str, tipo: &str) -> Option<&'a str> {
     for f in &sect.filhos {
         if let Filho::No(n) = f {
             if n.nome == tag
-                && (n.attr("type") == Some(tipo) || (tipo == "default" && n.attr("type").is_none())) {
-                    return n.attr("id");
-                }
+                && (n.attr("type") == Some(tipo) || (tipo == "default" && n.attr("type").is_none()))
+            {
+                return n.attr("id");
+            }
         }
     }
     None
@@ -485,10 +500,9 @@ fn processar_partes_secao(
                 let textos = if let Some(cache) = cache_partes.get(tgt) {
                     cache.clone()
                 } else {
-                    let caminho = if tgt.starts_with('/') {
-                        tgt[1..].to_string()
-                    } else {
-                        format!("word/{}", tgt)
+                    let caminho = match tgt.strip_prefix('/') {
+                        Some(abs) => abs.to_string(),
+                        None => format!("word/{tgt}"),
                     };
                     let mut txts = Vec::new();
                     if let Some(xml) = zip.ler_texto(&caminho) {
@@ -520,20 +534,27 @@ fn processar_partes_secao(
 }
 
 /// Função principal chamada pela validação.
-pub fn processar(
-    zip: &crate::zip::Zip<'_>,
-    modo: &str,
-) -> Result<Value, (String, String)> {
-    let doc_xml = zip
-        .ler_texto("word/document.xml")
-        .ok_or_else(|| ("ArquivoInvalidoError".into(), "não é um arquivo .docx".into()))?;
+pub fn processar(zip: &crate::zip::Zip<'_>, modo: &str) -> Result<Value, (String, String)> {
+    let doc_xml = zip.ler_texto("word/document.xml").ok_or_else(|| {
+        (
+            "ArquivoInvalidoError".into(),
+            "não é um arquivo .docx".into(),
+        )
+    })?;
 
-    let raiz = arvore(&doc_xml)
-        .ok_or_else(|| ("ArquivoInvalidoError".into(), "não é um arquivo .docx".into()))?;
+    let raiz = arvore(&doc_xml).ok_or_else(|| {
+        (
+            "ArquivoInvalidoError".into(),
+            "não é um arquivo .docx".into(),
+        )
+    })?;
 
-    let body = raiz
-        .filho_no_nome("body")
-        .ok_or_else(|| ("ArquivoInvalidoError".into(), "não é um arquivo .docx".into()))?;
+    let body = raiz.filho_no_nome("body").ok_or_else(|| {
+        (
+            "ArquivoInvalidoError".into(),
+            "não é um arquivo .docx".into(),
+        )
+    })?;
 
     let paragrafos: Vec<&No> = body.filhos_no().filter(|n| n.nome == "p").collect();
     let tabelas: Vec<&No> = body.filhos_no().filter(|n| n.nome == "tbl").collect();
@@ -551,8 +572,7 @@ pub fn processar(
                     let rows: Vec<Value> = linhas
                         .into_iter()
                         .map(|row| {
-                            let cells: Vec<Value> =
-                                row.into_iter().map(Value::String).collect();
+                            let cells: Vec<Value> = row.into_iter().map(Value::String).collect();
                             Value::Array(cells)
                         })
                         .collect();
@@ -654,6 +674,9 @@ pub fn processar(
             let vals: Vec<Value> = lista.into_iter().map(Value::String).collect();
             Ok(json!({ "styles": vals }))
         }
-        _ => Err(("ArgumentoInvalidoError".into(), format!("modo desconhecido: {}", modo))),
+        _ => Err((
+            "ArgumentoInvalidoError".into(),
+            format!("modo desconhecido: {}", modo),
+        )),
     }
 }

@@ -13,15 +13,15 @@ use zylos_assimilator::{record, ComandoOriginal, OpcoesGravacao};
 
 fn main() {
     let pasta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hermes_xlsx_read");
-    
+
     let b64 = |nome: &str| -> String {
         let bytes = std::fs::read(pasta.join("documentos").join(nome)).expect("ler documento");
         codificar(&bytes)
     };
-    
+
     let livro = b64("livro.xlsx");
     let vazio = b64("vazio.xlsx");
-    
+
     // Bytes aleatórios que não são um .xlsx válido
     let nao_xlsx = codificar(b"isto nao e um arquivo xlsx valido");
 

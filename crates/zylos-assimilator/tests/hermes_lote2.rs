@@ -46,7 +46,9 @@ const PPTX: Skill = Skill {
 };
 
 fn pasta(s: &Skill) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(s.fixture)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(s.fixture)
 }
 
 fn opts(s: &Skill) -> GateOpts {
@@ -59,7 +61,11 @@ fn opts(s: &Skill) -> GateOpts {
 
 fn portao(s: &Skill) {
     let rec = Recording::carregar(&pasta(s).join("gravacao")).unwrap();
-    assert!(rec.integra(), "a gravação versionada de {} foi mexida", s.fixture);
+    assert!(
+        rec.integra(),
+        "a gravação versionada de {} foi mexida",
+        s.fixture
+    );
     assert!(rec.cases.len() >= 12 && rec.heldout.len() >= 20);
     let porte = PorteWasm::de_arquivo(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -68,7 +74,13 @@ fn portao(s: &Skill) {
     )
     .unwrap();
     let g = gate(&rec, &porte, &opts(s));
-    assert!(g.aprovado(), "{}: {}\n{:#?}", s.fixture, g.resumo(), g.mismatches);
+    assert!(
+        g.aprovado(),
+        "{}: {}\n{:#?}",
+        s.fixture,
+        g.resumo(),
+        g.mismatches
+    );
     assert!(selftest(&rec, &opts(s)).confiavel());
 }
 
@@ -79,7 +91,10 @@ fn deriva(s: &Skill) {
         .map(|o| o.status.success())
         .unwrap_or(false);
     if !tem {
-        eprintln!("sem python3 + {}: pulando a deriva de {}", s.modulo_python, s.fixture);
+        eprintln!(
+            "sem python3 + {}: pulando a deriva de {}",
+            s.modulo_python, s.fixture
+        );
         return;
     }
     let original = ComandoOriginal::novo("python3", &["adaptador.py"])

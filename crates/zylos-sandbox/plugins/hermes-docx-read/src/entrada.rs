@@ -2,7 +2,6 @@
 
 use crate::zip::Zip;
 
-
 /// Valida entrada e processa o documento .docx
 pub fn ler(entrada: &serde_json::Value) -> Result<serde_json::Value, (String, String)> {
     // A mensagem sai aparada, como o gravador a lê da última linha do traceback.
@@ -167,8 +166,8 @@ fn decodificar_base64_raw(input: &str) -> Result<Vec<u8>, ()> {
             buf[j] = table(bytes[i + j])?;
         }
         // Preencher resto com zero se chunk incompleto
-        for j in chunk_size..4 {
-            buf[j] = 0;
+        for b in buf.iter_mut().skip(chunk_size) {
+            *b = 0;
         }
 
         let combined = ((buf[0] as u32) << 18)

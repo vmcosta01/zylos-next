@@ -16,7 +16,10 @@ fn invalida(m: impl Into<String>) -> Erro {
 }
 
 fn arquivo_invalido() -> Erro {
-    ("ArquivoInvalidoError".to_string(), "não é um arquivo .pptx".to_string())
+    (
+        "ArquivoInvalidoError".to_string(),
+        "não é um arquivo .pptx".to_string(),
+    )
 }
 
 /// Entrada → `{"modo", "resultado"}`, com os erros do adaptador da gravação, na mesma ordem
@@ -112,7 +115,9 @@ fn encode_b64(dados: &[u8]) -> String {
 /// Extrai apenas as notas dos slides, na ordem de apresentação.
 fn ler_notas(zip: &Zip) -> Result<Value, (String, String)> {
     let pres_xml = zip.ler_texto("ppt/presentation.xml").unwrap_or_default();
-    let rels_xml = zip.ler_texto("ppt/_rels/presentation.xml.rels").unwrap_or_default();
+    let rels_xml = zip
+        .ler_texto("ppt/_rels/presentation.xml.rels")
+        .unwrap_or_default();
     let rels = parse_rels_por_id(&rels_xml);
 
     let slide_ids = parse_slide_ids(&pres_xml);
@@ -183,9 +188,10 @@ fn extract_notes_body(xml: &str) -> String {
                         paragrafos.clear();
                     }
                     QName(b"p:ph") if no_sp => {
-                        sp_e_body = e.attributes().flatten().any(|a| {
-                            a.key == QName(b"type") && a.value.as_ref() == b"body"
-                        });
+                        sp_e_body = e
+                            .attributes()
+                            .flatten()
+                            .any(|a| a.key == QName(b"type") && a.value.as_ref() == b"body");
                     }
                     QName(b"a:p") => {
                         atual.clear();
@@ -226,7 +232,9 @@ fn extract_notes_body(xml: &str) -> String {
 /// Gera o outline completo do PPTX.
 fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
     let pres_xml = zip.ler_texto("ppt/presentation.xml").unwrap_or_default();
-    let rels_xml = zip.ler_texto("ppt/_rels/presentation.xml.rels").unwrap_or_default();
+    let rels_xml = zip
+        .ler_texto("ppt/_rels/presentation.xml.rels")
+        .unwrap_or_default();
     let rels = parse_rels_por_id(&rels_xml);
 
     // Slide size
@@ -254,7 +262,9 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
         let slide_rels_path = format!("ppt/slides/_rels/{}.rels", slide_name);
         let layout_name = if let Some(sr) = zip.ler_texto(&slide_rels_path) {
             let sr_map = parse_rels_por_tipo(&sr);
-            if let Some(lp) = sr_map.get("http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout") {
+            if let Some(lp) = sr_map.get(
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout",
+            ) {
                 // lp é algo como "../slideLayouts/slideLayout1.xml"
                 let layout_full = resolve_relative(&full_slide, lp);
                 if let Some(lx) = zip.ler_texto(&layout_full) {
@@ -342,12 +352,17 @@ fn round3(x: f64) -> f64 {
 
 /// Resolve caminho relativo dentro do ZIP (ex: "ppt/slides/slide1.xml" + "../notesSlides/n1.xml")
 fn resolve_relative(base: &str, rel: &str) -> String {
+    if let Some(abs) = rel.strip_prefix('/') {
+        return abs.to_string();
+    }
     let mut parts: Vec<&str> = base.split('/').collect();
     parts.pop(); // remove o arquivo base
     for seg in rel.split('/') {
         match seg {
             "." => {}
-            ".." => { parts.pop(); }
+            ".." => {
+                parts.pop();
+            }
             other => parts.push(other),
         }
     }
@@ -369,7 +384,9 @@ fn parse_rels_por_id(xml: &str) -> HashMap<String, String> {
                     for attr in e.attributes().flatten() {
                         match attr.key {
                             QName(b"Id") => id = String::from_utf8_lossy(&attr.value).to_string(),
-                            QName(b"Target") => target = String::from_utf8_lossy(&attr.value).to_string(),
+                            QName(b"Target") => {
+                                target = String::from_utf8_lossy(&attr.value).to_string()
+                            }
                             _ => {}
                         }
                     }
@@ -400,8 +417,12 @@ fn parse_rels_por_tipo(xml: &str) -> HashMap<String, String> {
                     let mut rtype = String::new();
                     for attr in e.attributes().flatten() {
                         match attr.key {
-                            QName(b"Target") => target = String::from_utf8_lossy(&attr.value).to_string(),
-                            QName(b"Type") => rtype = String::from_utf8_lossy(&attr.value).to_string(),
+                            QName(b"Target") => {
+                                target = String::from_utf8_lossy(&attr.value).to_string()
+                            }
+                            QName(b"Type") => {
+                                rtype = String::from_utf8_lossy(&attr.value).to_string()
+                            }
                             _ => {}
                         }
                     }
@@ -436,7 +457,9 @@ fn parse_slide_ids(xml: &str) -> Vec<(String, String)> {
                     for attr in e.attributes().flatten() {
                         match attr.key {
                             QName(b"id") => sid = String::from_utf8_lossy(&attr.value).to_string(),
-                            QName(b"r:id") => rid = String::from_utf8_lossy(&attr.value).to_string(),
+                            QName(b"r:id") => {
+                                rid = String::from_utf8_lossy(&attr.value).to_string()
+                            }
                             _ => {}
                         }
                     }
@@ -470,8 +493,12 @@ fn parse_slide_size(xml: &str) -> (i64, i64) {
                 if e.name() == QName(b"p:sldSz") {
                     for attr in e.attributes().flatten() {
                         match attr.key {
-                            QName(b"cx") => cx = String::from_utf8_lossy(&attr.value).parse().unwrap_or(0),
-                            QName(b"cy") => cy = String::from_utf8_lossy(&attr.value).parse().unwrap_or(0),
+                            QName(b"cx") => {
+                                cx = String::from_utf8_lossy(&attr.value).parse().unwrap_or(0)
+                            }
+                            QName(b"cy") => {
+                                cy = String::from_utf8_lossy(&attr.value).parse().unwrap_or(0)
+                            }
                             _ => {}
                         }
                     }
@@ -488,7 +515,11 @@ fn parse_slide_size(xml: &str) -> (i64, i64) {
 }
 
 /// Extrai nomes dos layouts do primeiro slide master.
-fn parse_layouts_available(zip: &Zip, pres_xml: &str, rels: &HashMap<String, String>) -> Vec<String> {
+fn parse_layouts_available(
+    zip: &Zip,
+    pres_xml: &str,
+    rels: &HashMap<String, String>,
+) -> Vec<String> {
     // Acha o primeiro sldMasterId
     let mut master_rid = String::new();
     let mut reader = Reader::from_str(pres_xml);
@@ -565,7 +596,9 @@ fn parse_layouts_available(zip: &Zip, pres_xml: &str, rels: &HashMap<String, Str
     }
 
     // Resolve cada r:id via _rels do master
-    let master_name = master_path.strip_prefix("slideMasters/").unwrap_or(&master_path);
+    let master_name = master_path
+        .strip_prefix("slideMasters/")
+        .unwrap_or(&master_path);
     let master_rels_path = format!("ppt/slideMasters/_rels/{}.rels", master_name);
     let master_rels_xml = zip.ler_texto(&master_rels_path).unwrap_or_default();
     let master_rels = parse_rels_por_id(&master_rels_xml);
@@ -625,7 +658,13 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
 
     // Pilha para rastrear contexto
     #[derive(PartialEq)]
-    enum Ctx { Root, Sp, GrpSp, GraphicFrame, Tc }
+    enum Ctx {
+        Root,
+        Sp,
+        GrpSp,
+        GraphicFrame,
+        Tc,
+    }
     let mut stack: Vec<Ctx> = vec![Ctx::Root];
 
     // Buffers temporários
@@ -640,61 +679,65 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
 
     loop {
         match reader.read_event_into(&mut buf) {
-            Ok(Event::Start(e)) => {
-                match e.name() {
-                    QName(b"p:sp") => {
-                        stack.push(Ctx::Sp);
-                        tem_txbody_no_sp = false;
-                        text_buf.clear();
-                        para_runs.clear();
-                        em_t = false;
-                    }
-                    QName(b"p:grpSp") => {
-                        stack.push(Ctx::GrpSp);
-                    }
-                    QName(b"p:graphicFrame") => {
-                        stack.push(Ctx::GraphicFrame);
-                        table_rows.clear();
-                        current_row.clear();
-                        em_t = false;
-                    }
-                    QName(b"a:tr") => {
-                        current_row.clear();
-                    }
-                    QName(b"a:tc") => {
-                        stack.push(Ctx::Tc);
-                        cell_paras.clear();
-                    }
-                    QName(b"p:txBody") => {
-                        if stack.last() == Some(&Ctx::Sp) {
-                            tem_txbody_no_sp = true;
-                        }
-                    }
-                    QName(b"a:p") => {
-                        para_runs.clear();
-                        if stack.last() == Some(&Ctx::Tc) {
-                            cell_runs.clear();
-                        }
-                    }
-                    QName(b"a:t") => {
-                        em_t = true;
-                    }
-                    QName(b"a:br") => {
-                        if stack.last() == Some(&Ctx::Tc) {
-                            cell_runs.push("\u{000B}".to_string());
-                        } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
-                            para_runs.push("\u{000B}".to_string());
-                        }
-                    }
-                    QName(b"p:pic") => {
-                        return Err(("NaoSuportadoError".into(), "imagens ainda não foram portadas".into()));
-                    }
-                    QName(b"c:chart") => {
-                        return Err(("NaoSuportadoError".into(), "gráficos ainda não foram portados".into()));
-                    }
-                    _ => {}
+            Ok(Event::Start(e)) => match e.name() {
+                QName(b"p:sp") => {
+                    stack.push(Ctx::Sp);
+                    tem_txbody_no_sp = false;
+                    text_buf.clear();
+                    para_runs.clear();
+                    em_t = false;
                 }
-            }
+                QName(b"p:grpSp") => {
+                    stack.push(Ctx::GrpSp);
+                }
+                QName(b"p:graphicFrame") => {
+                    stack.push(Ctx::GraphicFrame);
+                    table_rows.clear();
+                    current_row.clear();
+                    em_t = false;
+                }
+                QName(b"a:tr") => {
+                    current_row.clear();
+                }
+                QName(b"a:tc") => {
+                    stack.push(Ctx::Tc);
+                    cell_paras.clear();
+                }
+                QName(b"p:txBody") => {
+                    if stack.last() == Some(&Ctx::Sp) {
+                        tem_txbody_no_sp = true;
+                    }
+                }
+                QName(b"a:p") => {
+                    para_runs.clear();
+                    if stack.last() == Some(&Ctx::Tc) {
+                        cell_runs.clear();
+                    }
+                }
+                QName(b"a:t") => {
+                    em_t = true;
+                }
+                QName(b"a:br") => {
+                    if stack.last() == Some(&Ctx::Tc) {
+                        cell_runs.push("\u{000B}".to_string());
+                    } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
+                        para_runs.push("\u{000B}".to_string());
+                    }
+                }
+                QName(b"p:pic") => {
+                    return Err((
+                        "NaoSuportadoError".into(),
+                        "imagens ainda não foram portadas".into(),
+                    ));
+                }
+                QName(b"c:chart") => {
+                    return Err((
+                        "NaoSuportadoError".into(),
+                        "gráficos ainda não foram portados".into(),
+                    ));
+                }
+                _ => {}
+            },
             // Elementos sem filhos: `<a:br/>` (vira \v) e `<a:p/>` (parágrafo vazio, conta no "\n").
             Ok(Event::Empty(e)) => match e.name() {
                 QName(b"a:br") => {
@@ -712,10 +755,16 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
                     }
                 }
                 QName(b"p:pic") => {
-                    return Err(("NaoSuportadoError".into(), "imagens ainda não foram portadas".into()));
+                    return Err((
+                        "NaoSuportadoError".into(),
+                        "imagens ainda não foram portadas".into(),
+                    ));
                 }
                 QName(b"c:chart") => {
-                    return Err(("NaoSuportadoError".into(), "gráficos ainda não foram portados".into()));
+                    return Err((
+                        "NaoSuportadoError".into(),
+                        "gráficos ainda não foram portados".into(),
+                    ));
                 }
                 _ => {}
             },
@@ -731,45 +780,51 @@ fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
                     }
                 }
             }
-            Ok(Event::End(e)) => {
-                match e.name() {
-                    QName(b"a:t") => {
-                        em_t = false;
-                    }
-                    QName(b"a:p") => {
-                        if stack.last() == Some(&Ctx::Tc) {
-                            cell_paras.push(cell_runs.concat());
-                        } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
-                            text_buf.push(para_runs.concat());
-                        }
-                    }
-                    QName(b"a:tc") => {
-                        let cell_text = cell_paras.join("\n");
-                        current_row.push(cell_text);
-                        stack.pop();
-                    }
-                    QName(b"a:tr") => {
-                        table_rows.push(current_row.clone());
-                    }
-                    QName(b"p:sp") => {
-                        if tem_txbody_no_sp {
-                            let full = text_buf.join("\n");
-                            shapes.push(ShapeKind::TextFrame(full));
-                        }
-                        stack.pop();
-                    }
-                    QName(b"p:grpSp") => {
-                        stack.pop();
-                    }
-                    QName(b"p:graphicFrame") => {
-                        if !table_rows.is_empty() {
-                            shapes.push(ShapeKind::Table(table_rows.clone()));
-                        }
-                        stack.pop();
-                    }
-                    _ => {}
+            Ok(Event::End(e)) => match e.name() {
+                QName(b"a:t") => {
+                    em_t = false;
                 }
-            }
+                QName(b"a:p") => {
+                    if stack.last() == Some(&Ctx::Tc) {
+                        cell_paras.push(cell_runs.concat());
+                    } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
+                        text_buf.push(para_runs.concat());
+                    }
+                }
+                QName(b"a:tc") => {
+                    let cell_text = cell_paras.join("\n");
+                    current_row.push(cell_text);
+                    if matches!(stack.last(), Some(Ctx::Tc)) {
+                        stack.pop();
+                    }
+                }
+                QName(b"a:tr") => {
+                    table_rows.push(current_row.clone());
+                }
+                QName(b"p:sp") => {
+                    if tem_txbody_no_sp {
+                        let full = text_buf.join("\n");
+                        shapes.push(ShapeKind::TextFrame(full));
+                    }
+                    if matches!(stack.last(), Some(Ctx::Sp)) {
+                        stack.pop();
+                    }
+                }
+                QName(b"p:grpSp") => {
+                    if matches!(stack.last(), Some(Ctx::GrpSp)) {
+                        stack.pop();
+                    }
+                }
+                QName(b"p:graphicFrame") => {
+                    if !table_rows.is_empty() {
+                        shapes.push(ShapeKind::Table(table_rows.clone()));
+                    }
+                    if matches!(stack.last(), Some(Ctx::GraphicFrame)) {
+                        stack.pop();
+                    }
+                }
+                _ => {}
+            },
             Ok(Event::Eof) => break,
             Err(_) => break,
             _ => {}

@@ -13,7 +13,7 @@ use zylos_assimilator::{record, ComandoOriginal, OpcoesGravacao};
 
 fn main() {
     let pasta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hermes_pptx_read");
-    
+
     let b64 = |nome: &str| -> String {
         let bytes = std::fs::read(pasta.join("documentos").join(nome)).expect("documento pptx");
         codificar(&bytes)
@@ -34,26 +34,22 @@ fn main() {
         json!({"arquivo_b64": apresentacao, "modo": "padrao"}),
         json!({"arquivo_b64": apresentacao, "modo": "outline"}),
         json!({"arquivo_b64": apresentacao, "modo": "notas"}),
-        
         // Modos válidos no documento vazio
         json!({"arquivo_b64": vazia, "modo": "padrao"}),
         json!({"arquivo_b64": vazia, "modo": "outline"}),
         json!({"arquivo_b64": vazia, "modo": "notas"}),
-        
         // Modos válidos no documento com grupos
         json!({"arquivo_b64": grupos, "modo": "padrao"}),
         json!({"arquivo_b64": grupos, "modo": "outline"}),
         json!({"arquivo_b64": grupos, "modo": "notas"}),
-
         // Espaços, a:br, parágrafo vazio, grupos aninhados, célula mesclada, notas vazias
         json!({"arquivo_b64": bordas, "modo": "padrao"}),
         json!({"arquivo_b64": bordas, "modo": "notas"}),
-        
         // Casos de erro
         json!({"arquivo_b64": apresentacao, "modo": "imagens"}), // Modo inválido/desconhecido
-        json!({"arquivo_b64": b64_invalido, "modo": "padrao"}),   // Base64 inválido
-        json!({"arquivo_b64": nao_pptx, "modo": "padrao"}),       // Bytes que não são .pptx
-        json!({"arquivo_b64": apresentacao}),                     // Falta o campo "modo"
+        json!({"arquivo_b64": b64_invalido, "modo": "padrao"}),  // Base64 inválido
+        json!({"arquivo_b64": nao_pptx, "modo": "padrao"}),      // Bytes que não são .pptx
+        json!({"arquivo_b64": apresentacao}),                    // Falta o campo "modo"
     ];
 
     let original = ComandoOriginal::novo("python3", &["adaptador.py"])

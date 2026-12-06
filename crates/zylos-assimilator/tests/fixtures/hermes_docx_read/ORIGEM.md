@@ -1,7 +1,7 @@
 # Origem
 
 `docx_read.py` é cópia sem mudanças de
-`skills/productivity/microsoft-office/scripts/docx_read.py` do
+[o script de mesmo nome da skill microsoft-office](https://github.com/NousResearch/hermes-agent/blob/5578674c/skills/productivity/microsoft-office/scripts/docx_read.py) do
 [Hermes Agent](https://github.com/NousResearch/hermes-agent), commit
 `5578674c`, licença MIT (Copyright (c) 2025 Nous Research).
 

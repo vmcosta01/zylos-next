@@ -7,7 +7,8 @@ use serde_json::{json, Map, Value};
 
 // Reutilizamos estruturas e funções públicas do leitor CSV
 use zylos_plugin_hermes_xlsx_csv::xlsx::{
-    arquivo_invalido, base64_canonico, data_iso, hora_iso, ler_aba, nos, texto, escrever_linha, resolver, Livro, No,
+    arquivo_invalido, base64_canonico, data_iso, escrever_linha, hora_iso, ler_aba, nos, resolver,
+    texto, Livro, No,
 };
 
 type Erro = (String, String);
@@ -28,7 +29,12 @@ fn ler_bruto(entrada: &Value) -> Result<Value, Erro> {
 
     let b64 = match obj.get("arquivo_b64") {
         Some(Value::String(s)) => s,
-        _ => return Err(erro("EntradaInvalidaError", "arquivo_b64 é obrigatório e deve ser string")),
+        _ => {
+            return Err(erro(
+                "EntradaInvalidaError",
+                "arquivo_b64 é obrigatório e deve ser string",
+            ))
+        }
     };
 
     let dados = base64_canonico(b64)
@@ -36,7 +42,12 @@ fn ler_bruto(entrada: &Value) -> Result<Value, Erro> {
 
     let modo = match obj.get("modo") {
         Some(Value::String(s)) => s.as_str(),
-        _ => return Err(erro("EntradaInvalidaError", "modo é obrigatório e deve ser string")),
+        _ => {
+            return Err(erro(
+                "EntradaInvalidaError",
+                "modo é obrigatório e deve ser string",
+            ))
+        }
     };
 
     const MODOS: &[&str] = &["folhas", "json", "csv", "formulas", "notas", "nomes"];
@@ -56,7 +67,12 @@ fn ler_bruto(entrada: &Value) -> Result<Value, Erro> {
     let so_valores = match obj.get("so_valores") {
         None => false,
         Some(Value::Bool(b)) => *b,
-        _ => return Err(erro("EntradaInvalidaError", "so_valores precisa ser true ou false")),
+        _ => {
+            return Err(erro(
+                "EntradaInvalidaError",
+                "so_valores precisa ser true ou false",
+            ))
+        }
     };
 
     let livro = Livro::abrir(&dados)?;
@@ -68,7 +84,10 @@ fn ler_bruto(entrada: &Value) -> Result<Value, Erro> {
         "csv" => cmd_csv(&livro, aba, so_valores),
         "formulas" => cmd_formulas(&livro, aba, so_valores),
         "notas" => cmd_notas(&livro, aba),
-        _ => Err(erro("EntradaInvalidaError", format!("modo desconhecido: {modo}"))),
+        _ => Err(erro(
+            "EntradaInvalidaError",
+            format!("modo desconhecido: {modo}"),
+        )),
     }
     .map(|resultado| json!({"modo": modo, "resultado": resultado}))
 }
@@ -78,17 +97,20 @@ fn ler_bruto(entrada: &Value) -> Result<Value, Erro> {
 fn cmd_folhas(livro: &Livro) -> Result<Value, Erro> {
     let mut sheets = Vec::new();
     for (titulo, caminho) in &livro.abas {
-        let xml = livro
-            .zip
-            .ler_texto(caminho)
-            .ok_or_else(arquivo_invalido)?;
+        let xml = livro.zip.ler_texto(caminho).ok_or_else(arquivo_invalido)?;
 
         // Verificações de suporte antes de processar metadados
         if verificar_table_parts(&xml)? {
-            return Err(erro("NaoSuportadoError", "tabelas ainda não foram portadas"));
+            return Err(erro(
+                "NaoSuportadoError",
+                "tabelas ainda não foram portadas",
+            ));
         }
         if verificar_charts(livro, caminho)? {
-            return Err(erro("NaoSuportadoError", "gráficos ainda não foram portados"));
+            return Err(erro(
+                "NaoSuportadoError",
+                "gráficos ainda não foram portados",
+            ));
         }
 
         let celulas = ler_aba(&xml, livro, true)?;
@@ -246,19 +268,20 @@ fn ler_abas_completa(
     livro: &Livro,
     aba: Option<&str>,
     so_valores: bool,
-) -> Result<(String, BTreeMap<(u64, u64), zylos_plugin_hermes_xlsx_csv::xlsx::Celula>), Erro> {
+) -> Result<
+    (
+        String,
+        BTreeMap<(u64, u64), zylos_plugin_hermes_xlsx_csv::xlsx::Celula>,
+    ),
+    Erro,
+> {
     let (titulo, caminho) = match aba {
         Some(nome) if !nome.is_empty() => livro
             .abas
             .iter()
             .find(|(t, _)| t.as_str() == nome)
             .cloned()
-            .ok_or_else(|| {
-                erro(
-                    "AbaNaoEncontradaError",
-                    format!("a aba {nome} não existe"),
-                )
-            })?,
+            .ok_or_else(|| erro("AbaNaoEncontradaError", format!("a aba {nome} não existe")))?,
         _ => livro
             .abas
             .get(livro.ativa)
@@ -329,7 +352,9 @@ struct Dimensoes {
     raw: String,
 }
 
-fn calcular_dimensoes(celulas: &BTreeMap<(u64, u64), zylos_plugin_hermes_xlsx_csv::xlsx::Celula>) -> Dimensoes {
+fn calcular_dimensoes(
+    celulas: &BTreeMap<(u64, u64), zylos_plugin_hermes_xlsx_csv::xlsx::Celula>,
+) -> Dimensoes {
     if celulas.is_empty() {
         return Dimensoes {
             max_row: 1,
@@ -370,7 +395,9 @@ fn extrair_merged(xml: &str) -> Result<Vec<String>, Erro> {
 fn verificar_charts(livro: &Livro, sheet_path: &str) -> Result<bool, Erro> {
     let rels_path = format!(
         "xl/worksheets/_rels/{}.rels",
-        sheet_path.strip_prefix("xl/worksheets/").unwrap_or(sheet_path)
+        sheet_path
+            .strip_prefix("xl/worksheets/")
+            .unwrap_or(sheet_path)
     );
 
     if let Some(rels_xml) = livro.zip.ler_texto(&rels_path) {
@@ -382,7 +409,9 @@ fn verificar_charts(livro: &Livro, sheet_path: &str) -> Result<bool, Erro> {
                             if let Some(target) = attrs.get("Target") {
                                 let drawing_path = resolver(sheet_path, target);
                                 if let Some(drawing_xml) = livro.zip.ler_texto(&drawing_path) {
-                                    if drawing_xml.contains("c:chart") || drawing_xml.contains("<c:chart") {
+                                    if drawing_xml.contains("c:chart")
+                                        || drawing_xml.contains("<c:chart")
+                                    {
                                         return Ok(true);
                                     }
                                 }
@@ -487,7 +516,9 @@ fn extrair_defined_names(livro: &Livro) -> Result<Map<String, Value>, Erro> {
 fn encontrar_comments(livro: &Livro, sheet_path: &str) -> Result<Option<String>, Erro> {
     let rels_path = format!(
         "xl/worksheets/_rels/{}.rels",
-        sheet_path.strip_prefix("xl/worksheets/").unwrap_or(sheet_path)
+        sheet_path
+            .strip_prefix("xl/worksheets/")
+            .unwrap_or(sheet_path)
     );
 
     if let Some(rels_xml) = livro.zip.ler_texto(&rels_path) {
@@ -523,46 +554,40 @@ fn parse_comments(xml: &str) -> Result<HashMap<String, (String, String)>, Erro> 
 
     while i < nodes.len() {
         match &nodes[i] {
-            No::Abre(nome, attrs) => {
-                match nome.as_str() {
-                    "authors" => in_authors = true,
-                    "author" if in_authors => {
-                        if let Some(No::Texto(t)) = nodes.get(i + 1) {
-                            authors.push(t.clone());
-                            i += 1;
-                        }
+            No::Abre(nome, attrs) => match nome.as_str() {
+                "authors" => in_authors = true,
+                "author" if in_authors => {
+                    if let Some(No::Texto(t)) = nodes.get(i + 1) {
+                        authors.push(t.clone());
+                        i += 1;
                     }
-                    "comment" => {
-                        current_ref = attrs.get("ref").cloned();
-                        current_author_id = attrs
-                            .get("authorId")
-                            .and_then(|s| s.parse().ok());
-                        text_buf.clear();
-                    }
-                    "t" if current_ref.is_some() => {
-                        in_text = true;
-                    }
-                    _ => {}
                 }
-            }
+                "comment" => {
+                    current_ref = attrs.get("ref").cloned();
+                    current_author_id = attrs.get("authorId").and_then(|s| s.parse().ok());
+                    text_buf.clear();
+                }
+                "t" if current_ref.is_some() => {
+                    in_text = true;
+                }
+                _ => {}
+            },
             No::Texto(t) => {
                 if in_text {
                     text_buf.push_str(t);
                 }
             }
-            No::Fecha(nome) => {
-                match nome.as_str() {
-                    "authors" => in_authors = false,
-                    "t" => in_text = false,
-                    "comment" => {
-                        if let (Some(r), Some(aid)) = (current_ref.take(), current_author_id) {
-                            let author = authors.get(aid).cloned().unwrap_or_default();
-                            comments.insert(r, (author, text_buf.clone()));
-                        }
+            No::Fecha(nome) => match nome.as_str() {
+                "authors" => in_authors = false,
+                "t" => in_text = false,
+                "comment" => {
+                    if let (Some(r), Some(aid)) = (current_ref.take(), current_author_id) {
+                        let author = authors.get(aid).cloned().unwrap_or_default();
+                        comments.insert(r, (author, text_buf.clone()));
                     }
-                    _ => {}
                 }
-            }
+                _ => {}
+            },
         }
         i += 1;
     }
