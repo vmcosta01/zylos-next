@@ -3593,7 +3593,7 @@ impl Agente {
             }
             // F29 D3: modo cuidadoso. Antes do recibo, para o recibo assinar o que o modelo vê.
             if !erro && cuidadoso::e_acao_mobile(&c.nome) {
-                if let Some(conf) = self.conferir_acao_mobile(e, &c, &partes, &cancelar).await {
+                if let Some(conf) = self.conferir_acao_mobile(e, &c, &partes, cancelar).await {
                     let quem = self.verificador_acao.as_ref().map(|v| v.nome());
                     e.passos[i].detalhe["verificador_acao"] =
                         json!({ "quem": quem, "veredito": conf.veredito, "motivo": conf.motivo });

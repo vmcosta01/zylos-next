@@ -243,7 +243,7 @@ impl VerificadorAcao for VerificadorModelo {
                     tracing::warn!(verificador = %self.nome(), "resposta ilegível do verificador");
                 }
                 c.map(|mut c| {
-                    c.uso = r.uso.clone();
+                    c.uso = r.uso;
                     c
                 })
             }
