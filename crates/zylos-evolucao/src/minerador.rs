@@ -1,0 +1,331 @@
+//! 33.5 — Minerador de erros: falha real vira caso hermético (34.2) para o portão 33.4.
+//!
+//! O que faz, em ordem:
+//!
+//! 1. Junta as execuções que falharam pela assinatura da 34.2 ([`zylos_regressao::agrupar`]).
+//! 2. Só grupos com suporte ≥ [`Regras::suporte_minimo`] viram caso (Zhang: um erro isolado é
+//!    ruído, não padrão).
+//! 3. Só falha do harness ([`classificar_falha`]); erro de raciocínio do modelo não é alvo.
+//! 4. O caso nasce com o contrato "isto não pode acontecer de novo" ([`contrato_contra`]) e só
+//!    é aceito se falha no código de agora ([`zylos_regressao::promover`], *fail-to-pass*).
+//! 5. A assinatura decide, por hash, se o caso vai para o conjunto conhecido
+//!    (`~/.zylos/evolucao/casos`) ou para o separado (`~/.zylos/evolucao/heldout`). O separado
+//!    nunca é mostrado a quem propõe; o mesmo grupo sempre cai no mesmo lado.
+//!
+//! [`ReplayHermetico`] roda esses casos sem chave, sem rede e sem gasto. Ele mede o harness
+//! **de agora** (o binário que está rodando): é a guarda de zero regressão para mudanças de
+//! código (trilha D) e o placar de base do portão. Um candidato de skill ou de contexto não
+//! muda as respostas gravadas do modelo, então ele recusa candidatos: esses precisam de um
+//! avaliador com modelo.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use zylos_agente::{EstadoExecucao, Execucao, TipoPasso};
+use zylos_pensar::conversa::{Mensagem, Parte};
+use zylos_regressao::{Caso, Contrato};
+
+use crate::evolucao::Pastas;
+use crate::portao::{
+    classificar_falha, placar, Avaliador, AvaliadorIndisponivel, Candidato, CasoAval, Regras,
+    Rodagem, TipoFalha,
+};
+
+/// Fração aproximada dos grupos que vai para o separado (`heldout`): 52/256 ≈ 20%.
+const LIMIAR_SEPARADO: u8 = 52;
+
+/// `true` = o grupo desta assinatura vai para o separado. Determinístico: o mesmo grupo cai
+/// sempre do mesmo lado, então um caso nunca migra do separado para o conhecido.
+pub fn separado(assinatura: &str) -> bool {
+    let mut h = Sha256::new();
+    h.update(b"zylos-heldout\0");
+    h.update(assinatura.as_bytes());
+    h.finalize()[0] < LIMIAR_SEPARADO
+}
+
+/// O texto da falha: o erro da execução ou o do primeiro resultado de ferramenta com erro.
+pub fn texto_da_falha(e: &Execucao) -> String {
+    if let Some(t) = e.erro.as_deref() {
+        return t.to_string();
+    }
+    e.mensagens
+        .iter()
+        .find_map(|m| match m {
+            Mensagem::ResultadoFerramenta {
+                partes, erro: true, ..
+            } => Some(
+                partes
+                    .iter()
+                    .filter_map(|p| match p {
+                        Parte::Texto { texto } => Some(texto.as_str()),
+                        Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// O contrato "isto não pode acontecer de novo": se uma ferramenta deu erro, nenhuma pode dar;
+/// se a execução falhou, tem de concluir.
+pub fn contrato_contra(e: &Execucao) -> Contrato {
+    let erro_de_ferramenta = e
+        .passos
+        .iter()
+        .any(|p| p.tipo == TipoPasso::Ferramenta && p.detalhe["erro"] == true);
+    let falhou = e.estado == EstadoExecucao::Falhou || e.erro.is_some();
+    Contrato {
+        sem_erro_de_ferramenta: erro_de_ferramenta,
+        estado: falhou.then_some(EstadoExecucao::Concluida),
+        ..Default::default()
+    }
+}
+
+/// As duas pastas de casos minerados.
+pub fn pasta_casos(p: &Pastas) -> PathBuf {
+    p.estado.join("casos")
+}
+
+/// Um caso novo gravado pelo minerador.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Minerado {
+    pub assinatura: String,
+    pub caso: String,
+    pub separado: bool,
+    pub caminho: PathBuf,
+    /// Quantas execuções reais caíram no grupo.
+    pub suporte: usize,
+}
+
+/// Um grupo que não virou caso, e por quê.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Ignorado {
+    pub assinatura: String,
+    pub motivo: String,
+}
+
+/// O relatório de uma mineração.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Mineracao {
+    pub execucoes: usize,
+    pub grupos: usize,
+    pub novos: Vec<Minerado>,
+    pub ignorados: Vec<Ignorado>,
+}
+
+fn id_do_caso(assinatura: &str) -> String {
+    format!("minerado-{assinatura}")
+}
+
+fn arquivo(pasta: &Path, assinatura: &str) -> PathBuf {
+    pasta.join(format!("{}.json", id_do_caso(assinatura)))
+}
+
+/// Mina as execuções: grupos com suporte, falha do harness, fail-to-pass. Grava cada caso
+/// novo na pasta do lado dele (conhecido ou separado) e não regrava o que já existe.
+pub async fn minerar(
+    execucoes: &[Execucao],
+    perfis: &zylos_ferramentas::Registro,
+    pastas: &Pastas,
+    r: &Regras,
+) -> Result<Mineracao, String> {
+    let mut rel = Mineracao {
+        execucoes: execucoes.len(),
+        ..Default::default()
+    };
+    let grupos = zylos_regressao::agrupar(execucoes);
+    rel.grupos = grupos.len();
+    let por_id: BTreeMap<&str, &Execucao> = execucoes.iter().map(|e| (e.id.as_str(), e)).collect();
+    let conhecidos = pasta_casos(pastas);
+    let heldout = pastas.heldout();
+    for g in grupos {
+        let ignorar = |m: String| Ignorado {
+            assinatura: g.assinatura.clone(),
+            motivo: m,
+        };
+        if g.quantidade < r.suporte_minimo {
+            rel.ignorados.push(ignorar(format!(
+                "só {} execução(ões) (mínimo {})",
+                g.quantidade, r.suporte_minimo
+            )));
+            continue;
+        }
+        let lado = separado(&g.assinatura);
+        let pasta = if lado { &heldout } else { &conhecidos };
+        if arquivo(&conhecidos, &g.assinatura).exists() || arquivo(&heldout, &g.assinatura).exists()
+        {
+            rel.ignorados.push(ignorar("já virou caso".into()));
+            continue;
+        }
+        let Some(e) = g.exemplos.first().and_then(|id| por_id.get(id.as_str())) else {
+            rel.ignorados
+                .push(ignorar("o exemplo do grupo não está nas execuções lidas".into()));
+            continue;
+        };
+        if classificar_falha(&texto_da_falha(e)) == TipoFalha::Modelo {
+            rel.ignorados
+                .push(ignorar("erro do modelo, não do harness".into()));
+            continue;
+        }
+        let id = id_do_caso(&g.assinatura);
+        let titulo = format!("{} ({} vezes)", g.resumo, g.quantidade);
+        let mut caso =
+            match zylos_regressao::promover(e, &id, &titulo, contrato_contra(e), perfis).await {
+                Ok(c) => c,
+                Err(m) => {
+                    rel.ignorados.push(ignorar(m));
+                    continue;
+                }
+            };
+        caso.descricao = format!(
+            "Minerado de {} execuções reais com a mesma falha (exemplos: {}).",
+            g.quantidade,
+            g.exemplos.join(", ")
+        );
+        std::fs::create_dir_all(pasta).map_err(|e| format!("{}: {e}", pasta.display()))?;
+        let caminho = arquivo(pasta, &g.assinatura);
+        let json = serde_json::to_string_pretty(&caso).map_err(|e| e.to_string())?;
+        // `create_new`: duas minerações ao mesmo tempo não gravam o mesmo caso duas vezes.
+        let gravado = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&caminho)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, json.as_bytes()));
+        match gravado {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                rel.ignorados.push(ignorar("já virou caso".into()));
+                continue;
+            }
+            Err(e) => return Err(format!("{}: {e}", caminho.display())),
+        }
+        rel.novos.push(Minerado {
+            assinatura: g.assinatura,
+            caso: id,
+            separado: lado,
+            caminho,
+            suporte: g.quantidade,
+        });
+    }
+    Ok(rel)
+}
+
+/// Roda os casos minerados (e os que vierem de outras pastas) pelo replay da 34.2.
+#[derive(Debug, Default)]
+pub struct ReplayHermetico {
+    casos: BTreeMap<String, Caso>,
+}
+
+impl ReplayHermetico {
+    /// Carrega os casos conhecidos e os separados. Pasta que não existe = nenhum caso.
+    pub fn carregar(pastas: &Pastas) -> Result<(Self, Vec<CasoAval>), String> {
+        let mut s = Self::default();
+        let mut avals = Vec::new();
+        for (pasta, lado) in [(pasta_casos(pastas), false), (pastas.heldout(), true)] {
+            if !pasta.is_dir() {
+                continue;
+            }
+            for (_, c) in zylos_regressao::carregar_casos(&pasta)? {
+                avals.push(CasoAval {
+                    id: c.id.clone(),
+                    grupo: c.origem.assinatura_falha.clone().unwrap_or_default(),
+                    separado: lado,
+                    marcas: vec![c.pedido.tarefa.clone()],
+                });
+                s.casos.insert(c.id.clone(), c);
+            }
+        }
+        Ok((s, avals))
+    }
+
+    pub fn quantos(&self) -> usize {
+        self.casos.len()
+    }
+}
+
+#[async_trait]
+impl Avaliador for ReplayHermetico {
+    fn nome(&self) -> &str {
+        "replay-hermetico"
+    }
+
+    async fn rodar(
+        &self,
+        caso: &CasoAval,
+        candidato: Option<&Candidato>,
+    ) -> Result<Rodagem, AvaliadorIndisponivel> {
+        if let Some(c) = candidato {
+            return Err(AvaliadorIndisponivel::new(format!(
+                "o replay hermético mede só o harness de agora; o candidato {} ({:?}) precisa \
+                 de avaliador com modelo",
+                c.id, c.superficie
+            )));
+        }
+        let c = self
+            .casos
+            .get(&caso.id)
+            .ok_or_else(|| AvaliadorIndisponivel::new(format!("caso {} não carregado", caso.id)))?;
+        let r = zylos_regressao::rodar_caso(c).await;
+        Ok(Rodagem {
+            passou: r.veredito.passou,
+            tokens: 0,
+            pronto_sem_prova: false,
+        })
+    }
+}
+
+/// O placar do harness de agora nos casos minerados.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Saude {
+    pub conhecidos: usize,
+    pub separados: usize,
+    /// Fração dos conhecidos que passam (pass^k).
+    pub taxa_conhecidos: f64,
+    pub taxa_separados: f64,
+    /// Casos que ainda falham (a falha real continua acontecendo).
+    pub falhando: Vec<String>,
+}
+
+/// Roda todos os casos minerados `k` vezes com o binário de agora.
+pub async fn saude(pastas: &Pastas, k: u32) -> Result<Saude, String> {
+    let (av, casos) = ReplayHermetico::carregar(pastas)?;
+    let r = Regras {
+        k: k.max(1),
+        ..Regras::default()
+    };
+    let p = placar(&av, &casos, None, &r).await;
+    let separados: std::collections::BTreeSet<&str> = casos
+        .iter()
+        .filter(|c| c.separado)
+        .map(|c| c.id.as_str())
+        .collect();
+    Ok(Saude {
+        conhecidos: casos.len() - separados.len(),
+        separados: separados.len(),
+        taxa_conhecidos: p.taxa(|id| !separados.contains(id)),
+        taxa_separados: p.taxa(|id| separados.contains(id)),
+        falhando: p
+            .passou
+            .iter()
+            .filter(|(_, ok)| !**ok)
+            .map(|(id, _)| id.clone())
+            .collect(),
+    })
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn separado_e_estavel_e_perto_de_um_quinto() {
+        assert_eq!(separado("abc"), separado("abc"));
+        let n = (0..2000).filter(|i| separado(&format!("{i:016x}"))).count();
+        assert!((300..=520).contains(&n), "{n}");
+    }
+}

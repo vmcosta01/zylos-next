@@ -175,6 +175,63 @@ async fn resumo_do_dia_grava_o_arquivo_de_ontem() {
 }
 
 #[tokio::test]
+async fn minerador_roda_uma_vez_por_dia_e_saude_sem_casos() {
+    use chrono::NaiveDate;
+    use zylos_gateway::execucoes_api::ExecucoesState;
+    use zylos_pensar::Config;
+    let casa = tempfile::tempdir().unwrap();
+    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let st = ExecucoesState::novo(
+        Config {
+            pasta_bots: casa.path().join("bots"),
+            arquivo_chaves: casa.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: std::time::Duration::from_secs(5),
+        },
+        zylos_gateway::precos::Precos::de_json("{\"modelos\":{}}").unwrap(),
+        zylos_ferramentas::Registro::novo(),
+    );
+    let hoje = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+    let m = evolucao_api::minerar_do_dia(&evo, &st, hoje).await.unwrap();
+    assert_eq!((m.execucoes, m.novos.len()), (0, 0));
+    assert!(evolucao_api::minerar_do_dia(&evo, &st, hoje)
+        .await
+        .is_none());
+
+    // Sem as execuções do gateway o minerador não roda; com elas, roda na hora.
+    let (s, _) = pedir(
+        &app(Some(evo.clone())),
+        Method::POST,
+        "/api/v1/evolucao/minerar",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    let com = Router::new().nest(
+        "/api/v1",
+        evolucao_api::router(Some(evo.clone()))
+            .layer(axum::Extension(st.clone()))
+            .layer(axum::middleware::from_fn(
+                zylos_gateway::identidade::modo_local,
+            )),
+    );
+    let (s, v) = pedir(&com, Method::POST, "/api/v1/evolucao/minerar", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["mineracao"]["execucoes"], 0);
+
+    let (s, v) = pedir(
+        &app(Some(evo)),
+        Method::GET,
+        "/api/v1/evolucao/saude?k=1",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["saude"]["conhecidos"], 0);
+    assert_eq!(v["saude"]["falhando"], serde_json::json!([]));
+}
+
+#[tokio::test]
 async fn lacos_pausados_listados_e_descartados() {
     use zylos_evolucao::portao::Laco;
     use zylos_evolucao::retomada::{salvar, Checkpoint};

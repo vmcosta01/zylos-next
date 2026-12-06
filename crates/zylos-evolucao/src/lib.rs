@@ -9,6 +9,7 @@
 //!   trecho de memória que entra no começo da próxima.
 //! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
 //! - [`portao`]: portão 33.4 = laço da 34.18 (um módulo por vez, zero regressão no conhecido e no separado).
+//! - [`minerador`]: falha real repetida vira caso hermético (34.2), conhecido ou separado (33.5).
 //! - F36 (lições do harness2): [`seletor`] (36.1), [`isolamento`] (36.3), [`contabilidade`]
 //!   (36.6); juiz que falha não pune o candidato (36.2, em [`portao`]); teto por laço (36.5,
 //!   [`OrcamentoLaco`]).
@@ -51,6 +52,7 @@ pub mod evolucao;
 pub mod isolamento;
 pub mod laco;
 pub mod memoria;
+pub mod minerador;
 pub mod modos;
 pub mod orcamento;
 pub mod pesquisador;

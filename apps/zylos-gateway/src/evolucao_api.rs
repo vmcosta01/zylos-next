@@ -47,6 +47,7 @@ use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
 use zylos_evolucao::curador::{self, Contadores, Regras};
+use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::{
     memoria, Conversa, ErroEvolucao, Evolucao, LivroEmMemoria, LivroEvolucao, Nivel, Pastas,
@@ -491,6 +492,58 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
     Some(md)
 }
 
+/// Quantas execuções terminadas o minerador olha de cada vez.
+pub const MINERAR_ULTIMAS: usize = 500;
+
+/// Minerador de erros (33.5): falhas do harness que se repetem viram casos herméticos em
+/// `estado/casos` (conhecidos) ou `estado/heldout` (separados). Não gasta nada (replay sem
+/// modelo).
+pub async fn minerar_agora(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+) -> Result<Mineracao, String> {
+    let execucoes = crate::execucoes_api::terminadas_recentes(st, MINERAR_ULTIMAS);
+    let perfis = zylos_ferramentas::Registro::padrao_do_ambiente(&|_| None);
+    minerador::minerar(
+        &execucoes,
+        &perfis,
+        evo.ev.pastas(),
+        &zylos_evolucao::portao::Regras::default(),
+    )
+    .await
+}
+
+/// Mina uma vez por dia, quando o dia local vira (marca em `estado/minerador.txt`).
+pub async fn minerar_do_dia(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    hoje: NaiveDate,
+) -> Option<Mineracao> {
+    let marca = evo.ev.pastas().estado.join("minerador.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
+    if ultimo == Some(hoje) {
+        return None;
+    }
+    let _ = std::fs::write(&marca, hoje.format("%Y-%m-%d").to_string());
+    match minerar_agora(evo, st).await {
+        Ok(m) => {
+            tracing::info!(
+                execucoes = m.execucoes,
+                grupos = m.grupos,
+                novos = m.novos.len(),
+                "minerador de erros"
+            );
+            Some(m)
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, "minerador de erros falhou");
+            None
+        }
+    }
+}
+
 /// Liga o laço ocioso em segundo plano.
 pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::ExecucoesState) {
     let Ok(h) = tokio::runtime::Handle::try_current() else {
@@ -502,6 +555,7 @@ pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::Ex
         loop {
             t.tick().await;
             resumo_do_dia(&evo, chrono::Local::now().date_naive()).await;
+            minerar_do_dia(&evo, &st, chrono::Local::now().date_naive()).await;
             if let Some(r) = volta_ociosa(&evo, &st, Utc::now()).await {
                 tracing::info!(rodada = ?r, "pesquisador");
             }
@@ -696,6 +750,48 @@ async fn descartar_laco(
     }
 }
 
+#[derive(Debug, Deserialize)]
+struct ConsultaSaude {
+    k: Option<u32>,
+}
+
+/// Mina agora (33.5). Precisa do estado das execuções, que o gateway põe numa extensão.
+async fn minerar(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    execucoes: Option<axum::Extension<crate::execucoes_api::ExecucoesState>>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let Some(axum::Extension(ex)) = execucoes else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "o minerador precisa das execuções do gateway"})),
+        )
+            .into_response();
+    };
+    match minerar_agora(&evo, &ex).await {
+        Ok(m) => Json(json!({"mineracao": m})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+/// O harness de agora nos casos minerados (replay hermético, sem gasto).
+async fn saude(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Query(q): Query<ConsultaSaude>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match minerador::saude(evo.ev.pastas(), q.k.unwrap_or(1).clamp(1, 5)).await {
+        Ok(s) => Json(json!({"saude": s})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
 /// As rotas (estado próprio; vira `Router<()>` para o `.merge`).
 pub fn router(st: Estado) -> Router {
     Router::new()
@@ -705,6 +801,8 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/propostas/:id/aprovar", post(aprovar))
         .route("/evolucao/propostas/:id/rejeitar", post(rejeitar))
         .route("/evolucao/desfazer", post(desfazer))
+        .route("/evolucao/saude", get(saude))
+        .route("/evolucao/minerar", post(minerar))
         .route("/evolucao/lacos", get(lacos))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
