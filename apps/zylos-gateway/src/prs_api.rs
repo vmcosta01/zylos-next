@@ -10,6 +10,7 @@
 //!   Telegram, que só o Victor vê. As rotas pedem quem administra a instalação.
 
 use crate::identidade::IdentidadeAdmin;
+use crate::prs_investigador::InvestigadorCi;
 use axum::extract::{Path as AxumPath, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
@@ -20,7 +21,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use zylos_prs::arquivo;
-use zylos_prs::ciclo::{Ambiente, Avisos, InvestigadorBasico};
+use zylos_prs::ciclo::{Ambiente, Avisos};
 use zylos_prs::forja::Forja;
 use zylos_prs::{Aviso, Estado, Relatorio};
 
@@ -100,7 +101,7 @@ async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
                 forja: &forja,
                 repo: &mut repo,
                 avisos: &AvisosTelegram,
-                investigador: &InvestigadorBasico,
+                investigador: &InvestigadorCi,
                 revisor: revisor.as_ref(),
             },
             &mut estado,

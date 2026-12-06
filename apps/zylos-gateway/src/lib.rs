@@ -81,6 +81,7 @@ pub mod planos_api;
 pub mod precos;
 pub mod projetos_api;
 pub mod prs_api;
+pub mod prs_investigador;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;

@@ -17,7 +17,9 @@ Código: `crates/zylos-prs`. Comando: `zylos prs`.
    runner perdido, tempo esgotado): roda de novo uma vez. Vermelho de verdade (compilação,
    teste, clippy, formatação): o investigador comenta no PR com o motivo e o fim do log, sem
    segredos. O teto de gasto do dia (US$ 2, o mesmo da trilha D) vale para investigações que
-   usam modelo.
+   usam modelo. No gateway, o investigador é o do F34.5 (`ci_repair`): diz se é erro de
+   código ou instabilidade, onde está (`arquivo:linha`) e o que fazer, sem modelo e sem custo.
+   A CLI continua com o investigador básico.
 4. **Rascunho.** PR do zylos com CI verde sai do rascunho sozinho. PR do Victor em rascunho
    fica como está.
 5. **Sim ou regra.** O PR entra no lote se tem o sim do Victor **para o commit atual** (um commit
