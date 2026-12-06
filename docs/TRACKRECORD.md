@@ -1795,3 +1795,7 @@ Depois da junção, o módulo principal do cockpit ficou com 1 051 056 bytes em 
 - Tarefa 3: `revisor.rs`, revisor de conflito de outro modelo por API compatível com OpenAI; só explica, chave mascarada, texto termina dizendo que a decisão é humana.
 - Tarefa 4: revisor ligado à rodada nos dois comentários de conflito, dentro do teto do dia, uma vez por commit e nunca ao simular; configuração opcional na CLI e no gateway.
 - Revisão (Opus 5.5): aplicados aviso de `git show` que falha, corpo de erro ilegível, constante única do `SemRevisor`, testes mais apertados; descartados alguns falsos positivos (`env_clear` já existente, fusão de blocos).
+
+### 2026-12-05 — revisões e correções do #156 (F36)
+
+Depois da revisão (Opus 5.5) e auditoria (Fable 5.2) pela GhostCLI, 2026-12-05: nome de skill do `alvo.json` e id de laço validados na borda (`[A-Za-z0-9_-]`); pânico dentro das rodadas fecha o `OrcamentoLaco` antes de propagar (teste `panico_no_proponente_libera_a_reserva`, que falha sem a correção); skill melhorada que não consegue ser gravada fica em `estado/laco-pendente/<skill>.md` e é regravada na próxima volta ociosa sem chamar modelo. Tarefas pequenas escritas pelo GPTAstra e revisadas pelo Opus 5.5 (subagent-driven).

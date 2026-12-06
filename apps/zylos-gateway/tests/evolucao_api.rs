@@ -266,4 +266,13 @@ async fn lacos_pausados_listados_e_descartados() {
     assert_eq!(st, StatusCode::OK);
     let (_, v) = pedir(&a, Method::GET, "/api/v1/evolucao/lacos", None).await;
     assert_eq!(v["lacos"].as_array().unwrap().len(), 0);
+    // id fora de [A-Za-z0-9_-] é recusado já na rota.
+    let (st, _) = pedir(
+        &a,
+        Method::POST,
+        "/api/v1/evolucao/lacos/a.b/descartar",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
 }

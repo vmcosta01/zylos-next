@@ -12,6 +12,9 @@
 //! 4. a cada rodada: propõe, roda o modo, confere a contabilidade, grava as lições e o
 //!    checkpoint; para por paciência/rodadas, por orçamento ou por contabilidade errada.
 
+use std::panic::AssertUnwindSafe;
+
+use futures::FutureExt;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -114,7 +117,8 @@ pub async fn rodar_laco(
         aceitos: Vec::new(),
         licoes: 0,
     };
-    let resultado = rodadas(
+    // Um pânico dentro das rodadas não pode deixar a reserva presa no diário até o dia virar.
+    let resultado = AssertUnwindSafe(rodadas(
         ev,
         cfg,
         prop,
@@ -125,8 +129,16 @@ pub async fn rodar_laco(
         &mut estado,
         &mut orc,
         adotar,
-    )
+    ))
+    .catch_unwind()
     .await;
+    let resultado = match resultado {
+        Ok(r) => r,
+        Err(painel) => {
+            let _ = orc.fechar(ev.orcamento(), hoje);
+            std::panic::resume_unwind(painel);
+        }
+    };
     let gasto_usd = orc.gasto_usd();
     let fechou = orc.fechar(ev.orcamento(), hoje);
     let fim = resultado?;
@@ -521,5 +533,39 @@ mod testes {
         assert!(retomada::listar(&ev.pastas().lacos())
             .expect("listar")
             .is_empty());
+    }
+
+    #[tokio::test]
+    async fn panico_no_proponente_libera_a_reserva() {
+        struct PropPanico;
+
+        #[async_trait]
+        impl Proponente for PropPanico {
+            async fn propor(&self, _rodada: u32, _p: &BTreeSet<String>) -> Vec<Candidato> {
+                panic!("x")
+            }
+        }
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let ev = abrir(dir.path());
+        let av = Aval::novo();
+        let c = cfg("panico", 1, 0.25);
+        let h = hoje();
+        let antes = ev.orcamento().situacao(h).expect("situação antes");
+        let mut adotar = |_c: &Candidato| {};
+        let r = AssertUnwindSafe(rodar_laco(
+            &ev,
+            &c,
+            &PropPanico,
+            &av,
+            &casos(),
+            h,
+            &mut adotar,
+        ))
+        .catch_unwind()
+        .await;
+        assert!(r.is_err(), "esperava pânico");
+        let depois = ev.orcamento().situacao(h).expect("situação depois");
+        assert_eq!(antes, depois);
     }
 }
