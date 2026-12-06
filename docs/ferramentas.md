@@ -10,8 +10,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 1 |
 | [`arquivos`](#arquivos) | 6 |
-| [`codigo`](#codigo) | 9 |
+| [`codigo`](#codigo) | 10 |
 | [`computador`](#computador) | 6 |
+| [`contexto`](#contexto) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 2 |
@@ -52,6 +53,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `codigo.definicao` | leitura | `caminho`*, `coluna`*, `linha`* | Vai à definição do símbolo em uma posição do arquivo. |
 | `codigo.diagnosticos` | leitura | `caminho`*, `espera_s` | Obtém erros e avisos do servidor de linguagem para um arquivo. |
+| `codigo.empacotar_contexto` | leitura | `arquivos_recentes`, `caminho`, `orcamento_tokens`, `pergunta`* | Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência quando não cabem; cada omissão traz um marcador para arquivos.ler. |
 | `codigo.executar` | escrita local | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
 | `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
@@ -70,6 +72,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `computador.focar_janela` | escrita local, pede aprovação | `id`* | Traz para a frente uma janela de computador.listar_janelas, pelo id. |
 | `computador.listar_janelas` | leitura, pede aprovação | — | Lista as janelas abertas dos aplicativos que este bot pode usar (id, aplicativo, título, posição e se está em foco). |
 | `computador.tecla` | escrita local, pede aprovação | `modificadores`, `tecla`* | Aperta uma tecla, com modificadores (ex.: tecla "s" com ["ctrl"] salva). Teclas: letras, números, enter, tab, esc, backspace, delete, espaco, cima, baixo, esquerda, direita, home, end, pageup, pagedown, f1 a f12. |
+
+## contexto
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `contexto.recuperar_faixa` | leitura | `ate`, `chave`*, `de`, `termo` | Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo. |
 
 ## documentos
 

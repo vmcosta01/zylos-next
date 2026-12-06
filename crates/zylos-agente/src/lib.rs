@@ -12,9 +12,11 @@
 
 pub mod agui;
 pub mod ajudantes;
+pub mod arquivo_contexto;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
+pub mod cache_prefixo;
 pub mod cerebro;
 pub mod condicao;
 pub mod conselheiro;
@@ -22,12 +24,15 @@ pub mod contexto;
 pub mod coordenacao;
 pub mod duravel;
 pub mod efeitos;
+pub mod estimador;
 pub mod ferramentas_texto;
+pub mod fidelidade;
 pub mod formato;
 pub mod ganchos;
 pub mod governanca;
 pub mod instrucoes;
 pub mod mascara_provedor;
+pub mod minificar;
 pub mod modos;
 pub mod objetivo;
 mod plano;
@@ -313,6 +318,8 @@ impl Execucao {
             condicao_termino: None,
             voltas_condicao: 0,
             ultima_chamada_modelo: None,
+            arquivo_contexto: Default::default(),
+            cache_prompt: Default::default(),
         }
     }
 
@@ -1677,6 +1684,8 @@ impl Agente {
                     .any(|r| !r.contains('(') && casa_padrao(r, &d.nome))
             })
             .collect();
+        // F39.5: a cópia que vai ao provedor sai minificada; o histórico não muda.
+        let nivel_min = minificar::Nivel::do_ambiente(&|k| std::env::var(k).ok());
         let mut vazias = 0u32;
         let mut lembrou_fundo = false;
         loop {
@@ -1704,6 +1713,8 @@ impl Agente {
             }
             self.aplicar_orientacoes(e);
             self.aconselhar_se_travado(e).await;
+            // F39.18: o limite de contexto.recuperar_faixa vale por passo.
+            e.arquivo_contexto.novo_turno();
             self.compactar_pedido(e).await;
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
@@ -1717,12 +1728,23 @@ impl Agente {
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
             let sistema = sistema_do_modo(e);
+            let minificado = (nivel_min != minificar::Nivel::Desligado)
+                .then(|| minificar::minificar_mensagens(&sistema, &e.mensagens, nivel_min));
+            let relatorio_min = minificado.as_ref().map(|(_, _, r)| *r);
+            let (sis_uso, msgs_uso): (&str, &[Mensagem]) = match &minificado {
+                Some((s, m, _)) => (s, m),
+                None => (&sistema, &e.mensagens),
+            };
+            // F39.19: quanto do prefixo enviado é igual ao da chamada anterior.
+            let comparacao = e.cache_prompt.comparar(sis_uso, msgs_uso);
+            let imp_sis = cache_prefixo::impressao_sistema(sis_uso);
+            let imp_msgs: Vec<String> = msgs_uso.iter().map(cache_prefixo::impressao).collect();
             let resposta = tokio::select! {
                 biased;
                 _ = cancelar.cancelled() => None,
                 r = tokio::time::timeout(
                     restante,
-                    self.cerebro.pensar(&sistema, &e.mensagens, &definicoes),
+                    self.cerebro.pensar(sis_uso, msgs_uso, &definicoes),
                 ) => Some(r),
             };
             drop(sistema);
@@ -1751,6 +1773,14 @@ impl Agente {
             let mut resposta = resposta;
 
             e.gasto.chamadas_modelo += 1;
+            let (u_ent, u_lido, u_escr) = resposta
+                .uso
+                .as_ref()
+                .map(|u| (u.entrada, u.cache_lido, u.cache_escrito))
+                .unwrap_or_default();
+            e.cache_prompt
+                .registrar_impressoes(imp_sis, imp_msgs, u_ent, u_lido, u_escr);
+            let taxa = e.cache_prompt.taxa_acerto();
             let custo = resposta.uso.as_ref().and_then(|u| {
                 e.gasto.somar_uso(u);
                 self.precificador
@@ -1768,6 +1798,18 @@ impl Agente {
                     "chamadas": resposta.chamadas.len(),
                     "provedor": self.cerebro.provedor(),
                     "modelo": self.cerebro.modelo(),
+                    "minificacao": relatorio_min.map(|r| json!({
+                        "nivel": nivel_min,
+                        "caracteres_antes": r.caracteres_antes,
+                        "caracteres_depois": r.caracteres_depois,
+                        "tokens_poupados": r.tokens_poupados(),
+                    })),
+                    "cache": json!({
+                        "prefixo_estavel": comparacao.prefixo_estavel,
+                        "primeira_edicao": comparacao.primeira_edicao,
+                        "sistema_mudou": comparacao.sistema_mudou,
+                        "taxa_acerto": taxa,
+                    }),
                 });
             }
             let pensado = resposta.raciocinio();
@@ -2325,6 +2367,16 @@ impl Agente {
                         .map_err(ErroFerramenta::falhou),
                 };
                 plano_mudou |= r.is_ok();
+                prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR_FAIXA
+                && !prontos.contains_key(&c.id)
+            {
+                let r = match self.ferramentas.validar(&c.nome, &c.argumentos) {
+                    Err(err) => Err(err),
+                    Ok(()) => arquivo_contexto::executar(&mut e.arquivo_contexto, &c.argumentos)
+                        .map(Saida::texto)
+                        .map_err(ErroFerramenta::falhou),
+                };
                 prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::PLANO_APRESENTAR && !prontos.contains_key(&c.id)
             {
@@ -2919,7 +2971,7 @@ impl Agente {
                 if let [Parte::Texto { texto }] = partes.as_slice() {
                     if texto.chars().count() > PODA_ACIMA_DE
                         && !texto.contains(PODADO)
-                        && texto != COMPACTADO
+                        && !texto.starts_with(COMPACTADO)
                         && !texto.starts_with(RESUMIDO)
                     {
                         podar.push((i, texto.clone()));
@@ -2933,16 +2985,22 @@ impl Agente {
         let textos: Vec<String> = podar.iter().map(|(_, t)| t.clone()).collect();
         let guardou = self.guardar_na_memoria(e, &textos).await;
         let onde = if guardou {
-            "o conteúdo foi guardado na memória (use memoria.buscar)"
+            "o conteúdo foi guardado na memória (use memoria.buscar); "
         } else {
-            "o conteúdo inteiro está no rastro da execução"
+            ""
         };
         for (i, t) in &podar {
+            let id = match &e.mensagens[*i] {
+                Mensagem::ResultadoFerramenta { id_chamada, .. } => id_chamada.clone(),
+                _ => String::new(),
+            };
+            // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
+            let marcador = arquivar_texto(e, &id, t, "poda");
             let total = t.chars().count();
             let comeco: String = t.chars().take(PODA_MANTEM).collect();
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
                 *partes = vec![Parte::texto(format!(
-                    "{comeco}\n[... {} {PODADO}; {onde}]",
+                    "{comeco}\n[... {} {PODADO}; {onde}{marcador}]",
                     total.saturating_sub(PODA_MANTEM)
                 ))];
             }
@@ -3080,28 +3138,54 @@ impl Agente {
         let mut removidos = 0;
         let mut textos: Vec<String> = Vec::new();
         let mut primeiro: Option<usize> = None;
-        for i in 0..preservar {
+        // F39.17: sai primeiro o que o estimador diz ser menos relevante (`ZYLOS_ESTIMADOR=0`
+        // volta à ordem de posição). Falha do estimador = ordem de posição.
+        let usar_estimador = std::env::var("ZYLOS_ESTIMADOR")
+            .map(|v| v != "0" && !v.eq_ignore_ascii_case("desligado"))
+            .unwrap_or(true);
+        let ordem: Vec<usize> = if usar_estimador {
+            estimador::ordem_de_remocao(&e.mensagens, 4)
+        } else {
+            (0..preservar).collect()
+        };
+        for i in ordem {
             if tokens_estimados(e) <= alvo {
                 break;
             }
-            if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
-                    if texto == COMPACTADO || texto.starts_with(RESUMIDO));
-                if !ja {
+            let (id, inteiro) = match &e.mensagens[i] {
+                Mensagem::ResultadoFerramenta {
+                    partes, id_chamada, ..
+                } => {
+                    let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
+                        if texto.starts_with(COMPACTADO) || texto.starts_with(RESUMIDO));
+                    if ja {
+                        continue;
+                    }
+                    let mut inteiro: Vec<&str> = Vec::new();
                     for p in partes.iter() {
                         if let Parte::Texto { texto } = p {
                             textos.push(texto.chars().take(4_000).collect());
+                            inteiro.push(texto);
                         }
                     }
-                    *partes = vec![Parte::texto(COMPACTADO)];
-                    primeiro.get_or_insert(i);
-                    removidos += 1;
-                    // F37.2: instruções que vinham nesses resultados voltam no próximo toque.
-                    e.instrucoes_tocadas.clear();
+                    (id_chamada.clone(), inteiro.join("\n"))
                 }
+                _ => continue,
+            };
+            // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
+            let marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                *partes = vec![Parte::texto(format!("{COMPACTADO} {marcador}"))];
+                primeiro.get_or_insert(i);
+                removidos += 1;
+                // F37.2: instruções que vinham nesses resultados voltam no próximo toque.
+                e.instrucoes_tocadas.clear();
             }
         }
         let mut resumiu = false;
+        // F39.24/25: quanto o resumo preservou; resumo que perdeu demais não entra.
+        let mut recusado = false;
+        let mut f_opt: Option<fidelidade::Fidelidade> = None;
         // Camada 2: o que ainda não foi para a memória vai agora (podados já foram).
         let novos: Vec<String> = textos
             .iter()
@@ -3121,7 +3205,13 @@ impl Agente {
                         e.gasto.somar_custo(c);
                     }
                 }
-                if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                let f = fidelidade::medir(&textos.join("\n"), &resumo);
+                let (teto, piso) = fidelidade::limites_do_ambiente(&|k| std::env::var(k).ok());
+                f_opt = Some(f);
+                if fidelidade::perdeu_demais(&f, teto, piso) {
+                    // O texto inteiro já está no arquivo da execução e a conversa mostra o marcador.
+                    recusado = true;
+                } else if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
                     *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
                     resumiu = true;
                 }
@@ -3131,7 +3221,11 @@ impl Agente {
             tirar_raciocinio(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
-                json!({ "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco }),
+                json!({
+                    "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco,
+                    "fidelidade": f_opt, "resumo_recusado": recusado,
+                    "ordem": if usar_estimador { "estimador" } else { "posicao" },
+                }),
             );
             e.fechar_passo(i);
             self.emitir(&EventoAgente::Compactou { removidos }, e).await;
@@ -3153,6 +3247,32 @@ fn tirar_raciocinio(e: &mut Execucao) {
 }
 
 const COMPACTADO: &str = "[resultado antigo removido para caber no contexto]";
+
+/// Procura o nome da ferramenta que gerou a chamada com `id_chamada` (F39.18).
+fn nome_da_ferramenta(mensagens: &[Mensagem], id_chamada: &str) -> String {
+    for m in mensagens {
+        if let Mensagem::Assistente { chamadas, .. } = m {
+            if let Some(c) = chamadas.iter().find(|c| c.id == id_chamada) {
+                return c.nome.clone();
+            }
+        }
+    }
+    "?".to_string()
+}
+
+/// Arquiva o texto inteiro na execução e devolve o marcador para pôr na conversa (F39.18).
+fn arquivar_texto(e: &mut Execucao, id_chamada: &str, texto: &str, motivo: &str) -> String {
+    let ferramenta = nome_da_ferramenta(&e.mensagens, id_chamada);
+    let chave = e
+        .arquivo_contexto
+        .arquivar(id_chamada, &ferramenta, texto, motivo);
+    e.arquivo_contexto
+        .itens
+        .iter()
+        .find(|item| item.chave == chave)
+        .map(arquivo_contexto::ArquivoContexto::marcador)
+        .unwrap_or_default()
+}
 /// Marca de um resultado podado (camada 1 do F35.8).
 const PODADO: &str = "caracteres podados do contexto";
 /// Resultado maior que isso (em caracteres), fora das últimas mensagens, é podado.
