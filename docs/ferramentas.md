@@ -31,6 +31,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`relogio`](#relogio) | 1 |
 | [`skills`](#skills) | 3 |
 | [`testes`](#testes) | 1 |
+| [`video`](#video) | 2 |
 | [`web`](#web) | 2 |
 
 ## agente
@@ -233,6 +234,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `testes.rodar` | escrita externa, sai (egress) | `caminho`, `corredor`, `esperar_s`, `filtro`, `fundo`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. Se passar de esperar_s (padrão 120 s), continua em segundo plano: as linhas novas e o fim chegam sozinhos, e processo.ler / processo.parar acompanham. fundo=true volta na hora. |
+
+## video
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `video.info` | leitura | `caminho`* | Obtém metadados de um arquivo de vídeo local (duração, resolução, fps, codec, áudio). |
+| `video.quadros` | leitura | `caminho`*, `fim`, `inicio`, `lado_max`, `momentos`, `quadros` | Extrai quadros de um vídeo em momentos específicos e retorna como imagens JPEG com marca de tempo. |
 
 ## web
 

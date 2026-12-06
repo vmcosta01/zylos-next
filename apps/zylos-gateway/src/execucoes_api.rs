@@ -2152,7 +2152,7 @@ fn integracoes_do_tenant(
 /// só com `ZYLOS_ASSINATURA_COMO_CEREBRO=1`, conferido no `preparar`). O agente roda numa
 /// pasta vazia própria do bot, com permissão só de leitura.
 fn cerebro_de(st: &ExecucoesState, p: &zylos_pensar::BotPronto) -> Arc<dyn zylos_agente::Cerebro> {
-    cerebro_com(st, p, None, false)
+    cerebro_com(st, p, None, false, None)
 }
 
 /// Como [`cerebro_de`], com o nível de raciocínio e o modo rápido (F37.24, F37.25) quando o
@@ -2162,6 +2162,7 @@ fn cerebro_com(
     p: &zylos_pensar::BotPronto,
     raciocinio: Option<zylos_pensar::raciocinio::NivelRaciocinio>,
     rapido: bool,
+    legendas: Option<Arc<zylos_agente::legendas::Legendas>>,
 ) -> Arc<dyn zylos_agente::Cerebro> {
     use zylos_pensar::provedores::Lingua;
     let lingua = p.provedor.lingua;
@@ -2169,6 +2170,7 @@ fn cerebro_com(
         return CerebroProvedor::novo(st.cliente.clone(), p)
             .com_raciocinio(raciocinio)
             .com_rapido(rapido)
+            .com_legendas(legendas)
             .em_arc();
     }
     let amb = &crate::bots_api::ambiente;
@@ -2222,18 +2224,24 @@ pub(crate) fn cerebros_do_bot(
         }
     };
     let modelos = &pronto.bot.agente.modelos;
+    // F39.91: legendas automáticas quando o principal não tem visão.
+    let legendas = modelos.legendas.as_deref().and_then(um).map(|c| {
+        Arc::new(zylos_agente::legendas::Legendas::novo(Arc::new(
+            zylos_agente::legendas::LegendadorCerebro::novo(c),
+        )))
+    });
     // F37.24: o raciocínio vale para o principal e as reservas (resumo, juiz e revisor
     // seguem no padrão do provedor: são chamadas pequenas e baratas).
     let n = modelos.raciocinio;
     let rapido = modelos.rapido.unwrap_or(false);
-    let mut todos = vec![cerebro_com(st, pronto, n, rapido)];
+    let mut todos = vec![cerebro_com(st, pronto, n, rapido, legendas.clone())];
     todos.extend(modelos.reserva.iter().filter_map(|a| {
         zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, a)
             .map_err(|e| {
                 tracing::warn!(bot = %pronto.bot.nome, alvo = a, erro = %e, "reserva de [modelos] ignorada");
             })
             .ok()
-            .map(|p| cerebro_com(st, &p, n, rapido))
+            .map(|p| cerebro_com(st, &p, n, rapido, legendas.clone()))
     }));
     let resumidor = modelos.resumo.as_deref().and_then(um);
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e

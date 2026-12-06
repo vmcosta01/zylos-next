@@ -107,11 +107,89 @@ pub async fn doutor(json: bool) -> anyhow::Result<()> {
             .await;
     v["agentes_externos"] = serde_json::to_value(agentes)?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&v)?);
+        let mut mapa = match v {
+            Value::Object(m) => m,
+            outra => serde_json::Map::from_iter([("diagnostico".into(), outra)]),
+        };
+        let ffmpeg = verificar_programa("ffmpeg");
+        let ffprobe = verificar_programa("ffprobe");
+        mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
+        println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
+        let ffmpeg = verificar_programa("ffmpeg");
+        let ffprobe = verificar_programa("ffprobe");
         print!("{}", formatar(&v));
+        print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
     }
     Ok(())
+}
+
+fn video_status_com(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> Value {
+    serde_json::json!({
+        "ffmpeg": ffmpeg,
+        "ffprobe": ffprobe,
+        "ok": ffmpeg.presente && ffprobe.presente,
+        "mensagem": mensagem_video(ffmpeg, ffprobe),
+    })
+}
+
+fn formatar_video_com(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> String {
+    let mut s = String::from("\nVídeo\n");
+    s.push_str(&format!(
+        "  {} ffmpeg: {}\n",
+        if ffmpeg.presente { "[ok]" } else { "[--]" },
+        ffmpeg.detalhe
+    ));
+    s.push_str(&format!(
+        "  {} ffprobe: {}\n",
+        if ffprobe.presente { "[ok]" } else { "[--]" },
+        ffprobe.detalhe
+    ));
+    let msg = mensagem_video(ffmpeg, ffprobe);
+    if !msg.is_empty() {
+        s.push_str(&format!("  → {msg}\n"));
+    }
+    s
+}
+
+#[derive(serde::Serialize)]
+struct Verificacao {
+    presente: bool,
+    detalhe: String,
+}
+
+fn verificar_programa(nome: &str) -> Verificacao {
+    let saida = std::process::Command::new(nome)
+        .arg("-version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match saida {
+        Ok(status) if status.success() => Verificacao {
+            presente: true,
+            detalhe: format!("respondendo ({})", status),
+        },
+        Ok(status) => Verificacao {
+            presente: false,
+            detalhe: format!("executável existe mas falhou ({})", status),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Verificacao {
+            presente: false,
+            detalhe: "não encontrado no PATH".into(),
+        },
+        Err(e) => Verificacao {
+            presente: false,
+            detalhe: format!("erro ao executar: {e}"),
+        },
+    }
+}
+
+fn mensagem_video(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> &'static str {
+    if ffmpeg.presente && ffprobe.presente {
+        ""
+    } else {
+        "instale o ffmpeg para usar video.info e video.quadros"
+    }
 }
 
 pub async fn sandbox(acao: SandboxAcao) -> anyhow::Result<()> {

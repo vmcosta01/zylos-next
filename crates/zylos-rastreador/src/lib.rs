@@ -8,6 +8,7 @@
 //! - [`ferramenta`]: `web.rastrear` para o agente.
 
 pub mod ajuste;
+pub mod clonar;
 pub mod extrair;
 pub mod ferramenta;
 pub mod operacoes;

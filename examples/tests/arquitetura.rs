@@ -26,6 +26,11 @@ const RESERVADOS: &[(&str, &str, &str)] = &[
         "25.3",
         "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
     ),
+    (
+        "zylos-visual-qa",
+        "F39.102",
+        "comparar original e clone: ligar ao `zylos_rastreador::clonar` (relatório de diferenças visuais)",
+    ),
 ];
 
 fn raiz() -> PathBuf {

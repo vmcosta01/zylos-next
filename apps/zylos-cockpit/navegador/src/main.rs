@@ -650,6 +650,7 @@ async fn jornadas(
                 .script(
                     "const sel = [...document.querySelectorAll('select')].find(x => x.querySelector('option[value=\"en-US\"]'));
                      if (!sel) return false;
+                     window.__zylosAntesDaTroca = true;
                      sel.value = arguments[0];
                      sel.dispatchEvent(new Event('change', {bubbles: true}));
                      return true;",
@@ -659,10 +660,24 @@ async fn jornadas(
             if ok != json!(true) {
                 bail!("não achei a escolha de idioma");
             }
-            // A troca recarrega a página.
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            s.esperar(".sidebar-groups", Duration::from_secs(30))
-                .await?;
+            // A troca recarrega a página: a marca some quando a página nova carrega, sem espera fixa.
+            let fim = std::time::Instant::now() + Duration::from_secs(30);
+            loop {
+                let pronto = s
+                    .script(
+                        "return !window.__zylosAntesDaTroca && !!document.querySelector('.sidebar-groups');",
+                        vec![],
+                    )
+                    .await
+                    .unwrap_or(json!(false));
+                if pronto == json!(true) {
+                    break;
+                }
+                if std::time::Instant::now() >= fim {
+                    bail!("a página não recarregou depois da troca de idioma");
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
             Ok::<(), anyhow::Error>(())
         };
         trocar("en-US").await?;
