@@ -265,7 +265,14 @@ async fn rota_estado(
     _quem: IdentidadeAdmin,
     State(st): State<Option<Arc<PrsGateway>>>,
 ) -> Resposta {
-    let Some(g) = st else { return desligada() };
+    // Desligada não é erro para quem só olha: o cockpit abre o painel de aprovações em toda
+    // instalação e não deve ver 503 só porque a fila de PRs não foi configurada.
+    let Some(g) = st else {
+        return (
+            StatusCode::OK,
+            Json(json!({"ligada": false, "pedidos": {}})),
+        );
+    };
     match Estado::ler(&g.estado_arq()) {
         Ok(e) => (StatusCode::OK, Json(json!(e))),
         Err(e) => (
@@ -459,8 +466,14 @@ mod tests {
 
     #[tokio::test]
     async fn desligada_responde_503() {
+        // Só olhar o estado com a fila desligada não é erro (o cockpit chama em toda instalação).
         let r = app(None)
             .oneshot(Request::get("/prs/estado").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        let r = app(None)
+            .oneshot(Request::post("/prs/rodar").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE);
