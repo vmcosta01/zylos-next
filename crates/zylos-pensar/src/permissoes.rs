@@ -245,7 +245,9 @@ pub fn casa_regra(regra: &str, nome: &str, argumentos: &Value) -> bool {
     let Ok((padrao, pares)) = partes(regra) else {
         return false;
     };
-    casa_padrao(padrao, nome)
+    // Regra que restringe casa sem diferenciar maiúsculas (falha fechada, F39.85):
+    // `Arquivos.Escrever` não escapa de `negar = ["arquivos.escrever"]`.
+    casa_padrao(&padrao.to_lowercase(), &nome.to_lowercase())
         && pares.iter().all(|(campo, glob)| {
             campo_de(argumentos, campo)
                 .and_then(escalar)
@@ -262,7 +264,9 @@ pub fn casa_regra_restritiva(regra: &str, nome: &str, argumentos: &Value) -> boo
     let Ok((padrao, pares)) = partes(regra) else {
         return false;
     };
-    casa_padrao(padrao, nome)
+    // Regra que restringe casa sem diferenciar maiúsculas (falha fechada, F39.85):
+    // `Arquivos.Escrever` não escapa de `negar = ["arquivos.escrever"]`.
+    casa_padrao(&padrao.to_lowercase(), &nome.to_lowercase())
         && pares.iter().all(|(campo, glob)| {
             let Some(v) = campo_de(argumentos, campo) else {
                 return false;

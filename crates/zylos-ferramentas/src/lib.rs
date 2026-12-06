@@ -8,6 +8,7 @@
 //!   `matematica.calcular`).
 
 pub mod arquivos;
+pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
@@ -27,6 +28,7 @@ pub mod interface;
 pub mod mcp;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+pub mod politica_mcp;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";

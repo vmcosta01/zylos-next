@@ -54,6 +54,14 @@ fn token_ok(cab: &HeaderMap) -> bool {
         })
 }
 
+/// Política do operador para o servidor MCP (`ZYLOS_MCP_POLITICA`, arquivo TOML). Lida a
+/// cada pedido para valer na hora em que o arquivo muda. Arquivo com erro recusa tudo
+/// (falha fechada) em vez de liberar sem política.
+fn politica() -> Result<zylos_ferramentas::politica_mcp::PoliticaMcp, String> {
+    zylos_ferramentas::politica_mcp::PoliticaMcp::do_ambiente()
+        .map_err(|e| format!("política MCP (ZYLOS_MCP_POLITICA) com erro, nada liberado: {e}"))
+}
+
 fn sessao_valida(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
@@ -97,15 +105,28 @@ async fn post_mcp(
         }
         "ping" => Json(resposta(&id, json!({}))).into_response(),
         "tools/list" => {
+            let politica = match politica() {
+                Ok(p) => p,
+                Err(e) => return Json(erro_rpc(&id, -32603, &e)).into_response(),
+            };
             let ferramentas: Vec<Value> = match st.ferramentas.read() {
-                Ok(r) => r
-                    .nomes()
-                    .filter(|n| *n != zylos_ferramentas::PERGUNTA && !zylos_ferramentas::interna(n))
-                    .filter_map(|n| r.perfil(n))
-                    .map(|p| {
+                Ok(r) => {
+                    let candidatas: Vec<(String, String, bool)> = r
+                        .nomes()
+                        .filter(|n| {
+                            *n != zylos_ferramentas::PERGUNTA && !zylos_ferramentas::interna(n)
+                        })
+                        .filter_map(|n| r.perfil(n))
+                        .map(|p| (p.nome.clone(), p.descricao.clone(), p.efeito.so_le()))
+                        .collect();
+                    politica
+                        .expor(&candidatas)
+                        .into_iter()
+                        .filter_map(|e| r.perfil(&e.nome_real).map(|p| (e, p)))
+                        .map(|(e, p)| {
                         json!({
-                            "name": p.nome,
-                            "description": p.descricao,
+                            "name": e.nome,
+                            "description": e.descricao,
                             "inputSchema": p.esquema,
                             "annotations": {
                                 "readOnlyHint": p.efeito.so_le(),
@@ -114,7 +135,8 @@ async fn post_mcp(
                             }
                         })
                     })
-                    .collect(),
+                    .collect()
+                }
                 Err(_) => Vec::new(),
             };
             Json(resposta(&id, json!({ "tools": ferramentas }))).into_response()
@@ -134,6 +156,25 @@ async fn post_mcp(
                     return Json(erro_rpc(&id, -32603, "registro indisponível")).into_response()
                 }
             };
+            // F39.33: a política do operador decide o que o cliente MCP vê e chama, troca o
+            // nome que o cliente usou pelo real e põe os argumentos fixos por cima.
+            let politica = match politica() {
+                Ok(p) => p,
+                Err(e) => return Json(erro_rpc(&id, -32603, &e)).into_response(),
+            };
+            let (nome_real, args) = match politica.decidir_chamada(nome, args, &|n| {
+                registro.perfil(n).map(|p| p.efeito.so_le())
+            }) {
+                Ok(r) => r,
+                Err(motivo) => {
+                    return Json(resposta(
+                        &id,
+                        json!({"content": [{"type": "text", "text": motivo}], "isError": true}),
+                    ))
+                    .into_response()
+                }
+            };
+            let nome = nome_real.as_str();
             let Some(perfil) = registro.perfil(nome) else {
                 return Json(erro_rpc(
                     &id,

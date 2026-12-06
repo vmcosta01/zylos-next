@@ -205,6 +205,19 @@ pub fn escolha_da_chamada(
         .iter()
         .find(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
         .map(String::as_str);
+    // F39.2: comando de shell só de leitura (`git status`, `rg x src`) não muda nada e roda
+    // sem aprovação em qualquer modo. A regra `negar`/`sempre` do bot e a governança ainda
+    // vencem.
+    if negada.is_none()
+        && !exige_pessoa
+        && !cfg
+            .sempre
+            .iter()
+            .any(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
+        && governanca::leitura_da_chamada(&perfil.nome, argumentos).is_some()
+    {
+        return modos::Escolha::Rodar;
+    }
     let permitida = cfg
         .nunca
         .iter()
@@ -2715,6 +2728,12 @@ impl Agente {
                 // F32.4: não rodou de novo; o resultado veio do livro de efeitos.
                 detalhe["idempotencia"] = json!("resultado_gravado");
             }
+            // F39.2: registra programas e caminhos abertos por comandos só de leitura.
+            if let Some(leitura) = governanca::leitura_da_chamada(&c.nome, &c.argumentos) {
+                if let Ok(valor) = serde_json::to_value(&leitura) {
+                    detalhe["leitura"] = valor;
+                }
+            }
             let decisao = decisoes
                 .remove(&c.id)
                 .unwrap_or_else(governanca::Decisao::liberar);
@@ -3491,4 +3510,106 @@ fn resumo(partes: &[Parte]) -> String {
         r.push('…');
     }
     r
+}
+
+#[cfg(test)]
+mod testes_leitura {
+    use super::*;
+    use crate::governanca;
+    use serde_json::json;
+
+    fn perfil_terminal() -> Perfil {
+        Perfil::novo("terminal", "roda comandos", json!({}), Efeito::EscritaLocal)
+    }
+
+    fn cfg_base(modo: modos::ModoPermissao) -> SecaoAprovacao {
+        SecaoAprovacao {
+            modo,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn plano_com_git_status_roda() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let cfg = cfg_base(modos::ModoPermissao::Plano);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn plano_com_rm_rf_nega() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "rm -rf build"});
+        let cfg = cfg_base(modos::ModoPermissao::Plano);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert!(matches!(escolha, modos::Escolha::Negar(_)));
+    }
+
+    #[test]
+    fn manual_com_rg_roda() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "rg TODO src"});
+        let cfg = cfg_base(modos::ModoPermissao::Manual);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn regra_negar_vence_leitura() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let mut cfg = cfg_base(modos::ModoPermissao::Manual);
+        cfg.negar.push("terminal".into());
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert!(matches!(escolha, modos::Escolha::Negar(_)));
+    }
+
+    #[test]
+    fn exige_pessoa_bloqueia_leitura_direta() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let cfg = cfg_base(modos::ModoPermissao::Manual);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, true);
+        assert_ne!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn leitura_da_chamada_bash_sim_python_nao_redirecionamento_nao() {
+        let args_bash = json!({"comando": "cat arquivo.txt"});
+        assert!(governanca::leitura_da_chamada("terminal", &args_bash).is_some());
+
+        let args_py = json!({"codigo": "open('x').read()", "linguagem": "python"});
+        assert!(governanca::leitura_da_chamada("codigo.executar", &args_py).is_none());
+
+        let args_escrita = json!({"comando": "echo x > saida.txt"});
+        assert!(governanca::leitura_da_chamada("terminal", &args_escrita).is_none());
+    }
+
+    #[test]
+    fn leitura_nao_vale_para_segredo_rede_nem_ferramenta_qualquer() {
+        for comando in [
+            "cat .env",
+            "cat ~/.ssh/id_rsa",
+            "curl http://exemplo.com",
+            "env",
+        ] {
+            let args = json!({"comando": comando});
+            assert!(
+                governanca::leitura_da_chamada("terminal", &args).is_none(),
+                "{comando}"
+            );
+        }
+        // Uma ferramenta própria com campo `comando` não ganha o atalho.
+        let args = json!({"comando": "git status"});
+        assert!(governanca::leitura_da_chamada("deploy.rodar", &args).is_none());
+        let args = json!({"codigo": "git status", "linguagem": "bash"});
+        assert!(governanca::leitura_da_chamada("codigo.executar", &args).is_some());
+    }
 }

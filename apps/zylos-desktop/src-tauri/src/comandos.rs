@@ -36,6 +36,48 @@ pub async fn status(state: State<'_, AppState>) -> Result<Status, String> {
     Ok(state.status().await)
 }
 
+/// A chave de aprovação deste computador (F39.48), criada na primeira vez.
+fn chave_aprovacao() -> Result<zylos_approval::assinatura_local::ChaveLocal, String> {
+    use zylos_approval::assinatura_local::{caminho_chave_padrao, ChaveLocal};
+    let caminho = caminho_chave_padrao(|k| std::env::var(k).ok())
+        .ok_or("não achei a pasta do usuário (USERPROFILE ou HOME)")?;
+    if let Some(pai) = caminho.parent() {
+        std::fs::create_dir_all(pai)
+            .map_err(|e| format!("não deu para criar {}: {e}", pai.display()))?;
+    }
+    ChaveLocal::abrir_ou_criar(&caminho)
+}
+
+/// F39.48: assina a aprovação que a pessoa acabou de clicar no cockpit. A decisão vai
+/// presa ao pedido e aos argumentos que o gateway mostrou; o gateway confere a chave.
+#[tauri::command]
+pub fn assinar_aprovacao(
+    janela: tauri::WebviewWindow,
+    aprovacao_id: String,
+    decisao: String,
+    arguments_json: String,
+) -> Result<zylos_approval::assinatura_local::DecisaoAssinada, String> {
+    if !matches!(
+        decisao.as_str(),
+        "allow_once" | "allow_session" | "allow_always"
+    ) {
+        return Err(format!("decisão inválida: {decisao}"));
+    }
+    // Só as janelas do próprio cockpit assinam (revisão Opus): outra janela que o app
+    // venha a abrir não ganha a chave de aprovação.
+    if ![crate::JANELA_PRINCIPAL, crate::atalhos::JANELA_RAPIDA].contains(&janela.label()) {
+        return Err("assinatura só pela janela do cockpit".into());
+    }
+    let hash = zylos_approval::assinatura_local::hash_argumentos(&arguments_json);
+    Ok(chave_aprovacao()?.assinar(&aprovacao_id, &decisao, &hash, chrono::Utc::now()))
+}
+
+/// A chave pública, para cadastrar no gateway (`ZYLOS_APROVACAO_CHAVES`).
+#[tauri::command]
+pub fn chave_aprovacao_publica() -> Result<String, String> {
+    Ok(chave_aprovacao()?.publica_hex())
+}
+
 /// "Tentar de novo" da tela de erro.
 #[tauri::command]
 pub fn reiniciar_gateway(state: State<'_, AppState>) {
