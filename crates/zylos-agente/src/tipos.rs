@@ -446,11 +446,17 @@ pub struct EscolhaModelo {
     /// Modo rápido/prioridade (F37.25): `Some(true)` liga, `Some(false)` desliga o do bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rapido: Option<bool>,
+    /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub temporaria: bool,
 }
 
 impl EscolhaModelo {
     pub fn vazia(&self) -> bool {
-        self.modelo.is_none() && self.raciocinio.is_none() && self.rapido.is_none()
+        self.modelo.is_none()
+            && self.raciocinio.is_none()
+            && self.rapido.is_none()
+            && !self.temporaria
     }
 }
 

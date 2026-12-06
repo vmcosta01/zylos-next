@@ -33,6 +33,7 @@ pub mod rastreios_panel;
 pub mod rastro_visual;
 pub mod spaces_rail;
 pub mod tokens_panel;
+pub mod versoes;
 pub use agents_panel::AgentsPanel;
 pub mod assimilador_panel;
 pub mod comandos_contexto;
