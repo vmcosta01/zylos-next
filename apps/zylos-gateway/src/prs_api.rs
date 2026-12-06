@@ -22,9 +22,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use zylos_prs::arquivo;
 use zylos_prs::ciclo::{Ambiente, Avisos};
 use zylos_prs::forja::Forja;
@@ -336,6 +337,28 @@ async fn rota_sim_janela(
     )
 }
 
+/// Último "Pedir no Telegram" de cada PR, para não encher os chats.
+static ULTIMOS_PEDIDOS: std::sync::LazyLock<std::sync::Mutex<HashMap<u64, Instant>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// No máximo um pedido por PR a cada 60 s.
+fn pode_pedir(ultimo: Option<Instant>, agora: Instant) -> bool {
+    ultimo.is_none_or(|u| agora.saturating_duration_since(u) >= Duration::from_secs(60))
+}
+
+/// Título do PR (escrito por quem abriu o PR) sem caracteres de controle e com no máximo
+/// 120 caracteres, antes de ir ao Telegram.
+fn titulo_limpo(t: &str) -> String {
+    let filtrado: String = t.chars().filter(|c| !c.is_control()).collect();
+    let filtrado = filtrado.trim();
+    if filtrado.chars().count() <= 120 {
+        return filtrado.to_string();
+    }
+    let mut s: String = filtrado.chars().take(120).collect();
+    s.push('…');
+    s
+}
+
 /// Manda de novo ao Telegram o pedido de sim com os botões. Não aprova nada.
 async fn rota_pedir(
     _quem: IdentidadeAdmin,
@@ -358,9 +381,22 @@ async fn rota_pedir(
             Json(json!({"error": format!("o #{numero} não está esperando o seu sim")})),
         );
     };
+    {
+        let mut ultimos = ULTIMOS_PEDIDOS.lock().unwrap_or_else(|e| e.into_inner());
+        let agora = Instant::now();
+        if !pode_pedir(ultimos.get(&numero).copied(), agora) {
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                Json(
+                    json!({"error": format!("Espere um minuto antes de pedir de novo o #{numero}.")}),
+                ),
+            );
+        }
+        ultimos.insert(numero, agora);
+    }
     let texto = format!(
         "O PR #{numero} \"{}\" espera o seu sim. Motivos: {}.",
-        pedido.titulo,
+        titulo_limpo(&pedido.titulo),
         pedido.motivos.join("; ")
     );
     if crate::canais_api::avisar_pr(&texto, numero, &pedido.sha).await == 0 {
@@ -488,6 +524,24 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn um_pedido_por_minuto() {
+        let agora = Instant::now();
+        assert!(pode_pedir(None, agora));
+        assert!(!pode_pedir(Some(agora), agora));
+        assert!(!pode_pedir(Some(agora), agora + Duration::from_secs(59)));
+        assert!(pode_pedir(Some(agora), agora + Duration::from_secs(60)));
+        // Relógio "para trás" (instante futuro) não libera.
+        assert!(!pode_pedir(Some(agora + Duration::from_secs(5)), agora));
+    }
+
+    #[test]
+    fn titulo_para_o_telegram() {
+        assert_eq!(titulo_limpo("a\nb\u{1b}[31m"), "ab[31m");
+        assert_eq!(titulo_limpo(&"x".repeat(130)).chars().count(), 121);
+        assert_eq!(titulo_limpo("  ok "), "ok");
     }
 
     #[test]

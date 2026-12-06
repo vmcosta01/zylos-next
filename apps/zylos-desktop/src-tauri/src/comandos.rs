@@ -4,6 +4,10 @@
 //! zylos (bots, execuções, aprovações) o cockpit busca direto no gateway por HTTP; aqui só
 //! fica o que é do computador: o processo do gateway, pastas, configuração do desktop e sair.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -377,6 +381,25 @@ fn titulo_limpo(t: &str) -> String {
     s
 }
 
+/// Há uma janela de aprovação aberta agora.
+static JANELA_ABERTA: AtomicBool = AtomicBool::new(false);
+/// Quando a última janela de aprovação abriu.
+static ULTIMA_JANELA: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Solta a marca de janela aberta em qualquer saída do comando (erro, cancelar, aprovar).
+struct GuardaJanela;
+
+impl Drop for GuardaJanela {
+    fn drop(&mut self) {
+        JANELA_ABERTA.store(false, Ordering::SeqCst);
+    }
+}
+
+/// No mínimo 5 s entre uma janela de aprovação e a seguinte.
+fn pode_abrir_janela(ultima: Option<Instant>, agora: Instant) -> bool {
+    ultima.is_none_or(|u| agora.saturating_duration_since(u) >= Duration::from_secs(5))
+}
+
 /// Procura o PR em `/prs/estado` (campo `pedidos`, chave em texto). Devolve (sha, título)
 /// se o pedido existe e o sha é um commit completo; o título pode faltar ("").
 fn achar_pedido(estado: &serde_json::Value, numero: u64) -> Option<(String, String)> {
@@ -439,6 +462,21 @@ pub async fn aprovar_pr(
         return Err(format!("O #{numero} mudou de commit; atualize a lista."));
     }
 
+    // Uma janela por vez e um intervalo entre janelas: uma página não consegue abrir janela
+    // atrás de janela até alguém clicar Aprovar por reflexo.
+    if JANELA_ABERTA.swap(true, Ordering::SeqCst) {
+        return Err("Já tem uma janela de aprovação aberta.".into());
+    }
+    let _guarda = GuardaJanela;
+    {
+        let mut ultima = ULTIMA_JANELA.lock().unwrap_or_else(|e| e.into_inner());
+        let agora = Instant::now();
+        if !pode_abrir_janela(*ultima, agora) {
+            return Err("Espere alguns segundos antes de abrir outra aprovação.".into());
+        }
+        *ultima = Some(agora);
+    }
+
     let url = format!("{base}/api/v1/prs/{numero}/sim-janela");
     let texto = format!(
         "Aprovar o PR #{numero} \"{}\" para entrar no master?\n\nCommit {}. Ele só entra se o teste do lote passar.",
@@ -487,8 +525,27 @@ pub async fn aprovar_pr(
 
 #[cfg(test)]
 mod testes_aprovar {
-    use super::{achar_pedido, sha_valido, titulo_limpo};
+    use super::{achar_pedido, pode_abrir_janela, sha_valido, titulo_limpo};
     use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn intervalo_entre_janelas() {
+        let agora = Instant::now();
+        assert!(pode_abrir_janela(None, agora));
+        assert!(!pode_abrir_janela(
+            Some(agora),
+            agora + Duration::from_secs(4)
+        ));
+        assert!(pode_abrir_janela(
+            Some(agora),
+            agora + Duration::from_secs(5)
+        ));
+        assert!(!pode_abrir_janela(
+            Some(agora + Duration::from_secs(1)),
+            agora
+        ));
+    }
 
     #[test]
     fn pedido_vem_do_estado() {
