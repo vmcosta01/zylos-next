@@ -328,8 +328,8 @@ fn arquivos_da(pasta: &Path) -> Vec<String> {
 }
 
 /// Versão da skill (F40.9): os 12 primeiros dígitos hex do SHA-256 dos arquivos da pasta, na
-/// ordem de [`arquivos_da`]; para cada um entram o caminho relativo, um byte 0, o conteúdo e
-/// outro byte 0. Lê no máximo [`MAX_COPIA`] bytes no total; arquivo ilegível entra só pelo
+/// ordem de `arquivos_da`; para cada um entram o caminho relativo, um byte 0, o conteúdo e
+/// outro byte 0. Lê no máximo `MAX_COPIA` bytes no total; arquivo ilegível entra só pelo
 /// caminho. Qualquer mudança de conteúdo ou de nome de arquivo muda a versão.
 pub fn versao(pasta: &Path) -> String {
     use sha2::{Digest, Sha256};
