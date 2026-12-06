@@ -84,6 +84,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                         avisos: &SemAvisos,
                         investigador: &InvestigadorBasico,
                         revisor: revisor.as_ref(),
+                        revisao: None,
                     },
                     &mut estado,
                     &c.fila,

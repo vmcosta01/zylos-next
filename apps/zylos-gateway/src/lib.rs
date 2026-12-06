@@ -69,6 +69,7 @@ pub mod mcp_projetos;
 pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
+pub mod modelo_local_api;
 pub mod modelos_api;
 pub mod notification_router;
 pub mod oauth_mcp;

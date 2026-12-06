@@ -26,6 +26,11 @@ const RESERVADOS: &[(&str, &str, &str)] = &[
         "25.3",
         "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
     ),
+    (
+        "zylos-visual-qa",
+        "F39.102",
+        "comparar original e clone: ligar ao `zylos_rastreador::clonar` (relatório de diferenças visuais)",
+    ),
 ];
 
 fn raiz() -> PathBuf {
@@ -221,6 +226,8 @@ fn toda_pasta_de_crate_e_membro() {
         // Plugins de skill são guests WebAssembly com workspace próprio: `cargo xtask plugins`
         // compila cada um para wasm32 e o componente fica versionado em zylos-sandbox/tests.
         .filter(|rel| !rel.starts_with("crates/zylos-sandbox/plugins/"))
+        // Mods de exemplo (F41): mesma coisa, componente em zylos-mods/tests/mods.
+        .filter(|rel| !rel.starts_with("crates/zylos-mods/exemplos/"))
         .collect();
     assert!(
         soltos.is_empty(),

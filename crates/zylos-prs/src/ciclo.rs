@@ -10,6 +10,7 @@ use crate::forja::{ErroForja, Forja};
 use crate::git::{Atualizacao, ErroGit, GitLocal};
 use crate::modelo::{situacao, EstadoCheck, Origem, Pr, SituacaoCi};
 use crate::regras::{self, Decisao, RegraAutoMerge};
+use crate::revisao::{self, PedidoRevisao};
 use crate::revisor::{RevisorConflito, SemRevisor, SEM_REVISOR};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -182,6 +183,8 @@ pub fn pode_abrir(abertos: &[Pr], autor: &str, max: usize) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
     pub mesclados: Vec<u64>,
+    pub bloqueados_na_revisao: Vec<u64>,
+    pub revisoes_puladas: Vec<u64>,
     pub esperando_ci: Vec<u64>,
     pub esperando_sim: Vec<(u64, Vec<String>)>,
     pub rodados_de_novo: Vec<(u64, String)>,
@@ -316,6 +319,8 @@ pub struct Ambiente<'a> {
     pub investigador: &'a dyn Investigador,
     /// Explica conflitos de lógica nos comentários. Nunca resolve nem envia nada.
     pub revisor: &'a dyn RevisorConflito,
+    /// Revisão de código antes do lote (F39.9/39.10); sem revisor, nada muda.
+    pub revisao: Option<&'a dyn crate::revisao::Revisor>,
 }
 
 fn dia(agora: &str) -> String {
@@ -352,6 +357,7 @@ async fn rodar_dentro(
         avisos,
         investigador,
         revisor,
+        revisao: revisor_codigo,
     } = amb;
 
     conferir_master(forja, &mut *repo, estado, cfg, &mut r).await;
@@ -499,7 +505,57 @@ async fn rodar_dentro(
             }
         };
         match regras::avaliar(&cfg.origem(pr), &arquivos, &cfg.regras) {
-            Decisao::PorRegra { .. } => candidatos.push(pr.clone()),
+            Decisao::PorRegra { .. } => {
+                if let Some(rev) = revisor_codigo {
+                    let pedido = PedidoRevisao {
+                        numero: pr.numero,
+                        titulo: pr.titulo.clone(),
+                        sha: pr.sha.clone(),
+                        arquivos: arquivos.clone(),
+                    };
+                    let hoje = dia(agora);
+                    let (decisao, reg) = revisao::revisar(
+                        Some(rev),
+                        &pedido,
+                        estado,
+                        cfg.teto_dia_usd,
+                        &hoje,
+                        agora,
+                    )
+                    .await;
+                    if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
+                        let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
+                        if estado.avisar_uma_vez(chave_pulo) {
+                            avisos.avisar(&Aviso::texto(txt.clone())).await;
+                            r.avisos.push(txt);
+                            r.revisoes_puladas.push(pr.numero);
+                        }
+                    }
+                    match decisao {
+                        revisao::DecisaoRevisao::Liberado => {
+                            candidatos.push(pr.clone());
+                        }
+                        revisao::DecisaoRevisao::Bloqueado { motivos } => {
+                            let chave_bloq = format!("{}:{}:bloqueado", pr.numero, pr.sha);
+                            if estado.avisar_uma_vez(chave_bloq) {
+                                let texto = format!(
+                                    "O PR #{} \"{}\" foi bloqueado na revisão dupla: {}.",
+                                    pr.numero,
+                                    pr.titulo,
+                                    motivos.join("; ")
+                                );
+                                avisos
+                                    .avisar(&Aviso::sim(texto.clone(), pr.numero, pr.sha.clone()))
+                                    .await;
+                                r.avisos.push(texto);
+                            }
+                            r.bloqueados_na_revisao.push(pr.numero);
+                        }
+                    }
+                } else {
+                    candidatos.push(pr.clone());
+                }
+            }
             Decisao::PedirSim { motivos } => {
                 let chave = format!("{}:{}:sim", pr.numero, pr.sha);
                 if estado.avisar_uma_vez(chave) {

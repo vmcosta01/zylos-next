@@ -92,3 +92,7 @@ path = "14_coordenador_de_projeto.rs"
 [[example]]
 name = "15_ablacoes"
 path = "15_ablacoes.rs"
+
+[[example]]
+name = "16_ablacoes_dificeis"
+path = "16_ablacoes_dificeis.rs"

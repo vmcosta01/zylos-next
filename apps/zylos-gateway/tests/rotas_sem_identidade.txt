@@ -60,3 +60,9 @@ zylos-desktop/computador/mod::rota  # servidor do app desktop em 127.0.0.1: toke
 # webrtc_relay
 gatilhos_api::post_webhook  # F34.12: chamado de fora (webhook do projeto); o segredo na URL autentica, conferido em tempo constante
 gatilhos_api::post_github  # F34.12: webhook do GitHub; o segredo na URL autentica, conferido em tempo constante
+zylos-modelo-falso/lib::rota_chat  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
+zylos-modelo-falso/lib::rota_health  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
+zylos-modelo-falso/lib::rota_is_sleeping  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
+zylos-modelo-falso/lib::rota_models  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
+zylos-modelo-falso/lib::rota_sleep  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
+zylos-modelo-falso/lib::rota_wake_up  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway

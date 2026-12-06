@@ -54,6 +54,7 @@ zylos-mcp-servidor = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-a2a = { workspace = true }
 zylos-ganchos = { workspace = true }
+zylos-mods = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }
@@ -104,3 +105,4 @@ base64 = "0.22"
 tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.24"
+zylos-modelo-falso = { path = "../../crates/zylos-modelo-falso" }
