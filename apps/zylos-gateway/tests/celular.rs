@@ -616,7 +616,8 @@ async fn rota_fora_da_lista_da_403_varrendo_o_roteador() {
     let mut rotas = std::collections::BTreeSet::new();
     for f in fontes {
         let txt = std::fs::read_to_string(&f).unwrap();
-        let mut resto = txt.as_str();
+        // Rotas de teste (roteadores de mentira nos `mod tests`) não contam.
+        let mut resto = txt.split("#[cfg(test)]").next().unwrap_or("");
         while let Some(i) = resto.find(".route(") {
             resto = &resto[i + 7..];
             let t = resto.trim_start();

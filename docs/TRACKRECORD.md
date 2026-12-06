@@ -79,6 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 12 | 🔵 | #89 (27.1–27.7), #91 |
 | F28 Provedores locais e integrações abertas | 10 | 9 | 🔵 | #57, #104 |
+| F29 Celular | 27 | 1 | 🔵 | #165, #170 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84, #93 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 🔵 | #87, #114 |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 2 | 🔵 | #98 (plano), #109, #130 |
@@ -87,10 +88,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F33 Evolução, aprendizado e correção (trilha C em andamento) | 17 | 0 | 🔵 | #108, #158 |
 | F36 Lições do harness2 | 9 | 8 | 🟡 | #128 (plano), #147, #156 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 27 | 5 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
-| F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148 |
+| F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148, #170 |
 | F39 Catálogo de repositórios | 95 | 12 | 🔵 | #141 (plano), #155, #161, #163 |
 | F40 Papers de harness | 13 | 0 | 🔵 | #141 (plano), #159 |
-| **Total** | **442** | **192** | | |
+| **Total** | **469** | **193** | | |
 
 ---
 
@@ -693,9 +694,9 @@ Aprovadas pelo Victor em 2026-12-03 (#139). Origem e detalhes: `docs/reverse-eng
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | 38.1 | Doc interna que não mente: teste confere que todo tipo citado no `ARCHITECTURE.md` existe no código | ✅ | #148 | `xtask/tests/doc_arquitetura.rs`: o `ARCHITECTURE.md` só cita tipos que existem no código. Evidência: teste de mutação (tipo inventado no documento faz o teste falhar); um segundo teste confere que a lista de nomes de fora continua atual. | Opus 5.5 pela GhostCLI (rascunho GPTAstra) |
-| 38.2 | Pareamento do celular: token conferido em toda rota do relay, validade do aparelho, teto de aparelhos e queda das conexões abertas ao revogar | ⬜ | — | — | — |
-| 38.3 | Celular só lê por padrão: papel por aparelho, padrão "Leitor" | ⬜ | — | — | — |
-| 38.4 | O que sai para o celular é lista fechada de campos (`VisaoRemota`) | ⬜ | — | — | — |
+| 38.2 | Pareamento do celular: token conferido em toda rota do relay, validade do aparelho, teto de aparelhos e queda das conexões abertas ao revogar | 🟡 | #170 | ver o log de 2026-12-05 (F38 celular) | Fable 5.2 (GhostCLI) |
+| 38.3 | Celular só lê por padrão: papel por aparelho, padrão "Leitor" | 🟡 | #170 | ver o log de 2026-12-05 (F38 celular) | Fable 5.2 (GhostCLI) |
+| 38.4 | O que sai para o celular é lista fechada de campos (`VisaoRemota`) | 🟡 | #170 | ver o log de 2026-12-05 (F38 celular) | Fable 5.2 (GhostCLI) |
 | 38.5 | Mapa de código com ligações (quem chama quem, com arquivo e linha) por árvore sintática (tree-sitter) | ✅ | #148 | crate `zylos-grafo-codigo` (tree-sitter: Rust, Python, TypeScript/TSX, JavaScript, Go). Cada ligação traz arquivo, linha, trecho e confiança. Evidência: comparado ao rust-analyzer (LSIF do próprio repositório) em 12 sorteios de 30 funções: cobertura de 96,8% a 100% das referências; ligações firmes (alta/média) certas de 92,7% a 100%. A resposta só aponta para símbolos lidos, então não há símbolo inexistente. Repositório inteiro: 700 arquivos, 15,6 mil símbolos, 177 mil ligações em cerca de 2,7 s. | Opus 5.5 pela GhostCLI (rascunho GPTAstra) |
 | 38.6 | Raio de impacto antes de editar, sobre o 38.5 | ✅ | #148 | raio de impacto (`raio_por_simbolos`, `raio_por_linhas`, `linhas_do_diff`). Evidência: 11 commits antigos que mudaram a assinatura de uma função usada em outro arquivo; dado só o diff do arquivo da função, o raio achou 11 de 11 arquivos afetados (meta: 90%). | Opus 5.5 pela GhostCLI (rascunho GPTAstra) |
 | 38.7 | Ideia vetada não volta: consultar `EstadoProposta::Rejeitada` e recusas da conversa antes de propor, com deduplicação por semelhança | ✅ | #148 | vetos (`zylos-evolucao/src/vetos.rs`, `Evolucao::vetar_ideia`, `vetos`, `retirar_veto`): ideia recusada não volta, mesmo com outras palavras. Pedido de pessoa nunca é barrado. Evidência: 20 cenários no teste de unidade (10 paráfrases barradas, 10 ideias diferentes liberadas) e 15 no de integração, 0 repropostas. | Opus 5.5 pela GhostCLI (rascunho GPTAstra) |
@@ -822,6 +823,42 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F40.11 | Ablações do harness registradas no SOAR: remover componente por vez e medir por modelo | 🟡 | #159 | testes do módulo no `zylos-agente` (ver log de 2026-12-05); falta uso real no PC | Opus 5.5 por tarefa + auditoria Fable 5.2 (GhostCLI) |
 | F40.12 | Descrever os limites da sandbox ao agente + ferramenta de reportar fragilidade (tentativas viram auditoria) | 🟡 | #159 | testes do módulo no `zylos-agente` (ver log de 2026-12-05); falta uso real no PC | Opus 5.5 por tarefa + auditoria Fable 5.2 (GhostCLI) |
 | F40.13 | Métrica de primeira classe de falsa conclusão de tarefa (alegou "feito" sem verificação) no cockpit | 🟡 | #159 | testes do módulo no `zylos-agente` (ver log de 2026-12-05); falta uso real no PC | Opus 5.5 por tarefa + auditoria Fable 5.2 (GhostCLI) |
+
+### F29 — Celular
+
+Plano: [docs/f29-celular/PLANO.md](f29-celular/PLANO.md) · PRD, arquitetura, segurança, fluxo das telas, testes e decisões na mesma pasta. Escopo escolhido pelo Victor em 2026-12-01: tudo, com Kotlin só no plugin de acessibilidade.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 29.A1 | Pacote de documentos F29 com revisão de juiz ≠ autor | ✅ | #165 | `docs/f29-celular/` v1.2: PRD, ARQUITETURA, SEGURANCA, APP_FLOW, TESTES, PLANO, DECISOES | 3 rodadas de juiz pela GhostCLI ([REVISAO-A](f29-celular/REVISAO-A.md)): GLM-5.3 reprovou a v1.0 (20 achados, 3 críticos), GPT-6-Astra reprovou a v1.1 (5 novos, 1 crítico), GPT-6-Astra aprovou a v1.2. Rust: ok (só documentos) |
+| 29.B1 | Pareamento guarda a identidade de quem gerou; token `zyl_cel_` | 🟡 | #165 | `relay_api.rs`: consumir o código cria aparelho **pendente** com número de conferência; `confirmar`/`recusar` no PC (admin); identidade de quem gerou o código (tenant, dono, papéis) herdada; token `zyl_cel_<id>_<segredo>` só como SHA-256; 30 dias sem uso vence; pendente vence em 2 min; banco antigo migra (aparelho antigo fica `legado`, sem acesso); lista/confirmar/revogar por tenant | 12 testes no `relay_api` (pendente não acessa, confirmar ativa e herda identidade, outro tenant não vê, vencimentos, token mal formado/trocado, migração). Mordida: aceitar pendente como ativo e revogar sem tenant derrubam 5. Rust: ok |
+| 29.B2 | Limite de tentativas do pareamento | 🟡 | #165 | 10 códigos errados seguidos fecham o pareamento por 5 min (429 + `Retry-After`, tabela `relay_tentativas`, auditoria); acerto zera; pela porta do celular, só origem privada (RFC 1918, 100.64/10, link-local, ULA, loopback) e 5 pedidos/min por origem (`celular/acesso.rs`) | `pareamento_fecha_depois_de_10_erros_e_acerto_zera`, `pareamento_limite_por_ip`, `pareamento_origem_publica_recusada`, rota 429/403. Mordida: 4 testes caem. Rust: ok |
+| 29.B3 | Certificado próprio e QR com endereços e fingerprint | 🟡 | #165 | `celular/tls.rs`: ECDSA por `rcgen`, guardado em `~/.zylos/celular` (chave 0600), corrompido gera outro, `trocar()`; TLS só 1.3 (`rustls`/ring); QR `zylos://parear?c=&e=&f=&n=` com IP da LAN, Tailscale ou `ZYLOS_CELULAR_ENDERECOS` | 4 testes (persiste entre reinícios, troca, corrompido, payload exato) + 1 no `relay_api`. Rodada real: impressão do log = SHA-256 do DER servido pelo `openssl s_client`. Rust: ok |
+| 29.B4 | Porta do celular + `so_celular` + `/celular/parear` + `/celular/eu` | 🟡 | #165 | `build_roteadores`: mesmas rotas, `so_celular` por fora (Origin 403, lista de rotas 403, token de aparelho; pendente só vê `/celular/eu`; 401 com `erro: aparelho`); `celular/porta.rs` com TLS (hyper + tokio-rustls), `ZYLOS_CELULAR=1`, `ZYLOS_CELULAR_ENDERECO`; porta ocupada não derruba o gateway | `tests/celular.rs` no roteador completo: sem token 401, Origin 403, varredura de todas as rotas do gateway (só a lista passa), dois passos, origem pública/sem endereço 403, formulário 415, cliente Rust com impressão fixada (aceita a certa, recusa outra, texto puro não recebe HTTP). Rodada real do binário com `ZYLOS_CELULAR=1`: 401/403 certos, TLS 1.2 recusado. Mordida: sem Origin e sem lista, 2 testes caem. Rust: ok |
+| 29.B5 | `exigir_auth` aceita o aparelho; autoria e aparelho na evidência | 🟡 | #165 | `exigir_auth` usa a identidade do aparelho nos dois modos; decisão exige `pode_aprovar` e a autoria do corpo vira o dono de quem pareou; auditoria grava `[aparelho dev-…]` e as ações de pareamento | Unitários nos 3 modos (local, segredo, multi-tenant) e leitor sem decisão; ponta a ponta aprovando um pedido real pelo celular e lendo a auditoria no PC. Mordida: 1 teste cai em cada caso. Rust: ok |
+| 29.B6 | Desktop e cockpit: preferência Celular, QR, aparelhos online | 🟡 | #165 | Desktop: `celular` na config vira `ZYLOS_CELULAR=1`, comando `definir_celular`. Gateway: `GET relay/celular`, `POST relay/trocar-identidade`. Cockpit: seção Celular nas Preferências e painel pelo APP_FLOW §1 (motivo do Parear desabilitado, QR vencido, pendente com número e Confirmar/Recusar, estados, revogar com confirmação, trocar identidade). E2E Windows: cenário novo (chave, QR, cliente fixado pareia, PC confirma) | Unitários (desktop e cockpit), `trocar_identidade_invalida_aparelhos`, clippy WASM. **Falta:** o cenário do E2E rodar no Windows (CI) e "online" pelo canal (29.F1). Rust: ok |
+| 29.C1 | Trait `Aparelho` com `AparelhoAdb` | 🟡 | #165 | `mobile.rs`: trait `Aparelho` (primitivas `tela`, `tocar_em`, `digitar`, `tecla`, `deslizar`, `tamanho`, `abrir_app/url`, `parar/limpar_app`, `captura`; `esperar`, `esperar_sumir`, `ponto_de`, `deslizar_para` prontos), `Dispositivo` (= `AparelhoAdb`) implementa; `rodar_fluxo` recebe `&dyn Aparelho`; argumento `aparelho` (serial validado; `cel:` responde "29.F") | Testes atuais de `mobile.*` e de `zylos-cli mobile` passam sem mudança. Rust: ok |
+| 29.C2 | `mobile.parear_wifi` e aparelhos por Wi-Fi | 🟡 | #165 | `adb pair` com código de 6 dígitos e `adb connect`, conferindo o texto (o `connect` sai 0 mesmo falhando); só `ip:porta` da rede local; `EscritaExterna` (sempre pede aprovação), código marcado sensível; `mobile.dispositivos` devolve `conexao` e `real` e avisa do Wi-Fi; `docs/mobile.md` | `wifi_pareia_e_celular_real_pede_aprovacao` (adb falso: pareia, código errado, IP público, par incompleto, connect que falha). **Falta:** o emulador com `adb tcpip` na CI. Rust: ok |
+| 29.C3 | Aprovação por alvo (aparelho real pede) | 🟡 | #165 | `Ferramenta::aprovacao_pelo_alvo` (padrão `None`) e `Registro::aprovacao_pelo_alvo`; o agente junta o motivo aos da governança no laço e no caminho da pergunta; `nunca = ["*"]` não dispensa, `mobile.*` explícito dispensa; ações `mobile.*` pedem em serial não `emulator-*`, em `cel:` e em aparelho desconhecido; `tela`/`captura` não pedem | `aparelho_real_pede_aprovacao` (emulador roda, Wi-Fi pausa com motivo e roda depois do sim, `*` x `mobile.*`, junto com pergunta não roda) + teste nas ferramentas. Mordida: tirar a exigência do laço derruba o do agente; `aparelho_real` só `cel:` derruba o das ferramentas. Rust: ok |
+| 29.D1 | 20 telas rotuladas e linha de base | ⬜ | — | — | — |
+| 29.D2 | Localização árvore + OCR + coordenada (≥ 95%) | ⬜ | — | — | — |
+| 29.D3 | Verificação depois da ação e modo cuidadoso | ⬜ | — | — | — |
+| 29.D4 | 10 tarefas no emulador + relatório + Artemis | ⬜ | — | — | — |
+| 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | ⬜ | — | — | — |
+| 29.E2 | Pareamento no app, token no keystore | ⬜ | — | — | — |
+| 29.E3 | Cockpit com layout de celular | ⬜ | — | — | — |
+| 29.E4 | Notificação de aprovação + serviço em primeiro plano | ⬜ | — | — | — |
+| 29.F1 | Canal WS de ações e `AparelhoRemoto` | ⬜ | — | — | — |
+| 29.F2 | Plugin Kotlin de acessibilidade + ponte Rust | ⬜ | — | — | — |
+| 29.F3 | Travas no celular: chave local, apps proibidos, Parar | ⬜ | — | — | — |
+| 29.F4 | Fluxo YAML de exemplo pelo app | ⬜ | — | — | — |
+| 29.G1 | E2E completo no emulador (aprovar pelo celular) | ⬜ | — | — | — |
+| 29.G2 | APK no release | ⬜ | — | — | — |
+| 29.G3 | iOS de simulador no CI | ⬜ | — | — | — |
+| 29.G4 | Docs do usuário, runbook, POPs, handoff | ⬜ | — | — | — |
+| 29.G5 | Auditoria isolada da fase | ⬜ | — | — | — |
+
+**Aceite da fase F29:** os 12 itens da Definition of Done do [PRD](f29-celular/PRD.md#5-definition-of-done-fase), cada um com evidência da auditoria no log.
 
 ## Log cronológico
 
@@ -1709,3 +1746,30 @@ O master (lote 4, com #149) foi juntado no #152. Conflitos resolvidos em chat_pa
 ### 2026-12-06 — pendências das revisões do 37.4 e do 37.18 (#176)
 
 - Pendências das revisões: regra `negar` não é mais burlada com `./` ou `//` no meio do caminho; regra com texto depois do primeiro `)` é recusada; comando do servidor de linguagem aceita caminho com espaços entre aspas; ferramentas do LSP leem no máximo 4 MiB por arquivo e, ao listar referências, cada arquivo uma vez só; `/modo X` ou `/plano` sem tarefa no cockpit não inicia execução vazia. Escrita: Claude Sonnet 5.5 (GhostCLI) + coordenação; revisão por tarefa: Claude Opus 5.5 (GhostCLI), achado de corrida na leitura corrigido.
+
+### 2026-12-05 — F29 Celular: PR #165 (substitui o #92)
+
+O #92 ficou parado e em conflito com o master; o trabalho passou para o PR #165 (branch novo, porque força no branch antigo é recusada). O conteúdo é o mesmo do #92, mais:
+
+- Conflito no caminho da pergunta do agente resolvido: a aprovação por alvo (29.C3) agora entra na escolha dos modos de permissão do 37.4 (`escolha(e, c, exige_pessoa)`).
+- Lista de rotas do celular fechada debaixo de `/threads`: as rotas novas do master `importar`/`exportar` vazavam para a porta do celular; o teste de varredura do roteador pegou. Agora só `/threads`, `/threads/:id` e `/threads/:id/messages`.
+- Linha de base da deriva (`docs/deriva/base.txt`) com os 25 caminhos planejados da F29 (o CI do Windows acusava).
+- Revisão Opus 5.5 pela GhostCLI (7 conversas novas, uma por parte): 1 achado real — código de pareamento vencido contava como erro e ajudava a fechar o pareamento; corrigido no PR da F38 (38.2). Os outros achados foram conferidos e não procedem ou são decisão de projeto (trava global de 5 min depois de 10 erros).
+
+Itens da F29: tabela "F29 — Celular" acima.
+
+### 2026-12-05 — F38 celular (38.2, 38.3) e correções da auditoria da F38
+
+Em cima do PR #165 (F29). Escrito com o método de subagentes (lista de tarefas pequenas, uma conversa nova por tarefa, revisão por outro modelo); onde a GhostCLI estava fora do ar (502 em todos os modelos), o código foi escrito na thread e a revisão Opus 5.5 fica para quando ela voltar.
+
+| # | Tarefa | Status | Evidência |
+|---|---|---|---|
+| 38.2a | Teto de aparelhos por tenant; código vencido não conta como erro | 🟡 | `MAX_APARELHOS = 5` (`ZYLOS_CELULAR_MAX_APARELHOS`, 1..=50), 409 com mensagem clara, o código não é gasto quando o teto recusa; código vencido não soma no limite de 10 erros (achado da revisão Opus do #165). Testes: `teto_de_aparelhos_recusa_e_nao_gasta_o_codigo`, `outro_tenant_nao_conta_para_o_teto`, `codigo_vencido_nao_conta_como_erro` |
+| 38.2b | Conexão aberta do celular cai em até 10 s ao revogar | 🟡 | `so_celular` reconfere o token a cada 5 s em respostas `text/event-stream` e encerra o stream se o aparelho não está mais ativo (auditoria registra). Testes com relógio parado: `stream_cai_em_ate_10s_depois_de_revogar`, `stream_segue_sem_revogar` |
+| 38.3 | Celular só lê por padrão: papel por aparelho, padrão leitor | 🟡 | Migração `003_papel.sql` (aparelhos antigos também viram leitor); papel efetivo nunca passa de quem gerou o código; `POST /hermes/desktop/relay/devices/:id/papel` (admin, só leitor/aprovador/operador); a porta do celular barra mutações que o papel não permite (403 `papel`); `/celular/eu` mostra `papel` e `pode`. Testes: `papel_leitor_so_le_e_aprovador_so_decide` (9 mutações, 0 passam como leitor), `papel_do_aparelho_nunca_passa_de_quem_gerou_o_codigo`, `definir_papel_recusa_admin_e_outro_tenant`, e o ponta a ponta `aprovar_pelo_celular_grava_dono_e_aparelho` (leitor 403, dono sobe para aprovador, a lista anunciada muda, aprovação passa) |
+| 38.4 | Visão remota com lista fechada de campos | 🟡 | `celular/visao.rs`: cada rota do celular tem a lista do que pode sair (`a`, `a.b`, `a[].b`); campo novo no estado interno não sai; rota sem lista dá `{}`; erro passa. `so_celular` aplica em toda resposta JSON 2xx (stream e erro passam). Listas com os campos que o cockpit mostra; fora: sistema, assinaturas, blocos cifrados, imagens em base64, limites/aprovação/escolha de modelo, worktree e instruções carregadas, tenant e dono. Rascunho GPTAstra (inventou nomes de campo; corrigido contra os tipos reais), testes rascunhados pelo Sonnet 5.5 e corrigidos: `cada_rota_tira_segredos_e_mantem_o_que_o_app_mostra` (15 rotas com `segredo_interno` em todos os níveis), `rota_desconhecida_e_metodo_errado_dao_vazio`, `erro_passa_igual`, `forma_inesperada_nao_vaza`. Revisão Fable 5.2: campos de forma conhecida passaram a descer até a folha (gasto, device, origem, plano, uso); `{"erro": null}` num 2xx não pula mais a lista; ficam inteiros, de propósito, só conteúdo para a pessoa ver (argumentos da chamada, detalhe do passo, motivos de aprovação) |
+| Auditoria F38 | Achados reais da auditoria Fable 5.2 do que já está no master | ✅ | 43 achados triados, 2 reais: função aninhada em Python virava método (`python_funcao_aninhada_nao_e_metodo`) e comentário/mensagens do teste do resolvedor |
+
+Revisão Fable 5.2 (GhostCLI) de 38.2b e 38.3: corrigidos o fim de stream sem aviso (agora manda `event: revogado` antes de fechar), Content-Type comparado sem caixa, e falha momentânea do banco não derruba mais o stream; teste novo trava a ordem dos papéis (`ordem_dos_papeis_do_mais_forte_ao_mais_fraco`). Não procedem: rotas `celular/eu`/`parear` já têm o método restrito pela lista de rotas; operador aprova por definição do `Identidade`.
+
+`cargo test -p zylos-gateway --lib` 361 ok; `--test celular` 9 ok; clippy limpo; `cargo xtask deriva` sem deriva nova.
