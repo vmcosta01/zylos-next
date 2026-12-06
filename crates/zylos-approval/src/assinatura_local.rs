@@ -91,19 +91,23 @@ impl ChaveLocal {
             let signing_key = SigningKey::generate(&mut csprng);
             let hex_key = hex::encode(signing_key.to_bytes());
 
-            std::fs::write(caminho, hex_key)
-                .map_err(|e| format!("Falha ao gravar arquivo de chave: {}", e))?;
-
+            // Criada já 0600 (revisão Opus): gravar e depois trocar a permissão deixava
+            // uma janela em que outro usuário da máquina lia a chave.
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                let mut perms = std::fs::metadata(caminho)
-                    .map_err(|e| format!("Falha ao ler metadados: {}", e))?
-                    .permissions();
-                perms.set_mode(0o600);
-                std::fs::set_permissions(caminho, perms)
-                    .map_err(|e| format!("Falha ao definir permissões: {}", e))?;
+                use std::os::unix::fs::OpenOptionsExt;
+                let mut f = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(caminho)
+                    .map_err(|e| format!("Falha ao criar arquivo de chave: {}", e))?;
+                std::io::Write::write_all(&mut f, hex_key.as_bytes())
+                    .map_err(|e| format!("Falha ao gravar arquivo de chave: {}", e))?;
             }
+            #[cfg(not(unix))]
+            std::fs::write(caminho, &hex_key)
+                .map_err(|e| format!("Falha ao gravar arquivo de chave: {}", e))?;
 
             Ok(Self { signing_key })
         }
