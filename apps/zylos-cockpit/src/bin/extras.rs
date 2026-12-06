@@ -23,6 +23,13 @@ use zylos_cockpit::i18n::{provide_i18n, Locale};
 /// Painel de uma aba secundária (a chave é `Tab::css_class()`).
 fn panel_for(key: &str) -> AnyView {
     match key {
+        // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
+        "chat-cartoes" => view! {
+            <zylos_cockpit::components::previa_app::PreviaApp />
+            <zylos_cockpit::components::perguntas_mcp::PerguntasMcp />
+            <zylos_cockpit::components::perguntas_mcp::ProjetosMcp />
+        }
+        .into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -227,6 +234,18 @@ fn panel_for(key: &str) -> AnyView {
         <div class="tab-panel tab-panel-collab">
         <CollabPanel />
         </div>
+        }
+        .into_any(),
+        "tab-skills" => view! {
+            <div class="tab-panel tab-panel-skills">
+                <zylos_cockpit::components::skills_panel::PainelSkills />
+            </div>
+        }
+        .into_any(),
+        "tab-evolucao" => view! {
+            <div class="tab-panel tab-panel-evolucao">
+                <zylos_cockpit::components::evolucao_panel::PainelEvolucao />
+            </div>
         }
         .into_any(),
         other => view! { <p class="muted">{zylos_cockpit::tf!("Aba desconhecida: {other}", "Unknown tab: {other}")}</p> }.into_any(),

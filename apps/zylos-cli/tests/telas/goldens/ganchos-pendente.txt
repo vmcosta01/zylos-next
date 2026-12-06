@@ -1,0 +1,2 @@
+<TMP>/proj/.zylos/ganchos.toml — NÃO aprovado (não vale; use `zylos-cli ganchos aprovar`)
+  - fmt: depois de cada ferramenta, roda o comando `cargo fmt`; se a regra falhar, a ação é barrada.

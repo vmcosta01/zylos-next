@@ -242,6 +242,18 @@ pub fn create_bots_router_with_precos(
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
         .route("/provedores/:nome/modelos", get(get_modelos))
         .route("/modelos", get(crate::modelos_api::get_modelos_todos))
+        .route(
+            "/modelos/local/:provedor",
+            get(crate::modelo_local_api::get_estado),
+        )
+        .route(
+            "/modelos/local/:provedor/dormir",
+            post(crate::modelo_local_api::post_dormir),
+        )
+        .route(
+            "/modelos/local/:provedor/acordar",
+            post(crate::modelo_local_api::post_acordar),
+        )
         // F37.3: ver e aprovar ganchos pelo cockpit (só dono/admin da instalação).
         .route("/ganchos", get(crate::ganchos_api::get_ganchos))
         // F37.11: comandos com barra do usuário e do bot.

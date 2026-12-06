@@ -1810,3 +1810,52 @@ Depois da revisão (Opus 5.5) e auditoria (Fable 5.2) pela GhostCLI, 2026-12-05:
 ### 2026-12-05 — revisão e auditoria da 37.2 (#154)
 
 - 2026-12-05 — F37.2 (revisão e auditoria na GhostCLI, método subagent-driven): revisão do código do #140 pelo GPTAstra e auditoria pelo Fable 5.2. Quatro tarefas pequenas, cada uma com rascunho do GPTAstra e revisão do Sonnet 5.5 (todas aprovadas): cerca `<instru…>` com acento e maiúsculas, limite de 256 caminhos por chamada, padrões de regra com `\`, teto de 128 padrões por regra depois de expandir `{a,b}`. Achados descartados após conferir o código: TOCTOU (exige processo concorrente), raiz não canônica (já é), corte de UTF-8 (já correto), filtro de injeção (decisão de projeto).
+
+### 2026-12-06 — primeira rodada das ablações e telas (#159)
+
+- F40.11: primeira rodada real do `15_ablacoes` no PC (GhostCLI `gpt-6-astra`, 160 execuções): 100% de acerto em todos os braços, nenhuma diferença medida; o conjunto de tarefas não exercita memória, arquivos nem ações sensíveis, e a diferença de tokens (completo ~2.800 contra ~1.500 na maioria dos braços) ainda não tem explicação. Números em `docs/benchmarks`, seção 6. `z-ai/glm-5.3[1m]` deu 502 e fica para outra rodada. Continua 🟡.
+- Cockpit: o painel de execuções mostra skills que pioraram (F40.9), reuso de memória com e sem catálogo (F40.10) e brechas relatadas/ações barradas (F40.12). Rascunho GPTAstra em blocos de edição, revisão Opus.
+- F40.11, segunda rodada (exemplo `16_ablacoes_dificeis`: memória entre execuções, arquivos reais e ações sensíveis com armadilhas; `Medida.voltas` novo). Rodaram `gpt-6-astra` e `claude-sonnet-5-5` via GhostCLI, 384 medidas e 0 erros de provedor: 100% em todos os braços, exceto 2 erros do astra sem limites do ambiente, que eram uma resposta pronta do provedor (7 tokens), não efeito do componente. As voltas são iguais entre braços, então a diferença de tokens é do texto dos componentes. Revisão Opus 5.5 sem bugs que mudem a nota. Números em `docs/benchmarks`, seção 6. Continua 🟡: falta um conjunto que não bata no teto.
+
+### 2026-12-05 — F39 grupo E (infra, daemon, testes, multimídia, clone de site): 17 itens
+
+Método: lista de tarefas pequenas; cada tarefa numa conversa nova da GhostCLI (rascunho do claude-sonnet-5-5; o gpt-6-astra estourou o tempo, HTTP 524, nos arquivos grandes); depois, revisão de outro modelo (claude-opus-5-5) numa conversa nova; as correções da revisão foram aplicadas só quando o código confirmou o problema.
+
+- ✅ 39.28 — crate `zylos-modelo-falso`: servidor OpenAI/vLLM falso com tempos de prefill/decode, 503 enquanto carrega, SSE com `timings` e API de sono (`/sleep`, `/wake_up`, `/is_sleeping`). 5 testes.
+- ✅ 39.29/39.30 — `zylos_pensar::ciclo_local`: estado, dormir (confirma memória liberada) e acordar provedor local vLLM/Ollama. 6 testes contra o modelo falso.
+- ✅ 39.9/39.10 — `zylos_prs::revisao`: revisão em dois papéis (autor e auditor de modelos diferentes), teto diário com aviso de revisão pulada, registro por SHA. 7 testes. Ligado no ciclo de PRs (bloqueio impede o merge; sem revisor, nada muda), com teste de integração em `prova_pronto.rs`.
+- ✅ 39.91 — `zylos_agente::legendas`: legenda imagens para modelos sem visão, com cache por sha256 e limite por chamada. 6 testes. Ligado: `[modelos] legendas = "provedor/modelo"` descreve as imagens para o principal e as reservas sem visão (sem a chave, as imagens saem como antes).
+- ✅ 39.53 — `zylos-daemon` `processo.rs`: só encerra um PID se a identidade do executável confirmar que é do zylos (Linux `/proc`, macOS `proc_pidpath`, Windows `QueryFullProcessImageNameW`). 4 testes; compila para Windows.
+- ✅ 39.54 — `zylos-cli` `autoinicio.rs`: sobe o daemon quando nenhum gateway local responde e mostra o trecho do erro do log de partida. 5 testes.
+- ✅ 39.69 — `zylos_ganchos::diagnostico`: diz por que um gancho não dispara (fonte não aprovada, evento ou ferramenta diferentes, comando de outro sistema, programa ausente). 18 testes.
+- ✅ 39.104 — `zylos_agente::leitor_offline`: lê o banco de execuções só para leitura (`query_only`, recusa versão desconhecida) e aponta inconsistências. 11 testes, inclusive com outra conexão em WAL aberta.
+- ✅ 39.39 — `zylos_agente::origem_escolha`: de qual camada veio o modelo escolhido (pedido, conversa, canal, projeto, bot, provedor) e quem pode trocar. 9 testes.
+- ✅ 39.93/39.96 — `video.info` e `video.quadros` (ffprobe/ffmpeg), registradas no registro padrão. 7 testes com vídeo gerado pelo ffmpeg.
+- ✅ 39.98/39.99/39.101 — `zylos_rastreador::clonar`: clona um site próprio ou com permissão declarada, troca logos e fontes licenciadas por marcadores, reescreve CSS e HTML para os arquivos locais e grava `clone.json`. 7 testes. Revisado pelo Opus: 3 de 5 pontos confirmados (srcset reescrito para os arquivos locais, escape no SVG marcador e no img gerado); os outros 2 não se confirmaram no código.
+- ✅ 39.102 — crate `zylos-visual-qa`: compara original e clone por faixas de pixels e por estilos computados, ordenado por impacto. 10 testes.
+- ✅ 39.80 — `apps/zylos-cli/tests/telas.rs`: telas de referência (texto e SVG) de 12 comandos, normalizadas (tempdir, versões, portas, datas); regravar com `ZYLOS_GRAVAR_TELAS=1`.
+- ✅ 39.81 — e2e do desktop e navegador sem espera fixa: espera o pedido lento chegar ao provedor falso, a janela sumir e a página recarregar de verdade.
+- ✅ Ligações na CLI: autoinício do gateway, `zylos-cli execucao listar|descrever`, `zylos-cli ganchos diagnostico`, seção de vídeo no `doutor`.
+- 🟡 Pendentes: `ciclo_local` no gateway (dormir/acordar o provedor local).
+
+### 2026-12-06 — F39 grupo E: dormir e acordar o modelo local pelo gateway
+
+- ✅ 39.29/39.30 (ligação) — `GET /api/v1/modelos/local/:provedor` e `POST .../dormir` e `.../acordar`, só para quem administra a instalação e só para servidores locais (sem chave); motor vLLM/Ollama deduzido do nome ou da porta, ou informado no corpo. 2 testes, um deles contra o `zylos-modelo-falso`.
+- Método: rascunho do claude-sonnet-5-5 via GhostCLI e revisão do claude-opus-5-5 (2 de 3 pontos confirmados e aplicados: corpo opcional nas rotas POST).
+- Depende do #174.
+
+### 2026-12-06 — F41 parte 1 (P0): mods do zylos — pacote, caixa de areia, ganchos wasm, modo seguro
+
+- ✅ 41.1 Pacote `mod.toml` com permissões e assinatura: crate `zylos-mods` (`pacote.rs`, `aprovacao.rs`); assinatura Ed25519 (`zylos-assinatura`) + aprovação do dono pelo hash das permissões. Evidência: `cargo test -p zylos-mods` (pacote: 44 testes, aprovação incluída).
+- ✅ 41.2 Caixa de areia wasm (`caixa.rs`, mundo `zylos:mods/zylos-mod`, sem WASI): rede só HTTPS para hosts liberados, leitura só em pastas liberadas (links simbólicos conferidos), estado com tetos, combustível e memória limitados, uma Store por chamada. Evidência: `tests/caixa.rs` (16 testes: laço infinito, memória sem fim, pânico, host fora da lista, `http://`, `../`).
+- ✅ 41.3 Ganchos `wasm` + eventos `enviar_mensagem` e `inicio_turno` (`zylos-ganchos`, laço do `zylos-agente`, gateway junta os ganchos dos mods com cache). Evidência: `cargo test -p zylos-ganchos` (23), `cargo test -p zylos-agente --test ganchos` (14).
+- ✅ 41.4 Modo seguro, recarregar e validar (`gerente.rs`, `zylos-cli mods`). Evidência: `tests/gerente.rs` (9 testes) e 4 testes da CLI.
+- 🟡 Falta ver um mod real rodando numa execução do gateway com modelo de verdade (só há testes com o mod de exemplo `guarda`).
+
+### 2026-12-06 — F33.17: skills de documentos do Hermes como 1º lote real do assimilador
+
+- ✅ **Gravações** de `docx_read.py`, `pptx_read.py` e `xlsx_read.py` (Hermes Agent, MIT, commit `5578674c`) com python-docx 1.2.0, python-pptx 1.0 e openpyxl 3.1.5: docx 16 casos + 24 de fuzz, pptx 15 + 24, xlsx 14 + 24. Cada fixture tem `ORIGEM.md` (crédito e licença), gerador de documentos e adaptador JSON. Os documentos incluem casos difíceis: células mescladas (gridSpan e vMerge), tabela aninhada, cabeçalhos em duas seções, `w:ins` e campo no .docx; `a:br`, parágrafo vazio, grupos aninhados, célula mesclada e notas vazias no .pptx.
+- ✅ **Portes em Rust/WASM**: plugins `hermes-docx-read`, `hermes-pptx-read` e `hermes-xlsx-read` (este reaproveita o leitor do `hermes-xlsx-csv`). Os três passam 100% no portão (`tests/hermes_lote2.rs`: casos gravados + fuzz, comparando tipo e mensagem de erro) e a deriva confere que as gravações ainda batem com os originais. O que ainda não foi portado devolve erro explícito `NaoSuportadoError` (imagens e gráficos no .pptx; tabelas e gráficos no .xlsx), nunca resultado errado em silêncio.
+- ✅ **Método** (subagent-driven): cada tarefa numa conversa nova do GhostCLI; gravações e portes escritos por modelos via GhostCLI; revisão independente por outro modelo (diferente do escritor) depois de cada tarefa (2 rodadas em docx e pptx, 2 no xlsx). Achados conferidos no código antes de aplicar: os errados foram descartados com motivo (ex.: parágrafos vazios de célula, `json.dumps` e modos fora do contrato).
+- 🟡 **Pendente**: portar imagens/gráficos do pptx e tabelas/gráficos do xlsx; ligar os plugins ao catálogo de skills do zylos.
+- Evidência: `cargo test -p zylos-assimilator --features wasm --test hermes_lote2 --test hermes_lote1` (8 testes ok); testes nativos de cada plugin contra a gravação; `cargo xtask plugins --conferir`; `cargo xtask deriva` sem deriva nova.

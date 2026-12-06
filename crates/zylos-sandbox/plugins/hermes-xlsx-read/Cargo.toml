@@ -1,0 +1,30 @@
+# Porte em Rust da skill `xlsx_read.py` do Hermes Agent (F33.17). Reaproveita o leitor do
+# plugin hermes-xlsx-csv. Fora do workspace: `cargo xtask plugins` compila para wasm.
+[package]
+name = "zylos-plugin-hermes-xlsx-read"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Dependência local do leitor compartilhado (fora do workspace principal conforme solicitado)
+zylos-plugin-hermes-xlsx-csv = { path = "../hermes-xlsx-csv", default-features = false }
+serde_json = "1"
+quick-xml = "0.37"
+
+# wit-bindgen apenas para o target wasm32
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]

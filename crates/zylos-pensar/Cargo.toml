@@ -19,6 +19,7 @@ chrono = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }
+zylos-modelo-falso = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

@@ -22,6 +22,7 @@ pub mod idempotencia;
 pub mod lsp;
 pub mod orquestradores;
 pub mod retomada;
+pub mod video;
 pub use embutidas::{
     interna, pedido_humano, CONTEXTO_RECUPERAR, CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA,
     PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER, SEGREDO,
@@ -447,6 +448,10 @@ impl Registro {
         }
         for f in previa::todas() {
             r.registrar_arc(f).expect("previa é válida");
+        }
+        // F39.93: video.info / video.quadros (precisam de ffprobe/ffmpeg; sem eles, erro claro).
+        for f in video::todas() {
+            r.registrar_arc(f).expect("video é válida");
         }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");

@@ -43,6 +43,8 @@ members = [
     "crates/zylos-memory-system",
     "crates/zylos-migracoes",
     "crates/zylos-mobile",
+    "crates/zylos-modelo-falso",
+    "crates/zylos-visual-qa",
     "crates/zylos-panel",
     "crates/zylos-pensar",
     "crates/zylos-prs",
@@ -52,6 +54,7 @@ members = [
     "crates/zylos-regressao",
     "crates/zylos-risco-comando",
     "crates/zylos-ganchos",
+    "crates/zylos-mods",
     "crates/zylos-router",
     "crates/zylos-sandbox",
     "crates/zylos-search-mcp",
@@ -78,6 +81,7 @@ repository = "https://github.com/vmcosta/zylos-next"
 zylos-adapters = { path = "crates/zylos-adapters" }
 zylos-grafo-codigo = { path = "crates/zylos-grafo-codigo" }
 zylos-memory-sync = { path = "crates/zylos-memory-sync" }
+zylos-modelo-falso = { path = "crates/zylos-modelo-falso" }
 zylos-agent-shield = { path = "crates/zylos-agent-shield" }
 zylos-personalities = { path = "crates/zylos-personalities" }
 zylos-swarm-orchestrator = { path = "crates/zylos-swarm-orchestrator" }
@@ -153,6 +157,7 @@ zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
 zylos-ganchos = { path = "crates/zylos-ganchos" }
+zylos-mods = { path = "crates/zylos-mods" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
