@@ -22,7 +22,7 @@ pub fn digest(f: &Fato) -> String {
     format!("fato:{}", hex::encode(Sha256::digest(canonico.as_bytes())))
 }
 
-/// Acha as citações "[fato:<64 hex>]" num texto, na ordem, sem repetir.
+/// Acha as citações `[fato:<64 hex>]` num texto, na ordem, sem repetir.
 pub fn citacoes(texto: &str) -> Vec<String> {
     let mut resultado = Vec::new();
     let mut resto = texto;
