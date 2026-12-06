@@ -196,7 +196,7 @@ fn scan_cjk_font(dist: &Dist, _path: &str, txt: &str) -> Vec<(usize, String)> {
             }
             let ff_attr = re_ff_attr().captures(attrs).ok().flatten().and_then(|c| c.name("ff").map(|m| m.as_str().to_string()));
             let ff_style = re_ff_in_style().captures(attrs).and_then(|c| c.name("ff").map(|m| m.as_str().to_string()));
-            let ff = ff_attr.or(ff_style);
+            let ff = ff_attr.filter(|v| !v.is_empty()).or(ff_style.filter(|v| !v.is_empty()));
             let ff = match ff {
                 Some(v) => v,
                 None => continue,
@@ -488,6 +488,7 @@ fn scan_frac_unrendered(_path: &str, raw: &str) -> Vec<(usize, String, String, S
     let text_only = re_tags().replace_all(&clean, " ").to_string();
 
     let mut hits: Vec<(usize, String, String, String)> = Vec::new();
+    let total_ch = text_only.chars().count();
 
     for (pat, desc) in frac_patterns().iter() {
         let iter = match pat.find_iter(&text_only) {
@@ -504,7 +505,6 @@ fn scan_frac_unrendered(_path: &str, raw: &str) -> Vec<(usize, String, String, S
             // Python fatia por caractere: text_only[max(0, start-20):min(len, end+20)].
             let ini_ch = text_only[..m_start].chars().count();
             let fim_ch = ini_ch + text_only[m_start..m_end].chars().count();
-            let total_ch = text_only.chars().count();
             let ctx_ini = ini_ch.saturating_sub(20);
             let ctx_fim = std::cmp::min(total_ch, fim_ch + 20);
             let context_s: String = text_only.chars().skip(ctx_ini).take(ctx_fim - ctx_ini).collect();

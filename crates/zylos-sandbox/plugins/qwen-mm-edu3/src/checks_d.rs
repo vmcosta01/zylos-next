@@ -3,6 +3,8 @@
 use crate::dist::*;
 use crate::py::*;
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 // --- Regex para check_scene_layout ---
@@ -61,12 +63,23 @@ fn re_height_100_pct() -> &'static regex::Regex {
     RE_HEIGHT_100_PCT.get_or_init(|| regex::Regex::new(r"(?i)height[\s\x1c-\x1f]*:[\s\x1c-\x1f]*100%").unwrap())
 }
 
-// Lookbehind para css_rule_for_class: (?<![\w-])
-static RE_CSS_RULE: OnceLock<fancy_regex::Regex> = OnceLock::new();
+// Lookbehind para css_rule_for_class: (?<![\w-]); regex cacheada por classe (wasm é single-thread)
+thread_local! {
+    static RE_CSS_RULE_CACHE: RefCell<HashMap<String, std::rc::Rc<fancy_regex::Regex>>> =
+        RefCell::new(HashMap::new());
+}
 
-fn re_css_rule(cls: &str) -> fancy_regex::Regex {
-    let pattern = format!(r"(?<![\w-])\.{}\s*\{{([^}}]*)\}}", regex::escape(cls));
-    fancy_regex::Regex::new(&pattern).unwrap()
+fn re_css_rule(cls: &str) -> std::rc::Rc<fancy_regex::Regex> {
+    RE_CSS_RULE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        cache
+            .entry(cls.to_string())
+            .or_insert_with(|| {
+                let pattern = format!(r"(?<![\w-])\.{}\s*\{{([^}}]*)\}}", regex::escape(cls));
+                std::rc::Rc::new(fancy_regex::Regex::new(&pattern).unwrap())
+            })
+            .clone()
+    })
 }
 
 fn establishes_height(style: &str) -> bool {
@@ -275,7 +288,7 @@ fn scan_file_overflow(dist: &Dist, rel: &str) -> Vec<OverflowHit> {
             if let Some(m) = c.get(1) {
                 if let Ok(val) = m.as_str().parse::<f64>() {
                     if val > FRAME_W {
-                        let line = linha_de(&txt, c.get(0).unwrap().start());
+                        let line = if let Some(m0) = c.get(0) { linha_de(&txt, m0.start()) } else { 0 };
                         hits.push(OverflowHit {
                             line,
                             msg: format!("width:{}px > {}px frame width (content clipped at edge)", m.as_str(), FRAME_W as i64),
@@ -291,7 +304,7 @@ fn scan_file_overflow(dist: &Dist, rel: &str) -> Vec<OverflowHit> {
             if let Some(m) = c.get(1) {
                 if let Ok(val) = m.as_str().parse::<f64>() {
                     if val > FRAME_H {
-                        let line = linha_de(&txt, c.get(0).unwrap().start());
+                        let line = if let Some(m0) = c.get(0) { linha_de(&txt, m0.start()) } else { 0 };
                         hits.push(OverflowHit {
                             line,
                             msg: format!("height:{}px > {}px frame height (content clipped)", m.as_str(), FRAME_H as i64),
@@ -307,7 +320,7 @@ fn scan_file_overflow(dist: &Dist, rel: &str) -> Vec<OverflowHit> {
             if let Some(m) = c.get(1) {
                 if let Ok(val) = m.as_str().parse::<f64>() {
                     if val > MAX_SCALE {
-                        let line = linha_de(&txt, c.get(0).unwrap().start());
+                        let line = if let Some(m0) = c.get(0) { linha_de(&txt, m0.start()) } else { 0 };
                         hits.push(OverflowHit {
                             line,
                             msg: format!("transform scale({}) > {} (blows content off-frame)", m.as_str(), repr_float(MAX_SCALE)),

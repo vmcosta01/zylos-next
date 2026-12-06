@@ -3,6 +3,7 @@
 use crate::dist::*;
 use crate::py::*;
 use serde_json::{json, Map, Value};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -20,7 +21,6 @@ static RE_W_ATTR: OnceLock<fancy_regex::Regex> = OnceLock::new();
 static RE_H_ATTR: OnceLock<fancy_regex::Regex> = OnceLock::new();
 static RE_MAXWIDTH_PX: OnceLock<regex::Regex> = OnceLock::new();
 static RE_CSS_RULE: OnceLock<regex::Regex> = OnceLock::new();
-static RE_DECL: OnceLock<fancy_regex::Regex> = OnceLock::new();
 static RE_ASPECT_RATIO: OnceLock<regex::Regex> = OnceLock::new();
 static RE_SIMPLE_SEL: OnceLock<regex::Regex> = OnceLock::new();
 
@@ -60,18 +60,8 @@ fn re_css_rule() -> &'static regex::Regex {
     RE_CSS_RULE.get_or_init(|| regex::Regex::new(r"(?s)([^{}]+)\{([^{}]*)\}").unwrap())
 }
 
-fn re_decl() -> &'static fancy_regex::Regex {
-    // Padrão base; o nome da propriedade é injetado dinamicamente ou usamos este genérico
-    // Para equivalência exata com decl_value que usa re.escape(prop), compilamos dinamicamente
-    // Mas como optimização, podemos usar um padrão genérico e validar o nome depois,
-    // OU compilar por chamada. O Python compila a cada chamada de decl_value!
-    // Para performance e segurança, vamos criar uma função helper que compila/cacheia ou usa fancy_regex direto.
-    // Dado que decl_value é chamado muitas vezes, mas com poucos props únicos,
-    // e o prompt pede "Compile cada Regex uma vez quando o padrão é fixo",
-    // mas aqui o padrão varia. Vamos usar fancy_regex::Regex::new dentro da função
-    // pois não há como cachear infinitos padrões estaticamente sem HashMap global.
-    // O overhead é aceitável para correctness.
-    RE_DECL.get_or_init(|| fancy_regex::Regex::new(r"(?i)(?<![-\w])PLACEHOLDER\s*:\s*([^;]+)").unwrap())
+thread_local! {
+    static DECL_RE_CACHE: RefCell<HashMap<String, fancy_regex::Regex>> = RefCell::new(HashMap::new());
 }
 
 fn re_aspect_ratio() -> &'static regex::Regex {
@@ -83,11 +73,16 @@ fn re_simple_sel() -> &'static regex::Regex {
 }
 
 fn decl_value(decls: &str, prop: &str) -> Option<String> {
-    let pattern = format!(r"(?i)(?<![-\w]){}\s*:\s*([^;]+)", regex::escape(prop));
-    let re = match fancy_regex::Regex::new(&pattern) {
-        Ok(r) => r,
-        Err(_) => return None,
-    };
+    let re = DECL_RE_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(re) = cache.get(prop) {
+            return Some(re.clone());
+        }
+        let pattern = format!(r"(?i)(?<![-\w]){}\s*:\s*([^;]+)", regex::escape(prop));
+        let re = fancy_regex::Regex::new(&pattern).ok()?;
+        cache.insert(prop.to_string(), re.clone());
+        Some(re)
+    })?;
     match re.captures(decls) {
         Ok(Some(caps)) => {
             if let Some(m) = caps.get(1) {
@@ -139,22 +134,19 @@ fn parse_aspect_ratio(value: &str) -> Option<f64> {
 fn build_css_index(txt: &str) -> HashMap<String, String> {
     let mut index: HashMap<String, String> = HashMap::new();
     let re = re_css_rule();
-    for caps in re.captures_iter(txt) {
-        {
-            let c = caps;
-            let selectors = c.get(1).map(|m| m.as_str()).unwrap_or("");
-            let decls = c.get(2).map(|m| m.as_str()).unwrap_or("");
+    for c in re.captures_iter(txt) {
+        let selectors = c.get(1).map(|m| m.as_str()).unwrap_or("");
+        let decls = c.get(2).map(|m| m.as_str()).unwrap_or("");
 
-            for sel in selectors.split(',') {
-                let sel = sel.trim();
-                let re_sel = re_simple_sel();
-                if let Some(tok_caps) = re_sel.captures(sel) {
-                    if let Some(tok_m) = tok_caps.get(1) {
-                        let key = tok_m.as_str().to_string();
-                        let entry = index.entry(key).or_insert_with(String::new);
-                        entry.push(';');
-                        entry.push_str(decls);
-                    }
+        for sel in selectors.split(',') {
+            let sel = sel.trim();
+            let re_sel = re_simple_sel();
+            if let Some(tok_caps) = re_sel.captures(sel) {
+                if let Some(tok_m) = tok_caps.get(1) {
+                    let key = tok_m.as_str().to_string();
+                    let entry = index.entry(key).or_insert_with(String::new);
+                    entry.push(';');
+                    entry.push_str(decls);
                 }
             }
         }
@@ -262,7 +254,12 @@ fn scan_file(dist: &Dist, rel: &str) -> Vec<Hit> {
             _ => continue,
         };
 
-        let nums: Vec<&str> = vb_str.split(|c: char| c.is_whitespace() || c == ',').filter(|s| !s.is_empty()).collect();
+        let nums: Vec<&str> = {
+            static RE_SPLIT: OnceLock<regex::Regex> = OnceLock::new();
+            let re_split = RE_SPLIT.get_or_init(|| regex::Regex::new(r"[\s\x{1c}-\x{1f},]+").unwrap());
+            let stripped = crate::py::strip(&vb_str);
+            re_split.split(stripped).collect()
+        };
         if nums.len() != 4 {
             continue;
         }

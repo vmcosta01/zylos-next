@@ -226,6 +226,20 @@ pub fn check_no_hidden_content(d: &Map<String, Value>) -> Result<Value, PyErr> {
     }
 }
 
+fn normaliza_caminho(rel: &str) -> String {
+    let mut segs: Vec<&str> = Vec::new();
+    for seg in rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                segs.pop();
+            }
+            s => segs.push(s),
+        }
+    }
+    segs.join("/")
+}
+
 pub fn check_root_compositions(d: &Map<String, Value>) -> Result<Value, PyErr> {
     let dist = Dist::de(d)?;
 
@@ -257,7 +271,7 @@ pub fn check_root_compositions(d: &Map<String, Value>) -> Result<Value, PyErr> {
             let attr_name = c.get(1).unwrap().as_str();
             let ref_val = c.get(2).unwrap().as_str();
             let line = linha_de(&txt, c.get(0).unwrap().start());
-            let stripped_ref = ref_val.trim_start_matches("./");
+            let stripped_ref = ref_val.trim_start_matches(|c| c == '.' || c == '/');
             fails.push(format!(
                 "index.html:{}: \u{7528}\u{4e86} `{attr_name}=\"{ref_val}\"` \u{5f15}\u{7528}\u{5b50}\u{5408}\u{6210} \u{2192} HyperFrames \u{4e0d}\u{4f1a}\u{52a0}\u{8f7d} \u{2192} \u{573a}\u{666f}\u{5168}\u{767d}\u{3002}\u{5fc5}\u{987b}\u{6539}\u{6210} `data-composition-src=\"{stripped_ref}\"`",
                 line
@@ -275,8 +289,8 @@ pub fn check_root_compositions(d: &Map<String, Value>) -> Result<Value, PyErr> {
 
     // (C) referenced file missing
     for ref_val in &good {
-        let normalized = ref_val.trim_start_matches("./");
-        if !dist.e_arquivo(normalized) {
+        let normalized = normaliza_caminho(ref_val.trim_start_matches(|c| c == '.' || c == '/'));
+        if !dist.e_arquivo(&normalized) {
             fails.push(format!(
                 "index.html: `data-composition-src=\"{ref_val}\"` \u{6307}\u{5411}\u{7684}\u{6587}\u{4ef6}\u{4e0d}\u{5b58}\u{5728} \u{2192} \u{8be5}\u{573a}\u{666f}\u{7a7a}\u{767d}\u{3002}"
             ));

@@ -109,7 +109,7 @@ fn caption_rules(txt: &str) -> Vec<(usize, String, String)> {
 }
 
 fn shorthand_bottom_px(value: &str) -> Option<f64> {
-    let toks: Vec<&str> = strip(value).split_whitespace().collect();
+    let toks: Vec<&str> = strip(value).split(|c: char| e_espaco_python(c)).filter(|s| !s.is_empty()).collect();
     if toks.is_empty() {
         return None;
     }
@@ -134,10 +134,6 @@ fn reserved_px(style: &str) -> f64 {
     }
     let mut best = 0.0f64;
 
-    if let Some(m) = get_re_pad_bottom().find(style) {
-        // Regex crate match gives bytes, but group(1) extraction needs captures
-    }
-    // Use captures for pad_bottom
     if let Some(caps) = get_re_pad_bottom().captures(style) {
         if let Some(m) = caps.get(1) {
             if let Ok(v) = m.as_str().parse::<f64>() {
@@ -402,9 +398,6 @@ pub fn check_caption_size(d: &Map<String, Value>) -> Result<Value, PyErr> {
                     if let Ok(cap) = cap_res {
                         if let Some(style_m) = cap.name("style") {
                             let style_body = style_m.as_str();
-                            // We need the start of the whole match for line number
-                            // fancy_regex Captures doesn't expose full match start easily via name, 
-                            // but we can use cap.get(0)
                             if let Some(full_m) = cap.get(0) {
                                 for fm in get_re_font_px().captures_iter(style_body) {
                                     if let Some(g) = fm.get(1) {

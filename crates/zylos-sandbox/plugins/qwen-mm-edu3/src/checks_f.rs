@@ -111,7 +111,10 @@ fn html_unescape(s: &str) -> String {
                     "nbsp" => out.push('\u{00A0}'),
                     other => {
                         if let Some(stripped) = other.strip_prefix('#') {
-                            let cp = if let Some(hex) = stripped.strip_prefix('x') {
+                            let cp = if let Some(hex) = stripped
+                                .strip_prefix('x')
+                                .or_else(|| stripped.strip_prefix('X'))
+                            {
                                 u32::from_str_radix(hex, 16).ok()
                             } else {
                                 stripped.parse::<u32>().ok()
@@ -176,7 +179,9 @@ fn parse_class_font_sizes(page_text: &str) -> Map<String, Value> {
 
 fn resolve_font_size(tag: &str, class_sizes: &Map<String, Value>) -> Option<f64> {
     if let Some(fs) = num_from_val(attr(tag, "font-size").as_deref()) {
-        return Some(fs);
+        if fs != 0.0 {
+            return Some(fs);
+        }
     }
     if let Some(style) = attr(tag, "style") {
         if let Some(fm) = re_font_size_px().captures(&style) {
@@ -204,12 +209,9 @@ fn inner_text(text_el: &str) -> String {
     let body = if body.ends_with("</text>") {
         &body[..body.len() - 7]
     } else {
-        // Tenta case insensitive manual se regex falhar no final (improvável com replace acima)
-        // Mas como usamos regex case-insensitive na definição, o replace já cobriu.
-        // Fallback seguro:
-        let lower = body.to_lowercase();
-        if let Some(pos) = lower.rfind("</text>") {
-            &body[..pos]
+        // Python: re.sub(r"</text>$", "", body, flags=re.I) — apenas sufixo exato (re.I)
+        if body.len() >= 7 && body[body.len() - 7..].eq_ignore_ascii_case("</text>") {
+            &body[..body.len() - 7]
         } else {
             &body
         }
@@ -279,10 +281,6 @@ fn parse_transform(tag: &str) -> (f64, f64, bool) {
     let tr = attr(tag, "transform").unwrap_or_default();
     let mut dx = 0.0f64;
     let mut dy = 0.0f64;
-    for m in re_translate().find_iter(&tr) {
-        // Capturas não disponíveis diretamente em find_iter do regex crate sem Captures
-        // Usamos captures_iter para obter grupos
-    }
     for cap in re_translate().captures_iter(&tr) {
         if let Some(g1) = cap.get(1) {
             if let Ok(v) = g1.as_str().parse::<f64>() {
@@ -407,7 +405,11 @@ fn scan_file(dist: &Dist, rel: &str) -> Vec<(usize, String, usize, String)> {
                         if unsup {
                             bad_depth += 1;
                         }
-                        active_sel.extend(sels.clone());
+                        for s in &sels {
+                            if !active_sel.contains(s) {
+                                active_sel.push(s.clone());
+                            }
+                        }
                         gstack.push((dx, dy, unsup, sels));
                         continue;
                     }
