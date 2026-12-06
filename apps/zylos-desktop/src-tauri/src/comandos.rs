@@ -52,6 +52,7 @@ fn chave_aprovacao() -> Result<zylos_approval::assinatura_local::ChaveLocal, Str
 /// presa ao pedido e aos argumentos que o gateway mostrou; o gateway confere a chave.
 #[tauri::command]
 pub fn assinar_aprovacao(
+    janela: tauri::WebviewWindow,
     aprovacao_id: String,
     decisao: String,
     arguments_json: String,
@@ -61,6 +62,11 @@ pub fn assinar_aprovacao(
         "allow_once" | "allow_session" | "allow_always"
     ) {
         return Err(format!("decisão inválida: {decisao}"));
+    }
+    // Só as janelas do próprio cockpit assinam (revisão Opus): outra janela que o app
+    // venha a abrir não ganha a chave de aprovação.
+    if ![crate::JANELA_PRINCIPAL, crate::atalhos::JANELA_RAPIDA].contains(&janela.label()) {
+        return Err("assinatura só pela janela do cockpit".into());
     }
     let hash = zylos_approval::assinatura_local::hash_argumentos(&arguments_json);
     Ok(chave_aprovacao()?.assinar(&aprovacao_id, &decisao, &hash, chrono::Utc::now()))
