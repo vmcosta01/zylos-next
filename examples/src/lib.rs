@@ -89,17 +89,21 @@ impl Cerebro for CerebroRoteiro {
     }
 }
 
-/// Texto do último resultado de ferramenta, se houver.
+/// Texto do último resultado de ferramenta, se houver, sem a parte do recibo (F35.1).
 pub fn ultimo_resultado(mensagens: &[Mensagem]) -> Option<String> {
     mensagens.iter().rev().find_map(|m| match m {
         Mensagem::ResultadoFerramenta { partes, .. } => Some(
             partes
                 .iter()
                 .filter_map(|p| match p {
-                    Parte::Texto { texto } => Some(texto.as_str()),
+                    Parte::Texto { texto } if !texto.starts_with("recibo zylos: ") => {
+                        Some(texto.as_str())
+                    }
                     _ => None,
                 })
-                .collect::<String>(),
+                .collect::<String>()
+                .trim_end()
+                .to_string(),
         ),
         _ => None,
     })
