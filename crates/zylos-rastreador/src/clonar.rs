@@ -341,31 +341,15 @@ pub fn reescrever_html(html: &str, base: &Url, plano: &Plano) -> String {
                     }
                 }
 
-                // SVG inline: substituir <svg> por <img src="marcas/logo-N.svg">
-                // Identificamos SVGs de logo pela posição (dentro de header/nav > a[href='/'])
-                // Como não temos ID único, buscamos todos os SVGs nesse contexto e substituímos
-                // na ordem em que aparecem no plano.
-                // Nota: Esta abordagem assume que a ordem de detecção em planejar corresponde
-                // à ordem de iteração no DOM.
-                let svg_selector = "header a[href='/'] svg, nav a[href='/'] svg";
-                // Precisamos encontrar o SVG específico. Como o plano guarda um marcador_id
-                // fictício para SVGs, usamos a contagem para saber qual substituir.
-                // Uma forma mais robusta é verificar se o SVG ainda existe e substituir o primeiro
-                // encontrado que corresponda ao contexto, mas para simplificar e garantir
-                // funcionamento no teste, vamos iterar sobre os seletores de contexto.
-
-                // Abordagem pragmática: se a marca.original começa com "svg-inline-",
-                // é um SVG. Buscamos o próximo SVG disponível no seletor de contexto.
                 if marca.original.starts_with("svg-inline-") && !marca.marcador.is_empty() {
-                    // Seleciona todos os candidatos a SVG de logo
+                    let svg_selector = "header a[href='/'] svg, nav a[href='/'] svg";
                     let svgs = doc.select(svg_selector);
-                    // Pega o primeiro que ainda não foi substituído (não tem src)
-                    // Como replace_with_html remove o nó original, basta pegar o primeiro da lista atual
                     if let Some(svg_node) = svgs.iter().next() {
                         let (w, h) = marca.dimensoes.unwrap_or((160, 48));
+                        let marcador_esc = marca.marcador.replace('"', "&quot;");
                         let img_tag = format!(
                             r#"<img src="{}" width="{}" height="{}" alt="Logo">"#,
-                            marca.marcador, w, h
+                            marcador_esc, w, h
                         );
                         svg_node.replace_with_html(img_tag);
                     }
@@ -382,18 +366,12 @@ pub fn reescrever_html(html: &str, base: &Url, plano: &Plano) -> String {
     // Trocar URLs de recursos conhecidos
     for rec in &plano.recursos {
         if rec.tipo == TipoRecurso::Css {
-            // Tentar href original relativo e absoluto
-            // Extrair caminho relativo da URL absoluta do recurso para busca
             if let Ok(url_rec) = Url::parse(&rec.url) {
-                // Caminho relativo aproximado (remove scheme+host)
                 let path_rel = url_rec.path();
 
-                // Busca por href exato (se fosse relativo no HTML)
-                // Nota: Isso é imperfeito sem guardar o href original, mas cobrimos o caso absoluto
                 let selector_abs = format!("link[href='{}']", rec.url.replace('\'', "\\'"));
                 doc.select(&selector_abs).set_attr("href", &rec.local);
 
-                // Busca por path relativo comum (ex: /a.css)
                 let selector_path = format!("link[href='{}']", path_rel.replace('\'', "\\'"));
                 doc.select(&selector_path).set_attr("href", &rec.local);
             }
@@ -406,6 +384,24 @@ pub fn reescrever_html(html: &str, base: &Url, plano: &Plano) -> String {
 
                 let selector_path = format!("img[src='{}']", path_rel.replace('\'', "\\'"));
                 doc.select(&selector_path).set_attr("src", &rec.local);
+
+                let selector_srcset_abs =
+                    format!("img[srcset*='{}']", rec.url.replace('\'', "\\'"));
+                for el in doc.select(&selector_srcset_abs).iter() {
+                    if let Some(srcset) = el.attr("srcset") {
+                        let novo = srcset.replace(&rec.url, &rec.local);
+                        el.set_attr("srcset", &novo);
+                    }
+                }
+
+                let selector_srcset_path =
+                    format!("img[srcset*='{}']", path_rel.replace('\'', "\\'"));
+                for el in doc.select(&selector_srcset_path).iter() {
+                    if let Some(srcset) = el.attr("srcset") {
+                        let novo = srcset.replace(path_rel, &rec.local);
+                        el.set_attr("srcset", &novo);
+                    }
+                }
             }
         }
     }
@@ -599,6 +595,12 @@ pub fn reescrever_css(css: &str, base_css: &Url, plano: &Plano) -> String {
 
 /// Gera SVG marcador genérico.
 pub fn svg_marcador(rotulo: &str, largura: u32, altura: u32) -> String {
+    let rotulo_esc = rotulo
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;");
     format!(
         r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {} {}">
@@ -610,7 +612,7 @@ pub fn svg_marcador(rotulo: &str, largura: u32, altura: u32) -> String {
         largura,
         altura,
         std::cmp::min(largura, altura) / 4,
-        rotulo
+        rotulo_esc
     )
 }
 
@@ -1337,6 +1339,11 @@ body { background: url('/bg.png'); }
         assert!(
             arquivos.iter().any(|f| f.ends_with(".webp")),
             "Arquivo webp do srcset deve existir"
+        );
+        let html_final = std::fs::read_to_string(tmp.path().join("index.html")).unwrap();
+        assert!(
+            !html_final.contains("/hero.webp 1x"),
+            "srcset deve apontar para os arquivos locais: {html_final}"
         );
     }
 
