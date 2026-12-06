@@ -1,0 +1,1761 @@
+{
+  "versao": 1,
+  "skill": "qwen_mm_edu2",
+  "original": "processo: python3 adaptador.py",
+  "origem_sha256": null,
+  "regras_http": [],
+  "cases": [
+    {
+      "id": "c001",
+      "entrada": {
+        "arquivos": {
+          "index.html": "body No wooden stick content /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c002",
+      "entrada": {
+        "arquivos": {
+          "compositions/s1.html": "body Alcohol lamp heating wooden stick inserted into beaker /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c003",
+      "entrada": {
+        "arquivos": {
+          "compositions/s2.html": "body Wooden stick inserted into gas-collecting bottle /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c004",
+      "entrada": {
+        "arquivos": {
+          "compositions/s3.html": "body Burning wooden stick inserted into test tube svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path id='flame' fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c005",
+      "entrada": {
+        "arquivos": {
+          "compositions/s4.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,80)' path id='my_flame' fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c006",
+      "entrada": {
+        "arquivos": {
+          "compositions/s5.html": "body Burning wooden stick inserted into beaker svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,70)' ellipse fill='#f97316'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c007",
+      "entrada": {
+        "arquivos": {
+          "compositions/s6.html": "body Mouth facing down burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c008",
+      "entrada": {
+        "arquivos": {
+          "compositions/s7.html": "body Burning wooden stick inserted into test tube svg rect x='100' y='50' width='60' height='200'/ g transform='translate(300,80)' path fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c009",
+      "entrada": {
+        "arquivos": {
+          "compositions/s8.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='200' height='60'/ g transform='translate(130,80)' path fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c010",
+      "entrada": {
+        "arquivos": {
+          "compositions/s9.html": "body Burning wooden stick inserted into beaker svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,80)' circle r='10'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c011",
+      "entrada": {
+        "arquivos": {
+          "compositions/s10.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect X='100' Y='50' WIDTH='60' HEIGHT='200'/ G TRANSFORM='translate(130,40)' PATH FILL='ORANGE'/ /G /SVG /BODY /HTML"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c012",
+      "entrada": {
+        "arquivos": {
+          "compositions/s11.html": "body Burning wooden stick inserted into test tube svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130, 40)' path fill='url(#flameGrad)'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c013",
+      "entrada": {
+        "arquivos": {
+          "compositions/s12.html": "<!-- Burning wooden stick inserted into gas-collecting bottle --\nbody svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c014",
+      "entrada": {
+        "arquivos": {
+          "compositions/s13.html": "body Normal scenario /body /html",
+          "index.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c015",
+      "entrada": {
+        "arquivos": {
+          "compositions/s14.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,62)' path fill='orange'/ /g /svg /body /html"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c016",
+      "entrada": {
+        "arquivos": {
+          "index.html": "body Plain text with no curve /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c017",
+      "entrada": {
+        "arquivos": {
+          "compositions/c1.html": "body Line chart statistics svg polyline points='0,0 50,50 100,20 150,80 200,40 300,90' fill='none' stroke='black'/ /svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c018",
+      "entrada": {
+        "arquivos": {
+          "compositions/c2.html": "body Parabolic trajectory svg polyline points='0,200 50,180 100,150 150,110 200,60 250,0 300,60 350,110 400,150' fill='none' stroke='blue'/ /svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c019",
+      "entrada": {
+        "arquivos": {
+          "compositions/c3.html": "html body Sine wave fluctuation svg path d='M0,100 L50,80 L100,60 L150,50 L200,60 L250,80 L300,100 L350,120 L400,140' fill='none' stroke='red' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c020",
+      "entrada": {
+        "arquivos": {
+          "compositions/c4.html": "html body Exponential decay y=e^-x svg path d='M0,10 C50,20 100,40 150,60 S250,90 300,95' fill='none' stroke='green' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c021",
+      "entrada": {
+        "arquivos": {
+          "compositions/c5.html": "html body Population fluctuation svg polyline points='0,100 10,102 20,98 30,101 40,99 50,100 60,103 70,97 80,100 90,101 100,99 110,100 120,102 130,98 140,100 150,101 160,99 170,100 180,102 190,98 200,100 210,101 220,99 230,100 240,102 250,98 260,100 270,101 280,99 290,100 300,102' fill='none' stroke='purple' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c022",
+      "entrada": {
+        "arquivos": {
+          "compositions/c6.html": "html body Piecewise function y=|x| svg polyline points='0,100 50,50 100,0 150,50 200,100 250,150 300,200' fill='none' stroke='black' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c023",
+      "entrada": {
+        "arquivos": {
+          "compositions/c7.html": "html body Hyperbola y=1/x svg polyline points='10,300 50,200 100,150 150,120 200,100 250,90 300,85' fill='none' stroke='navy' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c024",
+      "entrada": {
+        "arquivos": {
+          "compositions/c8.html": "html body Damped oscillation svg path d='M0,100 L50,80 L100,120 L150,90 L200,110 L250,95 L300,105 L350,98 L400,102' fill='none' stroke='teal' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c025",
+      "entrada": {
+        "arquivos": {
+          "compositions/c9.html": "html body Normal distribution bell shape svg POLYLINE POINTS='0,200 50,190 100,160 150,100 200,50 250,100 300,160 350,190 400,200' FILL='NONE' STROKE='black' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c026",
+      "entrada": {
+        "arquivos": {
+          "compositions/c10.html": "html body Growth curve svg polyline points='0,200 50,195 100,180 150,150 200,100 250,50 300,20' fill='orange' stroke='none' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c027",
+      "entrada": {
+        "arquivos": {
+          "compositions/c11.html": "<!-- Parabola y=x^2 -- html body svg polyline points='0,200 50,180 100,150 150,110 200,60 250,0 300,60' fill='none' stroke='red' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c028",
+      "entrada": {
+        "arquivos": {
+          "compositions/c12.html": "html body Normal content /body /html",
+          "index.html": "html body Sine wave svg polyline points='0,100 50,80 100,60 150,50 200,60 250,80 300,100' fill='none' stroke='blue' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 2 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c029",
+      "entrada": {
+        "arquivos": {
+          "compositions/c13.html": "html body Logarithmic growth svg path d='M10,200 L50,180 L100,160 L150,140 L200,120 L250,100 L300,80 L350,60 L400,40' fill='none' stroke='brown' / svg /body /html"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c030",
+      "entrada": {
+        "arquivos": {
+          "compositions/c14.html": "<html><body>Ecological recovery curve<svg><polyline points='0,200 100,190 200,170 300,140 400,100' fill='none' stroke='green'/></svg></body></html>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c031",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><marker id=\"m1\"><polygon points=\"0,0 16,0 8,14\"/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: <marker id=\"m1\"> has no `markerUnits=\"userSpaceOnUse\"` → the arrowhead is scaled by the line stroke-width (thick force strokes → giant head). Add markerUnits=\"userSpaceOnUse\" and size the head in absolute px.\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c032",
+      "entrada": {
+        "arquivos": {
+          "compositions/s1.html": "<svg><marker id=\"m2\" markerUnits=\"userSpaceOnUse\"><polygon points=\"0,0 0,16 14,8\"/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: SVG arrows are well-formed across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c033",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><line id=\"l1\" x1=\"10\" y1=\"10\" x2=\"10\" y2=\"10\" marker-end=\"url(#a)\"/></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: <line id=\"l1\"> has a marker but is ZERO-LENGTH (x1==x2 && y1==y2) → no shaft renders and `orient=\"auto\"` points the arrowhead sideways (方向不对). Draw the line at FULL length and reveal with stroke-dashoffset (do NOT animate length from a point).\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c034",
+      "entrada": {
+        "arquivos": {
+          "compositions/s2.html": "<svg><line id=\"l2\" x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\" marker-end=\"url(#b)\"/></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: SVG arrows are well-formed across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c035",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><marker id=\"m3\" orient=\"auto\"><path d=\"M0,0 L0,16 L14,8 Z\"/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: <marker id=\"m3\"> has no `markerUnits=\"userSpaceOnUse\"` → the arrowhead is scaled by the line stroke-width (thick force strokes → giant head). Add markerUnits=\"userSpaceOnUse\" and size the head in absolute px.\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c036",
+      "entrada": {
+        "arquivos": {
+          "compositions/s3.html": "<!-- apenas comentário sem svg -->"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: SVG arrows are well-formed across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c037",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><marker id='m4' MARKERUNITS='userSpaceOnUse'><polygon points='0,0 0,16 14,8'/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: <marker id=\"m4\"> has no `markerUnits=\"userSpaceOnUse\"` → the arrowhead is scaled by the line stroke-width (thick force strokes → giant head). Add markerUnits=\"userSpaceOnUse\" and size the head in absolute px.\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c038",
+      "entrada": {
+        "arquivos": {
+          "compositions/s4.html": "<svg><marker id=\"m5\" orient=\"90\"><polygon points=\"0,0 16,0 8,14\"/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/s4.html:1: <marker id=\"m5\"> has no `markerUnits=\"userSpaceOnUse\"` → the arrowhead is scaled by the line stroke-width (thick force strokes → giant head). Add markerUnits=\"userSpaceOnUse\" and size the head in absolute px.\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c039",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><line x1=\"5\" y1=\"5\" x2=\"5\" y2=\"5\" marker-start=\"url(#c)\"/></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: <line id=\"?\"> has a marker but is ZERO-LENGTH (x1==x2 && y1==y2) → no shaft renders and `orient=\"auto\"` points the arrowhead sideways (方向不对). Draw the line at FULL length and reveal with stroke-dashoffset (do NOT animate length from a point).\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c040",
+      "entrada": {
+        "arquivos": {
+          "compositions/s5.html": "<svg><marker id=\"m6\"><circle r=\"5\"/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/s5.html:1: <marker id=\"m6\"> has no `markerUnits=\"userSpaceOnUse\"` → the arrowhead is scaled by the line stroke-width (thick force strokes → giant head). Add markerUnits=\"userSpaceOnUse\" and size the head in absolute px.\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c041",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<div>sem svg algum</div>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: SVG arrows are well-formed across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c042",
+      "entrada": {
+        "arquivos": {
+          "compositions/s6.html": "<svg><marker id=\"m7\" orient=\"auto\"><polygon points=\"0,0 16,0 8,-14\"/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/s6.html:1: <marker id=\"m7\"> has no `markerUnits=\"userSpaceOnUse\"` → the arrowhead is scaled by the line stroke-width (thick force strokes → giant head). Add markerUnits=\"userSpaceOnUse\" and size the head in absolute px.\ndist/compositions/s6.html:1: <marker id=\"m7\" orient=\"auto\"> arrowhead points vertically (up/down, +y/-y), but orient=\"auto\" rotates the marker so its LOCAL +x axis follows the line — so the head MUST be drawn pointing RIGHT (+x). As drawn, orient=\"auto\" adds the line angle on top, so e.g. a straight-down line renders a sideways/horizontal head (方向画错了). FIX: draw the triangle pointing +x, e.g. points=\"0,0 0,16 14,8\" (apex at right, refX≈14 refY≈8); or keep this geometry but set a numeric orient (e.g. orient=\"90\").\n\nFAIL: 2 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c043",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"0\"/></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: SVG arrows are well-formed across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c044",
+      "entrada": {
+        "arquivos": {
+          "compositions/s7.html": "<svg><marker id=\"m8\" markerUnits=\"strokeWidth\"><polygon points=\"0,0 0,16 14,8\"/></marker></svg>"
+        },
+        "funcao": "check_svg_arrow"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/s7.html:1: <marker id=\"m8\"> has no `markerUnits=\"userSpaceOnUse\"` → the arrowhead is scaled by the line stroke-width (thick force strokes → giant head). Add markerUnits=\"userSpaceOnUse\" and size the head in absolute px.\n\nFAIL: 1 broken SVG arrow(s) → giant/sideways/wrong-direction/invisible force arrows.\nFIX: (a) every arrowhead `<marker>` uses `markerUnits=\"userSpaceOnUse\"` + absolute px size; (b) an orient=\"auto\" arrowhead must be drawn pointing RIGHT (+x), e.g. points=\"0,0 0,16 14,8\" (NOT +y like \"0,0 16,0 8,14\", which renders sideways on vertical lines); (c) draw force lines at FULL length with correct direction and reveal via `stroke-dashoffset` (never animate a marker line from zero length). Best: reuse the prebuilt CSS `force-arrow` component.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c045",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.lbl{font-size:20px}</style><svg><text x=\"50\" y=\"50\" class=\"lbl\">A</text><line x1=\"0\" y1=\"48\" x2=\"100\" y2=\"48\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: label \"A\" has a <line> passing THROUGH it (stroke crosses the letters) → offset the label off the stroke (~18–24u away from the figure).\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c046",
+      "entrada": {
+        "arquivos": {
+          "compositions/s1.html": "<svg><text x=\"50\" y=\"50\" font-size=\"20\">B</text><circle cx=\"52\" cy=\"48\" r=\"4\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no label overlaps the drawing across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c047",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><text x=\"50\" y=\"50\" font-size=\"20\" text-anchor=\"middle\">C</text><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"10\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no label overlaps the drawing across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c048",
+      "entrada": {
+        "arquivos": {
+          "compositions/s2.html": "<svg><g transform=\"rotate(45)\"><text x=\"50\" y=\"50\" font-size=\"20\">D</text><line x1=\"0\" y1=\"48\" x2=\"100\" y2=\"48\"/></g></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/s2.html:1: label \"D\" has a <line> passing THROUGH it (stroke crosses the letters) → offset the label off the stroke (~18–24u away from the figure).\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c049",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<html><body><svg><text>A</text><text>B</text></svg></body></html>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no geometry scenes detected — nothing to verify.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c050",
+      "entrada": {
+        "arquivos": {
+          "compositions/s1.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0)\nASSERT parallel A B C D\n-->"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no geometry scenes detected — nothing to verify.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c051",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><text>A</text><text>B</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:0: MISSING GEOMETRY VERIFICATION — geometry SVG detected (labels: A, B, C) but no <!-- GEOMETRY VERIFICATION --> block found.\n    Add a GEOMETRY VERIFICATION block above the SVG with POINTS and ASSERTs. See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c052",
+      "entrada": {
+        "arquivos": {
+          "compositions/ok.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(5,0)\nASSERT collinear A B C\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 geometry scene(s) verified — all assertions passed.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c053",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10)\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: GEOMETRY VERIFICATION block has no ASSERT lines — add at least one constraint\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c054",
+      "entrada": {
+        "arquivos": {
+          "compositions/fail_parallel.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10) D=(10,11)\nASSERT parallel A B C D\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/fail_parallel.html:2: FAILED: parallel A B C D\n    max endpoint deviation = 1.00px (limit 1.0)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c055",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10) D=(10,10)\nASSERT perpendicular A B C D\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:2: FAILED: perpendicular A B C D\n    max endpoint deviation = 10.00px (limit 1.0)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c056",
+      "entrada": {
+        "arquivos": {
+          "compositions/mid_fail.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) M=(6,0)\nASSERT midpoint M A B\n--><svg><text>A</text><text>B</text><text>M</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/mid_fail.html:2: FAILED: midpoint M A B\n    |M - midpoint(A,B)| = 1.00px (limit 1.0)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c057",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) P=(5,2)\nASSERT on_line P A B\n--><svg><text>A</text><text>B</text><text>P</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:2: FAILED: on_line P A B\n    dist(P to line AB) = 2.00px (limit 1.0)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c058",
+      "entrada": {
+        "arquivos": {
+          "compositions/seg_ok.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) P=(5,0)\nASSERT on_segment P A B\n--><svg><text>A</text><text>B</text><text>P</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 geometry scene(s) verified — all assertions passed.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c059",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10) D=(10,10) I=(5,5)\nASSERT intersection I A D B C\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text><text>I</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 geometry scene(s) verified — all assertions passed.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c060",
+      "entrada": {
+        "arquivos": {
+          "compositions/ratio_fail.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,0) D=(5,0)\nASSERT ratio |AB| |CD| 3.0\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/ratio_fail.html:2: FAILED: ratio |AB| |CD| 3.0\n    |AB|/|CD| = 10.0/5.0 = 2.0000 (expected 3.0, err 0.3333, limit 0.02)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c061",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(20,0)\nASSERT unknown_type A B C\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:2: PARSE ERROR: unknown assertion type 'unknown_type'\n    Valid types: collinear, intersection, midpoint, on_line, on_segment, parallel, perpendicular, ratio\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c062",
+      "entrada": {
+        "arquivos": {
+          "compositions/missing_pt.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10)\nASSERT parallel A B C Z\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/missing_pt.html:2: PARSE ERROR: point(s) Z in ASSERT parallel not defined in POINTS\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c063",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10)\nASSERT ratio |AB| XY 1.0\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:2: PARSE ERROR: cannot parse segment 'XY' (expected |XY| format)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c064",
+      "entrada": {
+        "arquivos": {
+          "compositions/case_insensitive.html": "<!-- geometry verification\npoints: A=(0,0) B=(10,0) C=(5,0)\nassert COLLINEAR A B C\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/case_insensitive.html:0: MISSING GEOMETRY VERIFICATION — geometry SVG detected (labels: A, B, C) but no <!-- GEOMETRY VERIFICATION --> block found.\n    Add a GEOMETRY VERIFICATION block above the SVG with POINTS and ASSERTs. See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c065",
+      "entrada": {
+        "arquivos": {
+          "compositions/no_geo.html": "<div>Apenas texto</div>",
+          "index.html": "<p>Sem SVG aqui</p>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no geometry scenes detected — nothing to verify.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c066",
+      "entrada": {
+        "arquivos": {
+          "compositions/subscript.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A₁=(0,0) B₂=(10,0) C=(5,0)\nASSERT collinear A₁ B₂ C\n--><svg><text>A₁</text><text>B₂</text><text>C</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 1 geometry scene(s) verified — all assertions passed.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c067",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140, 150)\"><path d=\"M0 0\" fill=\"#f97316\"/></g>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 燃着木条方向画反(火焰在瓶外):\n  - index.html:4: 燃着木条伸入集气瓶/试管——火焰锚点 y≈150 在瓶口 y≈200 之上/齐平(y 越小越靠上)，即火焰露在瓶口外、燃烧端没有伸进瓶内 → 木条画反了。\n\nFIX: 把【燃烧端(火焰)】朝下伸进瓶内——火焰应位于瓶口以下、瓶身内部(火焰 y > 瓶口 y)，木条的手握(不燃)端露在瓶口之上。即：翻转木条方向，让火焰在插入端、且几何上在瓶口内侧；火焰仍向上窜(尖朝上)，但整簇火焰要在瓶内。改完抽帧自查确认火焰在瓶内(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c068",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140,300)\"><path fill=\"orange\" d=\"M0 0\"/></g>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c069",
+      "entrada": {
+        "arquivos": {
+          "compositions/s.html": "<p>把燃着木条插入瓶中</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140 212)\"><ellipse id=\"flame1\" rx=\"4\"/></g>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 燃着木条方向画反(火焰在瓶外):\n  - s.html:4: 燃着木条伸入集气瓶/试管——火焰锚点 y≈212 在瓶口 y≈200 之上/齐平(y 越小越靠上)，即火焰露在瓶口外、燃烧端没有伸进瓶内 → 木条画反了。\n\nFIX: 把【燃烧端(火焰)】朝下伸进瓶内——火焰应位于瓶口以下、瓶身内部(火焰 y > 瓶口 y)，木条的手握(不燃)端露在瓶口之上。即：翻转木条方向，让火焰在插入端、且几何上在瓶口内侧；火焰仍向上窜(尖朝上)，但整簇火焰要在瓶内。改完抽帧自查确认火焰在瓶内(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c070",
+      "entrada": {
+        "arquivos": {
+          "compositions/s.html": "<p>木条伸进试管</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140,211.9)\"><polygon fill=\"GOLD\" points=\"0,0\"/></g>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 燃着木条方向画反(火焰在瓶外):\n  - s.html:4: 燃着木条伸入集气瓶/试管——火焰锚点 y≈212 在瓶口 y≈200 之上/齐平(y 越小越靠上)，即火焰露在瓶口外、燃烧端没有伸进瓶内 → 木条画反了。\n\nFIX: 把【燃烧端(火焰)】朝下伸进瓶内——火焰应位于瓶口以下、瓶身内部(火焰 y > 瓶口 y)，木条的手握(不燃)端露在瓶口之上。即：翻转木条方向，让火焰在插入端、且几何上在瓶口内侧；火焰仍向上窜(尖朝上)，但整簇火焰要在瓶内。改完抽帧自查确认火焰在瓶内(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c071",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(400,100)\"><path fill=\"#fbbf24\"/></g>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c072",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>燃着木条伸入倒置的集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140,100)\"><path fill=\"#f97316\"/></g>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c073",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>木条伸入瓶</p><svg><rect x=\"1\" y=\"2\" width=\"300\" height=\"100\"/><g transform=\"translate(140,100)\"><path fill=\"#f97316\"/></g></svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c074",
+      "entrada": {
+        "arquivos": {
+          "compositions/b.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g id=\"my-flame\" transform=\"translate(130,90)\"></g>\n</svg>",
+          "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<path fill=\"url(#flameGrad)\" d=\"M0 0\"/>\n<g transform=\"translate(150,120)\"></g>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 燃着木条方向画反(火焰在瓶外):\n  - b.html:4: 燃着木条伸入集气瓶/试管——火焰锚点 y≈90 在瓶口 y≈200 之上/齐平(y 越小越靠上)，即火焰露在瓶口外、燃烧端没有伸进瓶内 → 木条画反了。\n  - index.html:4: 燃着木条伸入集气瓶/试管——火焰锚点 y≈120 在瓶口 y≈200 之上/齐平(y 越小越靠上)，即火焰露在瓶口外、燃烧端没有伸进瓶内 → 木条画反了。\n\nFIX: 把【燃烧端(火焰)】朝下伸进瓶内——火焰应位于瓶口以下、瓶身内部(火焰 y > 瓶口 y)，木条的手握(不燃)端露在瓶口之上。即：翻转木条方向，让火焰在插入端、且几何上在瓶口内侧；火焰仍向上窜(尖朝上)，但整簇火焰要在瓶内。改完抽帧自查确认火焰在瓶内(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c075",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<path fill=\"#F59E0B\"/>\n</svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: 未发现燃着木条方向画反(或场景不适用)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c076",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>抛物线 y = x^2</p><svg><polyline points=\"0,0 100,50 200,80 300,50 400,0\" stroke=\"red\" fill=\"none\"/></svg>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: continuous curve drawn as a sparse straight-chord polyline (5 vertices, monotonic-x, wide span) in a smooth-curve scene → 用分段直线逼近曲线 (jagged zig-zag).\n\nFAIL: 1 sparse straight-chord curve(s) in continuous-curve scene(s).\nFIX: render continuous curves SMOOTH — either (1) a `<path fill=\"none\" stroke=…>` whose `d` is built with the Catmull-Rom `smoothPath()` helper, or (2) a densely-sampled point list (~1 pt per ≤10 px, ~120+ pts across a wide axis). See references/step-5-build-components.md → \"Smooth curves (顺滑曲线)\". Genuinely piecewise-linear graphs (y=|x|, 分段函数, 折线统计图, 匀速距离-时间) are exempt.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c077",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>parabola</p>\n<svg>\n<path d=\"M0 0 L60 10 L120 30 L180 60 L250 100\" stroke=\"#000\"/>\n<path d=\"M0 0 C 50 50 100 50 300 0\" stroke=\"#000\"/>\n</svg>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:3: continuous curve drawn as a sparse straight-chord path(all-straight) (5 vertices, monotonic-x, wide span) in a smooth-curve scene → 用分段直线逼近曲线 (jagged zig-zag).\n\nFAIL: 1 sparse straight-chord curve(s) in continuous-curve scene(s).\nFIX: render continuous curves SMOOTH — either (1) a `<path fill=\"none\" stroke=…>` whose `d` is built with the Catmull-Rom `smoothPath()` helper, or (2) a densely-sampled point list (~1 pt per ≤10 px, ~120+ pts across a wide axis). See references/step-5-build-components.md → \"Smooth curves (顺滑曲线)\". Genuinely piecewise-linear graphs (y=|x|, 分段函数, 折线统计图, 匀速距离-时间) are exempt.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c078",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>正弦 曲线</p><svg><polyline points=\"0,0 50,1 100,2 150,3 249,4\" fill=\"none\"/><polyline points=\"0,0 50,1 100,2 150,3 250,4\" style=\"fill: none\"/></svg>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: continuous curve drawn as a sparse straight-chord polyline (5 vertices, monotonic-x, wide span) in a smooth-curve scene → 用分段直线逼近曲线 (jagged zig-zag).\n\nFAIL: 1 sparse straight-chord curve(s) in continuous-curve scene(s).\nFIX: render continuous curves SMOOTH — either (1) a `<path fill=\"none\" stroke=…>` whose `d` is built with the Catmull-Rom `smoothPath()` helper, or (2) a densely-sampled point list (~1 pt per ≤10 px, ~120+ pts across a wide axis). See references/step-5-build-components.md → \"Smooth curves (顺滑曲线)\". Genuinely piecewise-linear graphs (y=|x|, 分段函数, 折线统计图, 匀速距离-时间) are exempt.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c079",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<p>exponential decay</p><svg><polyline fill=\"blue\" points=\"0,0 100,1 200,2 300,3 400,4\"/><polyline points=\"0,0 100,1 50,2 150,3 300,4 250,5\"/></svg>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c080",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>sine</p><svg><polyline points=\"0,0 10,1 20,2 30,3 40,4 50,5 60,6 70,7 80,8 90,9 100,10 110,11 120,12 130,13 140,14 150,15 160,16 170,17 180,18 190,19 200,20 210,21 220,22 230,23 240,24 250,25 260,26 270,27 280,28\"/><polyline points=\"0,0 10,1 20,2 30,3 40,4 50,5 60,6 70,7 80,8 90,9 100,10 110,11 120,12 130,13 140,14 150,15 160,16 170,17 180,18 190,19 200,20 210,21 220,22 230,23 240,24 250,25 260,26 270,27 280,28 290,29\"/></svg>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: continuous curve drawn as a sparse straight-chord polyline (29 vertices, monotonic-x, wide span) in a smooth-curve scene → 用分段直线逼近曲线 (jagged zig-zag).\n\nFAIL: 1 sparse straight-chord curve(s) in continuous-curve scene(s).\nFIX: render continuous curves SMOOTH — either (1) a `<path fill=\"none\" stroke=…>` whose `d` is built with the Catmull-Rom `smoothPath()` helper, or (2) a densely-sampled point list (~1 pt per ≤10 px, ~120+ pts across a wide axis). See references/step-5-build-components.md → \"Smooth curves (顺滑曲线)\". Genuinely piecewise-linear graphs (y=|x|, 分段函数, 折线统计图, 匀速距离-时间) are exempt.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c081",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>抛物线 分段函数</p><svg><polyline points=\"0,0 100,50 200,80 300,50 400,0\"/></svg>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no sparse straight-chord curves across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c082",
+      "entrada": {
+        "arquivos": {
+          "compositions/z.html": "<svg><polyline points=\"0,0 100,1 200,2 300,3 400,4\"/></svg>",
+          "index.html": "<p>y = 1/x</p><svg><path d=\"M-10.5 3 L100 2 L200 1 L300 0.5 L400 0.25 L500\" fill=\"transparent\"/></svg>"
+        },
+        "funcao": "check_smooth_curve"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: continuous curve drawn as a sparse straight-chord path(all-straight) (5 vertices, monotonic-x, wide span) in a smooth-curve scene → 用分段直线逼近曲线 (jagged zig-zag).\n\nFAIL: 1 sparse straight-chord curve(s) in continuous-curve scene(s).\nFIX: render continuous curves SMOOTH — either (1) a `<path fill=\"none\" stroke=…>` whose `d` is built with the Catmull-Rom `smoothPath()` helper, or (2) a densely-sampled point list (~1 pt per ≤10 px, ~120+ pts across a wide axis). See references/step-5-build-components.md → \"Smooth curves (顺滑曲线)\". Genuinely piecewise-linear graphs (y=|x|, 分段函数, 折线统计图, 匀速距离-时间) are exempt.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c083",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg>\n<line x1=\"0\" y1=\"100\" x2=\"400\" y2=\"100\" stroke=\"#000\"/>\n<text x=\"100\" y=\"105\" font-size=\"20\">AB</text>\n<text x=\"100\" y=\"50\" font-size=\"20\">far</text>\n</svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:3: label \"AB\" has a <line> passing THROUGH it (stroke crosses the letters) → offset the label off the stroke (~18–24u away from the figure).\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c084",
+      "entrada": {
+        "arquivos": {
+          "compositions/t.html": "<style>.lb{font-size:24px}</style>\n<svg><circle cx=\"210\" cy=\"200\" r=\"5\"/><circle cx=\"0\" cy=\"0\" r=\"50\"/>\n<text class=\"lb\" x=\"200\" y=\"205\" text-anchor=\"middle\">P&amp;Q</text>\n<text class=\"x lb\" x=\"200\" y=\"205\" transform=\"rotate(5)\">R</text></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/t.html:3: label \"P&Q\" sits on top of a vertex dot → offset the label outward (~18–24u) instead of placing it on the point.\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c085",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><line x1=\"50\" y1=\"0\" x2=\"50\" y2=\"300\"/><text x=\"60\" y=\"100\" style=\"font-size: 18px\" text-anchor=\"end\">顶点甲</text><text x=\"60\" y=\"100\">no size</text><text x=\"60\" font-size=\"18\">no y</text><text x=\"60\" y=\"100\" font-size=\"18\">   </text></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no label overlaps the drawing across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c086",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><line x1=\"10\" y1=\"10\" x2=\"10\" y2=\"10\"/><line x1=\"a\" y1=\"0\" x2=\"1\" y2=\"1\"/><text x=\"5\" y=\"14\" font-size=\"16px\">a<tspan>b</tspan>c &lt;d&gt; long label text here</text></svg>\n<svg><circle cx=\"5\" cy=\"5\" r=\"12\"/><text x=\"0\" y=\"8\" font-size=\"10\">dot</text></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:2: label \"dot\" sits on top of a vertex dot → offset the label outward (~18–24u) instead of placing it on the point.\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c087",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>no svg</p>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no label overlaps the drawing across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c088",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0), B=(10,0), C=(0,10), A₁=(5,5)\n\n\n   ASSERT perpendicular A B A C\nASSERT\nparallel A B A C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:5: FAILED: parallel A B A C\n    max endpoint deviation = 10.00px (limit 1.0)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c089",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\npoints: A=(1..2, 3), B=(0,0), C=(1,1)\nassert collinear A B C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "could not convert string to float: '1..2'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c090",
+      "entrada": {
+        "arquivos": {
+          "compositions/g.html": "<!-- GEOMETRY VERIFICATION\nPOINTS:A = ( -1.5 , 2 ) B=(3,4)C=(5,6) Z1=(0,0)\nASSERT ratio |AB| |CZ1| 1.0\nASSERTION foo\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/g.html:2: FAILED: ratio |AB| |CZ1| 1.0\n    |AB|/|CZ1| = 4.9/7.8 = 0.6305 (expected 1.0, err 0.3695, limit 0.02)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c091",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃木条伸入瓶</p><svg><rect x=\"100\" y=\"200\" width=\"80\" height=\"200\"/><g transform=\"translate(140,150)\">火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火<path fill=\"#f97316\"/></g></svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 燃着木条方向画反(火焰在瓶外):\n  - index.html:1: 燃着木条伸入集气瓶/试管——火焰锚点 y≈150 在瓶口 y≈200 之上/齐平(y 越小越靠上)，即火焰露在瓶口外、燃烧端没有伸进瓶内 → 木条画反了。\n\nFIX: 把【燃烧端(火焰)】朝下伸进瓶内——火焰应位于瓶口以下、瓶身内部(火焰 y > 瓶口 y)，木条的手握(不燃)端露在瓶口之上。即：翻转木条方向，让火焰在插入端、且几何上在瓶口内侧；火焰仍向上窜(尖朝上)，但整簇火焰要在瓶内。改完抽帧自查确认火焰在瓶内(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c092",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><circle cx=\"20\" cy=\"10\" r=\"3\"/><text x=\"0\" y=\"14\" font-size=\"16\">&#0000000065;&CounterClockwiseContourIntegral;&amp1&AMP;&lt&#x41&#0;</text></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: label \"A∳&1&<A�\" sits on top of a vertex dot → offset the label outward (~18–24u) instead of placing it on the point.\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    }
+  ],
+  "instaveis": [],
+  "fingerprint": "fc58c7edd59956f4",
+  "gravado_em": "2026-12-06T05:17:13.701550044+00:00"
+}
