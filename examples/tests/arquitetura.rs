@@ -36,6 +36,11 @@ const RESERVADOS: &[(&str, &str, &str)] = &[
         "25.3",
         "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
     ),
+    (
+        "zylos-fatos",
+        "F39.62",
+        "grafo de fatos com tempo (F39.62) e perfil com origem (F39.16): falta ligar ao laço do agente, ao curador 32.6 e ao trace 14.5/14.6 (linhas F39 entram no TRACKRECORD com o PR #141)",
+    ),
 ];
 
 fn raiz() -> PathBuf {

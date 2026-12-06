@@ -182,6 +182,19 @@ jobs:
       - name: Rust do PC
         if: steps.pronto.outputs.rodar == 'sim'
         run: cargo --version && rustc --version
+      # F39.84: ensaio sem rede e sem chave antes da rodada paga. O cérebro falso percorre
+      # falha do provedor, checkpoint e retomada, edição de plano, espera estruturada e
+      # bloqueio em trabalho pousado; o teste se recusa a rodar se achar chave real no
+      # ambiente. Se cair, a noite paga não começa (erro de orquestração, não de modelo).
+      - name: Ensaio sem rede (F39.84)
+        if: steps.pronto.outputs.rodar == 'sim'
+        env:
+          CHAVE: ""
+        run: |
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          export CARGO_TARGET_DIR="$ws/target-noturno"
+          cargo test -q -p zylos-exemplos --test ensaio || cargo test -q -j 1 -p zylos-exemplos --test ensaio
       - name: Bot de teste
         if: steps.pronto.outputs.rodar == 'sim'
         run: |

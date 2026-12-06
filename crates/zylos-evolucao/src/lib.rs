@@ -60,6 +60,7 @@ pub mod retomada;
 pub mod revisor;
 pub mod seletor;
 pub mod superficie;
+pub mod tipo_memoria;
 pub mod vetos;
 
 pub use autonomia::{Acao, Decisao, Exigencia, Nivel, Politica};

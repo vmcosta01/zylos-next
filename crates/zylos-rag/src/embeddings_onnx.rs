@@ -210,6 +210,18 @@ pub(crate) async fn garantir_arquivos(
         .connect_timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| e.to_string())?;
+    if pode_baixar {
+        // F39.65: arquivo vazio ou truncado (cache restaurado como esqueleto, download
+        // interrompido) é apagado antes, para o download recomeçar limpo.
+        let lista: Vec<(&str, u64)> = arquivos.iter().map(|a| (a.nome, a.bytes)).collect();
+        match crate::cache_modelos::limpar_esqueleto(pasta, &lista) {
+            Ok(apagados) if !apagados.is_empty() => {
+                tracing::warn!(?apagados, pasta = %pasta.display(), "cache de modelos incompleto; baixando de novo");
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(erro = %e, "não consegui limpar o cache de modelos"),
+        }
+    }
     for a in arquivos.iter().copied() {
         let destino = pasta.join(a.nome);
         if destino.exists() {

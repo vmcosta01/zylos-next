@@ -1,0 +1,22 @@
+[package]
+name = "zylos-medicao"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Medição honesta: tokens e custo reais de sessão completa (F39.45) e portão de desempenho com baseline e estabilidade (F39.46)."
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[[bin]]
+name = "zylos-medicao"
+path = "src/main.rs"
+
+[dev-dependencies]
+tempfile = { workspace = true }

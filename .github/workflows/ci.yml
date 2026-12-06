@@ -81,6 +81,13 @@ jobs:
           path: .modelos
           key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8
       - run: cargo run --release -p zylos-rag --example baixar_modelo
+      # F39.65: o cache às vezes volta como esqueleto (arquivos vazios ou truncados). O
+      # download acima apaga o esqueleto e baixa de novo; aqui o job falha se a pasta
+      # ainda não estiver completa, antes de salvar um cache ruim para os próximos.
+      - name: Cache de modelos completo
+        env:
+          ZYLOS_CONFERIR_CACHE_MODELOS: "1"
+        run: cargo test --release -p zylos-rag --test cache_modelos
       # A velocidade do runner varia muito (o mesmo passo levou 19 min e mais de 70 min):
       # o processador fica registrado para comparar.
       - name: Processador do runner
