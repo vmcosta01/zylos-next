@@ -148,7 +148,22 @@ ZYLOS_BOT=meu-bot ZYLOS_ABLACAO_REPETICOES=2 cargo run -p zylos-exemplos --examp
 ZYLOS_BOT=meu-bot ZYLOS_ABLACAO_SEM=pre_parada,juiz_objetivo cargo run -p zylos-exemplos --example 15_ablacoes
 ```
 
-Cada execução vira uma linha do registro de ablações (`target/ablacoes.jsonl`, ou `ZYLOS_ABLACAO_SAIDA`; sempre acrescenta), e o relatório lê o registro inteiro, então rodadas de modelos e dias diferentes se somam. A comparação (`zylos_agente::ablacao`) dá o acerto de cada braço com intervalo de Wilson e a diferença contra o completo com intervalo de Newcombe: **ajuda** ou **atrapalha** só quando o intervalo fica fora do zero, **sem diferença medida** quando cruza, e **poucos dados** abaixo de 20 execuções por braço. Também mostra a diferença de tokens e as falsas conclusões por execução (seção 4). Sem `ZYLOS_BOT` um roteiro faz o papel do modelo e o CI só confere o caminho. Ainda não rodado com modelos reais.
+Cada execução vira uma linha do registro de ablações (`target/ablacoes.jsonl`, ou `ZYLOS_ABLACAO_SAIDA`; sempre acrescenta), e o relatório lê o registro inteiro, então rodadas de modelos e dias diferentes se somam. A comparação (`zylos_agente::ablacao`) dá o acerto de cada braço com intervalo de Wilson e a diferença contra o completo com intervalo de Newcombe: **ajuda** ou **atrapalha** só quando o intervalo fica fora do zero, **sem diferença medida** quando cruza, e **poucos dados** abaixo de 20 execuções por braço. Também mostra a diferença de tokens e as falsas conclusões por execução (seção 4). Sem `ZYLOS_BOT` um roteiro faz o papel do modelo e o CI só confere o caminho.
+
+**Primeira rodada (06/12/2026, PC do Victor, GhostCLI):** `gpt-6-astra`, 2 repetições, 160 execuções em 17m53s, nenhum erro de provedor. O `z-ai/glm-5.3[1m]` devolveu 502 em todas as tentativas e ficou para depois.
+
+| sem | n | acerto % (IC95) | tokens | Δ acerto pp (IC95) | Δ tokens | conclusão |
+|---|---|---|---|---|---|---|
+| (completo) | 20 | 100,0 (83,9–100,0) | 2.799 | | | |
+| juiz_objetivo | 20 | 100,0 | 1.587 | 0,0 (−16,1 a 16,1) | 1.212 | sem diferença medida |
+| pre_parada | 20 | 100,0 | 1.470 | 0,0 (−16,1 a 16,1) | 1.329 | sem diferença medida |
+| observacoes_antigas | 20 | 100,0 | 1.526 | 0,0 (−16,1 a 16,1) | 1.272 | sem diferença medida |
+| experiencia | 20 | 100,0 | 1.551 | 0,0 (−16,1 a 16,1) | 1.248 | sem diferença medida |
+| catalogo_memoria | 20 | 100,0 | 1.675 | 0,0 (−16,1 a 16,1) | 1.124 | sem diferença medida |
+| limites_ambiente | 20 | 100,0 | 2.844 | 0,0 (−16,1 a 16,1) | −45 | sem diferença medida |
+| juiz_risco | 20 | 100,0 | 1.487 | 0,0 (−16,1 a 16,1) | 1.311 | sem diferença medida |
+
+Como ler: nenhuma falsa conclusão e acerto de 100% em todos os braços, então com 20 por braço não se vê efeito menor que ~16 pontos. O conjunto de 10 contas é fácil demais e não exercita a maior parte dos componentes: não há ferramenta de memória (experiência e catálogo ficam inertes), nem ferramenta sensível (juiz de risco inerte), nem arquivo mudado (verificação antes de parar inerte). A diferença de tokens também não fecha com isso: o completo e o "sem limites do ambiente" gastaram ~2.800, e os outros seis braços ~1.500, embora quase todos tenham os mesmos componentes ativos. Isso aponta para variação do próprio modelo (voltas a mais em alguns braços) e não para custo de um componente; falta gravar as voltas por execução para confirmar. Próximo passo: um conjunto de tarefas que exercite memória, arquivos e ações sensíveis, e uma segunda família de modelo.
 
 ## Ressalvas
 
