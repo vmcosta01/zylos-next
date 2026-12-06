@@ -20,7 +20,7 @@ struct Plugin;
 fn rodar(d: &Map<String, Value>) -> Result<Value, py::PyErr> {
     match d.get("funcao").and_then(Value::as_str) {
         Some("resolve_slice_indices") => fatias::resolve_slice_indices(d),
-        Some("sample_stride") => fatias::sample_stride(d),
+        Some("sample_stride") => fatias::passo_amostragem(d),
         Some("parse_volumes") => fatias::parse_volumes(d),
         Some("resolve_intensity") => intensidade::resolve_intensity(d),
         Some("intensity_text") => intensidade::intensity_text(d),
