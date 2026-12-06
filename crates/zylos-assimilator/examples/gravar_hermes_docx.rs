@@ -23,7 +23,7 @@ fn main() {
     let estilos = b64("estilos.docx");
     let mesclas = b64("mesclas.docx");
 
-    let mut entradas: Vec<Value> = vec![
+    let entradas: Vec<Value> = vec![
         // Casos válidos: 4 documentos x 3 modos = 12 entradas
         json!({"arquivo_b64": relatorio, "modo": "texto"}),
         json!({"arquivo_b64": relatorio, "modo": "estrutura"}),
