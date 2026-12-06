@@ -93,3 +93,4 @@ base64 = "0.22"
 [dev-dependencies]
 tempfile = { workspace = true }
 tokio-tungstenite = "0.24"
+zylos-modelo-falso = { path = "../../crates/zylos-modelo-falso" }
