@@ -1,6 +1,9 @@
 //! Cliente LSP: conversa com servidores de linguagem via stdio em quadros JSON-RPC.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+
+/// Limite máximo de documentos abertos no servidor LSP ao mesmo tempo.
+const LIMITE_ABERTOS: usize = 64;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -64,6 +67,8 @@ pub struct ClienteLsp {
     /// Última publicação ou mudança de progresso.
     ultimo_evento: Mutex<std::time::Instant>,
     _filho: Mutex<Option<tokio::process::Child>>,
+    /// Fila de documentos abertos (chave normalizada, uri original), do mais antigo ao mais recente.
+    abertos: Mutex<VecDeque<(String, String)>>,
 }
 
 impl ClienteLsp {
@@ -92,6 +97,7 @@ impl ClienteLsp {
             puxa_diagnosticos: AtomicBool::new(false),
             ultimo_evento: Mutex::new(std::time::Instant::now()),
             _filho: Mutex::new(filho),
+            abertos: Mutex::new(VecDeque::new()),
         });
 
         // Tarefa leitora: consume quadros até o fim do stream.
@@ -275,20 +281,55 @@ impl ClienteLsp {
         let uri = url::Url::from_file_path(caminho)
             .map_err(|_| "caminho inválido para uri".to_string())?
             .to_string();
-        self.textos
-            .lock()
-            .ok()
-            .map(|mut t| t.insert(chave_uri(&uri), texto.to_string()))
-            .ok_or("mutex travado (poisoned)")?;
-        let (primeira, versao) = {
+        let chave = chave_uri(&uri);
+
+        // Atualiza a fila de abertos e coleta os que devem ser fechados antes de qualquer await.
+        // Fila de uso (LRU), atualizada sob uma única trava e antes de qualquer await: os
+        // mapas dos documentos que saem são limpos aqui mesmo, para que outra chamada
+        // concorrente não veja um documento "meio fechado".
+        let (primeira, para_fechar) = {
+            let mut abertos = self
+                .abertos
+                .lock()
+                .map_err(|_| "mutex travado".to_string())?;
+            let ja_aberto = abertos.iter().any(|(k, _)| k == &chave);
+            abertos.retain(|(k, _)| k != &chave);
+            abertos.push_back((chave.clone(), uri.clone()));
+            let mut fechar = Vec::new();
+            while abertos.len() > LIMITE_ABERTOS {
+                // O atual está no fim: o da frente nunca é ele.
+                let Some((c, u)) = abertos.pop_front() else {
+                    break;
+                };
+                if let Ok(mut t) = self.textos.lock() {
+                    t.remove(&c);
+                }
+                if let Ok(mut d) = self.diagnosticos.lock() {
+                    d.remove(&c);
+                }
+                fechar.push(u);
+            }
+            if let Ok(mut t) = self.textos.lock() {
+                t.insert(chave.clone(), texto.to_string());
+            }
+            (!ja_aberto, fechar)
+        };
+        // A versão nunca volta para trás, nem depois de fechar e reabrir: assim uma
+        // publicação atrasada do texto antigo continua sendo descartada.
+        let versao = {
             let mut versoes = self
                 .versoes
                 .lock()
                 .map_err(|_| "mutex travado".to_string())?;
-            let v = versoes.entry(chave_uri(&uri)).or_insert(0);
+            let v = versoes.entry(chave).or_insert(0);
             *v += 1;
-            (*v == 1, *v)
+            *v
         };
+        for u in para_fechar {
+            let _ = self
+                .notificar("textDocument/didClose", json!({"textDocument": {"uri": u}}))
+                .await;
+        }
         if primeira {
             self.notificar(
                 "textDocument/didOpen",
@@ -548,18 +589,14 @@ impl ClienteLsp {
     /// Responde a pedidos originados no próprio servidor.
     async fn responder_pedido(&self, v: &Value, _raiz: &Path) {
         let metodo = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
-        let resultado = if metodo == "workspace/configuration" {
-            let n = v
-                .pointer("/params/items")
-                .and_then(|i| i.as_array())
-                .map(|a| a.len())
-                .unwrap_or(0);
-            json!(vec![Value::Null; n])
-        } else {
-            Value::Null
-        };
+        let params = v.get("params").cloned().unwrap_or(Value::Null);
         let id = v.get("id").cloned().unwrap_or(Value::Null);
-        let msg = json!({"jsonrpc": "2.0", "id": id, "result": resultado});
+        let msg = match resposta_a_pedido(metodo, &params) {
+            Ok(resultado) => json!({"jsonrpc": "2.0", "id": id, "result": resultado}),
+            Err((codigo, mensagem)) => {
+                json!({"jsonrpc": "2.0", "id": id, "error": {"code": codigo, "message": mensagem}})
+            }
+        };
         let mut w = self.escritor.lock().await;
         let _ = quadro::escrever_quadro(&mut *w, &msg).await;
     }
@@ -598,6 +635,11 @@ impl ClienteLsp {
         // O servidor pode escrever a mesma uri de outro jeito (no Windows, `c%3A` e letra
         // minúscula): a chave dos mapas é o caminho normalizado.
         let uri = chave_uri(&uri);
+        // Documento que já fechamos (limite de abertos): o servidor costuma publicar uma lista
+        // vazia ao fechar; guardar só faria o mapa crescer de novo.
+        if self.textos.lock().is_ok_and(|t| !t.contains_key(&uri)) {
+            return;
+        }
         // Publicação atrasada de uma versão anterior do texto (comum no Windows, onde o
         // servidor demora mais): ignorar, senão a resposta mostra erros já corrigidos.
         if let Some(publicada) = v.pointer("/params/version").and_then(|x| x.as_i64()) {
@@ -669,6 +711,83 @@ impl ClienteLsp {
 
 /// Chave dos mapas por arquivo: o caminho da uri `file:` normalizado (no Windows, sem
 /// diferença de maiúsculas e com `%3A` decodificado). Outras uris ficam como vieram.
+/// Decide o resultado ou erro para um pedido vindo do servidor (função pura).
+fn resposta_a_pedido(metodo: &str, params: &Value) -> Result<Value, (i64, String)> {
+    match metodo {
+        // Retorna uma lista de null com o mesmo tamanho de params.items
+        "workspace/configuration" => {
+            let n = params
+                .get("items")
+                .and_then(|i| i.as_array())
+                .map(|a| a.len())
+                .unwrap_or(0);
+            Ok(json!(vec![Value::Null; n]))
+        }
+        // O cliente não aplica edições solicitadas pelo servidor
+        "workspace/applyEdit" => Ok(json!({
+            "applied": false,
+            "failureReason": "o cliente não aplica edições do servidor"
+        })),
+        // window/showDocument exige campo success
+        "window/showDocument" => Ok(json!({"success": false})),
+        // workspace/workspaceFolders retorna null explicitamente
+        "workspace/workspaceFolders" => Ok(Value::Null),
+        // Métodos que aceitam result: null silenciosamente
+        "window/workDoneProgress/create"
+        | "client/registerCapability"
+        | "client/unregisterCapability"
+        | "window/showMessageRequest"
+        | "workspace/semanticTokens/refresh"
+        | "workspace/inlayHint/refresh"
+        | "workspace/codeLens/refresh"
+        | "workspace/diagnostic/refresh"
+        | "workspace/inlineValue/refresh" => Ok(Value::Null),
+        // Qualquer outro método é desconhecido e gera erro -32601
+        outro => Err((-32601, format!("método não suportado: {}", outro))),
+    }
+}
+
+#[cfg(test)]
+mod testes_pedidos {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn configuration_com_dois_itens() {
+        let params = json!({"items": [{"section": "a"}, {"section": "b"}]});
+        let res = resposta_a_pedido("workspace/configuration", &params).unwrap();
+        assert_eq!(res, json!([null, null]));
+    }
+
+    #[test]
+    fn apply_edit_retorna_nao_aplicado() {
+        let params = json!({});
+        let res = resposta_a_pedido("workspace/applyEdit", &params).unwrap();
+        assert_eq!(
+            res,
+            json!({
+                "applied": false,
+                "failureReason": "o cliente não aplica edições do servidor"
+            })
+        );
+    }
+
+    #[test]
+    fn metodo_desconhecido_gera_erro_32601() {
+        let params = json!({});
+        let err = resposta_a_pedido("metodo/inventado", &params).unwrap_err();
+        assert_eq!(err.0, -32601);
+        assert_eq!(err.1, "método não suportado: metodo/inventado");
+    }
+
+    #[test]
+    fn register_capability_retorna_null() {
+        let params = json!({});
+        let res = resposta_a_pedido("client/registerCapability", &params).unwrap();
+        assert_eq!(res, Value::Null);
+    }
+}
+
 pub(crate) fn chave_uri(uri: &str) -> String {
     let caminho = url::Url::parse(uri)
         .ok()
@@ -750,6 +869,93 @@ mod testes {
             .await
             .expect("diagnósticos");
         assert!(lista.is_empty(), "{lista:?} ({uri_arquivo})");
+        c.encerrar();
+        drop(c);
+        servidor.abort();
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
+    /// Passando do limite de documentos abertos, o mais antigo recebe didClose e sai dos mapas;
+    /// usar de novo reabre com didOpen, sem a versão voltar para trás.
+    #[tokio::test]
+    async fn limite_documentos_abertos() {
+        let (cliente_io, servidor_io) = duplex(1 << 20);
+        let (srv_ler, mut srv_esc) = tokio::io::split(servidor_io);
+        let (cli_ler, cli_esc) = tokio::io::split(cliente_io);
+        let pasta = std::env::temp_dir().join(format!("zylos-lsp-lim-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).expect("pasta");
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(String, String, i64)>();
+        let servidor = tokio::spawn(async move {
+            let mut ler = BufReader::new(srv_ler);
+            while let Ok(Some(v)) = quadro::ler_quadro(&mut ler).await {
+                let id = v.get("id").cloned();
+                let metodo = v.get("method").and_then(|m| m.as_str()).unwrap_or("");
+                if metodo == "initialize" {
+                    let r = json!({"jsonrpc":"2.0","id":id,"result":{"capabilities":{}}});
+                    let _ = quadro::escrever_quadro(&mut srv_esc, &r).await;
+                } else if metodo == "textDocument/didClose" || metodo == "textDocument/didOpen" {
+                    let uri = v
+                        .pointer("/params/textDocument/uri")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let versao = v
+                        .pointer("/params/textDocument/version")
+                        .and_then(|x| x.as_i64())
+                        .unwrap_or(0);
+                    let _ = tx.send((metodo.to_string(), uri, versao));
+                }
+            }
+        });
+        let c = ClienteLsp::conectar(cli_ler, cli_esc, &pasta, None)
+            .await
+            .expect("conectar");
+        let caminhos: Vec<_> = (0..=LIMITE_ABERTOS)
+            .map(|i| pasta.join(format!("arq_{i}.rs")))
+            .collect();
+        for caminho in &caminhos {
+            c.sincronizar(caminho, "fn main() {}\n", "rust")
+                .await
+                .expect("sincronizar");
+        }
+        let uri_primeiro = url::Url::from_file_path(&caminhos[0])
+            .expect("uri")
+            .to_string();
+        assert_eq!(c.textos.lock().expect("textos").len(), LIMITE_ABERTOS);
+        assert!(!c
+            .textos
+            .lock()
+            .expect("textos")
+            .contains_key(&chave_uri(&uri_primeiro)));
+        // Reusar o primeiro reabre com didOpen (versão maior que a antiga) e fecha o segundo.
+        c.sincronizar(&caminhos[0], "fn main() {}\n", "rust")
+            .await
+            .expect("reabrir");
+        let mut vistos = Vec::new();
+        while vistos.len() < LIMITE_ABERTOS + 4 {
+            match tokio::time::timeout(Duration::from_secs(5), rx.recv()).await {
+                Ok(Some(m)) => vistos.push(m),
+                _ => break,
+            }
+        }
+        let fechados: Vec<_> = vistos
+            .iter()
+            .filter(|(m, _, _)| m == "textDocument/didClose")
+            .map(|(_, u, _)| u.clone())
+            .collect();
+        let uri_segundo = url::Url::from_file_path(&caminhos[1])
+            .expect("uri")
+            .to_string();
+        assert_eq!(
+            fechados,
+            vec![uri_primeiro.clone(), uri_segundo],
+            "{vistos:?}"
+        );
+        let reaberturas = vistos
+            .iter()
+            .filter(|(m, u, _)| m == "textDocument/didOpen" && *u == uri_primeiro)
+            .map(|(_, _, v)| *v)
+            .collect::<Vec<_>>();
+        assert_eq!(reaberturas, vec![1, 2], "{vistos:?}");
         c.encerrar();
         drop(c);
         servidor.abort();
