@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-655 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+862 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 201 | runbook 78, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 38, POT 7, SOAR 17 |
-| Memória do projeto | 30 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 21 |
+| Operacionais | 203 | runbook 79, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 39, POT 7, SOAR 17 |
+| Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 63 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 4, auditoria 37 |
+| Plano e prova | 64 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 5, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 335 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 533 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -25,20 +25,20 @@ Obrigatórios da camada 5: todos presentes.
 - [Produto: o quê e por quê](#produto-o-quê-e-por-quê) (12)
 - [Arquitetura, estrutura e design](#arquitetura-estrutura-e-design) (10)
 - [Segurança e contratos](#segurança-e-contratos) (6)
-- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (8)
+- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (9)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (73)
-- [Operação: runbooks](#operação-runbooks) (84)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (79)
+- [Operação: runbooks](#operação-runbooks) (85)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (40)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (41)
 - [Operação: SOAR](#operação-soar) (15)
-- [Guias por tema](#guias-por-tema) (22)
+- [Guias por tema](#guias-por-tema) (28)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (77)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (134)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (86)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (306)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (45)
-- [Outros documentos](#outros-documentos) (4)
+- [Outros documentos](#outros-documentos) (15)
 
 ## Manifesto e regras do agente
 
@@ -102,6 +102,7 @@ Checklist de testes, métricas de agentes e resultados medidos.
 - [Zylos-Next Benchmarks](BENCHMARKS.md) · `docs/BENCHMARKS.md`
 - [Benchmark Release Profiles — ADR-011](BENCHMARK_RELEASE_PROFILES.md) · `docs/BENCHMARK_RELEASE_PROFILES.md`
 - [Benchmarks](benchmarks/README.md) · `docs/benchmarks/README.md`
+- [36.8 — paralelo × sequencial (20 skills sintéticas)](benchmarks/zylos-evolucao/modos.md) · `docs/benchmarks/zylos-evolucao/modos.md`
 - [Benchmark Template — Zylos-Next](../evals/benchmarks/TEMPLATE.md) · `evals/benchmarks/TEMPLATE.md`
 - [LLM-as-Judge Template — Zylos-Next](../evals/judges/TEMPLATE.md) · `evals/judges/TEMPLATE.md`
 - [Avaliação da busca (F22.6)](../evals/rag/RESULTADO.md) · `evals/rag/RESULTADO.md`
@@ -144,10 +145,16 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F15 — Aprovação única](handoffs/HANDOFF_F15.md) · `docs/handoffs/HANDOFF_F15.md`
 - [HANDOFF F16 — Identidade e isolamento por tenant](handoffs/HANDOFF_F16.md) · `docs/handoffs/HANDOFF_F16.md`
 - [HANDOFF F17 — Executar código sem Docker](handoffs/HANDOFF_F17.md) · `docs/handoffs/HANDOFF_F17.md`
+- [HANDOFF F18 — Estado persistente e gateway servindo o cockpit](handoffs/HANDOFF_F18.md) · `docs/handoffs/HANDOFF_F18.md`
 - [HANDOFF F19 — App desktop completo](handoffs/HANDOFF_F19.md) · `docs/handoffs/HANDOFF_F19.md`
 - [HANDOFF F21 — SOAR real de ponta a ponta](handoffs/HANDOFF_F21.md) · `docs/handoffs/HANDOFF_F21.md`
 - [HANDOFF F22 — Memória semântica local (ONNX)](handoffs/HANDOFF_F22.md) · `docs/handoffs/HANDOFF_F22.md`
+- [HANDOFF F23 — Cockpit sem casca](handoffs/HANDOFF_F23.md) · `docs/handoffs/HANDOFF_F23.md`
+- [HANDOFF F24 — Destino dos crates órfãos](handoffs/HANDOFF_F24.md) · `docs/handoffs/HANDOFF_F24.md`
 - [HANDOFF F28 — Provedores locais e integrações abertas](handoffs/HANDOFF_F28.md) · `docs/handoffs/HANDOFF_F28.md`
+- [HANDOFF F30 — Code mode](handoffs/HANDOFF_F30.md) · `docs/handoffs/HANDOFF_F30.md`
+- [HANDOFF F31 — Projetos com coordenador (lotes 1 e 2)](handoffs/HANDOFF_F31.md) · `docs/handoffs/HANDOFF_F31.md`
+- [HANDOFF F34 — 34.1 e 34.2 (P0)](handoffs/HANDOFF_F34.md) · `docs/handoffs/HANDOFF_F34.md`
 - [Handoff Fase 10 — Evolução do Cockpit v2 (Completa)](handoffs/HANDOFF_FASE10.md) · `docs/handoffs/HANDOFF_FASE10.md`
 - [HANDOFF — Fase 8: Audit Compliance & Advanced Governance](handoffs/HANDOFF_FASE8.md) · `docs/handoffs/HANDOFF_FASE8.md`
 - [Handoff Fase 9 — Cockpit v2 (Fases 1–4 Completas)](handoffs/HANDOFF_FASE9.md) · `docs/handoffs/HANDOFF_FASE9.md`
@@ -273,6 +280,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
 - [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md) · `runbooks/rb-zylos-memoria-semantica.md`
 - [RB-zylos-model-config: Runbook Operacional](../runbooks/rb-zylos-model-config.md) · `runbooks/rb-zylos-model-config.md`
+- [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](../runbooks/rb-zylos-servidor-mcp.md) · `runbooks/rb-zylos-servidor-mcp.md`
 - [RB-zylos-soar: SOAR como fluxo com gatilho de incidente (F21)](../runbooks/rb-zylos-soar.md) · `runbooks/rb-zylos-soar.md`
 - [RB-zylos-spaces: Runbook Operacional](../runbooks/rb-zylos-spaces.md) · `runbooks/rb-zylos-spaces.md`
 - [Runbook: Zylos Resolver — Resolução de Conflitos Multi-Agente](../runbooks/resolver-conflicts.md) · `runbooks/resolver-conflicts.md`
@@ -367,6 +375,7 @@ POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operac
 - [POP — Restart Seguro do Gateway (Procedimento Operacional Padrão)](../playbooks/pop-gateway-restart.md) · `playbooks/pop-gateway-restart.md`
 - [POP-Guardrail-Rule-Update — Atualização de Regras de Guardrail (T8.5.5)](../playbooks/pop-guardrail-rule-update.md) · `playbooks/pop-guardrail-rule-update.md`
 - [POP-Image-Optimization — Ícones, WebP e Lazy Loading do Cockpit](../playbooks/pop-image-optimization.md) · `playbooks/pop-image-optimization.md`
+- [POP — Conectar um Cliente MCP ao zylos (Procedimento Operacional Padrão)](../playbooks/pop-mcp-conectar-cliente.md) · `playbooks/pop-mcp-conectar-cliente.md`
 - [POP — Trocar o Modelo de Embeddings e Reindexar Coleções (Procedimento Operacional Padrão)](../playbooks/pop-memoria-trocar-modelo-reindexar.md) · `playbooks/pop-memoria-trocar-modelo-reindexar.md`
 - [POP-006: Fallback de Modelo Indisponível](../playbooks/pop-model-fallback.md) · `playbooks/pop-model-fallback.md`
 - [POP-003: Password Masking no Transcript](../playbooks/pop-password-masking.md) · `playbooks/pop-password-masking.md`
@@ -412,6 +421,8 @@ Documentação de referência de cada área do produto.
 
 - [Deployment Guide](DEPLOYMENT.md) · `docs/DEPLOYMENT.md`
 - [Roteiro: teste supervisionado da entrada remota (enigo)](ROTEIRO-TESTE-ENIGO.md) · `docs/ROTEIRO-TESTE-ENIGO.md`
+- [A2A no zylos (Agent2Agent 1.0)](a2a.md) · `docs/a2a.md`
+- [Agentes de código e ACP no zylos](acp.md) · `docs/acp.md`
 - [O agente do zylos](agente.md) · `docs/agente.md`
 - [Canais: o bot responde fora do cockpit](canais.md) · `docs/canais.md`
 - [Inventário das abas do cockpit](cockpit-abas.md) · `docs/cockpit-abas.md`
@@ -420,14 +431,18 @@ Documentação de referência de cada área do produto.
 - [Documentos e memória por significado (RAG)](documentos.md) · `docs/documentos.md`
 - [Empresa de agentes (F9)](empresa.md) · `docs/empresa.md`
 - [Execução de código (com e sem Docker)](execucao-codigo.md) · `docs/execucao-codigo.md`
+- [F39: os 7 itens urgentes (P0)](f39-urgentes.md) · `docs/f39-urgentes.md`
 - [Referência das ferramentas](ferramentas.md) · `docs/ferramentas.md`
 - [Fila de PRs do zylos (37.1)](fila-de-prs.md) · `docs/fila-de-prs.md`
 - [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
 - [Ganchos: regras que rodam sozinhas no laço do agente (F37.3)](ganchos.md) · `docs/ganchos.md`
+- [Integrações abertas: HTTP, OpenAPI e Composio](integracoes-abertas.md) · `docs/integracoes-abertas.md`
 - [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
 - [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
+- [O zylos como servidor MCP (F27A)](mcp.md) · `docs/mcp.md`
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
 - [Modelo e raciocínio no chat (F37.23 e F37.24)](modelo-e-raciocinio.md) · `docs/modelo-e-raciocinio.md`
+- [Orquestradores: herdr e Orca](orquestradores.md) · `docs/orquestradores.md`
 - [Provedores locais e fichas prontas](provedores-locais.md) · `docs/provedores-locais.md`
 - [Rastreador de sites (F7)](rastreador.md) · `docs/rastreador.md`
 - [Sandbox nativo do sistema (F17.10 a 17.12, item 32.5 do F32)](sandbox-nativo.md) · `docs/sandbox-nativo.md`
@@ -483,6 +498,11 @@ README de cada pacote do workspace.
 - [zylos-agent-shield](../crates/zylos-agent-shield/README.md) · `crates/zylos-agent-shield/README.md`
 - [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
 - [Origem](../crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md) · `crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_core/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_core/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md`
 - [zylos-audit-log](../crates/zylos-audit-log/README.md) · `crates/zylos-audit-log/README.md`
 - [zylos-auth](../crates/zylos-auth/README.md) · `crates/zylos-auth/README.md`
 - [zylos-browser-takeover](../crates/zylos-browser-takeover/README.md) · `crates/zylos-browser-takeover/README.md`
@@ -532,7 +552,6 @@ README de cada pacote do workspace.
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
-- [zylos-hermes-adapter](../crates/zylos-hermes-adapter/README.md) · `crates/zylos-hermes-adapter/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
 - [zylos-live-comm](../crates/zylos-live-comm/README.md) · `crates/zylos-live-comm/README.md`
@@ -543,6 +562,11 @@ README de cada pacote do workspace.
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
 - [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-mhs/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-mhs/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-nifti/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-nifti/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-shared/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-shared/NOTICE.md`
 - [zylos-search-mcp](../crates/zylos-search-mcp/README.md) · `crates/zylos-search-mcp/README.md`
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
 - [zylos-skills](../crates/zylos-skills/README.md) · `crates/zylos-skills/README.md`
@@ -560,6 +584,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de Gaps: Runbooks & Playbooks Zylos-Next vs. Melhores Práticas de Mercado](GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md) · `docs/GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md`
 - [Relatório de Engenharia Reversa: Morphic AI Search Engine](MORPHIC_REVERSE_ENGINEERING_REPORT.md) · `docs/MORPHIC_REVERSE_ENGINEERING_REPORT.md`
 - [Plano Suplementar de Correção de Gaps — Zylos-Next v6.0](SUPPLEMENTAL_GAP_CORRECTION_PLAN.md) · `docs/SUPPLEMENTAL_GAP_CORRECTION_PLAN.md`
+- [QwenLM/Qwen-MM-Plugins — relatório espectro](reverse-engineering/QwenLM__Qwen-MM-Plugins-report.md) · `docs/reverse-engineering/QwenLM__Qwen-MM-Plugins-report.md`
 - [affectUI (site e repositório): leitura factual](reverse-engineering/affectui-web.md) · `docs/reverse-engineering/affectui-web.md`
 - [agency-agents — descrição factual (engenharia reversa por leitura de fonte)](reverse-engineering/agency-agents-report.md) · `docs/reverse-engineering/agency-agents-report.md`
 - [Relatório de engenharia reversa por leitura: vercel-labs/agent-browser](reverse-engineering/agent-browser-report.md) · `docs/reverse-engineering/agent-browser-report.md`
@@ -581,6 +606,176 @@ Engenharia reversa e comparação com os concorrentes.
 - [Bots prontos dos concorrentes: catálogo para o zylos (2026-12-02)](reverse-engineering/bots-prontos-2026-12-02.md) · `docs/reverse-engineering/bots-prontos-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: boxlite-ai/boxlite](reverse-engineering/boxlite-report.md) · `docs/reverse-engineering/boxlite-report.md`
 - [Engenharia Reversa: browser-use](reverse-engineering/browser-use-report.md) · `docs/reverse-engineering/browser-use-report.md`
+- [agentgateway/agentgateway — relatório espectro](reverse-engineering/catalogo/agentgateway__agentgateway-report.md) · `docs/reverse-engineering/catalogo/agentgateway__agentgateway-report.md`
+- [agentscope-ai/agentscope — relatório espectro](reverse-engineering/catalogo/agentscope-ai__agentscope-report.md) · `docs/reverse-engineering/catalogo/agentscope-ai__agentscope-report.md`
+- [ai-openshell/openshell — relatório espectro](reverse-engineering/catalogo/ai-openshell__openshell-report.md) · `docs/reverse-engineering/catalogo/ai-openshell__openshell-report.md`
+- [andrewyng/openworker — relatório espectro](reverse-engineering/catalogo/andrewyng__openworker-report.md) · `docs/reverse-engineering/catalogo/andrewyng__openworker-report.md`
+- [banteg/takopi — relatório espectro](reverse-engineering/catalogo/banteg__takopi-report.md) · `docs/reverse-engineering/catalogo/banteg__takopi-report.md`
+- [barnett-studios/cxpak — relatório espectro](reverse-engineering/catalogo/barnett-studios__cxpak-report.md) · `docs/reverse-engineering/catalogo/barnett-studios__cxpak-report.md`
+- [browser-use/terminal — relatório espectro](reverse-engineering/catalogo/browser-use__terminal-report.md) · `docs/reverse-engineering/catalogo/browser-use__terminal-report.md`
+- [deepseek-ai/deepseek-harness — relatório espectro](reverse-engineering/catalogo/deepseek-ai__deepseek-harness-report.md) · `docs/reverse-engineering/catalogo/deepseek-ai__deepseek-harness-report.md`
+- [entireio/cli — relatório espectro](reverse-engineering/catalogo/entireio__cli-report.md) · `docs/reverse-engineering/catalogo/entireio__cli-report.md`
+- [Itens F39 — lista consolidada](reverse-engineering/catalogo/f39-consolidado.md) · `docs/reverse-engineering/catalogo/f39-consolidado.md`
+- [ferax564/codixing — relatório espectro](reverse-engineering/catalogo/ferax564__codixing-report.md) · `docs/reverse-engineering/catalogo/ferax564__codixing-report.md`
+- [headroomlabs-ai/headroom — relatório espectro](reverse-engineering/catalogo/headroomlabs-ai__headroom-report.md) · `docs/reverse-engineering/catalogo/headroomlabs-ai__headroom-report.md`
+- [hmbown/codewhale — relatório espectro](reverse-engineering/catalogo/hmbown__codewhale-report.md) · `docs/reverse-engineering/catalogo/hmbown__codewhale-report.md`
+- [infinri/writ — relatório espectro](reverse-engineering/catalogo/infinri__writ-report.md) · `docs/reverse-engineering/catalogo/infinri__writ-report.md`
+- [intelligencedev/manifold — relatório espectro](reverse-engineering/catalogo/intelligencedev__manifold-report.md) · `docs/reverse-engineering/catalogo/intelligencedev__manifold-report.md`
+- [jcodesmore/ai-website-cloner-template — relatório espectro](reverse-engineering/catalogo/jcodesmore__ai-website-cloner-template-report.md) · `docs/reverse-engineering/catalogo/jcodesmore__ai-website-cloner-template-report.md`
+- [josephschmitt/monocle — relatório espectro](reverse-engineering/catalogo/josephschmitt__monocle-report.md) · `docs/reverse-engineering/catalogo/josephschmitt__monocle-report.md`
+- [Catálogo — links 001 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-001.md) · `docs/reverse-engineering/catalogo/links-001.md`
+- [Catálogo — links 002 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-002.md) · `docs/reverse-engineering/catalogo/links-002.md`
+- [Catálogo — links 003 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-003.md) · `docs/reverse-engineering/catalogo/links-003.md`
+- [Catálogo — links 004 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-004.md) · `docs/reverse-engineering/catalogo/links-004.md`
+- [Catálogo — links 005 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-005.md) · `docs/reverse-engineering/catalogo/links-005.md`
+- [Catálogo — links 006 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-006.md) · `docs/reverse-engineering/catalogo/links-006.md`
+- [Catálogo — links 007 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-007.md) · `docs/reverse-engineering/catalogo/links-007.md`
+- [Catálogo — links 008 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-008.md) · `docs/reverse-engineering/catalogo/links-008.md`
+- [Catálogo — links 009 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-009.md) · `docs/reverse-engineering/catalogo/links-009.md`
+- [Catálogo — links 010 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-010.md) · `docs/reverse-engineering/catalogo/links-010.md`
+- [Catálogo — links 011 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-011.md) · `docs/reverse-engineering/catalogo/links-011.md`
+- [Catálogo — links 012 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-012.md) · `docs/reverse-engineering/catalogo/links-012.md`
+- [Catálogo — links 013 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-013.md) · `docs/reverse-engineering/catalogo/links-013.md`
+- [Catálogo — links 014 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-014.md) · `docs/reverse-engineering/catalogo/links-014.md`
+- [Catálogo — links 015 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-015.md) · `docs/reverse-engineering/catalogo/links-015.md`
+- [Catálogo — links 016 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-016.md) · `docs/reverse-engineering/catalogo/links-016.md`
+- [Catálogo — links 017 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-017.md) · `docs/reverse-engineering/catalogo/links-017.md`
+- [Catálogo — links 018 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-018.md) · `docs/reverse-engineering/catalogo/links-018.md`
+- [Catálogo — links 019 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-019.md) · `docs/reverse-engineering/catalogo/links-019.md`
+- [Catálogo — links 020 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-020.md) · `docs/reverse-engineering/catalogo/links-020.md`
+- [Catálogo — links 021 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-021.md) · `docs/reverse-engineering/catalogo/links-021.md`
+- [Catálogo — links 022 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-022.md) · `docs/reverse-engineering/catalogo/links-022.md`
+- [Catálogo — links 023 (sites, artigos, discussões e papers)](reverse-engineering/catalogo/links-023.md) · `docs/reverse-engineering/catalogo/links-023.md`
+- [Catálogo — lote 001](reverse-engineering/catalogo/lote-001.md) · `docs/reverse-engineering/catalogo/lote-001.md`
+- [Catálogo — lote 002](reverse-engineering/catalogo/lote-002.md) · `docs/reverse-engineering/catalogo/lote-002.md`
+- [Catálogo — lote 003](reverse-engineering/catalogo/lote-003.md) · `docs/reverse-engineering/catalogo/lote-003.md`
+- [Catálogo — lote 004](reverse-engineering/catalogo/lote-004.md) · `docs/reverse-engineering/catalogo/lote-004.md`
+- [Catálogo — lote 005](reverse-engineering/catalogo/lote-005.md) · `docs/reverse-engineering/catalogo/lote-005.md`
+- [Catálogo — lote 006](reverse-engineering/catalogo/lote-006.md) · `docs/reverse-engineering/catalogo/lote-006.md`
+- [Catálogo — lote 007](reverse-engineering/catalogo/lote-007.md) · `docs/reverse-engineering/catalogo/lote-007.md`
+- [Catálogo — lote 008](reverse-engineering/catalogo/lote-008.md) · `docs/reverse-engineering/catalogo/lote-008.md`
+- [Catálogo — lote 009](reverse-engineering/catalogo/lote-009.md) · `docs/reverse-engineering/catalogo/lote-009.md`
+- [Catálogo — lote 010](reverse-engineering/catalogo/lote-010.md) · `docs/reverse-engineering/catalogo/lote-010.md`
+- [Catálogo — lote 011](reverse-engineering/catalogo/lote-011.md) · `docs/reverse-engineering/catalogo/lote-011.md`
+- [Catálogo — lote 012](reverse-engineering/catalogo/lote-012.md) · `docs/reverse-engineering/catalogo/lote-012.md`
+- [Catálogo — lote 013](reverse-engineering/catalogo/lote-013.md) · `docs/reverse-engineering/catalogo/lote-013.md`
+- [Catálogo — lote 014](reverse-engineering/catalogo/lote-014.md) · `docs/reverse-engineering/catalogo/lote-014.md`
+- [Catálogo — lote 015](reverse-engineering/catalogo/lote-015.md) · `docs/reverse-engineering/catalogo/lote-015.md`
+- [Catálogo — lote 016](reverse-engineering/catalogo/lote-016.md) · `docs/reverse-engineering/catalogo/lote-016.md`
+- [Catálogo — lote 017](reverse-engineering/catalogo/lote-017.md) · `docs/reverse-engineering/catalogo/lote-017.md`
+- [Catálogo — lote 018](reverse-engineering/catalogo/lote-018.md) · `docs/reverse-engineering/catalogo/lote-018.md`
+- [Catálogo — lote 019](reverse-engineering/catalogo/lote-019.md) · `docs/reverse-engineering/catalogo/lote-019.md`
+- [Catálogo — lote 020](reverse-engineering/catalogo/lote-020.md) · `docs/reverse-engineering/catalogo/lote-020.md`
+- [Catálogo — lote 021](reverse-engineering/catalogo/lote-021.md) · `docs/reverse-engineering/catalogo/lote-021.md`
+- [Catálogo — lote 022](reverse-engineering/catalogo/lote-022.md) · `docs/reverse-engineering/catalogo/lote-022.md`
+- [Catálogo — lote 023](reverse-engineering/catalogo/lote-023.md) · `docs/reverse-engineering/catalogo/lote-023.md`
+- [Catálogo — lote 024](reverse-engineering/catalogo/lote-024.md) · `docs/reverse-engineering/catalogo/lote-024.md`
+- [Catálogo — lote 025](reverse-engineering/catalogo/lote-025.md) · `docs/reverse-engineering/catalogo/lote-025.md`
+- [Catálogo — lote 026](reverse-engineering/catalogo/lote-026.md) · `docs/reverse-engineering/catalogo/lote-026.md`
+- [Catálogo — lote 027](reverse-engineering/catalogo/lote-027.md) · `docs/reverse-engineering/catalogo/lote-027.md`
+- [Catálogo — lote 028](reverse-engineering/catalogo/lote-028.md) · `docs/reverse-engineering/catalogo/lote-028.md`
+- [Catálogo — lote 029](reverse-engineering/catalogo/lote-029.md) · `docs/reverse-engineering/catalogo/lote-029.md`
+- [Catálogo — lote 030](reverse-engineering/catalogo/lote-030.md) · `docs/reverse-engineering/catalogo/lote-030.md`
+- [Catálogo — lote 031](reverse-engineering/catalogo/lote-031.md) · `docs/reverse-engineering/catalogo/lote-031.md`
+- [Catálogo — lote 032](reverse-engineering/catalogo/lote-032.md) · `docs/reverse-engineering/catalogo/lote-032.md`
+- [Catálogo — lote 033](reverse-engineering/catalogo/lote-033.md) · `docs/reverse-engineering/catalogo/lote-033.md`
+- [Catálogo — lote 034](reverse-engineering/catalogo/lote-034.md) · `docs/reverse-engineering/catalogo/lote-034.md`
+- [Catálogo — lote 035](reverse-engineering/catalogo/lote-035.md) · `docs/reverse-engineering/catalogo/lote-035.md`
+- [Catálogo — lote 036](reverse-engineering/catalogo/lote-036.md) · `docs/reverse-engineering/catalogo/lote-036.md`
+- [Catálogo — lote 037](reverse-engineering/catalogo/lote-037.md) · `docs/reverse-engineering/catalogo/lote-037.md`
+- [Catálogo — lote 038](reverse-engineering/catalogo/lote-038.md) · `docs/reverse-engineering/catalogo/lote-038.md`
+- [Catálogo — lote 039](reverse-engineering/catalogo/lote-039.md) · `docs/reverse-engineering/catalogo/lote-039.md`
+- [Catálogo — lote 040](reverse-engineering/catalogo/lote-040.md) · `docs/reverse-engineering/catalogo/lote-040.md`
+- [Catálogo — lote 041](reverse-engineering/catalogo/lote-041.md) · `docs/reverse-engineering/catalogo/lote-041.md`
+- [Catálogo — lote 042](reverse-engineering/catalogo/lote-042.md) · `docs/reverse-engineering/catalogo/lote-042.md`
+- [Catálogo — lote 043](reverse-engineering/catalogo/lote-043.md) · `docs/reverse-engineering/catalogo/lote-043.md`
+- [Catálogo — lote 044](reverse-engineering/catalogo/lote-044.md) · `docs/reverse-engineering/catalogo/lote-044.md`
+- [Catálogo — lote 045](reverse-engineering/catalogo/lote-045.md) · `docs/reverse-engineering/catalogo/lote-045.md`
+- [Catálogo — lote 046](reverse-engineering/catalogo/lote-046.md) · `docs/reverse-engineering/catalogo/lote-046.md`
+- [Catálogo — lote 047](reverse-engineering/catalogo/lote-047.md) · `docs/reverse-engineering/catalogo/lote-047.md`
+- [Catálogo — lote 048](reverse-engineering/catalogo/lote-048.md) · `docs/reverse-engineering/catalogo/lote-048.md`
+- [Catálogo — lote 049](reverse-engineering/catalogo/lote-049.md) · `docs/reverse-engineering/catalogo/lote-049.md`
+- [Catálogo — lote 050](reverse-engineering/catalogo/lote-050.md) · `docs/reverse-engineering/catalogo/lote-050.md`
+- [Catálogo — lote 051](reverse-engineering/catalogo/lote-051.md) · `docs/reverse-engineering/catalogo/lote-051.md`
+- [Catálogo — lote 052](reverse-engineering/catalogo/lote-052.md) · `docs/reverse-engineering/catalogo/lote-052.md`
+- [Catálogo — lote 053](reverse-engineering/catalogo/lote-053.md) · `docs/reverse-engineering/catalogo/lote-053.md`
+- [Catálogo — lote 054](reverse-engineering/catalogo/lote-054.md) · `docs/reverse-engineering/catalogo/lote-054.md`
+- [Catálogo — lote 055](reverse-engineering/catalogo/lote-055.md) · `docs/reverse-engineering/catalogo/lote-055.md`
+- [Catálogo — lote 056](reverse-engineering/catalogo/lote-056.md) · `docs/reverse-engineering/catalogo/lote-056.md`
+- [Catálogo — lote 057](reverse-engineering/catalogo/lote-057.md) · `docs/reverse-engineering/catalogo/lote-057.md`
+- [Catálogo — lote 058](reverse-engineering/catalogo/lote-058.md) · `docs/reverse-engineering/catalogo/lote-058.md`
+- [Catálogo — lote 059](reverse-engineering/catalogo/lote-059.md) · `docs/reverse-engineering/catalogo/lote-059.md`
+- [Catálogo — lote 060](reverse-engineering/catalogo/lote-060.md) · `docs/reverse-engineering/catalogo/lote-060.md`
+- [Catálogo — lote 061](reverse-engineering/catalogo/lote-061.md) · `docs/reverse-engineering/catalogo/lote-061.md`
+- [Catálogo — lote 062](reverse-engineering/catalogo/lote-062.md) · `docs/reverse-engineering/catalogo/lote-062.md`
+- [Catálogo — lote 063](reverse-engineering/catalogo/lote-063.md) · `docs/reverse-engineering/catalogo/lote-063.md`
+- [Catálogo — lote 064](reverse-engineering/catalogo/lote-064.md) · `docs/reverse-engineering/catalogo/lote-064.md`
+- [Catálogo — lote 065](reverse-engineering/catalogo/lote-065.md) · `docs/reverse-engineering/catalogo/lote-065.md`
+- [Catálogo — lote 066](reverse-engineering/catalogo/lote-066.md) · `docs/reverse-engineering/catalogo/lote-066.md`
+- [Catálogo — lote 067](reverse-engineering/catalogo/lote-067.md) · `docs/reverse-engineering/catalogo/lote-067.md`
+- [Catálogo — lote 068](reverse-engineering/catalogo/lote-068.md) · `docs/reverse-engineering/catalogo/lote-068.md`
+- [Catálogo — lote 069](reverse-engineering/catalogo/lote-069.md) · `docs/reverse-engineering/catalogo/lote-069.md`
+- [Catálogo — lote 070](reverse-engineering/catalogo/lote-070.md) · `docs/reverse-engineering/catalogo/lote-070.md`
+- [Catálogo — lote 071](reverse-engineering/catalogo/lote-071.md) · `docs/reverse-engineering/catalogo/lote-071.md`
+- [Catálogo — lote 072](reverse-engineering/catalogo/lote-072.md) · `docs/reverse-engineering/catalogo/lote-072.md`
+- [Catálogo — lote 073](reverse-engineering/catalogo/lote-073.md) · `docs/reverse-engineering/catalogo/lote-073.md`
+- [Catálogo — lote 074](reverse-engineering/catalogo/lote-074.md) · `docs/reverse-engineering/catalogo/lote-074.md`
+- [Catálogo — lote 075](reverse-engineering/catalogo/lote-075.md) · `docs/reverse-engineering/catalogo/lote-075.md`
+- [Catálogo — lote 076](reverse-engineering/catalogo/lote-076.md) · `docs/reverse-engineering/catalogo/lote-076.md`
+- [Catálogo — lote 077](reverse-engineering/catalogo/lote-077.md) · `docs/reverse-engineering/catalogo/lote-077.md`
+- [Catálogo — lote 078](reverse-engineering/catalogo/lote-078.md) · `docs/reverse-engineering/catalogo/lote-078.md`
+- [Catálogo — lote 079](reverse-engineering/catalogo/lote-079.md) · `docs/reverse-engineering/catalogo/lote-079.md`
+- [Catálogo — lote 080](reverse-engineering/catalogo/lote-080.md) · `docs/reverse-engineering/catalogo/lote-080.md`
+- [Catálogo — lote 081](reverse-engineering/catalogo/lote-081.md) · `docs/reverse-engineering/catalogo/lote-081.md`
+- [Catálogo — lote 082](reverse-engineering/catalogo/lote-082.md) · `docs/reverse-engineering/catalogo/lote-082.md`
+- [Catálogo — lote 083](reverse-engineering/catalogo/lote-083.md) · `docs/reverse-engineering/catalogo/lote-083.md`
+- [Catálogo — lote 084](reverse-engineering/catalogo/lote-084.md) · `docs/reverse-engineering/catalogo/lote-084.md`
+- [Catálogo — lote 085](reverse-engineering/catalogo/lote-085.md) · `docs/reverse-engineering/catalogo/lote-085.md`
+- [Catálogo — lote 086](reverse-engineering/catalogo/lote-086.md) · `docs/reverse-engineering/catalogo/lote-086.md`
+- [Catálogo — lote 087](reverse-engineering/catalogo/lote-087.md) · `docs/reverse-engineering/catalogo/lote-087.md`
+- [Catálogo — lote 088](reverse-engineering/catalogo/lote-088.md) · `docs/reverse-engineering/catalogo/lote-088.md`
+- [Catálogo — lote 089](reverse-engineering/catalogo/lote-089.md) · `docs/reverse-engineering/catalogo/lote-089.md`
+- [Catálogo — lote 090](reverse-engineering/catalogo/lote-090.md) · `docs/reverse-engineering/catalogo/lote-090.md`
+- [Catálogo — lote 091](reverse-engineering/catalogo/lote-091.md) · `docs/reverse-engineering/catalogo/lote-091.md`
+- [Catálogo — lote 092](reverse-engineering/catalogo/lote-092.md) · `docs/reverse-engineering/catalogo/lote-092.md`
+- [Catálogo — lote 093](reverse-engineering/catalogo/lote-093.md) · `docs/reverse-engineering/catalogo/lote-093.md`
+- [Catálogo — lote 094](reverse-engineering/catalogo/lote-094.md) · `docs/reverse-engineering/catalogo/lote-094.md`
+- [Catálogo — lote 095](reverse-engineering/catalogo/lote-095.md) · `docs/reverse-engineering/catalogo/lote-095.md`
+- [Catálogo — lote 096](reverse-engineering/catalogo/lote-096.md) · `docs/reverse-engineering/catalogo/lote-096.md`
+- [Catálogo — lote 097](reverse-engineering/catalogo/lote-097.md) · `docs/reverse-engineering/catalogo/lote-097.md`
+- [Catálogo — lote 098](reverse-engineering/catalogo/lote-098.md) · `docs/reverse-engineering/catalogo/lote-098.md`
+- [Catálogo — lote 099](reverse-engineering/catalogo/lote-099.md) · `docs/reverse-engineering/catalogo/lote-099.md`
+- [Catálogo — lote 801](reverse-engineering/catalogo/lote-801.md) · `docs/reverse-engineering/catalogo/lote-801.md`
+- [Catálogo — lote 802](reverse-engineering/catalogo/lote-802.md) · `docs/reverse-engineering/catalogo/lote-802.md`
+- [Catálogo — lote 803](reverse-engineering/catalogo/lote-803.md) · `docs/reverse-engineering/catalogo/lote-803.md`
+- [Catálogo — lote 804](reverse-engineering/catalogo/lote-804.md) · `docs/reverse-engineering/catalogo/lote-804.md`
+- [Catálogo — lote 805](reverse-engineering/catalogo/lote-805.md) · `docs/reverse-engineering/catalogo/lote-805.md`
+- [Catálogo — lote 806](reverse-engineering/catalogo/lote-806.md) · `docs/reverse-engineering/catalogo/lote-806.md`
+- [Catálogo — lote 807](reverse-engineering/catalogo/lote-807.md) · `docs/reverse-engineering/catalogo/lote-807.md`
+- [Catálogo — lote 808](reverse-engineering/catalogo/lote-808.md) · `docs/reverse-engineering/catalogo/lote-808.md`
+- [Catálogo — lote 809](reverse-engineering/catalogo/lote-809.md) · `docs/reverse-engineering/catalogo/lote-809.md`
+- [Catálogo — lote 810](reverse-engineering/catalogo/lote-810.md) · `docs/reverse-engineering/catalogo/lote-810.md`
+- [Catálogo — lote 811](reverse-engineering/catalogo/lote-811.md) · `docs/reverse-engineering/catalogo/lote-811.md`
+- [Catálogo — lote 812](reverse-engineering/catalogo/lote-812.md) · `docs/reverse-engineering/catalogo/lote-812.md`
+- [Catálogo — lote extra 02 (pedidos diretos)](reverse-engineering/catalogo/lote-extra-02.md) · `docs/reverse-engineering/catalogo/lote-extra-02.md`
+- [Catálogo — lote extra 03 (pedidos diretos: relatórios completos e retriagem)](reverse-engineering/catalogo/lote-extra-03.md) · `docs/reverse-engineering/catalogo/lote-extra-03.md`
+- [Catálogo — lote extra 04 (clonagem de sites)](reverse-engineering/catalogo/lote-extra-04.md) · `docs/reverse-engineering/catalogo/lote-extra-04.md`
+- [mahanaicoach/ai-site-cloner — relatório espectro](reverse-engineering/catalogo/mahanaicoach__ai-site-cloner-report.md) · `docs/reverse-engineering/catalogo/mahanaicoach__ai-site-cloner-report.md`
+- [memodb-io/memobase — relatório espectro](reverse-engineering/catalogo/memodb-io__memobase-report.md) · `docs/reverse-engineering/catalogo/memodb-io__memobase-report.md`
+- [microsoft/agent-governance-toolkit — relatório espectro](reverse-engineering/catalogo/microsoft__agent-governance-toolkit-report.md) · `docs/reverse-engineering/catalogo/microsoft__agent-governance-toolkit-report.md`
+- [microsoft/llmlingua — relatório espectro](reverse-engineering/catalogo/microsoft__llmlingua-report.md) · `docs/reverse-engineering/catalogo/microsoft__llmlingua-report.md`
+- [mistralai/mistral-vibe — relatório espectro](reverse-engineering/catalogo/mistralai__mistral-vibe-report.md) · `docs/reverse-engineering/catalogo/mistralai__mistral-vibe-report.md`
+- [mostlygeek/llama-swap — relatório espectro](reverse-engineering/catalogo/mostlygeek__llama-swap-report.md) · `docs/reverse-engineering/catalogo/mostlygeek__llama-swap-report.md`
+- [open-multi-agent/open-multi-agent — relatório espectro](reverse-engineering/catalogo/open-multi-agent__open-multi-agent-report.md) · `docs/reverse-engineering/catalogo/open-multi-agent__open-multi-agent-report.md`
+- [ordewell/ordewell — relatório espectro](reverse-engineering/catalogo/ordewell__ordewell-report.md) · `docs/reverse-engineering/catalogo/ordewell__ordewell-report.md`
+- [primeintellect-ai/prime-agent — relatório espectro](reverse-engineering/catalogo/primeintellect-ai__prime-agent-report.md) · `docs/reverse-engineering/catalogo/primeintellect-ai__prime-agent-report.md`
+- [QwenLM/Qwen-MM-Plugins — relatório espectro](reverse-engineering/catalogo/qwenlm__qwen-mm-plugins-report.md) · `docs/reverse-engineering/catalogo/qwenlm__qwen-mm-plugins-report.md`
+- [shvmvrshny/memex — relatório espectro](reverse-engineering/catalogo/shvmvrshny__memex-report.md) · `docs/reverse-engineering/catalogo/shvmvrshny__memex-report.md`
+- [smartcomputer-ai/agent-os — relatório espectro](reverse-engineering/catalogo/smartcomputer-ai__agent-os-report.md) · `docs/reverse-engineering/catalogo/smartcomputer-ai__agent-os-report.md`
+- [temporalio/temporal — relatório espectro](reverse-engineering/catalogo/temporalio__temporal-report.md) · `docs/reverse-engineering/catalogo/temporalio__temporal-report.md`
+- [topoteretes/cognee-rs — relatório espectro](reverse-engineering/catalogo/topoteretes__cognee-rs-report.md) · `docs/reverse-engineering/catalogo/topoteretes__cognee-rs-report.md`
+- [triggerdotdev/trigger.dev — relatório espectro](reverse-engineering/catalogo/triggerdotdev__trigger.dev-report.md) · `docs/reverse-engineering/catalogo/triggerdotdev__trigger.dev-report.md`
+- [zjunlp/lightrsi (TokenPilot) — relatório espectro](reverse-engineering/catalogo/zjunlp__lightrsi-report.md) · `docs/reverse-engineering/catalogo/zjunlp__lightrsi-report.md`
 - [Relatório de engenharia reversa por leitura: anthropics/claude-code-action](reverse-engineering/claude-code-action-report.md) · `docs/reverse-engineering/claude-code-action-report.md`
 - [O que o Claude Code faz e o zylos ainda não faz (2026-12-03)](reverse-engineering/claude-code-paridade-2026-12-03.md) · `docs/reverse-engineering/claude-code-paridade-2026-12-03.md`
 - [Relatório de engenharia reversa por leitura: nyldn/claude-octopus](reverse-engineering/claude-octopus-report.md) · `docs/reverse-engineering/claude-octopus-report.md`
@@ -646,6 +841,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: SoMarkAI/OXR](reverse-engineering/oxr-report.md) · `docs/reverse-engineering/oxr-report.md`
 - [Relatório de engenharia reversa por leitura: pacote de método (backnotprop/pstack, caldoai/skills, mattpocock/skills, DeadInternetStudios/100x-engineer-skill, shadcn/improve)](reverse-engineering/pacote-metodo-report.md) · `docs/reverse-engineering/pacote-metodo-report.md`
 - [Paperclip (paperclipai/paperclip): descrição factual](reverse-engineering/paperclip-report.md) · `docs/reverse-engineering/paperclip-report.md`
+- [Papers e artigos de 2026-12-04: o que o zylos deve implementar](reverse-engineering/papers-2026-12-04.md) · `docs/reverse-engineering/papers-2026-12-04.md`
 - [picoclaw: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/picoclaw-report.md) · `docs/reverse-engineering/picoclaw-report.md`
 - [ponytail: relatório factual de engenharia reversa](reverse-engineering/ponytail-report.md) · `docs/reverse-engineering/ponytail-report.md`
 - [Relatório de engenharia reversa por leitura: HKUDS/RAG-Anything](reverse-engineering/rag-anything-report.md) · `docs/reverse-engineering/rag-anything-report.md`
@@ -782,5 +978,16 @@ Arquivos que ainda não têm seção própria.
 
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
+- [APP_FLOW — F29 Celular](f29-celular/APP_FLOW.md) · `docs/f29-celular/APP_FLOW.md`
+- [Arquitetura — F29 Celular](f29-celular/ARQUITETURA.md) · `docs/f29-celular/ARQUITETURA.md`
+- [Decisões — F29 Celular (ADRs)](f29-celular/DECISOES.md) · `docs/f29-celular/DECISOES.md`
+- [Plano de implementação — F29 Celular](f29-celular/PLANO.md) · `docs/f29-celular/PLANO.md`
+- [PRD — F29 Celular (app Android ligado ao desktop e bots no celular)](f29-celular/PRD.md) · `docs/f29-celular/PRD.md`
+- [Revisão A — juiz z-ai/glm-5.3 (GhostCLI), rodada 1](f29-celular/REVISAO-A.md) · `docs/f29-celular/REVISAO-A.md`
+- [Revisão B — juiz gpt-6-astra (GhostCLI), lote B (29.B1–B6)](f29-celular/REVISAO-B.md) · `docs/f29-celular/REVISAO-B.md`
+- [Revisão do lote C (juiz ≠ autor)](f29-celular/REVISAO-C.md) · `docs/f29-celular/REVISAO-C.md`
+- [Segurança — F29 Celular (camada zero)](f29-celular/SEGURANCA.md) · `docs/f29-celular/SEGURANCA.md`
+- [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
+- [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

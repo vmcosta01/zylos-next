@@ -106,10 +106,35 @@ Com `<pasta de dados>/prs/config.json` presente, o gateway liga a fila:
   acesso ao gateway poderia aprovar o próprio PR. O sim vem da CLI ou do botão no Telegram.
 - Simular não muda nada: nem o estado, nem avisos, nem comentários.
 
+## Revisor de conflito
+
+Quando um PR tem conflito de lógica (no teste do lote ou na hora do merge), a fila lê os trechos
+em conflito sem mexer na pasta da fila (`git merge-tree --write-tree`, git 2.38 ou mais novo) e
+pede a um modelo, diferente do que escreveu o PR, uma explicação: o que o master mudou, o que o
+PR mudou e uma sugestão de junção. A explicação vai no comentário do conflito. O revisor **nunca
+resolve nem envia nada**; a decisão é sempre humana.
+
+- Opcional: sem `"revisor"` na configuração, o comentário sai sem explicação.
+- Cada explicação entra no gasto do dia; com o teto (`teto_dia_usd`) gasto, o comentário diz
+  que a explicação fica para outro dia.
+- O mesmo conflito no mesmo commit é explicado uma vez só. Ao simular, o revisor não é chamado.
+- A chave vem da variável de ambiente indicada, nunca do arquivo, e é mascarada na resposta e
+  nos erros. Se a variável faltar, o revisor fica desligado e o motivo aparece no relatório.
+
+No `config.json` (API compatível com OpenAI, terminando em `/v1`):
+
+```json
+"revisor": {
+  "api": "https://provedor.exemplo/v1",
+  "modelo": "nome-do-modelo-revisor",
+  "variavel_chave": "ZYLOS_REVISOR_CHAVE",
+  "custo_por_revisao_usd": 0.05
+}
+```
+
 ## Ainda não ligado (próximos lotes)
 
 - Botão de sim no cockpit (precisa de confirmação de que é o Victor, não um agente).
 - Investigador com modelo (34.5, PR #123) no lugar do investigador básico, e correção proposta
   no próprio PR.
-- Conflito de lógica indo para um revisor de outro modelo.
 - Teste do lote dentro do sandbox (17.10 a 17.12) em vez de só sem segredos no ambiente.

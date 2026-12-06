@@ -297,3 +297,55 @@
   .chat2-topo { justify-content: flex-start; padding-right: 8rem; }
   .chat2-sub { display: none; }
 }
+
+/* Editar, refazer, versões e conversa temporária (F37.26) no layout novo: botões de texto
+   discretos, que aparecem ao passar o mouse na mensagem (e sempre com o teclado). */
+.chat2-usuario { flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.chat2 .message-actions {
+  display: flex;
+  gap: var(--space-1);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.chat2-msg:hover .message-actions,
+.chat2 .message-actions:focus-within,
+.chat2-edicao .message-actions { opacity: 1; }
+.chat2-usuario .message-actions { order: -1; }
+.chat2-agente .message-actions { margin-top: var(--space-1); }
+.chat2 .message-actions .btn,
+.chat2 .versao-nav .btn,
+.chat2 .btn-link,
+.chat2-temporaria {
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  padding: 2px 8px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.chat2 .message-actions .btn:hover,
+.chat2 .versao-nav .btn:hover,
+.chat2 .btn-link:hover,
+.chat2-temporaria:hover { background: var(--sunken); color: var(--ink); }
+.chat2 .message-actions .btn-primary { background: var(--ink); color: var(--paper); }
+.chat2 .message-actions .btn-primary:hover { background: var(--ink); color: var(--paper); opacity: .9; }
+.chat2 .versao-nav { display: inline-flex; align-items: center; gap: 2px; margin-left: var(--space-2); font-size: var(--text-xs); color: var(--ink-3); }
+.chat2-temporaria { margin-left: var(--space-2); border: 1px solid var(--border); }
+.chat2-temporaria[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.chat2-edicao { width: 85%; display: flex; flex-direction: column; gap: var(--space-2); align-items: flex-end; }
+.chat2-edicao-texto {
+  width: 100%;
+  min-height: 4rem;
+  box-sizing: border-box;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  resize: vertical;
+}
+.chat2 .temporaria-aviso { margin-bottom: var(--space-4); }
+@media (hover: none) { .chat2 .message-actions { opacity: 1; } }

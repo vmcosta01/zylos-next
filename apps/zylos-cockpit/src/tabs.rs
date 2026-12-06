@@ -336,6 +336,30 @@ impl Tab {
         )
     }
 
+    /// Rota GET principal que a aba chama ao abrir (F39.76), lida de `abas_rotas.txt`, o
+    /// mesmo arquivo que o gateway confere. `None` para aba que não depende do gateway.
+    pub fn rota(self) -> Option<&'static str> {
+        ABAS_ROTAS
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .filter_map(|l| {
+                let mut p = l.split_whitespace();
+                Some((p.next()?, p.next()?))
+            })
+            .find(|(aba, _)| *aba == self.css_class())
+            .map(|(_, r)| r)
+            .filter(|r| *r != "-")
+    }
+
+    /// Como [`Tab::visiveis`], tirando as abas cuja rota o gateway disse que não tem
+    /// (`GET /api/v1/rotas/abas`): o que o servidor não atende não aparece (F39.76).
+    pub fn visiveis_no_gateway(area: Area, avancado: bool, faltam: &[String]) -> Vec<Tab> {
+        Self::visiveis(area, avancado)
+            .into_iter()
+            .filter(|t| !faltam.iter().any(|f| f == t.css_class()))
+            .collect()
+    }
+
     /// Abas visíveis de uma área, conforme o modo avançado.
     pub fn visiveis(area: Area, avancado: bool) -> Vec<Tab> {
         area.tabs()
@@ -345,6 +369,9 @@ impl Tab {
             .collect()
     }
 }
+
+/// Aba → rota principal no gateway; o gateway lê o mesmo arquivo (F39.76).
+pub const ABAS_ROTAS: &str = include_str!("../abas_rotas.txt");
 
 /// Chave do `localStorage` do "Modo avançado".
 pub const CHAVE_MODO_AVANCADO: &str = "zylos-modo-avancado";
@@ -492,6 +519,37 @@ mod shortcut_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn toda_aba_esta_na_lista_de_rotas() {
+        for t in Tab::ALL {
+            assert!(
+                ABAS_ROTAS
+                    .lines()
+                    .any(|l| l.split_once(' ').is_some_and(|(a, _)| a == t.css_class())),
+                "{} sem linha em abas_rotas.txt",
+                t.css_class()
+            );
+        }
+        assert_eq!(Tab::Goals.rota(), Some("/api/v1/goals"));
+        // A conferência do gateway pede a rota literal: parâmetro (`:id`) daria 404.
+        for t in Tab::ALL {
+            assert!(!t.rota().unwrap_or("").contains(':'), "{:?}", t);
+        }
+        assert_eq!(Tab::Skins.rota(), None);
+    }
+
+    #[test]
+    fn aba_sem_rota_no_gateway_some() {
+        let faltam = vec!["tab-goals".to_string()];
+        let area = Tab::Goals.area();
+        assert!(Tab::visiveis(area, true).contains(&Tab::Goals));
+        assert!(!Tab::visiveis_no_gateway(area, true, &faltam).contains(&Tab::Goals));
+        assert_eq!(
+            Tab::visiveis_no_gateway(area, true, &[]),
+            Tab::visiveis(area, true)
+        );
+    }
 
     #[test]
     fn all_tem_todas_as_abas_sem_repeticao() {

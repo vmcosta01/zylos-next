@@ -1,0 +1,379 @@
+//! F27B: delegação a agentes de código externos com o agente falso (imita Claude Code e
+//! Codex). Confere argumentos, leitura do fluxo, cópia de trabalho, diff guardado, segundo
+//! aceite, falha, tempo e cancelamento.
+
+use std::path::Path;
+use std::process::Command;
+use std::time::Duration;
+
+use serde_json::{json, Value};
+use zylos_ferramentas::agentes_externos::{ferramentas, OpcoesAgentes};
+use zylos_ferramentas::{Contexto, ErroFerramenta, Registro};
+
+fn texto(p: &zylos_pensar::conversa::Parte) -> String {
+    match p {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    }
+}
+
+const FALSO: &str = env!("CARGO_BIN_EXE_zylos-agente-falso");
+
+fn git(pasta: &Path, args: &[&str]) {
+    let s = Command::new("git")
+        .current_dir(pasta)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(s.success(), "git {args:?}");
+}
+
+struct Cena {
+    _dir: tempfile::TempDir,
+    espaco: std::path::PathBuf,
+    delegacoes: std::path::PathBuf,
+    args: std::path::PathBuf,
+    reg: Registro,
+}
+
+fn cena(com_git: bool) -> Cena {
+    let dir = tempfile::tempdir().unwrap();
+    let espaco = dir.path().join("espaco");
+    let repo = espaco.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("README.md"), "oi\n").unwrap();
+    if com_git {
+        git(&repo, &["init", "-q"]);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "inicio"]);
+    }
+    let delegacoes = dir.path().join("delegacoes");
+    let args = dir.path().join("args.json");
+    let fichas = dir.path().join("agentes_acp.toml");
+    std::fs::write(
+        &fichas,
+        format!(
+            "[[agente]]\nnome = \"falso\"\ncomando = {:?}\nargs = [\"acp\"]\n",
+            FALSO
+        ),
+    )
+    .unwrap();
+    let op = OpcoesAgentes::do_ambiente(&|k| match k {
+        "ZYLOS_CLAUDE_BIN" | "ZYLOS_CODEX_BIN" => Some(FALSO.into()),
+        "ZYLOS_DELEGACOES_DIR" => Some(delegacoes.to_string_lossy().into()),
+        "ZYLOS_AGENTES_ACP" => Some(fichas.to_string_lossy().into()),
+        _ => None,
+    });
+    let mut reg = Registro::novo();
+    for f in ferramentas(&op) {
+        reg.registrar_arc(f).unwrap();
+    }
+    Cena {
+        _dir: dir,
+        espaco,
+        delegacoes,
+        args,
+        reg,
+    }
+}
+
+fn ctx(c: &Cena) -> Contexto {
+    Contexto {
+        id_execucao: "exec-1".into(),
+        pasta_trabalho: Some(c.espaco.clone()),
+        bot: Some("dev".into()),
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn claude_edita_na_copia_e_so_aplica_no_segundo_aceite() {
+    let c = cena(true);
+    std::env::set_var("ZYLOS_FALSO_ARGS", &c.args);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "edite o projeto", "caminho": "repo", "modelo": "sonnet"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let d = s.dados.unwrap();
+    // A pasta real não mudou.
+    assert!(!c.espaco.join("repo/falso.txt").exists());
+    assert_eq!(d["sessao"], "s-falso");
+    assert_eq!(d["custo_usd"], 0.001);
+    assert_eq!(d["arquivos"], json!(["falso.txt"]));
+    assert!(d["diff"]
+        .as_str()
+        .unwrap()
+        .contains("+editado pelo agente falso"));
+    assert!(d["passos"].as_array().unwrap().len() >= 3);
+    // Outros testes rodam o falso ao mesmo tempo: acha a linha desta chamada.
+    let args: Vec<String> = std::fs::read_to_string(&c.args)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Vec<String>>(l).ok())
+        .find(|a| a.iter().any(|x| x == "edite o projeto"))
+        .unwrap();
+    assert!(args.iter().any(|x| x == "--model=sonnet"), "{args:?}");
+    assert!(args
+        .windows(2)
+        .any(|w| w == ["--permission-mode", "dontAsk"]));
+    // A cópia de trabalho foi apagada; o diff ficou guardado.
+    let id = d["delegacao_id"].as_str().unwrap().to_string();
+    assert!(!c.delegacoes.join(&id).join("arvore").exists());
+    assert!(c.delegacoes.join(&id).join("mudancas.patch").is_file());
+
+    // Outro bot não aplica a delegação deste.
+    let outro = Contexto {
+        bot: Some("intruso".into()),
+        ..ctx(&c)
+    };
+    let e = c
+        .reg
+        .chamar("codigo.aplicar_delegacao", json!({"id": id}), &outro)
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("outro bot"), "{e}");
+    assert!(!c.espaco.join("repo/falso.txt").exists());
+
+    // Segundo aceite.
+    let s = c
+        .reg
+        .chamar("codigo.aplicar_delegacao", json!({"id": id}), &ctx(&c))
+        .await
+        .unwrap();
+    assert!(s.dados.unwrap()["arquivos"] == json!(["falso.txt"]));
+    // No Windows o git pode aplicar com CRLF (core.autocrlf).
+    assert_eq!(
+        std::fs::read_to_string(c.espaco.join("repo/falso.txt"))
+            .unwrap()
+            .replace("\r\n", "\n"),
+        "editado pelo agente falso\n"
+    );
+    // Não aplica duas vezes.
+    let e = c
+        .reg
+        .chamar("codigo.aplicar_delegacao", json!({"id": id}), &ctx(&c))
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("já foi aplicada"), "{e}");
+}
+
+#[tokio::test]
+async fn codex_so_leitura_roda_na_pasta_sem_diff() {
+    let c = cena(false);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_codex",
+            json!({"tarefa": "edite tudo", "caminho": "repo", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let d = s.dados.unwrap();
+    // read-only: o falso não escreve.
+    assert!(!c.espaco.join("repo/falso.txt").exists());
+    assert_eq!(d["sessao"], "th-falso");
+    assert_eq!(d["tokens_saida"], 3);
+    assert!(d.get("delegacao_id").is_none());
+    assert!(texto(&s.partes[0]).contains("Só li."));
+}
+
+#[tokio::test]
+async fn edicao_fora_de_git_e_recusada() {
+    let c = cena(false);
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_codex",
+            json!({"tarefa": "edite", "caminho": "repo"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("repositório git"), "{e}");
+}
+
+#[tokio::test]
+async fn falha_do_agente_vira_texto_e_caminho_fora_e_recusado() {
+    let c = cena(true);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "falhe agora", "caminho": "repo", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let t = texto(&s.partes[0]);
+    assert!(t.contains("deu ruim de propósito"), "{t}");
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "x", "caminho": "../.."}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e:?}");
+}
+
+#[tokio::test]
+async fn cancelamento_mata_o_agente_e_apaga_a_copia() {
+    let c = cena(true);
+    let cx = ctx(&c);
+    let cancelar = cx.cancelar.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        cancelar.cancel();
+    });
+    let inicio = std::time::Instant::now();
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_claude",
+            json!({"tarefa": "durma e edite", "caminho": "repo"}),
+            &cx,
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(e, ErroFerramenta::Cancelada);
+    assert!(inicio.elapsed() < Duration::from_secs(10));
+    // Nenhuma cópia de trabalho sobrou.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let sobras: Vec<_> = std::fs::read_dir(&c.delegacoes)
+        .map(|d| {
+            d.flatten()
+                .filter(|e| e.path().join("arvore").exists())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(sobras.is_empty());
+}
+
+#[tokio::test]
+async fn diagnostico_acha_o_falso() {
+    let op = OpcoesAgentes::do_ambiente(&|k| match k {
+        "ZYLOS_CLAUDE_BIN" => Some(FALSO.into()),
+        "ZYLOS_CODEX_BIN" => Some("/nao/existe/codex".into()),
+        _ => None,
+    });
+    let d = zylos_ferramentas::agentes_externos::diagnostico(&op).await;
+    assert!(d[0].instalado);
+    assert_eq!(d[0].versao.as_deref(), Some("1.2.3 (falso)"));
+    assert!(!d[1].instalado);
+    assert!(d[1].como_resolver.is_some());
+    let v: Value = serde_json::to_value(&d).unwrap();
+    assert_eq!(v[1]["nome"], "codex");
+}
+
+#[tokio::test]
+async fn acp_com_edicao_edita_na_copia_e_recusa_comando() {
+    let c = cena(true);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "edite", "caminho": "repo", "agente": "falso"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let d = s.dados.unwrap();
+    assert!(
+        texto(&s.partes[0]).contains("Feito pelo ACP."),
+        "{}",
+        texto(&s.partes[0])
+    );
+    assert!(!c.espaco.join("repo/falso.txt").exists());
+    assert_eq!(d["arquivos"], json!(["falso.txt"]));
+    let passos = d["passos"].to_string();
+    assert!(
+        passos.contains("Editar falso.txt\\\": permitida"),
+        "{passos}"
+    );
+    assert!(
+        passos.contains("git --version\\\": recusada pelas permissões"),
+        "{passos}"
+    );
+}
+
+#[tokio::test]
+async fn acp_com_comandos_roda_no_terminal_do_zylos() {
+    let c = cena(true);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "edite", "caminho": "repo", "agente": "falso",
+                   "permissoes": "edicao_com_comandos"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    let passos = s.dados.unwrap()["passos"].to_string();
+    assert!(passos.contains("git version"), "{passos}");
+    assert!(passos.contains("\"comando\":\"git --version\""), "{passos}");
+}
+
+#[tokio::test]
+async fn acp_so_leitura_nao_escreve_e_agente_desconhecido_e_recusado() {
+    let c = cena(false);
+    let s = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "edite", "caminho": "repo", "agente": "falso", "permissoes": "so_leitura"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap();
+    assert!(!c.espaco.join("repo/falso.txt").exists());
+    assert!(s.dados.unwrap()["passos"].to_string().contains("recusada"));
+    let e = c
+        .reg
+        .chamar(
+            "codigo.delegar_acp",
+            json!({"tarefa": "x", "agente": "nao-ha"}),
+            &ctx(&c),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("não configurado"), "{e}");
+}
+
+#[tokio::test]
+async fn retomar_e_modelo_nao_viram_opcao_da_cli() {
+    let c = cena(true);
+    for (campo, valor) in [
+        ("retomar", "--dangerously-bypass-approvals-and-sandbox"),
+        ("retomar", "-x"),
+        ("modelo", "--permission-mode=bypassPermissions"),
+        ("modelo", "a b"),
+    ] {
+        let e = c
+            .reg
+            .chamar(
+                "codigo.delegar_codex",
+                json!({"tarefa": "oi", "caminho": "repo", "permissoes": "so_leitura", campo: valor}),
+                &ctx(&c),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("inválido"), "{campo}={valor}: {e}");
+    }
+}

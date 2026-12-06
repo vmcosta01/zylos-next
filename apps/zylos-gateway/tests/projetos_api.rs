@@ -439,3 +439,33 @@ async fn ao_voltar_os_avisos_viram_um_resumo() {
     let (s, _) = pedir(&app, Method::POST, "/api/v1/projetos/nada/presenca", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// Auditoria de 2026-12-03: o número da mensagem vem da última linha do chat, e o
+/// `POST .../chat` não pegava a trava. Mensagens ao mesmo tempo saíam com o mesmo número.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagens_ao_mesmo_tempo_tem_numeros_diferentes() {
+    let (_d, app) = montar();
+    criar(&app).await;
+    let mut tarefas = Vec::new();
+    for i in 0..24 {
+        let app = app.clone();
+        tarefas.push(tokio::spawn(async move {
+            let (s, m) = pedir(
+                &app,
+                Method::POST,
+                "/api/v1/projetos/site/chat",
+                Some(json!({"texto": format!("mensagem {i}")})),
+            )
+            .await;
+            assert_eq!(s, StatusCode::CREATED, "{m}");
+            m["id"].as_u64().unwrap()
+        }));
+    }
+    let mut ids = Vec::new();
+    for t in tarefas {
+        ids.push(t.await.unwrap());
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), 24, "números repetidos: {ids:?}");
+}

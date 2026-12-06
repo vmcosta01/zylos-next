@@ -10,6 +10,9 @@ use crate::portao::{
     decidir, placar, Avaliador, Candidato, CasoAval, Decisao, Laco, Placar, Regras,
 };
 
+/// Motivo da recusa quando o sub-teto do laço (36.5) acabou; compare por igualdade.
+pub const MOTIVO_SUB_TETO: &str = "laço esgotou sub-teto";
+
 /// Modo de execução do laço: candidatos competem juntos ou um por vez.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -34,8 +37,15 @@ pub struct ResultadoModo {
     pub decisoes: Vec<(String, Decisao)>,
     /// Gasto estimado acumulado (USD).
     pub gasto_usd: f64,
-    /// Chamadas ao avaliador.
+    /// Placares rodados (base inicial e um por candidato avaliado).
     pub chamadas: u64,
+    /// A base ao fim da rodada (no sequencial, o placar do último aceito): vai para o
+    /// checkpoint (36.9) e a retomada não roda a base de novo.
+    #[serde(default)]
+    pub base_final: Placar,
+    /// Para o refletor (36.4): candidato, base contra a qual foi julgado e placar novo.
+    #[serde(default)]
+    pub placares: Vec<(String, Placar, Placar)>,
 }
 
 /// Roda os candidatos no modo dado, respeitando o sub-teto do laço.
@@ -52,9 +62,41 @@ pub async fn rodar(
     usd_por_milhao: f64,
     adotar: &mut (dyn FnMut(&Candidato) + Send),
 ) -> ResultadoModo {
+    rodar_com_base(
+        modo,
+        None,
+        av,
+        candidatos,
+        casos,
+        suporte_do_alvo,
+        laco,
+        r,
+        orc,
+        usd_por_milhao,
+        adotar,
+    )
+    .await
+}
+
+/// Como [`rodar`], mas com a base já conhecida (retomada, 36.9): não roda nem cobra a base.
+#[allow(clippy::too_many_arguments)]
+pub async fn rodar_com_base(
+    modo: ModoLaco,
+    base: Option<Placar>,
+    av: &dyn Avaliador,
+    candidatos: &[Candidato],
+    casos: &[CasoAval],
+    suporte_do_alvo: usize,
+    laco: &mut Laco,
+    r: &Regras,
+    orc: &mut OrcamentoLaco,
+    usd_por_milhao: f64,
+    adotar: &mut (dyn FnMut(&Candidato) + Send),
+) -> ResultadoModo {
     match modo {
         ModoLaco::Paralelo => {
             rodar_paralelo(
+                base,
                 av,
                 candidatos,
                 casos,
@@ -69,6 +111,7 @@ pub async fn rodar(
         }
         ModoLaco::Sequencial => {
             rodar_sequencial(
+                base,
                 av,
                 candidatos,
                 casos,
@@ -111,6 +154,7 @@ fn cobrar_base(orc: &mut OrcamentoLaco, base: &Placar, usd_por_milhao: f64) -> f
 
 #[allow(clippy::too_many_arguments)]
 async fn rodar_paralelo(
+    base_conhecida: Option<Placar>,
     av: &dyn Avaliador,
     candidatos: &[Candidato],
     casos: &[CasoAval],
@@ -122,9 +166,15 @@ async fn rodar_paralelo(
     adotar: &mut (dyn FnMut(&Candidato) + Send),
 ) -> ResultadoModo {
     let mut res = ResultadoModo::default();
-    let base = placar(av, casos, None, r).await;
-    res.chamadas += 1;
-    res.gasto_usd += cobrar_base(orc, &base, usd_por_milhao);
+    let base = match base_conhecida {
+        Some(b) => b,
+        None => {
+            let b = placar(av, casos, None, r).await;
+            res.chamadas += 1;
+            res.gasto_usd += cobrar_base(orc, &b, usd_por_milhao);
+            b
+        }
+    };
 
     // Filtra por orçamento antes de avaliar (mesma base para todos).
     let mut elegiveis: Vec<&Candidato> = Vec::new();
@@ -143,7 +193,7 @@ async fn rodar_paralelo(
             }
             Err(_) => {
                 let d = Decisao::Recusado {
-                    motivo: "laço esgotou sub-teto".to_string(),
+                    motivo: MOTIVO_SUB_TETO.to_string(),
                 };
                 laco.registrar(c, &d);
                 res.decisoes.push((c.id.clone(), d));
@@ -175,6 +225,8 @@ async fn rodar_paralelo(
         );
         laco.registrar(c, &d);
         res.decisoes.push((c.id.clone(), d.clone()));
+        res.placares
+            .push((c.id.clone(), base.clone(), novo.clone()));
         if let Decisao::Aceito { ganho } = d {
             match &melhor {
                 Some((_, g, _)) if *g >= ganho => {}
@@ -183,15 +235,20 @@ async fn rodar_paralelo(
         }
     }
 
-    if let Some((c, _, _)) = melhor {
-        adotar(c);
-        res.aceitos.push(c.id.clone());
+    match melhor {
+        Some((c, _, novo)) => {
+            adotar(c);
+            res.aceitos.push(c.id.clone());
+            res.base_final = novo;
+        }
+        None => res.base_final = base,
     }
     res
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn rodar_sequencial(
+    base_conhecida: Option<Placar>,
     av: &dyn Avaliador,
     candidatos: &[Candidato],
     casos: &[CasoAval],
@@ -203,15 +260,21 @@ async fn rodar_sequencial(
     adotar: &mut (dyn FnMut(&Candidato) + Send),
 ) -> ResultadoModo {
     let mut res = ResultadoModo::default();
-    let mut base = placar(av, casos, None, r).await;
-    res.chamadas += 1;
-    res.gasto_usd += cobrar_base(orc, &base, usd_por_milhao);
+    let mut base = match base_conhecida {
+        Some(b) => b,
+        None => {
+            let b = placar(av, casos, None, r).await;
+            res.chamadas += 1;
+            res.gasto_usd += cobrar_base(orc, &b, usd_por_milhao);
+            b
+        }
+    };
 
     for (i, c) in candidatos.iter().enumerate() {
         let cobrado = cobrar(orc, c, &base, usd_por_milhao);
         if cobrado.is_err() {
             let d = Decisao::Recusado {
-                motivo: "laço esgotou sub-teto".to_string(),
+                motivo: MOTIVO_SUB_TETO.to_string(),
             };
             laco.registrar(c, &d);
             res.decisoes.push((c.id.clone(), d));
@@ -220,13 +283,13 @@ async fn rodar_sequencial(
                 laco.registrar(
                     seguinte,
                     &Decisao::Recusado {
-                        motivo: "laço esgotou sub-teto".to_string(),
+                        motivo: MOTIVO_SUB_TETO.to_string(),
                     },
                 );
                 res.decisoes.push((
                     seguinte.id.clone(),
                     Decisao::Recusado {
-                        motivo: "laço esgotou sub-teto".to_string(),
+                        motivo: MOTIVO_SUB_TETO.to_string(),
                     },
                 ));
             }
@@ -249,12 +312,15 @@ async fn rodar_sequencial(
         laco.registrar(c, &d);
         let aceito = matches!(d, Decisao::Aceito { .. });
         res.decisoes.push((c.id.clone(), d));
+        res.placares
+            .push((c.id.clone(), base.clone(), novo.clone()));
         if aceito {
             adotar(c);
             res.aceitos.push(c.id.clone());
             base = novo; // o placar novo dele vira a base do próximo
         }
     }
+    res.base_final = base;
     res
 }
 

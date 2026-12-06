@@ -11,7 +11,9 @@
 //! (`ZYLOS_TOKENS_DB`, senão `~/.zylos/tokens.db`). Ele carrega o tenant, o dono e os papéis de
 //! quem o criou (no máximo os mesmos), e os escopos:
 //! - `ler`: só `GET` e `HEAD`;
-//! - `escrever`: o resto do que os papéis deixam.
+//! - `escrever`: o resto do que os papéis deixam;
+//! - `mcp:ferramentas` e `mcp:bots`: só o servidor MCP (`/api/v1/mcp`, F27.6), para chamar
+//!   ferramentas e bots (`escrever` vale pelos dois).
 //!
 //! Um token pessoal não cria outro token: isso pede o login de verdade.
 
@@ -34,7 +36,7 @@ use crate::execucoes_api::ExecucoesState;
 use crate::identidade::{Identidade, Papel};
 
 pub const PREFIXO: &str = "zyl_pat_";
-pub const ESCOPOS: [&str; 2] = ["ler", "escrever"];
+pub const ESCOPOS: [&str; 4] = ["ler", "escrever", "mcp:ferramentas", "mcp:bots"];
 /// Validade padrão e máxima, em dias.
 const DIAS_PADRAO: i64 = 90;
 const DIAS_MAX: i64 = 365;
@@ -329,6 +331,18 @@ impl Ficha {
 
     pub fn pode_escrever(&self) -> bool {
         self.escopos.iter().any(|e| e == "escrever")
+    }
+
+    /// Tem `ler` ou `escrever`: serve às rotas comuns da API.
+    pub fn pode_ler_api(&self) -> bool {
+        self.escopos.iter().any(|e| e == "ler" || e == "escrever")
+    }
+
+    /// Serve ao servidor MCP (`mcp:*` ou `escrever`).
+    pub fn pode_mcp(&self) -> bool {
+        self.escopos
+            .iter()
+            .any(|e| e.starts_with("mcp:") || e == "escrever")
     }
 }
 

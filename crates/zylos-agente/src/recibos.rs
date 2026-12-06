@@ -1,0 +1,365 @@
+//! Recibos de execução de ferramenta (F35.1, ideia dos recibos HMAC do ZeroClaw).
+//!
+//! Cada resultado de ferramenta sai com um recibo: HMAC-SHA256, com uma chave só desta
+//! execução (derivada da chave da instalação e do id da execução), sobre a execução, a
+//! chamada, o nome da ferramenta, o hash dos argumentos e o hash do resultado. O modelo vê o
+//! recibo curto (`r-1a2b3c4d`) no fim do resultado e pode citá-lo.
+//!
+//! [`verificar`] confere a execução inteira e marca:
+//! - resultado de ferramenta sem recibo (forjado no histórico ou colado de outra execução);
+//! - resultado alterado depois de assinado;
+//! - citação `r-xxxxxxxx` que não bate com nenhum recibo válido (o modelo inventou);
+//! - resposta final que cita uma ferramenta que não rodou nesta execução.
+//!
+//! O juiz por evidência da 32.3 usa este relatório como prova de que um resultado veio de
+//! uma ferramenta de verdade.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use chrono::{DateTime, Utc};
+use hmac::{Hmac, Mac};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use zylos_pensar::conversa::{Mensagem, Parte};
+
+use crate::Execucao;
+
+type HmacSha256 = Hmac<Sha256>;
+
+/// Começo da parte de texto que leva o recibo, no fim de cada resultado.
+pub const MARCA: &str = "recibo zylos: ";
+/// Versão do formato assinado.
+const VERSAO: &str = "zylos-recibo-v1";
+
+/// A chave da instalação (32 bytes). Nunca sai do processo nem vai para o banco.
+#[derive(Clone)]
+pub struct ChaveRecibos([u8; 32]);
+
+impl std::fmt::Debug for ChaveRecibos {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChaveRecibos(..)")
+    }
+}
+
+impl ChaveRecibos {
+    pub fn de_bytes(b: [u8; 32]) -> Self {
+        ChaveRecibos(b)
+    }
+
+    /// Chave nova, sorteada pelo sistema operacional.
+    pub fn aleatoria() -> Self {
+        use rand::RngCore;
+        let mut b = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut b);
+        ChaveRecibos(b)
+    }
+
+    pub fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    /// A chave desta execução: um recibo de outra execução não vale aqui.
+    fn da_execucao(&self, execucao_id: &str) -> HmacSha256 {
+        let mut m = <HmacSha256 as Mac>::new_from_slice(&self.0).expect("HMAC aceita 32 bytes");
+        m.update(VERSAO.as_bytes());
+        m.update(b"|");
+        m.update(execucao_id.as_bytes());
+        let derivada = m.finalize().into_bytes();
+        <HmacSha256 as Mac>::new_from_slice(&derivada).expect("HMAC aceita 32 bytes")
+    }
+}
+
+/// O recibo de uma chamada de ferramenta.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recibo {
+    pub id_chamada: String,
+    pub nome: String,
+    pub argumentos_sha256: String,
+    pub resultado_sha256: String,
+    pub erro: bool,
+    pub em: DateTime<Utc>,
+    /// HMAC-SHA256 em hexadecimal.
+    pub mac: String,
+}
+
+impl Recibo {
+    /// O que o modelo vê e cita: `r-` e os 8 primeiros dígitos do HMAC.
+    pub fn curto(&self) -> String {
+        format!("r-{}", &self.mac[..8.min(self.mac.len())])
+    }
+}
+
+fn sha256_hex(b: &[u8]) -> String {
+    hex::encode(Sha256::digest(b))
+}
+
+fn hash_argumentos(args: &Value) -> String {
+    sha256_hex(args.to_string().as_bytes())
+}
+
+fn hash_resultado(partes: &[Parte]) -> String {
+    sha256_hex(&serde_json::to_vec(partes).unwrap_or_default())
+}
+
+fn mensagem(execucao_id: &str, r: &Recibo) -> String {
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}",
+        execucao_id,
+        r.id_chamada,
+        r.nome,
+        r.argumentos_sha256,
+        r.resultado_sha256,
+        r.erro,
+        r.em.to_rfc3339()
+    )
+}
+
+/// Assina o resultado (`partes`, sem a parte do recibo) de uma chamada.
+pub fn assinar(
+    chave: &ChaveRecibos,
+    execucao_id: &str,
+    id_chamada: &str,
+    nome: &str,
+    argumentos: &Value,
+    partes: &[Parte],
+    erro: bool,
+) -> Recibo {
+    let mut r = Recibo {
+        id_chamada: id_chamada.into(),
+        nome: nome.into(),
+        argumentos_sha256: hash_argumentos(argumentos),
+        resultado_sha256: hash_resultado(partes),
+        erro,
+        em: Utc::now(),
+        mac: String::new(),
+    };
+    let mut m = chave.da_execucao(execucao_id);
+    m.update(mensagem(execucao_id, &r).as_bytes());
+    r.mac = hex::encode(m.finalize().into_bytes());
+    r
+}
+
+/// O HMAC do recibo confere (comparação em tempo constante)?
+pub fn mac_valido(chave: &ChaveRecibos, execucao_id: &str, r: &Recibo) -> bool {
+    let Ok(esperado) = hex::decode(&r.mac) else {
+        return false;
+    };
+    let mut m = chave.da_execucao(execucao_id);
+    m.update(mensagem(execucao_id, r).as_bytes());
+    m.verify_slice(&esperado).is_ok()
+}
+
+/// A parte de texto que leva o recibo, para pôr no fim do resultado.
+pub fn parte(r: &Recibo) -> Parte {
+    Parte::texto(format!("{MARCA}{}", r.curto()))
+}
+
+/// Por que a verificação marcou a execução.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+pub enum Marca {
+    /// Resultado de ferramenta no histórico sem recibo desta execução.
+    SemRecibo { id_chamada: String },
+    /// Havia recibo, mas o resultado, os argumentos ou o próprio recibo mudaram.
+    Alterado { id_chamada: String },
+    /// O modelo citou `r-xxxxxxxx` que não bate com nenhum recibo válido.
+    CitacaoInventada { citacao: String },
+    /// A resposta final cita uma ferramenta que não rodou nesta execução.
+    FerramentaQueNaoRodou { nome: String },
+}
+
+/// Resultado de [`verificar`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Relatorio {
+    /// Resultados de ferramenta conferidos.
+    pub resultados: u32,
+    /// Com recibo válido.
+    pub validos: u32,
+    /// Resultados antigos que a compactação apagou ou resumiu (não dá para conferir).
+    pub compactados: u32,
+    pub marcas: Vec<Marca>,
+}
+
+impl Relatorio {
+    /// Há algum resultado sem prova de que veio de uma ferramenta.
+    pub fn marcado(&self) -> bool {
+        !self.marcas.is_empty()
+    }
+}
+
+fn citacoes(texto: &str) -> BTreeSet<String> {
+    let mut v = BTreeSet::new();
+    let b = texto.as_bytes();
+    let mut i = 0;
+    while i + 10 <= b.len() {
+        if b[i] == b'r'
+            && b[i + 1] == b'-'
+            && (i == 0 || !b[i - 1].is_ascii_alphanumeric())
+            && b[i + 2..i + 10].iter().all(|c| c.is_ascii_hexdigit())
+            && b.get(i + 10).is_none_or(|c| !c.is_ascii_alphanumeric())
+        {
+            v.insert(String::from_utf8_lossy(&b[i..i + 10]).to_lowercase());
+            i += 10;
+        } else {
+            i += 1;
+        }
+    }
+    v
+}
+
+fn compactado(partes: &[Parte]) -> bool {
+    matches!(partes, [Parte::Texto { texto }] if texto.starts_with("[resultado antigo removido") || texto.starts_with("[resumo dos resultados antigos]"))
+}
+
+/// Confere a execução. `ferramentas` são os nomes das ferramentas registradas (para achar
+/// citação de ferramenta que não rodou na resposta final).
+pub fn verificar<'a>(
+    chave: &ChaveRecibos,
+    e: &Execucao,
+    ferramentas: impl IntoIterator<Item = &'a str>,
+) -> Relatorio {
+    let mut rel = Relatorio::default();
+    // Argumentos de cada chamada, como o modelo pediu.
+    let mut args: BTreeMap<&str, &Value> = BTreeMap::new();
+    for m in &e.mensagens {
+        if let Mensagem::Assistente { chamadas, .. } = m {
+            for c in chamadas {
+                args.insert(c.id.as_str(), &c.argumentos);
+            }
+        }
+    }
+    let mut validos: Vec<&Recibo> = Vec::new();
+    for m in &e.mensagens {
+        let Mensagem::ResultadoFerramenta {
+            id_chamada, partes, ..
+        } = m
+        else {
+            continue;
+        };
+        rel.resultados += 1;
+        if compactado(partes) {
+            rel.compactados += 1;
+            continue;
+        }
+        let (corpo, curto) = match partes.split_last() {
+            Some((Parte::Texto { texto }, resto)) if texto.starts_with(MARCA) => {
+                (resto, Some(texto[MARCA.len()..].trim().to_string()))
+            }
+            _ => (partes.as_slice(), None),
+        };
+        let Some(r) = e.recibos.get(id_chamada) else {
+            rel.marcas.push(Marca::SemRecibo {
+                id_chamada: id_chamada.clone(),
+            });
+            continue;
+        };
+        let ok = mac_valido(chave, &e.id, r)
+            && r.id_chamada == *id_chamada
+            && curto.as_deref() == Some(r.curto().as_str())
+            && r.resultado_sha256 == hash_resultado(corpo)
+            && args
+                .get(id_chamada.as_str())
+                .is_some_and(|a| hash_argumentos(a) == r.argumentos_sha256);
+        if ok {
+            rel.validos += 1;
+            validos.push(r);
+        } else {
+            rel.marcas.push(Marca::Alterado {
+                id_chamada: id_chamada.clone(),
+            });
+        }
+    }
+    // Citações: em tudo que o modelo escreveu.
+    let validos_curtos: BTreeSet<String> = validos.iter().map(|r| r.curto()).collect();
+    let mut escrito = String::new();
+    for m in &e.mensagens {
+        if let Mensagem::Assistente { partes, .. } = m {
+            for p in partes {
+                if let Parte::Texto { texto } = p {
+                    escrito.push_str(texto);
+                    escrito.push('\n');
+                }
+            }
+        }
+    }
+    if let Some(r) = &e.resposta {
+        escrito.push_str(r);
+    }
+    for c in citacoes(&escrito) {
+        if !validos_curtos.contains(&c) {
+            rel.marcas.push(Marca::CitacaoInventada { citacao: c });
+        }
+    }
+    // Ferramenta citada na resposta final sem ter rodado.
+    // Conta também a que rodou e depois foi compactada (o recibo continua válido).
+    let rodaram: BTreeSet<&str> = e
+        .recibos
+        .values()
+        .filter(|r| mac_valido(chave, &e.id, r))
+        .map(|r| r.nome.as_str())
+        .collect();
+    if let Some(resposta) = &e.resposta {
+        let mut vistas = BTreeSet::new();
+        for nome in ferramentas {
+            if !nome.contains('.')
+                || nome.starts_with("humano.")
+                || nome.starts_with("plano.")
+                || rodaram.contains(nome)
+            {
+                continue;
+            }
+            let apelido = nome.replace('.', "__");
+            if (resposta.contains(nome) || resposta.contains(&apelido)) && vistas.insert(nome) {
+                rel.marcas
+                    .push(Marca::FerramentaQueNaoRodou { nome: nome.into() });
+            }
+        }
+    }
+    rel
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn recibo_de_outra_execucao_nao_vale() {
+        let k = ChaveRecibos::aleatoria();
+        let partes = vec![Parte::texto("2")];
+        let r = assinar(
+            &k,
+            "e1",
+            "c1",
+            "matematica.calcular",
+            &json!({"x": 1}),
+            &partes,
+            false,
+        );
+        assert!(mac_valido(&k, "e1", &r));
+        assert!(!mac_valido(&k, "e2", &r));
+        assert!(!mac_valido(&ChaveRecibos::aleatoria(), "e1", &r));
+        let mut mexido = r.clone();
+        mexido.resultado_sha256 = sha256_hex(b"3");
+        assert!(!mac_valido(&k, "e1", &mexido));
+        assert!(r.curto().starts_with("r-") && r.curto().len() == 10);
+    }
+
+    #[test]
+    fn acha_citacoes() {
+        let c = citacoes(
+            "veja [r-1a2b3c4d] e r-DEADBEEF, mas não xr-11111111 nem r-1234567 nem r-123456789",
+        );
+        assert_eq!(
+            c.into_iter().collect::<Vec<_>>(),
+            vec!["r-1a2b3c4d".to_string(), "r-deadbeef".to_string()]
+        );
+    }
+
+    #[test]
+    fn debug_nao_mostra_a_chave() {
+        let k = ChaveRecibos::de_bytes([7; 32]);
+        assert_eq!(format!("{k:?}"), "ChaveRecibos(..)");
+    }
+}

@@ -15,6 +15,7 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
+mod acp;
 mod avaliar;
 mod canais;
 mod doutor;
@@ -25,6 +26,8 @@ mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
+mod mcp;
+mod mcp_login;
 mod mobile;
 mod portao;
 mod prs;
@@ -46,7 +49,7 @@ struct Cli {
     /// Gateway URL (overrides ZYLOS_GATEWAY_URL)
     /// Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão
     /// http://localhost:3000.
-    #[arg(long, global = true, env = "ZYLOS_GATEWAY_URL")]
+    #[arg(long, alias = "gateway", global = true, env = "ZYLOS_GATEWAY_URL")]
     gateway_url: Option<String>,
 
     /// Output format: json or table
@@ -204,8 +207,15 @@ enum Commands {
         #[command(subcommand)]
         action: ModelosAcao,
     },
-    /// Diagnóstico desta máquina: quais executores de código existem e o que falta
+    /// Diagnóstico desta máquina: executores de código e agentes de código externos
     Doutor,
+    /// Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains,
+    /// Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
+    Acp {
+        /// O bot que responde no editor
+        #[arg(long, env = "ZYLOS_ACP_BOT", default_value = "assistente")]
+        bot: String,
+    },
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
@@ -215,6 +225,9 @@ enum Commands {
         #[command(subcommand)]
         action: doutor::SandboxAcao,
     },
+    /// O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed);
+    /// `mcp login|logout <servidor>` faz o login OAuth num servidor MCP remoto (37.16)
+    Mcp(mcp::ArgsMcp),
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
         /// Para depois de N eventos (0 = até Ctrl+C)
@@ -322,10 +335,14 @@ enum ConfigAction {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Log só no stderr: o stdout é da saída dos comandos e, no `acp`, do protocolo.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,html5ever=error".into()),
         )
+        // Log no stderr: no `mcp` a saída padrão é só do protocolo.
+        .with_writer(std::io::stderr)
         .init();
 
     let mut cli = Cli::parse();
@@ -433,6 +450,19 @@ async fn main() -> Result<()> {
         Commands::Eval { action } => {
             avaliar::eval(&gateway_url, cli.format == "json", action).await?
         }
+        Commands::Mcp(mcp::ArgsMcp {
+            acao: Some(acao), ..
+        }) => mcp_login::rodar(acao).await?,
+        Commands::Mcp(a) => {
+            let explicito = std::env::var("ZYLOS_GATEWAY_URL").is_ok_and(|v| !v.trim().is_empty())
+                || std::env::args().any(|a| {
+                    a == "--gateway"
+                        || a.starts_with("--gateway=")
+                        || a.starts_with("--gateway-url")
+                });
+            let token = cli.token.clone().or_else(login::token_guardado);
+            mcp::mcp(a, &gateway_url, explicito, token).await?
+        }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
         Commands::Rotina { action } => rotina::rotina(action).await?,
@@ -511,6 +541,7 @@ async fn main() -> Result<()> {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Doutor => doutor::doutor(cli.format == "json").await?,
+        Commands::Acp { bot } => acp::acp(&gateway_url, &bot).await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
         Commands::Logs { tail } => cmd_logs(&client, &gateway_url, tail).await?,
     }

@@ -71,6 +71,25 @@ pub fn CollapsibleSidebar(
         }
     };
 
+    // F39.76: abas cuja rota o gateway não tem somem da barra. Gateway antigo, sem a rota de
+    // conferência, mostra todas, como antes.
+    let faltam = RwSignal::new(Vec::<String>::new());
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Ok(v) =
+            crate::gateway_http::get_json::<serde_json::Value>("/api/v1/rotas/abas").await
+        {
+            let lista: Vec<String> = v["faltam"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            faltam.set(lista);
+        }
+    });
+
     let toggle_group = move |g: Area| {
         let current = group_states.with_untracked(|m| m.get(&g).copied().unwrap_or(true));
         let new_val = !current;
@@ -215,14 +234,14 @@ pub fn CollapsibleSidebar(
                                 >
                                     <i class=format!("ph ph-{}", area_icone(group)) aria-hidden="true"></i>
                                     <span class="item-label group-label">{move || i18n.t(group.i18n_key())}</span>
-                                    <span class="item-label lat-contagem">{group.tabs().len()}</span>
+                                    <span class="item-label lat-contagem">{move || Tab::visiveis_no_gateway(group, true, &faltam.get()).len()}</span>
                                     <i class=move || if aberta.get() { "ph ph-caret-down lat-seta" } else { "ph ph-caret-right lat-seta" } aria-hidden="true"></i>
                                 </button>
                                 // Fica no DOM mesmo fechada (só escondida): a busca do navegador e
                                 // os testes acham qualquer tela sem abrir a área antes.
                                 <ul class="sidebar-items lat-subtelas" role="list"
                                     hidden=move || !(aberta.get() && !collapsed.get())>
-                                        {group.tabs().iter().copied().map(|tab| {
+                                        {move || Tab::visiveis_no_gateway(group, true, &faltam.get()).into_iter().map(|tab| {
                                             let is_active = Signal::derive(move || active_tab.get() == tab);
                                             view! {
                                                 <li>

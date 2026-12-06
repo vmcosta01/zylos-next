@@ -17,6 +17,9 @@
 //! O relatório vai para `target/avaliacao-rag-<modelo>.json`; com `ZYLOS_ATUALIZAR_DOCS=1`
 //! também reescreve `evals/rag/RESULTADO.md`.
 
+mod portao;
+
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -32,12 +35,7 @@ fn normal(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-struct Pergunta {
-    id: u64,
-    pergunta: String,
-    documento: String,
-    trecho: String,
-}
+use portao::Pergunta;
 
 fn perguntas() -> Vec<Pergunta> {
     std::fs::read_to_string(raiz().join("evals/rag/perguntas.jsonl"))
@@ -81,17 +79,24 @@ struct Resultado {
     indexar_s: f64,
     pedacos: usize,
     erros: Vec<Value>,
+    /// MRR do documento esperado na lista de documentos distintos (F39.44).
+    mrr_doc: f64,
+    /// O mesmo para a linha de base por palavras inteiras (como `rg -nw`).
+    mrr_base: f64,
 }
 
 async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) -> Resultado {
     let qs = perguntas();
     assert_eq!(qs.len(), 200, "o conjunto tem 200 perguntas");
     let docs = corpus();
-    // Cada trecho existe, uma vez, no documento indicado.
-    for q in &qs {
-        let t = &docs.iter().find(|d| d.0 == q.documento).unwrap().1;
-        assert_eq!(t.matches(&q.trecho).count(), 1, "pergunta {}", q.id);
-    }
+    // F39.44: fixtures conferidas antes de tudo; todos os problemas de uma vez.
+    let problemas = portao::validar_fixtures(&qs, &docs);
+    assert!(
+        problemas.is_empty(),
+        "fixtures com problema ({}):\n{}",
+        problemas.len(),
+        problemas.join("\n")
+    );
     let modelo = match &reord {
         Some(r) => format!("{} + {}", emb.nome(), r.nome()),
         None => emb.nome(),
@@ -118,6 +123,7 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
     let indexar_s = t0.elapsed().as_secs_f64();
     eprintln!("[avaliação RAG] {pedacos} pedaços indexados em {indexar_s:.0} s");
     let (mut a1, mut a5, mut rr) = (0usize, 0usize, 0f64);
+    let (mut pos_doc, mut pos_base) = (Vec::new(), Vec::new());
     let mut tempos = Vec::new();
     let mut erros = Vec::new();
     for (n, q) in qs.iter().enumerate() {
@@ -132,6 +138,13 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
                 qs.len()
             );
         }
+        let docs_veio: Vec<String> = r.iter().map(|a| a.documento.clone()).collect();
+        pos_doc.push(
+            portao::documentos_distintos(&docs_veio)
+                .iter()
+                .position(|d| *d == q.documento),
+        );
+        pos_base.push(Some(portao::posicao_linha_de_base(q, &docs)));
         let trecho = normal(&q.trecho);
         let pos = r
             .iter()
@@ -169,7 +182,38 @@ async fn avaliar(emb: Arc<dyn Embeddings>, reord: Option<Arc<dyn Reordenar>>) ->
         indexar_s,
         pedacos,
         erros,
+        mrr_doc: portao::mrr_documento(&pos_doc),
+        mrr_base: portao::mrr_documento(&pos_base),
     }
+}
+
+/// F39.44: confere (ou, com `ZYLOS_GRAVAR_LIMIARES=1`, grava) os limiares de
+/// `evals/rag/limiares.json` para o modelo e para a linha de base por palavras.
+fn portao_limiares(r: &Resultado) {
+    let caminho = raiz().join("evals/rag/limiares.json");
+    let texto =
+        std::fs::read_to_string(&caminho).unwrap_or_else(|_| "{\"tolerancia\": 0.01}".into());
+    let mut l = portao::ler_limiares(&texto).unwrap();
+    let medidas = BTreeMap::from([
+        ("acerto_5".to_string(), r.acerto5),
+        ("mrr_10".to_string(), r.mrr10),
+        ("mrr_doc".to_string(), r.mrr_doc),
+    ]);
+    let base = BTreeMap::from([("mrr_doc".to_string(), r.mrr_base)]);
+    if std::env::var("ZYLOS_GRAVAR_LIMIARES").as_deref() == Ok("1") {
+        let t = portao::gravar(&r.modelo, &medidas, &l);
+        l = portao::ler_limiares(&t).unwrap();
+        let t = portao::gravar(portao::LINHA_DE_BASE, &base, &l);
+        std::fs::write(&caminho, t + "\n").unwrap();
+        return;
+    }
+    let mut falhas = portao::conferir(&r.modelo, &medidas, &l);
+    falhas.extend(portao::conferir(portao::LINHA_DE_BASE, &base, &l));
+    assert!(
+        falhas.is_empty(),
+        "portão da busca (F39.44) vermelho:\n{}",
+        falhas.join("\n")
+    );
 }
 
 fn relatar(r: &Resultado) -> Value {
@@ -181,6 +225,8 @@ fn relatar(r: &Resultado) -> Value {
         "acerto_1": r.acerto1,
         "acerto_5": r.acerto5,
         "mrr_10": r.mrr10,
+        "mrr_doc": r.mrr_doc,
+        "mrr_doc_linha_de_base": r.mrr_base,
         "ms_por_consulta_medio": r.ms_medio,
         "ms_por_consulta_p95": r.ms_p95,
         "indexar_segundos": r.indexar_s,
@@ -213,6 +259,7 @@ fn relatar(r: &Resultado) -> Value {
 async fn hashing_local_serve_de_base() {
     let r = avaliar(Arc::new(Hash::default()), None).await;
     relatar(&r);
+    portao_limiares(&r);
     // A base sem modelo: só para pegar regressão da busca por palavras e da fusão.
     assert!(
         r.acerto5 >= 0.50,
@@ -239,6 +286,7 @@ async fn modelo_local_acerta_85_por_cento_no_top_5() {
     let reord = r.map(|r| Arc::new(r) as Arc<dyn Reordenar>);
     let r = avaliar(Arc::new(l), reord).await;
     let v = relatar(&r);
+    portao_limiares(&r);
     if std::env::var("ZYLOS_ATUALIZAR_DOCS").as_deref() == Ok("1") {
         let base = avaliar(Arc::new(Hash::default()), None).await;
         let md = format!(

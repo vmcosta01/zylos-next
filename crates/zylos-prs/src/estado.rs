@@ -61,7 +61,14 @@ impl Estado {
         if let Some(p) = caminho.parent() {
             std::fs::create_dir_all(p)?;
         }
-        let tmp: PathBuf = caminho.with_extension("json.tmp");
+        // Nome único: a CLI e o gateway podem gravar ao mesmo tempo sem um renomear o arquivo
+        // pela metade do outro.
+        let unico = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp: PathBuf =
+            caminho.with_extension(format!("json.{}.{unico}.tmp", std::process::id()));
         let t = serde_json::to_string_pretty(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         std::fs::write(&tmp, t)?;

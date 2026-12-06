@@ -72,11 +72,14 @@ pub fn separar_modo(texto: &str) -> (Option<String>, &str) {
     let t = texto.trim_start();
     let (cmd, resto) = t.split_once(char::is_whitespace).unwrap_or((t, ""));
     match cmd {
+        // Sem tarefa depois do modo, a mensagem segue como texto: senão o cockpit iniciaria
+        // uma execução com tarefa vazia.
+        "/plano" if resto.trim().is_empty() => (None, texto),
         "/plano" => (Some("plano".into()), resto.trim_start()),
         "/modo" => {
             let resto = resto.trim_start();
             let (m, depois) = resto.split_once(char::is_whitespace).unwrap_or((resto, ""));
-            if m.is_empty() {
+            if m.is_empty() || depois.trim().is_empty() {
                 return (None, texto);
             }
             (
@@ -812,6 +815,10 @@ mod tests {
             (Some("sem_perguntar".into()), "rode os testes")
         );
         assert_eq!(separar_modo("/modo"), (None, "/modo"));
+        assert_eq!(separar_modo("/modo livre"), (None, "/modo livre"));
+        assert_eq!(separar_modo("/modo livre   "), (None, "/modo livre   "));
+        assert_eq!(separar_modo("/plano"), (None, "/plano"));
+        assert_eq!(separar_modo("  /plano  "), (None, "  /plano  "));
         assert_eq!(separar_modo("o /plano no meio"), (None, "o /plano no meio"));
         assert_eq!(separar_modo("/planos"), (None, "/planos"));
     }

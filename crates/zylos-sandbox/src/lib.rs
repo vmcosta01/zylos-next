@@ -18,8 +18,11 @@ pub mod executor_conteiner;
 pub mod executor_nativo;
 pub mod executor_wasm;
 pub mod executor_wsl;
+pub mod niveis;
+pub mod niveis_docker;
 pub mod plugin_skill;
 pub mod programa;
+pub mod segredos;
 pub mod testes;
 pub mod wasm_sandbox;
 

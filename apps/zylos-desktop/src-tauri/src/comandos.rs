@@ -98,6 +98,7 @@ pub fn salvar_config_desktop(
     nova.pastas_ligadas = atual.pastas_ligadas.clone();
     nova.searxng_url = atual.searxng_url.clone();
     nova.controle_computador = atual.controle_computador.clone();
+    nova.celular = atual.celular;
     // Token omitido na tela = manter o que já estava.
     if let (Some(n), Some(a)) = (nova.gateway_remoto.as_mut(), atual.gateway_remoto.as_ref()) {
         if n.token.is_none() && n.url == a.url {
@@ -185,6 +186,18 @@ fn aplicar_ao_gateway(state: &AppState, cfg: crate::config::ConfigDesktop) -> Re
     state.gateway.trocar_ambiente(vars);
     state.gateway.reiniciar();
     Ok(())
+}
+
+/// Liga ou desliga "Permitir acesso do celular" (F29) e reinicia o gateway embutido com a
+/// porta do celular aberta ou fechada.
+#[tauri::command]
+pub fn definir_celular(ligar: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let mut cfg = state.config();
+    if cfg.celular == ligar {
+        return Ok(());
+    }
+    cfg.celular = ligar;
+    aplicar_ao_gateway(&state, cfg)
 }
 
 /// Nomes das chaves guardadas no cofre do sistema (nunca os valores).

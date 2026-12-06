@@ -59,6 +59,7 @@ async fn main() {
                 motivo: Some("conferido".into()),
                 quem: Some("ana".into()),
                 resposta: None,
+                valor_usd: None,
             },
             CancellationToken::new(),
         )

@@ -20,6 +20,8 @@ uuid = { workspace = true }
 async-trait = "0.1"
 zylos-agente = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-regressao = { workspace = true }
+zylos-ferramentas = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

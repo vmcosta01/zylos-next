@@ -14,6 +14,11 @@
 //! Ambiente: `ZYLOS_EVOLUCAO` = `desligado` (não liga), `observar` (nível 0: só propõe) ou
 //! vazio/`sozinho` (nível 1, o padrão aprovado em 02/12/2026).
 //!
+//! - Com o zylos ocioso, uma vez por dia, o laço de melhoria da F36 ([`laco_ocioso`]) tenta
+//!   melhorar a skill de `estado/heldout/alvo.json` contra `estado/heldout/casos.json`
+//!   (sub-teto US$ 0,05). `ZYLOS_EVOLUCAO_BOT` avalia, `ZYLOS_EVOLUCAO_PROPONENTE` (opcional,
+//!   outro modelo) propõe; `ZYLOS_EVOLUCAO_LACO=desligado` desliga.
+//!
 //! ## Endpoints (sob `/api/v1`, só quem administra a instalação: o conhecimento é da máquina)
 //! - `GET  /evolucao/resumo?dia=AAAA-MM-DD`  resumo do dia (JSON e `markdown`)
 //! - `GET  /evolucao/historico?limite=N`     últimos commits do conhecimento
@@ -22,8 +27,11 @@
 //! - `POST /evolucao/propostas/:id/rejeitar` guarda como rejeitada
 //! - `POST /evolucao/desfazer`               `{"commit": "..."}` ou `{"desde": "RFC 3339"}`;
 //!   sem corpo, tudo que mudou sozinho hoje
+//! - `GET  /evolucao/lacos`                  laços de melhoria pausados (36.9): retomam
+//!   sozinhos na próxima volta, do ponto em que pararam
+//! - `POST /evolucao/lacos/:id/descartar`    apaga o checkpoint: o laço recomeça do zero
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -39,6 +47,7 @@ use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
 use zylos_evolucao::curador::{self, Contadores, Regras};
+use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::{
     memoria, Conversa, ErroEvolucao, Evolucao, LivroEmMemoria, LivroEvolucao, Nivel, Pastas,
@@ -204,6 +213,7 @@ impl Buscador for BuscaDoGateway {
             pasta_trabalho: None,
             bot: None,
             tenant: None,
+            ..Default::default()
         };
         let saida = reg
             .chamar(
@@ -275,6 +285,15 @@ pub async fn volta_ociosa(
             "curador rodou"
         );
     }
+    if let Some(r) = laco_ocioso(evo, st, agora).await {
+        tracing::info!(
+            fim = ?r.fim,
+            aceitos = r.aceitos.len(),
+            licoes = r.licoes,
+            gasto_usd = r.gasto_usd,
+            "laço de melhoria rodou"
+        );
+    }
     let mut pauta = evo.pauta.lock().await;
     let item = pauta.proximo(agora)?;
     let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
@@ -302,6 +321,204 @@ pub async fn volta_ociosa(
             None
         }
     }
+}
+
+/// Intervalo mínimo entre dois laços de melhoria ociosos.
+pub const INTERVALO_LACO: chrono::Duration = chrono::Duration::hours(24);
+/// Sub-teto de um laço ocioso (dentro do teto diário da evolução).
+pub const SUB_TETO_LACO_USD: f64 = 0.05;
+
+/// Onde fica a skill melhorada que não conseguiu ser gravada: `estado/laco-pendente/<skill>.md`.
+fn caminho_pendente(estado: &Path, skill: &str) -> PathBuf {
+    estado.join("laco-pendente").join(format!("{skill}.md"))
+}
+
+/// Guarda o texto melhorado para não perder o que o laço pagou para descobrir.
+fn guardar_pendente(estado: &Path, skill: &str, texto: &str) -> std::io::Result<()> {
+    let caminho = caminho_pendente(estado, skill);
+    if let Some(pasta) = caminho.parent() {
+        std::fs::create_dir_all(pasta)?;
+    }
+    std::fs::write(caminho, texto)
+}
+
+/// A mudança que grava a skill: sozinha se `propria`, senão vira proposta.
+fn mudanca_da_skill(
+    alvo: &zylos_evolucao::proponente::Alvo,
+    caminho: String,
+    novo: String,
+    motivo: String,
+) -> (zylos_evolucao::Acao, zylos_evolucao::Mudanca) {
+    let acao = if alvo.propria {
+        zylos_evolucao::Acao::SkillPropria
+    } else {
+        zylos_evolucao::Acao::SkillExterna
+    };
+    let m = zylos_evolucao::Mudanca {
+        origem: zylos_evolucao::Origem::automatica("laco-melhoria"),
+        motivo,
+        acao: None,
+        escritas: vec![zylos_evolucao::Escrita::texto(caminho, novo)],
+    };
+    (acao, m)
+}
+
+/// Regrava uma melhoria pendente (custo zero: nenhum modelo). `true` = gravou e apagou o pendente.
+async fn aplicar_pendente(
+    evo: &Arc<EvolucaoGateway>,
+    alvo: &zylos_evolucao::proponente::Alvo,
+) -> bool {
+    let arquivo = caminho_pendente(&evo.ev.pastas().estado, &alvo.skill);
+    let Ok(texto) = std::fs::read_to_string(&arquivo) else {
+        return false;
+    };
+    let motivo = format!(
+        "Nova tentativa de gravar a melhoria pendente da skill {}",
+        alvo.skill
+    );
+    let (acao, m) = mudanca_da_skill(
+        alvo,
+        format!("skills/{}/SKILL.md", alvo.skill),
+        texto,
+        motivo,
+    );
+    match evo.ev.propor(acao, m).await {
+        Ok(_) => {
+            if let Err(e) = std::fs::remove_file(&arquivo) {
+                tracing::warn!(erro = %e, "melhoria gravada, mas o pendente não foi apagado");
+            }
+            true
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, "melhoria pendente ainda não pôde ser gravada");
+            false
+        }
+    }
+}
+
+/// F36: com o zylos ocioso, roda um laço de melhoria sobre a skill de `estado/heldout/alvo.json`
+/// contra os casos de `estado/heldout/casos.json` (no máximo uma vez por dia). Sem alvo, sem
+/// casos, sem a skill ou sem `ZYLOS_EVOLUCAO_BOT`, não faz nada. `ZYLOS_EVOLUCAO_LACO=desligado`
+/// desliga. Quem propõe pode ser outro bot (`ZYLOS_EVOLUCAO_PROPONENTE`), com outro modelo.
+/// A skill melhorada vai para o conhecimento por `propor`: sozinha se `propria`, senão vira
+/// proposta para a pessoa aprovar.
+pub async fn laco_ocioso(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    agora: DateTime<Utc>,
+) -> Option<zylos_evolucao::laco::RelatorioFinal> {
+    use zylos_evolucao::laco::{rodar_laco, ConfigLaco};
+    use zylos_evolucao::proponente::{ler_alvo, ler_casos, AvaliadorModelo, ProponenteModelo};
+
+    if std::env::var("ZYLOS_EVOLUCAO_LACO").is_ok_and(|v| v.trim() == "desligado") {
+        return None;
+    }
+    // Lê o alvo antes da marca de 24 h: uma melhoria que não conseguiu ser gravada fica
+    // pendente e é regravada sem chamar modelo nenhum.
+    let pasta = evo.ev.pastas().heldout();
+    let alvo = ler_alvo(&pasta).ok().flatten()?;
+    if caminho_pendente(&evo.ev.pastas().estado, &alvo.skill).exists() {
+        aplicar_pendente(evo, &alvo).await;
+        return None;
+    }
+    let marca = evo.ev.pastas().estado.join("laco-ultimo.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|s| DateTime::parse_from_rfc3339(s.trim()).ok())
+        .map(|d| d.with_timezone(&Utc));
+    if ultimo.is_some_and(|u| agora - u < INTERVALO_LACO) {
+        return None;
+    }
+    let casos = ler_casos(&pasta).ok()?;
+    if casos.is_empty() {
+        return None;
+    }
+    let caminho = format!("skills/{}/SKILL.md", alvo.skill);
+    let atual = evo.ev.conhecimento().ler(&caminho).ok().flatten()?;
+    let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
+        .ok()
+        .filter(|b| !b.trim().is_empty())?;
+    let juiz = crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot)
+        .await
+        .map_err(|e| tracing::debug!(erro = %e, bot, "laço sem modelo"))
+        .ok()?;
+    let proponente = match std::env::var("ZYLOS_EVOLUCAO_PROPONENTE")
+        .ok()
+        .filter(|b| !b.trim().is_empty())
+    {
+        Some(b) => crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &b)
+            .await
+            .map_err(|e| tracing::debug!(erro = %e, bot = b, "proponente sem modelo"))
+            .ok()?,
+        None => juiz.clone(),
+    };
+    // Marca antes de rodar: um laço que cai não tenta de novo a cada 10 minutos.
+    let _ = std::fs::write(&marca, agora.to_rfc3339());
+
+    let texto = Arc::new(Mutex::new(atual.clone()));
+    let suporte = casos.iter().filter(|c| c.grupo == alvo.falha_alvo).count();
+    // Preço do mais caro dos dois (juiz e proponente), para o sub-teto não ser estourado
+    // quando o proponente é um modelo mais caro que o do bot.
+    let preco = |c: &Arc<dyn zylos_agente::Cerebro>| {
+        let (p, m) = (c.provedor().to_string(), c.modelo().to_string());
+        let e = st.precos.custo_usd(&p, &m, 1_000_000, 0);
+        let s = st.precos.custo_usd(&p, &m, 0, 1_000_000);
+        match (e, s) {
+            (Some(e), Some(s)) => (e + s) / 2.0,
+            // Sem preço (local, assinatura): conta como barato, o sub-teto ainda limita.
+            _ => 1.0,
+        }
+    };
+    let usd_por_milhao = preco(&juiz).max(preco(&proponente));
+    let cfg = ConfigLaco {
+        id: format!("skill-{}", alvo.skill),
+        dominio: alvo.skill.clone(),
+        modo: alvo.modo,
+        sub_teto_usd: SUB_TETO_LACO_USD,
+        usd_por_milhao,
+        suporte_do_alvo: suporte,
+        regras: zylos_evolucao::portao::Regras {
+            rodadas_total: 6,
+            ..Default::default()
+        },
+    };
+    let prop = ProponenteModelo {
+        cerebro: proponente,
+        alvo: alvo.clone(),
+        texto_atual: texto.clone(),
+        por_rodada: 3,
+    };
+    let av = AvaliadorModelo::novo(juiz, casos.clone(), texto.clone());
+    let aval: Vec<_> = casos.iter().map(|c| c.para_aval()).collect();
+    let adotado = texto.clone();
+    let mut adotar = move |c: &zylos_evolucao::portao::Candidato| {
+        *adotado.lock().unwrap_or_else(|e| e.into_inner()) = c.texto.clone();
+    };
+    let hoje = zylos_evolucao::orcamento::hoje_local();
+    let rel = match rodar_laco(&evo.ev, &cfg, &prop, &av, &aval, hoje, &mut adotar).await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::warn!(erro = %e, "laço de melhoria falhou");
+            return None;
+        }
+    };
+    let novo = texto.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if !rel.aceitos.is_empty() && novo.trim() != atual.trim() {
+        let motivo = format!(
+            "Laço de melhoria melhora a skill {} ({} edição(ões) aceita(s))",
+            alvo.skill,
+            rel.aceitos.len()
+        );
+        let (acao, m) = mudanca_da_skill(&alvo, caminho, novo.clone(), motivo);
+        if let Err(e) = evo.ev.propor(acao, m).await {
+            tracing::warn!(erro = %e, "laço não conseguiu gravar a skill; fica pendente");
+            // Guarda o texto para regravar na próxima volta sem gastar com modelo de novo.
+            if let Err(e) = guardar_pendente(&evo.ev.pastas().estado, &alvo.skill, &novo) {
+                tracing::error!(erro = %e, "nem a melhoria pendente pôde ser guardada");
+            }
+        }
+    }
+    Some(rel)
 }
 
 /// Que dia resumir agora: o de ontem, uma vez, quando o dia local virou. Na primeira volta
@@ -344,6 +561,58 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
     Some(md)
 }
 
+/// Quantas execuções terminadas o minerador olha de cada vez.
+pub const MINERAR_ULTIMAS: usize = 500;
+
+/// Minerador de erros (33.5): falhas do harness que se repetem viram casos herméticos em
+/// `estado/casos` (conhecidos) ou `estado/heldout` (separados). Não gasta nada (replay sem
+/// modelo).
+pub async fn minerar_agora(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+) -> Result<Mineracao, String> {
+    let execucoes = crate::execucoes_api::terminadas_recentes(st, MINERAR_ULTIMAS);
+    let perfis = zylos_ferramentas::Registro::padrao_do_ambiente(&|_| None);
+    minerador::minerar(
+        &execucoes,
+        &perfis,
+        evo.ev.pastas(),
+        &zylos_evolucao::portao::Regras::default(),
+    )
+    .await
+}
+
+/// Mina uma vez por dia, quando o dia local vira (marca em `estado/minerador.txt`).
+pub async fn minerar_do_dia(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    hoje: NaiveDate,
+) -> Option<Mineracao> {
+    let marca = evo.ev.pastas().estado.join("minerador.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
+    if ultimo == Some(hoje) {
+        return None;
+    }
+    let _ = std::fs::write(&marca, hoje.format("%Y-%m-%d").to_string());
+    match minerar_agora(evo, st).await {
+        Ok(m) => {
+            tracing::info!(
+                execucoes = m.execucoes,
+                grupos = m.grupos,
+                novos = m.novos.len(),
+                "minerador de erros"
+            );
+            Some(m)
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, "minerador de erros falhou");
+            None
+        }
+    }
+}
+
 /// Liga o laço ocioso em segundo plano.
 pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::ExecucoesState) {
     let Ok(h) = tokio::runtime::Handle::try_current() else {
@@ -355,6 +624,7 @@ pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::Ex
         loop {
             t.tick().await;
             resumo_do_dia(&evo, chrono::Local::now().date_naive()).await;
+            minerar_do_dia(&evo, &st, chrono::Local::now().date_naive()).await;
             if let Some(r) = volta_ociosa(&evo, &st, Utc::now()).await {
                 tracing::info!(rodada = ?r, "pesquisador");
             }
@@ -503,6 +773,101 @@ async fn desfazer(
     }
 }
 
+async fn lacos(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let pasta = evo.ev.pastas().lacos();
+    match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::listar(&pasta)).await {
+        Ok(Ok(v)) => {
+            let lacos: Vec<_> = v
+                .iter()
+                .map(|cp| {
+                    json!({
+                        "id": cp.id,
+                        "rodada": cp.laco.rodada,
+                        "sem_ganho": cp.laco.sem_ganho,
+                        "recusados": cp.laco.recusados.len(),
+                        "atualizado": cp.atualizado,
+                    })
+                })
+                .collect();
+            Json(json!({"lacos": lacos})).into_response()
+        }
+        Ok(Err(e)) => erro(e),
+        Err(e) => erro(ErroEvolucao::Livro(e.to_string())),
+    }
+}
+
+async fn descartar_laco(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Caminho(id): Caminho<String>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    // Recusa já na borda; `retomada` também saneia (só [A-Za-z0-9_-]).
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return (StatusCode::BAD_REQUEST, "id de laço inválido").into_response();
+    }
+    let pasta = evo.ev.pastas().lacos();
+    let alvo = id.clone();
+    match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::encerrar(&pasta, &alvo))
+        .await
+    {
+        Ok(Ok(())) => Json(json!({"descartado": id})).into_response(),
+        Ok(Err(e)) => erro(e),
+        Err(e) => erro(ErroEvolucao::Livro(e.to_string())),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ConsultaSaude {
+    k: Option<u32>,
+}
+
+/// Mina agora (33.5). Precisa do estado das execuções, que o gateway põe numa extensão.
+async fn minerar(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    execucoes: Option<axum::Extension<crate::execucoes_api::ExecucoesState>>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let Some(axum::Extension(ex)) = execucoes else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "o minerador precisa das execuções do gateway"})),
+        )
+            .into_response();
+    };
+    match minerar_agora(&evo, &ex).await {
+        Ok(m) => Json(json!({"mineracao": m})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+/// O harness de agora nos casos minerados (replay hermético, sem gasto).
+async fn saude(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Query(q): Query<ConsultaSaude>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match minerador::saude(evo.ev.pastas(), q.k.unwrap_or(1).clamp(1, 5)).await {
+        Ok(s) => Json(json!({"saude": s})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
 /// As rotas (estado próprio; vira `Router<()>` para o `.merge`).
 pub fn router(st: Estado) -> Router {
     Router::new()
@@ -512,6 +877,10 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/propostas/:id/aprovar", post(aprovar))
         .route("/evolucao/propostas/:id/rejeitar", post(rejeitar))
         .route("/evolucao/desfazer", post(desfazer))
+        .route("/evolucao/saude", get(saude))
+        .route("/evolucao/minerar", post(minerar))
+        .route("/evolucao/lacos", get(lacos))
+        .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
 }
 
@@ -558,4 +927,25 @@ pub fn conversa_da(e: &zylos_agente::tipos::Execucao) -> Conversa {
         &e.mensagens,
         e.estado == zylos_agente::tipos::EstadoExecucao::Concluida,
     )
+}
+
+#[cfg(test)]
+mod testes_pendente {
+    use super::*;
+
+    #[test]
+    fn caminho_pendente_fica_em_laco_pendente() {
+        let p = caminho_pendente(Path::new("/estado"), "minha-skill");
+        assert_eq!(p, PathBuf::from("/estado/laco-pendente/minha-skill.md"));
+    }
+
+    #[test]
+    fn guardar_pendente_cria_pasta_e_sobrescreve() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        guardar_pendente(dir.path(), "skill-x", "primeiro")?;
+        guardar_pendente(dir.path(), "skill-x", "segundo")?;
+        let lido = std::fs::read_to_string(caminho_pendente(dir.path(), "skill-x"))?;
+        assert_eq!(lido, "segundo");
+        Ok(())
+    }
 }

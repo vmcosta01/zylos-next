@@ -212,7 +212,10 @@ pub fn expand(raw: &str, ctx: &ContextoRisco) -> PathBuf {
     if text.starts_with('/') {
         return PathBuf::from(normalizar(&text));
     }
-    match &ctx.pasta_trabalho {
+    match ctx.pasta_atual.as_ref().or(ctx.pasta_trabalho.as_ref()) {
+        Some(cwd) if cwd.to_string_lossy().contains(['$', '`']) => {
+            PathBuf::from(format!("{}/{text}", cwd.to_string_lossy()))
+        }
         Some(cwd) => PathBuf::from(normalizar(&format!("{}/{text}", base(cwd)))),
         None => PathBuf::from(text),
     }

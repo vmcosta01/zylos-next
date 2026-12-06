@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
 use crate::components::empresas_panel::PainelEmpresas;
-use crate::components::fluxos_panel::PainelFluxos;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::{
@@ -474,12 +473,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         .into_any(),
         Tab::Avaliacoes => view! { <ExtraHost tab=Tab::Avaliacoes /> }.into_any(),
         Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
-        Tab::Fluxos => view! {
-            <div class="tab-panel tab-panel-fluxos">
-                <PainelFluxos />
-            </div>
-        }
-        .into_any(),
+        Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
         Tab::Empresas => view! {
             <div class="tab-panel tab-panel-empresas">
                 <PainelProjetos />

@@ -49,6 +49,17 @@ impl Papel {
             _ => return None,
         })
     }
+
+    /// Nome canônico (o mesmo do serde), aceito de volta por [`Papel::do_texto`].
+    pub fn texto(self) -> &'static str {
+        match self {
+            Papel::DonoTenant => "dono_tenant",
+            Papel::Admin => "admin",
+            Papel::Operador => "operador",
+            Papel::Aprovador => "aprovador",
+            Papel::Leitor => "leitor",
+        }
+    }
 }
 
 /// Quem faz o pedido.

@@ -41,6 +41,7 @@
 | **POP Atualização do Desktop (F19)** | [`playbooks/pop-desktop-atualizacao.md`](./pop-desktop-atualizacao.md) | Atualizador assinado, conferência e volta à versão anterior | ✅ Novo (2026-12-01) |
 | **POP Emergência do Controle do Computador (F19.G)** | [`playbooks/pop-desktop-controle-computador-emergencia.md`](./pop-desktop-controle-computador-emergencia.md) | Parar (`Esc`/"Parar"), desligar e preservar evidência | ✅ Novo (2026-12-01) |
 | **POP Trocar Modelo e Reindexar (F22)** | [`playbooks/pop-memoria-trocar-modelo-reindexar.md`](./pop-memoria-trocar-modelo-reindexar.md) | Trocar embeddings/reordenador e reindexar coleções | ✅ Novo (2026-12-01) |
+| **POP Conectar Cliente MCP (F27A)** | [`playbooks/pop-mcp-conectar-cliente.md`](./pop-mcp-conectar-cliente.md) | Ligar Claude Code, Codex, Cursor, VS Code, Zed ou Hermes ao zylos, com rollback | ✅ Novo (2026-12-01) |
 | **POP Decidir Aprovação** | [`playbooks/pop-approval-decide.md`](./pop-approval-decide.md) | Passos de API atualizados para `/aprovacoes` (F15) | ✅ Atualizado (2026-12-01) |
 
 ---

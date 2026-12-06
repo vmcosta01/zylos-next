@@ -973,6 +973,10 @@ pub struct Revisao {
     pub liberar: bool,
     pub risco: String,
     pub motivo: String,
+    /// O revisor não conseguiu revisar (caiu, respondeu fora do formato). Conta para o
+    /// disjuntor (F39.89); não vai para o rastro.
+    #[serde(skip)]
+    pub falhou: bool,
 }
 
 #[async_trait]
@@ -1023,6 +1027,7 @@ pub fn ler_revisao(texto: &str) -> Option<Revisao> {
     let liberar = v["liberar"].as_bool()? && matches!(risco.as_str(), "baixo" | "medio");
     Some(Revisao {
         liberar,
+        falhou: false,
         risco,
         motivo: v["motivo"]
             .as_str()
@@ -1047,6 +1052,7 @@ impl RevisorAprovacao for RevisorModelo {
             if zylos_egress::injecao::avaliar(t).suspeita() {
                 return Revisao {
                     liberar: false,
+                    falhou: false,
                     risco: "alto".into(),
                     motivo: "texto suspeito de injeção no pedido".into(),
                 };
@@ -1066,6 +1072,7 @@ impl RevisorAprovacao for RevisorModelo {
         );
         let para_pessoa = |motivo: String| Revisao {
             liberar: false,
+            falhou: true,
             risco: "desconhecido".into(),
             motivo,
         };

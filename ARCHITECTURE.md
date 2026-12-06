@@ -93,11 +93,11 @@ Notas do diagrama, conferidas no código:
 ### 2.2 Crates usados pelos apps
 
 Dependências normais (sem `dev-dependencies`) alcançáveis a partir dos cinco apps, conferidas com
-`cargo metadata` em 82a7f56 (34 crates): `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
+`cargo metadata` em 82a7f56 (34 crates, mais o `zylos-mcp-servidor` da F27.1): `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
 `zylos-analytics`, `zylos-approval`, `zylos-audit-log` (desde o #80), `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
 `zylos-channels`, `zylos-computer-view`, `zylos-egress`, `zylos-empresa`,
 `zylos-evidence-ledger`, `zylos-ferramentas`, `zylos-fluxos`, `zylos-goals`,
-`zylos-integrations`, `zylos-live-comm`, `zylos-memory-sync`, `zylos-memory-system`,
+`zylos-integrations`, `zylos-live-comm`, `zylos-mcp-servidor` (F27.1), `zylos-memory-sync`, `zylos-memory-system`,
 `zylos-pensar`, `zylos-personalities`, `zylos-rag`, `zylos-rastreador`, `zylos-sandbox`,
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
@@ -128,8 +128,10 @@ hoje em [arquivo/README.md](arquivo/README.md)):
   `zylos-docker`, `zylos-learn`, `zylos-model-config`, `zylos-proof`, `zylos-resolver`,
   `zylos-spaces`, `zylos-task-durability`, `zylos-templates`, `zylos-triage`. Também 7 módulos
   simulados sem uso de `zylos-browser` e `zylos-sandbox` (em `arquivo/modulos/`).
-- **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-los (4): `zylos-router`
-  (25.1k), `zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (25.3 e F29).
+- **Reservados**, ainda no workspace e sem dono, com tarefa que vai ligá-los (3): `zylos-router`
+  (25.1k), `zylos-panel` (25.1e), `zylos-mobile` (25.3 e F29).
+- **Apagado** na F27.7: `zylos-hermes-adapter` (o perfil Hermes vive no servidor MCP do gateway,
+  sobre o `zylos-mcp-servidor`).
 - `zylos-independent-verifier` tem dono: é o binário `zylos-verificar` (14.10).
 
 O teste `examples/tests/arquitetura.rs` falha se aparecer crate sem dono fora da lista de reservados.

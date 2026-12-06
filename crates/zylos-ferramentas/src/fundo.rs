@@ -344,10 +344,13 @@ pub fn rodando(execucao: &str) -> usize {
     da_execucao(execucao).iter().filter(|p| p.rodando()).count()
 }
 
-/// Para todos os processos da execução (ela terminou).
+/// Para todos os processos da execução (ela terminou), menos o servidor de uma prévia do
+/// app (F37.22), que segue até `previa.fechar`, o cockpit ou o limite de tempo dele.
 pub fn parar_todos(execucao: &str) {
     for p in da_execucao(execucao) {
-        p.parar();
+        if !crate::previa::eh_processo_de_previa(execucao, &p.id) {
+            p.parar();
+        }
     }
 }
 

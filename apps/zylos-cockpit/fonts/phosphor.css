@@ -98,3 +98,9 @@
 .ph-gear-six::before { content: "\e272"; }
 .ph-users::before { content: "\e4d6"; }
 .ph-arrow-up::before { content: "\e08e"; }
+.ph-chat-circle-dots::before { content: "\e16c"; }
+.ph-key::before { content: "\e2d6"; }
+.ph-sign-in::before { content: "\e428"; }
+.ph-hand-pointing::before { content: "\e29a"; }
+.ph-currency-dollar::before { content: "\e550"; }
+.ph-desktop::before { content: "\e560"; }

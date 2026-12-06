@@ -654,7 +654,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         }
         // O RLIMIT_DATA vale por processo e não conta memória compartilhada; a cada ~45 ms
         // o zylos soma o RSS do grupo inteiro (o filtro impede sair do grupo).
-        if volta % 3 == 0 && memoria_do_grupo(pid) > l.memoria_bytes {
+        if volta.is_multiple_of(3) && memoria_do_grupo(pid) > l.memoria_bytes {
             morto_memoria = true;
             break;
         }
