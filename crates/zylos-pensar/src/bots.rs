@@ -104,6 +104,7 @@ impl SecaoCodigoModo {
 /// resumo = "openai/gpt-4o-mini"
 /// ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash"]
 /// juiz = "ghostcli/claude-sonnet-5-5"
+/// legendas = "openai/gpt-4o-mini"
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -142,6 +143,9 @@ pub struct SecaoModelos {
     /// Quantas consultas ao conselheiro por execução (padrão 3).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conselheiro_max: Option<u32>,
+    /// Modelo com visão que descreve imagens quando o principal não vê (F39.91).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legendas: Option<String>,
 }
 
 /// `"provedor/modelo"` → (provedor, Some(modelo)); `"provedor"` → (provedor, None).
@@ -810,5 +814,17 @@ mod testes_agente {
         )
         .unwrap();
         assert!(carregar(d.path(), "cm").is_err());
+    }
+}
+
+#[cfg(test)]
+mod testes_legendas {
+    use super::*;
+
+    #[test]
+    fn secao_modelos_legendas() {
+        let modelos: SecaoModelos =
+            toml::from_str("legendas = \"openai/gpt-4o-mini\"").expect("parse");
+        assert_eq!(modelos.legendas.as_deref(), Some("openai/gpt-4o-mini"));
     }
 }

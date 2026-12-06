@@ -1950,6 +1950,12 @@ pub(crate) fn cerebros_do_bot(
         }
     };
     let modelos = &pronto.bot.agente.modelos;
+    // F39.91: legendas automáticas quando o principal não tem visão.
+    let legendas = modelos.legendas.as_deref().and_then(um).map(|c| {
+        Arc::new(zylos_agente::legendas::Legendas::novo(Arc::new(
+            zylos_agente::legendas::LegendadorCerebro::novo(c),
+        )))
+    });
     // F37.24: o raciocínio vale para o principal e as reservas (resumo, juiz e revisor
     // seguem no padrão do provedor: são chamadas pequenas e baratas).
     let n = modelos.raciocinio;
@@ -1957,6 +1963,7 @@ pub(crate) fn cerebros_do_bot(
     let mut todos = vec![CerebroProvedor::novo(st.cliente.clone(), pronto)
         .com_raciocinio(n)
         .com_rapido(rapido)
+        .com_legendas(legendas.clone())
         .em_arc()];
     todos.extend(modelos.reserva.iter().filter_map(|a| {
         zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, a)
@@ -1968,6 +1975,7 @@ pub(crate) fn cerebros_do_bot(
                 CerebroProvedor::novo(st.cliente.clone(), &p)
                     .com_raciocinio(n)
                     .com_rapido(rapido)
+                    .com_legendas(legendas.clone())
                     .em_arc()
             })
     }));

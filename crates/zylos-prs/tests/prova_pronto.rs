@@ -511,3 +511,175 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
     assert!(forja.sha_remoto("zylos/bot/pr-6").is_some());
     let _ = Origem::Victor;
 }
+
+struct RevisorFalso {
+    bloquear: u64,
+}
+
+#[async_trait]
+impl zylos_prs::revisao::Revisor for RevisorFalso {
+    fn modelo(&self, papel: zylos_prs::revisao::Papel) -> String {
+        match papel {
+            zylos_prs::revisao::Papel::Autor => "modelo-autor-falso".into(),
+            zylos_prs::revisao::Papel::Auditor => "modelo-auditor-falso".into(),
+        }
+    }
+
+    fn custo_estimado(&self, _papel: zylos_prs::revisao::Papel) -> f64 {
+        0.0
+    }
+
+    async fn parecer(
+        &self,
+        papel: zylos_prs::revisao::Papel,
+        pedido: &zylos_prs::revisao::PedidoRevisao,
+    ) -> (zylos_prs::revisao::Parecer, f64) {
+        let veredito = if pedido.numero == self.bloquear {
+            zylos_prs::revisao::Veredito::Reprova {
+                pontos: vec!["bloqueado pelo revisor falso".into()],
+            }
+        } else {
+            zylos_prs::revisao::Veredito::Aprova
+        };
+        (
+            zylos_prs::revisao::Parecer {
+                papel,
+                modelo: self.modelo(papel),
+                veredito,
+            },
+            0.0,
+        )
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn revisor_bloqueia_e_libera() {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path();
+    let remoto = raiz.join("remoto.git");
+    std::fs::create_dir_all(&remoto).unwrap();
+    git(&remoto, &["init", "-q", "--bare", "-b", "master"]);
+
+    let semente = raiz.join("semente");
+    std::fs::create_dir_all(&semente).unwrap();
+    git(&semente, &["init", "-q", "-b", "master"]);
+    escrever(&semente, "docs/base.md", "# Base\n");
+    git(&semente, &["add", "-A"]);
+    git(&semente, &["commit", "-q", "-m", "inicial"]);
+    git(
+        &semente,
+        &["remote", "add", "origin", remoto.to_str().unwrap()],
+    );
+    git(&semente, &["push", "-q", "origin", "master"]);
+
+    let mut prs = vec![];
+    for n in [1u64, 2] {
+        let ramo = format!("zylos/bot/pr-{n}");
+        git(&semente, &["checkout", "-q", "-B", &ramo, "master"]);
+        escrever(&semente, &format!("docs/p{n}.md"), &format!("# PR {n}\n"));
+        git(&semente, &["add", "-A"]);
+        git(&semente, &["commit", "-q", "-m", &format!("PR {n}")]);
+        git(&semente, &["push", "-q", "origin", &ramo]);
+        prs.push(Pr {
+            numero: n,
+            titulo: format!("PR {n}"),
+            ramo: ramo.clone(),
+            base: "master".into(),
+            sha: git(&semente, &["rev-parse", "HEAD"]),
+            autor: "zylos-bot".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: format!("2026-12-03T10:{n:02}:00Z"),
+        });
+    }
+
+    let trabalho = raiz.join("forja");
+    git(
+        raiz,
+        &[
+            "clone",
+            "-q",
+            remoto.to_str().unwrap(),
+            trabalho.to_str().unwrap(),
+        ],
+    );
+    let forja = ForjaLocal {
+        remoto: remoto.clone(),
+        trabalho,
+        prs: Mutex::new(prs),
+        mesclados: Mutex::new(vec![]),
+        comentarios: Mutex::new(vec![]),
+        recusas_conflito: Mutex::new(0),
+    };
+
+    let clone_fila = raiz.join("fila");
+    git(
+        raiz,
+        &[
+            "clone",
+            "-q",
+            remoto.to_str().unwrap(),
+            clone_fila.to_str().unwrap(),
+        ],
+    );
+    let exe = std::env::current_exe().unwrap();
+    let mut repo = GitLocal::novo(
+        &clone_fila,
+        vec![
+            exe.to_string_lossy().to_string(),
+            "verificador_auxiliar".into(),
+            "--exact".into(),
+            "--test-threads=1".into(),
+        ],
+    );
+    repo.ambiente.push(VAR_VERIFICAR.into());
+    std::env::set_var(VAR_VERIFICAR, "1");
+
+    let cfg = Config {
+        principal: "master".into(),
+        login_zylos: "zylos-bot".into(),
+        logins_victor: vec!["dono".into()],
+        regras: vec![RegraAutoMerge {
+            nome: "só documentação".into(),
+            caminhos: vec!["docs/**".into()],
+            max_linhas: Some(50),
+            origens: vec![],
+            aprovada_em: "2026-12-03".into(),
+        }],
+        tamanho_lote: 5,
+        max_testes: 24,
+        max_prs_por_autor: 3,
+        teto_dia_usd: 2.0,
+        simular: false,
+    };
+
+    let mut estado = Estado::default();
+    let avisos = AvisosGuardados(Mutex::new(vec![]));
+    let revisor = RevisorFalso { bloquear: 1 };
+
+    let r = rodar(
+        Ambiente {
+            forja: &forja,
+            repo: &mut repo,
+            avisos: &avisos,
+            investigador: &InvestigadorBasico,
+            revisor: Some(&revisor),
+        },
+        &mut estado,
+        &cfg,
+        "2026-12-03T12:00:00Z",
+    )
+    .await;
+
+    let mesclados = forja.mesclados.lock().unwrap().clone();
+    assert!(
+        !mesclados.contains(&1),
+        "PR 1 não deveria ter sido mesclado"
+    );
+    assert!(mesclados.contains(&2), "PR 2 deveria ter sido mesclado");
+    assert_eq!(r.bloqueados_na_revisao, vec![1]);
+    assert!(
+        avisos.0.lock().unwrap().iter().any(|t| t.contains("#1")),
+        "esperava aviso mencionando o PR 1"
+    );
+}
