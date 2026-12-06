@@ -63,6 +63,7 @@ pub mod mcp_servidor_api;
 pub mod memory_api;
 pub mod modelos_api;
 pub mod notification_router;
+pub mod oauth_mcp;
 pub mod operacoes;
 pub mod orchestrate_api;
 pub mod password_masking;
@@ -193,6 +194,10 @@ pub fn camada_de_log() -> CamadaDeLog {
     tower_http::trace::TraceLayer::new_for_http()
         .make_span_with(span_sem_query::<axum::body::Body> as FazSpan)
 }
+
+/// O estado das execuções montado pelo último [`build_router`] deste processo.
+pub static ESTADO_EXECUCOES: std::sync::OnceLock<execucoes_api::ExecucoesState> =
+    std::sync::OnceLock::new();
 
 /// Build the consolidated API gateway router
 pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
@@ -400,6 +405,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         // F11: bots respondendo no Telegram.
         canais_api::ligar(&estado_execucoes);
     }
+    // `zylos-gateway --mcp-stdio` (F27.2) usa o mesmo estado sem servir HTTP.
+    let _ = ESTADO_EXECUCOES.set(estado_execucoes.clone());
     let tokens_pessoais = estado_execucoes.tokens.clone();
     let auditoria = estado_execucoes.auditoria.clone();
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
@@ -575,7 +582,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         auth_state
             .clone()
             .com_auditoria(auditoria.clone())
-            .com_tokens(tokens_pessoais),
+            .com_tokens(tokens_pessoais.clone()),
     );
     let integrations = integrations_api::create_integrations_router(
         integrations_api::IntegrationsState::from_env(),
@@ -589,8 +596,14 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     crdt_sync::spawn_gc_task(&crdt_state);
     let crdt = crdt_sync::create_crdt_sync_router(crdt_state);
 
+    // F27.6: OAuth 2.1 dos clientes MCP remotos (fora de /api/v1: sem o middleware de token).
+    let oauth = oauth_mcp::rotas(oauth_mcp::OAuth::do_ambiente(
+        tokens_pessoais.clone(),
+        auth_state.token_service(),
+    ));
+
     let abas_que_faltam = rotas_abas::Faltam::default();
-    let rotas = Router::new().merge(root_health).nest(
+    let rotas = Router::new().merge(root_health).merge(oauth).nest(
         "/api/v1",
         api_health
             .merge(rotas_abas::rotas(abas_que_faltam.clone()))

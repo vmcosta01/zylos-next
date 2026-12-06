@@ -16777,6 +16777,7 @@ dependencies = [
  "axum 0.7.9",
  "chrono",
  "clap",
+ "rand 0.8.8",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
@@ -17171,6 +17172,7 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-subscriber",
+ "url",
  "uuid",
  "yrs",
  "zip",
@@ -17197,6 +17199,7 @@ dependencies = [
  "zylos-goals",
  "zylos-integrations",
  "zylos-live-comm",
+ "zylos-mcp-servidor",
  "zylos-memory-sync",
  "zylos-memory-system",
  "zylos-migracoes",
@@ -17245,16 +17248,6 @@ dependencies = [
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
-]
-
-[[package]]
-name = "zylos-hermes-adapter"
-version = "1.0.0"
-dependencies = [
- "serde",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
 ]
 
 [[package]]
@@ -17331,6 +17324,18 @@ dependencies = [
  "zylos-approval",
  "zylos-migracoes",
  "zylos-skills",
+]
+
+[[package]]
+name = "zylos-mcp-servidor"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]

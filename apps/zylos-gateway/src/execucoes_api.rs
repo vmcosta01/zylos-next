@@ -239,6 +239,8 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
+    /// Sessões HTTP do servidor MCP (F27).
+    pub mcp_sessoes: Arc<crate::mcp_servidor_api::SessoesMcp>,
     /// Evolução (F33): memória no começo da execução e revisão no fim. `None` = desligada.
     pub evolucao: Option<Arc<crate::evolucao_api::EvolucaoGateway>>,
     /// Incidentes do SOAR (F21).
@@ -288,6 +290,7 @@ impl ExecucoesState {
             tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
             cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
+            mcp_sessoes: Default::default(),
             vinculos: Arc::new(crate::vinculos::Vinculos::do_ambiente()),
             rastreios,
             empresas: crate::empresas_api::padrao(),
