@@ -113,12 +113,40 @@ def gerar_grupos(caminho: str) -> None:
     prs.save(caminho)
 
 
+def gerar_bordas(caminho: str) -> None:
+    """Casos fora do comum: caixa só com espaços (o original pula), quebra de linha (a:br vira
+    \\v), parágrafo final vazio, grupo dentro de grupo, tabela com célula mesclada e célula de
+    dois parágrafos, notas vazias ("" e não null) e título com & e <."""
+    prs = Presentation()
+    s = prs.slides.add_slide(prs.slide_layouts[6])
+    s.shapes.add_textbox(Inches(1), Inches(1), Inches(3), Inches(1)).text_frame.text = "   "
+    tf = s.shapes.add_textbox(Inches(1), Inches(2), Inches(3), Inches(1)).text_frame
+    tf.text = "linha1"
+    p = tf.add_paragraph()
+    p.add_run().text = "a"
+    p.add_line_break()
+    p.add_run().text = "b"
+    tf.add_paragraph()
+    g = s.shapes.add_group_shape()
+    g2 = g.shapes.add_group_shape()
+    g2.shapes.add_textbox(Inches(1), Inches(3), Inches(1), Inches(1)).text_frame.text = " aninhado "
+    tabela = s.shapes.add_table(2, 2, Inches(1), Inches(4), Inches(4), Inches(1)).table
+    tabela.cell(0, 0).merge(tabela.cell(0, 1))
+    tabela.cell(0, 0).text = "mesclada"
+    tabela.cell(1, 0).text = "p1\np2"
+    s.notes_slide.notes_text_frame.text = ""
+    s2 = prs.slides.add_slide(prs.slide_layouts[1])
+    s2.shapes.title.text = "Título & <especial>"
+    prs.save(caminho)
+
+
 def main():
     pasta = os.path.join(os.path.dirname(__file__), "documentos")
     os.makedirs(pasta, exist_ok=True)
     gerar_apresentacao(os.path.join(pasta, "apresentacao.pptx"))
     gerar_vazia(os.path.join(pasta, "vazia.pptx"))
     gerar_grupos(os.path.join(pasta, "grupos.pptx"))
+    gerar_bordas(os.path.join(pasta, "bordas.pptx"))
     print("Documentos gerados com sucesso.")
 
 

@@ -21,9 +21,10 @@ fn main() {
     let relatorio = b64("relatorio.docx");
     let vazio = b64("vazio.docx");
     let estilos = b64("estilos.docx");
+    let mesclas = b64("mesclas.docx");
 
     let mut entradas: Vec<Value> = vec![
-        // Casos válidos: 3 documentos x 3 modos = 9 entradas
+        // Casos válidos: 4 documentos x 3 modos = 12 entradas
         json!({"arquivo_b64": relatorio, "modo": "texto"}),
         json!({"arquivo_b64": relatorio, "modo": "estrutura"}),
         json!({"arquivo_b64": relatorio, "modo": "estilos"}),
@@ -35,6 +36,10 @@ fn main() {
         json!({"arquivo_b64": estilos, "modo": "texto"}),
         json!({"arquivo_b64": estilos, "modo": "estrutura"}),
         json!({"arquivo_b64": estilos, "modo": "estilos"}),
+        // Células mescladas, tabela aninhada, cabeçalhos entre seções, w:ins e campo
+        json!({"arquivo_b64": mesclas, "modo": "texto"}),
+        json!({"arquivo_b64": mesclas, "modo": "estrutura"}),
+        json!({"arquivo_b64": mesclas, "modo": "estilos"}),
 
         // Erros esperados
         json!({"arquivo_b64": relatorio, "modo": "imagens"}), // modo inválido

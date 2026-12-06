@@ -22,6 +22,7 @@ fn main() {
     let apresentacao = b64("apresentacao.pptx");
     let vazia = b64("vazia.pptx");
     let grupos = b64("grupos.pptx");
+    let bordas = b64("bordas.pptx");
 
     // Bytes arbitrários que não formam um .pptx válido (ZIP corrompido/inexistente)
     let nao_pptx = codificar(b"isso nao e um arquivo pptx valido de jeito nenhum");
@@ -43,6 +44,10 @@ fn main() {
         json!({"arquivo_b64": grupos, "modo": "padrao"}),
         json!({"arquivo_b64": grupos, "modo": "outline"}),
         json!({"arquivo_b64": grupos, "modo": "notas"}),
+
+        // Espaços, a:br, parágrafo vazio, grupos aninhados, célula mesclada, notas vazias
+        json!({"arquivo_b64": bordas, "modo": "padrao"}),
+        json!({"arquivo_b64": bordas, "modo": "notas"}),
         
         // Casos de erro
         json!({"arquivo_b64": apresentacao, "modo": "imagens"}), // Modo inválido/desconhecido

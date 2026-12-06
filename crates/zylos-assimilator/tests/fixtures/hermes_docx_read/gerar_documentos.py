@@ -106,10 +106,61 @@ def criar_estilos():
 
     doc.save(os.path.join("documentos", "estilos.docx"))
 
+def criar_mesclas():
+    """Casos fora do comum: cabeçalho com tabela, rodapé só na 1ª página, células mescladas
+    (gridSpan e vMerge), célula com parágrafos vazios, tabela aninhada, campo (instrText),
+    run inserido (w:ins, que o python-docx não conta) e duas seções."""
+    from docx.oxml import OxmlElement
+
+    doc = Document()
+    sec = doc.sections[0]
+    sec.header.paragraphs[0].text = 'Cabeçalho "principal"'
+    t = sec.header.add_table(1, 2, width=Pt(300))
+    t.cell(0, 0).text = "h1"
+    t.cell(0, 1).text = "h\\2"
+    sec.different_first_page_header_footer = True
+    sec.first_page_footer.paragraphs[0].text = "Rodapé da primeira"
+    doc.add_paragraph("Antes da tabela")
+    tb = doc.add_table(rows=3, cols=3)
+    tb.style = "Table Grid"
+    tb.cell(0, 0).merge(tb.cell(0, 1))
+    tb.cell(0, 0).text = "mesclada horizontal"
+    tb.cell(1, 2).merge(tb.cell(2, 2))
+    tb.cell(1, 2).text = "mesclada vertical"
+    c = tb.cell(1, 0)
+    c.text = ""
+    c.add_paragraph("")
+    c.add_paragraph("Depois de vazio", style="Heading 2")
+    interna = tb.cell(2, 0).add_table(rows=1, cols=2)
+    interna.cell(0, 0).text = "in1"
+    tb.cell(2, 1).text = "x"
+    p = doc.add_paragraph("Texto ")
+    p.add_run("com campo")
+    r = OxmlElement("w:r")
+    instr = OxmlElement("w:instrText")
+    instr.text = " PAGE "
+    r.append(instr)
+    p._p.append(r)
+    ins = OxmlElement("w:ins")
+    ins.set(qn("w:id"), "1")
+    ins.set(qn("w:author"), "a")
+    r = OxmlElement("w:r")
+    t = OxmlElement("w:t")
+    t.text = "INSERIDO"
+    r.append(t)
+    ins.append(r)
+    p._p.append(ins)
+    doc.add_section()
+    doc.sections[1].header.is_linked_to_previous = False
+    doc.sections[1].header.paragraphs[0].text = "Cabeçalho seção 2"
+    doc.add_paragraph("Fim")
+    doc.save(os.path.join("documentos", "mesclas.docx"))
+
 
 if __name__ == "__main__":
     os.makedirs("documentos", exist_ok=True)
     criar_relatorio()
     criar_vazio()
     criar_estilos()
+    criar_mesclas()
     print("Documentos gerados em documentos/")

@@ -22,7 +22,7 @@ fn porte_nativo_bate_com_a_gravacao() {
         .into_iter()
         .chain(casos("heldout.json"))
     {
-        let obtido = match zylos_plugin_hermes_docx_read::docx::ler(&c["entrada"]) {
+        let obtido = match zylos_plugin_hermes_docx_read::entrada::ler(&c["entrada"]) {
             Ok(v) => serde_json::json!({"tipo": "ok", "valor": v}),
             Err((e, m)) => serde_json::json!({"tipo": "erro", "erro": e, "mensagem": m}),
         };

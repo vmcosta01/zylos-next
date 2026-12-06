@@ -113,7 +113,7 @@ fn encode_b64(dados: &[u8]) -> String {
 fn ler_notas(zip: &Zip) -> Result<Value, (String, String)> {
     let pres_xml = zip.ler_texto("ppt/presentation.xml").unwrap_or_default();
     let rels_xml = zip.ler_texto("ppt/_rels/presentation.xml.rels").unwrap_or_default();
-    let rels = parse_rels(&rels_xml);
+    let rels = parse_rels_por_id(&rels_xml);
 
     let slide_ids = parse_slide_ids(&pres_xml);
     let mut notes_list = Vec::new();
@@ -130,7 +130,7 @@ fn ler_notas(zip: &Zip) -> Result<Value, (String, String)> {
         let slide_name = slide_path.strip_prefix("slides/").unwrap_or(&slide_path);
         let notes_rel_path = format!("ppt/slides/_rels/{}.rels", slide_name);
         let notes_target = if let Some(nr) = zip.ler_texto(&notes_rel_path) {
-            let nr_map = parse_rels(&nr);
+            let nr_map = parse_rels_por_tipo(&nr);
             nr_map.get("http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide")
                 .cloned()
         } else {
@@ -227,7 +227,7 @@ fn extract_notes_body(xml: &str) -> String {
 fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
     let pres_xml = zip.ler_texto("ppt/presentation.xml").unwrap_or_default();
     let rels_xml = zip.ler_texto("ppt/_rels/presentation.xml.rels").unwrap_or_default();
-    let rels = parse_rels(&rels_xml);
+    let rels = parse_rels_por_id(&rels_xml);
 
     // Slide size
     let (cx, cy) = parse_slide_size(&pres_xml);
@@ -253,7 +253,7 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
         let slide_name = slide_path.strip_prefix("slides/").unwrap_or(&slide_path);
         let slide_rels_path = format!("ppt/slides/_rels/{}.rels", slide_name);
         let layout_name = if let Some(sr) = zip.ler_texto(&slide_rels_path) {
-            let sr_map = parse_rels(&sr);
+            let sr_map = parse_rels_por_tipo(&sr);
             if let Some(lp) = sr_map.get("http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout") {
                 // lp é algo como "../slideLayouts/slideLayout1.xml"
                 let layout_full = resolve_relative(&full_slide, lp);
@@ -273,7 +273,7 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
         let notes_text = {
             let notes_rel_path = format!("ppt/slides/_rels/{}.rels", slide_name);
             if let Some(nr) = zip.ler_texto(&notes_rel_path) {
-                let nr_map = parse_rels(&nr);
+                let nr_map = parse_rels_por_tipo(&nr);
                 if let Some(nt) = nr_map.get("http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide") {
                     let notes_full = resolve_relative(&full_slide, nt);
                     if let Some(nx) = zip.ler_texto(&notes_full) {
@@ -291,30 +291,20 @@ fn ler_outline(zip: &Zip) -> Result<Value, (String, String)> {
         };
 
         // Formas (iter_shapes recursivo)
-        let shapes = parse_shapes(&slide_xml);
+        let shapes = parse_shapes(&slide_xml)?;
 
         let mut texts: Vec<String> = Vec::new();
         let mut tables: Vec<Vec<Vec<String>>> = Vec::new();
-        let mut images: Vec<Value> = Vec::new();
-        let mut charts: Vec<Value> = Vec::new();
 
         for shape in &shapes {
             match shape {
                 ShapeKind::TextFrame(t) => {
-                    let trimmed = t.trim();
-                    if !trimmed.is_empty() {
+                    if !t.trim().is_empty() {
                         texts.push(t.clone());
                     }
                 }
                 ShapeKind::Table(rows) => {
                     tables.push(rows.clone());
-                }
-                ShapeKind::Picture => {
-                    // Fora de escopo por enquanto, mas lista vazia
-                    images.push(json!({"error": "ainda não foi portado"}));
-                }
-                ShapeKind::Chart => {
-                    charts.push(json!({"error": "ainda não foi portado"}));
                 }
             }
         }
@@ -364,10 +354,8 @@ fn resolve_relative(base: &str, rel: &str) -> String {
     parts.join("/")
 }
 
-/// Parseia <Relationship> em um map Target -> Type (ou Id -> Target, dependendo do uso).
-/// Aqui retornamos map[Type] = Target para facilitar lookup por tipo.
-/// Mas para slide_ids precisamos Id -> Target. Vamos fazer duas funções.
-fn parse_rels(xml: &str) -> HashMap<String, String> {
+/// Mapeia Relationship Id -> Target.
+fn parse_rels_por_id(xml: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
@@ -378,22 +366,51 @@ fn parse_rels(xml: &str) -> HashMap<String, String> {
                 if e.name() == QName(b"Relationship") {
                     let mut id = String::new();
                     let mut target = String::new();
-                    let mut rtype = String::new();
                     for attr in e.attributes().flatten() {
                         match attr.key {
                             QName(b"Id") => id = String::from_utf8_lossy(&attr.value).to_string(),
+                            QName(b"Target") => target = String::from_utf8_lossy(&attr.value).to_string(),
+                            _ => {}
+                        }
+                    }
+                    if !id.is_empty() && !target.is_empty() {
+                        map.insert(id, target);
+                    }
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    map
+}
+
+/// Mapeia Relationship Type -> primeiro Target encontrado.
+fn parse_rels_por_tipo(xml: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let mut reader = Reader::from_str(xml);
+    reader.config_mut().trim_text(true);
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Empty(e)) | Ok(Event::Start(e)) => {
+                if e.name() == QName(b"Relationship") {
+                    let mut target = String::new();
+                    let mut rtype = String::new();
+                    for attr in e.attributes().flatten() {
+                        match attr.key {
                             QName(b"Target") => target = String::from_utf8_lossy(&attr.value).to_string(),
                             QName(b"Type") => rtype = String::from_utf8_lossy(&attr.value).to_string(),
                             _ => {}
                         }
                     }
-                    // Armazena tanto por Id quanto por Type (sobrescreve se repetir tipo)
-                    map.insert(id, target.clone());
-                    map.insert(rtype, target);
+                    if !rtype.is_empty() && !target.is_empty() {
+                        map.entry(rtype).or_insert(target);
+                    }
                 }
             }
-            Ok(Event::Eof) => break,
-            Err(_) => break,
+            Ok(Event::Eof) | Err(_) => break,
             _ => {}
         }
         buf.clear();
@@ -551,7 +568,7 @@ fn parse_layouts_available(zip: &Zip, pres_xml: &str, rels: &HashMap<String, Str
     let master_name = master_path.strip_prefix("slideMasters/").unwrap_or(&master_path);
     let master_rels_path = format!("ppt/slideMasters/_rels/{}.rels", master_name);
     let master_rels_xml = zip.ler_texto(&master_rels_path).unwrap_or_default();
-    let master_rels = parse_rels(&master_rels_xml);
+    let master_rels = parse_rels_por_id(&master_rels_xml);
 
     let mut names = Vec::new();
     for rid in &layout_rids {
@@ -597,12 +614,10 @@ fn parse_nome_csld(xml: &str) -> Option<String> {
 enum ShapeKind {
     TextFrame(String),
     Table(Vec<Vec<String>>),
-    Picture,
-    Chart,
 }
 
 /// Extrai todas as formas do spTree, descendo em grupos.
-fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
+fn parse_shapes(xml: &str) -> Result<Vec<ShapeKind>, Erro> {
     let mut shapes = Vec::new();
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(false);
@@ -621,8 +636,7 @@ fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
     let mut cell_paras: Vec<String> = Vec::new();
     let mut cell_runs: Vec<String> = Vec::new();
     let mut tem_txbody_no_sp = false;
-    let mut is_pic = false;
-    let mut is_chart = false;
+    let mut em_t = false;
 
     loop {
         match reader.read_event_into(&mut buf) {
@@ -632,7 +646,8 @@ fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
                         stack.push(Ctx::Sp);
                         tem_txbody_no_sp = false;
                         text_buf.clear();
-                        is_pic = false;
+                        para_runs.clear();
+                        em_t = false;
                     }
                     QName(b"p:grpSp") => {
                         stack.push(Ctx::GrpSp);
@@ -640,7 +655,8 @@ fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
                     QName(b"p:graphicFrame") => {
                         stack.push(Ctx::GraphicFrame);
                         table_rows.clear();
-                        is_chart = false;
+                        current_row.clear();
+                        em_t = false;
                     }
                     QName(b"a:tr") => {
                         current_row.clear();
@@ -660,34 +676,66 @@ fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
                             cell_runs.clear();
                         }
                     }
-                    QName(b"a:r") | QName(b"a:fld") => {
-                        // Texto vem no evento Text seguinte
+                    QName(b"a:t") => {
+                        em_t = true;
                     }
                     QName(b"a:br") => {
-                        para_runs.push("\u{000B}".to_string());
+                        if stack.last() == Some(&Ctx::Tc) {
+                            cell_runs.push("\u{000B}".to_string());
+                        } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
+                            para_runs.push("\u{000B}".to_string());
+                        }
                     }
                     QName(b"p:pic") => {
-                        is_pic = true;
+                        return Err(("NaoSuportadoError".into(), "imagens ainda não foram portadas".into()));
                     }
                     QName(b"c:chart") => {
-                        is_chart = true;
+                        return Err(("NaoSuportadoError".into(), "gráficos ainda não foram portados".into()));
                     }
                     _ => {}
                 }
             }
-            Ok(Event::Text(e)) => {
-                // Captura texto dentro de a:t
-                let txt = e.unescape().unwrap_or_default().to_string();
-                if !txt.is_empty() {
+            // Elementos sem filhos: `<a:br/>` (vira \v) e `<a:p/>` (parágrafo vazio, conta no "\n").
+            Ok(Event::Empty(e)) => match e.name() {
+                QName(b"a:br") => {
                     if stack.last() == Some(&Ctx::Tc) {
-                        cell_runs.push(txt);
+                        cell_runs.push("\u{000B}".to_string());
                     } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
-                        para_runs.push(txt);
+                        para_runs.push("\u{000B}".to_string());
+                    }
+                }
+                QName(b"a:p") => {
+                    if stack.last() == Some(&Ctx::Tc) {
+                        cell_paras.push(String::new());
+                    } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
+                        text_buf.push(String::new());
+                    }
+                }
+                QName(b"p:pic") => {
+                    return Err(("NaoSuportadoError".into(), "imagens ainda não foram portadas".into()));
+                }
+                QName(b"c:chart") => {
+                    return Err(("NaoSuportadoError".into(), "gráficos ainda não foram portados".into()));
+                }
+                _ => {}
+            },
+            Ok(Event::Text(e)) if em_t => {
+                if let Ok(txt) = e.unescape() {
+                    let s = txt.to_string();
+                    if !s.is_empty() {
+                        if stack.last() == Some(&Ctx::Tc) {
+                            cell_runs.push(s);
+                        } else if stack.iter().rev().any(|c| *c == Ctx::Sp) {
+                            para_runs.push(s);
+                        }
                     }
                 }
             }
             Ok(Event::End(e)) => {
                 match e.name() {
+                    QName(b"a:t") => {
+                        em_t = false;
+                    }
                     QName(b"a:p") => {
                         if stack.last() == Some(&Ctx::Tc) {
                             cell_paras.push(cell_runs.concat());
@@ -707,8 +755,6 @@ fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
                         if tem_txbody_no_sp {
                             let full = text_buf.join("\n");
                             shapes.push(ShapeKind::TextFrame(full));
-                        } else if is_pic {
-                            shapes.push(ShapeKind::Picture);
                         }
                         stack.pop();
                     }
@@ -716,9 +762,7 @@ fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
                         stack.pop();
                     }
                     QName(b"p:graphicFrame") => {
-                        if is_chart {
-                            shapes.push(ShapeKind::Chart);
-                        } else if !table_rows.is_empty() {
+                        if !table_rows.is_empty() {
                             shapes.push(ShapeKind::Table(table_rows.clone()));
                         }
                         stack.pop();
@@ -732,5 +776,5 @@ fn parse_shapes(xml: &str) -> Vec<ShapeKind> {
         }
         buf.clear();
     }
-    shapes
+    Ok(shapes)
 }
