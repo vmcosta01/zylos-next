@@ -25,6 +25,10 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
+pub mod localizar;
+#[cfg(feature = "ocr")]
+pub mod ocr;
+
 use crate::arquivos::{raiz, resolver};
 use crate::{Cancelamento, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_pensar::conversa::Parte;

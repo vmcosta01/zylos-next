@@ -10,6 +10,7 @@ mod icones;
 mod plugins;
 mod quarentena;
 mod skills;
+mod telas_mobile;
 mod wasm_peso;
 
 use std::path::PathBuf;
@@ -18,6 +19,10 @@ use anyhow::{bail, Context, Result};
 
 const AJUDA: &str = "\
 cargo xtask <comando>
+
+  telas-mobile [--fonte ARQ.ttf] [--conferir]
+      Gera evals/mobile/telas/<nome>.xml e .png a partir de telas.yaml (F29, 29.D1). Com
+      --conferir, falha se os arquivos estiverem desatualizados.
 
   migrar-skills [--saida skills/index.json] <pasta>...
       Varre SKILL.md nas pastas, lê o frontmatter YAML e grava o index.json do zylos-skills.
@@ -108,6 +113,7 @@ fn main() -> Result<()> {
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
         "quarentena" => quarentena::rodar(args),
+        "telas-mobile" => telas_mobile::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),
