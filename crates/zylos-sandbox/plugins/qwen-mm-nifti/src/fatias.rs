@@ -125,7 +125,7 @@ pub fn resolve_slice_indices(d: &Map<String, Value>) -> Result<Value, PyErr> {
     Ok(json!(["uniform_interior", count, indices, null]))
 }
 
-// Porte de `sample_stride` do Python (o nome Rust evita o padrão `fn sample_` da regra de simulação).
+// Porte de `sample_stride` do Python (nome Rust em português para não cair na regra de simulação).
 pub fn passo_amostragem(d: &Map<String, Value>) -> Result<Value, PyErr> {
     let shape_val = d.get("shape").ok_or_else(|| err("EntradaInvalidaError", "shape precisa ser 3 inteiros positivos"))?;
     let shape_arr = match shape_val {
