@@ -525,5 +525,35 @@
   "arquivos": {
    "index.html": "<p>no svg</p>"
   }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0), B=(10,0), C=(0,10), A₁=(5,5)\n\n\n   ASSERT perpendicular A B A C\nASSERT\nparallel A B A C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\npoints: A=(1..2, 3), B=(0,0), C=(1,1)\nassert collinear A B C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/g.html": "<!-- GEOMETRY VERIFICATION\nPOINTS:A = ( -1.5 , 2 ) B=(3,4)C=(5,6) Z1=(0,0)\nASSERT ratio |AB| |CZ1| 1.0\nASSERTION foo\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃木条伸入瓶</p><svg><rect x=\"100\" y=\"200\" width=\"80\" height=\"200\"/><g transform=\"translate(140,150)\">火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火<path fill=\"#f97316\"/></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<svg><circle cx=\"20\" cy=\"10\" r=\"3\"/><text x=\"0\" y=\"14\" font-size=\"16\">&#0000000065;&CounterClockwiseContourIntegral;&amp1&AMP;&lt&#x41&#0;</text></svg>"
+  }
  }
 ]

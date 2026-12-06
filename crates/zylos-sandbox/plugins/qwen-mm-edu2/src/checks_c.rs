@@ -301,7 +301,7 @@ struct Fail {
     detail: String,
 }
 
-fn verify_geometry(path_display: &str, txt: &str, labels: &[String]) -> Vec<Fail> {
+fn verify_geometry(path_display: &str, txt: &str, labels: &[String]) -> Result<Vec<Fail>, PyErr> {
     let mut fails = Vec::new();
 
     // RE_GEO_BLOCK: <!--\s*GEOMETRY\s+VERIFICATION\s*\n(.*?)--> com re.S. O crate regex usa a
@@ -330,139 +330,34 @@ fn verify_geometry(path_display: &str, txt: &str, labels: &[String]) -> Vec<Fail
                 ),
                 detail: "Add a GEOMETRY VERIFICATION block above the SVG with POINTS and ASSERTs. See step-5-build-components.md 'Geometry Coordinate Accuracy'.".to_string(),
             });
-            return fails;
+            return Ok(fails);
         }
     };
 
     let block_start_line = linha_de(txt, block_start_byte);
 
-    // RE_POINTS_LINE: ^\s*POINTS:\s*(.+)$ com re.M | re.I
+    // RE_POINTS_LINE: (?mi)^[\s\x1c-\x1f]*POINTS:[\s\x1c-\x1f]*(.+)$
+    let re_points_line =
+        regex::Regex::new(r"(?mi)^[\s\x1c-\x1f]*POINTS:[\s\x1c-\x1f]*(.+)$").expect("regex fixa");
+    // RE_POINT: ([A-Z][A-Z0-9'\u{2081}\u{2082}\u{2083}]*)\s*=\s*\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)
+    let re_point = regex::Regex::new(r"([A-Z][A-Z0-9'\x{2081}\x{2082}\x{2083}]*)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(-?[\d.]+)[\s\x1c-\x1f]*,[\s\x1c-\x1f]*(-?[\d.]+)[\s\x1c-\x1f]*\)").expect("regex fixa");
+
     let mut points_map: HashMap<String, (f64, f64)> = HashMap::new();
     let mut found_points = false;
 
-    for line in block_text.lines() {
-        let trimmed = strip(line);
-        let lower = trimmed.to_lowercase();
-        if lower.starts_with("points:") {
-            let after_colon = &trimmed[7..]; // "POINTS:".len() == 7
-            let val = strip(after_colon);
-            found_points = true;
-
-            // Parse pontos: NAME = (x, y)
-            // RE_POINT: ([A-Z][A-Z0-9'\u{2081}\u{2082}\u{2083}]*)\s*=\s*\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)
-            let mut p_search = 0;
-            let val_bytes = val.as_bytes();
-            while p_search < val.len() {
-                // Tentar encontrar nome
-                let remaining = &val[p_search..];
-                let rchars: Vec<char> = remaining.chars().collect();
-                if rchars.is_empty() || !rchars[0].is_ascii_uppercase() {
-                    p_search += 1;
-                    continue;
-                }
-                let mut name_end = 1;
-                while name_end < rchars.len() {
-                    let c = rchars[name_end];
-                    if c.is_ascii_uppercase()
-                        || c.is_ascii_digit()
-                        || c == '\''
-                        || c == '\u{2081}'
-                        || c == '\u{2082}'
-                        || c == '\u{2083}'
-                    {
-                        name_end += 1;
-                    } else {
-                        break;
-                    }
-                }
-                let name: String = rchars[..name_end].iter().collect();
-                let after_name_byte = p_search + name.len();
-
-                // \s*=\s*\(
-                let rest_after_name = &val[after_name_byte..];
-                let mut rp = 0;
-                let rab = rest_after_name.as_bytes();
-                while rp < rab.len() && e_espaco_python(rab[rp] as char) {
-                    rp += 1;
-                }
-                if rp >= rab.len() || rab[rp] != b'=' {
-                    p_search = after_name_byte + 1;
-                    continue;
-                }
-                rp += 1;
-                while rp < rab.len() && e_espaco_python(rab[rp] as char) {
-                    rp += 1;
-                }
-                if rp >= rab.len() || rab[rp] != b'(' {
-                    p_search = after_name_byte + 1;
-                    continue;
-                }
-                rp += 1;
-
-                // -?[\d.]+
-                while rp < rab.len() && e_espaco_python(rab[rp] as char) {
-                    rp += 1;
-                }
-                let num_start = rp;
-                if rp < rab.len() && rab[rp] == b'-' {
-                    rp += 1;
-                }
-                while rp < rab.len() && (rab[rp].is_ascii_digit() || rab[rp] == b'.') {
-                    rp += 1;
-                }
-                if rp == num_start || (rp == num_start + 1 && rab[num_start] == b'-') {
-                    p_search = after_name_byte + 1;
-                    continue;
-                }
-                let x_str = &rest_after_name[num_start..rp];
-                // Correção: não consumir o ')' aqui, ele é tratado após a vírgula
-
-                // \s*,\s*
-                while rp < rab.len() && e_espaco_python(rab[rp] as char) {
-                    rp += 1;
-                }
-                if rp >= rab.len() || rab[rp] != b',' {
-                    p_search = after_name_byte + 1;
-                    continue;
-                }
-                rp += 1;
-                while rp < rab.len() && e_espaco_python(rab[rp] as char) {
-                    rp += 1;
-                }
-                // Correção: garantir que estamos lendo dentro dos limites antes de prosseguir
-
-                // -?[\d.]+
-                let num2_start = rp;
-                if rp < rab.len() && rab[rp] == b'-' {
-                    rp += 1;
-                }
-                while rp < rab.len() && (rab[rp].is_ascii_digit() || rab[rp] == b'.') {
-                    rp += 1;
-                }
-                if rp == num2_start || (rp == num2_start + 1 && rab[num2_start] == b'-') {
-                    p_search = after_name_byte + 1;
-                    continue;
-                }
-                let y_str = &rest_after_name[num2_start..rp];
-                // Correção: ajustar p_search corretamente para evitar loop infinito ou skip
-
-                // \s*\)
-                while rp < rab.len() && e_espaco_python(rab[rp] as char) {
-                    rp += 1;
-                }
-                if rp >= rab.len() || rab[rp] != b')' {
-                    p_search = after_name_byte + 1;
-                    continue;
-                }
-                rp += 1; // Consumir ')'
-
-                if let (Ok(x), Ok(y)) = (float_de_str(x_str), float_de_str(y_str)) {
-                    points_map.insert(name.clone(), (x, y));
-                }
-
-                p_search = after_name_byte + rp;
-            }
-            break;
+    if let Some(pm) = re_points_line.captures(block_text) {
+        found_points = true;
+        let points_val = pm.get(1).map(|g| g.as_str()).unwrap_or("");
+        for cap in re_point.captures_iter(points_val) {
+            let name = cap
+                .get(1)
+                .map(|g| g.as_str().to_string())
+                .unwrap_or_default();
+            let x_str = cap.get(2).map(|g| g.as_str()).unwrap_or("");
+            let y_str = cap.get(3).map(|g| g.as_str()).unwrap_or("");
+            let x = float_de_str(x_str)?;
+            let y = float_de_str(y_str)?;
+            points_map.insert(name, (x, y));
         }
     }
 
@@ -472,7 +367,7 @@ fn verify_geometry(path_display: &str, txt: &str, labels: &[String]) -> Vec<Fail
             msg: "PARSE ERROR: no POINTS line in GEOMETRY VERIFICATION block".to_string(),
             detail: String::new(),
         });
-        return fails;
+        return Ok(fails);
     }
 
     if points_map.len() < 3 {
@@ -484,32 +379,22 @@ fn verify_geometry(path_display: &str, txt: &str, labels: &[String]) -> Vec<Fail
             ),
             detail: String::new(),
         });
-        return fails;
+        return Ok(fails);
     }
 
-    // Processar ASSERT lines
+    // RE_ASSERT_LINE: (?mi)^[\s\x1c-\x1f]*ASSERT[\s\x1c-\x1f]+(.+)$
+    let re_assert_line =
+        regex::Regex::new(r"(?mi)^[\s\x1c-\x1f]*ASSERT[\s\x1c-\x1f]+(.+)$").expect("regex fixa");
+
     let mut assert_count = 0;
-    let mut line_offset_in_block = 0usize;
-    for line in block_text.lines() {
-        let trimmed = strip(line);
-        let lower = trimmed.to_lowercase();
-        if !lower.starts_with("assert") {
-            line_offset_in_block += 1;
-            continue;
-        }
-        // Verificar que após "assert" vem espaço ou fim
-        if trimmed.len() > 6 {
-            let after_assert = trimmed.as_bytes()[6];
-            if !e_espaco_python(after_assert as char) {
-                line_offset_in_block += 1;
-                continue;
-            }
-        }
-
+    for am in re_assert_line.captures_iter(block_text) {
         assert_count += 1;
-        let line_no = block_start_line + line_offset_in_block;
+        let line_in_block = block_text[..am.get(0).map_or(0, |g| g.start())]
+            .matches('\n')
+            .count();
+        let line_no = block_start_line + line_in_block;
 
-        let content = strip(&trimmed[6..]);
+        let content = am.get(1).map(|g| g.as_str()).unwrap_or("");
         let tokens: Vec<&str> = content.split_whitespace().collect();
 
         if tokens.is_empty() {
@@ -660,7 +545,7 @@ fn verify_geometry(path_display: &str, txt: &str, labels: &[String]) -> Vec<Fail
         });
     }
 
-    fails
+    Ok(fails)
 }
 
 pub fn check_geometry_verification(d: &Map<String, Value>) -> Result<Value, PyErr> {
@@ -689,7 +574,10 @@ pub fn check_geometry_verification(d: &Map<String, Value>) -> Result<Value, PyEr
 
         geo_files += 1;
         let path_display = mostrar(rel);
-        let fails = verify_geometry(&path_display, &txt, &labels);
+        let fails = match verify_geometry(&path_display, &txt, &labels) {
+            Ok(f) => f,
+            Err(e) => return Err(e),
+        };
 
         for f in &fails {
             total_fails += 1;

@@ -202,8 +202,20 @@ fn find_flame_anchor(txt: &str) -> Option<(f64, f64, usize)> {
     cands.sort_unstable();
 
     for pos in cands {
-        let win_start = pos.saturating_sub(300);
-        let window = &txt[win_start..pos];
+        // Janela de 300 caracteres antes de pos (Python conta chars, n\u00e3o bytes)
+        let before_slice = &txt[..pos];
+        let char_len_before = before_slice.chars().count();
+        let skip_before = if char_len_before > 300 {
+            char_len_before - 300
+        } else {
+            0
+        };
+        let win_start_byte = before_slice
+            .char_indices()
+            .nth(skip_before)
+            .map_or(0, |(i, _)| i);
+        let window = &txt[win_start_byte..pos];
+
         let trs: Vec<_> = re_tr.captures_iter(window).collect();
         if let Some(last) = trs.last() {
             let x = last.get(1).and_then(|g| g.as_str().parse::<f64>().ok());
@@ -212,8 +224,20 @@ fn find_flame_anchor(txt: &str) -> Option<(f64, f64, usize)> {
                 return Some((x, y, pos));
             }
         }
-        let after_end = std::cmp::min(pos + 200, txt.len());
-        let after = &txt[pos..after_end];
+
+        // Janela de 200 caracteres depois de pos
+        let after_slice = &txt[pos..];
+        let mut end_byte = after_slice.len();
+        let mut char_count = 0usize;
+        for (i, _) in after_slice.char_indices() {
+            if char_count >= 200 {
+                end_byte = i;
+                break;
+            }
+            char_count += 1;
+        }
+        let after = &after_slice[..end_byte];
+
         if let Some(t2) = re_tr.captures(after) {
             let x = t2.get(1).and_then(|g| g.as_str().parse::<f64>().ok());
             let y = t2.get(2).and_then(|g| g.as_str().parse::<f64>().ok());

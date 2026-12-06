@@ -1662,9 +1662,100 @@
         }
       },
       "efeitos": []
+    },
+    {
+      "id": "c088",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0), B=(10,0), C=(0,10), A₁=(5,5)\n\n\n   ASSERT perpendicular A B A C\nASSERT\nparallel A B A C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:5: FAILED: parallel A B A C\n    max endpoint deviation = 10.00px (limit 1.0)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c089",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<!-- GEOMETRY VERIFICATION\npoints: A=(1..2, 3), B=(0,0), C=(1,1)\nassert collinear A B C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "could not convert string to float: '1..2'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c090",
+      "entrada": {
+        "arquivos": {
+          "compositions/g.html": "<!-- GEOMETRY VERIFICATION\nPOINTS:A = ( -1.5 , 2 ) B=(3,4)C=(5,6) Z1=(0,0)\nASSERT ratio |AB| |CZ1| 1.0\nASSERTION foo\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+        },
+        "funcao": "check_geometry_verification"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/compositions/g.html:2: FAILED: ratio |AB| |CZ1| 1.0\n    |AB|/|CZ1| = 4.9/7.8 = 0.6305 (expected 1.0, err 0.3695, limit 0.02)\n\nFAIL: 1 geometry verification failure(s) across 1 file(s).\nFIX: recompute coordinates from the problem's mathematical constraints.\n     Update the <!-- GEOMETRY VERIFICATION --> block with correct POINTS and ASSERTs.\n     See step-5-build-components.md 'Geometry Coordinate Accuracy'.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c091",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<p>燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃木条伸入瓶</p><svg><rect x=\"100\" y=\"200\" width=\"80\" height=\"200\"/><g transform=\"translate(140,150)\">火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火<path fill=\"#f97316\"/></g></svg>"
+        },
+        "funcao": "check_splint_orientation"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 燃着木条方向画反(火焰在瓶外):\n  - index.html:1: 燃着木条伸入集气瓶/试管——火焰锚点 y≈150 在瓶口 y≈200 之上/齐平(y 越小越靠上)，即火焰露在瓶口外、燃烧端没有伸进瓶内 → 木条画反了。\n\nFIX: 把【燃烧端(火焰)】朝下伸进瓶内——火焰应位于瓶口以下、瓶身内部(火焰 y > 瓶口 y)，木条的手握(不燃)端露在瓶口之上。即：翻转木条方向，让火焰在插入端、且几何上在瓶口内侧；火焰仍向上窜(尖朝上)，但整簇火焰要在瓶内。改完抽帧自查确认火焰在瓶内(见 step-6 视觉自查闭环)。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c092",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><circle cx=\"20\" cy=\"10\" r=\"3\"/><text x=\"0\" y=\"14\" font-size=\"16\">&#0000000065;&CounterClockwiseContourIntegral;&amp1&AMP;&lt&#x41&#0;</text></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: label \"A∳&1&<A�\" sits on top of a vertex dot → offset the label outward (~18–24u) instead of placing it on the point.\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
     }
   ],
   "instaveis": [],
-  "fingerprint": "26ee45661cbca396",
-  "gravado_em": "2026-12-05T23:52:39.972307857+00:00"
+  "fingerprint": "fc58c7edd59956f4",
+  "gravado_em": "2026-12-06T05:17:13.701550044+00:00"
 }

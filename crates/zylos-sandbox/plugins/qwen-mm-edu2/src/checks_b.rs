@@ -24,103 +24,100 @@ fn num_loose(v: Option<&str>) -> Option<f64> {
 }
 
 fn html_unescape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '&' {
-            let mut entity = String::new();
-            let mut found_semi = false;
-            // lookahead limitado para evitar consumo excessivo em entradas malformadas
-            for _ in 0..10 {
-                if let Some(&nc) = chars.peek() {
-                    if nc == ';' {
-                        found_semi = true;
-                        chars.next();
-                        break;
-                    }
-                    entity.push(nc);
-                    chars.next();
-                } else {
-                    break;
-                }
-            }
-            let lower = entity.to_ascii_lowercase();
-            let replaced = match lower.as_str() {
-                "amp" | "lt" | "gt" | "quot" | "apos" | "nbsp" => true,
-                e if e.starts_with('#') => true,
-                _ => false,
-            };
-            if replaced {
-                match lower.as_str() {
-                    "amp" => out.push('&'),
-                    "lt" => out.push('<'),
-                    "gt" => out.push('>'),
-                    "quot" => out.push('"'),
-                    "apos" => out.push('\''),
-                    "nbsp" => out.push('\u{00A0}'),
-                    e if e.starts_with('#') => {
-                        let (radix, prefix_len) = if e.starts_with("#x") || e.starts_with("#X") {
-                            (16, 2)
-                        } else {
-                            (10, 1)
-                        };
-                        let digits = &e[prefix_len..];
-                        let valid_digits =
-                            !digits.is_empty() && digits.chars().all(|ch| ch.is_digit(radix));
-                        let cp_opt = if valid_digits {
-                            u32::from_str_radix(digits, radix).ok()
-                        } else {
-                            None
-                        };
-                        let mapped = cp_opt.and_then(|cp| {
-                            if cp == 0 || (0xD800 <= cp && cp <= 0xDFFF) || cp > 0x10FFFF {
-                                Some('\u{FFFD}')
-                            } else if (0x80 <= cp && cp <= 0x9F) {
-                                const CP1252: [char; 32] = [
-                                    '\u{20AC}', '\u{FFFD}', '\u{201A}', '\u{0192}', '\u{201E}',
-                                    '\u{2026}', '\u{2020}', '\u{2021}', '\u{02C6}', '\u{2030}',
-                                    '\u{0160}', '\u{2039}', '\u{0152}', '\u{FFFD}', '\u{017D}',
-                                    '\u{FFFD}', '\u{FFFD}', '\u{2018}', '\u{2019}', '\u{201C}',
-                                    '\u{201D}', '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}',
-                                    '\u{2122}', '\u{0161}', '\u{203A}', '\u{0153}', '\u{FFFD}',
-                                    '\u{017E}', '\u{0178}',
-                                ];
-                                Some(CP1252[(cp - 0x80) as usize])
-                            } else {
-                                char::from_u32(cp)
-                            }
-                        });
-                        match mapped {
-                            Some(ch) => out.push(ch),
-                            None => {
-                                out.push('&');
-                                out.push_str(&entity);
-                                if found_semi {
-                                    out.push(';');
-                                }
-                            }
-                        }
-                    }
-                    _ => {
-                        out.push('&');
-                        out.push_str(&entity);
-                        if found_semi {
-                            out.push(';');
-                        }
-                    }
-                }
-            } else {
-                out.push('&');
-                out.push_str(&entity);
-                if found_semi {
-                    out.push(';');
-                }
-            }
+    use std::sync::OnceLock;
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"&(#[0-9]+;?|#[xX][0-9a-fA-F]+;?|[^\t\n\f <&#;]{1,32};?)").unwrap()
+    });
+
+    const NAMED: &[(&str, char)] = &[
+        ("amp", '&'),
+        ("AMP", '&'),
+        ("lt", '<'),
+        ("LT", '<'),
+        ("gt", '>'),
+        ("GT", '>'),
+        ("quot", '"'),
+        ("QUOT", '"'),
+        ("apos", '\''),
+        ("nbsp", '\u{00A0}'),
+        ("copy", '\u{00A9}'),
+        ("reg", '\u{00AE}'),
+        ("CounterClockwiseContourIntegral", '\u{2233}'),
+    ];
+
+    const CP1252: [char; 32] = [
+        '\u{20AC}', '\u{FFFD}', '\u{201A}', '\u{0192}', '\u{201E}', '\u{2026}', '\u{2020}',
+        '\u{2021}', '\u{02C6}', '\u{2030}', '\u{0160}', '\u{2039}', '\u{0152}', '\u{FFFD}',
+        '\u{017D}', '\u{FFFD}', '\u{FFFD}', '\u{2018}', '\u{2019}', '\u{201C}', '\u{201D}',
+        '\u{2022}', '\u{2013}', '\u{2014}', '\u{02DC}', '\u{2122}', '\u{0161}', '\u{203A}',
+        '\u{0153}', '\u{FFFD}', '\u{017E}', '\u{0178}',
+    ];
+
+    re.replace_all(s, |caps: &regex::Captures| {
+        let m = caps.get(0).unwrap().as_str();
+        let inner = &m[1..];
+        let has_semi = inner.ends_with(';');
+        let body = if has_semi {
+            &inner[..inner.len() - 1]
         } else {
-            out.push(c);
+            inner
+        };
+
+        if let Some(rest) = body.strip_prefix('#') {
+            let (radix, digits) =
+                if let Some(h) = rest.strip_prefix('x').or_else(|| rest.strip_prefix('X')) {
+                    (16u32, h)
+                } else {
+                    (10u32, rest)
+                };
+            if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+                return m.to_string();
+            }
+            let cp = match u32::from_str_radix(digits, radix) {
+                Ok(v) => v,
+                Err(_) => return m.to_string(),
+            };
+            let ch = if cp == 0 || (0xD800 <= cp && cp <= 0xDFFF) || cp > 0x10FFFF {
+                '\u{FFFD}'
+            } else if (0x80..=0x9F).contains(&cp) {
+                CP1252[(cp - 0x80) as usize]
+            } else {
+                match char::from_u32(cp) {
+                    Some(c) => c,
+                    None => return m.to_string(),
+                }
+            };
+            return ch.to_string();
         }
-    }
-    out
+
+        if has_semi {
+            for &(name, ch) in NAMED {
+                if body == name {
+                    return ch.to_string();
+                }
+            }
+            return m.to_string();
+        }
+
+        let mut best: Option<char> = None;
+        let mut best_len = 0usize;
+        for &(name, ch) in NAMED {
+            if body.starts_with(name) && name.len() > best_len {
+                best_len = name.len();
+                best = Some(ch);
+            }
+        }
+        if let Some(ch) = best {
+            let mut out = String::with_capacity(m.len());
+            out.push(ch);
+            out.push_str(&body[best_len..]);
+            out
+        } else {
+            m.to_string()
+        }
+    })
+    .into_owned()
 }
 
 // --- check_svg_arrow ---
