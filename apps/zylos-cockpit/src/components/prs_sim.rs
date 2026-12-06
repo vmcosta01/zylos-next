@@ -131,8 +131,8 @@ fn CartaoPr(pedido: PedidoSim, recarregar: Callback<()>, no_desktop: bool) -> im
             return;
         }
         ocupado.set(true);
-        let args =
-            serde_json::json!({"numero": numero, "sha": sha.clone(), "titulo": titulo.clone()});
+        // O app lê título e commit do gateway; o sha daqui só confere se a lista está em dia.
+        let args = serde_json::json!({"numero": numero, "sha": sha.clone()});
         spawn_local(async move {
             match crate::nativo::invocar::<String>("aprovar_pr", args).await {
                 Ok(s) => {

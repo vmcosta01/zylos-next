@@ -377,21 +377,34 @@ fn titulo_limpo(t: &str) -> String {
     s
 }
 
-/// Aprova um PR da fila pela janela de confirmação do sistema (F37.1). Só o app tem o
-/// segredo que a rota `sim-janela` do gateway embutido exige; o segredo nunca aparece nas
-/// mensagens. Cancelar não muda nada.
+/// Procura o PR em `/prs/estado` (campo `pedidos`, chave em texto). Devolve (sha, título)
+/// se o pedido existe e o sha é um commit completo; o título pode faltar ("").
+fn achar_pedido(estado: &serde_json::Value, numero: u64) -> Option<(String, String)> {
+    let pedido = estado.get("pedidos")?.get(numero.to_string())?;
+    let sha = pedido.get("sha")?.as_str()?;
+    if !sha_valido(sha) {
+        return None;
+    }
+    let titulo = pedido.get("titulo").and_then(|t| t.as_str()).unwrap_or("");
+    Some((sha.to_string(), titulo.to_string()))
+}
+
+/// Aprova um PR da fila pela janela de confirmação do sistema (F37.1). Número, título e
+/// commit da janela vêm do gateway (`/prs/estado`), nunca do front: quem controla a página
+/// não consegue mostrar um título falso. O sha do front, se vier, só serve para conferir.
+/// Só o app tem o segredo que a rota `sim-janela` do gateway embutido exige; o segredo
+/// nunca aparece nas mensagens. Cancelar não muda nada.
 #[tauri::command]
 pub async fn aprovar_pr(
     app: AppHandle,
     state: State<'_, AppState>,
     numero: u64,
-    sha: String,
-    titulo: String,
+    sha: Option<String>,
+    titulo: Option<String>,
 ) -> Result<String, String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-    if !sha_valido(&sha) {
-        return Err("O commit do PR veio incompleto; atualize a lista e tente de novo.".into());
-    }
+    // Só por compatibilidade: o título mostrado vem do gateway.
+    let _ = titulo;
     let Some(segredo) = state.gateway.segredo_janela().map(str::to_string) else {
         return Err(
             "A aprovação pela janela só funciona com o gateway embutido do app. Use o botão do Telegram."
@@ -400,14 +413,37 @@ pub async fn aprovar_pr(
     };
     let token = state.gateway.token().map(str::to_string);
     let http = state.http.clone();
-    let url = format!(
-        "{}/api/v1/prs/{numero}/sim-janela",
-        state.gateway.situacao().url
-    );
+    let base = state.gateway.situacao().url;
+
+    let mut req = http
+        .get(format!("{base}/api/v1/prs/estado"))
+        .timeout(std::time::Duration::from_secs(10));
+    if let Some(t) = &token {
+        req = req.bearer_auth(t);
+    }
+    let r = req
+        .send()
+        .await
+        .map_err(|e| format!("não falei com o gateway: {}", e.without_url()))?;
+    if !r.status().is_success() {
+        return Err("Não consegui ler a fila de PRs no gateway.".into());
+    }
+    let estado: serde_json::Value = r
+        .json()
+        .await
+        .map_err(|_| "Não consegui ler a fila de PRs no gateway.".to_string())?;
+    let Some((sha_pedido, titulo_pedido)) = achar_pedido(&estado, numero) else {
+        return Err(format!("O #{numero} não está esperando o seu sim."));
+    };
+    if sha.is_some_and(|s| s != sha_pedido) {
+        return Err(format!("O #{numero} mudou de commit; atualize a lista."));
+    }
+
+    let url = format!("{base}/api/v1/prs/{numero}/sim-janela");
     let texto = format!(
         "Aprovar o PR #{numero} \"{}\" para entrar no master?\n\nCommit {}. Ele só entra se o teste do lote passar.",
-        titulo_limpo(&titulo),
-        &sha[..12]
+        titulo_limpo(&titulo_pedido),
+        &sha_pedido[..12]
     );
     let aprovou = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
@@ -428,7 +464,7 @@ pub async fn aprovar_pr(
     let mut req = http
         .post(url)
         .header("x-zylos-janela", segredo)
-        .json(&serde_json::json!({ "sha": sha }))
+        .json(&serde_json::json!({ "sha": sha_pedido }))
         .timeout(std::time::Duration::from_secs(20));
     if let Some(t) = token {
         req = req.bearer_auth(t);
@@ -451,7 +487,31 @@ pub async fn aprovar_pr(
 
 #[cfg(test)]
 mod testes_aprovar {
-    use super::{sha_valido, titulo_limpo};
+    use super::{achar_pedido, sha_valido, titulo_limpo};
+    use serde_json::json;
+
+    #[test]
+    fn pedido_vem_do_estado() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let estado = json!({"pedidos": {
+            "10": {"numero": 10, "sha": sha, "titulo": "Arruma bug"},
+            "11": {"sha": "curto", "titulo": "x"},
+            "12": {"titulo": "sem sha"},
+            "7": {"sha": sha}
+        }});
+        assert_eq!(
+            achar_pedido(&estado, 10),
+            Some((sha.to_string(), "Arruma bug".to_string()))
+        );
+        assert_eq!(
+            achar_pedido(&estado, 7),
+            Some((sha.to_string(), String::new()))
+        );
+        assert_eq!(achar_pedido(&estado, 11), None);
+        assert_eq!(achar_pedido(&estado, 12), None);
+        assert_eq!(achar_pedido(&estado, 99), None);
+        assert_eq!(achar_pedido(&json!({"sims": {}}), 10), None);
+    }
 
     #[test]
     fn sha() {
