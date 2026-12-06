@@ -94,7 +94,7 @@ fn formatar_numero(f: f64) -> String {
     let abs = f.abs();
 
     // Faixa de notacao decimal do ECMAScript: 1e-6 <= |x| < 1e21
-    if abs == 0.0 || (abs >= 1e-6 && abs < 1e21) {
+    if abs == 0.0 || (1e-6..1e21).contains(&abs) {
         return formatar_decimal(f);
     }
 
@@ -120,7 +120,7 @@ fn formatar_decimal(f: f64) -> String {
         let mantissa = partes[0];
         let expoente: i32 = partes[1].parse().expect("expoente invalido");
 
-        let digitos: String = mantissa.replace('.', "").replace('-', "");
+        let digitos: String = mantissa.replace(['.', '-'], "");
         let negativo = f < 0.0;
 
         let mut resultado = String::new();

@@ -828,7 +828,7 @@ pub(crate) fn programa_limpo(t: &Token) -> String {
         }
     }
     let base = s
-        .rsplit(|c| c == '/' || c == '\\')
+        .rsplit(['/', '\\'])
         .next()
         .unwrap_or("")
         .to_ascii_lowercase();

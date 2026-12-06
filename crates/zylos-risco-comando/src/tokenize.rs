@@ -32,7 +32,7 @@ impl Token {
     /// Divide por `/` e por `\` (caminhos do Windows já trocados antes).
     pub fn basename(&self) -> String {
         self.text
-            .rsplit(|c| c == '/' || c == '\\')
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or(&self.text)
             .to_string()

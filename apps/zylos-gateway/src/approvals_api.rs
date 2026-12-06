@@ -561,33 +561,33 @@ async fn aplicar_decisao_com(
                 return Err(StatusCode::INTERNAL_SERVER_ERROR);
             }
         };
-        if pedido.status == "pending" {
-            if zylos_approval::assinatura_local::exige_assinatura(&pedido.action_category) {
-                let Some(ass) = assinada else {
-                    return Err(StatusCode::PRECONDITION_REQUIRED);
-                };
-                if ass.decisao != decision.as_str() {
-                    tracing::warn!(motivo = "decisao divergente na assinatura", %id);
-                    return Err(StatusCode::FORBIDDEN);
+        if pedido.status == "pending"
+            && zylos_approval::assinatura_local::exige_assinatura(&pedido.action_category)
+        {
+            let Some(ass) = assinada else {
+                return Err(StatusCode::PRECONDITION_REQUIRED);
+            };
+            if ass.decisao != decision.as_str() {
+                tracing::warn!(motivo = "decisao divergente na assinatura", %id);
+                return Err(StatusCode::FORBIDDEN);
+            }
+            let h = hash_argumentos(&pedido);
+            let agora = chrono::Utc::now();
+            // O cadeado fica preso da conferência até guardar o nonce: duas decisões
+            // com a mesma assinatura ao mesmo tempo não passam as duas.
+            let mut nonces = state.nonces.lock().unwrap_or_else(|e| e.into_inner());
+            let validade = std::time::Duration::from_secs(300 + 120);
+            nonces.retain(|_, quando| quando.elapsed() < validade);
+            let vistos: std::collections::HashSet<String> = nonces.keys().cloned().collect();
+            match zylos_approval::assinatura_local::conferir(
+                ass, id, &h, &chaves, agora, 300, &vistos,
+            ) {
+                Ok(()) => {
+                    nonces.insert(ass.nonce.clone(), std::time::Instant::now());
                 }
-                let h = hash_argumentos(&pedido);
-                let agora = chrono::Utc::now();
-                // O cadeado fica preso da conferência até guardar o nonce: duas decisões
-                // com a mesma assinatura ao mesmo tempo não passam as duas.
-                let mut nonces = state.nonces.lock().unwrap_or_else(|e| e.into_inner());
-                let validade = std::time::Duration::from_secs(300 + 120);
-                nonces.retain(|_, quando| quando.elapsed() < validade);
-                let vistos: std::collections::HashSet<String> = nonces.keys().cloned().collect();
-                match zylos_approval::assinatura_local::conferir(
-                    ass, id, &h, &chaves, agora, 300, &vistos,
-                ) {
-                    Ok(()) => {
-                        nonces.insert(ass.nonce.clone(), std::time::Instant::now());
-                    }
-                    Err(recusa) => {
-                        tracing::warn!(?recusa, %id, "assinatura recusada");
-                        return Err(StatusCode::FORBIDDEN);
-                    }
+                Err(recusa) => {
+                    tracing::warn!(?recusa, %id, "assinatura recusada");
+                    return Err(StatusCode::FORBIDDEN);
                 }
             }
         }

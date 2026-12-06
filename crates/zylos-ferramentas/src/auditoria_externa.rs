@@ -185,7 +185,7 @@ pub fn comparar(antes: &Foto, depois: &Foto) -> Mudancas {
         ..Default::default()
     };
 
-    for (caminho, _) in &depois.arquivos {
+    for caminho in depois.arquivos.keys() {
         if !antes.arquivos.contains_key(caminho) {
             mudancas.criados.push(caminho.clone());
         }
