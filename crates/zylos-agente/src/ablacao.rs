@@ -87,6 +87,9 @@ pub struct Medida {
     pub tokens: u64,
     pub custo_usd: Option<f64>,
     pub segundos: f64,
+    /// Respostas do modelo na execução (passos de pensamento); 0 nos registros antigos.
+    #[serde(default)]
+    pub voltas: u32,
 }
 
 pub fn linha_jsonl(m: &Medida) -> String {
@@ -132,6 +135,7 @@ pub struct Resumo {
     pub taxa: f64,
     pub ic95: (f64, f64),
     pub tokens_medio: f64,
+    pub voltas_medio: f64,
     pub falsas_por_execucao: f64,
 }
 
@@ -155,6 +159,7 @@ pub fn resumir(ms: &[Medida]) -> Vec<Resumo> {
                 taxa: f64::from(acertos) / nf,
                 ic95: wilson(acertos, n),
                 tokens_medio: v.iter().map(|m| m.tokens as f64).sum::<f64>() / nf,
+                voltas_medio: v.iter().map(|m| f64::from(m.voltas)).sum::<f64>() / nf,
                 falsas_por_execucao: v
                     .iter()
                     .map(|m| f64::from(m.falsas_conclusoes))
@@ -240,11 +245,11 @@ pub fn comparar(resumos: &[Resumo]) -> Vec<Comparacao> {
 pub fn tabela(resumos: &[Resumo], comps: &[Comparacao]) -> String {
     let pct = |x: f64| format!("{:.1}", x * 100.0);
     let mut t = String::from(
-        "| modelo | sem | n | acerto % (IC95) | tokens | falsas/exec |\n|---|---|---|---|---|---|\n",
+        "| modelo | sem | n | acerto % (IC95) | tokens | voltas | falsas/exec |\n|---|---|---|---|---|---|---|\n",
     );
     for r in resumos {
         t.push_str(&format!(
-            "| {} | {} | {} | {} ({}–{}) | {:.0} | {:.2} |\n",
+            "| {} | {} | {} | {} ({}–{}) | {:.0} | {:.1} | {:.2} |\n",
             r.modelo,
             r.sem.map_or("completo", Componente::nome),
             r.n,
@@ -252,6 +257,7 @@ pub fn tabela(resumos: &[Resumo], comps: &[Comparacao]) -> String {
             pct(r.ic95.0),
             pct(r.ic95.1),
             r.tokens_medio,
+            r.voltas_medio,
             r.falsas_por_execucao
         ));
     }
@@ -287,6 +293,7 @@ mod tests {
             tokens: 100,
             custo_usd: None,
             segundos: 1.0,
+            voltas: 2,
         }
     }
 

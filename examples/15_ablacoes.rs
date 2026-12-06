@@ -157,6 +157,11 @@ async fn main() {
                     tokens: e.gasto.tokens_entrada + e.gasto.tokens_saida,
                     custo_usd: e.gasto.custo_usd,
                     segundos: t.elapsed().as_secs_f64(),
+                    voltas: e
+                        .passos
+                        .iter()
+                        .filter(|p| p.tipo == zylos_agente::TipoPasso::Pensamento)
+                        .count() as u32,
                 });
             }
         }
