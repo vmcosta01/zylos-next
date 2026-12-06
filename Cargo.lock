@@ -16825,10 +16825,13 @@ dependencies = [
  "axum 0.7.9",
  "chrono",
  "clap",
+ "regex",
  "reqwest 0.12.28",
+ "rusqlite",
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -17455,6 +17458,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-modelo-falso"
+version = "1.0.0"
+dependencies = [
+ "async-stream",
+ "axum 0.7.9",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "zylos-panel"
 version = "1.0.0"
 dependencies = [
@@ -17475,6 +17489,7 @@ dependencies = [
  "toml 0.8.23",
  "toml_edit 0.22.27",
  "url",
+ "zylos-modelo-falso",
 ]
 
 [[package]]
@@ -17743,6 +17758,14 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-vlm-ocr",
+]
+
+[[package]]
+name = "zylos-visual-qa"
+version = "1.0.0"
+dependencies = [
+ "image",
+ "serde",
 ]
 
 [[package]]

@@ -8,6 +8,7 @@
 pub mod bots;
 pub mod cache;
 pub mod chaves;
+pub mod ciclo_local;
 pub mod conversa;
 pub mod descoberta;
 pub mod linguas;

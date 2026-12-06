@@ -19,17 +19,20 @@ use zylos_ganchos::{Aprovacoes, EstadoFonte, Situacao};
 #[derive(Args)]
 pub struct ArgsGanchos {
     #[command(subcommand)]
-    acao: Option<AcaoGanchos>,
+    pub(crate) acao: Option<AcaoGanchos>,
     /// Também os ganchos deste bot (`<bots>/<bot>/ganchos.toml`)
     #[arg(long, global = true)]
-    bot: Option<String>,
+    pub(crate) bot: Option<String>,
     /// Também os desta pasta de projeto (`<pasta>/.zylos/ganchos.toml`)
     #[arg(long, global = true)]
-    projeto: Option<PathBuf>,
+    pub(crate) projeto: Option<PathBuf>,
+    /// Força saída JSON para qualquer subcomando
+    #[arg(long, global = true, hide = true)]
+    pub(crate) json: bool,
 }
 
 #[derive(Subcommand)]
-enum AcaoGanchos {
+pub(crate) enum AcaoGanchos {
     /// Lista os arquivos de ganchos e a situação de cada um
     Listar,
     /// Aprova um arquivo de ganchos (a versão que está nele agora)
@@ -41,6 +44,18 @@ enum AcaoGanchos {
     },
     /// Tira a aprovação de um arquivo (as regras dele param de valer)
     Remover { arquivo: PathBuf },
+    /// Explica por que cada gancho dispararia ou não para um evento/ferramenta
+    Diagnostico {
+        /// Filtra por evento (ex.: pre_executar, pos_ferramenta)
+        #[arg(long)]
+        evento: Option<String>,
+        /// Filtra por nome da ferramenta
+        #[arg(long)]
+        ferramenta: Option<String>,
+        /// Saída em JSON (padrão: texto legível)
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn casa() -> PathBuf {
@@ -101,6 +116,51 @@ pub fn rodar(a: ArgsGanchos) -> Result<()> {
             }
             ap.salvar().map_err(|m| anyhow!(m))?;
             println!("Aprovação removida: as regras de {fonte} param de valer.");
+        }
+        AcaoGanchos::Diagnostico {
+            evento,
+            ferramenta,
+            json,
+        } => {
+            let bots = zylos_pensar::Config::do_ambiente().pasta_bots;
+            let fontes: Vec<PathBuf> =
+                zylos_ganchos::fontes_padrao(&casa, &bots, a.bot.as_deref(), a.projeto.as_deref())
+                    .iter()
+                    .map(|p| zylos_ganchos::normalizar(p))
+                    .collect();
+            let estados = zylos_ganchos::estado(&fontes, &ap);
+            let evento_alvo = evento
+                .as_deref()
+                .map(|e| {
+                    serde_json::from_value::<zylos_ganchos::Evento>(serde_json::Value::String(
+                        e.to_string(),
+                    ))
+                    .map_err(|_| {
+                        anyhow!("evento inválido: {e} (use, por exemplo, antes_ferramenta)")
+                    })
+                })
+                .transpose()?
+                .unwrap_or_default();
+            let amb = zylos_ganchos::diagnostico::Ambiente::atual();
+            let linhas = zylos_ganchos::diagnostico::por_que(
+                &estados,
+                evento_alvo,
+                ferramenta.as_deref(),
+                &amb,
+            );
+            if json || a.json {
+                println!("{}", serde_json::to_string_pretty(&linhas)?);
+            } else {
+                if linhas.is_empty() {
+                    println!("Nenhum gancho encontrado para o filtro informado.");
+                } else {
+                    for l in &linhas {
+                        let gancho = l.gancho.as_deref().unwrap_or("<sem nome>");
+                        let motivo = zylos_ganchos::diagnostico::explicar_motivo(&l.motivo);
+                        println!("{} | {} | {motivo}", l.fonte, gancho);
+                    }
+                }
+            }
         }
     }
     Ok(())

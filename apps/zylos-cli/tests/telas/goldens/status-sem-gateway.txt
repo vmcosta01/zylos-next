@@ -1,0 +1,9 @@
+
+── stderr ──
+Error: Failed to reach gateway
+
+Caused by:
+    0: error sending request for url (http://127.0.0.1:#/gateway/health)
+    1: client error (Connect)
+    2: tcp connect error
+    3: <CONEXÃO RECUSADA> (<CONEXÃO RECUSADA>)

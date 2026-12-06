@@ -70,6 +70,8 @@ pub struct CerebroProvedor {
     raciocinio: Option<NivelRaciocinio>,
     /// Modo rápido/prioridade (F37.25).
     rapido: bool,
+    /// Legendador automático de imagens para provedores sem visão (F39.91).
+    legendas: Option<Arc<crate::legendas::Legendas>>,
 }
 
 /// Pares (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o
@@ -234,12 +236,19 @@ impl CerebroProvedor {
                 .unwrap_or(bot.provedor.suporta_ferramentas),
             raciocinio: None,
             rapido: false,
+            legendas: None,
         }
     }
 
     /// Pede o modo rápido/prioridade (F37.25), onde o provedor oferece.
     pub fn com_rapido(mut self, r: bool) -> Self {
         self.rapido = r;
+        self
+    }
+
+    /// Configura legendas automáticas para imagens quando o provedor não tem visão (F39.91).
+    pub fn com_legendas(mut self, l: Option<Arc<crate::legendas::Legendas>>) -> Self {
+        self.legendas = l;
         self
     }
 
@@ -450,8 +459,13 @@ impl Cerebro for CerebroProvedor {
     ) -> Result<RespostaConversa, ErroProvedor> {
         let limpas;
         let mensagens = if self.provedor.suporta_visao == Some(false) {
-            limpas = sem_imagens(mensagens);
-            &limpas[..]
+            if let Some(ref l) = self.legendas {
+                limpas = l.aplicar(mensagens).await;
+                &limpas[..]
+            } else {
+                limpas = sem_imagens(mensagens);
+                &limpas[..]
+            }
         } else {
             mensagens
         };

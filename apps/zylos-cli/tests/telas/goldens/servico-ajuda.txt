@@ -1,0 +1,17 @@
+O zylos como serviço do sistema: instalar, remover, iniciar, parar, estado
+
+Usage: zylos-cli servico [OPTIONS] <COMMAND>
+
+Commands:
+  instalar  Instala o zylos como serviço do sistema (no Windows, rode o terminal como administrador)
+  remover   Para e remove o serviço
+  iniciar   Inicia o serviço já instalado
+  parar     Para o serviço
+  estado    Mostra se o serviço está instalado e rodando, e como está o gateway
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+      --gateway-url <GATEWAY_URL>  Gateway URL (overrides ZYLOS_GATEWAY_URL) Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão http://localhost:3000 [env: ZYLOS_GATEWAY_URL=]
+      --format <FORMAT>            Output format: json or table [default: table]
+      --token <TOKEN>              Token do gateway (o access_token de /api/v1/auth/login), quando ele tem ZYLOS_AUTH_SECRET [env: ZYLOS_TOKEN]
+  -h, --help                       Print help

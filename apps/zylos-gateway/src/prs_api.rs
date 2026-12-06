@@ -99,6 +99,7 @@ async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
                 repo: &mut repo,
                 avisos: &AvisosTelegram,
                 investigador: &InvestigadorBasico,
+                revisor: None,
             },
             &mut estado,
             &cfg.fila,

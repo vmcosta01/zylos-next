@@ -81,6 +81,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                         repo: &mut repo,
                         avisos: &SemAvisos,
                         investigador: &InvestigadorBasico,
+                        revisor: None,
                     },
                     &mut estado,
                     &c.fila,
