@@ -1488,7 +1488,6 @@ Aprovados pelo Victor em 2026-12-04 (F39 inteira). Rascunho GPTAstra via GhostCL
 - ⚪ Apontamentos não adotados (conferidos no código): fatia `&text[a..b]` com índices de regex (o crate regex sempre devolve limites de caractere); `as i128` em f64 (Rust satura, não há UB; acima de i128 é o limite conhecido); `norm_to_pixel` com mais de 4 itens (já dá o mesmo ValueError); `device_id` numérico (já exige string); strings no bbox (o `int("12")` do Python aceita); re-normalizar meta no check_read/check_write (é o que o adaptador do original faz; o portão confirma); cabeçalho sem texto integral da licença (LICENSE e NOTICE.md acompanham cada plugin, que é o que a Apache-2.0 pede); `unwrap` após checagem de tipo e Regex recompilado (estilo/desempenho, sem erro).
 - 🟡 Lotes 2 (core) e 3 (nifti) gravados, mas ainda sem passar no portão; entram no próximo PR. O adendo do #141 erra ao dizer que o nifti lê .nii em Python puro: ele usa nibabel e numpy.
 
-<<<<<<< HEAD
 ### 2026-12-03 — Auditoria do que entrou sem revisão separada
 
 Pedido do Victor: auditar o código que foi escrito e conferido pelo mesmo modelo (antes do conserto do `delegar`
@@ -1607,8 +1606,7 @@ Método: cada tarefa foi escrita por um modelo e revisada por outro (conformidad
 ### 2026-12-05 — auditoria Fable de F40.7, F40.12, F40.8 e F40.11 (#159)
 
 - Auditoria Fable 5.2 (GhostCLI) do diff das quatro. Conferido e mantido: a opinião "pessoa" do juiz vira motivo de aprovação, que é piso fixo do revisor automático e faz o modo de permissão perguntar mesmo com `nunca` (teste novo `revisor_automatico_nao_libera_o_que_o_juiz_mandou_para_a_pessoa`); o intervalo de Newcombe segue a fórmula canônica; `codigo.*` sempre roda isolado e sem rede. Risco aceito: os argumentos do relato de fragilidade ficam no rastro como os de qualquer ferramenta (o placar de `/custos` mascara segredos).
-=======
+
 ### 2026-12-05 — correção do lsp_real no Windows (#169, lote 5)
 
 - O cliente LSP pede os diagnósticos ao servidor (`textDocument/diagnostic`, pull) depois de cada edição, em vez de esperar o silêncio das notificações; o pull é calculado sobre o texto atual, então o erro corrigido não volta. `crates/zylos-ferramentas/src/lsp/cliente.rs`. Test Suite (Windows) verde no #169. Entrou no lote 5 sem revisão por outro modelo: o Victor liberou em 2026-12-05 17:33 UTC ("liberar agora e revisar depois"); a revisão Opus/Fable vem num PR à parte.
->>>>>>> pr159
