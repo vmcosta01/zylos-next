@@ -715,6 +715,25 @@ pub fn ChatPanel() -> impl IntoView {
         }
     });
 
+    // Comandos com barra: "/projetos" abre a tela em vez de ir para o modelo.
+    let sugestao = RwSignal::new(0usize);
+    let sugestoes = Memo::new(move |_| {
+        crate::comandos::prefixo_digitado(&input_text.get())
+            .map(crate::comandos::filtrar)
+            .unwrap_or_default()
+    });
+    let executar = move |cmd: &crate::comandos::Comando| {
+        use crate::comandos::Acao;
+        input_text.set(String::new());
+        sugestao.set(0);
+        match cmd.acao {
+            Acao::Tela(tab) => crate::nativo::pedir_abertura("tela", tab.i18n_key()),
+            Acao::NovaConversa => crate::nativo::pedir_abertura("nova-conversa", ""),
+            Acao::Buscar => crate::nativo::pedir_abertura("paleta", ""),
+            Acao::Atalhos => crate::nativo::pedir_abertura("atalhos", ""),
+        }
+    };
+
     // Resposta do bot: nova mensagem (Alvo::Nova) ou versão de uma existente (Alvo::Versao).
     let responder = move |texto: String,
                           tarefa: String,
@@ -919,6 +938,10 @@ pub fn ChatPanel() -> impl IntoView {
 
     let handle_send = move || {
         let text = input_text.get_untracked();
+        if let Some(cmd) = crate::comandos::exato(&text) {
+            executar(cmd);
+            return;
+        }
         let bot = selected_bot.get_untracked();
         if text.trim().is_empty() || bot.is_none() || anexos.ocupado_agora() {
             return;
@@ -1090,6 +1113,34 @@ pub fn ChatPanel() -> impl IntoView {
     };
 
     let handle_keydown = move |ev: web_sys::KeyboardEvent| {
+        let lista = sugestoes.get_untracked();
+        if !lista.is_empty() {
+            let n = lista.len();
+            let i = sugestao.get_untracked().min(n - 1);
+            match ev.key().as_str() {
+                "ArrowDown" => {
+                    ev.prevent_default();
+                    sugestao.set((i + 1) % n);
+                    return;
+                }
+                "ArrowUp" => {
+                    ev.prevent_default();
+                    sugestao.set((i + n - 1) % n);
+                    return;
+                }
+                "Tab" | "Enter" if !ev.shift_key() => {
+                    ev.prevent_default();
+                    executar(lista[i]);
+                    return;
+                }
+                "Escape" => {
+                    ev.prevent_default();
+                    input_text.set(String::new());
+                    return;
+                }
+                _ => {}
+            }
+        }
         if ev.key() == "Enter" && !ev.shift_key() {
             ev.prevent_default();
             handle_send();
@@ -1128,134 +1179,89 @@ pub fn ChatPanel() -> impl IntoView {
         }
     };
 
-    view! {
-        <div class="cockpit-layout">
-            <div class="cockpit-main" style="position:relative"
-                on:dragenter=move |ev| anexos.arrastando(&ev)
-                on:dragover=move |ev| anexos.arrastando(&ev)
-                on:dragleave=move |ev| {
-                    // Só sai de verdade quando deixa a área (não ao passar para um filho).
-                    if ev.related_target().is_none() { anexos.saiu() }
-                }
-                on:drop=move |ev| anexos.soltou(&ev)>
-                <super::anexos::SoltarAqui estado=anexos />
-                // Título do Space e quem tem acesso (DESIGN_SYSTEM v2.1 §5.2)
-                <div class="chat-header">
-                    <h1 class="page-title">{move || space_title()}</h1>
-                    <p class="sub">{move || space_subtitle()}</p>
-                </div>
+    // Saudação do estado vazio, pela hora local.
+    let saudacao = move || {
+        let h = js_sys::Date::new_0().get_hours();
+        match h {
+            5..=11 => crate::t!("Bom dia", "Good morning"),
+            12..=17 => crate::t!("Boa tarde", "Good afternoon"),
+            _ => crate::t!("Boa noite", "Good evening"),
+        }
+    };
+    let conversa_vazia = move || {
+        messages.with(|m| m.is_empty())
+            && !matches!(state.get(), ChatState::Loading | ChatState::Error(_))
+    };
 
-                // Escolha de agente em telas estreitas, onde a lateral some
-                // Interruptor de conversa temporária (F37.26).
+    // Arquivos soltos em qualquer ponto da janela viram anexo enquanto a conversa está
+    // aberta, não só em cima da caixa: um aviso flutuante (o "Conectado ao gateway" no canto
+    // de baixo) fica fora da conversa e recusaria o arrasto. Escuta na janela e solta ao sair.
+    let arrastos = [
+        window_event_listener(leptos::ev::dragenter, move |ev| anexos.arrastando(&ev)),
+        window_event_listener(leptos::ev::dragover, move |ev| anexos.arrastando(&ev)),
+        window_event_listener(leptos::ev::dragleave, move |ev| {
+            // Só sai de verdade quando deixa a janela (não ao passar de um elemento a outro).
+            if ev.related_target().is_none() {
+                anexos.saiu()
+            }
+        }),
+        window_event_listener(leptos::ev::drop, move |ev| anexos.soltou(&ev)),
+    ];
+    on_cleanup(move || arrastos.into_iter().for_each(|h| h.remove()));
+
+    view! {
+        <div class="chat2" class:chat2-vazio=conversa_vazia>
+            <super::anexos::SoltarAqui estado=anexos />
+            <div class="chat2-topo">
+                <span class="chat2-space">{move || space_title()}</span>
+                <span class="chat2-sub">{move || space_subtitle()}</span>
+                // Conversa temporária (F37.26): não fica guardada nem usa memória.
                 <button
-                    class="btn btn-ghost btn-sm"
+                    class="chat2-temporaria"
                     aria-pressed=move || temporaria.get().to_string()
+                    title={crate::t!("Conversa temporária: não fica guardada", "Temporary conversation: not saved")}
                     on:click=move |_| {
                         if temporaria.get_untracked() { desligar_temp() } else { ligar_temp() }
                     }
                 >{crate::t!("Temporária", "Temporary")}</button>
-                {move || {
-                    temporaria.get().then(|| {
-                        view! {
-                            <div class="temporaria-aviso">
-                                {crate::t!(
-                                    "Conversa temporária: não fica guardada e não usa nem grava memória.",
-                                    "Temporary conversation: not saved and neither uses nor stores memory."
-                                )}
+            </div>
+
+            <div node_ref=scroll_ref class="chat-messages chat2-rolagem">
+                <div class="chat2-coluna">
+                    {move || temporaria.get().then(|| view! {
+                        <div class="chat2-aviso temporaria-aviso" role="status">
+                            <span>{crate::t!(
+                                "Conversa temporária: não fica guardada e não usa nem grava memória.",
+                                "Temporary conversation: not saved and neither uses nor stores memory."
+                            )}</span>
+                        </div>
+                    })}
+                    {move || match state.get() {
+                        ChatState::Error(err) => view! {
+                            <div class="chat2-aviso" role="alert">
+                                <i class="ph ph-warning-circle" aria-hidden="true"></i>
+                                <span>{err}</span>
+                                <button class="chat2-link" on:click=move |_| {
+                                    state.set(ChatState::Active);
+                                    error_msg.set(None);
+                                }>{crate::t!("Tentar novamente", "Try again")}</button>
                             </div>
-                        }
-                    })
-                }}
-
-                <div class="chat-agents" role="group" aria-label={crate::t!("Agentes", "Agents")}>
-                    {move || {
-                        let spaces = crate::spaces::use_spaces();
-                        bots.get().iter().filter(|b| spaces.map(|s| s.allows(&b.name)).unwrap_or(true)).map(|bot| {
-                            let name = bot.name.clone();
-                            let name_click = bot.name.clone();
-                            let label = bot.display_name.clone();
-                            view! {
-                                <button
-                                    class="btn"
-                                    aria-pressed=move || (selected_bot.get().as_deref() == Some(name.as_str())).to_string()
-                                    on:click=move |_| selected_bot.set(Some(name_click.clone()))
-                                >{label}</button>
-                            }
-                        }).collect_view()
-                    }}
-                </div>
-
-                // Messages area (design-system: .chat-messages)
-                <div node_ref=scroll_ref class="chat-messages">
-                    {move || {
-                        match state.get() {
-                            ChatState::Empty => view! {
-                                <div class="empty-state">
-                                    <div class="empty-state-icon"><i class="ph ph-chats-circle" aria-hidden="true"></i></div>
-                                    <div class="empty-state-text">{move || {
-                                        if bots.get().is_empty() {
-                                            match shared.and_then(|c| c.bots_error.get()) {
-                                                Some(e) => crate::tf!("Não foi possível ler os bots do gateway: {e}", "Could not read the gateway's bots: {e}"),
-                                                None if shared.is_some_and(|c| c.bots_loading.get()) => "Carregando os bots…".to_string(),
-                                                None => "Nenhum bot configurado. Crie uma pasta com bot.toml e ALMA.md na pasta de bots do gateway.".to_string(),
-                                            }
-                                        } else {
-                                            "Selecione um bot na barra lateral para iniciar uma conversa".to_string()
-                                        }
-                                    }}</div>
-                                </div>
-                            }.into_any(),
-                            ChatState::Error(err) => view! {
-                                <div class="empty-state">
-                                    <div class="empty-state-icon"><i class="ph ph-x-circle" aria-hidden="true"></i></div>
-                                    <div class="empty-state-text" style="color:var(--status-error);">{err}</div>
-                                    <button
-                                        class="btn btn-primary"
-                                        style="margin-top:var(--space-3);"
-                                        on:click=move |_| {
-                                            state.set(ChatState::Active);
-                                            error_msg.set(None);
-                                        }
-                                    >{crate::t!("Tentar novamente", "Try again")}</button>
-                                </div>
-                            }.into_any(),
-                            _ => {
-                                let msgs = messages.get();
-                                if msgs.is_empty() && matches!(state.get(), ChatState::Active) {
-                                    view! {
-                                        <div class="empty-state">
-                                            <div class="empty-state-icon"><i class="ph ph-hand-waving" aria-hidden="true"></i></div>
-                                            <div class="empty-state-text">{crate::t!("Envie uma mensagem para começar", "Send a message to start")}</div>
-                                        </div>
-                                    }.into_any()
-                                } else {
-                                    // O agente responde com o nome dele, não com "Bot".
-                                    let bot_display = selected_bot
-                                        .get()
-                                        .and_then(|n| bots.get().iter().find(|b| b.name == n).map(|b| b.display_name.clone()))
-                                        .unwrap_or_else(|| MessageRole::Bot.label().to_string());
-                                    let loading = matches!(state.get(), ChatState::Loading);
-                                    let editando_agora = editando.get();
-                                    let total = msgs.len();
-                                    msgs.iter().enumerate().map(|(i, msg)| {
-                                        let role_label = if msg.role == MessageRole::Bot {
-                                            bot_display.clone()
-                                        } else {
-                                            msg.role.label().to_string()
-                                        };
-                                        let content = msg.content.clone();
-                                        let pensado = msg.raciocinio.clone();
-                                        let modelo = msg.model.clone();
-                                        let is_user = msg.role == MessageRole::User;
-                                        let is_system = msg.role == MessageRole::System;
-                                        let css_role = if is_user { "user" } else if is_system { "system" } else { "agent" };
-                                        let initials: String = role_label.chars().take(2).collect::<String>().to_uppercase();
-                                        let msg_user = msgs[..i].iter().rposition(|m| m.role == MessageRole::User);
-                                        let user_text = msg_user.map(|j| msgs[j].content.clone());
-                                        let hist_j = msg_user.map(|j| super::versoes::historico_ate(&msgs, j));
-                                        let hist_i = super::versoes::historico_ate(&msgs, i);
-                                        let manter_i = super::versoes::guardadas_antes(&msgs, i);
+                        }.into_any(),
+                        _ => {
+                            let msgs = messages.get();
+                            let bot_display = selected_bot
+                                .get()
+                                .and_then(|n| bots.get().iter().find(|b| b.name == n).map(|b| b.display_name.clone()))
+                                .unwrap_or_else(|| MessageRole::Bot.label().to_string());
+                            let loading = matches!(state.get(), ChatState::Loading);
+                            let editando_agora = editando.get();
+                            let total = msgs.len();
+                            msgs.iter().enumerate().map(|(i, msg)| {
+                                let content = msg.content.clone();
+                                match msg.role {
+                                    MessageRole::User => {
                                         let em_edicao = editando_agora.as_ref().is_some_and(|(j, _)| *j == i);
+                                        // F37.26: editar a mensagem refaz a conversa a partir dela.
                                         let salvar = move || {
                                             let Some((j, novo)) = editando.get_untracked() else { return };
                                             if novo.trim().is_empty() || matches!(state.get_untracked(), ChatState::Loading) { return; }
@@ -1278,230 +1284,334 @@ pub fn ChatPanel() -> impl IntoView {
                                             });
                                             responder(novo.clone(), novo, Vec::new(), hist, Alvo::Nova, Some(manter), true);
                                         };
-                                        view! {
-                                            <div class={format!("message {}", css_role)}>
-                                                {if !is_user && !is_system {
-                                                    view! {
-                                                        <div class="message-header">
-                                                            <div class="message-avatar">{initials.clone()}</div>
-                                                            <span>{role_label}</span>
-                                                            {modelo.map(|m| view! { <span class="message-model">{m}</span> })}
-                                                            {super::versoes::rotulo_versao(msg).map(|rotulo| view! {
-                                                                <span class="versao-nav">
-                                                                    <button
-                                                                        class="btn btn-ghost btn-xs"
-                                                                        aria-label=crate::t!("Versão anterior", "Previous version")
-                                                                        on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, -1) })
-                                                                    >{"‹"}</button>
-                                                                    <span>{rotulo}</span>
-                                                                    <button
-                                                                        class="btn btn-ghost btn-xs"
-                                                                        aria-label=crate::t!("Próxima versão", "Next version")
-                                                                        on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, 1) })
-                                                                    >{"›"}</button>
-                                                                </span>
-                                                            })}
-                                                        </div>
-                                                        {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
-                                                    }.into_any()
-                                                } else if is_user && !loading {
-                                                    view! {
+                                        if em_edicao {
+                                            view! {
+                                                <div class="chat2-msg chat2-usuario">
+                                                    <div class="message-edit chat2-edicao">
+                                                        // Sem a classe do campo principal: os testes acham o campo pela classe.
+                                                        <textarea
+                                                            class="chat2-edicao-texto"
+                                                            aria-label={crate::t!("Editar mensagem", "Edit message")}
+                                                            prop:value={move || editando.get().map(|(_, t)| t).unwrap_or_default()}
+                                                            on:input=move |ev| {
+                                                                let t = event_target_value(&ev);
+                                                                editando.update(|e| if let Some((j, txt)) = e { if *j == i { *txt = t } });
+                                                            }
+                                                        />
                                                         <div class="message-actions">
-                                                            <button
-                                                                class="btn btn-ghost btn-xs"
-                                                                on:click={
-                                                                    let texto = content.clone();
-                                                                    move |_| editando.set(Some((i, texto.clone())))
-                                                                }
-                                                            >{crate::t!("Editar", "Edit")}</button>
-                                                        </div>
-                                                    }.into_any()
-                                                } else {
-                                                    ().into_any()
-                                                }}
-                                                {if em_edicao {
-                                                    view! {
-                                                        <div class="message-edit">
-                                                            <textarea
-                                                                class="chat-textarea"
-                                                                prop:value={move || editando.get().map(|(_, t)| t).unwrap_or_default()}
-                                                                on:input=move |ev| {
-                                                                    let t = event_target_value(&ev);
-                                                                    editando.update(|e| if let Some((j, txt)) = e { if *j == i { *txt = t } });
-                                                                }
-                                                            />
-                                                            <button class="btn btn-primary btn-xs" on:click=move |_| salvar()>{crate::t!("Salvar e refazer", "Save and redo")}</button>
                                                             <button class="btn btn-ghost btn-xs" on:click=move |_| editando.set(None)>{crate::t!("Cancelar", "Cancel")}</button>
+                                                            <button class="btn btn-primary btn-xs" on:click=move |_| salvar()>{crate::t!("Salvar e refazer", "Save and redo")}</button>
                                                         </div>
-                                                    }.into_any()
-                                                } else {
-                                                    view! { <div class="message-bubble">{content}</div> }.into_any()
-                                                }}
-                                                {if !is_user && !is_system && !loading && i + 1 == total {
-                                                    let refazer = (user_text, hist_j, hist_i, manter_i);
-                                                    view! {
+                                                    </div>
+                                                </div>
+                                            }.into_any()
+                                        } else {
+                                            let texto = content.clone();
+                                            view! {
+                                                <div class="chat2-msg chat2-usuario">
+                                                    <div class="chat2-balao">{content}</div>
+                                                    {(!loading).then(|| view! {
                                                         <div class="message-actions">
+                                                            <button class="btn btn-ghost btn-xs" on:click=move |_| editando.set(Some((i, texto.clone())))>
+                                                                {crate::t!("Editar", "Edit")}
+                                                            </button>
+                                                        </div>
+                                                    })}
+                                                </div>
+                                            }.into_any()
+                                        }
+                                    }
+                                    MessageRole::System => view! {
+                                        <div class="chat2-msg chat2-sistema">{content}</div>
+                                    }.into_any(),
+                                    MessageRole::Bot => {
+                                        let html = markdown_seguro(&content);
+                                        let ini = initials(&bot_display);
+                                        let pensado = msg.raciocinio.clone();
+                                        let modelo = msg.model.clone();
+                                        let rotulo = super::versoes::rotulo_versao(msg);
+                                        let msg_user = msgs[..i].iter().rposition(|m| m.role == MessageRole::User);
+                                        let refazer = msg_user.map(|j| (msgs[j].content.clone(), super::versoes::historico_ate(&msgs, j)));
+                                        let manter_i = super::versoes::guardadas_antes(&msgs, i);
+                                        let ultima = !loading && i + 1 == total;
+                                        view! {
+                                            <div class="chat2-msg chat2-agente">
+                                                <div class="chat2-autor">
+                                                    <span class="chat2-avatar">{ini}</span>{bot_display.clone()}
+                                                    {modelo.map(|m| view! { <span class="message-model">{m}</span> })}
+                                                    {rotulo.map(|rotulo| view! {
+                                                        <span class="versao-nav">
                                                             <button
                                                                 class="btn btn-ghost btn-xs"
-                                                                on:click=move |_| {
-                                                                    if let (Some(texto), Some(hist), _, _) = &refazer {
-                                                                        responder(texto.clone(), texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
-                                                                    }
+                                                                aria-label=crate::t!("Versão anterior", "Previous version")
+                                                                on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, -1) })
+                                                            >{"‹"}</button>
+                                                            <span>{rotulo}</span>
+                                                            <button
+                                                                class="btn btn-ghost btn-xs"
+                                                                aria-label=crate::t!("Próxima versão", "Next version")
+                                                                on:click=move |_| messages.update(|m| if let Some(x) = m.get_mut(i) { super::versoes::trocar_versao(x, 1) })
+                                                            >{"›"}</button>
+                                                        </span>
+                                                    })}
+                                                </div>
+                                                {pensado.map(|t| view! { <super::execucao_ao_vivo::RaciocinioDobrado texto=t /> })}
+                                                <div class="chat2-md" inner_html=html></div>
+                                                {(ultima && refazer.is_some()).then(|| view! {
+                                                    <div class="message-actions">
+                                                        <button
+                                                            class="btn btn-ghost btn-xs"
+                                                            on:click=move |_| {
+                                                                if let Some((texto, hist)) = &refazer {
+                                                                    responder(texto.clone(), texto.clone(), Vec::new(), hist.clone(), Alvo::Versao(i), Some(manter_i), false);
                                                                 }
-                                                            >{crate::t!("Refazer", "Redo")}</button>
-                                                        </div>
-                                                    }.into_any()
-                                                } else {
-                                                    ().into_any()
-                                                }}
+                                                            }
+                                                        >{crate::t!("Refazer", "Redo")}</button>
+                                                    </div>
+                                                })}
                                             </div>
-                                        }
-                                    }).collect_view().into_any()
+                                        }.into_any()
+                                    }
                                 }
-                            }
+                            }).collect_view().into_any()
                         }
                     }}
 
                     <super::execucao_ao_vivo::PainelAoVivo estado=live />
 
-                    // Typing indicator (design-system: .typing-indicator)
-                    {move || {
-                        if matches!(state.get(), ChatState::Loading) && live.with(|l| l.as_ref().is_none_or(|l| l.texto.is_empty() && l.ferramentas.is_empty())) {
-                            view! {
-                                <div class="typing-indicator">
-                                    <div class="typing-dots">
-                                        <div class="typing-dot"></div>
-                                        <div class="typing-dot"></div>
-                                        <div class="typing-dot"></div>
-                                    </div>
-                                    <span>{crate::t!("Pensando...", "Thinking...")}</span>
-                                </div>
-                            }.into_any()
-                        } else {
-                            ().into_any()
-                        }
-                    }}
+                    {move || (matches!(state.get(), ChatState::Loading) && live.with(|l| l.as_ref().is_none_or(|l| l.texto.is_empty() && l.ferramentas.is_empty()))).then(|| view! {
+                        <div class="typing-indicator chat2-pensando">
+                            <div class="typing-dots">
+                                <div class="typing-dot"></div>
+                                <div class="typing-dot"></div>
+                                <div class="typing-dot"></div>
+                            </div>
+                            <span>{crate::t!("Pensando...", "Thinking...")}</span>
+                        </div>
+                    })}
+
+                    // Aprovações HITL pendentes inline no chat (ADR-001)
+                    <super::hitl_approval_panel::InlineApprovals />
+                    // Computador do agente inline (ADR-003)
+                    <super::inline_computer::InlineComputers />
+                    // Processos que os bots deixaram rodando (F37.14)
+                    <super::processos_fundo::ProcessosFundo />
+                    <super::previa_app::PreviaApp />
+                    // Perguntas dos servidores MCP à pessoa (F37.16)
+                    <super::perguntas_mcp::PerguntasMcp />
+                    <super::perguntas_mcp::ProjetosMcp />
                 </div>
+            </div>
 
-                // Aprovações HITL pendentes inline no chat (ADR-001)
-                <super::hitl_approval_panel::InlineApprovals />
-
-                // Computador do agente inline (ADR-003)
-                <super::inline_computer::InlineComputers />
-
-                // Processos que os bots deixaram rodando (F37.14)
-                <super::processos_fundo::ProcessosFundo />
-                <super::previa_app::PreviaApp />
-
-                // Perguntas dos servidores MCP à pessoa (F37.16)
-                <super::perguntas_mcp::PerguntasMcp />
-                <super::perguntas_mcp::ProjetosMcp />
-
-                {move || save_warning.get().then(|| view! {
-                    <div class="error-banner" role="status">
-                        <p>{crate::t!("Não foi possível guardar esta conversa no gateway. Ela some ao recarregar.", "Could not save this conversation on the gateway. It disappears on reload.")}</p>
-                    </div>
-                })}
-
-                // Input area (design-system: .chat-input-area)
-                <div class="chat-input-area">
-                    {move || {
-                        if selected_bot.get().is_some() {
-                            let disabled = matches!(state.get(), ChatState::Loading);
-                            view! {
-                                <super::seletor_modelo::SeletorModelo escolha=escolha />
-                                <super::seletor_modo::SeletorModo escolha=escolha_modo />
-                                {move || ao_voltar.get().map(|(n, comeco, desde)| {
-                                    let hora = hora_curta(desde);
-                                    let pedido = crate::tf!(
-                                        "/lado Resuma em poucas linhas o que aconteceu nesta conversa desde {hora}.",
-                                        "/btw Summarize in a few lines what happened in this conversation since {hora}."
-                                    );
-                                    view! {
-                                        <aside class="chat-lateral chat-ao-voltar" aria-live="polite">
-                                            <header>
-                                                <span>{crate::tf!(
-                                                    "Enquanto você esteve fora: {n} resposta(s) nova(s) desde {hora}.",
-                                                    "While you were away: {n} new answer(s) since {hora}."
-                                                )}</span>
-                                                <button class="btn-link" type="button" on:click=move |_| {
-                                                    input_text.set(pedido.clone());
-                                                    ao_voltar.set(None);
-                                                }>
-                                                    {crate::t!("pedir resumo", "ask for a summary")}
-                                                </button>
-                                                <button class="btn-link" on:click=move |_| ao_voltar.set(None)>
-                                                    {crate::t!("fechar", "close")}
-                                                </button>
-                                            </header>
-                                            <p>{comeco}</p>
-                                        </aside>
-                                    }
-                                })}
-                                {move || lateral.get().map(|(p, r)| view! {
-                                    <aside class="chat-lateral" aria-live="polite">
-                                        <header>
-                                            <span>{format!("Pergunta lateral: {p}")}</span>
-                                            <button class="btn-link" on:click=move |_| lateral.set(None)>
-                                                {crate::t!("fechar", "close")}
-                                            </button>
-                                        </header>
-                                        <p>{r.unwrap_or_else(|| crate::t!("pensando…", "thinking…").to_string())}</p>
-                                    </aside>
-                                })}
-                                <super::barra_status::BarraStatus
-                                    escolha=escolha
-                                    ultima=ultima_execucao
-                                    rodando=Signal::derive(move || live.with(|l| l.is_some()))
-                                />
-                                <super::revisao_diff::RevisaoDiff
-                                    execucao=Signal::derive(move || {
-                                        if live.with(|l| l.is_some()) { None } else { ultima_execucao.get() }
-                                    })
-                                    texto=input_text
-                                />
-                                <super::anexos::ListaAnexos estado=anexos />
-                                <div class="chat-input-wrapper">
-                                    <textarea
-                                        class="chat-textarea"
-                                        aria-label={crate::t!("Mensagem para o bot", "Message to the bot")}
-                                        placeholder={crate::t!("Digite sua mensagem... (Enter para enviar, Shift+Enter para nova linha)", "Type your message... (Enter to send, Shift+Enter for a new line)")}
-                                        rows="2"
-                                        prop:value={move || input_text.get()}
-                                        on:input=move |ev| {
-                                            input_text.set(event_target_value(&ev));
-                                        }
-                                        on:keydown=handle_keydown
-                                        disabled={move || disabled}
-                                    />
-                                    <super::ditado::Ditado
-                                        texto=input_text
-                                        desligado=Signal::derive(move || disabled)
-                                    />
-                                    <button
-                                        class="chat-send-btn"
-                                        on:click=move |_| handle_send()
-                                        disabled={move || disabled || anexos.ocupado() || input_text.get().trim().is_empty()}
-                                    >{crate::t!("Enviar", "Send")}</button>
-                                </div>
-                            }.into_any()
-                        } else {
-                            view! {
-                                <div style="text-align:center;font-size:var(--text-sm);color:var(--text-secondary);padding:var(--space-2);">
-                                    {crate::t!("Selecione um bot para enviar mensagens", "Select a bot to send messages")}
-                                </div>
-                            }.into_any()
+            <div class="chat2-base">
+                <div class="chat2-coluna">
+                    <h1 class="chat2-saudacao">{move || saudacao()}</h1>
+                    {move || save_warning.get().then(|| view! {
+                        <div class="chat2-aviso" role="status">
+                            <span>{crate::t!("Não foi possível guardar esta conversa no gateway. Ela some ao recarregar.", "Could not save this conversation on the gateway. It disappears on reload.")}</span>
+                        </div>
+                    })}
+                    {move || selected_bot.get().is_some().then(|| view! {
+                        <super::seletor_modelo::SeletorModelo escolha=escolha />
+                        <super::seletor_modo::SeletorModo escolha=escolha_modo />
+                    })}
+                    {move || ao_voltar.get().map(|(n, comeco, desde)| {
+                        let hora = hora_curta(desde);
+                        let pedido = crate::tf!(
+                            "/lado Resuma em poucas linhas o que aconteceu nesta conversa desde {hora}.",
+                            "/btw Summarize in a few lines what happened in this conversation since {hora}."
+                        );
+                        view! {
+                            <aside class="chat-lateral chat-ao-voltar" aria-live="polite">
+                                <header>
+                                    <span>{crate::tf!(
+                                        "Enquanto você esteve fora: {n} resposta(s) nova(s) desde {hora}.",
+                                        "While you were away: {n} new answer(s) since {hora}."
+                                    )}</span>
+                                    <button class="btn-link" type="button" on:click=move |_| {
+                                        input_text.set(pedido.clone());
+                                        ao_voltar.set(None);
+                                    }>
+                                        {crate::t!("pedir resumo", "ask for a summary")}
+                                    </button>
+                                    <button class="btn-link" on:click=move |_| ao_voltar.set(None)>
+                                        {crate::t!("fechar", "close")}
+                                    </button>
+                                </header>
+                                <p>{comeco}</p>
+                            </aside>
                         }
-                    }}
+                    })}
+                    {move || lateral.get().map(|(p, r)| view! {
+                        <aside class="chat-lateral" aria-live="polite">
+                            <header>
+                                <span>{format!("Pergunta lateral: {p}")}</span>
+                                <button class="btn-link" on:click=move |_| lateral.set(None)>
+                                    {crate::t!("fechar", "close")}
+                                </button>
+                            </header>
+                            <p>{r.unwrap_or_else(|| crate::t!("pensando…", "thinking…").to_string())}</p>
+                        </aside>
+                    })}
+                    {move || selected_bot.get().is_some().then(|| view! {
+                        <super::barra_status::BarraStatus
+                            escolha=escolha
+                            ultima=ultima_execucao
+                            rodando=Signal::derive(move || live.with(|l| l.is_some()))
+                        />
+                        <super::revisao_diff::RevisaoDiff
+                            execucao=Signal::derive(move || {
+                                if live.with(|l| l.is_some()) { None } else { ultima_execucao.get() }
+                            })
+                            texto=input_text
+                        />
+                    })}
+                    <div class="chat2-caixa">
+                        {move || {
+                            let lista = sugestoes.get();
+                            (!lista.is_empty()).then(|| {
+                                let en = crate::i18n::ingles();
+                                let atual = sugestao.get().min(lista.len() - 1);
+                                view! {
+                                    <ul class="chat2-comandos" role="listbox" aria-label={crate::t!("Comandos", "Commands")}>
+                                        {lista.into_iter().enumerate().map(|(i, cmd)| view! {
+                                            <li role="option" aria-selected={(i == atual).to_string()}
+                                                class:ativo={i == atual}
+                                                on:mousedown=move |ev| { ev.prevent_default(); executar(cmd); }
+                                                on:mouseenter=move |_| sugestao.set(i)>
+                                                <span class="chat2-comando-nome">{format!("/{}", cmd.nome)}</span>
+                                                <span class="chat2-comando-desc">{cmd.descricao(en)}</span>
+                                            </li>
+                                        }).collect_view()}
+                                    </ul>
+                                }
+                            })
+                        }}
+                        <super::anexos::ListaAnexos estado=anexos />
+                        <textarea
+                            class="chat-textarea chat2-texto"
+                            aria-label={crate::t!("Mensagem para o agente", "Message to the agent")}
+                            placeholder={move || if selected_bot.get().is_some() {
+                                crate::t!("Escreva sua mensagem", "Write your message")
+                            } else {
+                                crate::t!("Escolha um agente abaixo para começar", "Pick an agent below to start")
+                            }}
+                            rows="1"
+                            prop:value={move || input_text.get()}
+                            on:input=move |ev| {
+                                input_text.set(event_target_value(&ev));
+                                sugestao.set(0);
+                                // Cresce com o texto até o limite do CSS.
+                                let el = event_target::<web_sys::HtmlElement>(&ev);
+                                let _ = el.style().set_property("height", "auto");
+                                let _ = el.style().set_property("height", &format!("{}px", el.scroll_height()));
+                            }
+                            on:keydown=handle_keydown
+                            // Sem agente escolhido o campo continua ativo: dá para digitar, usar
+                            // os comandos com barra e soltar arquivos (um campo desativado recusa
+                            // o arrasto do disco). Enviar é que espera o agente.
+                            disabled={move || matches!(state.get(), ChatState::Loading)}
+                        />
+                        <div class="chat2-acoes">
+                            <label class="chat2-agente-escolha">
+                                <i class="ph ph-robot" aria-hidden="true"></i>
+                                <select
+                                    aria-label={crate::t!("Agente", "Agent")}
+                                    on:change=move |ev| {
+                                        let v = event_target_value(&ev);
+                                        selected_bot.set((!v.is_empty()).then_some(v));
+                                    }
+                                >
+                                    <option value="" selected=move || selected_bot.get().is_none()>
+                                        {move || if bots.get().is_empty() {
+                                            match shared.and_then(|c| c.bots_error.get()) {
+                                                Some(_) => crate::t!("Sem agentes (erro ao ler)", "No agents (read error)").to_string(),
+                                                None => crate::t!("Nenhum agente", "No agents").to_string(),
+                                            }
+                                        } else {
+                                            crate::t!("Escolher agente", "Choose agent").to_string()
+                                        }}
+                                    </option>
+                                    {move || {
+                                        let spaces = crate::spaces::use_spaces();
+                                        bots.get().into_iter().filter(|b| spaces.map(|s| s.allows(&b.name)).unwrap_or(true)).map(|b| {
+                                            let n = b.name.clone();
+                                            let n2 = b.name.clone();
+                                            view! { <option value=n selected=move || selected_bot.get().as_deref() == Some(n2.as_str())>{b.display_name}</option> }
+                                        }).collect_view()
+                                    }}
+                                </select>
+                            </label>
+                            <super::ditado::Ditado
+                                texto=input_text
+                                desligado=Signal::derive(move || matches!(state.get(), ChatState::Loading))
+                            />
+                            <button
+                                class="chat-send-btn chat2-enviar"
+                                aria-label={crate::t!("Enviar", "Send")}
+                                title={crate::t!("Enviar (Enter)", "Send (Enter)")}
+                                on:click=move |_| handle_send()
+                                disabled={move || selected_bot.get().is_none() || matches!(state.get(), ChatState::Loading) || anexos.ocupado() || input_text.get().trim().is_empty()}
+                            ><i class="ph ph-arrow-up" aria-hidden="true"></i></button>
+                        </div>
+                    </div>
+                    <p class="chat2-rodape">{crate::t!("Enter envia, Shift+Enter quebra a linha, / mostra os comandos. Solte arquivos aqui para anexar.", "Enter sends, Shift+Enter adds a line, / shows commands. Drop files here to attach.")}</p>
                 </div>
             </div>
         </div>
     }
 }
 
+/// Markdown da resposta do agente em HTML. O HTML cru que vier do modelo vira texto (não
+/// vira tag), e links ficam só com esquemas seguros: o resultado vai para `inner_html`.
+pub(crate) fn markdown_seguro(md: &str) -> String {
+    use pulldown_cmark::{html, CowStr, Event, Options, Parser, Tag};
+    let mut op = Options::empty();
+    op.insert(Options::ENABLE_STRIKETHROUGH);
+    op.insert(Options::ENABLE_TABLES);
+    op.insert(Options::ENABLE_TASKLISTS);
+    let seguro = |u: &CowStr| {
+        let l = u.trim().to_ascii_lowercase();
+        l.starts_with("http://")
+            || l.starts_with("https://")
+            || l.starts_with("mailto:")
+            || l.starts_with('#')
+    };
+    let eventos = Parser::new_ext(md, op).map(|e| match e {
+        Event::Html(t) | Event::InlineHtml(t) => Event::Text(t),
+        Event::Start(Tag::Link {
+            link_type,
+            dest_url,
+            title,
+            id,
+        }) if !seguro(&dest_url) => Event::Start(Tag::Link {
+            link_type,
+            dest_url: CowStr::Borrowed("#"),
+            title,
+            id,
+        }),
+        Event::Start(Tag::Image { dest_url, .. }) => Event::Text(dest_url),
+        Event::End(pulldown_cmark::TagEnd::Image) => Event::Text(CowStr::Borrowed("")),
+        outro => outro,
+    });
+    let mut s = String::new();
+    html::push_html(&mut s, eventos);
+    s
+}
+
 #[cfg(test)]
 mod testes_bots {
     use super::*;
+
+    #[test]
+    fn markdown_vira_html_sem_html_cru() {
+        let h = markdown_seguro("**oi**\n\n1. um\n\n<script>alert(1)</script>\n\n[x](javascript:alert(1)) [y](https://a.b)");
+        assert!(h.contains("<strong>oi</strong>"));
+        assert!(h.contains("<ol>"));
+        assert!(!h.contains("<script>"), "{h}");
+        assert!(!h.contains("javascript:"), "{h}");
+        assert!(h.contains("href=\"https://a.b\""));
+    }
 
     #[test]
     fn resumo_ao_voltar_so_depois_de_ausencia_e_com_resposta_nova() {

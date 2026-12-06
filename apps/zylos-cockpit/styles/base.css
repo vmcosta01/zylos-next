@@ -1193,13 +1193,14 @@ body {
 }
 
 /* ── Fase 7: Toast Notification System ── */
+/* Em cima à direita: embaixo os avisos cobriam a caixa da conversa e o botão de enviar. */
 .toast-container {
   position: fixed;
-  bottom: var(--space-4);
+  top: 3.75rem; /* abaixo da barra de cima */
   right: var(--space-4);
   z-index: 1100;
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   gap: var(--space-2);
   max-width: 380px;
   width: 100%;
@@ -1266,6 +1267,11 @@ body {
   .toast-close { min-width: 44px; min-height: 44px; }
 }
 .toast-close:hover { color: var(--color-text-primary); }
+
+@media (max-width: 767px) {
+  /* No celular a barra de cima é fixa: o aviso aparece logo abaixo dela. */
+  .toast-container { top: 4rem; left: var(--space-4); width: auto; }
+}
 
 @keyframes toast-enter {
   from { transform: translateX(100%); opacity: 0; }

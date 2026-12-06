@@ -229,6 +229,18 @@ fn panel_for(key: &str) -> AnyView {
         </div>
         }
         .into_any(),
+        "tab-skills" => view! {
+            <div class="tab-panel tab-panel-skills">
+                <zylos_cockpit::components::skills_panel::PainelSkills />
+            </div>
+        }
+        .into_any(),
+        "tab-evolucao" => view! {
+            <div class="tab-panel tab-panel-evolucao">
+                <zylos_cockpit::components::evolucao_panel::PainelEvolucao />
+            </div>
+        }
+        .into_any(),
         other => view! { <p class="muted">{zylos_cockpit::tf!("Aba desconhecida: {other}", "Unknown tab: {other}")}</p> }.into_any(),
     }
 }
