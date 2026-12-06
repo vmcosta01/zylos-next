@@ -382,9 +382,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     if let Some(evo) = &estado_execucoes.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
     }
-    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json).
-    // O segredo da janela de aprovação do desktop sai do ambiente antes de qualquer agente.
-    prs_api::ler_segredo_janela();
+    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json). O segredo da
+    // janela de aprovação já foi lido e apagado do ambiente na primeira linha do main.
     let fila_prs = prs_api::do_ambiente();
     if let Some(g) = &fila_prs {
         prs_api::ligar_laco(g.clone());

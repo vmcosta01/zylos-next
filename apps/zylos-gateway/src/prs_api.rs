@@ -38,8 +38,8 @@ static TRAVA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static SEGREDO_JANELA: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
 
 /// Lê `ZYLOS_PRS_SEGREDO_JANELA` uma vez (32 caracteres ou mais, senão fica sem segredo) e
-/// apaga a variável do ambiente, para os processos filhos não herdarem. Chamar na subida do
-/// gateway, antes de qualquer agente rodar.
+/// apaga a variável do ambiente, para os processos filhos não herdarem. O `main` chama na
+/// primeira linha, antes de montar rotas, laços e agentes.
 pub fn ler_segredo_janela() {
     let segredo = std::env::var("ZYLOS_PRS_SEGREDO_JANELA")
         .ok()
