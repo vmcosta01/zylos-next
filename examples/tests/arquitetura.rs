@@ -231,6 +231,8 @@ fn toda_pasta_de_crate_e_membro() {
         // Plugins de skill são guests WebAssembly com workspace próprio: `cargo xtask plugins`
         // compila cada um para wasm32 e o componente fica versionado em zylos-sandbox/tests.
         .filter(|rel| !rel.starts_with("crates/zylos-sandbox/plugins/"))
+        // Mods de exemplo (F41): mesma coisa, componente em zylos-mods/tests/mods.
+        .filter(|rel| !rel.starts_with("crates/zylos-mods/exemplos/"))
         .collect();
     assert!(
         soltos.is_empty(),
