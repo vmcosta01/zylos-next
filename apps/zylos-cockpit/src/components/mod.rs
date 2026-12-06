@@ -7,6 +7,7 @@ pub mod anexos;
 pub mod assistente_inicial;
 pub mod avaliacoes_panel;
 pub mod barra_status;
+pub mod cartoes_chat;
 pub mod chat_panel;
 pub mod configuracao;
 pub mod documentos_panel;
