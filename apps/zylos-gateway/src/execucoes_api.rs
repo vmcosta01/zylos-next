@@ -1311,6 +1311,62 @@ fn ganchos_do_bot(
     zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
 }
 
+/// Os mods já carregados, por pasta de projeto (`None` = só os do usuário). Compilar wasm gasta
+/// CPU: cada execução reaproveita o gerente e só relê o que mudou no disco (`recarregar`).
+type CacheMods = std::sync::Mutex<
+    std::collections::HashMap<Option<std::path::PathBuf>, Arc<zylos_mods::Gerente>>,
+>;
+static MODS: std::sync::OnceLock<CacheMods> = std::sync::OnceLock::new();
+
+/// Carrega os mods (F41) e liga os ganchos deles. Roda fora do runtime (`spawn_blocking`).
+/// Sem mods (o comum), não muda nada.
+async fn juntar_mods(
+    ganchos: zylos_ganchos::Ganchos,
+    projeto: Option<std::path::PathBuf>,
+) -> zylos_ganchos::Ganchos {
+    let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+    let http: Arc<dyn zylos_mods::ClienteHttp> = match zylos_mods::caixa::RedeReal::novo() {
+        Ok(r) => Arc::new(r),
+        Err(_) => Arc::new(zylos_mods::SemRede),
+    };
+    let cache = MODS.get_or_init(Default::default);
+    let ja = cache.lock().ok().and_then(|c| c.get(&projeto).cloned());
+    let carregado = tokio::task::spawn_blocking(move || match ja {
+        Some(g) => {
+            let (avisos, _) = g.recarregar();
+            (g, avisos)
+        }
+        None => {
+            let (g, avisos) = zylos_mods::Gerente::carregar(zylos_mods::Opcoes {
+                casa,
+                projeto: projeto.clone(),
+                modo_seguro: false,
+                http,
+            });
+            let g = Arc::new(g);
+            if let Ok(mut c) = cache.lock() {
+                c.insert(projeto, g.clone());
+            }
+            (g, avisos)
+        }
+    })
+    .await;
+    let Ok((gerente, avisos)) = carregado else {
+        tracing::warn!("mods: o carregamento parou no meio; seguindo sem mods");
+        return ganchos;
+    };
+    for a in avisos {
+        tracing::warn!("mods: {a}");
+    }
+    let dos_mods = gerente.ganchos();
+    if dos_mods.is_empty() {
+        return ganchos;
+    }
+    ganchos
+        .juntar(dos_mods)
+        .com_wasm(Arc::new(zylos_mods::GerenteCompartilhado(gerente)))
+}
+
 /// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
 /// o bot já usa ou deixa usar (o principal, as reservas, os ajudantes, `[modelos] permitidos`).
 /// Assim um tenant não gasta a chave da instalação num modelo caro que ninguém liberou.
@@ -1676,6 +1732,9 @@ async fn montar(
     for a in avisos {
         tracing::warn!(bot = %nome, "{a}");
     }
+    // F41: os ganchos dos mods (do usuário e do projeto), só os assinados e aprovados, rodam
+    // depois das regras do dono, cada um na sua caixa de areia wasm.
+    let ganchos = juntar_mods(ganchos, pasta_projeto.clone()).await;
     agente = agente.com_ganchos(Arc::new(ganchos.com_avaliadores(Arc::new(
         zylos_agente::ganchos::AvaliadoresAgente {
             cerebro: cerebro_ganchos,
