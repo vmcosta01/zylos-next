@@ -341,7 +341,12 @@ fn exigir_aprovacao(arquivo: &Path) -> Result<()> {
 }
 
 /// Espera `cond()` virar verdade (consulta a cada `passo`); `Err` com `o_que` depois do prazo.
-async fn esperar_ate(o_que: &str, prazo: Duration, passo: Duration, mut cond: impl FnMut() -> bool) -> Result<()> {
+async fn esperar_ate(
+    o_que: &str,
+    prazo: Duration,
+    passo: Duration,
+    mut cond: impl FnMut() -> bool,
+) -> Result<()> {
     let inicio = Instant::now();
     while !cond() {
         if inicio.elapsed() >= prazo {
@@ -352,7 +357,12 @@ async fn esperar_ate(o_que: &str, prazo: Duration, passo: Duration, mut cond: im
     Ok(())
 }
 
-async fn queda(c: &Client, medidas: &mut Medidas, modelo: &modelo::Contagem, t0: Instant) -> Result<String> {
+async fn queda(
+    c: &Client,
+    medidas: &mut Medidas,
+    modelo: &modelo::Contagem,
+    t0: Instant,
+) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
     medidas.partida_ate_chat = Some(t0.elapsed());
     if existe(c, "[data-teste=assistente]").await {
@@ -361,7 +371,9 @@ async fn queda(c: &Client, medidas: &mut Medidas, modelo: &modelo::Contagem, t0:
     let antes = processos::esperar_novo(processos::GATEWAY, &[], Duration::from_secs(30)).await?;
     perguntar(c, "Por favor demore 12 e responda").await?;
     // Só derruba o gateway quando o pedido lento já chegou ao provedor (antes: espera fixa de 4 s).
-    modelo.esperar_resposta_lenta(Duration::from_secs(30)).await?;
+    modelo
+        .esperar_resposta_lenta(Duration::from_secs(30))
+        .await?;
     if !processos::matar(antes) {
         bail!("não deu para matar o gateway {antes}");
     }

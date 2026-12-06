@@ -53,7 +53,8 @@ fn preparar_config_valida(base: &Path) {
 }
 
 fn preparar_config_invalida(base: &Path) {
-    fs::write(base.join("config.json"), "isso nao eh json valido {{{").expect("falha ao escrever config invalida");
+    fs::write(base.join("config.json"), "isso nao eh json valido {{{")
+        .expect("falha ao escrever config invalida");
 }
 
 // ============================================================================
@@ -61,12 +62,42 @@ fn preparar_config_invalida(base: &Path) {
 // ============================================================================
 
 const CENARIOS: &[Cenario] = &[
-    Cenario { nome: "ajuda", args: &["--help"], preparar: noop, codigo: 0 },
-    Cenario { nome: "ganchos-ajuda", args: &["ganchos", "--help"], preparar: noop, codigo: 0 },
-    Cenario { nome: "servico-ajuda", args: &["servico", "--help"], preparar: noop, codigo: 0 },
-    Cenario { nome: "crawl-ajuda", args: &["crawl", "--help"], preparar: noop, codigo: 0 },
-    Cenario { nome: "custo-ajuda", args: &["custo", "--help"], preparar: noop, codigo: 0 },
-    Cenario { nome: "ganchos-vazio", args: &["ganchos"], preparar: noop, codigo: 0 },
+    Cenario {
+        nome: "ajuda",
+        args: &["--help"],
+        preparar: noop,
+        codigo: 0,
+    },
+    Cenario {
+        nome: "ganchos-ajuda",
+        args: &["ganchos", "--help"],
+        preparar: noop,
+        codigo: 0,
+    },
+    Cenario {
+        nome: "servico-ajuda",
+        args: &["servico", "--help"],
+        preparar: noop,
+        codigo: 0,
+    },
+    Cenario {
+        nome: "crawl-ajuda",
+        args: &["crawl", "--help"],
+        preparar: noop,
+        codigo: 0,
+    },
+    Cenario {
+        nome: "custo-ajuda",
+        args: &["custo", "--help"],
+        preparar: noop,
+        codigo: 0,
+    },
+    Cenario {
+        nome: "ganchos-vazio",
+        args: &["ganchos"],
+        preparar: noop,
+        codigo: 0,
+    },
     Cenario {
         nome: "ganchos-pendente",
         args: &["ganchos", "--projeto"], // o caminho será injetado dinamicamente no teste
@@ -85,7 +116,12 @@ const CENARIOS: &[Cenario] = &[
         preparar: preparar_config_invalida,
         codigo: 1,
     },
-    Cenario { nome: "comando-inexistente", args: &["xyz-nao-existe"], preparar: noop, codigo: 2 },
+    Cenario {
+        nome: "comando-inexistente",
+        args: &["xyz-nao-existe"],
+        preparar: noop,
+        codigo: 2,
+    },
     Cenario {
         nome: "status-sem-gateway",
         args: &["status", "--gateway-url", "http://127.0.0.1:9"],
@@ -148,7 +184,9 @@ fn normalizar(texto: &str, tmp: &Path) -> String {
     s = re_id.replace_all(&s, "<ID>").to_string();
 
     // 7. Datas ISO
-    let re_data = Regex::new(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}([.\d]+)?(Z|[+-]\d{2}:?\d{2})?").unwrap();
+    let re_data =
+        Regex::new(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}([.\d]+)?(Z|[+-]\d{2}:?\d{2})?")
+            .unwrap();
     s = re_data.replace_all(&s, "<DATA>").to_string();
 
     // 8. Erros de conexão variáveis por SO
@@ -191,12 +229,10 @@ fn svg(texto: &str) -> String {
 
     // Paleta ANSI básica (30-37 normais, 90-97 brilhantes)
     let cores_normais = [
-        "#000000", "#cd3131", "#0dbc79", "#e5e510",
-        "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
+        "#000000", "#cd3131", "#0dbc79", "#e5e510", "#2472c8", "#bc3fbc", "#11a8cd", "#e5e5e5",
     ];
     let cores_brilhantes = [
-        "#666666", "#f14c4c", "#23d18b", "#f5f541",
-        "#3b8eea", "#d670d6", "#29b8db", "#ffffff",
+        "#666666", "#f14c4c", "#23d18b", "#f5f541", "#3b8eea", "#d670d6", "#29b8db", "#ffffff",
     ];
 
     let linhas_raw: Vec<&str> = texto.lines().collect();
@@ -211,7 +247,9 @@ fn svg(texto: &str) -> String {
 <rect width="100%" height="100%" fill="{bg}"/>
 <text font-family="monospace" font-size="14" xml:space="preserve">
 "#,
-        w = width, h = height, bg = BG
+        w = width,
+        h = height,
+        bg = BG
     ));
 
     for (li, linha) in linhas_raw.iter().enumerate() {
@@ -236,7 +274,7 @@ fn svg(texto: &str) -> String {
                     }
                     if chars.peek() == Some(&'m') {
                         chars.next(); // consome 'm'
-                        // Processa parâmetros SGR
+                                      // Processa parâmetros SGR
                         for p in param.split(';') {
                             match p.parse::<u32>() {
                                 Ok(0) => {
@@ -267,7 +305,10 @@ fn svg(texto: &str) -> String {
             let escapado = escapar_xml(&c.to_string());
             out.push_str(&format!(
                 r#"<tspan x="{x:.1}" y="{y:.1}" fill="{cor}">{ch}</tspan>"#,
-                x = x, y = y, cor = cor, ch = escapado
+                x = x,
+                y = y,
+                cor = cor,
+                ch = escapado
             ));
             x += CHAR_W;
         }
@@ -375,13 +416,19 @@ fn executar_com_timeout(args: &[&str], tmp: &Path) -> (String, i32) {
             #[cfg(unix)]
             let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
             #[cfg(windows)]
-            let _ = Command::new("taskkill").args(["/F", "/T", "/PID", &pid.to_string()]).status();
+            let _ = Command::new("taskkill")
+                .args(["/F", "/T", "/PID", &pid.to_string()])
+                .status();
             panic!("TIMEOUT: zylos-cli demorou mais de {}s", TIMEOUT_SECS);
         }
     };
 
-    let stdout = rx_out.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
-    let stderr = rx_err.recv_timeout(Duration::from_secs(5)).unwrap_or_default();
+    let stdout = rx_out
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap_or_default();
+    let stderr = rx_err
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap_or_default();
 
     let mut combinado = stdout;
     if !stderr.is_empty() {
@@ -418,7 +465,10 @@ fn salvar_lock(lock: &HashMap<String, String>) {
     let lock_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(LOCK_FILE);
     let mut entradas: Vec<_> = lock.iter().collect();
     entradas.sort_by_key(|(k, _)| (*k).clone());
-    let conteudo: Vec<String> = entradas.iter().map(|(k, v)| format!("{} {}", k, v)).collect();
+    let conteudo: Vec<String> = entradas
+        .iter()
+        .map(|(k, v)| format!("{} {}", k, v))
+        .collect();
     fs::write(&lock_path, conteudo.join("\n") + "\n").expect("falha ao escrever goldens.lock");
 }
 
@@ -434,7 +484,9 @@ fn sha256_str(s: &str) -> String {
 
 #[test]
 fn telas_golden() {
-    let gravar = env::var("ZYLOS_GRAVAR_TELAS").map(|v| v == "1").unwrap_or(false);
+    let gravar = env::var("ZYLOS_GRAVAR_TELAS")
+        .map(|v| v == "1")
+        .unwrap_or(false);
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let goldens_dir = manifest_dir.join(GOLDENS_DIR);
     fs::create_dir_all(&goldens_dir).expect("falha ao criar dir de goldens");
@@ -468,8 +520,7 @@ fn telas_golden() {
         }
 
         // Se precisamos injetar um caminho extra
-        let args_final: Vec<String> = if _path_holder.is_some() {
-            let p = _path_holder.as_ref().unwrap();
+        let args_final: Vec<String> = if let Some(p) = _path_holder.as_ref() {
             _string_holder = Some(p.to_string_lossy().to_string());
             let mut a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
             a.push(_string_holder.as_ref().unwrap().clone());
@@ -549,8 +600,8 @@ fn telas_golden() {
     // Atualiza lock se estiver gravando
     if gravar {
         salvar_lock(&lock_novo);
- eprintln!(" goldens.lock atualizado");
- }
+        eprintln!(" goldens.lock atualizado");
+    }
 
     if !falhas.is_empty() {
         panic!("Falhas nos testes de tela:\n{}", falhas.join("\n\n"));

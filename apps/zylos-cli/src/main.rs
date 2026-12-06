@@ -15,6 +15,7 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
+mod autoinicio;
 mod avaliar;
 mod canais;
 mod doutor;
@@ -33,7 +34,6 @@ mod rastrear;
 mod rotina;
 mod sem_tela;
 mod servico;
-mod autoinicio;
 mod sessao;
 
 use anyhow::{Context, Result};
@@ -354,7 +354,10 @@ async fn main() -> Result<()> {
         .init();
 
     let mut cli = Cli::parse();
-    let url_explicita = cli.gateway_url.is_some() || std::env::var("ZYLOS_GATEWAY_URL").is_ok();
+    let url_explicita = cli.gateway_url.is_some()
+        || std::env::var("ZYLOS_GATEWAY_URL")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
     let gateway_url = servico::resolver_gateway(cli.gateway_url.take());
     http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;

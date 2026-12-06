@@ -80,8 +80,10 @@ async fn http_async_simples(metodo: &str, url: &str, corpo: Option<&str>) -> (u1
 
 #[tokio::test]
 async fn test_1_tempo_carga() {
-    let mut cfg = Config::default();
-    cfg.tempo_carga = Duration::from_millis(300);
+    let cfg = Config {
+        tempo_carga: Duration::from_millis(300),
+        ..Config::default()
+    };
 
     let inicio = Instant::now();
     let servidor = ModeloFalso::iniciar(cfg).await.unwrap();
@@ -168,7 +170,7 @@ async fn test_3_chat_com_stream() {
     let mut stream = TcpStream::connect((&*u.host, u.port)).await.unwrap();
     stream.set_nodelay(true).unwrap();
 
-    let mut req = format!(
+    let req = format!(
         "POST {} HTTP/1.1\r\nHost: {}:{}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{payload}",
         u.path_query,
         u.host,
@@ -218,7 +220,12 @@ async fn test_3_chat_com_stream() {
             }
         })
         .collect();
-    assert_eq!(conteudos.len(), 16, "esperado 16 chunks de conteúdo, obtido {}", conteudos.len());
+    assert_eq!(
+        conteudos.len(),
+        16,
+        "esperado 16 chunks de conteúdo, obtido {}",
+        conteudos.len()
+    );
 
     // Penúltimo deve ter finish_reason = "stop"
     let penultimo: serde_json::Value = serde_json::from_str(&eventos[eventos.len() - 2]).unwrap();
@@ -234,8 +241,10 @@ async fn test_3_chat_com_stream() {
 
 #[tokio::test]
 async fn test_4_sleep_e_wake() {
-    let mut cfg = Config::default();
-    cfg.tempo_carga = Duration::from_millis(200);
+    let cfg = Config {
+        tempo_carga: Duration::from_millis(200),
+        ..Config::default()
+    };
 
     let servidor = ModeloFalso::iniciar(cfg).await.unwrap();
     // Aguarda ficar pronto inicialmente.
@@ -257,7 +266,7 @@ async fn test_4_sleep_e_wake() {
         http_async_simples("GET", &format!("{}/is_sleeping", servidor.base()), None).await;
     assert_eq!(status, 200);
     let v: serde_json::Value = serde_json::from_str(&corpo).unwrap();
-    assert_eq!(v["is_sleeping"].as_bool().unwrap(), true);
+    assert!(v["is_sleeping"].as_bool().unwrap());
 
     // Chat dá 503
     let payload = r#"{"messages":[{"role":"user","content":"oi"}]}"#;

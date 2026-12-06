@@ -273,9 +273,9 @@ impl Ferramenta for VideoInfo {
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         verificar_dependencias()?;
 
-        let caminho_rel = argumentos["caminho"]
-            .as_str()
-            .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("campo 'caminho' deve ser string".into()))?;
+        let caminho_rel = argumentos["caminho"].as_str().ok_or_else(|| {
+            ErroFerramenta::ArgumentosInvalidos("campo 'caminho' deve ser string".into())
+        })?;
 
         let raiz = arquivos::raiz(ctx)?;
         let caminho_abs = arquivos::resolver(&raiz, caminho_rel).map_err(|e| {
@@ -346,9 +346,9 @@ impl Ferramenta for VideoQuadros {
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         verificar_dependencias()?;
 
-        let caminho_rel = argumentos["caminho"]
-            .as_str()
-            .ok_or_else(|| ErroFerramenta::ArgumentosInvalidos("campo 'caminho' deve ser string".into()))?;
+        let caminho_rel = argumentos["caminho"].as_str().ok_or_else(|| {
+            ErroFerramenta::ArgumentosInvalidos("campo 'caminho' deve ser string".into())
+        })?;
 
         let raiz = arquivos::raiz(ctx)?;
         let caminho_abs = arquivos::resolver(&raiz, caminho_rel).map_err(|e| {
@@ -432,7 +432,10 @@ fn verificar_dependencias() -> Result<(), ErroFerramenta> {
     Ok(())
 }
 
-async fn rodar_ffprobe(arquivo: &Path, cancelar: &CancellationToken) -> Result<InfoVideo, ErroFerramenta> {
+async fn rodar_ffprobe(
+    arquivo: &Path,
+    cancelar: &CancellationToken,
+) -> Result<InfoVideo, ErroFerramenta> {
     let bin = achar("ffprobe").expect("ffprobe verificado anteriormente");
     let mut cmd = Command::new(bin);
     cmd.args([
@@ -449,7 +452,9 @@ async fn rodar_ffprobe(arquivo: &Path, cancelar: &CancellationToken) -> Result<I
     .stderr(std::process::Stdio::piped())
     .kill_on_drop(true);
 
-    let child = cmd.spawn().map_err(|e| ErroFerramenta::falhou(format!("erro ao iniciar ffprobe: {e}")))?;
+    let child = cmd
+        .spawn()
+        .map_err(|e| ErroFerramenta::falhou(format!("erro ao iniciar ffprobe: {e}")))?;
 
     let output = tokio::select! {
         _ = cancelar.cancelled() => {
@@ -469,7 +474,8 @@ async fn rodar_ffprobe(arquivo: &Path, cancelar: &CancellationToken) -> Result<I
     let stdout = String::from_utf8(output.stdout)
         .map_err(|e| ErroFerramenta::falhou(format!("saída ffprobe não é UTF-8: {e}")))?;
 
-    ler_ffprobe(&stdout).map_err(|e| ErroFerramenta::falhou(format!("erro ao analisar saída do ffprobe: {e}")))
+    ler_ffprobe(&stdout)
+        .map_err(|e| ErroFerramenta::falhou(format!("erro ao analisar saída do ffprobe: {e}")))
 }
 
 async fn extrair_quadro(
@@ -484,32 +490,25 @@ async fn extrair_quadro(
     let ts = format!("{:.6}", tempo);
 
     let mut cmd = Command::new(bin);
-    cmd.args([
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-ss",
-        &ts,
-        "-i",
-    ])
-    .arg(arquivo)
-    .args([
-        "-frames:v",
-        "1",
-        "-vf",
-        &vf,
-        "-q:v",
-        "5",
-        "-f",
-        "image2pipe",
-        "-vcodec",
-        "mjpeg",
-        "pipe:1",
-    ])
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::piped())
-    .kill_on_drop(true);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-ss", &ts, "-i"])
+        .arg(arquivo)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &vf,
+            "-q:v",
+            "5",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "mjpeg",
+            "pipe:1",
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true);
 
     let child = cmd
         .spawn()
@@ -603,7 +602,7 @@ mod tests {
     #[test]
     fn teste_momentos_uniformes_padrao() {
         let m = momentos_uniformes(10.0, 4, 0.0, None);
-        let esperado = vec![1.25, 3.75, 6.25, 8.75];
+        let esperado = [1.25, 3.75, 6.25, 8.75];
         assert_eq!(m.len(), esperado.len());
         for (a, b) in m.iter().zip(esperado.iter()) {
             assert!((a - b).abs() < 1e-9, "esperado {b}, obtido {a}");
@@ -613,7 +612,7 @@ mod tests {
     #[test]
     fn teste_momentos_uniformes_com_intervalo() {
         let m = momentos_uniformes(10.0, 2, 2.0, Some(6.0));
-        let esperado = vec![3.0, 5.0];
+        let esperado = [3.0, 5.0];
         assert_eq!(m.len(), esperado.len());
         for (a, b) in m.iter().zip(esperado.iter()) {
             assert!((a - b).abs() < 1e-9, "esperado {b}, obtido {a}");
@@ -668,7 +667,10 @@ mod tests {
             .status()
             .await
             .expect("executar ffmpeg para gerar vídeo");
-        assert!(status.success(), "ffmpeg não conseguiu gerar vídeo de teste");
+        assert!(
+            status.success(),
+            "ffmpeg não conseguiu gerar vídeo de teste"
+        );
 
         let ctx = Contexto {
             id_execucao: "teste-integracao".into(),
@@ -713,10 +715,8 @@ mod tests {
                     assert_eq!(bytes[1], 0xD8, "segundo byte JPEG deve ser 0xD8");
                     count_imagens += 1;
                 }
-                Parte::Texto { texto } => {
-                    if texto.starts_with('[') && texto.ends_with(']') {
-                        count_marcas += 1;
-                    }
+                Parte::Texto { texto } if texto.starts_with('[') && texto.ends_with(']') => {
+                    count_marcas += 1;
                 }
                 _ => {}
             }

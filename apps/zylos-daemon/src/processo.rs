@@ -61,14 +61,18 @@ pub fn encerrar_se_zylos(pid: u32, nomes_esperados: &[&str]) -> ResultadoSinal {
     // Proteções universais contra PIDs especiais e auto-sinalização
     if pid == 0 || pid == 1 {
         return ResultadoSinal::Recusado {
-            motivo: format!("PID {} é reservado pelo sistema e não pode ser sinalizado", pid),
+            motivo: format!(
+                "PID {} é reservado pelo sistema e não pode ser sinalizado",
+                pid
+            ),
         };
     }
 
     let meu_pid = std::process::id();
     if pid == meu_pid {
         return ResultadoSinal::Recusado {
-            motivo: "Não é permitido enviar sinal de encerramento para o próprio processo".to_string(),
+            motivo: "Não é permitido enviar sinal de encerramento para o próprio processo"
+                .to_string(),
         };
     }
 
@@ -78,7 +82,11 @@ pub fn encerrar_se_zylos(pid: u32, nomes_esperados: &[&str]) -> ResultadoSinal {
             motivo: format!(
                 "Processo {} não é do zylos (executável: '{}'). Sinal bloqueado por segurança.",
                 pid,
-                if exe.is_empty() { "<leitura negada>" } else { &exe }
+                if exe.is_empty() {
+                    "<leitura negada>"
+                } else {
+                    &exe
+                }
             ),
         },
         Identidade::Zylos { .. } => enviar_sinal_encerramento(pid),
@@ -107,7 +115,7 @@ fn identificar_linux(pid: u32, nomes_esperados: &[&str]) -> Identidade {
                 .and_then(|s| s.to_str())
                 .unwrap_or("");
 
-            if nomes_esperados.iter().any(|n| *n == nome) {
+            if nomes_esperados.contains(&nome) {
                 Identidade::Zylos {
                     exe: limpo.to_string(),
                 }
@@ -120,9 +128,7 @@ fn identificar_linux(pid: u32, nomes_esperados: &[&str]) -> Identidade {
         Err(e) => {
             // Se /proc/{pid}/exe existe mas não podemos ler, é permissão negada
             if e.kind() == std::io::ErrorKind::PermissionDenied {
-                Identidade::Alheio {
-                    exe: String::new(),
-                }
+                Identidade::Alheio { exe: String::new() }
             } else {
                 // Outros erros (ex.: race condition onde o processo sumiu entre exists e read_link)
                 Identidade::Ausente
@@ -147,9 +153,7 @@ fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
             return Identidade::Ausente;
         }
         // Permissão negada ou outro erro → tratamos como alheio sem nome
-        return Identidade::Alheio {
-            exe: String::new(),
-        };
+        return Identidade::Alheio { exe: String::new() };
     }
 
     // SAFETY: proc_pidpath garante que escreveu uma string null-terminated dentro do buffer
@@ -187,16 +191,12 @@ fn identificar_unix_generico(pid: u32, nomes_esperados: &[&str]) -> Identidade {
         // EPERM significa que o processo existe mas não temos permissão
         // Como não conseguimos ler o executável nesta plataforma genérica,
         // retornamos Alheio com exe vazio (será recusado no encerramento)
-        return Identidade::Alheio {
-            exe: String::new(),
-        };
+        return Identidade::Alheio { exe: String::new() };
     }
 
     // Processo existe, mas não temos como verificar o executável nesta plataforma
     let _ = nomes_esperados;
-    Identidade::Alheio {
-        exe: String::new(),
-    }
+    Identidade::Alheio { exe: String::new() }
 }
 
 #[cfg(windows)]
@@ -209,9 +209,7 @@ fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 
     // SAFETY: OpenProcess com flag válida e PID numérico é seguro.
     // Retorna handle nulo em caso de falha, que verificamos logo abaixo.
-    let handle: HANDLE = unsafe {
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-    };
+    let handle: HANDLE = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
 
     if handle.is_null() {
         let err = std::io::Error::last_os_error();
@@ -220,9 +218,7 @@ fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
             return Identidade::Ausente;
         }
         // Acesso negado ou outro erro → alheio sem nome
-        return Identidade::Alheio {
-            exe: String::new(),
-        };
+        return Identidade::Alheio { exe: String::new() };
     }
 
     // SAFETY: Buffer de 1024 WCHARs é suficiente para MAX_PATH estendido.
@@ -235,9 +231,7 @@ fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     unsafe { CloseHandle(handle) };
 
     if ok == 0 {
-        return Identidade::Alheio {
-            exe: String::new(),
-        };
+        return Identidade::Alheio { exe: String::new() };
     }
 
     // SAFETY: size contém o número de caracteres escritos (sem null terminator segundo docs,
@@ -252,10 +246,7 @@ fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
         .unwrap_or("");
 
     // Comparação case-insensitive no Windows
-    if nomes_esperados
-        .iter()
-        .any(|n| n.eq_ignore_ascii_case(nome))
-    {
+    if nomes_esperados.iter().any(|n| n.eq_ignore_ascii_case(nome)) {
         Identidade::Zylos { exe: path_str }
     } else {
         Identidade::Alheio { exe: path_str }

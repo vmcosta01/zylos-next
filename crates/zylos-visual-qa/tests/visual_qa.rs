@@ -73,8 +73,13 @@ fn tamanhos_diferentes_faixa_excedente() {
     let faixas = faixas_diferentes(&png200, &png260, 50, 16, 0.01).unwrap();
 
     // Deve haver faixa(s) cobrindo y=200..260 com fração 1.0
-    let tem_excedente = faixas.iter().any(|f| f.y0 >= 200 && f.fracao_diferente == 1.0);
-    assert!(tem_excedente, "deve haver faixa excedente com 100% de diferença");
+    let tem_excedente = faixas
+        .iter()
+        .any(|f| f.y0 >= 200 && f.fracao_diferente == 1.0);
+    assert!(
+        tem_excedente,
+        "deve haver faixa excedente com 100% de diferença"
+    );
 }
 
 #[test]
@@ -120,7 +125,10 @@ fn diferencas_de_estilo_ordenadas_por_impacto() {
     // Depois Tipografia antes de Cor
     let idx_tipografia = diffs.iter().position(|d| d.impacto == Impacto::Tipografia);
     let idx_cor = diffs.iter().position(|d| d.impacto == Impacto::Cor);
-    assert!(idx_tipografia.is_some(), "deve haver diferença de Tipografia");
+    assert!(
+        idx_tipografia.is_some(),
+        "deve haver diferença de Tipografia"
+    );
     assert!(idx_cor.is_some(), "deve haver diferença de Cor");
     assert!(
         idx_tipografia.unwrap() < idx_cor.unwrap(),

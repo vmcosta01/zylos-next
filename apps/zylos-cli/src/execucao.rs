@@ -104,7 +104,10 @@ fn formatar_descricao(d: &zylos_agente::leitor_offline::Descricao) -> String {
     if let Some(t) = &d.tenant {
         s.push_str(&format!("  tenant: {t}\n"));
     }
-    s.push_str(&format!("  estado: {} (corpo: {})\n", d.estado_coluna, d.estado_corpo));
+    s.push_str(&format!(
+        "  estado: {} (corpo: {})\n",
+        d.estado_coluna, d.estado_corpo
+    ));
     s.push_str(&format!("  tarefa: {}\n", d.tarefa));
     s.push_str(&format!(
         "  passos: {}; checkpoints: {} (último {:?}); eventos: {}; pendentes: {}\n",

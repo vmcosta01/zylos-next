@@ -120,9 +120,12 @@ pub async fn garantir_gateway(o: &Opcoes) -> anyhow::Result<Desfecho> {
         .with_context(|| format!("não consegui criar pasta de logs {}", logs_dir.display()))?;
 
     let log_partida = logs_dir.join("partida-cli.log");
-    let arquivo_log = std::fs::File::create(&log_partida)
-        .with_context(|| format!("não consegui criar log de partida {}", log_partida.display()))?;
-
+    let arquivo_log = std::fs::File::create(&log_partida).with_context(|| {
+        format!(
+            "não consegui criar log de partida {}",
+            log_partida.display()
+        )
+    })?;
 
     let mut cmd = Command::new(&o.daemon);
     cmd.arg("rodar")
@@ -146,9 +149,7 @@ pub async fn garantir_gateway(o: &Opcoes) -> anyhow::Result<Desfecho> {
         cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
     }
 
-    let mut filho = cmd
-        .spawn()
-        .context("falha ao iniciar o zylos-daemon")?;
+    let mut filho = cmd.spawn().context("falha ao iniciar o zylos-daemon")?;
 
     // 6. Laço de espera
     let intervalo = Duration::from_millis(250);
@@ -157,7 +158,10 @@ pub async fn garantir_gateway(o: &Opcoes) -> anyhow::Result<Desfecho> {
 
     loop {
         // Verifica se o processo filho já terminou
-        if let Some(status) = filho.try_wait().context("falha ao verificar status do daemon")? {
+        if let Some(status) = filho
+            .try_wait()
+            .context("falha ao verificar status do daemon")?
+        {
             let codigo = status.code().unwrap_or(-1);
             let log_conteudo = std::fs::read_to_string(&log_partida).unwrap_or_default();
             let trecho = trecho_do_erro(&log_conteudo);
@@ -209,7 +213,11 @@ pub fn trecho_do_erro(log: &str) -> String {
         .collect();
 
     if !erros.is_empty() {
-        return erros.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n");
+        return erros
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
     }
 
     // Fallback: últimas 20 linhas
@@ -270,7 +278,8 @@ mod testes {
 
     #[test]
     fn trecho_do_error_pega_linhas_de_erro_e_remove_ansi() {
-        let log = "\x1b[31mERROR\x1b[0m banco falhou\nINFO ok\n\x1b[33merro\x1b[0m conexão\nDEBUG x";
+        let log =
+            "\x1b[31mERROR\x1b[0m banco falhou\nINFO ok\n\x1b[33merro\x1b[0m conexão\nDEBUG x";
         let resultado = trecho_do_erro(log);
         assert!(resultado.contains("ERROR banco falhou"));
         assert!(resultado.contains("erro conexão"));
@@ -301,7 +310,10 @@ mod testes {
         };
 
         let resultado = garantir_gateway(&opts).await.unwrap();
-        assert_eq!(resultado, Desfecho::Desligado("http://127.0.0.1:19999".into()));
+        assert_eq!(
+            resultado,
+            Desfecho::Desligado("http://127.0.0.1:19999".into())
+        );
     }
 
     #[cfg(unix)]

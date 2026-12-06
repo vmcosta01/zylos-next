@@ -21,7 +21,9 @@ pub struct NoEstilo {
 }
 
 /// Categoria de impacto de uma diferença visual, ordenada por prioridade.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Impacto {
     Geometria,
@@ -34,17 +36,66 @@ pub enum Impacto {
 pub fn impacto_de(propriedade: &str) -> Impacto {
     match propriedade {
         // Geometria
-        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height"
-        | "margin" | "margin-top" | "margin-right" | "margin-bottom" | "margin-left"
-        | "padding" | "padding-top" | "padding-right" | "padding-bottom" | "padding-left"
-        | "top" | "right" | "bottom" | "left"
-        | "display" | "position" | "float" | "clear" | "overflow" | "overflow-x" | "overflow-y"
-        | "flex" | "flex-grow" | "flex-shrink" | "flex-basis" | "flex-direction" | "flex-wrap" | "flex-flow"
-        | "justify-content" | "align-items" | "align-self" | "align-content" | "order"
-        | "grid" | "grid-template" | "grid-template-rows" | "grid-template-columns" | "grid-template-areas"
-        | "grid-row" | "grid-column" | "grid-area" | "gap" | "row-gap" | "column-gap"
-        | "box-sizing" | "border-width" | "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width"
-        | "caixa.x" | "caixa.y" | "caixa.largura" | "caixa.altura" => Impacto::Geometria,
+        "width"
+        | "height"
+        | "min-width"
+        | "max-width"
+        | "min-height"
+        | "max-height"
+        | "margin"
+        | "margin-top"
+        | "margin-right"
+        | "margin-bottom"
+        | "margin-left"
+        | "padding"
+        | "padding-top"
+        | "padding-right"
+        | "padding-bottom"
+        | "padding-left"
+        | "top"
+        | "right"
+        | "bottom"
+        | "left"
+        | "display"
+        | "position"
+        | "float"
+        | "clear"
+        | "overflow"
+        | "overflow-x"
+        | "overflow-y"
+        | "flex"
+        | "flex-grow"
+        | "flex-shrink"
+        | "flex-basis"
+        | "flex-direction"
+        | "flex-wrap"
+        | "flex-flow"
+        | "justify-content"
+        | "align-items"
+        | "align-self"
+        | "align-content"
+        | "order"
+        | "grid"
+        | "grid-template"
+        | "grid-template-rows"
+        | "grid-template-columns"
+        | "grid-template-areas"
+        | "grid-row"
+        | "grid-column"
+        | "grid-area"
+        | "gap"
+        | "row-gap"
+        | "column-gap"
+        | "box-sizing"
+        | "border-width"
+        | "border-top-width"
+        | "border-right-width"
+        | "border-bottom-width"
+        | "border-left-width"
+        | "caixa.x"
+        | "caixa.y"
+        | "caixa.largura"
+        | "caixa.altura" => Impacto::Geometria,
 
         // Tipografia
         "font" | "font-family" | "font-size" | "font-weight" | "font-style" | "font-variant"
@@ -53,10 +104,20 @@ pub fn impacto_de(propriedade: &str) -> Impacto {
         | "text-overflow" | "text-shadow" => Impacto::Tipografia,
 
         // Cor
-        "color" | "background-color" | "background-image" | "background"
-        | "border-color" | "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color"
-        | "opacity" | "box-shadow" | "outline-color"
-        | "fill" | "stroke" => Impacto::Cor,
+        "color"
+        | "background-color"
+        | "background-image"
+        | "background"
+        | "border-color"
+        | "border-top-color"
+        | "border-right-color"
+        | "border-bottom-color"
+        | "border-left-color"
+        | "opacity"
+        | "box-shadow"
+        | "outline-color"
+        | "fill"
+        | "stroke" => Impacto::Cor,
 
         // Resto
         _ => Impacto::Outro,
@@ -144,10 +205,8 @@ pub fn faixas_diferentes(
             // Região excedente em X (se larguras diferem)
             let extra_w = if w_orig > w_clone {
                 w_orig - w_clone
-            } else if w_clone > w_orig {
-                w_clone - w_orig
             } else {
-                0
+                w_clone.saturating_sub(w_orig)
             };
             if extra_w > 0 {
                 total += extra_w as u64;
@@ -260,8 +319,10 @@ pub fn diferencas_de_estilo(
 ) -> (Vec<Diferenca>, Vec<String>, Vec<String>) {
     use std::collections::HashMap;
 
-    let map_orig: HashMap<&str, &NoEstilo> = original.iter().map(|n| (n.caminho.as_str(), n)).collect();
-    let map_clone: HashMap<&str, &NoEstilo> = clone.iter().map(|n| (n.caminho.as_str(), n)).collect();
+    let map_orig: HashMap<&str, &NoEstilo> =
+        original.iter().map(|n| (n.caminho.as_str(), n)).collect();
+    let map_clone: HashMap<&str, &NoEstilo> =
+        clone.iter().map(|n| (n.caminho.as_str(), n)).collect();
 
     let mut diffs = Vec::new();
     let mut so_orig = Vec::new();
@@ -301,7 +362,9 @@ pub fn diferencas_de_estilo(
             (Some(o), Some(c)) => {
                 // Filtra por faixa se necessário
                 if let Some(faixas) = so_faixas {
-                    if !caixa_cruza_faixas(&o.caixa, faixas) && !caixa_cruza_faixas(&c.caixa, faixas) {
+                    if !caixa_cruza_faixas(&o.caixa, faixas)
+                        && !caixa_cruza_faixas(&c.caixa, faixas)
+                    {
                         continue;
                     }
                 }
@@ -448,10 +511,8 @@ fn nota_de_faixas(
 
             let extra_w = if w_orig > w_clone {
                 w_orig - w_clone
-            } else if w_clone > w_orig {
-                w_clone - w_orig
             } else {
-                0
+                w_clone.saturating_sub(w_orig)
             };
             if extra_w > 0 {
                 total += extra_w as u64;
@@ -511,7 +572,7 @@ pub fn comparar(
 pub fn relatorio_markdown(r: &Relatorio) -> String {
     let mut md = String::new();
 
-    md.push_str(&format!("# Relatório de Comparação Visual\n\n"));
+    md.push_str("# Relatório de Comparação Visual\n\n");
     md.push_str(&format!("**Nota:** {:.1}/100\n\n", r.nota));
 
     // Tabela de faixas
@@ -532,12 +593,18 @@ pub fn relatorio_markdown(r: &Relatorio) -> String {
     if r.diferencas.is_empty() {
         md.push_str("Nenhuma diferença de estilo detectada.\n\n");
     } else {
-        let impactos = [Impacto::Geometria, Impacto::Tipografia, Impacto::Cor, Impacto::Outro];
+        let impactos = [
+            Impacto::Geometria,
+            Impacto::Tipografia,
+            Impacto::Cor,
+            Impacto::Outro,
+        ];
         let labels = ["Geometria", "Tipografia", "Cor", "Outro"];
         let mut count = 0usize;
 
         for (imp, label) in impactos.iter().zip(labels.iter()) {
-            let grupo: Vec<&Diferenca> = r.diferencas.iter().filter(|d| d.impacto == *imp).collect();
+            let grupo: Vec<&Diferenca> =
+                r.diferencas.iter().filter(|d| d.impacto == *imp).collect();
             if grupo.is_empty() || count >= 50 {
                 continue;
             }
@@ -547,8 +614,16 @@ pub fn relatorio_markdown(r: &Relatorio) -> String {
                 if count >= 50 {
                     break;
                 }
-                let orig_display = if d.original.is_empty() { "(ausente)" } else { &d.original };
-                let clone_display = if d.clone.is_empty() { "(ausente)" } else { &d.clone };
+                let orig_display = if d.original.is_empty() {
+                    "(ausente)"
+                } else {
+                    &d.original
+                };
+                let clone_display = if d.clone.is_empty() {
+                    "(ausente)"
+                } else {
+                    &d.clone
+                };
                 md.push_str(&format!(
                     "| `{}` | `{}` | {} → {} |\n",
                     d.caminho, d.propriedade, orig_display, clone_display

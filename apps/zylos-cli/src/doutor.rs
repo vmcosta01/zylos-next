@@ -86,29 +86,29 @@ pub async fn doutor(json: bool) -> anyhow::Result<()> {
             Value::Object(m) => m,
             outra => serde_json::Map::from_iter([("diagnostico".into(), outra)]),
         };
-        mapa.insert("video".into(), video_status());
+        let ffmpeg = verificar_programa("ffmpeg");
+        let ffprobe = verificar_programa("ffprobe");
+        mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
         println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
+        let ffmpeg = verificar_programa("ffmpeg");
+        let ffprobe = verificar_programa("ffprobe");
         print!("{}", formatar(&v));
-        print!("{}", formatar_video());
+        print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
     }
     Ok(())
 }
 
-fn video_status() -> Value {
-    let ffmpeg = verificar_programa("ffmpeg");
-    let ffprobe = verificar_programa("ffprobe");
+fn video_status_com(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> Value {
     serde_json::json!({
         "ffmpeg": ffmpeg,
         "ffprobe": ffprobe,
         "ok": ffmpeg.presente && ffprobe.presente,
-        "mensagem": mensagem_video(&ffmpeg, &ffprobe),
+        "mensagem": mensagem_video(ffmpeg, ffprobe),
     })
 }
 
-fn formatar_video() -> String {
-    let ffmpeg = verificar_programa("ffmpeg");
-    let ffprobe = verificar_programa("ffprobe");
+fn formatar_video_com(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> String {
     let mut s = String::from("\nVídeo\n");
     s.push_str(&format!(
         "  {} ffmpeg: {}\n",
@@ -120,7 +120,7 @@ fn formatar_video() -> String {
         if ffprobe.presente { "[ok]" } else { "[--]" },
         ffprobe.detalhe
     ));
-    let msg = mensagem_video(&ffmpeg, &ffprobe);
+    let msg = mensagem_video(ffmpeg, ffprobe);
     if !msg.is_empty() {
         s.push_str(&format!("  → {msg}\n"));
     }

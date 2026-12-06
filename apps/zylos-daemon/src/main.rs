@@ -19,10 +19,13 @@
 //!   gerenciamento do serviço do sistema.
 
 mod local_guard;
+// F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
+// limpar gateways órfãos (próximo passo).
+#[allow(dead_code)]
+mod processo;
 mod servico;
 #[cfg(windows)]
 mod servico_windows;
-mod processo;
 mod supervisor;
 
 use anyhow::{Context, Result};

@@ -363,9 +363,7 @@ pub fn por_que(
             linhas.push(Linha {
                 fonte: estado.fonte.clone(),
                 gancho: None,
-                motivo: Motivo::FonteComErro {
-                    erro: erro.clone(),
-                },
+                motivo: Motivo::FonteComErro { erro: erro.clone() },
             });
             continue;
         }
@@ -413,12 +411,10 @@ fn diagnosticar_gancho(
     }
 
     // 3. Filtro de ferramenta (só vale se o evento tem ferramenta)
-    if evento.tem_ferramenta() {
-        if !gancho.casa(ferramenta) {
-            return Motivo::FerramentaNaoCasa {
-                padroes: gancho.ferramentas.clone(),
-            };
-        }
+    if evento.tem_ferramenta() && !gancho.casa(ferramenta) {
+        return Motivo::FerramentaNaoCasa {
+            padroes: gancho.ferramentas.clone(),
+        };
     }
 
     // 4. Problemas específicos de comando

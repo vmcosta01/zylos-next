@@ -31,7 +31,6 @@ pub struct ArgsGanchos {
     pub(crate) json: bool,
 }
 
-
 #[derive(Subcommand)]
 pub(crate) enum AcaoGanchos {
     /// Lista os arquivos de ganchos e a situação de cada um
@@ -133,8 +132,12 @@ pub fn rodar(a: ArgsGanchos) -> Result<()> {
             let evento_alvo = evento
                 .as_deref()
                 .map(|e| {
-                    serde_json::from_value::<zylos_ganchos::Evento>(serde_json::Value::String(e.to_string()))
-                        .map_err(|_| anyhow!("evento inválido: {e} (use, por exemplo, antes_ferramenta)"))
+                    serde_json::from_value::<zylos_ganchos::Evento>(serde_json::Value::String(
+                        e.to_string(),
+                    ))
+                    .map_err(|_| {
+                        anyhow!("evento inválido: {e} (use, por exemplo, antes_ferramenta)")
+                    })
                 })
                 .transpose()?
                 .unwrap_or_default();

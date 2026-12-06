@@ -104,9 +104,9 @@ impl LeitorOffline {
 
     /// Lista os IDs das execuções mais recentes, limitados por `limite`.
     pub fn ids(&self, limite: usize) -> Result<Vec<String>, ErroLeitor> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id FROM execucoes ORDER BY atualizada_em DESC LIMIT ?1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM execucoes ORDER BY atualizada_em DESC LIMIT ?1")?;
         let ids = stmt
             .query_map(params![limite as i64], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -121,27 +121,23 @@ impl LeitorOffline {
     /// `Descricao::inconsistencias`, nunca silenciosamente ignoradas.
     pub fn descrever(&self, id: &str) -> Result<Descricao, ErroLeitor> {
         // Busca linha principal.
-        let (
-            bot,
-            estado_coluna,
-            corpo_json,
-            tenant,
-        ): (String, String, String, Option<String>) = self
-            .conn
-            .query_row(
-                "SELECT bot, estado, corpo_json, tenant FROM execucoes WHERE id = ?1",
-                params![id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .map_err(|e| match e {
-                rusqlite::Error::QueryReturnedNoRows => ErroLeitor::NaoExiste(id.to_string()),
-                other => ErroLeitor::Sqlite(other),
-            })?;
+        let (bot, estado_coluna, corpo_json, tenant): (String, String, String, Option<String>) =
+            self.conn
+                .query_row(
+                    "SELECT bot, estado, corpo_json, tenant FROM execucoes WHERE id = ?1",
+                    params![id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                )
+                .map_err(|e| match e {
+                    rusqlite::Error::QueryReturnedNoRows => ErroLeitor::NaoExiste(id.to_string()),
+                    other => ErroLeitor::Sqlite(other),
+                })?;
 
-        let corpo: Value = serde_json::from_str(&corpo_json).map_err(|e| ErroLeitor::CorpoIlegivel {
-            id: id.to_string(),
-            erro: format!("JSON inválido: {e}"),
-        })?;
+        let corpo: Value =
+            serde_json::from_str(&corpo_json).map_err(|e| ErroLeitor::CorpoIlegivel {
+                id: id.to_string(),
+                erro: format!("JSON inválido: {e}"),
+            })?;
 
         let estado_corpo = corpo
             .get("estado")
@@ -152,12 +148,13 @@ impl LeitorOffline {
             })?
             .to_string();
 
-        let passos_val = corpo.get("passos").and_then(|v| v.as_array()).ok_or_else(|| {
-            ErroLeitor::CorpoIlegivel {
+        let passos_val = corpo
+            .get("passos")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| ErroLeitor::CorpoIlegivel {
                 id: id.to_string(),
                 erro: "campo 'passos' ausente ou não é array".to_string(),
-            }
-        })?;
+            })?;
 
         let segredos = Segredos::default();
         let mut segredos_mascarados: usize = 0;
@@ -173,23 +170,17 @@ impl LeitorOffline {
         let _ = tipos_tarefa; // mantemos apenas a contagem via marcador
 
         // Mascara resposta e erro, truncando em 2000 caracteres UTF-8 seguros.
-        let resposta = corpo
-            .get("resposta")
-            .and_then(|v| v.as_str())
-            .map(|s| {
-                let (m, _) = mascarar(s, &segredos);
-                segredos_mascarados += contar_segredos(&m);
-                truncar_utf8(&m, 2000)
-            });
+        let resposta = corpo.get("resposta").and_then(|v| v.as_str()).map(|s| {
+            let (m, _) = mascarar(s, &segredos);
+            segredos_mascarados += contar_segredos(&m);
+            truncar_utf8(&m, 2000)
+        });
 
-        let erro = corpo
-            .get("erro")
-            .and_then(|v| v.as_str())
-            .map(|s| {
-                let (m, _) = mascarar(s, &segredos);
-                segredos_mascarados += contar_segredos(&m);
-                truncar_utf8(&m, 2000)
-            });
+        let erro = corpo.get("erro").and_then(|v| v.as_str()).map(|s| {
+            let (m, _) = mascarar(s, &segredos);
+            segredos_mascarados += contar_segredos(&m);
+            truncar_utf8(&m, 2000)
+        });
 
         let passos = passos_val.len();
         let pendentes = corpo
@@ -205,9 +196,9 @@ impl LeitorOffline {
             .sum();
 
         // Checkpoints.
-        let mut stmt_cp = self.conn.prepare(
-            "SELECT passo FROM checkpoints WHERE execucao_id = ?1 ORDER BY passo ASC",
-        )?;
+        let mut stmt_cp = self
+            .conn
+            .prepare("SELECT passo FROM checkpoints WHERE execucao_id = ?1 ORDER BY passo ASC")?;
         let cps: Vec<i64> = stmt_cp
             .query_map(params![id], |row| row.get::<_, i64>(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -215,9 +206,9 @@ impl LeitorOffline {
         let ultimo_checkpoint = cps.last().copied();
 
         // Eventos.
-        let mut stmt_ev = self.conn.prepare(
-            "SELECT seq FROM eventos WHERE execucao_id = ?1 ORDER BY seq ASC",
-        )?;
+        let mut stmt_ev = self
+            .conn
+            .prepare("SELECT seq FROM eventos WHERE execucao_id = ?1 ORDER BY seq ASC")?;
         let seqs: Vec<i64> = stmt_ev
             .query_map(params![id], |row| row.get::<_, i64>(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -277,14 +268,9 @@ impl LeitorOffline {
         }
 
         // 4. Terminal com efeito em_andamento.
-        let terminal = matches!(
-            estado_corpo.as_str(),
-            "concluida" | "falhou" | "cancelada"
-        );
+        let terminal = matches!(estado_corpo.as_str(), "concluida" | "falhou" | "cancelada");
         if terminal && efeitos.iter().any(|e| e.estado == "em_andamento") {
-            inconsistencias.push(
-                "estado terminal com efeito ainda em_andamento".to_string(),
-            );
+            inconsistencias.push("estado terminal com efeito ainda em_andamento".to_string());
         }
 
         // 5. resultado_desconhecido fora de aguardando_aprovacao.
@@ -292,15 +278,14 @@ impl LeitorOffline {
             && estado_corpo != "aguardando_aprovacao"
         {
             inconsistencias.push(
-                "efeito com resultado_desconhecido mas estado não é aguardando_aprovacao".to_string(),
+                "efeito com resultado_desconhecido mas estado não é aguardando_aprovacao"
+                    .to_string(),
             );
         }
 
         // 6. Rodando com pendentes não vazio.
         if estado_corpo == "rodando" && pendentes > 0 {
-            inconsistencias.push(
-                "estado rodando com chamadas pendentes não vazias".to_string(),
-            );
+            inconsistencias.push("estado rodando com chamadas pendentes não vazias".to_string());
         }
 
         // 7. Passos fora de ordem crescente.
@@ -733,7 +718,7 @@ mod tests {
         let leitor = LeitorOffline::abrir(tmp.path()).unwrap();
         let desc = leitor.descrever("exec-mask").unwrap();
         assert!(desc.tarefa.contains("[segredo removido]"));
-        assert!(!desc.tarefa.contains(&chave));
+        assert!(!desc.tarefa.contains(chave));
         assert!(desc.segredos_mascarados >= 1);
     }
 
@@ -791,9 +776,7 @@ mod tests {
         let bytes_antes = fs::read(tmp.path()).unwrap();
 
         let leitor = LeitorOffline::abrir(tmp.path()).unwrap();
-        let res = leitor
-            .conn
-            .execute("DELETE FROM execucoes", []);
+        let res = leitor.conn.execute("DELETE FROM execucoes", []);
         assert!(res.is_err());
 
         let bytes_depois = fs::read(tmp.path()).unwrap();

@@ -13,10 +13,10 @@ pub mod codigo;
 pub mod computador;
 pub mod embutidas;
 pub mod fundo;
-pub mod video;
 pub mod grafo;
 pub mod idempotencia;
 pub mod lsp;
+pub mod video;
 pub use embutidas::{
     interna, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
 };

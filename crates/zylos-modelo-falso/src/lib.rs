@@ -70,7 +70,11 @@ pub fn tempos_esperados(cfg: &Config, tokens_prompt: u32) -> Tempos {
 }
 
 /// Como [`tempos_esperados`], mas aplicando o `max_tokens` do pedido, como a rota faz.
-pub fn tempos_esperados_com_limite(cfg: &Config, tokens_prompt: u32, max_tokens: Option<u32>) -> Tempos {
+pub fn tempos_esperados_com_limite(
+    cfg: &Config,
+    tokens_prompt: u32,
+    max_tokens: Option<u32>,
+) -> Tempos {
     let prompt_efetivo = tokens_prompt.saturating_sub(cfg.tokens_em_cache);
     let prompt_ms = (prompt_efetivo as f64 / cfg.prefill_tokens_por_segundo) * 1000.0;
     let n_resp = max_tokens.map_or(cfg.tokens_resposta, |m| m.min(cfg.tokens_resposta));
@@ -159,8 +163,7 @@ impl ModeloFalso {
             sonos: guard.sonos,
             despertares: guard.despertares,
             dormindo: guard.dormindo,
-            carregando: guard.carregando
-                && guard.instante_carga.elapsed() < guard.cfg.tempo_carga,
+            carregando: guard.carregando && guard.instante_carga.elapsed() < guard.cfg.tempo_carga,
         }
     }
 }

@@ -121,7 +121,10 @@ impl OrigemEscolha {
                 Some(e) => {
                     let mut linha = format!(
                         "{}: {} — {} (por {})",
-                        nome, e.valor, e.camada.rotulo(), e.fonte
+                        nome,
+                        e.valor,
+                        e.camada.rotulo(),
+                        e.fonte
                     );
                     if let Some(primeiro_perdedor) = e.sobrepos.first() {
                         linha.push_str(&format!(
@@ -291,9 +294,7 @@ mod tests {
             candidato(Camada::Projeto, "projeto site", "anthropic/claude-3-opus"),
             candidato(Camada::Padrao, "provedor", "openai/gpt-4o"),
         ];
-        let candidatos_raciocinio = vec![
-            candidato(Camada::Conversa, "conversa #42", "alto"),
-        ];
+        let candidatos_raciocinio = vec![candidato(Camada::Conversa, "conversa #42", "alto")];
 
         let original = OrigemEscolha::de(&candidatos_modelo, &candidatos_raciocinio, &[]);
         let json = serde_json::to_string(&original).expect("serializa");
