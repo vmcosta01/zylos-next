@@ -17,7 +17,9 @@ Código: `crates/zylos-prs`. Comando: `zylos prs`.
    runner perdido, tempo esgotado): roda de novo uma vez. Vermelho de verdade (compilação,
    teste, clippy, formatação): o investigador comenta no PR com o motivo e o fim do log, sem
    segredos. O teto de gasto do dia (US$ 2, o mesmo da trilha D) vale para investigações que
-   usam modelo.
+   usam modelo. No gateway, o investigador é o do F34.5 (`ci_repair`): diz se é erro de
+   código ou instabilidade, onde está (`arquivo:linha`) e o que fazer, sem modelo e sem custo.
+   A CLI continua com o investigador básico.
 4. **Rascunho.** PR do zylos com CI verde sai do rascunho sozinho. PR do Victor em rascunho
    fica como está.
 5. **Sim ou regra.** O PR entra no lote se tem o sim do Victor **para o commit atual** (um commit
@@ -101,10 +103,25 @@ Com `<pasta de dados>/prs/config.json` presente, o gateway liga a fila:
   para os chats listados em `ZYLOS_TELEGRAM_CHATS` (com `*` não vai, porque não há lista de
   quem pode aprovar). O botão leva o commit: se o PR recebeu um commit novo depois do pedido,
   o sim não vale e chega um pedido novo.
-- Rotas: `GET /prs/estado`, `POST /prs/rodar` (`{"simular": true}` só mostra) e
-  `POST /prs/<n>/nao`. **Não existe rota HTTP para dar o sim**, de propósito: um agente com
-  acesso ao gateway poderia aprovar o próprio PR. O sim vem da CLI ou do botão no Telegram.
+- Rotas: `GET /prs/estado` (inclui `pedidos`, os PRs verdes esperando o sim),
+  `POST /prs/rodar` (`{"simular": true}` só mostra), `POST /prs/<n>/nao` e
+  `POST /prs/<n>/pedir` (manda de novo o pedido com os botões no Telegram; não aprova).
+- O único sim por HTTP é `POST /prs/<n>/sim-janela`, que exige o segredo do cabeçalho
+  `x-zylos-janela`. Sem ele, um agente com acesso ao gateway poderia aprovar o próprio PR.
+  No app de desktop, o botão Aprovar abre uma janela de confirmação do sistema; só o app tem
+  o segredo que a rota sim-janela exige (novo a cada partida, passado ao gateway embutido e
+  apagado do ambiente dele). Fora isso, o sim vem da CLI ou do botão no Telegram.
 - Simular não muda nada: nem o estado, nem avisos, nem comentários.
+- A janela mostra título e commit lidos do gateway (nunca da página), abre uma por vez e
+  espera 5 s entre uma e outra. "Pedir no Telegram" aceita um pedido por PR a cada minuto.
+
+### Limite da janela do desktop
+
+O segredo da janela fica na memória do app de desktop e do gateway. Um processo que rode
+com o mesmo usuário do Windows poderia lê-lo de lá e aprovar sem a janela. Apagar a variável
+do ambiente impede só a herança pelos processos filhos. A proteção completa vem com os
+agentes isolados do PC (17.10). O botão do Telegram não depende disso: ele roda em outro
+aparelho.
 
 ## Revisor de conflito
 
