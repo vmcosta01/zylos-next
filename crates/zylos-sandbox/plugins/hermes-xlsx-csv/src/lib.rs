@@ -7,9 +7,9 @@
 //! saída `{"csv", "aba", "linhas"}`.
 
 pub mod xlsx;
-mod zip;
+pub mod zip;
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", feature = "plugin"))]
 mod plugin {
     wit_bindgen::generate!({
         path: "../../wit/skill.wit",

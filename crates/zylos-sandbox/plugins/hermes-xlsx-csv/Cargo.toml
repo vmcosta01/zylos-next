@@ -18,6 +18,12 @@ serde_json = "1"
 quick-xml = "0.37"
 miniz_oxide = "0.8"
 
+[features]
+# `plugin` exporta `chamar` (o componente). Quem só reaproveita o leitor, como o
+# hermes-xlsx-read, desliga com `default-features = false` para não exportar duas vezes.
+default = ["plugin"]
+plugin = []
+
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wit-bindgen = "0.57"
 
