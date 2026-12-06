@@ -198,6 +198,42 @@ fn panel_for(key: &str) -> AnyView {
         </div>
         }
         .into_any(),
+        "tab-skills" => view! {
+            <div class="tab-panel tab-panel-skills">
+                <zylos_cockpit::components::skills_panel::PainelSkills />
+            </div>
+        }
+        .into_any(),
+        "tab-evolucao" => view! {
+            <div class="tab-panel tab-panel-evolucao">
+                <zylos_cockpit::components::evolucao_panel::PainelEvolucao />
+            </div>
+        }
+        .into_any(),
+        "tab-avaliacoes" => view! {
+            <div class="tab-panel tab-panel-avaliacoes">
+                <zylos_cockpit::components::avaliacoes_panel::PainelAvaliacoes />
+            </div>
+        }
+        .into_any(),
+        "tab-rastreios" => view! {
+            <div class="tab-panel tab-panel-rastreios">
+                <zylos_cockpit::components::rastreios_panel::PainelRastreios />
+            </div>
+        }
+        .into_any(),
+        "tab-tokens" => view! {
+            <div class="tab-panel tab-panel-tokens">
+                <zylos_cockpit::components::tokens_panel::PainelTokens />
+            </div>
+        }
+        .into_any(),
+        "tab-documentos" => view! {
+            <div class="tab-panel tab-panel-documentos">
+                <zylos_cockpit::components::documentos_panel::PainelDocumentos />
+            </div>
+        }
+        .into_any(),
         other => view! { <p class="muted">{zylos_cockpit::tf!("Aba desconhecida: {other}", "Unknown tab: {other}")}</p> }.into_any(),
     }
 }
