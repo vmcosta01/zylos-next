@@ -15,7 +15,14 @@ use zylos_assimilator::record::drift;
 use zylos_assimilator::selftest::selftest;
 use zylos_assimilator::{gate, ComandoOriginal, GateOpts, Recording};
 
-const ARQUIVOS: &[&str] = &["_shared.py", "check_splint_orientation.py", "check_smooth_curve.py", "check_svg_arrow.py", "check_svg_label_on_figure.py", "check_geometry_verification.py"];
+const ARQUIVOS: &[&str] = &[
+    "_shared.py",
+    "check_splint_orientation.py",
+    "check_smooth_curve.py",
+    "check_svg_arrow.py",
+    "check_svg_label_on_figure.py",
+    "check_geometry_verification.py",
+];
 
 fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qwen_mm_edu2")
