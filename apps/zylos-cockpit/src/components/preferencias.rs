@@ -78,7 +78,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             {desktop.then(|| view! {
                 <Secao titulo="Celular">
                     <super::phone_relay_panel::ChaveDoCelular />
-                    <super::phone_relay_panel::PhoneRelayPanel />
+                    <super::extra_host::ExtraHost tab=crate::tabs::Tab::PhoneRelay />
                 </Secao>
             })}
             <Secao titulo="Privacidade">
