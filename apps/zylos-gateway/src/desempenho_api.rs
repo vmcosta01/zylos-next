@@ -170,7 +170,7 @@ fn percentis(v: &mut [u64]) -> (u64, u64) {
     }
     v.sort_unstable();
     let len = v.len();
-    let mediana = if len % 2 == 0 {
+    let mediana = if len.is_multiple_of(2) {
         (v[len / 2 - 1] + v[len / 2]) / 2
     } else {
         v[len / 2]

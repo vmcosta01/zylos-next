@@ -746,7 +746,7 @@ fn mediana(valores: &[u64]) -> u64 {
         return 0;
     }
     let mid = valores.len() / 2;
-    if valores.len() % 2 == 0 {
+    if valores.len().is_multiple_of(2) {
         (valores[mid - 1] + valores[mid]) / 2
     } else {
         valores[mid]
