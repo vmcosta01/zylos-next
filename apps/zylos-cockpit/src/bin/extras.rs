@@ -29,6 +29,19 @@ fn panel_for(key: &str) -> AnyView {
             </div>
         }
         .into_any(),
+        // Saíram do módulo principal para ele caber em 1 MB gzip na abertura (F37.26).
+        "tab-avaliacoes" => view! {
+            <div class="tab-panel tab-panel-avaliacoes">
+                <zylos_cockpit::components::avaliacoes_panel::PainelAvaliacoes />
+            </div>
+        }
+        .into_any(),
+        "tab-rastreios" => view! {
+            <div class="tab-panel tab-panel-rastreios">
+                <zylos_cockpit::components::rastreios_panel::PainelRastreios />
+            </div>
+        }
+        .into_any(),
         "tab-memory" => view! {
             <div class="tab-panel tab-panel-memory">
                 <MemoryTimeline />
