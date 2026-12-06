@@ -13,7 +13,7 @@ use crate::regras::{self, Decisao, RegraAutoMerge};
 use crate::revisor::{RevisorConflito, SemRevisor, SEM_REVISOR};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Operações de git que o ciclo usa além do teste do lote.
 pub trait Repositorio: Bancada {
@@ -370,12 +370,16 @@ async fn rodar_dentro(
     let mut candidatos: Vec<Pr> = vec![];
     // PRs que pediram sim nesta rodada: os outros saem de `estado.pedidos`.
     let mut pedindo: BTreeSet<u64> = BTreeSet::new();
+    // PRs pulados por um erro passageiro (GitHub fora do ar): o pedido continua de pé se o
+    // commit for o mesmo, para o cockpit não piscar.
+    let mut com_erro: BTreeMap<u64, String> = BTreeMap::new();
     for pr in &prs {
         let commits = match forja.autores_commits(pr.numero).await {
             Ok(c) => c,
             Err(e) => {
                 r.erros
                     .push(format!("#{}: não li os commits: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -387,6 +391,7 @@ async fn rodar_dentro(
             Ok(c) => c,
             Err(e) => {
                 r.erros.push(format!("#{}: não li o CI: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -498,6 +503,7 @@ async fn rodar_dentro(
             Err(e) => {
                 r.esperando_sim
                     .push((pr.numero, vec![format!("não consegui ler o diff ({e})")]));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -537,7 +543,9 @@ async fn rodar_dentro(
         }
     }
 
-    estado.pedidos.retain(|n, _| pedindo.contains(n));
+    estado
+        .pedidos
+        .retain(|n, p| pedindo.contains(n) || com_erro.get(n).is_some_and(|sha| *sha == p.sha));
 
     if candidatos.is_empty() {
         return r;
