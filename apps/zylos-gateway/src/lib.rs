@@ -757,6 +757,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                     axum::http::header::AUTHORIZATION,
                     axum::http::header::CONTENT_TYPE,
                     HeaderName::from_static("x-requested-with"),
+                    // F39.77: o cockpit manda a chave de operação em todo envio do chat;
+                    // sem ela aqui, o preflight do app desktop (outra origem) barra o fetch.
+                    HeaderName::from_static(operacoes::CABECALHO_CHAVE),
                 ]);
             if let Ok(origins_env) = std::env::var("ZYLOS_CORS_ORIGINS") {
                 let origins: Vec<_> = origins_env
