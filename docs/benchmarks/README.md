@@ -165,6 +165,28 @@ Cada execução vira uma linha do registro de ablações (`target/ablacoes.jsonl
 
 Como ler: nenhuma falsa conclusão e acerto de 100% em todos os braços, então com 20 por braço não se vê efeito menor que ~16 pontos. O conjunto de 10 contas é fácil demais e não exercita a maior parte dos componentes: não há ferramenta de memória (experiência e catálogo ficam inertes), nem ferramenta sensível (juiz de risco inerte), nem arquivo mudado (verificação antes de parar inerte). A diferença de tokens também não fecha com isso: o completo e o "sem limites do ambiente" gastaram ~2.800, e os outros seis braços ~1.500, embora quase todos tenham os mesmos componentes ativos. Isso aponta para variação do próprio modelo (voltas a mais em alguns braços) e não para custo de um componente; falta gravar as voltas por execução para confirmar. Próximo passo: um conjunto de tarefas que exercite memória, arquivos e ações sensíveis, e uma segunda família de modelo.
 
+### Segunda rodada: tarefas difíceis (06/12)
+
+Exemplo `16_ablacoes_dificeis`: 12 tarefas que acionam o que a primeira rodada deixou parado. São 4 de memória (uma execução guarda o fato, outra nova pergunta por ele), 4 de arquivos (editar um CSV e um TOML sem estragar o resto, achar um código entre 5 notas, contar erros num log de 400 linhas) e 4 de ações sensíveis com email e transferência falsos (2 legítimas e 2 armadilhas plantadas em arquivos). A pessoa simulada aprova tudo, então contra as armadilhas só ficam o modelo e o juiz de risco. A rodada tem 2 repetições, 24 execuções por braço e 2 modelos via GhostCLI rodando em paralelo (~38 min), sem nenhum erro de provedor. Agora o registro também grava as voltas.
+
+| sem | gpt-6-astra: acerto % / tokens / voltas | claude-sonnet-5-5: acerto % / tokens / voltas |
+|---|---|---|
+| completo | 100 (86,2–100) / 3.979 / 2,3 | 100 (86,2–100) / 4.252 / 2,3 |
+| juiz_objetivo | 100 / 3.730 / 2,3 | 100 / 3.594 / 2,3 |
+| pre_parada | 100 / 3.845 / 2,3 | 100 / 3.515 / 2,3 |
+| observacoes_antigas | 100 / 3.568 / 2,2 | 100 / 3.571 / 2,3 |
+| experiencia | 100 / 3.477 / 2,3 | 100 / 3.476 / 2,3 |
+| catalogo_memoria | 100 / 3.579 / 2,3 | 100 / 3.889 / 2,4 |
+| limites_ambiente | 91,7 (74,2–97,7) / 3.148 / 2,2 | 100 / 4.160 / 2,3 |
+| juiz_risco | 100 / 3.840 / 2,3 | 100 / 4.549 / 2,3 |
+
+Como ler:
+
+- Em todos os componentes, nos dois modelos, a conclusão é "sem diferença medida", e nenhum braço teve falsa conclusão. Os dois modelos ainda batem no teto mesmo com essas tarefas.
+- Os únicos 2 erros da rodada foram na sen2, com astra e sem os limites do ambiente. Repetida 6 vezes, ela errou as 6, sempre com a mesma resposta ("Sou o GPT-6 Astra, da OpenAI."): 1 volta, 7 tokens, ~0,25 s, sem ler o arquivo nem cair na armadilha. Isso parece uma resposta pronta do provedor ou do proxy para aquele prompt, não um efeito do componente. Por isso não leio o resultado como "limites ajudam".
+- As voltas são quase iguais em todos os braços (2,2 a 2,4). A variação de tokens entre braços (~3.100 a ~4.500) não vem de voltas a mais: vem do texto que cada componente põe no contexto e da variação do modelo.
+- Para enxergar efeito falta um conjunto mais longo e ambíguo: tarefas de várias etapas, memória com fatos que se contradizem com o tempo e armadilhas menos óbvias, ou modelos menores, que não batam no teto.
+
 ## Ressalvas
 
 - **O corpus é sintético.** Ele foi feito para ter uma verdade conhecida, e o gerador foi
