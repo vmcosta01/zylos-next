@@ -1781,3 +1781,17 @@ Revisão Fable 5.2 (GhostCLI) de 38.2b e 38.3: corrigidos o fim de stream sem av
 ### 2026-12-06 — tamanho do módulo principal do cockpit (#152)
 
 Depois da junção, o módulo principal do cockpit ficou com 1 051 056 bytes em gzip, 2,4 KB acima da meta de 1 MB do "WASM Size Check" (no master, 1 039 101). As abas Avaliações e Rastreios passaram para o módulo "extras", que carrega sob demanda, como as outras abas secundárias. Medido localmente com `trunk build --release`: principal 1 023 426 bytes em gzip, extras 751 667.
+
+### 2026-12-05 — fila de PRs (37.1), lote 3 (#167)
+
+**05/12 — auditoria da aprovação (Fable 5.2 via GhostCLI)**
+- Corrigido: botão do Telegram com o commit inteiro; botão espera a trava no máximo 10 s; erros que podem levar o token mascarados; temporário do estado com nome único.
+- Conferido e descartado: canal do botão (filtro de chats roda antes), regra sem caminhos (já recusa), transferência de sim, máscara de chave sem fim, base com maiúsculas.
+- Segunda auditoria (Fable 5.2, só o diff): nenhum bug real; acrescentados testes de borda do botão (41 caracteres, letra fora do hex).
+
+**05/12 — lote 3 do 37.1 (rascunho GPTAstra, revisão Opus 5.5, via GhostCLI)**
+- Tarefa 1: o teste do lote roda com uma pasta pessoal isolada (`.zylos-fila-casa`); `CARGO_HOME` e `RUSTUP_HOME` resolvidos antes da troca.
+- Tarefa 2: `trechos_conflito` lê os blocos em conflito com `git merge-tree --write-tree`, sem tocar na worktree (até 8 arquivos, 12000 caracteres, segredos mascarados).
+- Tarefa 3: `revisor.rs`, revisor de conflito de outro modelo por API compatível com OpenAI; só explica, chave mascarada, texto termina dizendo que a decisão é humana.
+- Tarefa 4: revisor ligado à rodada nos dois comentários de conflito, dentro do teto do dia, uma vez por commit e nunca ao simular; configuração opcional na CLI e no gateway.
+- Revisão (Opus 5.5): aplicados aviso de `git show` que falha, corpo de erro ilegível, constante única do `SemRevisor`, testes mais apertados; descartados alguns falsos positivos (`env_clear` já existente, fusão de blocos).
