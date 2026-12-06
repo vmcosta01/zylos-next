@@ -34,6 +34,7 @@ zylos-pensar = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]
+rusqlite = { workspace = true }
 regex = "1"
 sha2 = { workspace = true }
 axum = { workspace = true }

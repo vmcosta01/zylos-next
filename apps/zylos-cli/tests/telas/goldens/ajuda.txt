@@ -29,6 +29,7 @@ Commands:
   doutor      Diagnóstico desta máquina: quais executores de código existem e o que falta
   portao      Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
   ganchos     Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
+  execucao    Execuções do agente: descrever ou listar direto do banco local (sem gateway)
   sandbox     Prepara executores de código (runtimes WASM, distro WSL)
   logs        Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
   help        Print this message or the help of the given subcommand(s)

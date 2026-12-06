@@ -3,10 +3,11 @@ Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar,
 Usage: zylos-cli ganchos [OPTIONS] [COMMAND]
 
 Commands:
-  listar   Lista os arquivos de ganchos e a situação de cada um
-  aprovar  Aprova um arquivo de ganchos (a versão que está nele agora)
-  remover  Tira a aprovação de um arquivo (as regras dele param de valer)
-  help     Print this message or the help of the given subcommand(s)
+  listar       Lista os arquivos de ganchos e a situação de cada um
+  aprovar      Aprova um arquivo de ganchos (a versão que está nele agora)
+  remover      Tira a aprovação de um arquivo (as regras dele param de valer)
+  diagnostico  Explica por que cada gancho dispararia ou não para um evento/ferramenta
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
       --gateway-url <GATEWAY_URL>  Gateway URL (overrides ZYLOS_GATEWAY_URL) Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão http://localhost:3000 [env: ZYLOS_GATEWAY_URL=]

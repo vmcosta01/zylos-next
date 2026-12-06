@@ -382,6 +382,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
             repo: &mut repo,
             avisos: &avisos,
             investigador: &InvestigadorBasico,
+            revisor: None,
         },
         &mut estado,
         &Config {
@@ -402,6 +403,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
             repo: &mut repo,
             avisos: &avisos,
             investigador: &InvestigadorBasico,
+            revisor: None,
         },
         &mut estado,
         &cfg,
@@ -457,6 +459,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
             repo: &mut repo,
             avisos: &avisos,
             investigador: &InvestigadorBasico,
+            revisor: None,
         },
         &mut estado,
         &cfg,
