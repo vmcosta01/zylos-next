@@ -965,6 +965,7 @@ async fn lancar_execucao(
             max_custo_usd: resta,
             max_passos,
             max_segundos,
+            ..Default::default()
         },
         id: Some(id_execucao.clone()),
         pai: None,

@@ -18,6 +18,8 @@ pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod channels_api;
+pub mod ci_api;
+pub mod ci_repair;
 pub mod cockpit_servido;
 pub mod cofre_tenant;
 pub mod comandos_api;
@@ -30,6 +32,7 @@ pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
 pub mod dados;
+pub mod desempenho_api;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
@@ -46,6 +49,7 @@ pub mod files_api;
 pub mod fluxos_api;
 pub mod fundo_api;
 pub mod ganchos_api;
+pub mod gatilhos_api;
 pub mod goals_api;
 pub mod hermes_api;
 pub mod hermes_desktop_api;
@@ -72,6 +76,7 @@ pub mod orchestrate_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
+pub mod planos_api;
 pub mod precos;
 pub mod projetos_api;
 pub mod prs_api;
@@ -408,6 +413,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         }
         // F8: fluxos com agenda (cron) disparam sozinhos.
         fluxos_api::agendar(estado_execucoes.clone());
+        // F34.12: gatilhos do projeto (.zylos/gatilhos.toml nas pastas aprovadas).
+        gatilhos_api::ligar(estado_execucoes.clone());
+        desempenho_api::ligar();
         // F9: cargos com pulso acordam sozinhos.
         empresas_api::agendar(estado_execucoes.clone());
         // F11: bots respondendo no Telegram.

@@ -113,6 +113,14 @@ pub fn rota_publica(path: &str) -> bool {
     if let Some(t) = path.strip_prefix("/api/v1/aprovacoes/link/") {
         return !t.is_empty() && !t.contains('/');
     }
+    // Gatilhos do projeto (F34.12): o segredo no caminho é a autorização (GitHub e serviços
+    // de alerta não mandam token). Segredo errado dá 404, como caminho que não existe.
+    if let Some(t) = path.strip_prefix("/api/v1/gatilhos/github/") {
+        return !t.is_empty() && !t.contains('/');
+    }
+    if let Some(t) = path.strip_prefix("/api/v1/gatilhos/webhook/") {
+        return matches!(t.split_once('/'), Some((id, s)) if !id.is_empty() && !s.is_empty() && !s.contains('/'));
+    }
     // O link de eventos (F37.19) também: quem posta é o CI ou um webhook. O token é sempre
     // `corpo.assinatura`; sem o ponto é outra rota (`/eventos/painel` pede login).
     if let Some(t) = path.strip_prefix("/api/v1/eventos/") {
@@ -797,6 +805,10 @@ mod tests {
         assert!(rota_publica("/api/v1/aprovacoes/link/abc.def"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/a/b"));
+        assert!(rota_publica("/api/v1/gatilhos/github/segredo"));
+        assert!(rota_publica("/api/v1/gatilhos/webhook/alerta/segredo"));
+        assert!(!rota_publica("/api/v1/gatilhos/webhook/alerta"));
+        assert!(!rota_publica("/api/v1/gatilhos"));
         assert!(!rota_publica("/api/v1/aprovacoes/a1/link"));
         assert!(rota_publica("/api/v1/eventos/abc.def"));
         assert!(!rota_publica("/api/v1/eventos/a/b"));

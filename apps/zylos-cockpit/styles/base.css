@@ -441,6 +441,15 @@ body {
   align-items: center;
 }
 
+/* F34.10: um cartão só de "esperando o provedor até HH:MM". */
+.status-card {
+  border: 1px solid var(--color-status-warning);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background: var(--color-bg-secondary);
+}
+
 .error-banner {
   border: 1px solid var(--color-status-error);
   border-left-width: 4px;
