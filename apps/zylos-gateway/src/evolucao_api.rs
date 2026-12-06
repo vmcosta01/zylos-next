@@ -31,7 +31,7 @@
 //!   sozinhos na próxima volta, do ponto em que pararam
 //! - `POST /evolucao/lacos/:id/descartar`    apaga o checkpoint: o laço recomeça do zero
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -47,6 +47,7 @@ use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
 use zylos_evolucao::curador::{self, Contadores, Regras};
+use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::{
     memoria, Conversa, ErroEvolucao, Evolucao, LivroEmMemoria, LivroEvolucao, Nivel, Pastas,
@@ -212,6 +213,7 @@ impl Buscador for BuscaDoGateway {
             pasta_trabalho: None,
             bot: None,
             tenant: None,
+            ..Default::default()
         };
         let saida = reg
             .chamar(
@@ -326,6 +328,74 @@ pub const INTERVALO_LACO: chrono::Duration = chrono::Duration::hours(24);
 /// Sub-teto de um laço ocioso (dentro do teto diário da evolução).
 pub const SUB_TETO_LACO_USD: f64 = 0.05;
 
+/// Onde fica a skill melhorada que não conseguiu ser gravada: `estado/laco-pendente/<skill>.md`.
+fn caminho_pendente(estado: &Path, skill: &str) -> PathBuf {
+    estado.join("laco-pendente").join(format!("{skill}.md"))
+}
+
+/// Guarda o texto melhorado para não perder o que o laço pagou para descobrir.
+fn guardar_pendente(estado: &Path, skill: &str, texto: &str) -> std::io::Result<()> {
+    let caminho = caminho_pendente(estado, skill);
+    if let Some(pasta) = caminho.parent() {
+        std::fs::create_dir_all(pasta)?;
+    }
+    std::fs::write(caminho, texto)
+}
+
+/// A mudança que grava a skill: sozinha se `propria`, senão vira proposta.
+fn mudanca_da_skill(
+    alvo: &zylos_evolucao::proponente::Alvo,
+    caminho: String,
+    novo: String,
+    motivo: String,
+) -> (zylos_evolucao::Acao, zylos_evolucao::Mudanca) {
+    let acao = if alvo.propria {
+        zylos_evolucao::Acao::SkillPropria
+    } else {
+        zylos_evolucao::Acao::SkillExterna
+    };
+    let m = zylos_evolucao::Mudanca {
+        origem: zylos_evolucao::Origem::automatica("laco-melhoria"),
+        motivo,
+        acao: None,
+        escritas: vec![zylos_evolucao::Escrita::texto(caminho, novo)],
+    };
+    (acao, m)
+}
+
+/// Regrava uma melhoria pendente (custo zero: nenhum modelo). `true` = gravou e apagou o pendente.
+async fn aplicar_pendente(
+    evo: &Arc<EvolucaoGateway>,
+    alvo: &zylos_evolucao::proponente::Alvo,
+) -> bool {
+    let arquivo = caminho_pendente(&evo.ev.pastas().estado, &alvo.skill);
+    let Ok(texto) = std::fs::read_to_string(&arquivo) else {
+        return false;
+    };
+    let motivo = format!(
+        "Nova tentativa de gravar a melhoria pendente da skill {}",
+        alvo.skill
+    );
+    let (acao, m) = mudanca_da_skill(
+        alvo,
+        format!("skills/{}/SKILL.md", alvo.skill),
+        texto,
+        motivo,
+    );
+    match evo.ev.propor(acao, m).await {
+        Ok(_) => {
+            if let Err(e) = std::fs::remove_file(&arquivo) {
+                tracing::warn!(erro = %e, "melhoria gravada, mas o pendente não foi apagado");
+            }
+            true
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, "melhoria pendente ainda não pôde ser gravada");
+            false
+        }
+    }
+}
+
 /// F36: com o zylos ocioso, roda um laço de melhoria sobre a skill de `estado/heldout/alvo.json`
 /// contra os casos de `estado/heldout/casos.json` (no máximo uma vez por dia). Sem alvo, sem
 /// casos, sem a skill ou sem `ZYLOS_EVOLUCAO_BOT`, não faz nada. `ZYLOS_EVOLUCAO_LACO=desligado`
@@ -343,6 +413,14 @@ pub async fn laco_ocioso(
     if std::env::var("ZYLOS_EVOLUCAO_LACO").is_ok_and(|v| v.trim() == "desligado") {
         return None;
     }
+    // Lê o alvo antes da marca de 24 h: uma melhoria que não conseguiu ser gravada fica
+    // pendente e é regravada sem chamar modelo nenhum.
+    let pasta = evo.ev.pastas().heldout();
+    let alvo = ler_alvo(&pasta).ok().flatten()?;
+    if caminho_pendente(&evo.ev.pastas().estado, &alvo.skill).exists() {
+        aplicar_pendente(evo, &alvo).await;
+        return None;
+    }
     let marca = evo.ev.pastas().estado.join("laco-ultimo.txt");
     let ultimo = std::fs::read_to_string(&marca)
         .ok()
@@ -351,8 +429,6 @@ pub async fn laco_ocioso(
     if ultimo.is_some_and(|u| agora - u < INTERVALO_LACO) {
         return None;
     }
-    let pasta = evo.ev.pastas().heldout();
-    let alvo = ler_alvo(&pasta).ok().flatten()?;
     let casos = ler_casos(&pasta).ok()?;
     if casos.is_empty() {
         return None;
@@ -428,23 +504,18 @@ pub async fn laco_ocioso(
     };
     let novo = texto.lock().unwrap_or_else(|e| e.into_inner()).clone();
     if !rel.aceitos.is_empty() && novo.trim() != atual.trim() {
-        let acao = if alvo.propria {
-            zylos_evolucao::Acao::SkillPropria
-        } else {
-            zylos_evolucao::Acao::SkillExterna
-        };
-        let m = zylos_evolucao::Mudanca {
-            origem: zylos_evolucao::Origem::automatica("laco-melhoria"),
-            motivo: format!(
-                "Laço de melhoria melhora a skill {} ({} edição(ões) aceita(s))",
-                alvo.skill,
-                rel.aceitos.len()
-            ),
-            acao: None,
-            escritas: vec![zylos_evolucao::Escrita::texto(caminho, novo)],
-        };
+        let motivo = format!(
+            "Laço de melhoria melhora a skill {} ({} edição(ões) aceita(s))",
+            alvo.skill,
+            rel.aceitos.len()
+        );
+        let (acao, m) = mudanca_da_skill(&alvo, caminho, novo.clone(), motivo);
         if let Err(e) = evo.ev.propor(acao, m).await {
-            tracing::warn!(erro = %e, "laço não conseguiu gravar a skill");
+            tracing::warn!(erro = %e, "laço não conseguiu gravar a skill; fica pendente");
+            // Guarda o texto para regravar na próxima volta sem gastar com modelo de novo.
+            if let Err(e) = guardar_pendente(&evo.ev.pastas().estado, &alvo.skill, &novo) {
+                tracing::error!(erro = %e, "nem a melhoria pendente pôde ser guardada");
+            }
         }
     }
     Some(rel)
@@ -490,6 +561,58 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
     Some(md)
 }
 
+/// Quantas execuções terminadas o minerador olha de cada vez.
+pub const MINERAR_ULTIMAS: usize = 500;
+
+/// Minerador de erros (33.5): falhas do harness que se repetem viram casos herméticos em
+/// `estado/casos` (conhecidos) ou `estado/heldout` (separados). Não gasta nada (replay sem
+/// modelo).
+pub async fn minerar_agora(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+) -> Result<Mineracao, String> {
+    let execucoes = crate::execucoes_api::terminadas_recentes(st, MINERAR_ULTIMAS);
+    let perfis = zylos_ferramentas::Registro::padrao_do_ambiente(&|_| None);
+    minerador::minerar(
+        &execucoes,
+        &perfis,
+        evo.ev.pastas(),
+        &zylos_evolucao::portao::Regras::default(),
+    )
+    .await
+}
+
+/// Mina uma vez por dia, quando o dia local vira (marca em `estado/minerador.txt`).
+pub async fn minerar_do_dia(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    hoje: NaiveDate,
+) -> Option<Mineracao> {
+    let marca = evo.ev.pastas().estado.join("minerador.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
+    if ultimo == Some(hoje) {
+        return None;
+    }
+    let _ = std::fs::write(&marca, hoje.format("%Y-%m-%d").to_string());
+    match minerar_agora(evo, st).await {
+        Ok(m) => {
+            tracing::info!(
+                execucoes = m.execucoes,
+                grupos = m.grupos,
+                novos = m.novos.len(),
+                "minerador de erros"
+            );
+            Some(m)
+        }
+        Err(e) => {
+            tracing::warn!(erro = %e, "minerador de erros falhou");
+            None
+        }
+    }
+}
+
 /// Liga o laço ocioso em segundo plano.
 pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::ExecucoesState) {
     let Ok(h) = tokio::runtime::Handle::try_current() else {
@@ -501,6 +624,7 @@ pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::Ex
         loop {
             t.tick().await;
             resumo_do_dia(&evo, chrono::Local::now().date_naive()).await;
+            minerar_do_dia(&evo, &st, chrono::Local::now().date_naive()).await;
             if let Some(r) = volta_ociosa(&evo, &st, Utc::now()).await {
                 tracing::info!(rodada = ?r, "pesquisador");
             }
@@ -683,7 +807,14 @@ async fn descartar_laco(
     let Some(evo) = st else {
         return desligada();
     };
-    // O id é saneado em `retomada` (só [A-Za-z0-9_-]): nada sai de `estado/laco/`.
+    // Recusa já na borda; `retomada` também saneia (só [A-Za-z0-9_-]).
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return (StatusCode::BAD_REQUEST, "id de laço inválido").into_response();
+    }
     let pasta = evo.ev.pastas().lacos();
     let alvo = id.clone();
     match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::encerrar(&pasta, &alvo))
@@ -692,6 +823,48 @@ async fn descartar_laco(
         Ok(Ok(())) => Json(json!({"descartado": id})).into_response(),
         Ok(Err(e)) => erro(e),
         Err(e) => erro(ErroEvolucao::Livro(e.to_string())),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct ConsultaSaude {
+    k: Option<u32>,
+}
+
+/// Mina agora (33.5). Precisa do estado das execuções, que o gateway põe numa extensão.
+async fn minerar(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    execucoes: Option<axum::Extension<crate::execucoes_api::ExecucoesState>>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let Some(axum::Extension(ex)) = execucoes else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "o minerador precisa das execuções do gateway"})),
+        )
+            .into_response();
+    };
+    match minerar_agora(&evo, &ex).await {
+        Ok(m) => Json(json!({"mineracao": m})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+/// O harness de agora nos casos minerados (replay hermético, sem gasto).
+async fn saude(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Query(q): Query<ConsultaSaude>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match minerador::saude(evo.ev.pastas(), q.k.unwrap_or(1).clamp(1, 5)).await {
+        Ok(s) => Json(json!({"saude": s})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
     }
 }
 
@@ -704,6 +877,8 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/propostas/:id/aprovar", post(aprovar))
         .route("/evolucao/propostas/:id/rejeitar", post(rejeitar))
         .route("/evolucao/desfazer", post(desfazer))
+        .route("/evolucao/saude", get(saude))
+        .route("/evolucao/minerar", post(minerar))
         .route("/evolucao/lacos", get(lacos))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
@@ -752,4 +927,25 @@ pub fn conversa_da(e: &zylos_agente::tipos::Execucao) -> Conversa {
         &e.mensagens,
         e.estado == zylos_agente::tipos::EstadoExecucao::Concluida,
     )
+}
+
+#[cfg(test)]
+mod testes_pendente {
+    use super::*;
+
+    #[test]
+    fn caminho_pendente_fica_em_laco_pendente() {
+        let p = caminho_pendente(Path::new("/estado"), "minha-skill");
+        assert_eq!(p, PathBuf::from("/estado/laco-pendente/minha-skill.md"));
+    }
+
+    #[test]
+    fn guardar_pendente_cria_pasta_e_sobrescreve() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        guardar_pendente(dir.path(), "skill-x", "primeiro")?;
+        guardar_pendente(dir.path(), "skill-x", "segundo")?;
+        let lido = std::fs::read_to_string(caminho_pendente(dir.path(), "skill-x"))?;
+        assert_eq!(lido, "segundo");
+        Ok(())
+    }
 }

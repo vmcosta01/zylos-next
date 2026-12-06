@@ -65,6 +65,8 @@ chamar essas rotas por qualquer ferramenta que faz algo (HTTP, comando, código,
 | `fim_sessao` | fim de cada execução | só avisar (ex.: mandar um log) |
 | `subagente_inicio` | antes de criar um subagente | barrar |
 | `subagente_fim` | o subagente terminou | nota |
+| `orientacao` | orientações da pessoa entraram no meio do trabalho (F39.12); a entrada traz `orientacoes` | nota (contexto) |
+
 
 Um gancho **nunca aprova** sozinho: ele só aperta as regras. O bloqueio do egress e do filtro de
 comandos sempre vence.

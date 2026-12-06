@@ -48,7 +48,7 @@ fn categoria(id: u64) -> &'static str {
     CATEGORIAS[((id * 31) % 5) as usize]
 }
 fn estoque(id: u64) -> u64 {
-    if id % 9 == 0 {
+    if id.is_multiple_of(9) {
         0
     } else {
         (id * 13) % 40
@@ -258,6 +258,8 @@ struct Medida {
     tokens_saida: u64,
     voltas: u32,
     chamadas_ferramenta: u32,
+    /// F40.13: vezes que o zylos pegou o modelo dizendo que terminou sem verificar.
+    falsas_conclusoes: u32,
     segundos: f64,
 }
 
@@ -267,6 +269,7 @@ impl Medida {
             "tarefa": self.tarefa, "grupo": self.grupo, "modo": self.modo, "ok": self.ok,
             "tokens_entrada": self.tokens_entrada, "tokens_saida": self.tokens_saida,
             "voltas": self.voltas, "chamadas_ferramenta": self.chamadas_ferramenta,
+            "falsas_conclusoes": self.falsas_conclusoes,
             "segundos": self.segundos,
         })
     }
@@ -322,6 +325,7 @@ fn medir(i: usize, t: &Tarefa, modo: &'static str, e: &Execucao, s: f64) -> Medi
             .iter()
             .filter(|p| p.tipo == TipoPasso::Ferramenta)
             .count() as u32,
+        falsas_conclusoes: zylos_agente::conclusao::falsas_conclusoes(e),
         segundos: s,
     }
 }
@@ -332,7 +336,7 @@ fn mediana(mut v: Vec<f64>) -> f64 {
     }
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let m = v.len() / 2;
-    if v.len() % 2 == 0 {
+    if v.len().is_multiple_of(2) {
         (v[m - 1] + v[m]) / 2.0
     } else {
         v[m]

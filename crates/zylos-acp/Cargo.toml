@@ -1,0 +1,25 @@
+[package]
+name = "zylos-acp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Agent Client Protocol (ACP) nos dois sentidos: o zylos como agente de editores (Zed, JetBrains, Neovim) e como cliente de agentes ACP (Claude Code, Codex, Gemini CLI)."
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+tokio-util = "0.7"
+async-trait = "0.1"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# Os tipos oficiais do protocolo, só para conferir que as mensagens seguem a especificação.
+agent-client-protocol-schema = { version = "=1.22.0", default-features = false }
+
+[lints]
+workspace = true

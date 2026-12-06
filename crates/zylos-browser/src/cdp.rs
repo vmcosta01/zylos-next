@@ -537,6 +537,40 @@ impl Aba {
         })
     }
 
+    /// A árvore de acessibilidade inteira (`Accessibility.getFullAXTree`), para o retrato
+    /// com refs de [`crate::snapshot::montar`] (F34.24).
+    pub async fn arvore_acessibilidade(&self) -> Resultado<Value> {
+        self.cmd("Accessibility.enable", json!({})).await?;
+        self.cmd("Accessibility.getFullAXTree", json!({})).await
+    }
+
+    /// O elemento de um nó do DOM (`backendDOMNodeId` de uma ref `@eN`): rola até ele e
+    /// devolve o centro da caixa.
+    pub async fn localizar_no(&self, backend: i64) -> Resultado<Elemento> {
+        let alvo = json!({"backendNodeId": backend});
+        // Nó que já saiu da página dá erro aqui, com a mensagem do Chrome.
+        let _ = self.cmd("DOM.scrollIntoViewIfNeeded", alvo.clone()).await;
+        let caixa = self.cmd("DOM.getBoxModel", alvo).await.map_err(|e| {
+            ErroCdp::Protocolo(format!(
+                "o elemento da ref sumiu da página ({e}); peça um retrato novo"
+            ))
+        })?;
+        let q: Vec<f64> = caixa["model"]["content"]
+            .as_array()
+            .map(|v| v.iter().filter_map(Value::as_f64).collect())
+            .unwrap_or_default();
+        if q.len() < 8 {
+            return Err(ErroCdp::Protocolo(
+                "o elemento não tem caixa visível".into(),
+            ));
+        }
+        Ok(Elemento {
+            x: (q[0] + q[2] + q[4] + q[6]) / 4.0,
+            y: (q[1] + q[3] + q[5] + q[7]) / 4.0,
+            descricao: format!("o elemento {backend}"),
+        })
+    }
+
     /// Clique de mouse de verdade no centro do elemento.
     pub async fn clicar(&self, el: &Elemento) -> Resultado<()> {
         for tipo in ["mouseMoved", "mousePressed", "mouseReleased"] {

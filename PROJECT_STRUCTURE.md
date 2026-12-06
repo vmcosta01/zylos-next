@@ -74,17 +74,18 @@ zylos-next/
 Conferido com `cargo metadata --no-deps` (dependências normais, sem `dev-dependencies`) a partir
 dos cinco apps.
 
-**Usados por algum app (34):** `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
+**Usados por algum app (35):** `zylos-adapters`, `zylos-agent-shield`, `zylos-agente`,
 `zylos-analytics`, `zylos-approval`, `zylos-audit-log` (desde o #80, auditoria de acesso), `zylos-auth`, `zylos-browser`, `zylos-browser-takeover`,
 `zylos-channels`, `zylos-computer-view`, `zylos-egress`, `zylos-empresa`,
 `zylos-evidence-ledger`, `zylos-ferramentas`, `zylos-fluxos`, `zylos-goals`,
-`zylos-integrations`, `zylos-live-comm`, `zylos-memory-sync`, `zylos-memory-system`,
+`zylos-integrations`, `zylos-live-comm`, `zylos-mcp-servidor` (F27.1), `zylos-memory-sync`, `zylos-memory-system`,
 `zylos-pensar`, `zylos-personalities`, `zylos-rag`, `zylos-rastreador`, `zylos-sandbox`,
 `zylos-search-mcp`, `zylos-sentinel`, `zylos-skills`, `zylos-soar`, `zylos-swarm-orchestrator`,
 `zylos-vault`, `zylos-verification`, `zylos-vlm-ocr`.
 
-**Reservados (4), sem dono mas com tarefa que vai ligá-los:** `zylos-router` (25.1k),
-`zylos-panel` (25.1e), `zylos-hermes-adapter` (27.7), `zylos-mobile` (25.3 e F29).
+**Reservados (3), sem dono mas com tarefa que vai ligá-los:** `zylos-router` (25.1k),
+`zylos-panel` (25.1e), `zylos-mobile` (25.3 e F29). `zylos-hermes-adapter` foi apagado na
+F27.7 (perfil Hermes do servidor MCP).
 `zylos-independent-verifier` tem dono por ser o binário `zylos-verificar` (14.10).
 
 **Arquivados (16) na F24:** em `arquivo/crates/`, fora do workspace: `zylos-a2m`, `zylos-ag-ui`,

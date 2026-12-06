@@ -66,6 +66,24 @@ pub fn CollapsibleSidebar(
     };
 
     let avancado = RwSignal::new(ls_get_bool(CHAVE_MODO_AVANCADO, false));
+    // F39.76: abas cuja rota o gateway não tem somem da barra. Gateway antigo, sem a rota de
+    // conferência, mostra todas, como antes.
+    let faltam = RwSignal::new(Vec::<String>::new());
+    wasm_bindgen_futures::spawn_local(async move {
+        if let Ok(v) =
+            crate::gateway_http::get_json::<serde_json::Value>("/api/v1/rotas/abas").await
+        {
+            let lista: Vec<String> = v["faltam"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            faltam.set(lista);
+        }
+    });
 
     let toggle_group = move |g: Area| {
         let current = group_states.with_untracked(|m| m.get(&g).copied().unwrap_or(true));
@@ -132,7 +150,7 @@ pub fn CollapsibleSidebar(
                             </button>
                             <Show when=move || is_expanded.get() || collapsed.get()>
                                 <ul class="sidebar-items" role="list">
-                                    {move || Tab::visiveis(group, avancado.get()).into_iter().map(|tab| {
+                                    {move || Tab::visiveis_no_gateway(group, avancado.get(), &faltam.get()).into_iter().map(|tab| {
                                         let is_active = Signal::derive(move || active_tab.get() == tab);
                                         view! {
                                             <li>

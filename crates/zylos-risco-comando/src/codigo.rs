@@ -281,6 +281,60 @@ fn alvo(a: &Argumento) -> String {
     }
 }
 
+/// Desfaz os disfarces comuns de nome no Python antes da busca: `__import__("os")`,
+/// `getattr(os, "system")`, `import shutil as s` e `from shutil import rmtree [as r]`.
+/// Sem isso, `s.rmtree("/")` ou `rmtree("/")` passavam como seguros.
+fn normalizar_python(codigo: &str) -> String {
+    static RES: OnceLock<[Regex; 4]> = OnceLock::new();
+    let [import_dinamico, getattr, import_como, from_import] = RES.get_or_init(|| {
+        [
+            Regex::new(r#"__import__\(\s*['"]([\w.]+)['"]\s*\)"#).unwrap(),
+            Regex::new(r#"getattr\(\s*([\w.]+)\s*,\s*['"](\w+)['"]\s*\)"#).unwrap(),
+            Regex::new(r"\bimport\s+([\w.]+)\s+as\s+(\w+)").unwrap(),
+            Regex::new(r"(?m)^\s*from\s+([\w.]+)\s+import\s+\(?([^)\n]+)").unwrap(),
+        ]
+    });
+    let mut t = import_dinamico.replace_all(codigo, "$1").into_owned();
+    t = getattr.replace_all(&t, "$1.$2").into_owned();
+    let mut trocas: Vec<(String, String)> = Vec::new();
+    for c in import_como.captures_iter(&t) {
+        trocas.push((format!("{}.", &c[2]), format!("{}.", &c[1])));
+    }
+    for c in from_import.captures_iter(&t) {
+        let modulo = &c[1];
+        for item in c[2].split(',') {
+            let mut partes = item.split_whitespace();
+            let (Some(nome), resto) = (partes.next(), partes.collect::<Vec<_>>()) else {
+                continue;
+            };
+            if nome == "*" {
+                for (n, _) in chamadas_python() {
+                    if let Some(f) = n.strip_prefix(&format!("{modulo}.")) {
+                        trocas.push((format!("{f}("), format!("{n}(")));
+                    }
+                }
+                continue;
+            }
+            let apelido = match resto.as_slice() {
+                ["as", a] => *a,
+                _ => nome,
+            };
+            let cheio = format!("{modulo}.{nome}");
+            if chamadas_python().iter().any(|(n, _)| *n == cheio) {
+                trocas.push((format!("{apelido}("), format!("{cheio}(")));
+            }
+        }
+    }
+    for (de, para) in trocas {
+        // Só o nome solto (sem letra nem ponto antes), para não mexer em `x.s.algo`.
+        let re = Regex::new(&format!(r"(^|[^\w.]){}\s*", regex::escape(&de))).unwrap();
+        t = re
+            .replace_all(&t, |c: &regex::Captures| format!("{}{para}", &c[1]))
+            .into_owned();
+    }
+    t
+}
+
 /// Os comandos de shell equivalentes ao que o código faz, para o classificador.
 ///
 /// `linguagem`: `bash`/`sh`/`shell`, `python` ou `javascript`/`node`/`js`. Outra linguagem não
@@ -296,6 +350,13 @@ pub fn comandos_do_codigo(linguagem: &str, codigo: &str) -> Vec<String> {
             (re_js(), chamadas_js(), false)
         }
         _ => return Vec::new(),
+    };
+    let normalizado;
+    let codigo = if python {
+        normalizado = normalizar_python(codigo);
+        normalizado.as_str()
+    } else {
+        codigo
     };
     let mut v = Vec::new();
     for m in re.captures_iter(codigo) {

@@ -64,8 +64,15 @@ pub fn demora(pergunta: &str) -> Option<u64> {
     resto.split_whitespace().next()?.parse().ok()
 }
 
-/// O resultado que a ferramenta devolveu, sem o JSON em volta quando dá.
+/// O resultado que a ferramenta devolveu, sem o JSON em volta quando dá e sem a linha
+/// "recibo zylos: r-..." que o agente acrescenta a cada resultado (F35.1).
 pub fn resultado(saida: &str) -> String {
+    let saida = saida
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("recibo zylos: "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let saida = saida.as_str();
     match serde_json::from_str::<Value>(saida) {
         Ok(v) => match v.get("resultado") {
             Some(Value::String(s)) => s.clone(),
@@ -400,5 +407,9 @@ mod tests {
         assert_eq!(demora("sem pressa"), None);
         assert_eq!(resultado("{\"resultado\":\"5\"}"), "5");
         assert_eq!(resultado("texto"), "texto");
+        assert_eq!(
+            resultado("{\"resultado\":42}\nrecibo zylos: r-231e991b"),
+            "42"
+        );
     }
 }

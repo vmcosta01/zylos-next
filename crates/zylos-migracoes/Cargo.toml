@@ -15,7 +15,7 @@ sqlx = ["dep:sqlx"]
 
 [dependencies]
 rusqlite = { workspace = true }
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"], optional = true }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"], optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -24,6 +24,7 @@ pub mod forja;
 pub mod git;
 pub mod modelo;
 pub mod regras;
+pub mod revisor;
 pub mod seguranca;
 
 pub use aviso::Aviso;

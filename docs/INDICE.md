@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-835 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+862 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 201 | runbook 78, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 38, POT 7, SOAR 17 |
-| Memória do projeto | 30 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 21 |
+| Operacionais | 203 | runbook 79, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 39, POT 7, SOAR 17 |
+| Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 64 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 5, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 514 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 533 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -27,18 +27,18 @@ Obrigatórios da camada 5: todos presentes.
 - [Segurança e contratos](#segurança-e-contratos) (6)
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (9)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (73)
-- [Operação: runbooks](#operação-runbooks) (84)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (79)
+- [Operação: runbooks](#operação-runbooks) (85)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
-- [Operação: POPs e POTs](#operação-pops-e-pots) (40)
+- [Operação: POPs e POTs](#operação-pops-e-pots) (41)
 - [Operação: SOAR](#operação-soar) (15)
-- [Guias por tema](#guias-por-tema) (23)
+- [Guias por tema](#guias-por-tema) (28)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (83)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (86)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (306)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (45)
-- [Outros documentos](#outros-documentos) (4)
+- [Outros documentos](#outros-documentos) (15)
 
 ## Manifesto e regras do agente
 
@@ -145,10 +145,16 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [HANDOFF F15 — Aprovação única](handoffs/HANDOFF_F15.md) · `docs/handoffs/HANDOFF_F15.md`
 - [HANDOFF F16 — Identidade e isolamento por tenant](handoffs/HANDOFF_F16.md) · `docs/handoffs/HANDOFF_F16.md`
 - [HANDOFF F17 — Executar código sem Docker](handoffs/HANDOFF_F17.md) · `docs/handoffs/HANDOFF_F17.md`
+- [HANDOFF F18 — Estado persistente e gateway servindo o cockpit](handoffs/HANDOFF_F18.md) · `docs/handoffs/HANDOFF_F18.md`
 - [HANDOFF F19 — App desktop completo](handoffs/HANDOFF_F19.md) · `docs/handoffs/HANDOFF_F19.md`
 - [HANDOFF F21 — SOAR real de ponta a ponta](handoffs/HANDOFF_F21.md) · `docs/handoffs/HANDOFF_F21.md`
 - [HANDOFF F22 — Memória semântica local (ONNX)](handoffs/HANDOFF_F22.md) · `docs/handoffs/HANDOFF_F22.md`
+- [HANDOFF F23 — Cockpit sem casca](handoffs/HANDOFF_F23.md) · `docs/handoffs/HANDOFF_F23.md`
+- [HANDOFF F24 — Destino dos crates órfãos](handoffs/HANDOFF_F24.md) · `docs/handoffs/HANDOFF_F24.md`
 - [HANDOFF F28 — Provedores locais e integrações abertas](handoffs/HANDOFF_F28.md) · `docs/handoffs/HANDOFF_F28.md`
+- [HANDOFF F30 — Code mode](handoffs/HANDOFF_F30.md) · `docs/handoffs/HANDOFF_F30.md`
+- [HANDOFF F31 — Projetos com coordenador (lotes 1 e 2)](handoffs/HANDOFF_F31.md) · `docs/handoffs/HANDOFF_F31.md`
+- [HANDOFF F34 — 34.1 e 34.2 (P0)](handoffs/HANDOFF_F34.md) · `docs/handoffs/HANDOFF_F34.md`
 - [Handoff Fase 10 — Evolução do Cockpit v2 (Completa)](handoffs/HANDOFF_FASE10.md) · `docs/handoffs/HANDOFF_FASE10.md`
 - [HANDOFF — Fase 8: Audit Compliance & Advanced Governance](handoffs/HANDOFF_FASE8.md) · `docs/handoffs/HANDOFF_FASE8.md`
 - [Handoff Fase 9 — Cockpit v2 (Fases 1–4 Completas)](handoffs/HANDOFF_FASE9.md) · `docs/handoffs/HANDOFF_FASE9.md`
@@ -274,6 +280,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [RB-zylos-governanca-agente: Governança no Laço do Agente (F14)](../runbooks/rb-zylos-governanca-agente.md) · `runbooks/rb-zylos-governanca-agente.md`
 - [RB-zylos-memoria-semantica: Memória Semântica Local (F22)](../runbooks/rb-zylos-memoria-semantica.md) · `runbooks/rb-zylos-memoria-semantica.md`
 - [RB-zylos-model-config: Runbook Operacional](../runbooks/rb-zylos-model-config.md) · `runbooks/rb-zylos-model-config.md`
+- [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](../runbooks/rb-zylos-servidor-mcp.md) · `runbooks/rb-zylos-servidor-mcp.md`
 - [RB-zylos-soar: SOAR como fluxo com gatilho de incidente (F21)](../runbooks/rb-zylos-soar.md) · `runbooks/rb-zylos-soar.md`
 - [RB-zylos-spaces: Runbook Operacional](../runbooks/rb-zylos-spaces.md) · `runbooks/rb-zylos-spaces.md`
 - [Runbook: Zylos Resolver — Resolução de Conflitos Multi-Agente](../runbooks/resolver-conflicts.md) · `runbooks/resolver-conflicts.md`
@@ -368,6 +375,7 @@ POP (Procedimento Operacional Padrão) por componente e POT (Procedimento Operac
 - [POP — Restart Seguro do Gateway (Procedimento Operacional Padrão)](../playbooks/pop-gateway-restart.md) · `playbooks/pop-gateway-restart.md`
 - [POP-Guardrail-Rule-Update — Atualização de Regras de Guardrail (T8.5.5)](../playbooks/pop-guardrail-rule-update.md) · `playbooks/pop-guardrail-rule-update.md`
 - [POP-Image-Optimization — Ícones, WebP e Lazy Loading do Cockpit](../playbooks/pop-image-optimization.md) · `playbooks/pop-image-optimization.md`
+- [POP — Conectar um Cliente MCP ao zylos (Procedimento Operacional Padrão)](../playbooks/pop-mcp-conectar-cliente.md) · `playbooks/pop-mcp-conectar-cliente.md`
 - [POP — Trocar o Modelo de Embeddings e Reindexar Coleções (Procedimento Operacional Padrão)](../playbooks/pop-memoria-trocar-modelo-reindexar.md) · `playbooks/pop-memoria-trocar-modelo-reindexar.md`
 - [POP-006: Fallback de Modelo Indisponível](../playbooks/pop-model-fallback.md) · `playbooks/pop-model-fallback.md`
 - [POP-003: Password Masking no Transcript](../playbooks/pop-password-masking.md) · `playbooks/pop-password-masking.md`
@@ -413,6 +421,8 @@ Documentação de referência de cada área do produto.
 
 - [Deployment Guide](DEPLOYMENT.md) · `docs/DEPLOYMENT.md`
 - [Roteiro: teste supervisionado da entrada remota (enigo)](ROTEIRO-TESTE-ENIGO.md) · `docs/ROTEIRO-TESTE-ENIGO.md`
+- [A2A no zylos (Agent2Agent 1.0)](a2a.md) · `docs/a2a.md`
+- [Agentes de código e ACP no zylos](acp.md) · `docs/acp.md`
 - [O agente do zylos](agente.md) · `docs/agente.md`
 - [Canais: o bot responde fora do cockpit](canais.md) · `docs/canais.md`
 - [Inventário das abas do cockpit](cockpit-abas.md) · `docs/cockpit-abas.md`
@@ -426,10 +436,13 @@ Documentação de referência de cada área do produto.
 - [Fila de PRs do zylos (37.1)](fila-de-prs.md) · `docs/fila-de-prs.md`
 - [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
 - [Ganchos: regras que rodam sozinhas no laço do agente (F37.3)](ganchos.md) · `docs/ganchos.md`
+- [Integrações abertas: HTTP, OpenAPI e Composio](integracoes-abertas.md) · `docs/integracoes-abertas.md`
 - [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
 - [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
+- [O zylos como servidor MCP (F27A)](mcp.md) · `docs/mcp.md`
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
 - [Modelo e raciocínio no chat (F37.23 e F37.24)](modelo-e-raciocinio.md) · `docs/modelo-e-raciocinio.md`
+- [Orquestradores: herdr e Orca](orquestradores.md) · `docs/orquestradores.md`
 - [Provedores locais e fichas prontas](provedores-locais.md) · `docs/provedores-locais.md`
 - [Rastreador de sites (F7)](rastreador.md) · `docs/rastreador.md`
 - [Sandbox nativo do sistema (F17.10 a 17.12, item 32.5 do F32)](sandbox-nativo.md) · `docs/sandbox-nativo.md`
@@ -486,6 +499,7 @@ README de cada pacote do workspace.
 - [zylos-approval](../crates/zylos-approval/README.md) · `crates/zylos-approval/README.md`
 - [Origem](../crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md) · `crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/ORIGEM.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_core/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_core/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_shared/original/NOTICE.md`
@@ -538,7 +552,6 @@ README de cada pacote do workspace.
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
-- [zylos-hermes-adapter](../crates/zylos-hermes-adapter/README.md) · `crates/zylos-hermes-adapter/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
 - [zylos-live-comm](../crates/zylos-live-comm/README.md) · `crates/zylos-live-comm/README.md`
@@ -549,7 +562,10 @@ README de cada pacote do workspace.
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
 - [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-mhs/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-mhs/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-nifti/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-nifti/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-shared/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-shared/NOTICE.md`
 - [zylos-search-mcp](../crates/zylos-search-mcp/README.md) · `crates/zylos-search-mcp/README.md`
 - [zylos-sentinel](../crates/zylos-sentinel/README.md) · `crates/zylos-sentinel/README.md`
@@ -962,5 +978,16 @@ Arquivos que ainda não têm seção própria.
 
 - [O que o CÓRTEX tem que o zylos-next deveria ter](../analises/cortex-2026-12-01.md) · `analises/cortex-2026-12-01.md`
 - [Como o CÓRTEX auditava e orquestrava, e o que levar para o zylos](../analises/cortex-auditoria-orquestracao-2026-12-02.md) · `analises/cortex-auditoria-orquestracao-2026-12-02.md`
+- [APP_FLOW — F29 Celular](f29-celular/APP_FLOW.md) · `docs/f29-celular/APP_FLOW.md`
+- [Arquitetura — F29 Celular](f29-celular/ARQUITETURA.md) · `docs/f29-celular/ARQUITETURA.md`
+- [Decisões — F29 Celular (ADRs)](f29-celular/DECISOES.md) · `docs/f29-celular/DECISOES.md`
+- [Plano de implementação — F29 Celular](f29-celular/PLANO.md) · `docs/f29-celular/PLANO.md`
+- [PRD — F29 Celular (app Android ligado ao desktop e bots no celular)](f29-celular/PRD.md) · `docs/f29-celular/PRD.md`
+- [Revisão A — juiz z-ai/glm-5.3 (GhostCLI), rodada 1](f29-celular/REVISAO-A.md) · `docs/f29-celular/REVISAO-A.md`
+- [Revisão B — juiz gpt-6-astra (GhostCLI), lote B (29.B1–B6)](f29-celular/REVISAO-B.md) · `docs/f29-celular/REVISAO-B.md`
+- [Revisão do lote C (juiz ≠ autor)](f29-celular/REVISAO-C.md) · `docs/f29-celular/REVISAO-C.md`
+- [Segurança — F29 Celular (camada zero)](f29-celular/SEGURANCA.md) · `docs/f29-celular/SEGURANCA.md`
+- [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
+- [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`

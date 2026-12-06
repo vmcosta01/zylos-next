@@ -74,11 +74,53 @@ fn tabela(
     }
 }
 
-/// Divide uma string de comando em comando + args (espaço em branco).
+/// Divide uma string de comando em comando + args, respeitando aspas duplas e simples.
+/// Aspas não fechadas retornam None. Barra invertida é tratada como literal (Windows).
+/// String vazia ou apenas espaços retorna None.
 fn dividir_comando(s: &str) -> Option<(String, Vec<String>)> {
-    let partes: Vec<String> = s.split_whitespace().map(String::from).collect();
-    let (cmd, args) = partes.split_first()?;
-    Some((cmd.clone(), args.to_vec()))
+    let mut args: Vec<String> = Vec::new();
+    let mut atual = String::new();
+    let mut em_aspas: Option<char> = None;
+    for c in s.chars() {
+        match em_aspas {
+            Some(fecha) if c == fecha => {
+                // Fecha o bloco entre aspas; o conteúdo acumulado permanece no argumento atual
+                em_aspas = None;
+            }
+            Some(_) => {
+                // Dentro de aspas: tudo é literal, incluindo espaços e barras
+                atual.push(c);
+            }
+            None if c == '"' || c == '\'' => {
+                // Inicia bloco entre aspas
+                em_aspas = Some(c);
+            }
+            None if c.is_whitespace() => {
+                // Espaço fora de aspas finaliza o argumento atual (se não estiver vazio)
+                if !atual.is_empty() {
+                    args.push(std::mem::take(&mut atual));
+                }
+            }
+            None => {
+                // Caractere normal fora de aspas
+                atual.push(c);
+            }
+        }
+    }
+
+    // Se ainda estamos dentro de aspas ao fim da string, a entrada é inválida
+    if em_aspas.is_some() {
+        return None;
+    }
+
+    // Adiciona o último argumento se houver conteúdo pendente
+    if !atual.is_empty() {
+        args.push(atual);
+    }
+
+    // O primeiro elemento é o comando; se não houver nenhum, retorna None
+    let (cmd, resto) = args.split_first()?;
+    Some((cmd.clone(), resto.to_vec()))
 }
 
 /// Valor de ambiente que desliga o LSP inteiro.
@@ -215,6 +257,50 @@ pub async fn cliente_para(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn caminho_com_espaco_entre_aspas_duplas() {
+        let entrada = "\"C:\\Program Files\\ra.exe\" --stdio";
+        let (cmd, args) = dividir_comando(entrada).expect("deve analisar corretamente");
+        assert_eq!(cmd, "C:\\Program Files\\ra.exe");
+        assert_eq!(args, vec!["--stdio"]);
+    }
+
+    #[test]
+    fn aspas_simples_preserva_espacos() {
+        let entrada = "'meu servidor' arg1 arg2";
+        let (cmd, args) = dividir_comando(entrada).expect("deve analisar corretamente");
+        assert_eq!(cmd, "meu servidor");
+        assert_eq!(args, vec!["arg1", "arg2"]);
+    }
+
+    #[test]
+    fn sem_aspas_funciona_como_antigo() {
+        let entrada = "rust-analyzer --stdio --verbose";
+        let (cmd, args) = dividir_comando(entrada).expect("deve analisar corretamente");
+        assert_eq!(cmd, "rust-analyzer");
+        assert_eq!(args, vec!["--stdio", "--verbose"]);
+    }
+
+    #[test]
+    fn aspas_sem_fechar_retorna_none() {
+        let entrada = "\"caminho incompleto --arg";
+        assert!(dividir_comando(entrada).is_none());
+    }
+
+    #[test]
+    fn string_vazia_retorna_none() {
+        assert!(dividir_comando("").is_none());
+        assert!(dividir_comando("   ").is_none());
+    }
+
+    #[test]
+    fn barra_invertida_eh_literal_fora_de_aspas() {
+        let entrada = "C:\\Users\\dev\\lsp.exe --flag";
+        let (cmd, args) = dividir_comando(entrada).expect("deve analisar corretamente");
+        assert_eq!(cmd, "C:\\Users\\dev\\lsp.exe");
+        assert_eq!(args, vec!["--flag"]);
+    }
 
     fn ambiente(_chave: &str) -> Option<String> {
         None

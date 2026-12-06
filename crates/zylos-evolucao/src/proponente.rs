@@ -83,9 +83,24 @@ impl CasoHeldout {
     }
 }
 
-/// Lê `alvo.json` da pasta separada; ausente = `None`.
+/// Um nome de skill que vira pasta `skills/<skill>/`: só `[A-Za-z0-9_-]`, sem `..` nem `/`.
+pub fn nome_de_skill_valido(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Lê `alvo.json` da pasta separada; ausente = `None`. Nome de skill fora de
+/// `[A-Za-z0-9_-]` é recusado (o nome vira caminho de escrita no conhecimento).
 pub fn ler_alvo(pasta_heldout: &Path) -> Resultado<Option<Alvo>> {
-    ler_json(&pasta_heldout.join("alvo.json"))
+    let alvo: Option<Alvo> = ler_json(&pasta_heldout.join("alvo.json"))?;
+    match alvo {
+        Some(a) if !nome_de_skill_valido(&a.skill) => Err(crate::ErroEvolucao::CaminhoProibido(
+            format!("skill {:?}", a.skill),
+        )),
+        a => Ok(a),
+    }
 }
 
 /// Lê `casos.json` da pasta separada; ausente = vazio.
@@ -366,9 +381,7 @@ mod testes {
                 uso: Some(UsoConversa {
                     entrada: 100,
                     saida: 40,
-                    cache_lido: 0,
-                    cache_escrito: 0,
-                    rapido: false,
+                    ..Default::default()
                 }),
             })
         }
@@ -526,6 +539,13 @@ mod testes {
         assert_eq!(a.map(|a| a.modo), Some(ModoLaco::Paralelo));
         let casos = ler_casos(dir.path())?;
         assert_eq!(casos.len(), 1);
+        for ruim in ["../fora", "a/b", "", "a b", "..\\x"] {
+            std::fs::write(
+                dir.path().join("alvo.json"),
+                serde_json::json!({"skill": ruim, "falha_alvo": "x"}).to_string(),
+            )?;
+            assert!(ler_alvo(dir.path()).is_err(), "{ruim:?} devia ser recusado");
+        }
         assert!(!casos[0].separado);
         Ok(())
     }

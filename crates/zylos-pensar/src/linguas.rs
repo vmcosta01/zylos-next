@@ -28,10 +28,29 @@ pub struct Pedido<'a> {
 /// Falha ao falar com o provedor. Nenhuma variante carrega a chave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErroProvedor {
-    TempoEsgotado { segundos: u64 },
-    Recusou { status: u16, trecho: String },
-    Rede { motivo: String },
-    RespostaEstranha { motivo: String },
+    TempoEsgotado {
+        segundos: u64,
+    },
+    /// `espera_s`: quanto o provedor mandou esperar (cabeçalhos `retry-after` e de reset da
+    /// cota, ver [`crate::espera`]), em segundos. F34.10.
+    Recusou {
+        status: u16,
+        trecho: String,
+        espera_s: Option<u64>,
+    },
+    Rede {
+        motivo: String,
+    },
+    RespostaEstranha {
+        motivo: String,
+    },
+}
+
+/// Fichas `agente_cli`/`agente_acp` não falam HTTP: o laço usa o cérebro por agente externo.
+pub(crate) fn nao_http() -> ErroProvedor {
+    ErroProvedor::RespostaEstranha {
+        motivo: "esta ficha usa um agente externo como cérebro, não um servidor HTTP".into(),
+    }
 }
 
 /// Chaves menores que isto não são trocadas no texto: não são segredo de verdade (o guia de
@@ -87,6 +106,7 @@ pub(crate) fn por_chave(
         return Ok(());
     }
     match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => {}
         Lingua::OpenaiChat => {
             cab.insert(
                 AUTHORIZATION,
@@ -106,6 +126,7 @@ pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     por_chave(&mut cab, p.provedor.lingua, p.chave)?;
     match p.provedor.lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => {
             let mut mensagens = Vec::new();
             if !p.alma.trim().is_empty() {
@@ -142,6 +163,7 @@ pub fn montar(p: &Pedido<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor
 pub fn extrair_tokens(lingua: Lingua, v: &Value) -> Option<u64> {
     let u = &v["usage"];
     let n = match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => None,
         Lingua::OpenaiChat => u["total_tokens"]
             .as_u64()
             .or_else(|| Some(u["prompt_tokens"].as_u64()? + u["completion_tokens"].as_u64()?)),
@@ -166,6 +188,7 @@ pub struct Uso {
 pub fn extrair_uso(lingua: Lingua, v: &Value) -> Option<Uso> {
     let u = &v["usage"];
     let (entrada, saida) = match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => return None,
         Lingua::OpenaiChat => (
             u["prompt_tokens"].as_u64()?,
             u["completion_tokens"].as_u64()?,
@@ -178,6 +201,7 @@ pub fn extrair_uso(lingua: Lingua, v: &Value) -> Option<Uso> {
 /// Lê o texto da resposta de cada língua.
 pub fn extrair(lingua: Lingua, v: &Value) -> Result<String, ErroProvedor> {
     let texto = match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => None,
         Lingua::OpenaiChat => v["choices"][0]["message"]["content"]
             .as_str()
             .map(str::to_string),
@@ -214,11 +238,13 @@ pub async fn perguntar(
         .await
         .map_err(|e| erro_de_rede(e, &p))?;
     let status = resp.status();
+    let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp.text().await.map_err(|e| erro_de_rede(e, &p))?;
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: cortar(&sem_chave(&texto, p.chave)),
+            espera_s,
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {
@@ -260,6 +286,7 @@ pub fn montar_listagem(
     let mut cab = HeaderMap::new();
     por_chave(&mut cab, provedor.lingua, chave)?;
     match provedor.lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(nao_http()),
         Lingua::OpenaiChat => Ok((format!("{}/models", provedor.endereco), cab)),
         Lingua::AnthropicMessages => {
             cab.insert(
@@ -306,6 +333,7 @@ pub async fn listar_modelos(
         .await
         .map_err(|e| erro_de_rede_com(e, chave, tempo_limite))?;
     let status = resp.status();
+    let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp
         .text()
         .await
@@ -314,6 +342,7 @@ pub async fn listar_modelos(
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: cortar(&sem_chave(&texto, chave)),
+            espera_s,
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {

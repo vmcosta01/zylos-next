@@ -9,6 +9,8 @@ members = [
     "apps/zylos-desktop/e2e",
     "apps/zylos-desktop/src-tauri",
     "apps/zylos-gateway",
+    "crates/zylos-a2a",
+    "crates/zylos-acp",
     "crates/zylos-adapters",
     "crates/zylos-agent-shield",
     "crates/zylos-agente",
@@ -33,10 +35,10 @@ members = [
     "crates/zylos-grafo-codigo",
     "crates/zylos-fluxos",
     "crates/zylos-goals",
-    "crates/zylos-hermes-adapter",
     "crates/zylos-independent-verifier",
     "crates/zylos-integrations",
     "crates/zylos-live-comm",
+    "crates/zylos-mcp-servidor",
     "crates/zylos-memory-sync",
     "crates/zylos-memory-system",
     "crates/zylos-migracoes",
@@ -68,7 +70,7 @@ exclude = ["arquivo"]
 [workspace.package]
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/vmcosta/zylos-next"
 
@@ -100,7 +102,7 @@ tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 
 # Database
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 
 # CRDT (Fase 11.9 — ADR-012)
 yrs = "0.28"
@@ -129,6 +131,7 @@ tempfile = "3.12"
 zylos-memory-system = { path = "crates/zylos-memory-system" }
 zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
+zylos-panel = { path = "crates/zylos-panel" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
 zylos-documentos = { path = "crates/zylos-documentos" }
@@ -143,6 +146,9 @@ zylos-evolucao = { path = "crates/zylos-evolucao" }
 zylos-pensar = { path = "crates/zylos-pensar" }
 zylos-prs = { path = "crates/zylos-prs" }
 zylos-ferramentas = { path = "crates/zylos-ferramentas" }
+zylos-mcp-servidor = { path = "crates/zylos-mcp-servidor" }
+zylos-acp = { path = "crates/zylos-acp" }
+zylos-a2a = { path = "crates/zylos-a2a" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }

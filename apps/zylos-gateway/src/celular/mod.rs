@@ -1,0 +1,8 @@
+//! Acesso do celular (fase F29): porta própria com TLS fixado, pareamento e travas.
+//!
+//! Desenho em `docs/f29-celular/ARQUITETURA.md`; ameaças em `docs/f29-celular/SEGURANCA.md`.
+
+pub mod acesso;
+pub mod porta;
+pub mod tls;
+pub mod visao;

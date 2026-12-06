@@ -102,3 +102,20 @@ AG-UI e aparece dobrado.
 
 Resumo, juiz de objetivo e revisor de aprovações seguem sem raciocínio extra: são chamadas
 pequenas e baratas.
+
+## Editar, refazer e conversa temporária (F37.26)
+
+- **O chat lembra da conversa**: cada mensagem vai ao bot com as anteriores (`historico`), até 100
+  turnos e 400 000 caracteres.
+- **Editar**: passe o mouse numa mensagem sua e clique em "Editar". Ao salvar, a mensagem e tudo
+  depois dela saem da tela e da conversa guardada, e o bot responde de novo.
+- **Refazer**: a última resposta tem o botão "Refazer". A resposta nova usa o modelo e o raciocínio
+  escolhidos agora (dá para refazer com outro modelo) e vira uma versão da mesma mensagem, com
+  setas "‹ 1/2 ›" para comparar. As versões ficam só na tela: ao recarregar, fica a última.
+  Os arquivos anexados não vão de novo no Refazer.
+- **Temporária**: o botão no topo do chat abre uma conversa que não fica guardada, não lê nem grava
+  a memória do bot e não ensina nada à evolução. Desligar volta para a conversa guardada.
+
+Na API: `POST /api/v1/bots/:nome/executar` aceita `historico` (`[{"papel": "usuario" | "assistente",
+"texto": "…"}]`) e `temporaria: true`. `POST /api/v1/threads/:id/messages/cortar {"manter": n}`
+deixa só as `n` primeiras mensagens do usuário e do assistente.

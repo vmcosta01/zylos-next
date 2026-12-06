@@ -77,3 +77,9 @@ squares-four
 download-simple
 trash
 paperclip
+chat-circle-dots
+key
+sign-in
+hand-pointing
+currency-dollar
+desktop

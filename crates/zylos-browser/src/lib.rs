@@ -7,6 +7,7 @@
 pub mod cdp;
 pub mod error;
 pub mod gravador;
+pub mod snapshot;
 pub mod webmcp;
 pub mod webmcp_eval;
 

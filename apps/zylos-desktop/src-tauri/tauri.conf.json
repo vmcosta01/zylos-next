@@ -28,7 +28,7 @@
         "script-src": "'self' 'wasm-unsafe-eval'",
         "font-src": "'self' data:",
         "worker-src": "'self' blob:",
-        "frame-src": "'none'",
+        "frame-src": "http://localhost:* http://127.0.0.1:*",
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'none'"

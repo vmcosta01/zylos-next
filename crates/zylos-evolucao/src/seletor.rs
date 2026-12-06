@@ -191,7 +191,13 @@ pub async fn selecionar(
             melhor = melhor_anon.and_then(|(g, id)| revelar(&id).map(|o| (g, o)));
             decisoes = feitas
                 .into_iter()
-                .filter_map(|(id, d)| revelar(&id).map(|o| (o, d)))
+                .filter_map(|(id, d)| {
+                    let o = revelar(&id);
+                    if o.is_none() {
+                        tracing::warn!(id = %id.0, "decisão do seletor cego sem candidato original");
+                    }
+                    o.map(|o| (o, d))
+                })
                 .collect();
         }
     }

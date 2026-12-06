@@ -1,0 +1,123 @@
+//! 33.5: falha real repetida vira caso hermético; o replay mede o harness de agora.
+
+use zylos_evolucao::minerador::{minerar, pasta_casos, saude, separado, ReplayHermetico};
+use zylos_evolucao::portao::{Avaliador, Candidato, Regras, Superficie};
+use zylos_evolucao::Pastas;
+use zylos_regressao::{carregar_casos, pasta_padrao, repetir};
+
+async fn falhas_iguais(id_caso: &str, n: usize) -> Vec<zylos_agente::Execucao> {
+    let casos = carregar_casos(&pasta_padrao()).unwrap();
+    let c = &casos.iter().find(|(_, c)| c.id == id_caso).unwrap().1;
+    let mut v = Vec::new();
+    for i in 0..n {
+        let mut e = repetir(c).await;
+        e.id = format!("exec-{i}");
+        v.push(e);
+    }
+    v
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grupo_repetido_vira_caso_uma_vez_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let pastas = Pastas::na_casa(dir.path());
+    let perfis = zylos_ferramentas::Registro::novo();
+    let r = Regras::default();
+
+    // Uma falha só não é padrão.
+    let uma = falhas_iguais("0008-laco-repetido-para", 1).await;
+    let m = minerar(&uma, &perfis, &pastas, &r).await.unwrap();
+    assert!(m.novos.is_empty(), "{m:?}");
+    assert!(m.ignorados[0].motivo.contains("mínimo"), "{m:?}");
+
+    // Duas iguais viram um caso, no lado que o hash manda.
+    let duas = falhas_iguais("0008-laco-repetido-para", 2).await;
+    let m = minerar(&duas, &perfis, &pastas, &r).await.unwrap();
+    assert_eq!(m.novos.len(), 1, "{m:?}");
+    let n = &m.novos[0];
+    assert_eq!(n.suporte, 2);
+    assert_eq!(n.separado, separado(&n.assinatura));
+    let pasta = if n.separado {
+        pastas.heldout()
+    } else {
+        pasta_casos(&pastas)
+    };
+    assert!(n.caminho.starts_with(&pasta) && n.caminho.exists());
+    let caso: zylos_regressao::Caso =
+        serde_json::from_str(&std::fs::read_to_string(&n.caminho).unwrap()).unwrap();
+    assert!(
+        !caso.falhou_antes.is_empty(),
+        "fail-to-pass sem falha de antes"
+    );
+    assert_eq!(
+        caso.origem.assinatura_falha.as_deref(),
+        Some(n.assinatura.as_str())
+    );
+
+    // De novo: não regrava.
+    let m = minerar(&duas, &perfis, &pastas, &r).await.unwrap();
+    assert!(m.novos.is_empty());
+    assert!(m.ignorados.iter().any(|i| i.motivo.contains("já virou")));
+
+    // O harness de agora ainda tem essa falha: o caso aparece falhando.
+    let s = saude(&pastas, 1).await.unwrap();
+    assert_eq!(s.conhecidos + s.separados, 1);
+    assert_eq!(s.falhando, vec![n.caso.clone()]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn execucao_que_deu_certo_nao_vira_caso() {
+    let dir = tempfile::tempdir().unwrap();
+    let pastas = Pastas::na_casa(dir.path());
+    let ok: Vec<_> = (0..3)
+        .map(|_| {
+            zylos_agente::Execucao::nova(zylos_agente::PedidoExecucao {
+                bot: "b".into(),
+                sistema: String::new(),
+                tarefa: "t".into(),
+                historico: vec![],
+                limites: Default::default(),
+                aprovacao: Default::default(),
+                conversa_id: None,
+            })
+        })
+        .collect();
+    let m = minerar(
+        &ok,
+        &zylos_ferramentas::Registro::novo(),
+        &pastas,
+        &Regras::default(),
+    )
+    .await
+    .unwrap();
+    assert!(m.novos.is_empty(), "{m:?}");
+    assert_eq!(m.grupos, 0);
+}
+
+#[tokio::test]
+async fn replay_recusa_candidato_e_pasta_vazia_da_zero_casos() {
+    let dir = tempfile::tempdir().unwrap();
+    let (av, casos) = ReplayHermetico::carregar(&Pastas::na_casa(dir.path())).unwrap();
+    assert_eq!(av.quantos(), 0);
+    assert!(casos.is_empty());
+    let c = Candidato {
+        id: "c1".into(),
+        superficie: Superficie::Skill,
+        modulo: "m".into(),
+        texto: "t".into(),
+        falha_alvo: "g".into(),
+        proponente: "p".into(),
+        tokens: 0,
+        rodada: 0,
+        linhas_mudadas: 1,
+        componente: None,
+    };
+    let caso = zylos_evolucao::portao::CasoAval {
+        id: "x".into(),
+        grupo: "g".into(),
+        separado: false,
+        marcas: vec![],
+    };
+    let e = av.rodar(&caso, Some(&c)).await.unwrap_err();
+    assert!(e.motivo.contains("modelo"), "{e}");
+}

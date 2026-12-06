@@ -34,10 +34,12 @@ pub enum Evento {
     /// Antes de criar um subagente: pode barrar.
     SubagenteInicio,
     SubagenteFim,
+    /// Orientações da pessoa entraram no meio do trabalho (F39.12): pode dar contexto.
+    Orientacao,
 }
 
 impl Evento {
-    pub const TODOS: [Evento; 11] = [
+    pub const TODOS: [Evento; 12] = [
         Evento::AntesFerramenta,
         Evento::DepoisFerramenta,
         Evento::PedidoAprovacao,
@@ -49,6 +51,7 @@ impl Evento {
         Evento::ArquivoMudou,
         Evento::SubagenteInicio,
         Evento::SubagenteFim,
+        Evento::Orientacao,
     ];
 
     /// Pode barrar a ação (nos outros, "bloquear" vira só aviso).
@@ -88,6 +91,7 @@ impl Evento {
             Evento::ArquivoMudou => "quando um arquivo é gravado",
             Evento::SubagenteInicio => "antes de criar um subagente",
             Evento::SubagenteFim => "quando um subagente termina",
+            Evento::Orientacao => "quando uma orientação da pessoa entra no meio do trabalho",
         }
     }
 }

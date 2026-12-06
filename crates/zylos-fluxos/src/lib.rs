@@ -7,6 +7,7 @@
 
 pub mod agenda;
 pub mod expressao;
+pub mod gatilhos;
 pub mod langflow;
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};

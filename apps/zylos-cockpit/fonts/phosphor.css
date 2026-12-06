@@ -93,3 +93,9 @@
 .ph-download-simple::before { content: "\e20c"; }
 .ph-trash::before { content: "\e4a6"; }
 .ph-paperclip::before { content: "\e39a"; }
+.ph-chat-circle-dots::before { content: "\e16c"; }
+.ph-key::before { content: "\e2d6"; }
+.ph-sign-in::before { content: "\e428"; }
+.ph-hand-pointing::before { content: "\e29a"; }
+.ph-currency-dollar::before { content: "\e550"; }
+.ph-desktop::before { content: "\e560"; }

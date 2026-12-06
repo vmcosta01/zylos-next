@@ -46,7 +46,7 @@
 | zylos-browser-persistent | 579 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | zylos-ag-ui | 547 | ✅ | ✅ | ✅ | ✅ | ✅ |
 | zylos-docker | 478 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| zylos-hermes-adapter | 278 | ✅ | ✅ | ✅ | ✅ | ✅ |
+| ~~zylos-hermes-adapter~~ (apagado em F27.7: o perfil Hermes vive no servidor MCP do gateway) | — | — | — | — | — | — |
 | zylos-independent-verifier | 760 | ✅ | ✅ | ✅ | 16 | ✅ |
 | zylos-approval | ~450 | ✅ | ✅ | ✅ | 12 | ✅ |
 | zylos-egress | ~320 | ✅ | ✅ | ✅ | — | ✅ |
