@@ -7,9 +7,9 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
-pub mod ambiente;
 pub mod a2a;
 pub mod agentes_externos;
+pub mod ambiente;
 pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
@@ -20,8 +20,8 @@ pub mod grafo;
 pub mod http;
 pub mod idempotencia;
 pub mod lsp;
-pub mod retomada;
 pub mod orquestradores;
+pub mod retomada;
 pub use embutidas::{
     interna, pedido_humano, CONTEXTO_RECUPERAR, CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA,
     PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER, SEGREDO,

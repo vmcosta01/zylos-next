@@ -228,6 +228,7 @@ mod tests {
                 None => Err(ErroProvedor::Recusou {
                     status: 503,
                     trecho: "x".into(),
+                    espera_s: None,
                 }),
             }
         }

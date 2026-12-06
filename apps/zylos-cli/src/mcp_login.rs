@@ -7,7 +7,7 @@ use clap::Subcommand;
 use zylos_ferramentas::mcp::{caminho_do_ambiente, ArquivoMcp, ConfigServidor};
 use zylos_ferramentas::mcp_oauth;
 
-#[derive(Subcommand)]
+#[derive(Subcommand, Debug, Clone)]
 pub enum McpAcao {
     /// Faz login OAuth num servidor MCP remoto do mcp.toml
     Login { nome: String },

@@ -83,6 +83,7 @@ impl Comando for ComandoSandbox {
             pasta_trabalho: Some(self.pasta.clone()),
             bot: None,
             tenant: None,
+            ..Default::default()
         };
         match reg
             .chamar(

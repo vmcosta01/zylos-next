@@ -126,6 +126,7 @@ impl VerificadorFinal for VerificadorSubagente {
                 max_passos: Some(20),
                 max_segundos: Some(self.tempo_s),
                 max_custo_usd: None,
+                sem_juiz_objetivo: false,
             },
             // O verificador não cria outros subagentes.
             profundidade: MAX_PROFUNDIDADE,

@@ -929,7 +929,7 @@ mod tests {
     }
 
     #[test]
-        fn cartao_de_espera_e_um_so_e_some_quando_volta() {
+    fn cartao_de_espera_e_um_so_e_some_quando_volta() {
         let mut e = AoVivo::novo("x");
         let espera = |ate: &str| json!({"type": "CUSTOM", "name": "zylos.esperando_provedor", "value": {"segundos": 60, "ate": ate, "motivo": "cota_esgotada"}});
         e.aplicar(None, &espera("10:00"));

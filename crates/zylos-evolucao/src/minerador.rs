@@ -163,8 +163,9 @@ pub async fn minerar(
             continue;
         }
         let Some(e) = g.exemplos.first().and_then(|id| por_id.get(id.as_str())) else {
-            rel.ignorados
-                .push(ignorar("o exemplo do grupo não está nas execuções lidas".into()));
+            rel.ignorados.push(ignorar(
+                "o exemplo do grupo não está nas execuções lidas".into(),
+            ));
             continue;
         };
         if classificar_falha(&texto_da_falha(e)) == TipoFalha::Modelo {

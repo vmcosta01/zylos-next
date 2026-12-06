@@ -34,6 +34,9 @@ pub struct ArgsMcp {
     /// Roda o motor neste processo, sem gateway (aprovação só pela pergunta do cliente ou regra)
     #[arg(long)]
     pub autonomo: bool,
+    /// `login`/`logout` de um servidor MCP remoto (37.16); sem subcomando, o servidor por stdio
+    #[command(subcommand)]
+    pub acao: Option<crate::mcp_login::McpAcao>,
 }
 
 impl ArgsMcp {

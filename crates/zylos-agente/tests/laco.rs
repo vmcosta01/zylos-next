@@ -3179,6 +3179,7 @@ fn contexto_cheio() -> Result<RespostaConversa, ErroProvedor> {
     Err(ErroProvedor::Recusou {
         status: 400,
         trecho: "context_length_exceeded: too many tokens".into(),
+        espera_s: None,
     })
 }
 
@@ -3236,6 +3237,7 @@ async fn limite_de_uso_falha_com_classe_na_mensagem() {
         respostas: Mutex::new(VecDeque::from([Err(ErroProvedor::Recusou {
             status: 429,
             trecho: "rate limit".into(),
+            espera_s: None,
         })])),
         ..Default::default()
     });

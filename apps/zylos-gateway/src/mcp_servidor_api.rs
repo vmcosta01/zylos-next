@@ -434,6 +434,7 @@ impl Zylos {
             pasta_trabalho: Some(pasta),
             bot: Some(self.dono_da_memoria()),
             tenant: Some(self.quem.tenant.clone()),
+            ..Default::default()
         };
         let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
             Ok(s) => (s.partes, false),
@@ -828,6 +829,7 @@ impl Zylos {
                 motivo,
                 quem,
                 resposta: Some(resposta),
+                valor_usd: None,
             });
         }
         // Aprovar pelo cliente segue a mesma regra das ferramentas diretas.
@@ -854,6 +856,7 @@ impl Zylos {
             motivo,
             quem,
             resposta: None,
+            valor_usd: None,
         })
     }
 
@@ -1010,6 +1013,7 @@ impl Zylos {
             pasta_trabalho: None,
             bot,
             tenant: Some(self.quem.tenant.clone()),
+            ..Default::default()
         };
         let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
             Ok(s) => (s.partes, false),

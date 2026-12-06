@@ -624,58 +624,62 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     ));
 
     let abas_que_faltam = rotas_abas::Faltam::default();
-    let rotas = Router::new().merge(root_health).merge(oauth).merge(a2a_raiz).nest(
-        "/api/v1",
-        api_health
-            .merge(rotas_abas::rotas(abas_que_faltam.clone()))
-            .merge(cockpit)
-            .merge(sse)
-            .merge(orchestrate)
-            .merge(hermes)
-            .merge(hermes_security)
-            .merge(hermes_desktop)
-            .merge(hermes_skill_evolution)
-            .merge(hermes_employee)
-            .merge(bots)
-            .merge(execucoes)
-            .merge(a2a)
-            .merge(goals)
-            .merge(memory)
-            .merge(personalities)
-            .merge(sentinel)
-            .merge(sentinel_runtime_routes)
-            .merge(evidence)
-            .merge(phase2)
-            .merge(channels)
-            .merge(computer_view)
-            .merge(webrtc_relay)
-            .merge(auth)
-            .merge(integrations)
-            .merge(analytics)
-            .merge(crdt)
-            .merge(approvals)
-            .merge(spaces)
-            .merge(failures)
-            .merge(evolucao_rotas)
-            .merge(prs_api::router(fila_prs))
-            .merge(skills_registry)
-            .merge(federation)
-            .merge(files)
-            .merge(agents_api::create_agents_router(state.swarm.clone()))
-            .merge(subagents_api::create_subagents_router(state.swarm.clone()))
-            .merge(threads_api::create_threads_router(
-                threads_api::ThreadsStore::from_env().expect("threads store"),
-            ))
-            .merge(relay_api::create_relay_router(
-                relay_api::RelayState::from_env(),
-            ))
-            .merge(reactions_api::create_reactions_router(
-                reactions_api::ReactionsState::from_env(),
-            ))
-            .merge(saude_detalhada)
-            // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
-            .merge(encerramento::rotas()),
-    );
+    let rotas = Router::new()
+        .merge(root_health)
+        .merge(oauth)
+        .merge(a2a_raiz)
+        .nest(
+            "/api/v1",
+            api_health
+                .merge(rotas_abas::rotas(abas_que_faltam.clone()))
+                .merge(cockpit)
+                .merge(sse)
+                .merge(orchestrate)
+                .merge(hermes)
+                .merge(hermes_security)
+                .merge(hermes_desktop)
+                .merge(hermes_skill_evolution)
+                .merge(hermes_employee)
+                .merge(bots)
+                .merge(execucoes)
+                .merge(a2a)
+                .merge(goals)
+                .merge(memory)
+                .merge(personalities)
+                .merge(sentinel)
+                .merge(sentinel_runtime_routes)
+                .merge(evidence)
+                .merge(phase2)
+                .merge(channels)
+                .merge(computer_view)
+                .merge(webrtc_relay)
+                .merge(auth)
+                .merge(integrations)
+                .merge(analytics)
+                .merge(crdt)
+                .merge(approvals)
+                .merge(spaces)
+                .merge(failures)
+                .merge(evolucao_rotas)
+                .merge(prs_api::router(fila_prs))
+                .merge(skills_registry)
+                .merge(federation)
+                .merge(files)
+                .merge(agents_api::create_agents_router(state.swarm.clone()))
+                .merge(subagents_api::create_subagents_router(state.swarm.clone()))
+                .merge(threads_api::create_threads_router(
+                    threads_api::ThreadsStore::from_env().expect("threads store"),
+                ))
+                .merge(relay_api::create_relay_router(
+                    relay_api::RelayState::from_env(),
+                ))
+                .merge(reactions_api::create_reactions_router(
+                    reactions_api::ReactionsState::from_env(),
+                ))
+                .merge(saude_detalhada)
+                // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
+                .merge(encerramento::rotas()),
+        );
     // F39.76: quais abas do cockpit este gateway não atende (OPTIONS ao roteador interno, sem
     // rodar handler; o cockpit pergunta em GET /api/v1/rotas/abas).
     let faltam = tokio::task::block_in_place(|| {

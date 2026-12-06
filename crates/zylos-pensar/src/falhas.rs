@@ -46,7 +46,7 @@ pub fn classificar(e: &ErroProvedor) -> ClasseFalha {
         ErroProvedor::TempoEsgotado { .. } => ClasseFalha::TempoEsgotado,
         ErroProvedor::Rede { .. } => ClasseFalha::Rede,
         ErroProvedor::RespostaEstranha { .. } => ClasseFalha::RespostaEstranha,
-        ErroProvedor::Recusou { status, trecho } => {
+        ErroProvedor::Recusou { status, trecho, .. } => {
             let t = trecho.to_lowercase();
             let tem = |sinais: &[&str]| sinais.iter().any(|s| t.contains(s));
             if matches!(status, 402 | 429) || tem(SINAIS_LIMITE) {
@@ -192,6 +192,7 @@ mod testes {
         classificar(&ErroProvedor::Recusou {
             status,
             trecho: trecho.into(),
+            espera_s: None,
         })
     }
 

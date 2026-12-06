@@ -192,11 +192,6 @@ enum Commands {
         #[command(subcommand)]
         action: evolucao::EvolucaoAcao,
     },
-    /// Servidores MCP: login OAuth e logout (37.16)
-    Mcp {
-        #[command(subcommand)]
-        action: mcp_login::McpAcao,
-    },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
         #[command(subcommand)]
@@ -230,7 +225,8 @@ enum Commands {
         #[command(subcommand)]
         action: doutor::SandboxAcao,
     },
-    /// O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed)
+    /// O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed);
+    /// `mcp login|logout <servidor>` faz o login OAuth num servidor MCP remoto (37.16)
     Mcp(mcp::ArgsMcp),
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
@@ -454,6 +450,9 @@ async fn main() -> Result<()> {
         Commands::Eval { action } => {
             avaliar::eval(&gateway_url, cli.format == "json", action).await?
         }
+        Commands::Mcp(mcp::ArgsMcp {
+            acao: Some(acao), ..
+        }) => mcp_login::rodar(acao).await?,
         Commands::Mcp(a) => {
             let explicito = std::env::var("ZYLOS_GATEWAY_URL").is_ok_and(|v| !v.trim().is_empty())
                 || std::env::args().any(|a| {
@@ -538,7 +537,6 @@ async fn main() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
-        Commands::Mcp { action } => mcp_login::rodar(action).await?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }

@@ -286,6 +286,7 @@ async fn enviar(
                     motivo: None,
                     quem: Some(format!("a2a:{}", quem.dono)),
                     resposta: Some(texto),
+                    valor_usd: None,
                 };
                 execucoes_api::decidir(st, id, d).await.map_err(|r| {
                     erro(

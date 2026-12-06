@@ -93,7 +93,6 @@ hmac = "0.12"
 hex = { workspace = true }
 rand = { workspace = true }
 base64 = "0.22"
-url = "2"
 
 [dev-dependencies]
 tempfile = { workspace = true }
