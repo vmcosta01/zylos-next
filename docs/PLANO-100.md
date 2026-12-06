@@ -1554,3 +1554,26 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | F40.13 | Métrica de primeira classe de falsa conclusão de tarefa (alegou "feito" sem verificação) no cockpit | P1 | 2 d | `apps/zylos-cockpit`, `docs/benchmarks` | Seção 10 (calibração) e seção 2 ("marcar feature como passing sem testar"): é o modo de falha central do post. |
 
 **Ordem.** F40.3 primeiro (P0: ganchos antes de encerrar, sobre o 37.3); depois F40.13 e F40.5 (medir e verificar o "pronto"), F40.1 e F40.2 (laço de melhoria, junto com 34.18 e F36), F40.4, F40.9 e F40.10 (memória e skills), F40.6 e F40.7 (multiagente e chamadas arriscadas), F40.12; por fim F40.8 e F40.11 (P2).
+## F41. Mods do zylos: o app mudado pelo próprio usuário, com segurança (aprovada pelo Victor em 2026-12-06, 15 itens)
+
+**Objetivo.** Ter o que os mods do Claude fazem (painéis fixos, faixa acima do chat, linha de status, avisos, temas, comandos com barra sem modelo, ganchos em cada ação, estilos de resposta, catálogo, criar mod pedindo no chat) e ser melhor que eles: no Claude o mod roda sem caixa de areia e com todos os privilégios do usuário; no zylos todo mod roda em wasm isolado no gateway/daemon, só com as permissões declaradas e aprovadas, assinado e desligável na hora. A tela recebe descrições (texto, lista, tabela, barra, gráfico, botões) desenhadas por componentes do cockpit, nunca HTML do mod. Análise em `docs/reverse-engineering/mods-claude-2026-12-06.md`. Base existente: `zylos-ganchos`, `zylos-sandbox/src/plugin_skill.rs`, `skin_themes.rs`, `barra_status.rs`, `toast_container.rs`, `command_palette.rs`, `comandos_contexto.rs`, `ganchos_painel.rs`, `extra_host.rs`.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 41.1 | Pacote `mod.toml` (nome, versão, autor, assinatura, permissões, versão da interface de mods) que pode levar wasm, skills, subagentes, MCP, ganchos, temas e estilos | P0 | Mod sem assinatura válida, com permissão não aprovada ou com versão de interface incompatível é recusado com motivo legível |
+| 41.2 | Caixa de areia de mods no gateway/daemon: cada mod em sua `Store`, só as funções liberadas pelo manifesto, estado próprio | P0 | Mod que tenta rede ou arquivo não declarado para na hora; mod que entra em pânico não afeta outro mod carregado |
+| 41.3 | Ganchos tipo `wasm` no `zylos-ganchos`: antes/depois da ferramenta, envio da mensagem (reescrever), início e fim do turno, com estado entre eventos | P0 | Mod de teste barra uma ferramenta, reescreve um pedido e conta turnos; tudo registrado no histórico de ganchos |
+| 41.4 | Modo seguro (botão e `--modo-seguro`), recarregar mods sem reiniciar, `zylos mods validar` | P0 | Modo seguro deixa 0 mods ativos; mod alterado vale sem reiniciar o gateway; validador aponta assinatura e permissão inválidas |
+| 41.5 | Lugares na tela para mods (painel fixo, faixa acima do chat, texto no indicador de "pensando") por descrição declarativa, com gráficos ao vivo | P1 | Mod de teste mostra painel com tabela e gráfico atualizando; tentativa de mandar HTML/JS é recusada |
+| 41.6 | Linha de status e avisos rápidos por mods, com os mesmos dados que o Claude entrega à linha de status (modelo, contexto, custo, git, limites) | P1 | Pedaço do mod aparece na `barra_status` e atualiza a cada turno; aviso do mod aparece no `toast_container` |
+| 41.7 | Comandos com barra de mods que respondem sem turno do modelo, listados na paleta | P1 | `/teste` responde com 0 tokens de modelo gastos e aparece na paleta |
+| 41.8 | Ferramentas próprias de mods chamáveis pelo agente, com limites de memória e tempo | P1 | Agente chama ferramenta do mod; estouro de tempo devolve erro sem travar a execução |
+| 41.9 | Escopos usuário e projeto, com o do projeto valendo sobre o geral | P1 | Mesmo mod em dois escopos: vale a versão do projeto dentro dele e a geral fora |
+| 41.10 | Recursos nativos registrados como mods do sistema, desligáveis em Preferências | P1 | Desligar os comandos de contexto tira `/contexto` da paleta sem reinstalar |
+| 41.11 | Criar mod pedindo no chat: o zylos escreve em Rust, compila para wasm no PC, mostra as permissões e só instala com o sim do Victor (trilha D da F33) | P1 | Pedido "painel com o gasto de hoje" vira mod instalado após aprovação, com permissões exibidas antes |
+| 41.12 | Temas instaláveis (só cores e fontes conferidas) aplicados pelo `skin_themes` | P2 | Tema de mod aplicado e revertido; valor fora do formato é recusado |
+| 41.13 | Estilos de resposta por arquivo, com custo em tokens por turno exibido | P2 | Estilo muda o formato das respostas; a tela mostra quantos tokens ele soma por turno |
+| 41.14 | Catálogo de mods com índice assinado: ver, instalar, atualizar, publicar; aviso de permissão nova em atualização | P2 | Atualização que pede permissão nova não instala sem novo sim |
+| 41.15 | Mods sem tela: ganchos, ferramentas e comandos valem na CLI, no Telegram e no daemon | P2 | Mesmo mod de teste barra a ferramenta pela CLI sem cockpit aberto |
+
+**Ordem.** 41.1, 41.2, 41.3 e 41.4 primeiro (base de segurança); depois 41.7, 41.8, 41.9, 41.10 e 41.6; por último 41.5, 41.11 e os P2.
