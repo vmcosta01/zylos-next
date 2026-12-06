@@ -4,10 +4,15 @@
 //!   não roda sozinha). Só liga se existe `<dados>/prs/config.json`.
 //! - Avisos e pedidos de sim vão para o Telegram, com os botões "Pode entrar" e "Agora não"
 //!   (só nos chats listados em `ZYLOS_TELEGRAM_CHATS`, nunca com `*`).
-//! - Rotas: `GET /prs/estado`, `POST /prs/rodar` (`{"simular": true}` só mostra) e
-//!   `POST /prs/:numero/nao`. Dar o sim por HTTP fica de fora de propósito: qualquer agente
-//!   com acesso ao gateway poderia aprovar o próprio PR. O sim vem da CLI ou do botão do
-//!   Telegram, que só o Victor vê. As rotas pedem quem administra a instalação.
+//! - Rotas: `GET /prs/estado`, `POST /prs/rodar` (`{"simular": true}` só mostra),
+//!   `POST /prs/:numero/nao`, `POST /prs/:numero/pedir` (manda de novo o pedido com os
+//!   botões no Telegram; não aprova nada) e `POST /prs/:numero/sim-janela`.
+//! - O sim por HTTP só existe em `sim-janela`, e só com o segredo do cabeçalho
+//!   `x-zylos-janela`. Esse segredo só o processo do app de desktop tem: chega ao gateway em
+//!   `ZYLOS_PRS_SEGREDO_JANELA` e é apagado do ambiente ao ler, para as ferramentas dos
+//!   agentes (processos filhos) não herdarem. Sem ele, um agente com acesso ao gateway
+//!   poderia aprovar o próprio PR. Fora isso, o sim vem da CLI ou do botão do Telegram, que
+//!   só o Victor vê. As rotas pedem quem administra a instalação.
 
 use crate::identidade::IdentidadeAdmin;
 use crate::prs_investigador::InvestigadorCi;
@@ -28,6 +33,30 @@ use zylos_prs::{Aviso, Estado, Relatorio};
 /// Uma só trava no processo inteiro para tudo que lê e grava `estado.json` (rodada, botões,
 /// rotas): duas instâncias de [`PrsGateway`] não podem gravar uma por cima da outra.
 static TRAVA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Segredo da janela de aprovação do app de desktop (`None` = rota `sim-janela` sempre 403).
+static SEGREDO_JANELA: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// Lê `ZYLOS_PRS_SEGREDO_JANELA` uma vez (32 caracteres ou mais, senão fica sem segredo) e
+/// apaga a variável do ambiente, para os processos filhos não herdarem. Chamar na subida do
+/// gateway, antes de qualquer agente rodar.
+pub fn ler_segredo_janela() {
+    let segredo = std::env::var("ZYLOS_PRS_SEGREDO_JANELA")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| s.chars().count() >= 32);
+    std::env::remove_var("ZYLOS_PRS_SEGREDO_JANELA");
+    let _ = SEGREDO_JANELA.set(segredo);
+}
+
+fn segredo_janela() -> Option<&'static str> {
+    SEGREDO_JANELA.get().and_then(|s| s.as_deref())
+}
+
+/// Compara sem parar no primeiro byte diferente (o tempo não entrega o prefixo certo).
+fn iguais_tempo_constante(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
 
 /// A fila ligada: onde ficam config, estado e clone.
 pub struct PrsGateway {
@@ -273,6 +302,79 @@ async fn rota_rodar(
     }
 }
 
+#[derive(Deserialize)]
+struct CorpoJanela {
+    sha: String,
+}
+
+/// Sim vindo da janela de confirmação do app de desktop: só vale com o segredo do cabeçalho.
+async fn rota_sim_janela(
+    _quem: IdentidadeAdmin,
+    headers: axum::http::HeaderMap,
+    AxumPath(numero): AxumPath<u64>,
+    Json(c): Json<CorpoJanela>,
+) -> Resposta {
+    let recusa = || {
+        (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "só o app de desktop aprova por aqui"})),
+        )
+    };
+    let Some(segredo) = segredo_janela() else {
+        return recusa();
+    };
+    let recebido = headers
+        .get("x-zylos-janela")
+        .map(|v| v.as_bytes())
+        .unwrap_or_default();
+    if !iguais_tempo_constante(segredo.as_bytes(), recebido) {
+        return recusa();
+    }
+    (
+        StatusCode::OK,
+        Json(json!({"texto": sim_por_botao(numero, &c.sha, "janela").await})),
+    )
+}
+
+/// Manda de novo ao Telegram o pedido de sim com os botões. Não aprova nada.
+async fn rota_pedir(
+    _quem: IdentidadeAdmin,
+    State(st): State<Option<Arc<PrsGateway>>>,
+    AxumPath(numero): AxumPath<u64>,
+) -> Resposta {
+    let Some(g) = st else { return desligada() };
+    let estado = match Estado::ler(&g.estado_arq()) {
+        Ok(e) => e,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": format!("estado.json: {e}")})),
+            )
+        }
+    };
+    let Some(pedido) = estado.pedidos.get(&numero) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({"error": format!("o #{numero} não está esperando o seu sim")})),
+        );
+    };
+    let texto = format!(
+        "O PR #{numero} \"{}\" espera o seu sim. Motivos: {}.",
+        pedido.titulo,
+        pedido.motivos.join("; ")
+    );
+    if crate::canais_api::avisar_pr(&texto, numero, &pedido.sha).await == 0 {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "o Telegram não está configurado para a fila"})),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(json!({"texto": "Pedido mandado ao Telegram."})),
+    )
+}
+
 async fn rota_nao(
     _quem: IdentidadeAdmin,
     State(st): State<Option<Arc<PrsGateway>>>,
@@ -291,6 +393,8 @@ pub fn router(st: Option<Arc<PrsGateway>>) -> Router {
         .route("/prs/estado", get(rota_estado))
         .route("/prs/rodar", post(rota_rodar))
         .route("/prs/:numero/nao", post(rota_nao))
+        .route("/prs/:numero/pedir", post(rota_pedir))
+        .route("/prs/:numero/sim-janela", post(rota_sim_janela))
         .with_state(st)
 }
 
@@ -363,6 +467,46 @@ mod tests {
                     .body(Body::from(r#"{"sha":"abcdef1"}"#))
                     .unwrap(),
             )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn sim_janela_sem_segredo_da_403() {
+        // Os testes nunca chamam ler_segredo_janela: o segredo fica ausente.
+        assert!(segredo_janela().is_none());
+        let d = tempfile::tempdir().unwrap();
+        let r = app(ligada(&d))
+            .oneshot(
+                Request::post("/prs/7/sim-janela")
+                    .header("content-type", "application/json")
+                    .header("x-zylos-janela", "x".repeat(40))
+                    .body(Body::from(format!(r#"{{"sha":"{}"}}"#, "a".repeat(40))))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    }
+
+    #[test]
+    fn tempo_constante() {
+        assert!(iguais_tempo_constante(b"abc", b"abc"));
+        assert!(iguais_tempo_constante(b"", b""));
+        assert!(!iguais_tempo_constante(b"abc", b"abd"));
+        assert!(!iguais_tempo_constante(b"abc", b"ab"));
+        assert!(!iguais_tempo_constante(b"", b"a"));
+    }
+
+    #[tokio::test]
+    async fn pedir_sem_pedido_da_404() {
+        let d = tempfile::tempdir().unwrap();
+        Estado::default()
+            .gravar(&d.path().join("estado.json"))
+            .unwrap();
+        let r = app(ligada(&d))
+            .oneshot(Request::post("/prs/7/pedir").body(Body::empty()).unwrap())
             .await
             .unwrap();
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
