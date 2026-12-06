@@ -16864,10 +16864,12 @@ dependencies = [
  "tracing-subscriber",
  "zylos-acp",
  "zylos-agente",
+ "zylos-assinatura",
  "zylos-browser",
  "zylos-evidence-ledger",
  "zylos-ferramentas",
  "zylos-ganchos",
+ "zylos-mods",
  "zylos-pensar",
  "zylos-prs",
  "zylos-rag",
@@ -17293,6 +17295,8 @@ dependencies = [
  "zylos-memory-sync",
  "zylos-memory-system",
  "zylos-migracoes",
+ "zylos-modelo-falso",
+ "zylos-mods",
  "zylos-panel",
  "zylos-pensar",
  "zylos-personalities",
@@ -17516,6 +17520,26 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "zylos-mods"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "hex",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "toml 0.8.23",
+ "tracing",
+ "wasmtime",
+ "zylos-assinatura",
+ "zylos-ganchos",
 ]
 
 [[package]]

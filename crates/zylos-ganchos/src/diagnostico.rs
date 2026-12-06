@@ -517,6 +517,7 @@ mod tests {
             tempo_limite_s: None,
             se_falhar: None,
             pausa: false,
+            modulo: None,
             fonte: "teste.toml".to_string(),
         }
     }

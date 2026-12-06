@@ -30,6 +30,8 @@ zylos-browser = { workspace = true }
 zylos-regressao = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-ganchos = { workspace = true }
+zylos-mods = { workspace = true }
+zylos-assinatura = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-acp = { workspace = true }

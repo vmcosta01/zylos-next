@@ -31,6 +31,7 @@ mod login;
 mod mcp;
 mod mcp_login;
 mod mobile;
+mod mods;
 mod portao;
 mod prs;
 mod rastrear;
@@ -227,6 +228,8 @@ enum Commands {
         #[command(subcommand)]
         acao: execucao::ExecucaoAcao,
     },
+    /// Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
+    Mods(mods::ArgsMods),
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
@@ -425,6 +428,7 @@ async fn main() -> Result<()> {
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
+        Commands::Mods(a) => mods::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,

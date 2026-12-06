@@ -54,6 +54,7 @@ zylos-mcp-servidor = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-a2a = { workspace = true }
 zylos-ganchos = { workspace = true }
+zylos-mods = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }
