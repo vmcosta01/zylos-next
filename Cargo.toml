@@ -68,7 +68,7 @@ exclude = ["arquivo"]
 [workspace.package]
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.82"
+rust-version = "1.95"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/vmcosta/zylos-next"
 
@@ -100,7 +100,7 @@ tower = "0.5"
 tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
 
 # Database
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "fallible_uint"] }
 
 # CRDT (Fase 11.9 — ADR-012)
 yrs = "0.28"
@@ -129,6 +129,7 @@ tempfile = "3.12"
 zylos-memory-system = { path = "crates/zylos-memory-system" }
 zylos-live-comm = { path = "crates/zylos-live-comm" }
 zylos-verification = { path = "crates/zylos-verification" }
+zylos-panel = { path = "crates/zylos-panel" }
 zylos-sandbox = { path = "crates/zylos-sandbox" }
 zylos-skills = { path = "crates/zylos-skills" }
 zylos-documentos = { path = "crates/zylos-documentos" }

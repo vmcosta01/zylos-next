@@ -48,7 +48,7 @@ fn categoria(id: u64) -> &'static str {
     CATEGORIAS[((id * 31) % 5) as usize]
 }
 fn estoque(id: u64) -> u64 {
-    if id % 9 == 0 {
+    if id.is_multiple_of(9) {
         0
     } else {
         (id * 13) % 40
@@ -336,7 +336,7 @@ fn mediana(mut v: Vec<f64>) -> f64 {
     }
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let m = v.len() / 2;
-    if v.len() % 2 == 0 {
+    if v.len().is_multiple_of(2) {
         (v[m - 1] + v[m]) / 2.0
     } else {
         v[m]

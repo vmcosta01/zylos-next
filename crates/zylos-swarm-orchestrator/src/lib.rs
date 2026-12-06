@@ -596,7 +596,7 @@ impl SwarmOrchestrator {
             sql.push_str(" OFFSET ?");
         }
 
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         if let Some(ref state) = q.state {
             query = query.bind(state.to_string());
         }

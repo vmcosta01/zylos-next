@@ -604,6 +604,43 @@ async fn jornadas(
         erros.push(format!("rastro: {e}"));
     }
 
+    // F14.8: o livro de evidências com dados de verdade. A execução do `rastro` chamou a
+    // calculadora, e cada chamada de ferramenta vira uma entrada assinada. A tela mostra a
+    // entrada, "Verificar cadeia" diz que está íntegra e "Exportar JSONL" oferece o download.
+    let livro = async {
+        abrir_aba(s, "tab-evidence-ledger").await?;
+        s.esperar(
+            ".evidence-ledger-panel .timeline-step",
+            Duration::from_secs(15),
+        )
+        .await?;
+        esperar_texto(s, "matematica", Duration::from_secs(5)).await?;
+        clicar_botao(s, "Verificar cadeia").await?;
+        s.esperar(
+            ".evidence-ledger-panel .success-banner",
+            Duration::from_secs(10),
+        )
+        .await?;
+        esperar_texto(s, "Cadeia íntegra", Duration::from_secs(5)).await?;
+        clicar_botao(s, "Exportar JSONL").await?;
+        s.esperar(
+            ".evidence-ledger-panel a[download='evidencias.jsonl']",
+            Duration::from_secs(10),
+        )
+        .await?;
+        let _ = std::fs::write(saida.join("livro.png"), s.tela().await.unwrap_or_default());
+        if let Some(axe) = axe {
+            let v = acessibilidade(s, axe).await?;
+            if !v.is_empty() {
+                bail!("{}", v.join("; "));
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = livro.await {
+        erros.push(format!("livro: {e}"));
+    }
+
     // F23.8: trocar para inglês em Preferências recarrega a tela em inglês (módulo principal
     // e o `extras`), e voltar deixa tudo em português de novo.
     let idioma = async {

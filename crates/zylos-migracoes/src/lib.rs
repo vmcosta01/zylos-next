@@ -71,10 +71,15 @@ pub fn aplicar_sqlx<'a>(pool: &'a sqlx::SqlitePool, migracoes: &'a [&'a str]) ->
         conferir(atual, migracoes.len()).map_err(|e| sqlx::Error::Configuration(Box::new(e)))?;
         for (i, sql) in migracoes.iter().enumerate().skip(atual as usize) {
             let mut tx = pool.begin().await?;
-            sqlx::query(sql).execute(&mut *tx).await?;
-            sqlx::query(&format!("PRAGMA user_version = {};", i + 1))
+            sqlx::query(sqlx::AssertSqlSafe(*sql))
                 .execute(&mut *tx)
                 .await?;
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "PRAGMA user_version = {};",
+                i + 1
+            )))
+            .execute(&mut *tx)
+            .await?;
             tx.commit().await?;
         }
         Ok(migracoes.len() as i64)
@@ -144,7 +149,9 @@ pub fn aplicar_sqlx_nomeado<'a>(
         conferir(atual, migracoes.len()).map_err(|e| sqlx::Error::Configuration(Box::new(e)))?;
         for (i, sql) in migracoes.iter().enumerate().skip(atual as usize) {
             let mut tx = pool.begin().await?;
-            sqlx::query(sql).execute(&mut *tx).await?;
+            sqlx::query(sqlx::AssertSqlSafe(*sql))
+                .execute(&mut *tx)
+                .await?;
             sqlx::query(
                 "INSERT INTO zylos_migracoes (esquema, versao) VALUES (?, ?)
              ON CONFLICT(esquema) DO UPDATE SET versao = excluded.versao",
