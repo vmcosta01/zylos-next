@@ -17,6 +17,7 @@ pub mod computador;
 pub mod embutidas;
 pub mod fundo;
 pub mod grafo;
+pub mod http;
 pub mod idempotencia;
 pub mod lsp;
 pub mod retomada;
@@ -39,6 +40,7 @@ pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod openapi;
 pub mod pontos;
 pub mod previa;
 pub mod programa;
@@ -241,6 +243,11 @@ pub struct Contexto {
     pub pasta_trabalho: Option<PathBuf>,
     /// Nome do bot que chama (a memória é por bot).
     pub bot: Option<String>,
+    /// Segredos que `{{cofre:NOME}}` pode usar nesta execução (cofre do tenant e, no
+    /// tenant local, os da instalação). Vazio fora de uma execução de bot.
+    pub segredos: http::Segredos,
+    /// `[http]` do `bot.toml`: hosts que `http.*` alcança e segredos que pode mandar.
+    pub http: http::PoliticaHttp,
     /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
     pub tenant: Option<String>,
     /// Avisos de progresso de uma chamada longa (ex.: os passos de um agente remoto), que o
@@ -401,6 +408,9 @@ impl Registro {
         let mut r = Self::com_nativas();
         for f in web::todas_do_ambiente(ambiente) {
             r.registrar_arc(f).expect("web é válida");
+        }
+        for f in http::ferramentas(http::OpcoesHttp::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("http é válida");
         }
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");

@@ -17,6 +17,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`git`](#git) | 5 |
 | [`github`](#github) | 2 |
 | [`grafico`](#grafico) | 1 |
+| [`http`](#http) | 2 |
 | [`humano`](#humano) | 1 |
 | [`interface`](#interface) | 1 |
 | [`matematica`](#matematica) | 1 |
@@ -114,6 +115,13 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `grafico.criar` | leitura | `arquivo`, `csv`, `dados`, `serie`, `tipo`*, `titulo`, `x`*, `y`* | Cria um gráfico (barra, linha, area, dispersao ou pizza) que aparece no chat. Os dados vêm de 'dados' (lista de objetos), 'csv' (texto) ou 'arquivo' (CSV ou JSON do espaço de trabalho). 'x' e 'y' são nomes de coluna; 'y' deve ser numérica. |
+
+## http
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `http.ler` | rede, sai (egress) | `cabecalhos`, `consulta`, `url`* | Faz um GET numa API HTTP e devolve status e corpo (JSON formatado). Para páginas para ler, prefira web.ler. Segredos vão por nome, nunca por valor: {"Authorization": "Bearer {{cofre:NOME}}"} (só para os hosts liberados no bot). |
+| `http.requisitar` | escrita externa, sai (egress) | `cabecalhos`, `consulta`, `formulario`, `json`, `metodo`*, `texto`, `url`* | Chama uma API HTTP com qualquer método (POST, PUT, PATCH, DELETE...) e corpo JSON, formulário ou texto. Muda coisas fora daqui, por isso pede aprovação. Para só ler, use http.ler. Segredos por nome: {{cofre:NOME}}. |
 
 ## humano
 
