@@ -1311,8 +1311,15 @@ fn ganchos_do_bot(
     zylos_ganchos::Ganchos::carregar_estrito(&fontes, &ap)
 }
 
-/// Carrega os mods (F41) e liga os ganchos deles. Compilar wasm gasta CPU: roda fora do
-/// runtime. Sem mods (o comum), não muda nada.
+/// Os mods já carregados, por pasta de projeto (`None` = só os do usuário). Compilar wasm gasta
+/// CPU: cada execução reaproveita o gerente e só relê o que mudou no disco (`recarregar`).
+type CacheMods = std::sync::Mutex<
+    std::collections::HashMap<Option<std::path::PathBuf>, Arc<zylos_mods::Gerente>>,
+>;
+static MODS: std::sync::OnceLock<CacheMods> = std::sync::OnceLock::new();
+
+/// Carrega os mods (F41) e liga os ganchos deles. Roda fora do runtime (`spawn_blocking`).
+/// Sem mods (o comum), não muda nada.
 async fn juntar_mods(
     ganchos: zylos_ganchos::Ganchos,
     projeto: Option<std::path::PathBuf>,
@@ -1322,13 +1329,26 @@ async fn juntar_mods(
         Ok(r) => Arc::new(r),
         Err(_) => Arc::new(zylos_mods::SemRede),
     };
-    let carregado = tokio::task::spawn_blocking(move || {
-        zylos_mods::Gerente::carregar(zylos_mods::Opcoes {
-            casa,
-            projeto,
-            modo_seguro: false,
-            http,
-        })
+    let cache = MODS.get_or_init(Default::default);
+    let ja = cache.lock().ok().and_then(|c| c.get(&projeto).cloned());
+    let carregado = tokio::task::spawn_blocking(move || match ja {
+        Some(g) => {
+            let (avisos, _) = g.recarregar();
+            (g, avisos)
+        }
+        None => {
+            let (g, avisos) = zylos_mods::Gerente::carregar(zylos_mods::Opcoes {
+                casa,
+                projeto: projeto.clone(),
+                modo_seguro: false,
+                http,
+            });
+            let g = Arc::new(g);
+            if let Ok(mut c) = cache.lock() {
+                c.insert(projeto, g.clone());
+            }
+            (g, avisos)
+        }
     })
     .await;
     let Ok((gerente, avisos)) = carregado else {
@@ -1344,7 +1364,7 @@ async fn juntar_mods(
     }
     ganchos
         .juntar(dos_mods)
-        .com_wasm(Arc::new(zylos_mods::GerenteCompartilhado(Arc::new(gerente))))
+        .com_wasm(Arc::new(zylos_mods::GerenteCompartilhado(gerente)))
 }
 
 /// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que

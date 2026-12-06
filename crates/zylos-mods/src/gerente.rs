@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use async_trait::async_trait;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use tracing;
 
 use crate::aprovacao::{self, Aprovacoes, Situacao};
-use crate::caixa::{CaixaMod, ClienteHttp, Contexto, EstadoMod, SemRede};
-use crate::pacote::{self, Pacote};
+use crate::caixa::{CaixaMod, ClienteHttp, Contexto, EstadoMod};
+use crate::pacote;
 use zylos_assinatura::{Confianca, Vistos};
 use zylos_ganchos::{Entrada, Evento, ExecutorWasm, Gancho, Tipo};
 
@@ -52,15 +52,21 @@ pub struct Gerente {
     mods: RwLock<BTreeMap<String, Arc<Carregado>>>,
 }
 
+/// Modo seguro pedido por quem chamou, pela variável `ZYLOS_MODS_MODO_SEGURO` ou pelo arquivo
+/// `<casa>/mods-modo-seguro`.
+fn seguro_pedido(o: &Opcoes) -> bool {
+    o.modo_seguro
+        || matches!(
+            std::env::var("ZYLOS_MODS_MODO_SEGURO").as_deref(),
+            Ok("1") | Ok("sim") | Ok("true")
+        )
+        || o.casa.join("mods-modo-seguro").exists()
+}
+
 impl Gerente {
     pub fn carregar(o: Opcoes) -> (Gerente, Vec<String>) {
         let mut avisos = Vec::new();
-        let seguro_efetivo = o.modo_seguro
-            || matches!(
-                std::env::var("ZYLOS_MODS_MODO_SEGURO").as_deref(),
-                Ok("1") | Ok("sim") | Ok("true")
-            )
-            || o.casa.join("mods-modo-seguro").exists();
+        let seguro_efetivo = seguro_pedido(&o);
 
         if seguro_efetivo {
             avisos.push("modo seguro: nenhum mod carregado".to_string());
@@ -255,7 +261,16 @@ impl Gerente {
         let mut avisos = Vec::new();
         let mut acoes = Vec::new();
 
-        if self.modo_seguro() {
+        // O modo seguro vale na hora, mesmo para um gerente já carregado (o gateway guarda o
+        // gerente entre execuções): ligou, descarrega tudo; desligou, volta a carregar.
+        let seguro = seguro_pedido(&self.opcoes);
+        self.seguro.store(seguro, Ordering::SeqCst);
+        if seguro {
+            if let Ok(mut m) = self.mods.write() {
+                for nome in std::mem::take(&mut *m).into_keys() {
+                    acoes.push((nome, "removido"));
+                }
+            }
             avisos.push("modo seguro: nenhum mod carregado".to_string());
             return (avisos, acoes);
         }
@@ -408,7 +423,7 @@ impl Gerente {
     }
 
     pub fn desligar_todos(&self) -> std::io::Result<()> {
-        // Modo seguro em memória até reiniciar: `recarregar` também não carrega mais nada.
+        // Modo seguro já, em memória, e no arquivo (que `recarregar` também respeita).
         self.seguro.store(true, Ordering::SeqCst);
         {
             let mut guarda = self.mods.write().expect("lock envenenado");

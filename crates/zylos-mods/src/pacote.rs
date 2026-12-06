@@ -446,9 +446,11 @@ fn validar_caminho_relativo(c: &str, campo: &str) -> Result<(), ErroPacote> {
     if p.is_absolute() {
         return Err(ErroPacote::Invalido(format!("{} absoluto: '{}'", campo, c)));
     }
-    if !p
-        .components()
-        .all(|x| matches!(x, std::path::Component::Normal(_)))
+    // `Path::components` some com os "." do meio: confere os pedaços do texto também.
+    if c.split('/').any(|x| x.is_empty() || x == ".")
+        || !p
+            .components()
+            .all(|x| matches!(x, std::path::Component::Normal(_)))
     {
         return Err(ErroPacote::Invalido(format!("{} inválido: '{}'", campo, c)));
     }
@@ -553,12 +555,16 @@ versao = 1
 
     #[test]
     fn hash_independe_de_ordem() {
-        let mut a = Permissoes::default();
-        a.rede = vec!["b.com".into(), "a.com".into()];
-        a.tela = vec!["faixa".into(), "painel".into()];
-        let mut b = Permissoes::default();
-        b.rede = vec!["a.com".into(), "b.com".into()];
-        b.tela = vec!["painel".into(), "faixa".into()];
+        let mut a = Permissoes {
+            rede: vec!["b.com".into(), "a.com".into()],
+            tela: vec!["faixa".into(), "painel".into()],
+            ..Default::default()
+        };
+        let b = Permissoes {
+            rede: vec!["a.com".into(), "b.com".into()],
+            tela: vec!["painel".into(), "faixa".into()],
+            ..Default::default()
+        };
         assert_eq!(a.hash(), b.hash());
         a.comandos.push("hora".into());
         assert_ne!(a.hash(), b.hash());

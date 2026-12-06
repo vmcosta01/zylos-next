@@ -22,7 +22,11 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
             "crates/zylos-sandbox/tests/plugins",
             "zylos_plugin_",
         ),
-        ("crates/zylos-mods/exemplos", "crates/zylos-mods/tests/mods", "zylos_mod_"),
+        (
+            "crates/zylos-mods/exemplos",
+            "crates/zylos-mods/tests/mods",
+            "zylos_mod_",
+        ),
     ] {
         compilar_pasta(base, destino, prefixo, conferir, &mut desatualizados)?;
     }

@@ -2,12 +2,11 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::json;
 use tempfile::tempdir;
-use zylos_assinatura::{Chave, Confianca, Vistos};
+use zylos_assinatura::Chave;
 use zylos_ganchos::{Entrada, Evento, ExecutorWasm, Tipo};
 use zylos_mods::aprovacao::ARQUIVO_APROVACOES;
-use zylos_mods::pacote::{ler_pasta, API_ATUAL};
+use zylos_mods::pacote::ler_pasta;
 use zylos_mods::{validar_pasta, Aprovacoes, Gerente, GerenteCompartilhado, Opcoes, SemRede};
 
 const WASM_BYTES: &[u8] = include_bytes!("mods/guarda.wasm");

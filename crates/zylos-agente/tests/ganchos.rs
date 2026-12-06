@@ -495,7 +495,9 @@ async fn enviar_mensagem_reescreve_e_inicio_turno_da_contexto() {
     let e = a.executar(pedido(), CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert_eq!(e.tarefa, "faça [escondido]");
-    assert!(e.mensagens.contains(&Mensagem::usuario("faça [escondido]".to_string())));
+    assert!(e
+        .mensagens
+        .contains(&Mensagem::usuario("faça [escondido]".to_string())));
     assert!(!e.mensagens.contains(&Mensagem::usuario("faça".to_string())));
     assert!(e
         .mensagens

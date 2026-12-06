@@ -208,7 +208,7 @@ fn panico_armadilha_e_chamada_seguinte_funciona() {
 
 #[test]
 fn estado_desabilitado() {
-    let (caixa, mut pacote) = carregar_guarda();
+    let (_, mut pacote) = carregar_guarda();
     pacote.permissoes.estado = false;
     let caixa = CaixaMod::de_bytes(
         include_bytes!("mods/guarda.wasm"),
