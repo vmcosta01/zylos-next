@@ -376,7 +376,10 @@ mod tests {
         }
 
         let tempdir = tempfile::tempdir().expect("falha ao criar tempdir");
-        let fake_gateway = tempdir.path().join("zylos-gateway");
+        // Caminho canônico: no macOS o tempdir fica em /var, que é link para /private/var,
+        // e o sistema devolve o executável pelo caminho real.
+        let pasta = std::fs::canonicalize(tempdir.path()).expect("tempdir canônico");
+        let fake_gateway = pasta.join("zylos-gateway");
         std::fs::copy("/bin/sleep", &fake_gateway).expect("falha ao copiar /bin/sleep");
 
         // Torna executável (copia deve preservar, mas garantimos)
