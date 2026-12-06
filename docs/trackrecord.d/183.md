@@ -1,0 +1,5 @@
+### 2026-12-03 — F33 trilha D, PR 1: selo do separado (O6) e revisão à parte de teste editado (O2)
+
+- D.2 (O6) 🟡: `zylos_evolucao::trilha_d`. O minerador refaz o selo (`~/.zylos/evolucao/heldout.selo`, sha256 dos nomes e conteúdos) sempre que grava no separado; `ReplayHermetico::carregar`, `saude` e o próprio minerador conferem o selo antes e recusam se o separado mudou por fora (ou tem casos sem selo).
+- D.1 (O2) 🟡: `revisao_exigida` lê o diff (`git diff --name-status`): teste que já existia modificado, apagado ou renomeado (pasta `tests/`, `testes.rs`, `*_test.rs`, `regressao/casos/`, casos da evolução) exige revisão à parte, nunca em lote; teste novo não. Acrescentar um teste num arquivo de testes que já existe também conta (de propósito: o arquivo mudou). `zylos evolucao revisao [--base origin/master]` mostra o veredito e sai com código 2 quando a revisão é à parte. Rodado neste repositório contra o master com o lote 4b: acusou os 2 arquivos de teste existentes que ele estendeu.
+- Falta para ✅: ligar o O2 ao fluxo de PR da trilha D (PR 2, caçador noturno).

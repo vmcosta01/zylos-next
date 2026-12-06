@@ -37,6 +37,13 @@ pub enum EvolucaoAcao {
         #[arg(long, default_value = "1")]
         k: u32,
     },
+    /// Trilha D (O2): diz se a mudança deste repositório mexe em teste que já existia e por
+    /// isso exige revisão à parte (sai com código 2 nesse caso)
+    Revisao {
+        /// Base da comparação (git diff --name-status BASE...HEAD)
+        #[arg(long, default_value = "origin/master")]
+        base: String,
+    },
     /// Desfaz um commit, tudo que mudou sozinho hoje (--hoje) ou desde um dia (--desde)
     Desfazer {
         commit: Option<String>,
@@ -199,6 +206,23 @@ pub fn texto_saude(v: &Value) -> String {
     s
 }
 
+/// O veredito da O2 em palavras.
+pub fn texto_revisao(r: &zylos_evolucao::trilha_d::Revisao) -> String {
+    match r {
+        zylos_evolucao::trilha_d::Revisao::Normal => {
+            "nenhum teste existente mudou: pode ir com os outros PRs\n".into()
+        }
+        zylos_evolucao::trilha_d::Revisao::Isolada { testes } => format!(
+            "mexe em {} teste(s) que já existia(m): revisão à parte, nunca em lote\n{}",
+            testes.len(),
+            testes
+                .iter()
+                .map(|t| format!("  {t}\n"))
+                .collect::<String>()
+        ),
+    }
+}
+
 /// Uma linha por commit.
 pub fn linhas_historico(v: &Value) -> String {
     let mut s = String::new();
@@ -293,6 +317,32 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             let t = texto_saude(&v["saude"]);
             (v, t)
         }
+        EvolucaoAcao::Revisao { base } => {
+            let saida = std::process::Command::new("git")
+                .args(["diff", "--name-status", &format!("{}...HEAD", base.trim())])
+                .output()
+                .context("não deu para rodar o git")?;
+            if !saida.status.success() {
+                bail!(
+                    "git diff falhou: {}",
+                    String::from_utf8_lossy(&saida.stderr).trim()
+                );
+            }
+            let diff = zylos_evolucao::trilha_d::diff_de_name_status(&String::from_utf8_lossy(
+                &saida.stdout,
+            ));
+            let r = zylos_evolucao::trilha_d::revisao_exigida(&diff);
+            let t = texto_revisao(&r);
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&r)?);
+            } else {
+                print!("{t}");
+            }
+            if !r.aceita_lote() {
+                std::process::exit(2);
+            }
+            return Ok(());
+        }
         EvolucaoAcao::Desfazer {
             commit,
             hoje,
@@ -378,6 +428,19 @@ mod testes {
             .unwrap()
             .starts_with("2026-12-02T00:00:00"));
         assert!(meia_noite_local("02/12").is_err());
+    }
+
+    #[test]
+    fn revisao_em_palavras() {
+        use zylos_evolucao::trilha_d::Revisao;
+        assert!(texto_revisao(&Revisao::Normal).contains("pode ir"));
+        let t = texto_revisao(&Revisao::Isolada {
+            testes: vec!["a/tests/x.rs".into()],
+        });
+        assert!(
+            t.contains("revisão à parte") && t.contains("  a/tests/x.rs"),
+            "{t}"
+        );
     }
 
     #[test]

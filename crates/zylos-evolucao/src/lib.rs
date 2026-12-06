@@ -13,6 +13,7 @@
 //! - F36 (lições do harness2): [`seletor`] (36.1), [`isolamento`] (36.3), [`contabilidade`]
 //!   (36.6); juiz que falha não pune o candidato (36.2, em [`portao`]); teto por laço (36.5,
 //!   [`OrcamentoLaco`]).
+//! - [`trilha_d`]: selo do conjunto separado (O6) e revisão isolada de teste editado (O2).
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
 //!
@@ -64,6 +65,7 @@ pub mod retomada;
 pub mod revisor;
 pub mod seletor;
 pub mod superficie;
+pub mod trilha_d;
 pub mod vetos;
 
 pub use autonomia::{Acao, Decisao, Exigencia, Nivel, Politica};
