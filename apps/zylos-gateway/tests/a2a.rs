@@ -16,6 +16,11 @@ use zylos_gateway::execucoes_api::ExecucoesState;
 use zylos_gateway::precos::Precos;
 use zylos_pensar::Config;
 
+/// O resultado da ferramenta sem a linha do recibo (F35.1), como o modelo falso o repete.
+fn sem_recibo(t: &str) -> &str {
+    t.split("\nrecibo zylos: ").next().unwrap_or(t)
+}
+
 /// Provedor falso: `/v1` pede a calculadora e responde "Dá <resultado>."; `/pergunta` pede
 /// `humano.perguntar` e depois repete a resposta.
 async fn subir_provedor() -> String {
@@ -25,7 +30,7 @@ async fn subir_provedor() -> String {
             post(|Json(c): Json<Value>| async move {
                 let ultima = c["messages"].as_array().unwrap().last().unwrap().clone();
                 if ultima["role"] == "tool" {
-                    return Json(json!({"choices": [{"message": {"content": format!("Dá {}.", ultima["content"].as_str().unwrap())}, "finish_reason": "stop"}]}));
+                    return Json(json!({"choices": [{"message": {"content": format!("Dá {}.", sem_recibo(ultima["content"].as_str().unwrap()))}, "finish_reason": "stop"}]}));
                 }
                 Json(json!({"choices": [{"message": {"content": null, "tool_calls": [{"id": "c1", "type": "function",
                     "function": {"name": "matematica__calcular", "arguments": "{\"expressao\":\"(17*23)+sqrt(144)\"}"}}]},
