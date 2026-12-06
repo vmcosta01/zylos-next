@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::pacote::{self, Pacote};
+use crate::pacote::Pacote;
 use zylos_assinatura::{Confianca, Manifesto, Vistos};
 
 pub const ARQUIVO_APROVACOES: &str = "mods-aprovados.json";
@@ -48,10 +48,13 @@ impl Aprovacoes {
                 }
             }
         };
-        let por_nome: BTreeMap<String, Aprovado> = match serde_json::from_str(&dados) {
-            Ok(m) => m,
-            Err(_) => BTreeMap::new(),
-        };
+        // Ilegível: guarda uma cópia antes de começar do zero (a próxima aprovação
+        // sobrescreveria o arquivo e as aprovações antigas sumiriam sem rastro).
+        let por_nome: BTreeMap<String, Aprovado> =
+            serde_json::from_str(&dados).unwrap_or_else(|_| {
+                let _ = fs::rename(caminho, caminho.with_extension("json.ilegivel"));
+                BTreeMap::new()
+            });
         Self {
             caminho: Some(caminho.to_path_buf()),
             por_nome,
@@ -116,9 +119,13 @@ impl Aprovacoes {
             fs::create_dir_all(pai).map_err(|e| e.to_string())?;
         }
 
-        let tmp = caminho.with_extension("tmp");
-        fs::write(&tmp, json.as_bytes()).map_err(|e| e.to_string())?;
-        fs::rename(&tmp, caminho).map_err(|e| e.to_string())?;
+        // Temporário por processo: dois zylos aprovando juntos não escrevem no mesmo arquivo.
+        let tmp = caminho.with_extension(format!("tmp-{}", std::process::id()));
+        let r = fs::write(&tmp, json.as_bytes()).and_then(|_| fs::rename(&tmp, caminho));
+        if let Err(e) = r {
+            let _ = fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
 
         Ok(())
     }
@@ -191,7 +198,7 @@ mod testes {
     }
 
     fn ler(pasta: &Path) -> Pacote {
-        pacote::ler_pasta(pasta).unwrap()
+        crate::pacote::ler_pasta(pasta).unwrap()
     }
 
     #[test]

@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
 use async_trait::async_trait;
@@ -47,7 +48,7 @@ struct Carregado {
 
 pub struct Gerente {
     opcoes: Opcoes,
-    seguro: bool,
+    seguro: AtomicBool,
     mods: RwLock<BTreeMap<String, Arc<Carregado>>>,
 }
 
@@ -66,7 +67,7 @@ impl Gerente {
             return (
                 Gerente {
                     opcoes: o,
-                    seguro: true,
+                    seguro: AtomicBool::new(true),
                     mods: RwLock::new(BTreeMap::new()),
                 },
                 avisos,
@@ -135,6 +136,14 @@ impl Gerente {
                     continue;
                 }
             };
+            if pacote.nome != *nome {
+                avisos.push(format!(
+                    "mod {}: a pasta precisa ter o nome do mod ({})",
+                    pasta.display(),
+                    pacote.nome
+                ));
+                continue;
+            }
 
             let mut vistos = Vistos::do_arquivo(&caminho_vistos);
             if let Err(e) =
@@ -143,8 +152,6 @@ impl Gerente {
                 avisos.push(format!("mod {}: {}", pasta.display(), e));
                 continue;
             }
-            // Salva vistos atualizados após conferir
-            // Assumindo que Vistos tem método de salvar ou é feito ao drop; se não, ignoramos aqui conforme spec.
 
             let caixa_res = CaixaMod::carregar(pasta, pacote);
             let caixa = match caixa_res {
@@ -182,7 +189,7 @@ impl Gerente {
         (
             Gerente {
                 opcoes: o,
-                seguro: false,
+                seguro: AtomicBool::new(false),
                 mods: RwLock::new(mods_carregados),
             },
             avisos,
@@ -190,7 +197,7 @@ impl Gerente {
     }
 
     pub fn modo_seguro(&self) -> bool {
-        self.seguro
+        self.seguro.load(Ordering::SeqCst)
     }
 
     pub fn lista(&self) -> Vec<InfoMod> {
@@ -248,7 +255,7 @@ impl Gerente {
         let mut avisos = Vec::new();
         let mut acoes = Vec::new();
 
-        if self.seguro {
+        if self.modo_seguro() {
             avisos.push("modo seguro: nenhum mod carregado".to_string());
             return (avisos, acoes);
         }
@@ -327,6 +334,14 @@ impl Gerente {
                     continue;
                 }
             };
+            if pacote.nome != *nome {
+                avisos.push(format!(
+                    "mod {}: a pasta precisa ter o nome do mod ({})",
+                    pasta.display(),
+                    pacote.nome
+                ));
+                continue;
+            }
 
             let mut vistos = Vistos::do_arquivo(&caminho_vistos);
             if let Err(e) =
@@ -393,11 +408,12 @@ impl Gerente {
     }
 
     pub fn desligar_todos(&self) -> std::io::Result<()> {
+        // Modo seguro em memória até reiniciar: `recarregar` também não carrega mais nada.
+        self.seguro.store(true, Ordering::SeqCst);
         {
             let mut guarda = self.mods.write().expect("lock envenenado");
             guarda.clear();
         }
-        // Marca modo seguro em memória até reiniciar (não temos flag mutável sem interior mutability extra, mas limpamos os mods)
         let caminho = self.opcoes.casa.join("mods-modo-seguro");
         if let Some(pai) = caminho.parent() {
             fs::create_dir_all(pai)?;

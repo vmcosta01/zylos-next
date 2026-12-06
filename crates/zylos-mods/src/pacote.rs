@@ -152,6 +152,17 @@ pub fn ler_pasta(pasta: &Path) -> Result<Pacote, ErroPacote> {
             pacote.wasm
         )));
     }
+    // Um link simbólico dentro da pasta não pode apontar o wasm para fora dela.
+    let dentro = match (pasta.canonicalize(), wasm.canonicalize()) {
+        (Ok(base), Ok(w)) => w.starts_with(base),
+        _ => false,
+    };
+    if !dentro {
+        return Err(ErroPacote::Invalido(format!(
+            "o arquivo wasm '{}' fica fora da pasta do mod",
+            pacote.wasm
+        )));
+    }
     Ok(pacote)
 }
 
@@ -434,6 +445,12 @@ fn validar_caminho_relativo(c: &str, campo: &str) -> Result<(), ErroPacote> {
     let p = PathBuf::from(c);
     if p.is_absolute() {
         return Err(ErroPacote::Invalido(format!("{} absoluto: '{}'", campo, c)));
+    }
+    if !p
+        .components()
+        .all(|x| matches!(x, std::path::Component::Normal(_)))
+    {
+        return Err(ErroPacote::Invalido(format!("{} inválido: '{}'", campo, c)));
     }
     Ok(())
 }

@@ -136,7 +136,12 @@ impl Host for EstadoStore {
         match self.ctx.http.pedir(&m, &url, &corpo) {
             Ok((status, resp_corpo)) => {
                 let cortado = if resp_corpo.len() > MAX_ARQUIVO {
-                    resp_corpo[..MAX_ARQUIVO].to_string()
+                    // Corta numa fronteira de caractere (fatiar no meio de um UTF-8 dá pânico).
+                    let mut fim = MAX_ARQUIVO;
+                    while !resp_corpo.is_char_boundary(fim) {
+                        fim -= 1;
+                    }
+                    resp_corpo[..fim].to_string()
                 } else {
                     resp_corpo
                 };
@@ -204,12 +209,16 @@ impl Host for EstadoStore {
             return Err("caminho resolve para fora da pasta permitida".to_string());
         }
 
-        let meta = std::fs::metadata(&arq_canon).map_err(|e| e.to_string())?;
-        if meta.len() as usize > MAX_ARQUIVO {
+        // Lê no máximo MAX_ARQUIVO + 1 bytes (o arquivo pode crescer entre conferir e ler).
+        use std::io::Read;
+        let f = std::fs::File::open(&arq_canon).map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        f.take(MAX_ARQUIVO as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_ARQUIVO {
             return Err("arquivo maior que o limite permitido".to_string());
         }
-
-        let bytes = std::fs::read(&arq_canon).map_err(|e| e.to_string())?;
         String::from_utf8(bytes).map_err(|_| "arquivo não é utf-8 válido".to_string())
     }
 

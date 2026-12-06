@@ -14,12 +14,11 @@ impl Guest for Guarda {
     }
 
     fn evento(tipo: String, entrada: String) -> Result<String, String> {
-        incrementar_contador();
-
         let valor: Value = match serde_json::from_str(&entrada) {
             Ok(v) => v,
             Err(_) => return Err("entrada não é JSON".to_string()),
         };
+        incrementar_contador();
 
         match tipo.as_str() {
             "gancho" => tratar_gancho(&valor),
