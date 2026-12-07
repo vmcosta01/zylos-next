@@ -134,6 +134,8 @@ pub async fn minerar(
     pastas: &Pastas,
     r: &Regras,
 ) -> Result<Mineracao, String> {
+    // O6: não grava por cima de um separado mexido fora do minerador.
+    crate::trilha_d::conferir_selo(pastas)?;
     let mut rel = Mineracao {
         execucoes: execucoes.len(),
         ..Default::default()
@@ -213,6 +215,10 @@ pub async fn minerar(
             suporte: g.quantidade,
         });
     }
+    if rel.novos.iter().any(|n| n.separado) {
+        crate::trilha_d::selar(pastas)
+            .map_err(|e| format!("gravou o separado mas não conseguiu selar: {e}"))?;
+    }
     Ok(rel)
 }
 
@@ -223,8 +229,11 @@ pub struct ReplayHermetico {
 }
 
 impl ReplayHermetico {
-    /// Carrega os casos conhecidos e os separados. Pasta que não existe = nenhum caso.
+    /// Carrega os casos conhecidos e os separados (só com o selo do separado em dia, O6).
+    /// Pasta que não existe = nenhum caso.
     pub fn carregar(pastas: &Pastas) -> Result<(Self, Vec<CasoAval>), String> {
+        // O6: o separado tem de ser o que o minerador gravou.
+        crate::trilha_d::conferir_selo(pastas)?;
         let mut s = Self::default();
         let mut avals = Vec::new();
         for (pasta, lado) in [(pasta_casos(pastas), false), (pastas.heldout(), true)] {

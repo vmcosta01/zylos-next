@@ -37,6 +37,13 @@ pub enum EvolucaoAcao {
         #[arg(long, default_value = "1")]
         k: u32,
     },
+    /// Trilha D (O2): diz se a mudança deste repositório mexe em teste que já existia e por
+    /// isso exige revisão à parte (sai com código 2 nesse caso)
+    Revisao {
+        /// Base da comparação (git diff --name-status BASE...HEAD)
+        #[arg(long, default_value = "origin/master")]
+        base: String,
+    },
     /// Desfaz um commit, tudo que mudou sozinho hoje (--hoje) ou desde um dia (--desde)
     Desfazer {
         commit: Option<String>,
@@ -199,6 +206,62 @@ pub fn texto_saude(v: &Value) -> String {
     s
 }
 
+/// Arquivos `.rs` de código (não de teste) modificados cujo módulo `#[cfg(test)]` teve linhas
+/// alteradas ou apagadas em `BASE...HEAD`.
+fn testes_embutidos_mexidos(
+    base: &str,
+    diff: &[zylos_evolucao::trilha_d::ArquivoMudado],
+) -> Result<Vec<String>> {
+    use zylos_evolucao::trilha_d::{e_teste, mexe_no_modulo_de_teste, Alteracao};
+    let git = |args: &[&str]| -> Result<String> {
+        let s = std::process::Command::new("git")
+            .args(args)
+            .output()
+            .context("não deu para rodar o git")?;
+        if !s.status.success() {
+            bail!(
+                "git {} falhou: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&s.stderr).trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&s.stdout).into_owned())
+    };
+    let raiz = git(&["merge-base", base, "HEAD"])?.trim().to_string();
+    let mut achados = vec![];
+    for a in diff {
+        if a.alteracao != Alteracao::Modificado
+            || !a.caminho.ends_with(".rs")
+            || e_teste(&a.caminho)
+        {
+            continue;
+        }
+        let antes = git(&["show", &format!("{raiz}:{}", a.caminho)])?;
+        let d = git(&["diff", "-U0", &format!("{base}...HEAD"), "--", &a.caminho])?;
+        if mexe_no_modulo_de_teste(&antes, &d) {
+            achados.push(a.caminho.clone());
+        }
+    }
+    Ok(achados)
+}
+
+/// O veredito da O2 em palavras.
+pub fn texto_revisao(r: &zylos_evolucao::trilha_d::Revisao) -> String {
+    match r {
+        zylos_evolucao::trilha_d::Revisao::Normal => {
+            "nenhum teste existente mudou: pode ir com os outros PRs\n".into()
+        }
+        zylos_evolucao::trilha_d::Revisao::Isolada { testes } => format!(
+            "mexe em {} teste(s) que já existia(m): revisão à parte, nunca em lote\n{}",
+            testes.len(),
+            testes
+                .iter()
+                .map(|t| format!("  {t}\n"))
+                .collect::<String>()
+        ),
+    }
+}
+
 /// Uma linha por commit.
 pub fn linhas_historico(v: &Value) -> String {
     let mut s = String::new();
@@ -293,6 +356,35 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             let t = texto_saude(&v["saude"]);
             (v, t)
         }
+        EvolucaoAcao::Revisao { base } => {
+            let saida = std::process::Command::new("git")
+                .args(["diff", "--name-status", &format!("{}...HEAD", base.trim())])
+                .output()
+                .context("não deu para rodar o git")?;
+            if !saida.status.success() {
+                bail!(
+                    "git diff falhou: {}",
+                    String::from_utf8_lossy(&saida.stderr).trim()
+                );
+            }
+            let diff = zylos_evolucao::trilha_d::diff_de_name_status(&String::from_utf8_lossy(
+                &saida.stdout,
+            ));
+            let embutidos = testes_embutidos_mexidos(base.trim(), &diff)?;
+            let r = zylos_evolucao::trilha_d::revisao_com_embutidos(&diff, &embutidos);
+            let t = texto_revisao(&r);
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&r)?);
+            } else {
+                print!("{t}");
+            }
+            // `exit` não esvazia o buffer da saída: sem isto, num pipe o veredito se perde.
+            std::io::Write::flush(&mut std::io::stdout())?;
+            if !r.aceita_lote() {
+                std::process::exit(2);
+            }
+            return Ok(());
+        }
         EvolucaoAcao::Desfazer {
             commit,
             hoje,
@@ -378,6 +470,19 @@ mod testes {
             .unwrap()
             .starts_with("2026-12-02T00:00:00"));
         assert!(meia_noite_local("02/12").is_err());
+    }
+
+    #[test]
+    fn revisao_em_palavras() {
+        use zylos_evolucao::trilha_d::Revisao;
+        assert!(texto_revisao(&Revisao::Normal).contains("pode ir"));
+        let t = texto_revisao(&Revisao::Isolada {
+            testes: vec!["a/tests/x.rs".into()],
+        });
+        assert!(
+            t.contains("revisão à parte") && t.contains("  a/tests/x.rs"),
+            "{t}"
+        );
     }
 
     #[test]

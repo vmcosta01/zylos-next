@@ -16885,6 +16885,7 @@ dependencies = [
  "zylos-assinatura",
  "zylos-browser",
  "zylos-evidence-ledger",
+ "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-mods",

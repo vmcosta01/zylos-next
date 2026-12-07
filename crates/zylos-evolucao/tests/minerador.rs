@@ -121,3 +121,33 @@ async fn replay_recusa_candidato_e_pasta_vazia_da_zero_casos() {
     let e = av.rodar(&caso, Some(&c)).await.unwrap_err();
     assert!(e.motivo.contains("modelo"), "{e}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn separado_mexido_fora_do_minerador_trava_avaliacao() {
+    use zylos_evolucao::trilha_d::{conferir_selo, selar};
+    let dir = tempfile::tempdir().unwrap();
+    let pastas = Pastas::na_casa(dir.path());
+    // Vazio e sem selo: primeira vez, ok.
+    conferir_selo(&pastas).unwrap();
+    // Caso posto à mão no separado, sem selo: recusa.
+    let h = pastas.heldout();
+    std::fs::create_dir_all(&h).unwrap();
+    let caso = carregar_casos(&pasta_padrao()).unwrap().remove(0).1;
+    let arq = h.join("x.json");
+    std::fs::write(&arq, serde_json::to_string(&caso).unwrap()).unwrap();
+    assert!(ReplayHermetico::carregar(&pastas).is_err());
+    // Selado (como o minerador faz), passa; mexido depois, recusa de novo.
+    selar(&pastas).unwrap();
+    assert!(ReplayHermetico::carregar(&pastas).is_ok());
+    std::fs::write(&arq, serde_json::to_string(&caso).unwrap() + " ").unwrap();
+    let e = saude(&pastas, 1).await.unwrap_err();
+    assert!(e.contains("mudou fora do minerador"), "{e}");
+    let m = minerar(
+        &[],
+        &zylos_ferramentas::Registro::novo(),
+        &pastas,
+        &Regras::default(),
+    )
+    .await;
+    assert!(m.is_err());
+}
