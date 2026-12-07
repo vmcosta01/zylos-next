@@ -492,6 +492,7 @@ pub fn run() {
             comandos::status,
             comandos::reiniciar_gateway,
             comandos::definir_celular,
+            comandos::aprovar_pr,
             comandos::abrir_pasta_logs,
             comandos::abrir_pasta_dados,
             comandos::config_desktop,

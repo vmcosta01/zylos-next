@@ -1859,3 +1859,44 @@ Método: lista de tarefas pequenas; cada tarefa numa conversa nova da GhostCLI (
 - ✅ **Método** (subagent-driven): cada tarefa numa conversa nova do GhostCLI; gravações e portes escritos por modelos via GhostCLI; revisão independente por outro modelo (diferente do escritor) depois de cada tarefa (2 rodadas em docx e pptx, 2 no xlsx). Achados conferidos no código antes de aplicar: os errados foram descartados com motivo (ex.: parágrafos vazios de célula, `json.dumps` e modos fora do contrato).
 - 🟡 **Pendente**: portar imagens/gráficos do pptx e tabelas/gráficos do xlsx; ligar os plugins ao catálogo de skills do zylos.
 - Evidência: `cargo test -p zylos-assimilator --features wasm --test hermes_lote2 --test hermes_lote1` (8 testes ok); testes nativos de cada plugin contra a gravação; `cargo xtask plugins --conferir`; `cargo xtask deriva` sem deriva nova.
+
+### 2026-12-05 — #125: layout novo do cockpit no estilo de app de conversa (23.10)
+
+Linhas do TRACKRECORD que este PR muda (movidas para cá pela regra da fila; aplicar ao juntar):
+
+| 23.10 | Layout novo (estilo app de conversa) | ✅ | #125 | Pedido do Victor em 02/12, aprovado pelo cartão depois do protótipo e da tabela `onde-fica-cada-tela.md`. Lateral de altura total: Nova conversa, Buscar (Ctrl+K), 5 atalhos (Chat, Caixa de entrada, Projetos, Agentes, Evolução), Conversas por agente, as 7 áreas que abrem as subtelas ali mesmo (todas as 44 telas visíveis, as 6 experimentais com "beta"; o "Modo avançado" deixou de esconder telas), Spaces e Preferências/tema no rodapé; número de aprovações pendentes na Caixa de entrada e em Aprovações. Chat com coluna central, resposta do agente em markdown (`pulldown-cmark`, HTML cru vira texto, links só http/https/mailto) e caixa grande; sem conversa, saudação e caixa no meio. Projetos, Evolução e Preferências com cabeçalho de página e listas; cabeçalho reduzido a status e login; versão em Preferências → Sobre. Paleta quente (matiz 75) só em `design-tokens.css`; estilos novos em `casca.css`, `chat.css` e `paineis.css`. Ideias do Hermes Agent (pesquisa no código com o espectro): comandos com barra no chat saídos de um registro só (`comandos.rs`: `/projetos`, `/aprovacoes`, `/nova`…) e painel de atalhos (Ctrl+/). Celular: o botão "Menu" da barra de baixo abre a mesma lateral por cima da tela | 277 testes do cockpit (novos: `markdown_vira_html_sem_html_cru`, 4 de `comandos`, `ctrl_barra_abre_os_atalhos`, `por_chave_volta_a_mesma_aba`). Navegador com gateway real e provedor falso (Playwright, 1440×900 e 390×844, claro e escuro): `/proj` + Enter abriu Projetos, Ctrl+/ abriu e Esc fechou o painel, Sobre mostrou `v1.0.0`, as 44 telas no DOM, o Menu do celular abriu a lateral e fechou ao escolher Projetos. O teste de navegador (23.4) passa a abrir todas as áreas antes de percorrer as abas. Rust: ok |
+
+### 2026-12-02 — 23.10: layout novo do cockpit (#125)
+
+- Victor pediu um visual mais próximo de um app de conversa e perguntou se alguma função tinha sumido. A tabela das 44 telas (`/mnt/project-files/redesenho-cockpit/onde-fica-cada-tela.md`) mostrou que nenhuma sumiu; a lateral passou a mostrar as 7 áreas abertas no lugar. Aprovado pelo cartão às 21:25Z.
+- Do Hermes Agent vieram os comandos com barra e o painel de atalhos; juntar telas irmãs em abas e os estados padrão de carregando/vazio/erro ficam como próximos passos.
+
+### 2026-12-03 — 19.E1: versão de teste assinada publicada (v1.1.0-beta.3)
+
+- Victor publicou a `v1.1.0-beta.3` depois do #101. O workflow Release terminou verde e o release tem os instaladores `x64-setup.exe`, `arm64-setup.exe` e o AppImage, cada um com o seu `.sig`, e o `latest.json` com `windows-x86_64`, `windows-aarch64` e `linux-x86_64`.
+- As três assinaturas foram conferidas com a chave pública do `tauri.conf.json` (`minisign-verify`, o mesmo que o atualizador usa): todas válidas. A do `latest.json` é a mesma do `.sig` de cada arquivo.
+- O "Deploy Production" que roda em toda tag falha no "Pre-Deploy Validation" desde a v1.0.0; não tem relação com o app desktop.
+
+
+Revisão separada (2026-12-05): o código foi escrito por modelos Anthropic; revisado por claude-fable-5.2 (claude-opus-5-5 onde o Fable não respondeu) via GhostCLI, uma conversa nova por parte do diff. Cada apontamento foi conferido no código: os falsos (o código já tratava o caso, nomes em hash, linhas que não existem, erros de compilação que o build não mostra) foram descartados. Nenhum apontamento se confirmou no código; nada a corrigir.
+
+### 2026-12-06 — #125: código principal do cockpit de volta abaixo de 1 MB
+
+- Com o layout novo e o master juntado, o código principal ficou com 1,07 MB comprimido, acima da meta de 1 MB (o teste "WASM Size Check" falhou). Habilidades, Evolução, Avaliações, Rastreios, Tokens e Documentos passaram para o módulo `extras`, que só carrega quando a tela é aberta, como as outras telas secundárias. Medido aqui: principal 1.028.760 bytes em gzip (antes 1.123.437) e `extras` 827.216. As 6 telas abriram no navegador pela lateral, sem erro na página. 314 testes do cockpit ok; clippy do wasm limpo.
+
+### 2026-12-06 — #125: master do lote 6 juntado
+
+- Conflitos resolvidos com o F37.26 (editar mensagem, refazer com versões, conversa temporária), o F39.76 (abas sem rota no gateway somem) e os ícones. No layout novo: "Editar" ao lado da mensagem da pessoa (o campo de edição não usa a classe do campo principal, de que os testes dependem), "Refazer" e as setas de versão na resposta do agente, botão "Temporária" no topo da conversa e aviso no começo dela; as áreas da lateral e a contagem de cada uma escondem as abas que o gateway não tem. Prévia do app e perguntas dos servidores MCP entram na coluna da conversa. As telas já movidas para o módulo `extras` pelo master (Fluxos, Tokens, Documentos, Avaliações, Rastreios) não ficaram duplicadas.
+- Conferido: 337 testes do cockpit, clippy do wasm limpo, ícones em dia (`xtask icones --conferir`), módulo principal com 1.041.287 bytes em gzip (limite 1.048.576). No navegador, com o gateway compilado deste branch e um provedor falso: editar refez a conversa, refazer criou a versão 2/2, e a conversa temporária ligou, mostrou o aviso e desligou.
+
+### 2026-12-06 — F39.109 lote 5b: mais 5 checks de texto do edu-agent em Rust
+
+- ✅ Plugin `qwen-mm-edu2` (splint_orientation, smooth_curve, svg_arrow, svg_label_on_figure, geometry_verification): portão 100% (92 casos + 800 de fuzz), selftest e deriva. Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_edu2`. Reaproveita o `dist.rs` do `qwen-mm-edu` (#161).
+- ✅ Entradas: 66 geradas via GhostCLI (claude-sonnet-5-5), que não exercitavam os ramos de FAIL de splint_orientation e smooth_curve; 26 escritas à mão depois de ler a lógica de cada check.
+- ✅ Rascunho claude-sonnet-5-5 por módulo; correções só em blocos de edição (lista JSON busca/novo, porque o log do delegar perde as linhas `<<<<<<<`). Três emulações manuais de regex falharam (bloco GEOMETRY VERIFICATION, segmentos |AB|, rótulos) e foram trocadas pelo crate regex, que segue a prioridade do backtracking do Python.
+- ✅ Revisão claude-opus-5-5: corrigidos a janela de 300/200 caracteres em volta da chama (fatiar em bytes podia até dar pânico), o `html.unescape` (entidades numéricas longas, nomes até 32 caracteres, prefixos sem `;`) e POINTS/ASSERT pelas regexes do Python (o `\s` inicial atravessa linhas em branco; `float()` inválido vira ValueError como no original). 5 casos visíveis novos cobrem essas entradas.
+- ⚪ Não adotados (conferidos no código): fração de monotonia (o Python também divide só pelos passos não nulos), `</TEXT>` maiúsculo (o RE_TAGS remove igual), `\x{2081}` (sintaxe válida no crate regex), Regex recompilado e licença integral em cada arquivo (estilo; LICENSE e NOTICE acompanham o plugin). Auditoria claude-fable-5.2 concordou e seus 4 apontamentos também não se confirmaram: o `html.unescape` só troca prefixos que são entidades (o resto fica), o Python lê só a primeira linha POINTS (`search`), índices do crate regex sempre caem em limite de caractere e o `float()` do original não é capturado.
+
+### 2026-12-06 — F41: mods do zylos aprovados (15 itens)
+
+- 🟡 41.1 a 41.15 aprovados pelo Victor em 2026-12-06; seção F41 em `docs/PLANO-100.md` e análise em `docs/reverse-engineering/mods-claude-2026-12-06.md`. Rascunho GPTAstra, revisão Opus 5.5 (GhostCLI), conferência dos componentes citados no código. Nenhum item implementado ainda.

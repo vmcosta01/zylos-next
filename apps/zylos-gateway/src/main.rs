@@ -17,6 +17,9 @@ use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // F37.1: primeira coisa da subida. O segredo da janela de aprovação do desktop sai do
+    // ambiente antes de qualquer tarefa, agente ou processo filho existir.
+    zylos_gateway::prs_api::ler_segredo_janela();
     // F18.4: `zylos-gateway dados backup|restaurar` roda e sai, sem subir o servidor.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(codigo) = zylos_gateway::backup::linha_de_comando(&args) {

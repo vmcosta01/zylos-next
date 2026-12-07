@@ -1,0 +1,559 @@
+[
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "body No wooden stick content /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s1.html": "body Alcohol lamp heating wooden stick inserted into beaker /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s2.html": "body Wooden stick inserted into gas-collecting bottle /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s3.html": "body Burning wooden stick inserted into test tube svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path id='flame' fill='orange'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s4.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,80)' path id='my_flame' fill='orange'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s5.html": "body Burning wooden stick inserted into beaker svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,70)' ellipse fill='#f97316'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s6.html": "body Mouth facing down burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path fill='orange'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s7.html": "body Burning wooden stick inserted into test tube svg rect x='100' y='50' width='60' height='200'/ g transform='translate(300,80)' path fill='orange'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s8.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='200' height='60'/ g transform='translate(130,80)' path fill='orange'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s9.html": "body Burning wooden stick inserted into beaker svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,80)' circle r='10'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s10.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect X='100' Y='50' WIDTH='60' HEIGHT='200'/ G TRANSFORM='translate(130,40)' PATH FILL='ORANGE'/ /G /SVG /BODY /HTML"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s11.html": "body Burning wooden stick inserted into test tube svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130, 40)' path fill='url(#flameGrad)'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s12.html": "<!-- Burning wooden stick inserted into gas-collecting bottle --\nbody svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path fill='orange'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,40)' path fill='orange'/ /g /svg /body /html",
+   "compositions/s13.html": "body Normal scenario /body /html"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s14.html": "body Burning wooden stick inserted into gas-collecting bottle svg rect x='100' y='50' width='60' height='200'/ g transform='translate(130,62)' path fill='orange'/ /g /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "body Plain text with no curve /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c1.html": "body Line chart statistics svg polyline points='0,0 50,50 100,20 150,80 200,40 300,90' fill='none' stroke='black'/ /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c2.html": "body Parabolic trajectory svg polyline points='0,200 50,180 100,150 150,110 200,60 250,0 300,60 350,110 400,150' fill='none' stroke='blue'/ /svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c3.html": "html body Sine wave fluctuation svg path d='M0,100 L50,80 L100,60 L150,50 L200,60 L250,80 L300,100 L350,120 L400,140' fill='none' stroke='red' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c4.html": "html body Exponential decay y=e^-x svg path d='M0,10 C50,20 100,40 150,60 S250,90 300,95' fill='none' stroke='green' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c5.html": "html body Population fluctuation svg polyline points='0,100 10,102 20,98 30,101 40,99 50,100 60,103 70,97 80,100 90,101 100,99 110,100 120,102 130,98 140,100 150,101 160,99 170,100 180,102 190,98 200,100 210,101 220,99 230,100 240,102 250,98 260,100 270,101 280,99 290,100 300,102' fill='none' stroke='purple' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c6.html": "html body Piecewise function y=|x| svg polyline points='0,100 50,50 100,0 150,50 200,100 250,150 300,200' fill='none' stroke='black' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c7.html": "html body Hyperbola y=1/x svg polyline points='10,300 50,200 100,150 150,120 200,100 250,90 300,85' fill='none' stroke='navy' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c8.html": "html body Damped oscillation svg path d='M0,100 L50,80 L100,120 L150,90 L200,110 L250,95 L300,105 L350,98 L400,102' fill='none' stroke='teal' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c9.html": "html body Normal distribution bell shape svg POLYLINE POINTS='0,200 50,190 100,160 150,100 200,50 250,100 300,160 350,190 400,200' FILL='NONE' STROKE='black' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c10.html": "html body Growth curve svg polyline points='0,200 50,195 100,180 150,150 200,100 250,50 300,20' fill='orange' stroke='none' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c11.html": "<!-- Parabola y=x^2 -- html body svg polyline points='0,200 50,180 100,150 150,110 200,60 250,0 300,60' fill='none' stroke='red' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "html body Sine wave svg polyline points='0,100 50,80 100,60 150,50 200,60 250,80 300,100' fill='none' stroke='blue' / svg /body /html",
+   "compositions/c12.html": "html body Normal content /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c13.html": "html body Logarithmic growth svg path d='M10,200 L50,180 L100,160 L150,140 L200,120 L250,100 L300,80 L350,60 L400,40' fill='none' stroke='brown' / svg /body /html"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c14.html": "<html><body>Ecological recovery curve<svg><polyline points='0,200 100,190 200,170 300,140 400,100' fill='none' stroke='green'/></svg></body></html>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "index.html": "<svg><marker id=\"m1\"><polygon points=\"0,0 16,0 8,14\"/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "compositions/s1.html": "<svg><marker id=\"m2\" markerUnits=\"userSpaceOnUse\"><polygon points=\"0,0 0,16 14,8\"/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "index.html": "<svg><line id=\"l1\" x1=\"10\" y1=\"10\" x2=\"10\" y2=\"10\" marker-end=\"url(#a)\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "compositions/s2.html": "<svg><line id=\"l2\" x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\" marker-end=\"url(#b)\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "index.html": "<svg><marker id=\"m3\" orient=\"auto\"><path d=\"M0,0 L0,16 L14,8 Z\"/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "compositions/s3.html": "<!-- apenas comentário sem svg -->"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "index.html": "<svg><marker id='m4' MARKERUNITS='userSpaceOnUse'><polygon points='0,0 0,16 14,8'/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "compositions/s4.html": "<svg><marker id=\"m5\" orient=\"90\"><polygon points=\"0,0 16,0 8,14\"/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "index.html": "<svg><line x1=\"5\" y1=\"5\" x2=\"5\" y2=\"5\" marker-start=\"url(#c)\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "compositions/s5.html": "<svg><marker id=\"m6\"><circle r=\"5\"/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "index.html": "<div>sem svg algum</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "compositions/s6.html": "<svg><marker id=\"m7\" orient=\"auto\"><polygon points=\"0,0 16,0 8,-14\"/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "index.html": "<svg><line x1=\"0\" y1=\"0\" x2=\"0\" y2=\"0\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_arrow",
+  "arquivos": {
+   "compositions/s7.html": "<svg><marker id=\"m8\" markerUnits=\"strokeWidth\"><polygon points=\"0,0 0,16 14,8\"/></marker></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<style>.lbl{font-size:20px}</style><svg><text x=\"50\" y=\"50\" class=\"lbl\">A</text><line x1=\"0\" y1=\"48\" x2=\"100\" y2=\"48\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "compositions/s1.html": "<svg><text x=\"50\" y=\"50\" font-size=\"20\">B</text><circle cx=\"52\" cy=\"48\" r=\"4\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<svg><text x=\"50\" y=\"50\" font-size=\"20\" text-anchor=\"middle\">C</text><line x1=\"0\" y1=\"0\" x2=\"10\" y2=\"10\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "compositions/s2.html": "<svg><g transform=\"rotate(45)\"><text x=\"50\" y=\"50\" font-size=\"20\">D</text><line x1=\"0\" y1=\"48\" x2=\"100\" y2=\"48\"/></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<html><body><svg><text>A</text><text>B</text></svg></body></html>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/s1.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0)\nASSERT parallel A B C D\n-->"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<svg><text>A</text><text>B</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/ok.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(5,0)\nASSERT collinear A B C\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10)\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/fail_parallel.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10) D=(10,11)\nASSERT parallel A B C D\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10) D=(10,10)\nASSERT perpendicular A B C D\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/mid_fail.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) M=(6,0)\nASSERT midpoint M A B\n--><svg><text>A</text><text>B</text><text>M</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) P=(5,2)\nASSERT on_line P A B\n--><svg><text>A</text><text>B</text><text>P</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/seg_ok.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) P=(5,0)\nASSERT on_segment P A B\n--><svg><text>A</text><text>B</text><text>P</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10) D=(10,10) I=(5,5)\nASSERT intersection I A D B C\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text><text>I</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/ratio_fail.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,0) D=(5,0)\nASSERT ratio |AB| |CD| 3.0\n--><svg><text>A</text><text>B</text><text>C</text><text>D</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(20,0)\nASSERT unknown_type A B C\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/missing_pt.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10)\nASSERT parallel A B C Z\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0) B=(10,0) C=(0,10)\nASSERT ratio |AB| XY 1.0\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/case_insensitive.html": "<!-- geometry verification\npoints: A=(0,0) B=(10,0) C=(5,0)\nassert COLLINEAR A B C\n--><svg><text>A</text><text>B</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<p>Sem SVG aqui</p>",
+   "compositions/no_geo.html": "<div>Apenas texto</div>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/subscript.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A₁=(0,0) B₂=(10,0) C=(5,0)\nASSERT collinear A₁ B₂ C\n--><svg><text>A₁</text><text>B₂</text><text>C</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140, 150)\"><path d=\"M0 0\" fill=\"#f97316\"/></g>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140,300)\"><path fill=\"orange\" d=\"M0 0\"/></g>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s.html": "<p>把燃着木条插入瓶中</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140 212)\"><ellipse id=\"flame1\" rx=\"4\"/></g>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "compositions/s.html": "<p>木条伸进试管</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140,211.9)\"><polygon fill=\"GOLD\" points=\"0,0\"/></g>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(400,100)\"><path fill=\"#fbbf24\"/></g>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃着木条伸入倒置的集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g transform=\"translate(140,100)\"><path fill=\"#f97316\"/></g>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>木条伸入瓶</p><svg><rect x=\"1\" y=\"2\" width=\"300\" height=\"100\"/><g transform=\"translate(140,100)\"><path fill=\"#f97316\"/></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<path fill=\"url(#flameGrad)\" d=\"M0 0\"/>\n<g transform=\"translate(150,120)\"></g>\n</svg>",
+   "compositions/b.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<g id=\"my-flame\" transform=\"translate(130,90)\"></g>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃着的木条伸入集气瓶</p>\n<svg>\n<rect x=\"100\" y=\"200\" width=\"80\" height=\"200\" fill=\"none\" stroke=\"#999\"/>\n<path fill=\"#F59E0B\"/>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "<p>抛物线 y = x^2</p><svg><polyline points=\"0,0 100,50 200,80 300,50 400,0\" stroke=\"red\" fill=\"none\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "<p>parabola</p>\n<svg>\n<path d=\"M0 0 L60 10 L120 30 L180 60 L250 100\" stroke=\"#000\"/>\n<path d=\"M0 0 C 50 50 100 50 300 0\" stroke=\"#000\"/>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "<p>正弦 曲线</p><svg><polyline points=\"0,0 50,1 100,2 150,3 249,4\" fill=\"none\"/><polyline points=\"0,0 50,1 100,2 150,3 250,4\" style=\"fill: none\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "compositions/c.html": "<p>exponential decay</p><svg><polyline fill=\"blue\" points=\"0,0 100,1 200,2 300,3 400,4\"/><polyline points=\"0,0 100,1 50,2 150,3 300,4 250,5\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "<p>sine</p><svg><polyline points=\"0,0 10,1 20,2 30,3 40,4 50,5 60,6 70,7 80,8 90,9 100,10 110,11 120,12 130,13 140,14 150,15 160,16 170,17 180,18 190,19 200,20 210,21 220,22 230,23 240,24 250,25 260,26 270,27 280,28\"/><polyline points=\"0,0 10,1 20,2 30,3 40,4 50,5 60,6 70,7 80,8 90,9 100,10 110,11 120,12 130,13 140,14 150,15 160,16 170,17 180,18 190,19 200,20 210,21 220,22 230,23 240,24 250,25 260,26 270,27 280,28 290,29\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "<p>抛物线 分段函数</p><svg><polyline points=\"0,0 100,50 200,80 300,50 400,0\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_smooth_curve",
+  "arquivos": {
+   "index.html": "<p>y = 1/x</p><svg><path d=\"M-10.5 3 L100 2 L200 1 L300 0.5 L400 0.25 L500\" fill=\"transparent\"/></svg>",
+   "compositions/z.html": "<svg><polyline points=\"0,0 100,1 200,2 300,3 400,4\"/></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<svg>\n<line x1=\"0\" y1=\"100\" x2=\"400\" y2=\"100\" stroke=\"#000\"/>\n<text x=\"100\" y=\"105\" font-size=\"20\">AB</text>\n<text x=\"100\" y=\"50\" font-size=\"20\">far</text>\n</svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "compositions/t.html": "<style>.lb{font-size:24px}</style>\n<svg><circle cx=\"210\" cy=\"200\" r=\"5\"/><circle cx=\"0\" cy=\"0\" r=\"50\"/>\n<text class=\"lb\" x=\"200\" y=\"205\" text-anchor=\"middle\">P&amp;Q</text>\n<text class=\"x lb\" x=\"200\" y=\"205\" transform=\"rotate(5)\">R</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<svg><line x1=\"50\" y1=\"0\" x2=\"50\" y2=\"300\"/><text x=\"60\" y=\"100\" style=\"font-size: 18px\" text-anchor=\"end\">顶点甲</text><text x=\"60\" y=\"100\">no size</text><text x=\"60\" font-size=\"18\">no y</text><text x=\"60\" y=\"100\" font-size=\"18\">   </text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<svg><line x1=\"10\" y1=\"10\" x2=\"10\" y2=\"10\"/><line x1=\"a\" y1=\"0\" x2=\"1\" y2=\"1\"/><text x=\"5\" y=\"14\" font-size=\"16px\">a<tspan>b</tspan>c &lt;d&gt; long label text here</text></svg>\n<svg><circle cx=\"5\" cy=\"5\" r=\"12\"/><text x=\"0\" y=\"8\" font-size=\"10\">dot</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<p>no svg</p>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\nPOINTS: A=(0,0), B=(10,0), C=(0,10), A₁=(5,5)\n\n\n   ASSERT perpendicular A B A C\nASSERT\nparallel A B A C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "index.html": "<!-- GEOMETRY VERIFICATION\npoints: A=(1..2, 3), B=(0,0), C=(1,1)\nassert collinear A B C\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_geometry_verification",
+  "arquivos": {
+   "compositions/g.html": "<!-- GEOMETRY VERIFICATION\nPOINTS:A = ( -1.5 , 2 ) B=(3,4)C=(5,6) Z1=(0,0)\nASSERT ratio |AB| |CZ1| 1.0\nASSERTION foo\n-->\n<svg><text x=\"1\" y=\"1\">A</text><text x=\"1\" y=\"1\">B</text><text x=\"1\" y=\"1\">C</text><text>A₁</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_splint_orientation",
+  "arquivos": {
+   "index.html": "<p>燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃燃木条伸入瓶</p><svg><rect x=\"100\" y=\"200\" width=\"80\" height=\"200\"/><g transform=\"translate(140,150)\">火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火火<path fill=\"#f97316\"/></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_on_figure",
+  "arquivos": {
+   "index.html": "<svg><circle cx=\"20\" cy=\"10\" r=\"3\"/><text x=\"0\" y=\"14\" font-size=\"16\">&#0000000065;&CounterClockwiseContourIntegral;&amp1&AMP;&lt&#x41&#0;</text></svg>"
+  }
+ }
+]

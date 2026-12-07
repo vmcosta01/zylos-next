@@ -4,6 +4,10 @@
 //! zylos (bots, execuções, aprovações) o cockpit busca direto no gateway por HTTP; aqui só
 //! fica o que é do computador: o processo do gateway, pastas, configuração do desktop e sair.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
 use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -357,6 +361,233 @@ pub fn url_de_busca_ok(u: &str) -> Result<(), String> {
         return Err(format!("endereço do SearXNG inválido: {u}"));
     }
     Ok(())
+}
+
+/// Commit completo: 40 caracteres hexadecimais.
+fn sha_valido(sha: &str) -> bool {
+    sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Título do PR para a janela: sem caracteres de controle e com no máximo 120 caracteres
+/// (termina com '…' se cortou). O título vem do PR, que qualquer um pode escrever.
+fn titulo_limpo(t: &str) -> String {
+    let filtrado: String = t.chars().filter(|c| !c.is_control()).collect();
+    let filtrado = filtrado.trim();
+    if filtrado.chars().count() <= 120 {
+        return filtrado.to_string();
+    }
+    let mut s: String = filtrado.chars().take(120).collect();
+    s.push('…');
+    s
+}
+
+/// Há uma janela de aprovação aberta agora.
+static JANELA_ABERTA: AtomicBool = AtomicBool::new(false);
+/// Quando a última janela de aprovação abriu.
+static ULTIMA_JANELA: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Solta a marca de janela aberta em qualquer saída do comando (erro, cancelar, aprovar).
+struct GuardaJanela;
+
+impl Drop for GuardaJanela {
+    fn drop(&mut self) {
+        JANELA_ABERTA.store(false, Ordering::SeqCst);
+    }
+}
+
+/// No mínimo 5 s entre uma janela de aprovação e a seguinte.
+fn pode_abrir_janela(ultima: Option<Instant>, agora: Instant) -> bool {
+    ultima.is_none_or(|u| agora.saturating_duration_since(u) >= Duration::from_secs(5))
+}
+
+/// Procura o PR em `/prs/estado` (campo `pedidos`, chave em texto). Devolve (sha, título)
+/// se o pedido existe e o sha é um commit completo; o título pode faltar ("").
+fn achar_pedido(estado: &serde_json::Value, numero: u64) -> Option<(String, String)> {
+    let pedido = estado.get("pedidos")?.get(numero.to_string())?;
+    let sha = pedido.get("sha")?.as_str()?;
+    if !sha_valido(sha) {
+        return None;
+    }
+    let titulo = pedido.get("titulo").and_then(|t| t.as_str()).unwrap_or("");
+    Some((sha.to_string(), titulo.to_string()))
+}
+
+/// Aprova um PR da fila pela janela de confirmação do sistema (F37.1). Número, título e
+/// commit da janela vêm do gateway (`/prs/estado`), nunca do front: quem controla a página
+/// não consegue mostrar um título falso. O sha do front, se vier, só serve para conferir.
+/// Só o app tem o segredo que a rota `sim-janela` do gateway embutido exige; o segredo
+/// nunca aparece nas mensagens. Cancelar não muda nada.
+#[tauri::command]
+pub async fn aprovar_pr(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    numero: u64,
+    sha: Option<String>,
+    titulo: Option<String>,
+) -> Result<String, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    // Só por compatibilidade: o título mostrado vem do gateway.
+    let _ = titulo;
+    let Some(segredo) = state.gateway.segredo_janela().map(str::to_string) else {
+        return Err(
+            "A aprovação pela janela só funciona com o gateway embutido do app. Use o botão do Telegram."
+                .into(),
+        );
+    };
+    let token = state.gateway.token().map(str::to_string);
+    let http = state.http.clone();
+    let base = state.gateway.situacao().url;
+
+    let mut req = http
+        .get(format!("{base}/api/v1/prs/estado"))
+        .timeout(std::time::Duration::from_secs(10));
+    if let Some(t) = &token {
+        req = req.bearer_auth(t);
+    }
+    let r = req
+        .send()
+        .await
+        .map_err(|e| format!("não falei com o gateway: {}", e.without_url()))?;
+    if !r.status().is_success() {
+        return Err("Não consegui ler a fila de PRs no gateway.".into());
+    }
+    let estado: serde_json::Value = r
+        .json()
+        .await
+        .map_err(|_| "Não consegui ler a fila de PRs no gateway.".to_string())?;
+    let Some((sha_pedido, titulo_pedido)) = achar_pedido(&estado, numero) else {
+        return Err(format!("O #{numero} não está esperando o seu sim."));
+    };
+    if sha.is_some_and(|s| s != sha_pedido) {
+        return Err(format!("O #{numero} mudou de commit; atualize a lista."));
+    }
+
+    // Uma janela por vez e um intervalo entre janelas: uma página não consegue abrir janela
+    // atrás de janela até alguém clicar Aprovar por reflexo.
+    if JANELA_ABERTA.swap(true, Ordering::SeqCst) {
+        return Err("Já tem uma janela de aprovação aberta.".into());
+    }
+    let _guarda = GuardaJanela;
+    {
+        let mut ultima = ULTIMA_JANELA.lock().unwrap_or_else(|e| e.into_inner());
+        let agora = Instant::now();
+        if !pode_abrir_janela(*ultima, agora) {
+            return Err("Espere alguns segundos antes de abrir outra aprovação.".into());
+        }
+        *ultima = Some(agora);
+    }
+
+    let url = format!("{base}/api/v1/prs/{numero}/sim-janela");
+    let texto = format!(
+        "Aprovar o PR #{numero} \"{}\" para entrar no master?\n\nCommit {}. Ele só entra se o teste do lote passar.",
+        titulo_limpo(&titulo_pedido),
+        &sha_pedido[..12]
+    );
+    let aprovou = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .message(texto)
+            .title("Aprovar PR")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Aprovar".into(),
+                "Cancelar".into(),
+            ))
+            .blocking_show()
+    })
+    .await
+    .map_err(|_| "a janela de confirmação falhou".to_string())?;
+    if !aprovou {
+        return Ok("Aprovação cancelada.".into());
+    }
+    let mut req = http
+        .post(url)
+        .header("x-zylos-janela", segredo)
+        .json(&serde_json::json!({ "sha": sha_pedido }))
+        .timeout(std::time::Duration::from_secs(20));
+    if let Some(t) = token {
+        req = req.bearer_auth(t);
+    }
+    let r = req
+        .send()
+        .await
+        .map_err(|e| format!("não falei com o gateway: {}", e.without_url()))?;
+    let ok = r.status().is_success();
+    let v: serde_json::Value = r.json().await.unwrap_or_default();
+    if ok {
+        Ok(v["texto"].as_str().unwrap_or("Sim registrado.").into())
+    } else {
+        Err(v["error"]
+            .as_str()
+            .unwrap_or("o gateway recusou a aprovação")
+            .into())
+    }
+}
+
+#[cfg(test)]
+mod testes_aprovar {
+    use super::{achar_pedido, pode_abrir_janela, sha_valido, titulo_limpo};
+    use serde_json::json;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn intervalo_entre_janelas() {
+        let agora = Instant::now();
+        assert!(pode_abrir_janela(None, agora));
+        assert!(!pode_abrir_janela(
+            Some(agora),
+            agora + Duration::from_secs(4)
+        ));
+        assert!(pode_abrir_janela(
+            Some(agora),
+            agora + Duration::from_secs(5)
+        ));
+        assert!(!pode_abrir_janela(
+            Some(agora + Duration::from_secs(1)),
+            agora
+        ));
+    }
+
+    #[test]
+    fn pedido_vem_do_estado() {
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let estado = json!({"pedidos": {
+            "10": {"numero": 10, "sha": sha, "titulo": "Arruma bug"},
+            "11": {"sha": "curto", "titulo": "x"},
+            "12": {"titulo": "sem sha"},
+            "7": {"sha": sha}
+        }});
+        assert_eq!(
+            achar_pedido(&estado, 10),
+            Some((sha.to_string(), "Arruma bug".to_string()))
+        );
+        assert_eq!(
+            achar_pedido(&estado, 7),
+            Some((sha.to_string(), String::new()))
+        );
+        assert_eq!(achar_pedido(&estado, 11), None);
+        assert_eq!(achar_pedido(&estado, 12), None);
+        assert_eq!(achar_pedido(&estado, 99), None);
+        assert_eq!(achar_pedido(&json!({"sims": {}}), 10), None);
+    }
+
+    #[test]
+    fn sha() {
+        assert!(sha_valido("0123456789abcdef0123456789abcdef01234567"));
+        assert!(sha_valido("0123456789ABCDEF0123456789ABCDEF01234567"));
+        assert!(!sha_valido("0123456789abcdef0123456789abcdef0123456"));
+        assert!(!sha_valido("0123456789abcdef0123456789abcdef0123456g"));
+        assert!(!sha_valido(""));
+    }
+
+    #[test]
+    fn titulo() {
+        assert_eq!(titulo_limpo("abc\u{7}def"), "abcdef");
+        assert_eq!(titulo_limpo("a\nb\u{1b}[31m"), "ab[31m");
+        assert_eq!(titulo_limpo("  curto  "), "curto");
+        let cortado = titulo_limpo(&"é".repeat(130));
+        assert_eq!(cortado.chars().count(), 121);
+        assert!(cortado.ends_with('…'));
+    }
 }
 
 #[cfg(test)]

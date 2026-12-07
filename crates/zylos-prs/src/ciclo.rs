@@ -4,7 +4,7 @@
 
 pub use crate::aviso::Aviso;
 use crate::ci::{self, Acao};
-use crate::estado::{Estado, MergeFeito};
+use crate::estado::{Estado, MergeFeito, Pedido};
 use crate::fila::{self, Bancada};
 use crate::forja::{ErroForja, Forja};
 use crate::git::{Atualizacao, ErroGit, GitLocal};
@@ -14,6 +14,7 @@ use crate::revisao::{self, PedidoRevisao};
 use crate::revisor::{RevisorConflito, SemRevisor, SEM_REVISOR};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Operações de git que o ciclo usa além do teste do lote.
 pub trait Repositorio: Bancada {
@@ -373,12 +374,18 @@ async fn rodar_dentro(
 
     let autores = cfg.autores();
     let mut candidatos: Vec<Pr> = vec![];
+    // PRs que pediram sim nesta rodada: os outros saem de `estado.pedidos`.
+    let mut pedindo: BTreeSet<u64> = BTreeSet::new();
+    // PRs pulados por um erro passageiro (GitHub fora do ar): o pedido continua de pé se o
+    // commit for o mesmo, para o cockpit não piscar.
+    let mut com_erro: BTreeMap<u64, String> = BTreeMap::new();
     for pr in &prs {
         let commits = match forja.autores_commits(pr.numero).await {
             Ok(c) => c,
             Err(e) => {
                 r.erros
                     .push(format!("#{}: não li os commits: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -390,6 +397,7 @@ async fn rodar_dentro(
             Ok(c) => c,
             Err(e) => {
                 r.erros.push(format!("#{}: não li o CI: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -501,6 +509,7 @@ async fn rodar_dentro(
             Err(e) => {
                 r.esperando_sim
                     .push((pr.numero, vec![format!("não consegui ler o diff ({e})")]));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -557,6 +566,17 @@ async fn rodar_dentro(
                 }
             }
             Decisao::PedirSim { motivos } => {
+                estado.pedidos.insert(
+                    pr.numero,
+                    Pedido {
+                        numero: pr.numero,
+                        sha: pr.sha.clone(),
+                        titulo: pr.titulo.clone(),
+                        motivos: motivos.clone(),
+                        quando: agora.to_string(),
+                    },
+                );
+                pedindo.insert(pr.numero);
                 let chave = format!("{}:{}:sim", pr.numero, pr.sha);
                 if estado.avisar_uma_vez(chave) {
                     let linhas: u32 = arquivos.iter().map(|a| a.adicionadas + a.removidas).sum();
@@ -578,6 +598,10 @@ async fn rodar_dentro(
             }
         }
     }
+
+    estado
+        .pedidos
+        .retain(|n, p| pedindo.contains(n) || com_erro.get(n).is_some_and(|sha| *sha == p.sha));
 
     if candidatos.is_empty() {
         return r;
@@ -701,6 +725,7 @@ async fn rodar_dentro(
             Ok(sha_merge) => {
                 r.mesclados.push(pr.numero);
                 estado.sims.remove(&pr.numero);
+                estado.pedidos.remove(&pr.numero);
                 estado.merges.push(MergeFeito {
                     numero: pr.numero,
                     sha: sha_merge,

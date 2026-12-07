@@ -82,6 +82,7 @@ pub mod planos_api;
 pub mod precos;
 pub mod projetos_api;
 pub mod prs_api;
+pub mod prs_investigador;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
@@ -382,7 +383,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     if let Some(evo) = &estado_execucoes.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
     }
-    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json).
+    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json). O segredo da
+    // janela de aprovação já foi lido e apagado do ambiente na primeira linha do main.
     let fila_prs = prs_api::do_ambiente();
     if let Some(g) = &fila_prs {
         prs_api::ligar_laco(g.clone());
