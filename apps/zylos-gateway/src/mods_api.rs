@@ -8,6 +8,9 @@
 //! - `POST /mods/ligar`         liga um mod ou nativo
 //! - `POST /mods/desligar`      desliga um mod ou nativo
 //! - `POST /mods/modo-seguro`   liga/desliga o modo seguro
+//! - `GET  /mods/telas`          telas declarativas (painel, faixa, pensando)
+//! - `POST /mods/telas/acao`     clique num botão de tela
+//! - `GET  /mods/temas`, `GET /mods/estilos`  temas e estilos de resposta
 //!
 //! Os erros já saem como `Response` pronta, o mesmo padrão das outras rotas.
 #![allow(clippy::result_large_err)]
@@ -709,4 +712,154 @@ mod testes {
         assert!(!nome_valido(&"a".repeat(65)));
         assert!(!nome_valido(&format!("nativo:{}", "a".repeat(65))));
     }
+}
+
+// ===== Telas, temas e estilos (41.5, 41.12, 41.13) =====
+
+#[derive(Deserialize)]
+pub struct ConsultaTelas {
+    lugar: String,
+    projeto: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+pub struct CorpoAcaoTela {
+    #[serde(rename = "mod")]
+    mod_nome: String,
+    lugar: String,
+    acao: String,
+    projeto: Option<PathBuf>,
+}
+
+/// Começo comum das rotas de leitura: confere quem chama e o projeto e devolve o gerente.
+async fn gerente_para(
+    quem: &Identidade,
+    projeto: Option<PathBuf>,
+) -> Result<Arc<zylos_mods::Gerente>, Response> {
+    if !quem.administra_a_instalacao() {
+        return Err(erro(
+            StatusCode::FORBIDDEN,
+            "sem-permissao",
+            "Sem permissão",
+            "Apenas quem administra a instalação pode usar os mods.".into(),
+        ));
+    }
+    validar_projeto(&projeto)?;
+    match gerente(projeto).await {
+        Some((g, _)) => Ok(g),
+        None => Err(erro(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "mods-falhou",
+            "Falha nos mods",
+            "Não foi possível carregar os mods.".into(),
+        )),
+    }
+}
+
+fn parou_no_meio() -> Response {
+    erro(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "mods-falhou",
+        "Falha nos mods",
+        "A tarefa parou no meio.".into(),
+    )
+}
+
+/// `GET /mods/telas?lugar=painel|faixa|pensando` — as telas (descrições, nunca HTML) dos mods.
+pub async fn get_telas(
+    State(_st): State<BotsState>,
+    quem: Identidade,
+    Query(q): Query<ConsultaTelas>,
+) -> Response {
+    let g = match gerente_para(&quem, q.projeto).await {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    let lugar = q.lugar;
+    match tokio::task::spawn_blocking(move || g.telas(&lugar, &serde_json::Value::Null)).await {
+        Ok(t) => Json(json!({"telas": t})).into_response(),
+        Err(_) => parou_no_meio(),
+    }
+}
+
+/// `POST /mods/telas/acao` — clique num botão de uma tela de mod; devolve a tela nova.
+pub async fn post_acao_tela(
+    State(_st): State<BotsState>,
+    quem: Identidade,
+    Json(c): Json<CorpoAcaoTela>,
+) -> Response {
+    let g = match gerente_para(&quem, c.projeto).await {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    let (m, l, a) = (c.mod_nome, c.lugar, c.acao);
+    match tokio::task::spawn_blocking(move || g.acao_tela(&m, &l, &a)).await {
+        Ok(Ok(t)) => Json(json!({"tela": t})).into_response(),
+        Ok(Err(motivo)) => erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "acao-falhou",
+            "A ação do mod falhou",
+            motivo,
+        ),
+        Err(_) => parou_no_meio(),
+    }
+}
+
+/// `GET /mods/temas` — temas entregues pelos mods (só cores e fontes conferidas).
+pub async fn get_temas(
+    State(_st): State<BotsState>,
+    quem: Identidade,
+    Query(q): Query<ConsultaProjeto>,
+) -> Response {
+    let g = match gerente_para(&quem, q.projeto).await {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    match tokio::task::spawn_blocking(move || g.temas()).await {
+        Ok(t) => Json(json!({"temas": t})).into_response(),
+        Err(_) => parou_no_meio(),
+    }
+}
+
+/// `GET /mods/estilos` — estilos de resposta dos mods, com o custo extra em tokens por turno.
+pub async fn get_estilos(
+    State(_st): State<BotsState>,
+    quem: Identidade,
+    Query(q): Query<ConsultaProjeto>,
+) -> Response {
+    let g = match gerente_para(&quem, q.projeto).await {
+        Ok(g) => g,
+        Err(r) => return r,
+    };
+    match tokio::task::spawn_blocking(move || g.estilos()).await {
+        Ok(e) => Json(json!({"estilos": e})).into_response(),
+        Err(_) => parou_no_meio(),
+    }
+}
+
+// ===== Mods sem tela (41.15) =====
+
+/// Comando de mod digitado num canal (Telegram etc.): responde direto, sem passar pelo modelo.
+/// `None` = não é comando de mod (a mensagem segue para o bot como sempre). Só os mods do
+/// usuário valem aqui (o canal não tem pasta de projeto).
+pub async fn comando_no_canal(msg: &str) -> Option<String> {
+    let resto = msg.trim().strip_prefix('/')?;
+    let (cmd, args) = resto.split_once(char::is_whitespace).unwrap_or((resto, ""));
+    // O Telegram manda `/oi@nome_do_bot` em grupos.
+    let cmd = cmd.split('@').next().unwrap_or(cmd);
+    if cmd.is_empty() {
+        return None;
+    }
+    let (g, _) = gerente(None).await?;
+    let nome = cmd.rsplit(':').next().unwrap_or(cmd);
+    if !g.comandos().iter().any(|c| c.nome == nome) {
+        return None;
+    }
+    let (c, a) = (cmd.to_string(), args.trim().to_string());
+    let resposta = tokio::task::spawn_blocking(move || g.rodar_comando(&c, &a)).await;
+    Some(match resposta {
+        Ok(Ok(t)) => t,
+        Ok(Err(e)) => format!("O comando /{cmd} falhou: {e}"),
+        Err(_) => format!("O comando /{cmd} parou no meio."),
+    })
 }

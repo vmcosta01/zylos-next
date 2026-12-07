@@ -277,6 +277,10 @@ pub fn create_bots_router_with_precos(
         .route("/mods/ligar", post(crate::mods_api::post_ligar))
         .route("/mods/desligar", post(crate::mods_api::post_desligar))
         .route("/mods/modo-seguro", post(crate::mods_api::post_modo_seguro))
+        .route("/mods/telas", get(crate::mods_api::get_telas))
+        .route("/mods/telas/acao", post(crate::mods_api::post_acao_tela))
+        .route("/mods/temas", get(crate::mods_api::get_temas))
+        .route("/mods/estilos", get(crate::mods_api::get_estilos))
         .with_state(BotsState {
             cfg: Arc::new(cfg),
             cliente: reqwest::Client::builder()

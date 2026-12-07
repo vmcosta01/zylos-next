@@ -26,6 +26,8 @@ impl Guest for Guarda {
             "comando" => tratar_comando(&valor),
             "ferramenta" => tratar_ferramenta(&valor),
             "status" => Ok(json!({"texto": format!("guarda: {} eventos", eventos())}).to_string()),
+            "tela" => Ok(tela_painel()),
+            "acao" => tratar_acao(&valor),
             _ => Err(format!("tipo desconhecido: {tipo}")),
         }
     }
@@ -37,6 +39,30 @@ fn eventos() -> u64 {
     host::estado_ler("eventos")
         .and_then(|texto| texto.parse::<u64>().ok())
         .unwrap_or(0)
+}
+
+/// Painel declarativo (nada de HTML): o cockpit desenha com os próprios componentes.
+fn tela_painel() -> String {
+    let n = eventos();
+    json!({
+        "titulo": "Guarda",
+        "blocos": [
+            {"tipo": "texto", "texto": format!("{n} eventos recebidos")},
+            {"tipo": "progresso", "rotulo": "até 100 eventos", "valor": n.min(100) as f64, "maximo": 100.0},
+            {"tipo": "botoes", "botoes": [{"rotulo": "Zerar", "acao": "zerar"}]}
+        ]
+    })
+    .to_string()
+}
+
+fn tratar_acao(valor: &Value) -> Result<String, String> {
+    match valor["acao"].as_str() {
+        Some("zerar") => {
+            let _ = host::estado_gravar("eventos", "0");
+            Ok(tela_painel())
+        }
+        _ => Err("ação desconhecida".to_string()),
+    }
 }
 
 fn tratar_comando(valor: &Value) -> Result<String, String> {
