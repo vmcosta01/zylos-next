@@ -390,10 +390,20 @@ mod tests {
             std::fs::set_permissions(&fake_gateway, perms).ok();
         }
 
-        let mut child = Command::new(&fake_gateway)
-            .arg("30")
-            .spawn()
-            .expect("falha ao iniciar zylos-gateway simulado");
+        // ETXTBSY: outro teste do mesmo binário pode fazer fork enquanto a cópia ainda está
+        // aberta para escrita; o filho dele herda o descritor até o exec e o nosso exec recebe
+        // "Text file busy". Passa em milissegundos: tenta de novo só nesse erro.
+        let mut tentativas = 0;
+        let mut child = loop {
+            match Command::new(&fake_gateway).arg("30").spawn() {
+                Ok(c) => break c,
+                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tentativas < 50 => {
+                    tentativas += 1;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => panic!("falha ao iniciar zylos-gateway simulado: {e}"),
+            }
+        };
 
         let pid = child.id();
 
@@ -408,11 +418,23 @@ mod tests {
         );
 
         // Deve identificar como Alheio quando o nome não bate
-        let id_a = identificar(pid, &["outro"]);
+        // Leitura de /proc/<pid>/exe que falha por um instante devolve Ausente: tenta de novo
+        // por até 1 s enquanto o filho segue vivo, e mostra o estado dele se não passar.
+        let mut id_a = identificar(pid, &["outro"]);
+        for _ in 0..50 {
+            if matches!(id_a, Identidade::Alheio { .. })
+                || child.try_wait().ok().flatten().is_some()
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            id_a = identificar(pid, &["outro"]);
+        }
         assert!(
             matches!(id_a, Identidade::Alheio { .. }),
-            "esperado Alheio com nome errado, got {:?}",
-            id_a
+            "esperado Alheio com nome errado, got {:?} (filho: {:?})",
+            id_a,
+            child.try_wait()
         );
 
         // Encerrar com nome errado deve recusar e processo continua vivo
