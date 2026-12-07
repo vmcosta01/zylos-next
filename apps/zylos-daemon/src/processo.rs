@@ -127,10 +127,12 @@ fn identificar_linux(pid: u32, nomes_esperados: &[&str]) -> Identidade {
         }
         Err(e) => {
             // Se /proc/{pid}/exe existe mas não podemos ler, é permissão negada
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
+            if e.kind() == std::io::ErrorKind::PermissionDenied || Path::new(&proc_dir).exists() {
+                // Sem permissão, ou o processo segue lá e o link falhou por um instante (ou já é
+                // zumbi): não dá para provar que é do zylos, então é alheio e nunca recebe sinal.
                 Identidade::Alheio { exe: String::new() }
             } else {
-                // Outros erros (ex.: race condition onde o processo sumiu entre exists e read_link)
+                // O processo sumiu entre o exists e o read_link.
                 Identidade::Ausente
             }
         }
@@ -418,18 +420,7 @@ mod tests {
         );
 
         // Deve identificar como Alheio quando o nome não bate
-        // Leitura de /proc/<pid>/exe que falha por um instante devolve Ausente: tenta de novo
-        // por até 1 s enquanto o filho segue vivo, e mostra o estado dele se não passar.
-        let mut id_a = identificar(pid, &["outro"]);
-        for _ in 0..50 {
-            if matches!(id_a, Identidade::Alheio { .. })
-                || child.try_wait().ok().flatten().is_some()
-            {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-            id_a = identificar(pid, &["outro"]);
-        }
+        let id_a = identificar(pid, &["outro"]);
         assert!(
             matches!(id_a, Identidade::Alheio { .. }),
             "esperado Alheio com nome errado, got {:?} (filho: {:?})",
