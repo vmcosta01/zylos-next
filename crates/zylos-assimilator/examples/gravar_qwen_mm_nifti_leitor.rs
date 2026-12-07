@@ -17,7 +17,8 @@ use zylos_assimilator::{record, ComandoOriginal, OpcoesGravacao};
 pub const ARQUIVOS: &[&str] = &["__init__.py", "env.py", "metadata.py", "nifti.py"];
 
 fn main() {
-    let pasta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qwen_mm_nifti_leitor");
+    let pasta =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qwen_mm_nifti_leitor");
     let mut original =
         ComandoOriginal::novo("python3", &["adaptador.py"]).com_arquivo(pasta.join("adaptador.py"));
     for nome in ARQUIVOS {
