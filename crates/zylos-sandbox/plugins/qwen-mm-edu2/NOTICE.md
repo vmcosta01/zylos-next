@@ -7,3 +7,5 @@ Arquivos de origem: src/capabilities/edu-agent/skill/scripts/_shared.py e 5 scri
 Modificações: reescrito em Rust para o zylos (F39.109); a equivalência com o original é
 conferida pelo portão do zylos-assimilator contra a gravação em
 crates/zylos-assimilator/tests/fixtures/qwen_mm_edu2/.
+
+`src/html.rs` (compartilhado com o qwen-mm-edu3) porta para Rust o `html.unescape` do CPython (Lib/html/__init__.py, Python Software Foundation License 2.0); a tabela de entidades foi gerada de `html.entities.html5`. Arquivo modificado em relação ao original.

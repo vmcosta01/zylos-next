@@ -11,6 +11,8 @@ wit_bindgen::generate!({
 mod checks_a;
 mod checks_b;
 mod checks_c;
+#[path = "../../qwen-mm-edu3/src/html.rs"]
+mod html;
 #[path = "../../qwen-mm-edu/src/dist.rs"]
 mod dist;
 #[path = "../../comum/py.rs"]
