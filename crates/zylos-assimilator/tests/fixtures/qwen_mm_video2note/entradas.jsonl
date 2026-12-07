@@ -332,3 +332,16 @@
 {"funcao": "all_text", "draft": "não é um objeto"}
 {"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": [], "caption": ""}], "prerequisites": "não é lista"}}
 {"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I"}]}}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "Passo um", "start": 0, "end": 2}, {"instruction": "Passo dois", "start": 2, "end": 5}], "overview": "Visão geral", "title": "Doc"}, "understanding": {"language": "en", "subject": "assunto", "summary": "resumo", "events": [{"start": 0.0, "end": 1.0, "fact": "f1"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 10.0, "max_steps": -1}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "Passo um", "start": 0, "end": 2}, {"instruction": "Passo dois", "start": 2, "end": 5}], "overview": "Visão geral", "title": "Doc"}, "understanding": {"language": "en", "subject": "assunto", "summary": "resumo", "events": [{"start": 0.0, "end": 1.0, "fact": "f1"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 10.0, "max_steps": -3}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "Passo um", "start": 0, "end": 2}, {"instruction": "Passo dois", "start": 2, "end": 5}], "overview": "Visão geral", "title": "Doc"}, "understanding": {"language": "en", "subject": "assunto", "summary": "resumo", "events": [{"start": 0.0, "end": 1.0, "fact": "f1"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 10.0, "max_steps": 0}
+{"funcao": "deduplicate_events", "events": [{"start": 1, "end": 2, "fact": "Click the ﬁle menu"}, {"start": 1.5, "end": 3, "fact": "click the file menu"}, {"start": 1, "end": 2, "fact": "Straße öffnen"}, {"start": 1.2, "end": 2.5, "fact": "STRASSE ÖFFNEN"}, {"start": 5, "end": 6, "fact": "b"}, {"start": 5, "end": 6, "fact": "a"}]}
+{"funcao": "recover_json_object", "text": "x {\"summary\":\u001c\"ok\",\u001d\"events\": []} y"}
+{"funcao": "recover_json_object", "text": "\"summary\":\u001f\"a\"\u001e,\"subject\": \"b\""}
+{"funcao": "entropy", "values": [-1, -17, -300, 5]}
+{"funcao": "entropy", "values": [-1000]}
+{"funcao": "hamming_distance", "left": "0x_10", "right": "0x_11"}
+{"funcao": "hamming_distance", "left": "_10", "right": "_11"}
+{"funcao": "histogram_similarity", "left": [0.5, 0.5], "right": {"a": 1, "b": 2}}
+{"funcao": "histogram_similarity", "left": 5, "right": [1]}
+{"funcao": "uniform_anchor_times", "duration": 10.0, "count": 3}

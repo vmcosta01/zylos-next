@@ -8447,9 +8447,366 @@
         }
       },
       "efeitos": []
+    },
+    {
+      "id": "c335",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "build_document",
+        "max_steps": -1,
+        "raw": {
+          "overview": "Visão geral",
+          "steps": [
+            {
+              "end": 2,
+              "instruction": "Passo um",
+              "start": 0
+            },
+            {
+              "end": 5,
+              "instruction": "Passo dois",
+              "start": 2
+            }
+          ],
+          "title": "Doc"
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f1",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "assunto",
+          "summary": "resumo",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "document plan requires at least one step"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c336",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "build_document",
+        "max_steps": -3,
+        "raw": {
+          "overview": "Visão geral",
+          "steps": [
+            {
+              "end": 2,
+              "instruction": "Passo um",
+              "start": 0
+            },
+            {
+              "end": 5,
+              "instruction": "Passo dois",
+              "start": 2
+            }
+          ],
+          "title": "Doc"
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f1",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "assunto",
+          "summary": "resumo",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "range() arg 3 must not be zero"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c337",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "build_document",
+        "max_steps": 0,
+        "raw": {
+          "overview": "Visão geral",
+          "steps": [
+            {
+              "end": 2,
+              "instruction": "Passo um",
+              "start": 0
+            },
+            {
+              "end": 5,
+              "instruction": "Passo dois",
+              "start": 2
+            }
+          ],
+          "title": "Doc"
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f1",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "assunto",
+          "summary": "resumo",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ZeroDivisionError",
+        "mensagem": "division by zero"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c338",
+      "entrada": {
+        "events": [
+          {
+            "end": 2,
+            "fact": "Click the ﬁle menu",
+            "start": 1
+          },
+          {
+            "end": 3,
+            "fact": "click the file menu",
+            "start": 1.5
+          },
+          {
+            "end": 2,
+            "fact": "Straße öffnen",
+            "start": 1
+          },
+          {
+            "end": 2.5,
+            "fact": "STRASSE ÖFFNEN",
+            "start": 1.2
+          },
+          {
+            "end": 6,
+            "fact": "b",
+            "start": 5
+          },
+          {
+            "end": 6,
+            "fact": "a",
+            "start": 5
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 2.5,
+              "fact": "STRASSE ÖFFNEN",
+              "start": 1.0
+            },
+            {
+              "end": 3.0,
+              "fact": "click the file menu",
+              "start": 1.0
+            },
+            {
+              "end": 6.0,
+              "fact": "a",
+              "start": 5.0
+            },
+            {
+              "end": 6.0,
+              "fact": "b",
+              "start": 5.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c339",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "x {\"summary\":\u001c\"ok\",\u001d\"events\": []} y"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [],
+            "summary": "ok"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c340",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "\"summary\":\u001f\"a\"\u001e,\"subject\": \"b\""
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no JSON object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c341",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          -1,
+          -17,
+          -300,
+          5
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "IndexError",
+        "mensagem": "list index out of range"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c342",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          -1000
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "IndexError",
+        "mensagem": "list index out of range"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c343",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "0x_10",
+        "right": "0x_11"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c344",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "_10",
+        "right": "_11"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid literal for int() with base 16: '_10'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c345",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          0.5,
+          0.5
+        ],
+        "right": {
+          "a": 1,
+          "b": 2
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "'<' not supported between instances of 'str' and 'float'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c346",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": 5,
+        "right": [
+          1
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "object of type 'int' has no len()"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c347",
+      "entrada": {
+        "count": 3,
+        "duration": 10.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            5.0,
+            9.999
+          ]
+        }
+      },
+      "efeitos": []
     }
   ],
   "instaveis": [],
-  "fingerprint": "221fce0446eef5f1",
-  "gravado_em": "2026-12-07T21:09:15.072244990+00:00"
+  "fingerprint": "6c91d64d8eece96a",
+  "gravado_em": "2026-12-07T22:14:13.686391320+00:00"
 }

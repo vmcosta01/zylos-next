@@ -1,6 +1,6 @@
 // Porte de media.py, frame_selection.py, image_quality.py, rendering.py (Qwen-MM-Plugins, Apache-2.0), modificado: reescrito em Rust para o zylos.
 use crate::py;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 fn round3(x: f64) -> f64 {
     py::round_casas(x, 3)
@@ -128,7 +128,7 @@ pub fn sample_window_times(
     let mut seen = std::collections::HashSet::new();
     Ok(values
         .into_iter()
-        .filter(|v| seen.insert(v.to_bits()))
+        .filter(|v| seen.insert(if *v == 0.0 { 0.0f64 } else { *v }.to_bits()))
         .collect())
 }
 
@@ -197,7 +197,7 @@ pub fn int_hex(s: &str) -> Result<i128, py::PyErr> {
         .or_else(|| rest.strip_prefix("0X"))
         .unwrap_or(rest);
     if digits.is_empty()
-        || digits.starts_with('_')
+        || (rest == digits && digits.starts_with('_'))
         || digits.ends_with('_')
         || digits.contains("__")
         || !digits.chars().all(|c| c.is_ascii_hexdigit() || c == '_')
@@ -238,22 +238,67 @@ pub fn histogram_similarity(a: &Value, b: &Value) -> Result<f64, py::PyErr> {
     if la != lb || la == 0 {
         return Ok(0.0);
     }
-    let item = |v: &Value| -> Result<f64, py::PyErr> {
-        py::como_f64(v).ok_or_else(|| {
-            py::err(
+    // Itens como o Python os itera: lista -> elementos, str -> caracteres,
+    // dict -> chaves.
+    let itens = |v: &Value| -> Vec<Value> {
+        match v {
+            Value::Array(x) => x.clone(),
+            Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
+            Value::Object(m) => m.keys().map(|k| Value::String(k.clone())).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let num = |v: &Value| py::e_num(v) || v.is_boolean();
+    let (xa, xb) = (itens(a), itens(b));
+    // sum() comeca em int 0; o tipo do acumulado muda para float ao somar float.
+    let mut total = 0.0;
+    let mut tipo_total = "int";
+    for (i, j) in xa.iter().zip(xb.iter()) {
+        // min(a, b) avalia `b < a`.
+        let menor = match (num(i), num(j)) {
+            (true, true) => {
+                let (fi, fj) = (
+                    py::como_f64(i).unwrap_or(0.0),
+                    py::como_f64(j).unwrap_or(0.0),
+                );
+                if fj < fi {
+                    j
+                } else {
+                    i
+                }
+            }
+            (false, false) if i.is_string() && j.is_string() => {
+                if j.as_str() < i.as_str() {
+                    j
+                } else {
+                    i
+                }
+            }
+            _ => {
+                return Err(py::err(
+                    "TypeError",
+                    format!(
+                        "'<' not supported between instances of '{}' and '{}'",
+                        py::nome_tipo(j),
+                        py::nome_tipo(i)
+                    ),
+                ))
+            }
+        };
+        if !num(menor) {
+            return Err(py::err(
                 "TypeError",
                 format!(
-                    "'<' not supported between instances of '{}' and 'float'",
-                    py::nome_tipo(v)
+                    "unsupported operand type(s) for +: '{}' and '{}'",
+                    tipo_total,
+                    py::nome_tipo(menor)
                 ),
-            )
-        })
-    };
-    let mut total = 0.0;
-    if let (Value::Array(x), Value::Array(y)) = (a, b) {
-        for (i, j) in x.iter().zip(y.iter()) {
-            total += item(i)?.min(item(j)?);
+            ));
         }
+        if !py::e_intlike(menor) {
+            tipo_total = "float";
+        }
+        total += py::como_f64(menor).unwrap_or(0.0);
     }
     Ok(total)
 }
@@ -280,8 +325,18 @@ pub fn entropy(values: &[Value]) -> Result<f64, py::PyErr> {
                 ),
             ));
         };
-        let idx = (n as i64 / 16).min(15).max(0);
-        bins[idx as usize] += 1;
+        let q = (n as i64).div_euclid(16);
+        let idx = q.min(15);
+        let pos = if idx < 0 {
+            let p = 16 + idx;
+            if p < 0 {
+                return Err(py::err("IndexError", "list index out of range"));
+            }
+            p
+        } else {
+            idx
+        };
+        bins[pos as usize] += 1;
     }
     let total = values.len() as f64;
     let mut result = 0.0;

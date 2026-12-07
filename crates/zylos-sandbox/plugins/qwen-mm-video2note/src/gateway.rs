@@ -1,6 +1,6 @@
 // Porte de model_gateway.py (Qwen-MM-Plugins, Apache-2.0), modificado: reescrito em Rust para o zylos.
 use crate::py;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 pub fn json_payload(text: &str) -> Result<Value, py::PyErr> {
     match extract_json(text) {
@@ -374,7 +374,17 @@ pub fn deduplicate_events(
             }
         }
     }
-    ordena(&mut result);
+    result.sort_by(|a, b| {
+        let x = a["start"].as_f64().unwrap_or(0.0);
+        let y = b["start"].as_f64().unwrap_or(0.0);
+        x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal).then(
+            a["end"]
+                .as_f64()
+                .unwrap_or(0.0)
+                .partial_cmp(&b["end"].as_f64().unwrap_or(0.0))
+                .unwrap_or(std::cmp::Ordering::Equal),
+        )
+    });
     Ok(result)
 }
 
@@ -386,10 +396,16 @@ pub fn unique_text(values: &[String]) -> Vec<String> {
         // casefold: to_lowercase mais ß -> ss
         let mut key = String::new();
         for ch in cleaned.to_lowercase().chars() {
-            if ch == '\u{00DF}' {
-                key.push_str("ss");
-            } else {
-                key.push(ch);
+            match ch {
+                '\u{00DF}' => key.push_str("ss"),
+                '\u{FB00}' => key.push_str("ff"),
+                '\u{FB01}' => key.push_str("fi"),
+                '\u{FB02}' => key.push_str("fl"),
+                '\u{FB03}' => key.push_str("ffi"),
+                '\u{FB04}' => key.push_str("ffl"),
+                '\u{0149}' => key.push_str("\u{02BC}n"),
+                '\u{1E9E}' => key.push_str("ss"),
+                _ => key.push(ch),
             }
         }
         if !cleaned.is_empty() && !seen.contains(&key) {

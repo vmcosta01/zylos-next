@@ -1,4 +1,3 @@
-use crate::esquemas;
 use crate::py;
 use serde_json::{json, Map, Value};
 
@@ -13,7 +12,6 @@ fn texto(valor: &Value, padrao: &str) -> String {
         .case_insensitive(true)
         .build()
         .expect("regex fixa");
-    let v = re.replace_all(s, "").trim().to_string();
     // .strip() do Python e .trim() divergem em alguns espaços Unicode; usar strip.
     let v = py::strip(&re.replace_all(s, "")).to_string();
     if v.is_empty() {
@@ -86,7 +84,7 @@ pub fn plain_evidence(text: &str) -> String {
 fn avanca_espaco(text: &str, mut i: usize) -> usize {
     while i < text.len() {
         let c = text[i..].chars().next().expect("índice válido");
-        if !c.is_whitespace() {
+        if !(c.is_whitespace() || matches!(c, '\u{1c}'..='\u{1f}')) {
             break;
         }
         i += c.len_utf8();
@@ -196,10 +194,6 @@ pub fn normalize_understanding(
                 continue;
             };
             let vazio = serde_json::Value::String(String::new());
-            let fact = texto(item.get("fact").unwrap_or(&vazio), "")
-                + &texto(item.get("description").unwrap_or(&vazio), "")
-                + &texto(item.get("content").unwrap_or(&vazio), "");
-            let fact = fact.as_str();
             let fact = if texto(item.get("fact").unwrap_or(&vazio), "").is_empty() {
                 if texto(item.get("description").unwrap_or(&vazio), "").is_empty() {
                     texto(item.get("content").unwrap_or(&vazio), "")
@@ -327,7 +321,6 @@ fn fallback_steps(
         })];
     }
     let len = eventos.len();
-    let maximum = if maximum < 1 { 1 } else { maximum };
     let group_size = std::cmp::max(1, ((len as f64) / (maximum as f64)).ceil() as usize);
     let mut steps = Vec::new();
     let mut offset = 0usize;
@@ -438,34 +431,41 @@ pub fn build_document(
             .unwrap_or(std::cmp::Ordering::Equal)
             .then(ae.partial_cmp(&be).unwrap_or(std::cmp::Ordering::Equal))
     });
-    if max_steps <= 0 {
+    if max_steps == 0 {
         return Err(py::err("ZeroDivisionError", "division by zero"));
     }
     let max_us = max_steps as usize;
-    if usable.len() > max_us {
-        let group_size = (usable.len() + max_us - 1) / max_us;
-        let mut grouped: Vec<Map<String, Value>> = Vec::new();
-        let mut offset = 0usize;
-        while offset < usable.len() {
-            let fim = (offset + group_size).min(usable.len());
-            let first = &usable[offset];
-            let mut details = textos(first.get("details").unwrap_or(&nulo));
-            let mut end_max = first["end"].as_f64().unwrap_or(0.0);
-            for item in &usable[offset + 1..fim] {
-                details.push(item["instruction"].as_str().unwrap_or("").to_string());
-                details.extend(textos(item.get("details").unwrap_or(&nulo)));
-                end_max = end_max.max(item["end"].as_f64().unwrap_or(0.0));
+    if usable.len() as i64 > max_steps {
+        let group_size = ((usable.len() as f64) / (max_steps as f64)).ceil();
+        if group_size == 0.0 {
+            return Err(py::err("ValueError", "range() arg 3 must not be zero"));
+        } else if group_size < 0.0 {
+            usable = Vec::new();
+        } else {
+            let group_size = group_size as usize;
+            let mut grouped: Vec<Map<String, Value>> = Vec::new();
+            let mut offset = 0usize;
+            while offset < usable.len() {
+                let fim = (offset + group_size).min(usable.len());
+                let first = &usable[offset];
+                let mut details = textos(first.get("details").unwrap_or(&nulo));
+                let mut end_max = first["end"].as_f64().unwrap_or(0.0);
+                for item in &usable[offset + 1..fim] {
+                    details.push(item["instruction"].as_str().unwrap_or("").to_string());
+                    details.extend(textos(item.get("details").unwrap_or(&nulo)));
+                    end_max = end_max.max(item["end"].as_f64().unwrap_or(0.0));
+                }
+                let mut g = first.clone();
+                g.insert("end".to_string(), py::saida_float(end_max));
+                g.insert(
+                    "details".to_string(),
+                    Value::Array(details.into_iter().map(Value::String).collect()),
+                );
+                grouped.push(g);
+                offset = fim;
             }
-            let mut g = first.clone();
-            g.insert("end".to_string(), py::saida_float(end_max));
-            g.insert(
-                "details".to_string(),
-                Value::Array(details.into_iter().map(Value::String).collect()),
-            );
-            grouped.push(g);
-            offset = fim;
+            usable = grouped;
         }
-        usable = grouped;
     }
     let mut plan_steps: Vec<Value> = Vec::new();
     let mut draft_steps: Vec<Value> = Vec::new();
