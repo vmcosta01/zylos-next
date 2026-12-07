@@ -5151,9 +5151,87 @@
         }
       },
       "efeitos": []
+    },
+    {
+      "id": "c272",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<div data-composition-src=\"compositions/../../x.html\"></div>",
+          "x.html": "<div data-composition-id=\"s1\" data-width=\"1920\" data-height=\"1080\">ok</div>"
+        },
+        "funcao": "check_root_compositions"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: root index.html 未正确引用/尺寸化子合成(全白 或 场景缩到左上角):\n  - index.html: `data-composition-src=\"compositions/../../x.html\"` 指向的文件不存在 → 该场景空白。\n  - index.html:1: 场景 clip (data-composition-src=\"compositions/../../x.html\") 缺 data-width 和 data-height → HyperFrames 无法把该场景铺满画布，场景会缩到左上角、四周露出灰底(排版崩塌)。给该 clip 加 `data-width=\"1920\" data-height=\"1080\"`(CSS 里的 width/height 不算数)。\n\nFIX: (1) 每个场景 clip 必须用精确属性 **`data-composition-src=\"compositions/scene-X.html\"`** (不是 `data-src`/`src`),且 `data-composition-id` 与该合成内 `window.__timelines[id]` 注册的 id 一致; (2) 每个场景 clip 和每个子合成根 div 都必须带 **`data-width=\"1920\" data-height=\"1080\"` 属性** (HyperFrames 只认 data-* 属性来缩放场景, CSS 的 width/height 不生效)。见 step-6 根合成模板。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c273",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<div data-composition-src=\"compositions/../x.html\"></div>",
+          "x.html": "<div data-composition-id=\"s1\" data-width=\"1920\" data-height=\"1080\">ok</div>"
+        },
+        "funcao": "check_root_compositions"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: root index.html 未正确引用/尺寸化子合成(全白 或 场景缩到左上角):\n  - index.html:1: 场景 clip (data-composition-src=\"compositions/../x.html\") 缺 data-width 和 data-height → HyperFrames 无法把该场景铺满画布，场景会缩到左上角、四周露出灰底(排版崩塌)。给该 clip 加 `data-width=\"1920\" data-height=\"1080\"`(CSS 里的 width/height 不算数)。\n\nFIX: (1) 每个场景 clip 必须用精确属性 **`data-composition-src=\"compositions/scene-X.html\"`** (不是 `data-src`/`src`),且 `data-composition-id` 与该合成内 `window.__timelines[id]` 注册的 id 一致; (2) 每个场景 clip 和每个子合成根 div 都必须带 **`data-width=\"1920\" data-height=\"1080\"` 属性** (HyperFrames 只认 data-* 属性来缩放场景, CSS 的 width/height 不生效)。见 step-6 根合成模板。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c274",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.dk\u001c{fill:#000}.lt{fill:#fff}</style><svg><g><circle class=\"x\u001fdk\" cx='50' cy='50' r='30'/><text x='50' y='55' class=\"lt\">A</text></g></svg>"
+        },
+        "funcao": "check_svg_node_graph"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no node-graph collisions across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c275",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.sc\u001c{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}</style><div class=\"scene-content\u001fsc\"><div>OK</div></div>"
+        },
+        "funcao": "check_scene_layout"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: every scene centers/fills its content across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
     }
   ],
   "instaveis": [],
-  "fingerprint": "09dfd103cb3da00d",
-  "gravado_em": "2026-12-06T08:11:17.992636707+00:00"
+  "fingerprint": "ed24799018b54451",
+  "gravado_em": "2026-12-07T02:49:35.164124415+00:00"
 }

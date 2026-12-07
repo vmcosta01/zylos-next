@@ -26,28 +26,28 @@ fn re_svg_text() -> &'static fancy_regex::Regex {
 fn re_inline_ff() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?is)<[^>]*\bstyle\s*=\s*(?P<q>['"])[^'"]*font-family\s*:\s*(?P<ff>[^;'"]+)[^'"]*(?P=q)[^>]*>(?P<txt>[^<]*)"#).unwrap()
+        fancy_regex::Regex::new(r#"(?is)<[^>]*\bstyle[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q>['"])[^'"]*font-family[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?P<ff>[^;'"]+)[^'"]*(?P=q)[^>]*>(?P<txt>[^<]*)"#).unwrap()
     })
 }
 
 fn re_ff_attr() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?i)font-family\s*=\s*(?P<q>['"])(?P<ff>[^'"]*)(?P=q)"#).unwrap()
+        fancy_regex::Regex::new(r#"(?i)font-family[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q>['"])(?P<ff>[^'"]*)(?P=q)"#).unwrap()
     })
 }
 
 fn re_ff_in_style() -> &'static regex::Regex {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        regex::Regex::new(r#"(?i)font-family\s*:\s*(?P<ff>[^;'"}]+)"#).unwrap()
+        regex::Regex::new(r#"(?i)font-family[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?P<ff>[^;'"}]+)"#).unwrap()
     })
 }
 
 fn re_cjk_font_ok() -> &'static regex::Regex {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        regex::Regex::new(r"(?i)noto\s*sans\s*(sc|cjk)|source\s*han|\u{5fae}\u{8f6f}\u{96c5}\u{9ed1}|\u{9ed1}\u{4f53}|\u{5b8b}\u{4f53}").unwrap()
+        regex::Regex::new(r"(?i)noto[\s\x1c-\x1f]*sans[\s\x1c-\x1f]*(sc|cjk)|source[\s\x1c-\x1f]*han|\u{5fae}\u{8f6f}\u{96c5}\u{9ed1}|\u{9ed1}\u{4f53}|\u{5b8b}\u{4f53}").unwrap()
     })
 }
 
@@ -66,26 +66,26 @@ fn re_style_block() -> &'static fancy_regex::Regex {
 fn re_css_class_rule() -> &'static regex::Regex {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        regex::Regex::new(r"\.([A-Za-z][\w-]*)\s*\{([^}]*)\}").unwrap()
+        regex::Regex::new(r"\.([A-Za-z][\w-]*)[\s\x1c-\x1f]*\{([^}]*)\}").unwrap()
     })
 }
 
 fn re_ff_decl() -> &'static regex::Regex {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| regex::Regex::new(r"(?i)font-family\s*:\s*([^;}]+)").unwrap())
+    RE.get_or_init(|| regex::Regex::new(r"(?i)font-family[\s\x1c-\x1f]*:[\s\x1c-\x1f]*([^;}]+)").unwrap())
 }
 
 fn re_element_with_class() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"<([a-zA-Z][\w-]*)\b([^>]*)\bclass\s*=\s*(["'])([^"']*)\3([^>]*)>([^<]*)"#).unwrap()
+        fancy_regex::Regex::new(r#"<([a-zA-Z][\w-]*)\b([^>]*)\bclass[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(["'])([^"']*)\3([^>]*)>([^<]*)"#).unwrap()
     })
 }
 
 fn re_root_div() -> &'static regex::Regex {
     static RE: OnceLock<regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        regex::Regex::new(r#"(?i)<div\b[^>]*\bdata-composition-id\s*=\s*"([^"]+)"[^>]*>"#).unwrap()
+        regex::Regex::new(r#"(?i)<div\b[^>]*\bdata-composition-id[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)"[^>]*>"#).unwrap()
     })
 }
 
@@ -288,7 +288,7 @@ fn scan_cjk_font(dist: &Dist, _path: &str, txt: &str) -> Vec<(usize, String)> {
                     continue;
                 }
             }
-            let classes: Vec<&str> = classes_str.split_whitespace().collect();
+            let classes: Vec<&str> = classes_str.split(crate::py::e_espaco_python).filter(|s| !s.is_empty()).collect();
             let mut bad: Option<(&str, &str)> = None;
             for c in &classes {
                 for (rn, rv) in &risky {
@@ -385,7 +385,7 @@ fn scan_composition_root_id(_path: &str, txt: &str) -> Vec<(usize, String)> {
     };
 
     // Check standalone id="cid" not preceded by word char or hyphen
-    let id_pattern = format!(r#"(?<![\w-])id\s*=\s*"{}""#, regex::escape(cid));
+    let id_pattern = format!(r#"(?<![\w-])id[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"{}""#, regex::escape(cid));
     let id_re = match fancy_regex::Regex::new(&id_pattern) {
         Ok(r) => r,
         Err(_) => return hits,
@@ -399,7 +399,7 @@ fn scan_composition_root_id(_path: &str, txt: &str) -> Vec<(usize, String)> {
     }
 
     // Check KaTeX scoped
-    let katex_pattern = format!(r#"querySelectorAll\(\s*["']#{}\b"#, regex::escape(cid));
+    let katex_pattern = format!(r#"querySelectorAll\([\s\x1c-\x1f]*["']#{}\b"#, regex::escape(cid));
     let katex_re = match regex::Regex::new(&katex_pattern) {
         Ok(r) => r,
         Err(_) => return hits,

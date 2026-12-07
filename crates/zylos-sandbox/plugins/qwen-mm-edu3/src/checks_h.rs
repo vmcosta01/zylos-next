@@ -157,7 +157,7 @@ fn positioned_elements(txt: &str) -> (bool, HashSet<String>, HashSet<String>, Ha
                 ids.insert(eid);
             }
             if let Some(cls) = attr(&fake, "class") {
-                for c in cls.split_whitespace() {
+                for c in cls.split(crate::py::e_espaco_python).filter(|s| !s.is_empty()) {
                     classes.insert(c.to_string());
                 }
             }
@@ -190,7 +190,7 @@ fn svg_elements(txt: &str) -> (bool, HashSet<String>, HashSet<String>, HashSet<S
                 ids.insert(eid);
             }
             if let Some(cls) = attr(&fake, "class") {
-                for c in cls.split_whitespace() {
+                for c in cls.split(crate::py::e_espaco_python).filter(|s| !s.is_empty()) {
                     classes.insert(c.to_string());
                 }
             }

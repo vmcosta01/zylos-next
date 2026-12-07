@@ -75,7 +75,7 @@ fn re_css_rule(cls: &str) -> std::rc::Rc<fancy_regex::Regex> {
         cache
             .entry(cls.to_string())
             .or_insert_with(|| {
-                let pattern = format!(r"(?<![\w-])\.{}\s*\{{([^}}]*)\}}", regex::escape(cls));
+                let pattern = format!(r"(?<![\w-])\.{}[\s\x1c-\x1f]*\{{([^}}]*)\}}", regex::escape(cls));
                 std::rc::Rc::new(fancy_regex::Regex::new(&pattern).unwrap())
             })
             .clone()
@@ -125,7 +125,7 @@ fn combined_style_for_div(txt: &str, tag: &str) -> String {
     }
     if let Some(cm) = re_class_attr().captures(tag) {
         if let Some(m) = cm.get(1) {
-            for cls in m.as_str().split_whitespace() {
+            for cls in m.as_str().split(crate::py::e_espaco_python).filter(|s| !s.is_empty()) {
                 style.push_str(" ; ");
                 style.push_str(&css_rule_for_class(txt, cls));
             }

@@ -28,23 +28,23 @@ fn re_full_6() -> &'static regex::Regex {
 
 fn re_full_rgba() -> &'static regex::Regex {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    R.get_or_init(|| regex::Regex::new(r"^rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)$").unwrap())
+    R.get_or_init(|| regex::Regex::new(r"^rgba?\([\s\x1c-\x1f]*(\d+)\D+(\d+)\D+(\d+)$").unwrap())
 }
 
 fn re_css_class(class: &str) -> fancy_regex::Regex {
     // lookbehind: (?<![\w-])
-    fancy_regex::Regex::new(&format!(r"(?<![\w-])\.{}\s*\{{([^}}]*)\}}", regex::escape(class)))
-        .unwrap_or_else(|_| fancy_regex::Regex::new(r"(?![\w-])\.\x00\s*\{([^}]*)\}").unwrap())
+    fancy_regex::Regex::new(&format!(r"(?<![\w-])\.{}[\s\x1c-\x1f]*\{{([^}}]*)\}}", regex::escape(class)))
+        .unwrap_or_else(|_| fancy_regex::Regex::new(r"(?![\w-])\.\x00[\s\x1c-\x1f]*\{([^}]*)\}").unwrap())
 }
 
 fn re_css_fill() -> &'static regex::Regex {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    R.get_or_init(|| regex::Regex::new(r"fill\s*:\s*([^;}\s]+)").unwrap())
+    R.get_or_init(|| regex::Regex::new(r"fill[\s\x1c-\x1f]*:[\s\x1c-\x1f]*([^;}\s\x1c-\x1f]+)").unwrap())
 }
 
 fn re_css_fs() -> &'static regex::Regex {
     static R: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    R.get_or_init(|| regex::Regex::new(r"font-size\s*:\s*([\d.]+)px").unwrap())
+    R.get_or_init(|| regex::Regex::new(r"font-size[\s\x1c-\x1f]*:[\s\x1c-\x1f]*([\d.]+)px").unwrap())
 }
 
 fn re_fs_attr() -> &'static regex::Regex {
@@ -129,7 +129,7 @@ fn fill_of(tag: &str, css: &str) -> Option<Option<String>> {
         return parse_color(&f);
     }
     if let Some(cls) = attr(tag, "class") {
-        for c in cls.split(' ') {
+        for c in cls.split(crate::py::e_espaco_python) {
             if c.is_empty() {
                 continue;
             }
@@ -157,7 +157,7 @@ fn font_size_of(tag: &str, css: &str) -> f64 {
         }
     }
     if let Some(cls) = attr(tag, "class") {
-        for c in cls.split(' ') {
+        for c in cls.split(crate::py::e_espaco_python) {
             if c.is_empty() {
                 continue;
             }

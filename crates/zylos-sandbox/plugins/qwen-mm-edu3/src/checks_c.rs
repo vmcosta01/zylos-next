@@ -15,13 +15,13 @@ static RE_KATEX_BAD_SEQ: OnceLock<fancy_regex::Regex> = OnceLock::new();
 
 fn re_katex_render() -> &'static fancy_regex::Regex {
     RE_KATEX_RENDER.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?s)katex\.render\s*\(\s*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
+        fancy_regex::Regex::new(r#"(?s)katex\.render[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
     })
 }
 
 fn re_katex_prop() -> &'static fancy_regex::Regex {
     RE_KATEX_PROP.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?s)\b(?:tex|latex|formula|math|expr|eq)\s*:\s*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
+        fancy_regex::Regex::new(r#"(?s)\b(?:tex|latex|formula|math|expr|eq)[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
     })
 }
 
@@ -47,11 +47,11 @@ fn re_style() -> &'static regex::Regex {
 }
 
 fn re_opacity0() -> &'static fancy_regex::Regex {
-    RE_OPACITY0.get_or_init(|| fancy_regex::Regex::new(r"(?i)opacity\s*:\s*0(?![.\d])\s*(?:!important)?\s*;").unwrap())
+    RE_OPACITY0.get_or_init(|| fancy_regex::Regex::new(r"(?i)opacity[\s\x1c-\x1f]*:[\s\x1c-\x1f]*0(?![.\d])[\s\x1c-\x1f]*(?:!important)?[\s\x1c-\x1f]*;").unwrap())
 }
 
 fn re_vis_hidden() -> &'static regex::Regex {
-    RE_VIS_HIDDEN.get_or_init(|| regex::Regex::new(r"(?i)visibility\s*:\s*hidden").unwrap())
+    RE_VIS_HIDDEN.get_or_init(|| regex::Regex::new(r"(?i)visibility[\s\x1c-\x1f]*:[\s\x1c-\x1f]*hidden").unwrap())
 }
 
 // check_root_compositions
@@ -63,33 +63,33 @@ static RE_W: OnceLock<regex::Regex> = OnceLock::new();
 static RE_H: OnceLock<regex::Regex> = OnceLock::new();
 
 fn re_good() -> &'static regex::Regex {
-    RE_GOOD.get_or_init(|| regex::Regex::new(r#"(?i)data-composition-src\s*=\s*["']([^"']+)["']"#).unwrap())
+    RE_GOOD.get_or_init(|| regex::Regex::new(r#"(?i)data-composition-src[\s\x1c-\x1f]*=[\s\x1c-\x1f]*["']([^"']+)["']"#).unwrap())
 }
 
 fn re_wrong() -> &'static fancy_regex::Regex {
     RE_WRONG.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?i)<div\b[^>]*?(?<![\w-])(data-src|src)\s*=\s*["']([^"']*compositions/[^"']+\.html)["']"#).unwrap()
+        fancy_regex::Regex::new(r#"(?i)<div\b[^>]*?(?<![\w-])(data-src|src)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*["']([^"']*compositions/[^"']+\.html)["']"#).unwrap()
     })
 }
 
 fn re_clip_tag() -> &'static regex::Regex {
     RE_CLIP_TAG.get_or_init(|| {
-        regex::Regex::new(r#"(?i)<div\b[^>]*\bdata-composition-src\s*=\s*["'][^"']+["'][^>]*>"#).unwrap()
+        regex::Regex::new(r#"(?i)<div\b[^>]*\bdata-composition-src[\s\x1c-\x1f]*=[\s\x1c-\x1f]*["'][^"']+["'][^>]*>"#).unwrap()
     })
 }
 
 fn re_root_tag() -> &'static regex::Regex {
     RE_ROOT_TAG.get_or_init(|| {
-        regex::Regex::new(r#"(?i)<div\b[^>]*\bdata-composition-id\s*=\s*["'][^"']+["'][^>]*>"#).unwrap()
+        regex::Regex::new(r#"(?i)<div\b[^>]*\bdata-composition-id[\s\x1c-\x1f]*=[\s\x1c-\x1f]*["'][^"']+["'][^>]*>"#).unwrap()
     })
 }
 
 fn re_w() -> &'static regex::Regex {
-    RE_W.get_or_init(|| regex::Regex::new(r"(?i)\bdata-width\s*=").unwrap())
+    RE_W.get_or_init(|| regex::Regex::new(r"(?i)\bdata-width[\s\x1c-\x1f]*=").unwrap())
 }
 
 fn re_h() -> &'static regex::Regex {
-    RE_H.get_or_init(|| regex::Regex::new(r"(?i)\bdata-height\s*=").unwrap())
+    RE_H.get_or_init(|| regex::Regex::new(r"(?i)\bdata-height[\s\x1c-\x1f]*=").unwrap())
 }
 
 // --- Implementations ---
@@ -231,8 +231,13 @@ fn normaliza_caminho(rel: &str) -> String {
     for seg in rel.split('/') {
         match seg {
             "" | "." => {}
+            // Path.resolve do Python sobe além da raiz do dist; o Dist lê chaves "../X"
             ".." => {
-                segs.pop();
+                if matches!(segs.last(), Some(&l) if l != "..") {
+                    segs.pop();
+                } else {
+                    segs.push("..");
+                }
             }
             s => segs.push(s),
         }

@@ -193,7 +193,7 @@ fn resolve_font_size(tag: &str, class_sizes: &Map<String, Value>) -> Option<f64>
         }
     }
     if let Some(cls) = attr(tag, "class") {
-        for c in cls.split_whitespace() {
+        for c in cls.split(crate::py::e_espaco_python).filter(|s| !s.is_empty()) {
             if let Some(v) = class_sizes.get(c) {
                 if let Some(f) = v.as_f64() {
                     return Some(f);
@@ -303,7 +303,7 @@ fn selectors_of(tag: &str) -> Vec<String> {
         out.push(format!("#{}", id));
     }
     if let Some(cls) = attr(tag, "class") {
-        for c in cls.split_whitespace() {
+        for c in cls.split(crate::py::e_espaco_python).filter(|s| !s.is_empty()) {
             out.push(format!(".{}", c));
         }
     }

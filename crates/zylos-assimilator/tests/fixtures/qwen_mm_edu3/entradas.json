@@ -1626,5 +1626,31 @@
   "arquivos": {
    "index.html": "<svg viewBox='0 0 100 100'><text x='50' y='50' font-size='20' transform='matrix(1,0,0,1,0,0)'>支点O</text><text x='52' y='52' font-size='20' transform='translate(1,1) scale(2)'>动力臂</text><g transform='skewX(10)'><text x='50' y='50' font-size='20'>阻力</text><text x='50' y='50' font-size='20'>阻力</text></g></svg>"
   }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/../../x.html\"></div>",
+   "x.html": "<div data-composition-id=\"s1\" data-width=\"1920\" data-height=\"1080\">ok</div>"
+  }
+ },
+ {
+  "funcao": "check_root_compositions",
+  "arquivos": {
+   "index.html": "<div data-composition-src=\"compositions/../x.html\"></div>",
+   "x.html": "<div data-composition-id=\"s1\" data-width=\"1920\" data-height=\"1080\">ok</div>"
+  }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<style>.dk\u001c{fill:#000}.lt{fill:#fff}</style><svg><g><circle class=\"x\u001fdk\" cx='50' cy='50' r='30'/><text x='50' y='55' class=\"lt\">A</text></g></svg>"
+  }
+ },
+ {
+  "funcao": "check_scene_layout",
+  "arquivos": {
+   "index.html": "<style>.sc\u001c{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}</style><div class=\"scene-content\u001fsc\"><div>OK</div></div>"
+  }
  }
 ]

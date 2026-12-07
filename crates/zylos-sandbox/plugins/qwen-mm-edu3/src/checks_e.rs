@@ -29,31 +29,31 @@ fn re_svg() -> &'static fancy_regex::Regex {
 }
 
 fn re_viewbox() -> &'static fancy_regex::Regex {
-    RE_VIEWBOX.get_or_init(|| fancy_regex::Regex::new(r#"(?i)viewBox\s*=\s*"([^"]+)""#).unwrap())
+    RE_VIEWBOX.get_or_init(|| fancy_regex::Regex::new(r#"(?i)viewBox[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_id_attr() -> &'static fancy_regex::Regex {
-    RE_ID_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bid\s*=\s*"([^"]+)""#).unwrap())
+    RE_ID_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bid[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_class_attr() -> &'static fancy_regex::Regex {
-    RE_CLASS_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bclass\s*=\s*"([^"]+)""#).unwrap())
+    RE_CLASS_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bclass[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_style_attr() -> &'static fancy_regex::Regex {
-    RE_STYLE_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bstyle\s*=\s*"([^"]+)""#).unwrap())
+    RE_STYLE_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bstyle[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_w_attr() -> &'static fancy_regex::Regex {
-    RE_W_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)(?<![-\w])width\s*=\s*"([^"]+)""#).unwrap())
+    RE_W_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)(?<![-\w])width[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_h_attr() -> &'static fancy_regex::Regex {
-    RE_H_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)(?<![-\w])height\s*=\s*"([^"]+)""#).unwrap())
+    RE_H_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)(?<![-\w])height[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_maxwidth_px() -> &'static regex::Regex {
-    RE_MAXWIDTH_PX.get_or_init(|| regex::Regex::new(r"(?i)max-width\s*:\s*(\d+(?:\.\d+)?)px").unwrap())
+    RE_MAXWIDTH_PX.get_or_init(|| regex::Regex::new(r"(?i)max-width[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
 }
 
 fn re_css_rule() -> &'static regex::Regex {
@@ -65,7 +65,7 @@ thread_local! {
 }
 
 fn re_aspect_ratio() -> &'static regex::Regex {
-    RE_ASPECT_RATIO.get_or_init(|| regex::Regex::new(r"^(\d+(?:\.\d+)?)\s*(?:/\s*(\d+(?:\.\d+)?))?$").unwrap())
+    RE_ASPECT_RATIO.get_or_init(|| regex::Regex::new(r"^(\d+(?:\.\d+)?)[\s\x1c-\x1f]*(?:/[\s\x1c-\x1f]*(\d+(?:\.\d+)?))?$").unwrap())
 }
 
 fn re_simple_sel() -> &'static regex::Regex {
@@ -78,7 +78,7 @@ fn decl_value(decls: &str, prop: &str) -> Option<String> {
         if let Some(re) = cache.get(prop) {
             return Some(re.clone());
         }
-        let pattern = format!(r"(?i)(?<![-\w]){}\s*:\s*([^;]+)", regex::escape(prop));
+        let pattern = format!(r"(?i)(?<![-\w]){}[\s\x1c-\x1f]*:[\s\x1c-\x1f]*([^;]+)", regex::escape(prop));
         let re = fancy_regex::Regex::new(&pattern).ok()?;
         cache.insert(prop.to_string(), re.clone());
         Some(re)
@@ -283,7 +283,7 @@ fn scan_file(dist: &Dist, rel: &str) -> Vec<Hit> {
             .ok()
             .flatten()
             .and_then(|c| c.get(1))
-            .map(|g| g.as_str().split_whitespace().map(|s| s.to_string()).collect())
+            .map(|g| g.as_str().split(crate::py::e_espaco_python).filter(|s| !s.is_empty()).map(|s| s.to_string()).collect())
             .unwrap_or_default();
 
         let inline_style = re_sty.captures(tag).ok().flatten().and_then(|c| c.get(1)).map(|g| g.as_str());
