@@ -49,6 +49,7 @@ pub mod contabilidade;
 pub mod curador;
 mod erro;
 pub mod evolucao;
+pub mod falhas;
 pub mod isolamento;
 pub mod laco;
 pub mod memoria;
