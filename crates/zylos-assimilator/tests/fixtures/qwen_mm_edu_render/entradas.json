@@ -1,0 +1,1383 @@
+[
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_loop_basico.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <text x=\"330\" y=\"360\" font-size=\"20\">电源 与 电流 方向</text>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"ok_loop_basico.html\",\"isCircuit\":true,\"nWires\":4,\"nBoxes\":1,\"tol\":18,\"dangling\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_loop_basico.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <text x=\"330\" y=\"360\" font-size=\"20\">电源 与 电流 方向</text>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_paths_estaticos.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <path d=\"M100,100 L700,100 L700,300\"/>\n    <path d=\"M100,300 L100,100\"/>\n    <path d=\"M700,300 L100,300\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"ok_paths_estaticos.html\",\"isCircuit\":true,\"nWires\":3,\"nBoxes\":1,\"tol\":18,\"dangling\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_paths_estaticos.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <path d=\"M100,100 L700,100 L700,300\"/>\n    <path d=\"M100,300 L100,100\"/>\n    <path d=\"M700,300 L100,300\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_com_timelines.html": "<div class=\"cap\">电路 电流 电源</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <rect id=\"compBat\" class=\"sch-battery\" x=\"60\" y=\"180\" width=\"80\" height=\"40\" fill=\"#ffe\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>\n<script>\nwindow.__timelines = {\n  tl1: {\n    _p: 0,\n    pause: function () { return this; },\n    progress: function (p) { this._p = p; return this; },\n    time: function () { return this._p * this.duration(); },\n    duration: function () { return 2; }\n  }\n};\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"ok_com_timelines.html\",\"isCircuit\":true,\"nWires\":4,\"nBoxes\":2,\"tol\":18,\"dangling\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_com_timelines.html": "<div class=\"cap\">电路 电流 电源</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <rect id=\"compBat\" class=\"sch-battery\" x=\"60\" y=\"180\" width=\"80\" height=\"40\" fill=\"#ffe\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>\n<script>\nwindow.__timelines = {\n  tl1: {\n    _p: 0,\n    pause: function () { return this; },\n    progress: function (p) { this._p = p; return this; },\n    time: function () { return this._p * this.duration(); },\n    duration: function () { return 2; }\n  }\n};\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/falha_fio_solto.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"780\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"falha_fio_solto.html\",\"isCircuit\":true,\"nWires\":5,\"nBoxes\":1,\"tol\":18,\"dangling\":[{\"x\":878,\"y\":159}]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/falha_fio_solto.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"780\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/falha_resistor_flutuante.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"200\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"falha_resistor_flutuante.html\",\"isCircuit\":true,\"nWires\":5,\"nBoxes\":1,\"tol\":18,\"dangling\":[{\"x\":338,\"y\":159},{\"x\":450,\"y\":159}]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/falha_resistor_flutuante.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"200\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/falha_transform_render.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <g id=\"compR1group\" transform=\"translate(0,160)\">\n    <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"60\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  </g>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"falha_transform_render.html\",\"isCircuit\":true,\"nWires\":5,\"nBoxes\":2,\"tol\":18,\"dangling\":[{\"x\":338,\"y\":159},{\"x\":450,\"y\":159}]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/falha_transform_render.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <g id=\"compR1group\" transform=\"translate(0,160)\">\n    <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"60\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  </g>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_nao_circuito.html": "<div class=\"cap\">Fase A - barras</div>\n<svg width=\"600\" height=\"300\" viewBox=\"0 0 600 300\">\n  <rect x=\"50\" y=\"80\" width=\"200\" height=\"120\" fill=\"#9cf\" stroke=\"#333\"/>\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#fc9\" stroke=\"#333\"/>\n  <text x=\"60\" y=\"70\" font-size=\"22\">Phase A bars</text>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_nao_circuito.html\",\"skip\":\"not a circuit scene\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_nao_circuito.html": "<div class=\"cap\">Fase A - barras</div>\n<svg width=\"600\" height=\"300\" viewBox=\"0 0 600 300\">\n  <rect x=\"50\" y=\"80\" width=\"200\" height=\"120\" fill=\"#9cf\" stroke=\"#333\"/>\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#fc9\" stroke=\"#333\"/>\n  <text x=\"60\" y=\"70\" font-size=\"22\">Phase A bars</text>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_sem_svg.html": "<div class=\"cap\">\n  <h1>电源 与 电流</h1>\n  <p>方向: 由正极流向负极, 经过 变阻器 与 开关.</p>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_sem_svg.html\",\"skip\":\"no svg\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_sem_svg.html": "<div class=\"cap\">\n  <h1>电源 与 电流</h1>\n  <p>方向: 由正极流向负极, 经过 变阻器 与 开关.</p>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_sem_grupo_fios.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <line id=\"w1\" x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w2\" x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w3\" x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w4\" x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_sem_grupo_fios.html\",\"skip\":\"no <g id=\\\"wires\\\"> / .wire elements — main wires not separable from symbol strokes; loop closure NOT verified\",\"needsWireGroup\":true}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_sem_grupo_fios.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <line id=\"w1\" x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w2\" x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w3\" x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w4\" x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_geometria_insuf.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_geometria_insuf.html\",\"skip\":\"insufficient wire geometry (2 endpoints)\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_geometria_insuf.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_sem_componentes.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_sem_componentes.html\",\"skip\":\"no component regions detected (cannot judge terminals)\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/skip_sem_componentes.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_loop_basico.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <text x=\"330\" y=\"360\" font-size=\"20\">电源 与 电流 方向</text>\n</svg>",
+   "compositions/ok_paths_estaticos.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <path d=\"M100,100 L700,100 L700,300\"/>\n    <path d=\"M100,300 L100,100\"/>\n    <path d=\"M700,300 L100,300\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/ok_com_timelines.html": "<div class=\"cap\">电路 电流 电源</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <rect id=\"compBat\" class=\"sch-battery\" x=\"60\" y=\"180\" width=\"80\" height=\"40\" fill=\"#ffe\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>\n<script>\nwindow.__timelines = {\n  tl1: {\n    _p: 0,\n    pause: function () { return this; },\n    progress: function (p) { this._p = p; return this; },\n    time: function () { return this._p * this.duration(); },\n    duration: function () { return 2; }\n  }\n};\n</script>",
+   "compositions/falha_fio_solto.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"780\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/falha_resistor_flutuante.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"200\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/falha_transform_render.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <g id=\"compR1group\" transform=\"translate(0,160)\">\n    <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"60\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  </g>\n</svg>",
+   "compositions/skip_nao_circuito.html": "<div class=\"cap\">Fase A - barras</div>\n<svg width=\"600\" height=\"300\" viewBox=\"0 0 600 300\">\n  <rect x=\"50\" y=\"80\" width=\"200\" height=\"120\" fill=\"#9cf\" stroke=\"#333\"/>\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#fc9\" stroke=\"#333\"/>\n  <text x=\"60\" y=\"70\" font-size=\"22\">Phase A bars</text>\n</svg>",
+   "compositions/skip_sem_svg.html": "<div class=\"cap\">\n  <h1>电源 与 电流</h1>\n  <p>方向: 由正极流向负极, 经过 变阻器 与 开关.</p>\n</div>",
+   "compositions/skip_sem_grupo_fios.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <line id=\"w1\" x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w2\" x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w3\" x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w4\" x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/skip_geometria_insuf.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/skip_sem_componentes.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"falha_fio_solto.html\",\"isCircuit\":true,\"nWires\":5,\"nBoxes\":1,\"tol\":18,\"dangling\":[{\"x\":878,\"y\":159}]},{\"file\":\"falha_resistor_flutuante.html\",\"isCircuit\":true,\"nWires\":5,\"nBoxes\":1,\"tol\":18,\"dangling\":[{\"x\":338,\"y\":159},{\"x\":450,\"y\":159}]},{\"file\":\"falha_transform_render.html\",\"isCircuit\":true,\"nWires\":5,\"nBoxes\":2,\"tol\":18,\"dangling\":[{\"x\":338,\"y\":159},{\"x\":450,\"y\":159}]},{\"file\":\"ok_com_timelines.html\",\"isCircuit\":true,\"nWires\":4,\"nBoxes\":2,\"tol\":18,\"dangling\":[]},{\"file\":\"ok_loop_basico.html\",\"isCircuit\":true,\"nWires\":4,\"nBoxes\":1,\"tol\":18,\"dangling\":[]},{\"file\":\"ok_paths_estaticos.html\",\"isCircuit\":true,\"nWires\":3,\"nBoxes\":1,\"tol\":18,\"dangling\":[]},{\"file\":\"skip_geometria_insuf.html\",\"skip\":\"insufficient wire geometry (2 endpoints)\"},{\"file\":\"skip_nao_circuito.html\",\"skip\":\"not a circuit scene\"},{\"file\":\"skip_sem_componentes.html\",\"skip\":\"no component regions detected (cannot judge terminals)\"},{\"file\":\"skip_sem_grupo_fios.html\",\"skip\":\"no <g id=\\\"wires\\\"> / .wire elements — main wires not separable from symbol strokes; loop closure NOT verified\",\"needsWireGroup\":true},{\"file\":\"skip_sem_svg.html\",\"skip\":\"no svg\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/ok_loop_basico.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <text x=\"330\" y=\"360\" font-size=\"20\">电源 与 电流 方向</text>\n</svg>",
+   "compositions/ok_paths_estaticos.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <path d=\"M100,100 L700,100 L700,300\"/>\n    <path d=\"M100,300 L100,100\"/>\n    <path d=\"M700,300 L100,300\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/ok_com_timelines.html": "<div class=\"cap\">电路 电流 电源</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  <rect id=\"compBat\" class=\"sch-battery\" x=\"60\" y=\"180\" width=\"80\" height=\"40\" fill=\"#ffe\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>\n<script>\nwindow.__timelines = {\n  tl1: {\n    _p: 0,\n    pause: function () { return this; },\n    progress: function (p) { this._p = p; return this; },\n    time: function () { return this._p * this.duration(); },\n    duration: function () { return 2; }\n  }\n};\n</script>",
+   "compositions/falha_fio_solto.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"780\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/falha_resistor_flutuante.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"200\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/falha_transform_render.html": "<div class=\"cap\">电路 电流 电压</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"300\" y2=\"100\"/>\n    <line x1=\"400\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n  <g id=\"compR1group\" transform=\"translate(0,160)\">\n    <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"60\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n  </g>\n</svg>",
+   "compositions/skip_nao_circuito.html": "<div class=\"cap\">Fase A - barras</div>\n<svg width=\"600\" height=\"300\" viewBox=\"0 0 600 300\">\n  <rect x=\"50\" y=\"80\" width=\"200\" height=\"120\" fill=\"#9cf\" stroke=\"#333\"/>\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#fc9\" stroke=\"#333\"/>\n  <text x=\"60\" y=\"70\" font-size=\"22\">Phase A bars</text>\n</svg>",
+   "compositions/skip_sem_svg.html": "<div class=\"cap\">\n  <h1>电源 与 电流</h1>\n  <p>方向: 由正极流向负极, 经过 变阻器 与 开关.</p>\n</div>",
+   "compositions/skip_sem_grupo_fios.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <line id=\"w1\" x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w2\" x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w3\" x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\" stroke=\"#333\" stroke-width=\"3\"/>\n  <line id=\"w4\" x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\" stroke=\"#333\" stroke-width=\"3\"/>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/skip_geometria_insuf.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n  </g>\n  <rect id=\"compR1\" class=\"sch-resistor\" x=\"350\" y=\"80\" width=\"100\" height=\"40\" fill=\"#fff\" stroke=\"#000\" stroke-width=\"2\"/>\n</svg>",
+   "compositions/skip_sem_componentes.html": "<div class=\"cap\">电路 电流</div>\n<svg width=\"900\" height=\"500\" viewBox=\"0 0 800 400\">\n  <g id=\"wires\" stroke=\"#333\" stroke-width=\"3\" fill=\"none\">\n    <line x1=\"100\" y1=\"100\" x2=\"700\" y2=\"100\"/>\n    <line x1=\"700\" y1=\"100\" x2=\"700\" y2=\"300\"/>\n    <line x1=\"700\" y1=\"300\" x2=\"100\" y2=\"300\"/>\n    <line x1=\"100\" y1=\"300\" x2=\"100\" y2=\"100\"/>\n  </g>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/overflow_total.html": "<div data-composition-id=\"c1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0b1020\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:16px\">\n<svg width=\"900\" height=\"800\" viewBox=\"0 0 900 800\" style=\"background:#12203a\">\n<text x=\"450\" y=\"40\" fill=\"#e8eef7\" font-size=\"28\" text-anchor=\"middle\">CIRCUIT PANEL ROW 1 - MUST STAY VISIBLE</text>\n<rect x=\"60\" y=\"80\" width=\"780\" height=\"660\" fill=\"none\" stroke=\"#4a90d9\" stroke-width=\"2\"/>\n<circle cx=\"450\" cy=\"420\" r=\"180\" fill=\"#1c3a66\"/>\n</svg>\n<table style=\"color:#e8eef7;font-size:22px;border-collapse:collapse\">\n<tr><th style=\"border:1px solid #555;padding:10px 40px\">Fault</th><th style=\"border:1px solid #555;padding:10px 40px\">Count</th></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">timeout</td><td style=\"border:1px solid #555;padding:10px 40px\">12</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">reset</td><td style=\"border:1px solid #555;padding:10px 40px\">7</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">crc</td><td style=\"border:1px solid #555;padding:10px 40px\">3</td></tr>\n</table>\n<div style=\"background:#27405f;color:#fff;font-size:30px;padding:28px 60px;border-radius:12px\">Conclusion bar</div>\n</div>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"topOver\":16,\"botOver\":16,\"at\":0.35,\"file\":\"overflow_total.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/overflow_total.html": "<div data-composition-id=\"c1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0b1020\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:16px\">\n<svg width=\"900\" height=\"800\" viewBox=\"0 0 900 800\" style=\"background:#12203a\">\n<text x=\"450\" y=\"40\" fill=\"#e8eef7\" font-size=\"28\" text-anchor=\"middle\">CIRCUIT PANEL ROW 1 - MUST STAY VISIBLE</text>\n<rect x=\"60\" y=\"80\" width=\"780\" height=\"660\" fill=\"none\" stroke=\"#4a90d9\" stroke-width=\"2\"/>\n<circle cx=\"450\" cy=\"420\" r=\"180\" fill=\"#1c3a66\"/>\n</svg>\n<table style=\"color:#e8eef7;font-size:22px;border-collapse:collapse\">\n<tr><th style=\"border:1px solid #555;padding:10px 40px\">Fault</th><th style=\"border:1px solid #555;padding:10px 40px\">Count</th></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">timeout</td><td style=\"border:1px solid #555;padding:10px 40px\">12</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">reset</td><td style=\"border:1px solid #555;padding:10px 40px\">7</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">crc</td><td style=\"border:1px solid #555;padding:10px 40px\">3</td></tr>\n</table>\n<div style=\"background:#27405f;color:#fff;font-size:30px;padding:28px 60px;border-radius:12px\">Conclusion bar</div>\n</div>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/overflow_bottom.html": "<div data-composition-id=\"c2\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#101418\">\n<div class=\"scene-content\" style=\"align-self:flex-start;width:1200px\">\n<div style=\"height:1300px;background:linear-gradient(#1d2b3a,#3a5d8f);border:2px solid #4a90d9;color:#e8eef7;font-size:26px;padding:20px\">\n<p>Long vertical panel starting exactly at frame top.</p>\n<p>Its natural height is 1300px, larger than the 1080px frame.</p>\n<p>The lower ~220px of this block fall outside the frame bottom.</p>\n</div>\n</div>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"topOver\":0,\"botOver\":264,\"at\":0.35,\"file\":\"overflow_bottom.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/overflow_bottom.html": "<div data-composition-id=\"c2\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#101418\">\n<div class=\"scene-content\" style=\"align-self:flex-start;width:1200px\">\n<div style=\"height:1300px;background:linear-gradient(#1d2b3a,#3a5d8f);border:2px solid #4a90d9;color:#e8eef7;font-size:26px;padding:20px\">\n<p>Long vertical panel starting exactly at frame top.</p>\n<p>Its natural height is 1300px, larger than the 1080px frame.</p>\n<p>The lower ~220px of this block fall outside the frame bottom.</p>\n</div>\n</div>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/fit_ok.html": "<div data-composition-id=\"c3\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0e1a12\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:20px\">\n<h1 style=\"color:#cfe8d8;font-size:44px;margin:0\">Compact scene</h1>\n<svg width=\"800\" height=\"300\" viewBox=\"0 0 800 300\" style=\"background:#15301f\">\n<rect x=\"40\" y=\"40\" width=\"720\" height=\"220\" fill=\"none\" stroke=\"#5cb98a\" stroke-width=\"2\"/>\n<text x=\"400\" y=\"160\" fill=\"#cfe8d8\" font-size=\"26\" text-anchor=\"middle\">Chart fits entirely</text>\n</svg>\n<div style=\"background:#20402c;color:#fff;font-size:26px;padding:20px 50px;border-radius:10px\">All content well inside 1920x1080</div>\n</div>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"topOver\":0,\"botOver\":0,\"at\":0,\"file\":\"fit_ok.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/fit_ok.html": "<div data-composition-id=\"c3\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0e1a12\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:20px\">\n<h1 style=\"color:#cfe8d8;font-size:44px;margin:0\">Compact scene</h1>\n<svg width=\"800\" height=\"300\" viewBox=\"0 0 800 300\" style=\"background:#15301f\">\n<rect x=\"40\" y=\"40\" width=\"720\" height=\"220\" fill=\"none\" stroke=\"#5cb98a\" stroke-width=\"2\"/>\n<text x=\"400\" y=\"160\" fill=\"#cfe8d8\" font-size=\"26\" text-anchor=\"middle\">Chart fits entirely</text>\n</svg>\n<div style=\"background:#20402c;color:#fff;font-size:26px;padding:20px 50px;border-radius:10px\">All content well inside 1920x1080</div>\n</div>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_sem_content.html": "<div data-composition-id=\"c4\" style=\"width:1920px;height:1080px;overflow:hidden;background:#1a1a2e;display:flex;align-items:center;justify-content:center\">\n<div class=\"scene-alt\" style=\"color:#e8e8f0;font-size:40px\">Scene without the expected .scene-content wrapper</div>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_sem_content.html\",\"ok\":true,\"skipped\":\"no .scene-content\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_sem_content.html": "<div data-composition-id=\"c4\" style=\"width:1920px;height:1080px;overflow:hidden;background:#1a1a2e;display:flex;align-items:center;justify-content:center\">\n<div class=\"scene-alt\" style=\"color:#e8e8f0;font-size:40px\">Scene without the expected .scene-content wrapper</div>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/timeline_revela_ok.html": "<div data-composition-id=\"c5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#241028\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:24px\">\n<div id=\"panel\" style=\"opacity:0;background:#3a1f4d;border:2px solid #b57edc;color:#f0e6fa;font-size:30px;padding:40px 80px;border-radius:14px\">Revealed panel after timeline progress</div>\n<div id=\"caption\" style=\"opacity:0;color:#c9b3da;font-size:24px\">Caption below panel, fully visible</div>\n</div>\n<script>\nwindow.__timelines = {\n  main: {\n    _p: 0,\n    pause: function() {},\n    progress: function(p) {\n      this._p = p;\n      var v = (p >= 0.5) ? 1 : 0;\n      document.getElementById('panel').style.opacity = v;\n      document.getElementById('caption').style.opacity = v;\n    },\n    time: function() { return this._p * 2; },\n    duration: function() { return 2; }\n  }\n};\n</script>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"topOver\":0,\"botOver\":0,\"at\":0,\"file\":\"timeline_revela_ok.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/timeline_revela_ok.html": "<div data-composition-id=\"c5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#241028\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:24px\">\n<div id=\"panel\" style=\"opacity:0;background:#3a1f4d;border:2px solid #b57edc;color:#f0e6fa;font-size:30px;padding:40px 80px;border-radius:14px\">Revealed panel after timeline progress</div>\n<div id=\"caption\" style=\"opacity:0;color:#c9b3da;font-size:24px\">Caption below panel, fully visible</div>\n</div>\n<script>\nwindow.__timelines = {\n  main: {\n    _p: 0,\n    pause: function() {},\n    progress: function(p) {\n      this._p = p;\n      var v = (p >= 0.5) ? 1 : 0;\n      document.getElementById('panel').style.opacity = v;\n      document.getElementById('caption').style.opacity = v;\n    },\n    time: function() { return this._p * 2; },\n    duration: function() { return 2; }\n  }\n};\n</script>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/ok_cabe.html": "<div data-composition-id=\"s1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <svg width=\"900\" height=\"420\" viewBox=\"0 0 900 420\">\n      <rect x=\"20\" y=\"20\" width=\"860\" height=\"380\" fill=\"none\" stroke=\"#345\" stroke-width=\"4\"/>\n      <text x=\"450\" y=\"220\" text-anchor=\"middle\" font-size=\"40\" fill=\"#345\">PAINEL CENTRAL</text>\n    </svg>\n    <p style=\"font-size:28px;margin-top:24px;color:#345\">Cena compacta, tudo visivel em 1920x1080</p>\n  </div>\n</div>\n<script>\nwindow.__timelines = {\n  main: { pause(){}, progress(p){ this._p = p; }, time(){ return this._p || 0; }, duration(){ return 1; } }\n};\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"topOver\":0,\"botOver\":0,\"at\":0,\"file\":\"ok_cabe.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/ok_cabe.html": "<div data-composition-id=\"s1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <svg width=\"900\" height=\"420\" viewBox=\"0 0 900 420\">\n      <rect x=\"20\" y=\"20\" width=\"860\" height=\"380\" fill=\"none\" stroke=\"#345\" stroke-width=\"4\"/>\n      <text x=\"450\" y=\"220\" text-anchor=\"middle\" font-size=\"40\" fill=\"#345\">PAINEL CENTRAL</text>\n    </svg>\n    <p style=\"font-size:28px;margin-top:24px;color:#345\">Cena compacta, tudo visivel em 1920x1080</p>\n  </div>\n</div>\n<script>\nwindow.__timelines = {\n  main: { pause(){}, progress(p){ this._p = p; }, time(){ return this._p || 0; }, duration(){ return 1; } }\n};\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/fail_clipping.html": "<div data-composition-id=\"s2\" style=\"width:1920px;height:1080px;overflow:hidden;background:#fff\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <div style=\"margin-top:-150px;height:600px;width:1200px;background:#e8eef7;border:4px solid #345;font-size:36px;padding:20px;box-sizing:border-box\">Painel superior: primeira linha sera cortada</div>\n    <div style=\"height:120px;width:1200px;background:#f2e8f7;border:4px solid #645;font-size:32px;margin-top:16px;box-sizing:border-box\">Tabela de dados</div>\n    <div style=\"height:180px;width:1200px;background:#e8f7ee;border:4px solid #365;font-size:32px;margin-top:16px;box-sizing:border-box\">Barra de conclusao</div>\n  </div>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"topOver\":150,\"botOver\":0,\"at\":0.35,\"file\":\"fail_clipping.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/fail_clipping.html": "<div data-composition-id=\"s2\" style=\"width:1920px;height:1080px;overflow:hidden;background:#fff\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <div style=\"margin-top:-150px;height:600px;width:1200px;background:#e8eef7;border:4px solid #345;font-size:36px;padding:20px;box-sizing:border-box\">Painel superior: primeira linha sera cortada</div>\n    <div style=\"height:120px;width:1200px;background:#f2e8f7;border:4px solid #645;font-size:32px;margin-top:16px;box-sizing:border-box\">Tabela de dados</div>\n    <div style=\"height:180px;width:1200px;background:#e8f7ee;border:4px solid #365;font-size:32px;margin-top:16px;box-sizing:border-box\">Barra de conclusao</div>\n  </div>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_sem_content.html": "<div data-composition-id=\"s3\" style=\"width:1920px;height:1080px;overflow:hidden\">\n  <div class=\"cena\" style=\"padding:60px;font-size:36px\">Cena sem .scene-content: so uma classe generica.</div>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_sem_content.html\",\"ok\":true,\"skipped\":\"no .scene-content\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_sem_content.html": "<div data-composition-id=\"s3\" style=\"width:1920px;height:1080px;overflow:hidden\">\n  <div class=\"cena\" style=\"padding:60px;font-size:36px\">Cena sem .scene-content: so uma classe generica.</div>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_vazio.html": "<div data-composition-id=\"s4\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:500px;background:#e8eef7;border:4px solid #345;font-size:36px;opacity:0\">Bloco escondido sem animacao</div>\n  </div>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_vazio.html\",\"ok\":true,\"skipped\":\"empty content\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_vazio.html": "<div data-composition-id=\"s4\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:500px;background:#e8eef7;border:4px solid #345;font-size:36px;opacity:0\">Bloco escondido sem animacao</div>\n  </div>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_erro_medicao.html": "<div data-composition-id=\"s5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:400px;background:#e8eef7;border:4px solid #345;font-size:36px\">Cena valida</div>\n  </div>\n</div>\n<script>\nObject.defineProperty(window, '__timelines', {\n  configurable: true,\n  get() { throw new Error('boom'); }\n});\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip_erro_medicao.html\",\"ok\":true,\"skipped\":\"measure error: boom\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/skip_erro_medicao.html": "<div data-composition-id=\"s5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:400px;background:#e8eef7;border:4px solid #345;font-size:36px\">Cena valida</div>\n  </div>\n</div>\n<script>\nObject.defineProperty(window, '__timelines', {\n  configurable: true,\n  get() { throw new Error('boom'); }\n});\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/overflow_total.html": "<div data-composition-id=\"c1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0b1020\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:16px\">\n<svg width=\"900\" height=\"800\" viewBox=\"0 0 900 800\" style=\"background:#12203a\">\n<text x=\"450\" y=\"40\" fill=\"#e8eef7\" font-size=\"28\" text-anchor=\"middle\">CIRCUIT PANEL ROW 1 - MUST STAY VISIBLE</text>\n<rect x=\"60\" y=\"80\" width=\"780\" height=\"660\" fill=\"none\" stroke=\"#4a90d9\" stroke-width=\"2\"/>\n<circle cx=\"450\" cy=\"420\" r=\"180\" fill=\"#1c3a66\"/>\n</svg>\n<table style=\"color:#e8eef7;font-size:22px;border-collapse:collapse\">\n<tr><th style=\"border:1px solid #555;padding:10px 40px\">Fault</th><th style=\"border:1px solid #555;padding:10px 40px\">Count</th></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">timeout</td><td style=\"border:1px solid #555;padding:10px 40px\">12</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">reset</td><td style=\"border:1px solid #555;padding:10px 40px\">7</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">crc</td><td style=\"border:1px solid #555;padding:10px 40px\">3</td></tr>\n</table>\n<div style=\"background:#27405f;color:#fff;font-size:30px;padding:28px 60px;border-radius:12px\">Conclusion bar</div>\n</div>\n</div>",
+   "compositions/overflow_bottom.html": "<div data-composition-id=\"c2\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#101418\">\n<div class=\"scene-content\" style=\"align-self:flex-start;width:1200px\">\n<div style=\"height:1300px;background:linear-gradient(#1d2b3a,#3a5d8f);border:2px solid #4a90d9;color:#e8eef7;font-size:26px;padding:20px\">\n<p>Long vertical panel starting exactly at frame top.</p>\n<p>Its natural height is 1300px, larger than the 1080px frame.</p>\n<p>The lower ~220px of this block fall outside the frame bottom.</p>\n</div>\n</div>\n</div>",
+   "compositions/fit_ok.html": "<div data-composition-id=\"c3\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0e1a12\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:20px\">\n<h1 style=\"color:#cfe8d8;font-size:44px;margin:0\">Compact scene</h1>\n<svg width=\"800\" height=\"300\" viewBox=\"0 0 800 300\" style=\"background:#15301f\">\n<rect x=\"40\" y=\"40\" width=\"720\" height=\"220\" fill=\"none\" stroke=\"#5cb98a\" stroke-width=\"2\"/>\n<text x=\"400\" y=\"160\" fill=\"#cfe8d8\" font-size=\"26\" text-anchor=\"middle\">Chart fits entirely</text>\n</svg>\n<div style=\"background:#20402c;color:#fff;font-size:26px;padding:20px 50px;border-radius:10px\">All content well inside 1920x1080</div>\n</div>\n</div>",
+   "compositions/skip_sem_content.html": "<div data-composition-id=\"s3\" style=\"width:1920px;height:1080px;overflow:hidden\">\n  <div class=\"cena\" style=\"padding:60px;font-size:36px\">Cena sem .scene-content: so uma classe generica.</div>\n</div>",
+   "compositions/timeline_revela_ok.html": "<div data-composition-id=\"c5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#241028\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:24px\">\n<div id=\"panel\" style=\"opacity:0;background:#3a1f4d;border:2px solid #b57edc;color:#f0e6fa;font-size:30px;padding:40px 80px;border-radius:14px\">Revealed panel after timeline progress</div>\n<div id=\"caption\" style=\"opacity:0;color:#c9b3da;font-size:24px\">Caption below panel, fully visible</div>\n</div>\n<script>\nwindow.__timelines = {\n  main: {\n    _p: 0,\n    pause: function() {},\n    progress: function(p) {\n      this._p = p;\n      var v = (p >= 0.5) ? 1 : 0;\n      document.getElementById('panel').style.opacity = v;\n      document.getElementById('caption').style.opacity = v;\n    },\n    time: function() { return this._p * 2; },\n    duration: function() { return 2; }\n  }\n};\n</script>\n</div>",
+   "compositions/ok_cabe.html": "<div data-composition-id=\"s1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <svg width=\"900\" height=\"420\" viewBox=\"0 0 900 420\">\n      <rect x=\"20\" y=\"20\" width=\"860\" height=\"380\" fill=\"none\" stroke=\"#345\" stroke-width=\"4\"/>\n      <text x=\"450\" y=\"220\" text-anchor=\"middle\" font-size=\"40\" fill=\"#345\">PAINEL CENTRAL</text>\n    </svg>\n    <p style=\"font-size:28px;margin-top:24px;color:#345\">Cena compacta, tudo visivel em 1920x1080</p>\n  </div>\n</div>\n<script>\nwindow.__timelines = {\n  main: { pause(){}, progress(p){ this._p = p; }, time(){ return this._p || 0; }, duration(){ return 1; } }\n};\n</script>",
+   "compositions/fail_clipping.html": "<div data-composition-id=\"s2\" style=\"width:1920px;height:1080px;overflow:hidden;background:#fff\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <div style=\"margin-top:-150px;height:600px;width:1200px;background:#e8eef7;border:4px solid #345;font-size:36px;padding:20px;box-sizing:border-box\">Painel superior: primeira linha sera cortada</div>\n    <div style=\"height:120px;width:1200px;background:#f2e8f7;border:4px solid #645;font-size:32px;margin-top:16px;box-sizing:border-box\">Tabela de dados</div>\n    <div style=\"height:180px;width:1200px;background:#e8f7ee;border:4px solid #365;font-size:32px;margin-top:16px;box-sizing:border-box\">Barra de conclusao</div>\n  </div>\n</div>",
+   "compositions/skip_vazio.html": "<div data-composition-id=\"s4\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:500px;background:#e8eef7;border:4px solid #345;font-size:36px;opacity:0\">Bloco escondido sem animacao</div>\n  </div>\n</div>",
+   "compositions/skip_erro_medicao.html": "<div data-composition-id=\"s5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:400px;background:#e8eef7;border:4px solid #345;font-size:36px\">Cena valida</div>\n  </div>\n</div>\n<script>\nObject.defineProperty(window, '__timelines', {\n  configurable: true,\n  get() { throw new Error('boom'); }\n});\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"topOver\":150,\"botOver\":0,\"at\":0.35,\"file\":\"fail_clipping.html\"},{\"ok\":true,\"topOver\":0,\"botOver\":0,\"at\":0,\"file\":\"fit_ok.html\"},{\"ok\":true,\"topOver\":0,\"botOver\":0,\"at\":0,\"file\":\"ok_cabe.html\"},{\"ok\":false,\"topOver\":0,\"botOver\":264,\"at\":0.35,\"file\":\"overflow_bottom.html\"},{\"ok\":false,\"topOver\":16,\"botOver\":16,\"at\":0.35,\"file\":\"overflow_total.html\"},{\"file\":\"skip_erro_medicao.html\",\"ok\":true,\"skipped\":\"measure error: boom\"},{\"file\":\"skip_sem_content.html\",\"ok\":true,\"skipped\":\"no .scene-content\"},{\"file\":\"skip_vazio.html\",\"ok\":true,\"skipped\":\"empty content\"},{\"ok\":true,\"topOver\":0,\"botOver\":0,\"at\":0,\"file\":\"timeline_revela_ok.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/overflow_total.html": "<div data-composition-id=\"c1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0b1020\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:16px\">\n<svg width=\"900\" height=\"800\" viewBox=\"0 0 900 800\" style=\"background:#12203a\">\n<text x=\"450\" y=\"40\" fill=\"#e8eef7\" font-size=\"28\" text-anchor=\"middle\">CIRCUIT PANEL ROW 1 - MUST STAY VISIBLE</text>\n<rect x=\"60\" y=\"80\" width=\"780\" height=\"660\" fill=\"none\" stroke=\"#4a90d9\" stroke-width=\"2\"/>\n<circle cx=\"450\" cy=\"420\" r=\"180\" fill=\"#1c3a66\"/>\n</svg>\n<table style=\"color:#e8eef7;font-size:22px;border-collapse:collapse\">\n<tr><th style=\"border:1px solid #555;padding:10px 40px\">Fault</th><th style=\"border:1px solid #555;padding:10px 40px\">Count</th></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">timeout</td><td style=\"border:1px solid #555;padding:10px 40px\">12</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">reset</td><td style=\"border:1px solid #555;padding:10px 40px\">7</td></tr>\n<tr><td style=\"border:1px solid #555;padding:10px 40px\">crc</td><td style=\"border:1px solid #555;padding:10px 40px\">3</td></tr>\n</table>\n<div style=\"background:#27405f;color:#fff;font-size:30px;padding:28px 60px;border-radius:12px\">Conclusion bar</div>\n</div>\n</div>",
+   "compositions/overflow_bottom.html": "<div data-composition-id=\"c2\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#101418\">\n<div class=\"scene-content\" style=\"align-self:flex-start;width:1200px\">\n<div style=\"height:1300px;background:linear-gradient(#1d2b3a,#3a5d8f);border:2px solid #4a90d9;color:#e8eef7;font-size:26px;padding:20px\">\n<p>Long vertical panel starting exactly at frame top.</p>\n<p>Its natural height is 1300px, larger than the 1080px frame.</p>\n<p>The lower ~220px of this block fall outside the frame bottom.</p>\n</div>\n</div>\n</div>",
+   "compositions/fit_ok.html": "<div data-composition-id=\"c3\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#0e1a12\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:20px\">\n<h1 style=\"color:#cfe8d8;font-size:44px;margin:0\">Compact scene</h1>\n<svg width=\"800\" height=\"300\" viewBox=\"0 0 800 300\" style=\"background:#15301f\">\n<rect x=\"40\" y=\"40\" width=\"720\" height=\"220\" fill=\"none\" stroke=\"#5cb98a\" stroke-width=\"2\"/>\n<text x=\"400\" y=\"160\" fill=\"#cfe8d8\" font-size=\"26\" text-anchor=\"middle\">Chart fits entirely</text>\n</svg>\n<div style=\"background:#20402c;color:#fff;font-size:26px;padding:20px 50px;border-radius:10px\">All content well inside 1920x1080</div>\n</div>\n</div>",
+   "compositions/skip_sem_content.html": "<div data-composition-id=\"s3\" style=\"width:1920px;height:1080px;overflow:hidden\">\n  <div class=\"cena\" style=\"padding:60px;font-size:36px\">Cena sem .scene-content: so uma classe generica.</div>\n</div>",
+   "compositions/timeline_revela_ok.html": "<div data-composition-id=\"c5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#241028\">\n<div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center;gap:24px\">\n<div id=\"panel\" style=\"opacity:0;background:#3a1f4d;border:2px solid #b57edc;color:#f0e6fa;font-size:30px;padding:40px 80px;border-radius:14px\">Revealed panel after timeline progress</div>\n<div id=\"caption\" style=\"opacity:0;color:#c9b3da;font-size:24px\">Caption below panel, fully visible</div>\n</div>\n<script>\nwindow.__timelines = {\n  main: {\n    _p: 0,\n    pause: function() {},\n    progress: function(p) {\n      this._p = p;\n      var v = (p >= 0.5) ? 1 : 0;\n      document.getElementById('panel').style.opacity = v;\n      document.getElementById('caption').style.opacity = v;\n    },\n    time: function() { return this._p * 2; },\n    duration: function() { return 2; }\n  }\n};\n</script>\n</div>",
+   "compositions/ok_cabe.html": "<div data-composition-id=\"s1\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <svg width=\"900\" height=\"420\" viewBox=\"0 0 900 420\">\n      <rect x=\"20\" y=\"20\" width=\"860\" height=\"380\" fill=\"none\" stroke=\"#345\" stroke-width=\"4\"/>\n      <text x=\"450\" y=\"220\" text-anchor=\"middle\" font-size=\"40\" fill=\"#345\">PAINEL CENTRAL</text>\n    </svg>\n    <p style=\"font-size:28px;margin-top:24px;color:#345\">Cena compacta, tudo visivel em 1920x1080</p>\n  </div>\n</div>\n<script>\nwindow.__timelines = {\n  main: { pause(){}, progress(p){ this._p = p; }, time(){ return this._p || 0; }, duration(){ return 1; } }\n};\n</script>",
+   "compositions/fail_clipping.html": "<div data-composition-id=\"s2\" style=\"width:1920px;height:1080px;overflow:hidden;background:#fff\">\n  <div class=\"scene-content\" style=\"display:flex;flex-direction:column;align-items:center\">\n    <div style=\"margin-top:-150px;height:600px;width:1200px;background:#e8eef7;border:4px solid #345;font-size:36px;padding:20px;box-sizing:border-box\">Painel superior: primeira linha sera cortada</div>\n    <div style=\"height:120px;width:1200px;background:#f2e8f7;border:4px solid #645;font-size:32px;margin-top:16px;box-sizing:border-box\">Tabela de dados</div>\n    <div style=\"height:180px;width:1200px;background:#e8f7ee;border:4px solid #365;font-size:32px;margin-top:16px;box-sizing:border-box\">Barra de conclusao</div>\n  </div>\n</div>",
+   "compositions/skip_vazio.html": "<div data-composition-id=\"s4\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:500px;background:#e8eef7;border:4px solid #345;font-size:36px;opacity:0\">Bloco escondido sem animacao</div>\n  </div>\n</div>",
+   "compositions/skip_erro_medicao.html": "<div data-composition-id=\"s5\" style=\"width:1920px;height:1080px;overflow:hidden;display:flex;align-items:center;justify-content:center\">\n  <div class=\"scene-content\">\n    <div style=\"width:900px;height:400px;background:#e8eef7;border:4px solid #345;font-size:36px\">Cena valida</div>\n  </div>\n</div>\n<script>\nObject.defineProperty(window, '__timelines', {\n  configurable: true,\n  get() { throw new Error('boom'); }\n});\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/limpo-sem-colisao.html": "<div data-composition-id=\"c-limpo\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"260\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"300\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"155\" y=\"72\" fill=\"#333\" font-size=\"16\">edge</text>\n</svg>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"file\":\"limpo-sem-colisao.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/limpo-sem-colisao.html": "<div data-composition-id=\"c-limpo\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"260\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"300\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"155\" y=\"72\" fill=\"#333\" font-size=\"16\">edge</text>\n</svg>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/falha-etiqueta-sobre-caixa-vizinha.html": "<div data-composition-id=\"c-sobre\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"220\" y=\"40\" width=\"120\" height=\"50\" fill=\"#d94a4a\"/>\n  <text x=\"260\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"170\" y=\"72\" fill=\"#222\" font-size=\"18\">edge-label-xx</text>\n</svg>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"frac\":49,\"text\":\"edge-label-x\",\"at\":0.5,\"file\":\"falha-etiqueta-sobre-caixa-vizinha.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/falha-etiqueta-sobre-caixa-vizinha.html": "<div data-composition-id=\"c-sobre\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"220\" y=\"40\" width=\"120\" height=\"50\" fill=\"#d94a4a\"/>\n  <text x=\"260\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"170\" y=\"72\" fill=\"#222\" font-size=\"18\">edge-label-xx</text>\n</svg>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/falha-texto-pintado-debaixo.html": "<div data-composition-id=\"c-under\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <text x=\"175\" y=\"72\" fill=\"#111\" font-size=\"18\">link 01</text>\n  <rect x=\"160\" y=\"45\" width=\"140\" height=\"50\" fill=\"#2e8b57\"/>\n</svg>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"file\":\"falha-texto-pintado-debaixo.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/falha-texto-pintado-debaixo.html": "<div data-composition-id=\"c-under\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <text x=\"175\" y=\"72\" fill=\"#111\" font-size=\"18\">link 01</text>\n  <rect x=\"160\" y=\"45\" width=\"140\" height=\"50\" fill=\"#2e8b57\"/>\n</svg>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/ok-legenda-propia-isenta.html": "<div data-composition-id=\"c-legenda\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"30\" y=\"35\" width=\"150\" height=\"55\" fill=\"#f2a541\"/>\n  <text x=\"105\" y=\"70\" text-anchor=\"middle\" fill=\"#333\" font-size=\"24\">box</text>\n  <rect x=\"230\" y=\"35\" width=\"150\" height=\"55\" fill=\"#7d5ba6\"/>\n  <text x=\"305\" y=\"70\" text-anchor=\"middle\" fill=\"#eee\" font-size=\"24\">node</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = { main: {\n  _p: 0,\n  pause: function(){},\n  progress: function(p){ this._p = p; },\n  time: function(){ return this._p * 900; },\n  duration: function(){ return 900; }\n}};\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"file\":\"ok-legenda-propia-isenta.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/ok-legenda-propia-isenta.html": "<div data-composition-id=\"c-legenda\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"30\" y=\"35\" width=\"150\" height=\"55\" fill=\"#f2a541\"/>\n  <text x=\"105\" y=\"70\" text-anchor=\"middle\" fill=\"#333\" font-size=\"24\">box</text>\n  <rect x=\"230\" y=\"35\" width=\"150\" height=\"55\" fill=\"#7d5ba6\"/>\n  <text x=\"305\" y=\"70\" text-anchor=\"middle\" fill=\"#eee\" font-size=\"24\">node</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = { main: {\n  _p: 0,\n  pause: function(){},\n  progress: function(p){ this._p = p; },\n  time: function(){ return this._p * 900; },\n  duration: function(){ return 900; }\n}};\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/skip-sem-root.html": "<div id=\"c-sem-root\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <text x=\"170\" y=\"72\" fill=\"#111\" font-size=\"18\">edge-label-xx</text>\n  <rect x=\"160\" y=\"45\" width=\"140\" height=\"50\" fill=\"#2e8b57\"/>\n</svg>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"skipped\":\"no root\",\"file\":\"skip-sem-root.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/skip-sem-root.html": "<div id=\"c-sem-root\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <text x=\"170\" y=\"72\" fill=\"#111\" font-size=\"18\">edge-label-xx</text>\n  <rect x=\"160\" y=\"45\" width=\"140\" height=\"50\" fill=\"#2e8b57\"/>\n</svg>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/falha-sobreposicao.html": "<div data-composition-id=\"c2\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"file\":\"falha-sobreposicao.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/falha-sobreposicao.html": "<div data-composition-id=\"c2\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/ok-bg-isento.html": "<div data-composition-id=\"c3\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"0\" y=\"0\" width=\"800\" height=\"400\" fill=\"#ffffff\"></rect>\n  <rect x=\"50\" y=\"50\" width=\"700\" height=\"300\" fill=\"#eeeeff\"></rect>\n  <text x=\"120\" y=\"150\" font-size=\"24\" fill=\"#000\">producao</text>\n</svg>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"file\":\"ok-bg-isento.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/ok-bg-isento.html": "<div data-composition-id=\"c3\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"0\" y=\"0\" width=\"800\" height=\"400\" fill=\"#ffffff\"></rect>\n  <rect x=\"50\" y=\"50\" width=\"700\" height=\"300\" fill=\"#eeeeff\"></rect>\n  <text x=\"120\" y=\"150\" font-size=\"24\" fill=\"#000\">producao</text>\n</svg>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/ok-legenda-propria.html": "<div data-composition-id=\"c4\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#336699\"></rect>\n  <text x=\"400\" y=\"170\" font-size=\"24\" fill=\"#fff\" text-anchor=\"middle\">estoque</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = [{ paused: true, progress: function(p){ this._p = p; }, time: function(){ return this._p * 2; }, duration: function(){ return 2; }, pause: function(){} }];\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"file\":\"ok-legenda-propria.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/ok-legenda-propria.html": "<div data-composition-id=\"c4\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#336699\"></rect>\n  <text x=\"400\" y=\"170\" font-size=\"24\" fill=\"#fff\" text-anchor=\"middle\">estoque</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = [{ paused: true, progress: function(p){ this._p = p; }, time: function(){ return this._p * 2; }, duration: function(){ return 2; }, pause: function(){} }];\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/skip-sem-root.html": "<div style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":true,\"skipped\":\"no root\",\"file\":\"skip-sem-root.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/skip-sem-root.html": "<div style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/limpo-sem-colisao.html": "<div data-composition-id=\"c-limpo\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"260\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"300\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"155\" y=\"72\" fill=\"#333\" font-size=\"16\">edge</text>\n</svg>\n</div>",
+   "compositions/falha-etiqueta-sobre-caixa-vizinha.html": "<div data-composition-id=\"c-sobre\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"220\" y=\"40\" width=\"120\" height=\"50\" fill=\"#d94a4a\"/>\n  <text x=\"260\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"170\" y=\"72\" fill=\"#222\" font-size=\"18\">edge-label-xx</text>\n</svg>\n</div>",
+   "compositions/falha-texto-pintado-debaixo.html": "<div data-composition-id=\"c-under\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <text x=\"175\" y=\"72\" fill=\"#111\" font-size=\"18\">link 01</text>\n  <rect x=\"160\" y=\"45\" width=\"140\" height=\"50\" fill=\"#2e8b57\"/>\n</svg>\n</div>",
+   "compositions/ok-legenda-propia-isenta.html": "<div data-composition-id=\"c-legenda\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"30\" y=\"35\" width=\"150\" height=\"55\" fill=\"#f2a541\"/>\n  <text x=\"105\" y=\"70\" text-anchor=\"middle\" fill=\"#333\" font-size=\"24\">box</text>\n  <rect x=\"230\" y=\"35\" width=\"150\" height=\"55\" fill=\"#7d5ba6\"/>\n  <text x=\"305\" y=\"70\" text-anchor=\"middle\" fill=\"#eee\" font-size=\"24\">node</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = { main: {\n  _p: 0,\n  pause: function(){},\n  progress: function(p){ this._p = p; },\n  time: function(){ return this._p * 900; },\n  duration: function(){ return 900; }\n}};\n</script>",
+   "compositions/skip-sem-root.html": "<div style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>",
+   "compositions/falha-sobreposicao.html": "<div data-composition-id=\"c2\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>",
+   "compositions/ok-bg-isento.html": "<div data-composition-id=\"c3\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"0\" y=\"0\" width=\"800\" height=\"400\" fill=\"#ffffff\"></rect>\n  <rect x=\"50\" y=\"50\" width=\"700\" height=\"300\" fill=\"#eeeeff\"></rect>\n  <text x=\"120\" y=\"150\" font-size=\"24\" fill=\"#000\">producao</text>\n</svg>\n</div>",
+   "compositions/ok-legenda-propria.html": "<div data-composition-id=\"c4\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#336699\"></rect>\n  <text x=\"400\" y=\"170\" font-size=\"24\" fill=\"#fff\" text-anchor=\"middle\">estoque</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = [{ paused: true, progress: function(p){ this._p = p; }, time: function(){ return this._p * 2; }, duration: function(){ return 2; }, pause: function(){} }];\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"frac\":49,\"text\":\"edge-label-x\",\"at\":0.5,\"file\":\"falha-etiqueta-sobre-caixa-vizinha.html\"},{\"ok\":true,\"file\":\"falha-sobreposicao.html\"},{\"ok\":true,\"file\":\"falha-texto-pintado-debaixo.html\"},{\"ok\":true,\"file\":\"limpo-sem-colisao.html\"},{\"ok\":true,\"file\":\"ok-bg-isento.html\"},{\"ok\":true,\"file\":\"ok-legenda-propia-isenta.html\"},{\"ok\":true,\"file\":\"ok-legenda-propria.html\"},{\"ok\":true,\"skipped\":\"no root\",\"file\":\"skip-sem-root.html\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/limpo-sem-colisao.html": "<div data-composition-id=\"c-limpo\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"260\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"300\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"155\" y=\"72\" fill=\"#333\" font-size=\"16\">edge</text>\n</svg>\n</div>",
+   "compositions/falha-etiqueta-sobre-caixa-vizinha.html": "<div data-composition-id=\"c-sobre\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <rect x=\"220\" y=\"40\" width=\"120\" height=\"50\" fill=\"#d94a4a\"/>\n  <text x=\"260\" y=\"72\" fill=\"#fff\" font-size=\"22\">B</text>\n  <text x=\"170\" y=\"72\" fill=\"#222\" font-size=\"18\">edge-label-xx</text>\n</svg>\n</div>",
+   "compositions/falha-texto-pintado-debaixo.html": "<div data-composition-id=\"c-under\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"20\" y=\"40\" width=\"120\" height=\"50\" fill=\"#4a90d9\"/>\n  <text x=\"60\" y=\"72\" fill=\"#fff\" font-size=\"22\">A</text>\n  <text x=\"175\" y=\"72\" fill=\"#111\" font-size=\"18\">link 01</text>\n  <rect x=\"160\" y=\"45\" width=\"140\" height=\"50\" fill=\"#2e8b57\"/>\n</svg>\n</div>",
+   "compositions/ok-legenda-propia-isenta.html": "<div data-composition-id=\"c-legenda\">\n<svg viewBox=\"0 0 400 120\" width=\"800\" height=\"240\">\n  <rect x=\"30\" y=\"35\" width=\"150\" height=\"55\" fill=\"#f2a541\"/>\n  <text x=\"105\" y=\"70\" text-anchor=\"middle\" fill=\"#333\" font-size=\"24\">box</text>\n  <rect x=\"230\" y=\"35\" width=\"150\" height=\"55\" fill=\"#7d5ba6\"/>\n  <text x=\"305\" y=\"70\" text-anchor=\"middle\" fill=\"#eee\" font-size=\"24\">node</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = { main: {\n  _p: 0,\n  pause: function(){},\n  progress: function(p){ this._p = p; },\n  time: function(){ return this._p * 900; },\n  duration: function(){ return 900; }\n}};\n</script>",
+   "compositions/skip-sem-root.html": "<div style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>",
+   "compositions/falha-sobreposicao.html": "<div data-composition-id=\"c2\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <text x=\"380\" y=\"150\" font-size=\"24\" fill=\"#000\">consumo</text>\n  <rect x=\"300\" y=\"110\" width=\"240\" height=\"80\" fill=\"#336699\"></rect>\n</svg>\n</div>",
+   "compositions/ok-bg-isento.html": "<div data-composition-id=\"c3\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"0\" y=\"0\" width=\"800\" height=\"400\" fill=\"#ffffff\"></rect>\n  <rect x=\"50\" y=\"50\" width=\"700\" height=\"300\" fill=\"#eeeeff\"></rect>\n  <text x=\"120\" y=\"150\" font-size=\"24\" fill=\"#000\">producao</text>\n</svg>\n</div>",
+   "compositions/ok-legenda-propria.html": "<div data-composition-id=\"c4\" style=\"width:800px;height:400px\">\n<svg width=\"800\" height=\"400\" viewBox=\"0 0 800 400\">\n  <rect x=\"300\" y=\"120\" width=\"200\" height=\"80\" fill=\"#336699\"></rect>\n  <text x=\"400\" y=\"170\" font-size=\"24\" fill=\"#fff\" text-anchor=\"middle\">estoque</text>\n</svg>\n</div>\n<script>\nwindow.__timelines = [{ paused: true, progress: function(p){ this._p = p; }, time: function(){ return this._p * 2; }, duration: function(){ return 2; }, pause: function(){} }];\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/polyline-hiperbole-fonte.html": "<div style=\"font:16px sans-serif\">hyperbola y = 1/x plotted on the axes below</div>\n<svg width=\"1200\" height=\"1000\" viewBox=\"0 0 1200 1000\">\n  <line x1=\"60\" y1=\"940\" x2=\"1160\" y2=\"940\" stroke=\"#888\" stroke-width=\"2\"/>\n  <line x1=\"60\" y1=\"940\" x2=\"60\" y2=\"60\" stroke=\"#888\" stroke-width=\"2\"/>\n  <polyline id=\"hyp\" fill=\"none\" stroke=\"#c0392b\" stroke-width=\"4\"\n    points=\"80,920 200,560 280,420 360,350 460,310 600,285 800,270 1100,262\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"polyline-hiperbole-fonte.html\",\"checked\":true,\"findings\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/polyline-hiperbole-fonte.html": "<div style=\"font:16px sans-serif\">hyperbola y = 1/x plotted on the axes below</div>\n<svg width=\"1200\" height=\"1000\" viewBox=\"0 0 1200 1000\">\n  <line x1=\"60\" y1=\"940\" x2=\"1160\" y2=\"940\" stroke=\"#888\" stroke-width=\"2\"/>\n  <line x1=\"60\" y1=\"940\" x2=\"60\" y2=\"60\" stroke=\"#888\" stroke-width=\"2\"/>\n  <polyline id=\"hyp\" fill=\"none\" stroke=\"#c0392b\" stroke-width=\"4\"\n    points=\"80,920 200,560 280,420 360,350 460,310 600,285 800,270 1100,262\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/polyline-gerada-em-runtime.html": "<div style=\"font:16px sans-serif\">exponential decay curve of the population over time</div>\n<svg id=\"s\" width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\"></svg>\n<script>\nvar pts = [[80,120],[240,560],[400,700],[560,760],[720,790],[880,805],[1040,812],[1160,815]];\nvar pl = document.createElementNS('http://www.w3.org/2000/svg','polyline');\npl.setAttribute('id','dec'); pl.setAttribute('fill','none');\npl.setAttribute('stroke','#2c3e50'); pl.setAttribute('stroke-width','4');\npl.setAttribute('points', pts.map(function(p){return p.join(',');}).join(' '));\ndocument.getElementById('s').appendChild(pl);\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"polyline-gerada-em-runtime.html\",\"checked\":true,\"findings\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/polyline-gerada-em-runtime.html": "<div style=\"font:16px sans-serif\">exponential decay curve of the population over time</div>\n<svg id=\"s\" width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\"></svg>\n<script>\nvar pts = [[80,120],[240,560],[400,700],[560,760],[720,790],[880,805],[1040,812],[1160,815]];\nvar pl = document.createElementNS('http://www.w3.org/2000/svg','polyline');\npl.setAttribute('id','dec'); pl.setAttribute('fill','none');\npl.setAttribute('stroke','#2c3e50'); pl.setAttribute('stroke-width','4');\npl.setAttribute('points', pts.map(function(p){return p.join(',');}).join(' '));\ndocument.getElementById('s').appendChild(pl);\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/bezier-suave-estatica.html": "<div style=\"font:16px sans-serif\">parabola y = x^2 symmetric about the axis</div>\n<svg width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\">\n  <line x1=\"600\" y1=\"60\" x2=\"600\" y2=\"860\" stroke=\"#888\" stroke-width=\"2\"/>\n  <path id=\"par\" d=\"M150,860 C350,60 850,60 1050,860\"\n    fill=\"none\" stroke=\"#1a73e8\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"bezier-suave-estatica.html\",\"checked\":true,\"findings\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/bezier-suave-estatica.html": "<div style=\"font:16px sans-serif\">parabola y = x^2 symmetric about the axis</div>\n<svg width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\">\n  <line x1=\"600\" y1=\"60\" x2=\"600\" y2=\"860\" stroke=\"#888\" stroke-width=\"2\"/>\n  <path id=\"par\" d=\"M150,860 C350,60 850,60 1050,860\"\n    fill=\"none\" stroke=\"#1a73e8\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/seno-gerado-js-timeline.html": "<div style=\"font:16px sans-serif\">sine wave oscillation over two periods</div>\n<svg id=\"s\" width=\"1200\" height=\"500\" viewBox=\"0 0 1200 500\"></svg>\n<script>\n(function(){\n  var d = 'M40,250';\n  for (var i=1;i<=48;i++){\n    var x0=40+(i-1)*24, x1=40+i*24;\n    var y0=250-200*Math.sin((i-1)/8), y1=250-200*Math.sin(i/8);\n    d += ' C'+x0+','+y0+' '+((x0+x1)/2)+','+((y0+y1)/2)+' '+x1+','+y1;\n  }\n  var p=document.createElementNS('http://www.w3.org/2000/svg','path');\n  p.setAttribute('id','sin'); p.setAttribute('d',d);\n  p.setAttribute('fill','none'); p.setAttribute('stroke','#7b1fa2'); p.setAttribute('stroke-width','4');\n  document.getElementById('s').appendChild(p);\n  window.__timelines = { main: { pause:function(){}, progress:function(t){}, time:function(){return 2;}, duration:function(){return 2;} } };\n})();\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"seno-gerado-js-timeline.html\",\"checked\":true,\"findings\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/seno-gerado-js-timeline.html": "<div style=\"font:16px sans-serif\">sine wave oscillation over two periods</div>\n<svg id=\"s\" width=\"1200\" height=\"500\" viewBox=\"0 0 1200 500\"></svg>\n<script>\n(function(){\n  var d = 'M40,250';\n  for (var i=1;i<=48;i++){\n    var x0=40+(i-1)*24, x1=40+i*24;\n    var y0=250-200*Math.sin((i-1)/8), y1=250-200*Math.sin(i/8);\n    d += ' C'+x0+','+y0+' '+((x0+x1)/2)+','+((y0+y1)/2)+' '+x1+','+y1;\n  }\n  var p=document.createElementNS('http://www.w3.org/2000/svg','path');\n  p.setAttribute('id','sin'); p.setAttribute('d',d);\n  p.setAttribute('fill','none'); p.setAttribute('stroke','#7b1fa2'); p.setAttribute('stroke-width','4');\n  document.getElementById('s').appendChild(p);\n  window.__timelines = { main: { pause:function(){}, progress:function(t){}, time:function(){return 2;}, duration:function(){return 2;} } };\n})();\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/cenario-isento-escada.html": "<div style=\"font:16px sans-serif\">line chart with a step function: distance-time log of the growth curve checkpoints</div>\n<svg width=\"1100\" height=\"800\" viewBox=\"0 0 1100 800\">\n  <polyline fill=\"none\" stroke=\"#2e7d32\" stroke-width=\"4\"\n    points=\"80,700 300,700 300,520 520,520 520,340 740,340 740,160 960,160\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"cenario-isento-escada.html\",\"skip\":\"no continuous-curve cue\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/cenario-isento-escada.html": "<div style=\"font:16px sans-serif\">line chart with a step function: distance-time log of the growth curve checkpoints</div>\n<svg width=\"1100\" height=\"800\" viewBox=\"0 0 1100 800\">\n  <polyline fill=\"none\" stroke=\"#2e7d32\" stroke-width=\"4\"\n    points=\"80,700 300,700 300,520 520,520 520,340 740,340 740,160 960,160\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/ok-parabola-bezier.html": "<div style=\"font:20px sans-serif\">parabola y = x² trajectory</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"curve\" d=\"M100,550 Q450,-350 800,550\" fill=\"none\" stroke=\"#d33\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"ok-parabola-bezier.html\",\"checked\":true,\"findings\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/ok-parabola-bezier.html": "<div style=\"font:20px sans-serif\">parabola y = x² trajectory</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"curve\" d=\"M100,550 Q450,-350 800,550\" fill=\"none\" stroke=\"#d33\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/ok-sine-runtime-js.html": "<div style=\"font:20px sans-serif\">sine wave oscillation</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"wave\" d=\"\" fill=\"none\" stroke=\"#06c\" stroke-width=\"4\"/>\n</svg>\n<script>\nwindow.__timelines = { tl: { pause: function(){}, progress: function(p){ this._p = p; }, time: function(){ return 2; }, duration: function(){ return 2; } } };\n(function(){\n  var pts = [];\n  for (var x = 60; x <= 840; x += 3) {\n    var y = 300 - 180 * Math.sin((x - 60) / 130);\n    pts.push(x + ',' + y.toFixed(2));\n  }\n  document.getElementById('wave').setAttribute('d', 'M' + pts.join(' L'));\n})();\n</script>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"ok-sine-runtime-js.html\",\"checked\":true,\"findings\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/ok-sine-runtime-js.html": "<div style=\"font:20px sans-serif\">sine wave oscillation</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"wave\" d=\"\" fill=\"none\" stroke=\"#06c\" stroke-width=\"4\"/>\n</svg>\n<script>\nwindow.__timelines = { tl: { pause: function(){}, progress: function(p){ this._p = p; }, time: function(){ return 2; }, duration: function(){ return 2; } } };\n(function(){\n  var pts = [];\n  for (var x = 60; x <= 840; x += 3) {\n    var y = 300 - 180 * Math.sin((x - 60) / 130);\n    pts.push(x + ',' + y.toFixed(2));\n  }\n  document.getElementById('wave').setAttribute('d', 'M' + pts.join(' L'));\n})();\n</script>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/ok-dense-polyline-decay.html": "<div style=\"font:20px sans-serif\">exponential decay curve</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline id=\"decay\" fill=\"none\" stroke=\"#080\" stroke-width=\"4\"\n    points=\"60,80 90,180 120,252 150,306 180,348 210,381 240,407 270,427 300,443 330,455 360,465 390,472 420,478 450,482 480,485 510,488 540,490 570,491 600,492 630,493 660,494 690,494 720,495 750,495 780,496 810,496 840,496\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"ok-dense-polyline-decay.html\",\"checked\":true,\"findings\":[]}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/ok-dense-polyline-decay.html": "<div style=\"font:20px sans-serif\">exponential decay curve</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline id=\"decay\" fill=\"none\" stroke=\"#080\" stroke-width=\"4\"\n    points=\"60,80 90,180 120,252 150,306 180,348 210,381 240,407 270,427 300,443 330,455 360,465 390,472 420,478 450,482 480,485 510,488 540,490 570,491 600,492 630,493 660,494 690,494 720,495 750,495 780,496 810,496 840,496\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/skip-no-cue.html": "<div style=\"font:20px sans-serif\">sales data by region</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 300,400 500,420 700,300\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip-no-cue.html\",\"skip\":\"no continuous-curve cue\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/skip-no-cue.html": "<div style=\"font:20px sans-serif\">sales data by region</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 300,400 500,420 700,300\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/skip-piecewise-exempt.html": "<div style=\"font:20px sans-serif\">parabola reference shown beside a step chart of grades</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 250,500 250,380 420,380 420,260 590,260 590,150 760,150\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"skip-piecewise-exempt.html\",\"skip\":\"piecewise-linear scene (exempt)\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/skip-piecewise-exempt.html": "<div style=\"font:20px sans-serif\">parabola reference shown beside a step chart of grades</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 250,500 250,380 420,380 420,260 590,260 590,150 760,150\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/polyline-hiperbole-fonte.html": "<div style=\"font:16px sans-serif\">hyperbola y = 1/x plotted on the axes below</div>\n<svg width=\"1200\" height=\"1000\" viewBox=\"0 0 1200 1000\">\n  <line x1=\"60\" y1=\"940\" x2=\"1160\" y2=\"940\" stroke=\"#888\" stroke-width=\"2\"/>\n  <line x1=\"60\" y1=\"940\" x2=\"60\" y2=\"60\" stroke=\"#888\" stroke-width=\"2\"/>\n  <polyline id=\"hyp\" fill=\"none\" stroke=\"#c0392b\" stroke-width=\"4\"\n    points=\"80,920 200,560 280,420 360,350 460,310 600,285 800,270 1100,262\"/>\n</svg>",
+   "compositions/polyline-gerada-em-runtime.html": "<div style=\"font:16px sans-serif\">exponential decay curve of the population over time</div>\n<svg id=\"s\" width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\"></svg>\n<script>\nvar pts = [[80,120],[240,560],[400,700],[560,760],[720,790],[880,805],[1040,812],[1160,815]];\nvar pl = document.createElementNS('http://www.w3.org/2000/svg','polyline');\npl.setAttribute('id','dec'); pl.setAttribute('fill','none');\npl.setAttribute('stroke','#2c3e50'); pl.setAttribute('stroke-width','4');\npl.setAttribute('points', pts.map(function(p){return p.join(',');}).join(' '));\ndocument.getElementById('s').appendChild(pl);\n</script>",
+   "compositions/bezier-suave-estatica.html": "<div style=\"font:16px sans-serif\">parabola y = x^2 symmetric about the axis</div>\n<svg width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\">\n  <line x1=\"600\" y1=\"60\" x2=\"600\" y2=\"860\" stroke=\"#888\" stroke-width=\"2\"/>\n  <path id=\"par\" d=\"M150,860 C350,60 850,60 1050,860\"\n    fill=\"none\" stroke=\"#1a73e8\" stroke-width=\"4\"/>\n</svg>",
+   "compositions/seno-gerado-js-timeline.html": "<div style=\"font:16px sans-serif\">sine wave oscillation over two periods</div>\n<svg id=\"s\" width=\"1200\" height=\"500\" viewBox=\"0 0 1200 500\"></svg>\n<script>\n(function(){\n  var d = 'M40,250';\n  for (var i=1;i<=48;i++){\n    var x0=40+(i-1)*24, x1=40+i*24;\n    var y0=250-200*Math.sin((i-1)/8), y1=250-200*Math.sin(i/8);\n    d += ' C'+x0+','+y0+' '+((x0+x1)/2)+','+((y0+y1)/2)+' '+x1+','+y1;\n  }\n  var p=document.createElementNS('http://www.w3.org/2000/svg','path');\n  p.setAttribute('id','sin'); p.setAttribute('d',d);\n  p.setAttribute('fill','none'); p.setAttribute('stroke','#7b1fa2'); p.setAttribute('stroke-width','4');\n  document.getElementById('s').appendChild(p);\n  window.__timelines = { main: { pause:function(){}, progress:function(t){}, time:function(){return 2;}, duration:function(){return 2;} } };\n})();\n</script>",
+   "compositions/cenario-isento-escada.html": "<div style=\"font:16px sans-serif\">line chart with a step function: distance-time log of the growth curve checkpoints</div>\n<svg width=\"1100\" height=\"800\" viewBox=\"0 0 1100 800\">\n  <polyline fill=\"none\" stroke=\"#2e7d32\" stroke-width=\"4\"\n    points=\"80,700 300,700 300,520 520,520 520,340 740,340 740,160 960,160\"/>\n</svg>",
+   "compositions/ok-parabola-bezier.html": "<div style=\"font:20px sans-serif\">parabola y = x² trajectory</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"curve\" d=\"M100,550 Q450,-350 800,550\" fill=\"none\" stroke=\"#d33\" stroke-width=\"4\"/>\n</svg>",
+   "compositions/ok-sine-runtime-js.html": "<div style=\"font:20px sans-serif\">sine wave oscillation</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"wave\" d=\"\" fill=\"none\" stroke=\"#06c\" stroke-width=\"4\"/>\n</svg>\n<script>\nwindow.__timelines = { tl: { pause: function(){}, progress: function(p){ this._p = p; }, time: function(){ return 2; }, duration: function(){ return 2; } } };\n(function(){\n  var pts = [];\n  for (var x = 60; x <= 840; x += 3) {\n    var y = 300 - 180 * Math.sin((x - 60) / 130);\n    pts.push(x + ',' + y.toFixed(2));\n  }\n  document.getElementById('wave').setAttribute('d', 'M' + pts.join(' L'));\n})();\n</script>",
+   "compositions/ok-dense-polyline-decay.html": "<div style=\"font:20px sans-serif\">exponential decay curve</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline id=\"decay\" fill=\"none\" stroke=\"#080\" stroke-width=\"4\"\n    points=\"60,80 90,180 120,252 150,306 180,348 210,381 240,407 270,427 300,443 330,455 360,465 390,472 420,478 450,482 480,485 510,488 540,490 570,491 600,492 630,493 660,494 690,494 720,495 750,495 780,496 810,496 840,496\"/>\n</svg>",
+   "compositions/skip-no-cue.html": "<div style=\"font:20px sans-serif\">sales data by region</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 300,400 500,420 700,300\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>",
+   "compositions/skip-piecewise-exempt.html": "<div style=\"font:20px sans-serif\">parabola reference shown beside a step chart of grades</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 250,500 250,380 420,380 420,260 590,260 590,150 760,150\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"bezier-suave-estatica.html\",\"checked\":true,\"findings\":[]},{\"file\":\"cenario-isento-escada.html\",\"skip\":\"no continuous-curve cue\"},{\"file\":\"ok-dense-polyline-decay.html\",\"checked\":true,\"findings\":[]},{\"file\":\"ok-parabola-bezier.html\",\"checked\":true,\"findings\":[]},{\"file\":\"ok-sine-runtime-js.html\",\"checked\":true,\"findings\":[]},{\"file\":\"polyline-gerada-em-runtime.html\",\"checked\":true,\"findings\":[]},{\"file\":\"polyline-hiperbole-fonte.html\",\"checked\":true,\"findings\":[]},{\"file\":\"seno-gerado-js-timeline.html\",\"checked\":true,\"findings\":[]},{\"file\":\"skip-no-cue.html\",\"skip\":\"no continuous-curve cue\"},{\"file\":\"skip-piecewise-exempt.html\",\"skip\":\"piecewise-linear scene (exempt)\"}]}\n",
+  "stderr": "",
+  "falha": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/polyline-hiperbole-fonte.html": "<div style=\"font:16px sans-serif\">hyperbola y = 1/x plotted on the axes below</div>\n<svg width=\"1200\" height=\"1000\" viewBox=\"0 0 1200 1000\">\n  <line x1=\"60\" y1=\"940\" x2=\"1160\" y2=\"940\" stroke=\"#888\" stroke-width=\"2\"/>\n  <line x1=\"60\" y1=\"940\" x2=\"60\" y2=\"60\" stroke=\"#888\" stroke-width=\"2\"/>\n  <polyline id=\"hyp\" fill=\"none\" stroke=\"#c0392b\" stroke-width=\"4\"\n    points=\"80,920 200,560 280,420 360,350 460,310 600,285 800,270 1100,262\"/>\n</svg>",
+   "compositions/polyline-gerada-em-runtime.html": "<div style=\"font:16px sans-serif\">exponential decay curve of the population over time</div>\n<svg id=\"s\" width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\"></svg>\n<script>\nvar pts = [[80,120],[240,560],[400,700],[560,760],[720,790],[880,805],[1040,812],[1160,815]];\nvar pl = document.createElementNS('http://www.w3.org/2000/svg','polyline');\npl.setAttribute('id','dec'); pl.setAttribute('fill','none');\npl.setAttribute('stroke','#2c3e50'); pl.setAttribute('stroke-width','4');\npl.setAttribute('points', pts.map(function(p){return p.join(',');}).join(' '));\ndocument.getElementById('s').appendChild(pl);\n</script>",
+   "compositions/bezier-suave-estatica.html": "<div style=\"font:16px sans-serif\">parabola y = x^2 symmetric about the axis</div>\n<svg width=\"1200\" height=\"900\" viewBox=\"0 0 1200 900\">\n  <line x1=\"600\" y1=\"60\" x2=\"600\" y2=\"860\" stroke=\"#888\" stroke-width=\"2\"/>\n  <path id=\"par\" d=\"M150,860 C350,60 850,60 1050,860\"\n    fill=\"none\" stroke=\"#1a73e8\" stroke-width=\"4\"/>\n</svg>",
+   "compositions/seno-gerado-js-timeline.html": "<div style=\"font:16px sans-serif\">sine wave oscillation over two periods</div>\n<svg id=\"s\" width=\"1200\" height=\"500\" viewBox=\"0 0 1200 500\"></svg>\n<script>\n(function(){\n  var d = 'M40,250';\n  for (var i=1;i<=48;i++){\n    var x0=40+(i-1)*24, x1=40+i*24;\n    var y0=250-200*Math.sin((i-1)/8), y1=250-200*Math.sin(i/8);\n    d += ' C'+x0+','+y0+' '+((x0+x1)/2)+','+((y0+y1)/2)+' '+x1+','+y1;\n  }\n  var p=document.createElementNS('http://www.w3.org/2000/svg','path');\n  p.setAttribute('id','sin'); p.setAttribute('d',d);\n  p.setAttribute('fill','none'); p.setAttribute('stroke','#7b1fa2'); p.setAttribute('stroke-width','4');\n  document.getElementById('s').appendChild(p);\n  window.__timelines = { main: { pause:function(){}, progress:function(t){}, time:function(){return 2;}, duration:function(){return 2;} } };\n})();\n</script>",
+   "compositions/cenario-isento-escada.html": "<div style=\"font:16px sans-serif\">line chart with a step function: distance-time log of the growth curve checkpoints</div>\n<svg width=\"1100\" height=\"800\" viewBox=\"0 0 1100 800\">\n  <polyline fill=\"none\" stroke=\"#2e7d32\" stroke-width=\"4\"\n    points=\"80,700 300,700 300,520 520,520 520,340 740,340 740,160 960,160\"/>\n</svg>",
+   "compositions/ok-parabola-bezier.html": "<div style=\"font:20px sans-serif\">parabola y = x² trajectory</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"curve\" d=\"M100,550 Q450,-350 800,550\" fill=\"none\" stroke=\"#d33\" stroke-width=\"4\"/>\n</svg>",
+   "compositions/ok-sine-runtime-js.html": "<div style=\"font:20px sans-serif\">sine wave oscillation</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <path id=\"wave\" d=\"\" fill=\"none\" stroke=\"#06c\" stroke-width=\"4\"/>\n</svg>\n<script>\nwindow.__timelines = { tl: { pause: function(){}, progress: function(p){ this._p = p; }, time: function(){ return 2; }, duration: function(){ return 2; } } };\n(function(){\n  var pts = [];\n  for (var x = 60; x <= 840; x += 3) {\n    var y = 300 - 180 * Math.sin((x - 60) / 130);\n    pts.push(x + ',' + y.toFixed(2));\n  }\n  document.getElementById('wave').setAttribute('d', 'M' + pts.join(' L'));\n})();\n</script>",
+   "compositions/ok-dense-polyline-decay.html": "<div style=\"font:20px sans-serif\">exponential decay curve</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline id=\"decay\" fill=\"none\" stroke=\"#080\" stroke-width=\"4\"\n    points=\"60,80 90,180 120,252 150,306 180,348 210,381 240,407 270,427 300,443 330,455 360,465 390,472 420,478 450,482 480,485 510,488 540,490 570,491 600,492 630,493 660,494 690,494 720,495 750,495 780,496 810,496 840,496\"/>\n</svg>",
+   "compositions/skip-no-cue.html": "<div style=\"font:20px sans-serif\">sales data by region</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 300,400 500,420 700,300\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>",
+   "compositions/skip-piecewise-exempt.html": "<div style=\"font:20px sans-serif\">parabola reference shown beside a step chart of grades</div>\n<svg width=\"900\" height=\"600\" viewBox=\"0 0 900 600\">\n  <polyline points=\"100,500 250,500 250,380 420,380 420,260 590,260 590,150 760,150\" fill=\"none\" stroke=\"#333\" stroke-width=\"4\"/>\n</svg>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {},
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/x.txt": "oi"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/sub/a.html": "x"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": null,
+  "falha": "node not found"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "Error: boom xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "lixo\n{nao json\n",
+  "stderr": "erro"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"puppeteer-core not resolvable: Cannot find module\"}\n"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"\"}\n"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "log\n{\"results\": []}\n{quebrado\n"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": true}, {\"file\": \"b.html\", \"skipped\": \"no .scene-content\"}]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "[1,2]"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": null}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {},
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/x.txt": "oi"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/sub/a.html": "x"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": null,
+  "falha": "node not found"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "Error: boom xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "lixo\n{nao json\n",
+  "stderr": "erro"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"puppeteer-core not resolvable: Cannot find module\"}\n"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"\"}\n"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "log\n{\"results\": []}\n{quebrado\n"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": true}, {\"file\": \"b.html\", \"skipped\": \"no .scene-content\"}]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "[1,2]"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": null}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {},
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/x.txt": "oi"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/sub/a.html": "x"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": null,
+  "falha": "node not found"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "Error: boom xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "lixo\n{nao json\n",
+  "stderr": "erro"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"puppeteer-core not resolvable: Cannot find module\"}\n"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"\"}\n"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "log\n{\"results\": []}\n{quebrado\n"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": true}, {\"file\": \"b.html\", \"skipped\": \"no .scene-content\"}]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "[1,2]"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": null}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {},
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/x.txt": "oi"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/sub/a.html": "x"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": false
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": null,
+  "falha": "node not found"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "Error: boom xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "lixo\n{nao json\n",
+  "stderr": "erro"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"puppeteer-core not resolvable: Cannot find module\"}\n"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": \"\"}\n"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "log\n{\"results\": []}\n{quebrado\n"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": true}, {\"file\": \"b.html\", \"skipped\": \"no .scene-content\"}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "[1,2]"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": null}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\",\"ok\":false,\"topOver\":12,\"botOver\":5,\"at\":1.0},{\"file\":\"b.html\",\"ok\":false,\"topOver\":3,\"botOver\":9,\"at\":0.35}]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\",\"ok\":false}]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\",\"ok\":false,\"topOver\":8.5,\"botOver\":\"9\"}]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"topOver\":100}]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\",\"ok\":0,\"topOver\":100,\"at\":null}]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\",\"ok\":false,\"text\":\"取食\",\"frac\":42,\"at\":0.7},{\"file\":\"b.html\",\"ok\":false}]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"ok\":false,\"text\":\"x\"}]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\",\"findings\":[{\"id\":\"c1\",\"tag\":\"path\",\"kinks\":5,\"maxAng\":40.5,\"straightPct\":80,\"samples\":120,\"spanPx\":900},{\"id\":\"\",\"tag\":\"polyline\",\"kinks\":3,\"maxAng\":30,\"straightPct\":90,\"samples\":60,\"spanPx\":400}]}]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\",\"findings\":[{\"tag\":\"path\"}]}]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"a.html\"},{\"findings\":[]}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"c.html\",\"isCircuit\":true,\"dangling\":[{\"x\":10,\"y\":20},{\"x\":10,\"y\":20}],\"tol\":12,\"nWires\":4,\"nBoxes\":2},{\"file\":\"d.html\",\"isCircuit\":true,\"skip\":\"no svg\",\"dangling\":[{\"x\":1,\"y\":2}]}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"c.html\",\"isCircuit\":true,\"dangling\":[]}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\":[{\"file\":\"c.html\",\"isCircuit\":true,\"dangling\":[{\"x\":1}]}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "x.html": "a"
+  },
+  "chrome": true,
+  "medicao": ""
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {},
+  "chrome": false
+ }
+]
