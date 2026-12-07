@@ -22,9 +22,15 @@ const WIT: &str = include_str!("../wit/mod.wit");
 /// Valida o nome do mod: só `[a-z0-9-]`, de 1 a 40 caracteres.
 fn validar_nome(nome: &str) -> Result<(), String> {
     if nome.is_empty() || nome.len() > 40 {
-        return Err(format!("nome inválido: deve ter de 1 a 40 caracteres, tem {}", nome.len()));
+        return Err(format!(
+            "nome inválido: deve ter de 1 a 40 caracteres, tem {}",
+            nome.len()
+        ));
     }
-    if !nome.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+    if !nome
+        .chars()
+        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    {
         return Err(format!("nome inválido: \"{nome}\" (use só a-z, 0-9 e -)"));
     }
     Ok(())
@@ -168,8 +174,8 @@ pub fn compilar(pasta: &Path) -> Result<PathBuf, String> {
         .join("release")
         .join(format!("zylos_mod_{}.wasm", nome.replace('-', "_")));
 
-    let bytes = fs::read(&artefato)
-        .map_err(|e| format!("falha ao ler {}: {e}", artefato.display()))?;
+    let bytes =
+        fs::read(&artefato).map_err(|e| format!("falha ao ler {}: {e}", artefato.display()))?;
 
     let componente = wit_component::ComponentEncoder::default()
         .module(&bytes)
@@ -233,7 +239,10 @@ mod testes {
         };
         let erro = novo(&base, &m).expect_err("deveria falhar");
         assert!(erro.contains("nome inválido"));
-        let vazio = Modelo { nome: String::new(), ..m };
+        let vazio = Modelo {
+            nome: String::new(),
+            ..m
+        };
         assert!(novo(&base, &vazio).is_err());
         fs::remove_dir_all(&base).ok();
     }

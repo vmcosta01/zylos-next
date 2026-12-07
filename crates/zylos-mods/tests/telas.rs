@@ -34,7 +34,11 @@ fn assinar_e_aprovar(casa: &Path) {
     let pacote = ler_pasta(&pasta_mod).expect("pacote");
     let chave = Chave::gerar();
     zylos_assinatura::assinar_pasta(&pasta_mod, "guarda", 1, &chave).expect("assinar");
-    fs::write(casa.join("mods-chaves.txt"), format!("{}\n", chave.publica_hex())).expect("chaves");
+    fs::write(
+        casa.join("mods-chaves.txt"),
+        format!("{}\n", chave.publica_hex()),
+    )
+    .expect("chaves");
     let mut aprovacoes = Aprovacoes::do_arquivo(&casa.join(ARQUIVO_APROVACOES));
     aprovacoes.aprovar(&pacote).expect("aprovar");
 }
@@ -73,7 +77,10 @@ fn painel_do_guarda() {
     match &tela.blocos[1] {
         Bloco::Progresso { rotulo, maximo, .. } => {
             assert_eq!(rotulo, "até 100 eventos");
-            assert!((maximo - 100.0).abs() < f64::EPSILON, "máximo deveria ser 100.0");
+            assert!(
+                (maximo - 100.0).abs() < f64::EPSILON,
+                "máximo deveria ser 100.0"
+            );
         }
         outro => panic!("2º bloco deveria ser Progresso, foi {:?}", outro),
     }
@@ -120,8 +127,14 @@ fn botao_zerar() {
         outro => panic!("1º bloco deveria ser Texto, foi {:?}", outro),
     }
 
-    assert!(gerente.acao_tela("guarda", "faixa", "zerar").is_err(), "faixa não tem permissão");
-    assert!(gerente.acao_tela("guarda", "painel", "rm -rf").is_err(), "ação desconhecida");
+    assert!(
+        gerente.acao_tela("guarda", "faixa", "zerar").is_err(),
+        "faixa não tem permissão"
+    );
+    assert!(
+        gerente.acao_tela("guarda", "painel", "rm -rf").is_err(),
+        "ação desconhecida"
+    );
 }
 
 #[test]
@@ -134,13 +147,19 @@ fn tema_e_estilo() {
     assert_eq!(temas.len(), 1, "esperava 1 tema");
     assert_eq!(temas[0].mod_nome, "guarda");
     assert_eq!(temas[0].tema.nome, "Noite");
-    assert_eq!(temas[0].tema.cores.get("fundo").map(String::as_str), Some("#0b1020"));
+    assert_eq!(
+        temas[0].tema.cores.get("fundo").map(String::as_str),
+        Some("#0b1020")
+    );
 
     let estilos: Vec<EstiloMod> = gerente.estilos();
     assert_eq!(estilos.len(), 1, "esperava 1 estilo");
     assert_eq!(estilos[0].mod_nome, "guarda");
     assert_eq!(estilos[0].estilo.nome, "Curto");
-    assert!(estilos[0].estilo.tokens_por_turno > 0, "tokens_por_turno deveria ser positivo");
+    assert!(
+        estilos[0].estilo.tokens_por_turno > 0,
+        "tokens_por_turno deveria ser positivo"
+    );
 }
 
 #[test]
@@ -164,5 +183,8 @@ fn tema_fora_da_pasta_e_ignorado() {
     let gerente = carregar_gerente(casa.path());
 
     let temas = gerente.temas();
-    assert!(temas.is_empty(), "tema via link simbólico deveria ser ignorado");
+    assert!(
+        temas.is_empty(),
+        "tema via link simbólico deveria ser ignorado"
+    );
 }

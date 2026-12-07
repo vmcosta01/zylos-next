@@ -53,7 +53,11 @@ pub struct ArquivoCatalogo {
 pub enum Situacao {
     NaoInstalado,
     Atualizado,
-    Atualizacao { de: u64, para: u64, permissoes_novas: Vec<String> },
+    Atualizacao {
+        de: u64,
+        para: u64,
+        permissoes_novas: Vec<String>,
+    },
 }
 
 /// Verifica se o nome do mod é válido: só [a-z0-9-], de 1 a 64 caracteres.
@@ -71,9 +75,9 @@ fn caminho_valido(caminho: &str) -> bool {
     if caminho.is_empty() || caminho.contains('\\') || caminho.starts_with('/') {
         return false;
     }
-    caminho.split('/').all(|seg| {
-        !seg.is_empty() && seg != "." && seg != ".."
-    })
+    caminho
+        .split('/')
+        .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
 }
 
 /// Verifica se a string é um sha256 em hex minúsculo (64 caracteres).
@@ -98,11 +102,7 @@ fn validar_entrada(entrada: &EntradaCatalogo) -> Result<(), String> {
             entrada.nome, MAX_ARQUIVOS
         ));
     }
-    if !entrada
-        .arquivos
-        .iter()
-        .any(|a| a.caminho == "mod.toml")
-    {
+    if !entrada.arquivos.iter().any(|a| a.caminho == "mod.toml") {
         return Err(format!(
             "entrada {:?} precisa listar o arquivo mod.toml",
             entrada.nome
@@ -215,9 +215,7 @@ fn baixar_arquivo(
     if bytes.len() > MAX_BYTES_ARQUIVO {
         return Err(format!(
             "mod {:?}: arquivo {:?} passa de {} bytes",
-            nome_mod,
-            arq.caminho,
-            MAX_BYTES_ARQUIVO
+            nome_mod, arq.caminho, MAX_BYTES_ARQUIVO
         ));
     }
     if calcular_sha256(&bytes) != arq.sha256 {
@@ -255,11 +253,16 @@ pub fn instalar(
             let bytes = baixar_arquivo(&entrada.nome, arq, baixar)?;
             let destino = novo.join(&arq.caminho);
             if let Some(pai) = destino.parent() {
-                fs::create_dir_all(pai)
-                    .map_err(|e| format!("mod {:?}: falha ao criar subpasta: {}", entrada.nome, e))?;
+                fs::create_dir_all(pai).map_err(|e| {
+                    format!("mod {:?}: falha ao criar subpasta: {}", entrada.nome, e)
+                })?;
             }
-            fs::write(&destino, &bytes)
-                .map_err(|e| format!("mod {:?}: falha ao gravar {:?}: {}", entrada.nome, arq.caminho, e))?;
+            fs::write(&destino, &bytes).map_err(|e| {
+                format!(
+                    "mod {:?}: falha ao gravar {:?}: {}",
+                    entrada.nome, arq.caminho, e
+                )
+            })?;
         }
         Ok(())
     })();
@@ -298,7 +301,10 @@ pub fn instalar(
             Ok(()) => antigo_renomeado = true,
             Err(e) => {
                 apagar_pasta(&novo);
-                return Err(format!("mod {:?}: falha ao guardar versao antiga: {}", entrada.nome, e));
+                return Err(format!(
+                    "mod {:?}: falha ao guardar versao antiga: {}",
+                    entrada.nome, e
+                ));
             }
         }
     }
@@ -320,7 +326,10 @@ pub fn instalar(
                     ));
                 }
             }
-            Err(format!("mod {:?}: falha na troca da pasta: {}", entrada.nome, e))
+            Err(format!(
+                "mod {:?}: falha na troca da pasta: {}",
+                entrada.nome, e
+            ))
         }
     }
 }
