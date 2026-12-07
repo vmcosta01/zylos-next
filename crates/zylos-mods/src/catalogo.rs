@@ -13,6 +13,8 @@ use zylos_assinatura::{verificar_arquivo, Confianca, Vistos};
 pub const NOME_ASSINATURA: &str = "catalogo-mods";
 /// Número máximo de arquivos por entrada do catálogo.
 pub const MAX_ARQUIVOS: usize = 200;
+/// Número máximo de mods num catálogo.
+pub const MAX_MODS: usize = 1000;
 /// Tamanho máximo de um arquivo baixado, em bytes.
 pub const MAX_BYTES_ARQUIVO: usize = 16 * 1024 * 1024;
 
@@ -142,6 +144,9 @@ fn validar_entrada(entrada: &EntradaCatalogo) -> Result<(), String> {
 pub fn ler_indice(bytes: &[u8]) -> Result<Indice, String> {
     let indice: Indice =
         serde_json::from_slice(bytes).map_err(|e| format!("catalogo invalido: {}", e))?;
+    if indice.mods.len() > MAX_MODS {
+        return Err(format!("catalogo com mais de {} mods", MAX_MODS));
+    }
     let mut nomes: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for entrada in &indice.mods {
         if !nomes.insert(entrada.nome.as_str()) {
@@ -239,6 +244,10 @@ pub fn instalar(
     let antigo = mods_dir.join(format!(".{}.antigo", entrada.nome));
     let final_dest = mods_dir.join(&entrada.nome);
 
+    // Uma troca anterior parou no meio (a pasta final sumiu e só sobrou a antiga): restaura.
+    if !final_dest.exists() && antigo.is_dir() {
+        let _ = fs::rename(&antigo, &final_dest);
+    }
     apagar_pasta(&novo);
     fs::create_dir_all(&novo).map_err(|e| {
         format!(
@@ -429,25 +438,17 @@ mod testes {
     #[test]
     fn permissoes_novas_encontra_frase() {
         let antiga = Permissoes::default();
-        // Uma "nova" fictícia é difícil sem construir Permissoes; usamos
-        // a própria default dos dois lados e conferimos que não há novidades,
-        // depois simulamos uma frase nova com um resumo modificado via clone.
-        let nova = Permissoes::default();
-        assert!(permissoes_novas(&antiga, &nova).is_empty());
-        // Frase nova: comparar com uma antiga que já contém todas as frases
-        // da nova mais uma extra, garantindo que a função filtra corretamente.
-        let resumo_nova = nova.resumo();
-        let nova_frase = format!("frase que nao existe ainda {}", resumo_nova.len());
-        let mut lista_antiga = resumo_nova.clone();
-        lista_antiga.push(nova_frase.clone());
-        // A função trabalha sobre Permissoes; validamos o filtro com frases
-        // sintéticas usando a mesma lógica de comparação.
-        let filtradas: Vec<String> = lista_antiga
-            .iter()
-            .filter(|f| !resumo_nova.contains(f))
-            .cloned()
-            .collect();
-        assert_eq!(filtradas, vec![nova_frase]);
+        assert!(permissoes_novas(&antiga, &antiga.clone()).is_empty());
+        let nova = Permissoes {
+            estado: true,
+            comandos: vec!["oi".to_string()],
+            ..Permissoes::default()
+        };
+        let novas = permissoes_novas(&antiga, &nova);
+        assert_eq!(novas.len(), nova.resumo().len());
+        assert!(!novas.is_empty());
+        // Nada some quando a nova é igual à antiga.
+        assert!(permissoes_novas(&nova, &nova).is_empty());
     }
 
     #[test]

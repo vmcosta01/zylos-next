@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
 
+/// Quantas respostas de comando a tela guarda.
+const MAX_RESPOSTAS: usize = 20;
+
 // ---------- Tipos das respostas do gateway ----------
 
 #[derive(Deserialize, Clone, PartialEq, Debug, Default)]
@@ -220,6 +223,7 @@ pub fn ConfigMods() -> impl IntoView {
 
     let carregar = move || {
         mensagem.set(None);
+        modo_seguro_armado.set(false);
         leptos::task::spawn_local(async move {
             estado.set(Some(
                 get_json_detalhado::<RespostaMods>("/api/v1/mods").await,
@@ -276,14 +280,8 @@ pub fn ConfigMods() -> impl IntoView {
             )
             .await
             {
-                Ok(r) => {
-                    let mut novo = match estado.get_untracked() {
-                        Some(Ok(atual)) => atual,
-                        _ => RespostaMods::default(),
-                    };
-                    novo.modo_seguro = r.modo_seguro;
-                    estado.set(Some(Ok(novo)));
-                }
+                // A resposta só traz `modo_seguro`: recarrega a lista inteira.
+                Ok(_) => carregar(),
                 Err(e) => mensagem.set(Some(mensagem_erro(&e))),
             }
         });
@@ -305,6 +303,11 @@ pub fn ConfigMods() -> impl IntoView {
                 Ok(r) => {
                     let mut lista = respostas_comando.get_untracked();
                     lista.push(format!("{comando}\n{}", r.texto));
+                    // Guarda só as últimas respostas.
+                    if lista.len() > MAX_RESPOSTAS {
+                        let sobra = lista.len() - MAX_RESPOSTAS;
+                        lista.drain(..sobra);
+                    }
                     respostas_comando.set(lista);
                 }
                 Err(e) => mensagem.set(Some(mensagem_erro(&e))),
@@ -380,7 +383,7 @@ pub fn ConfigMods() -> impl IntoView {
                                 <p data-teste="mods-vazio">
                                     {crate::t!(
                                         "Nenhum mod instalado. Mods ficam em ~/.zylos/mods/<nome>/ e se instalam com `zylos-cli mods aprovar`.",
-                                        "No mods installed. Mods live in ~/.zylos/mods/<name>/ and are installed with `zylos-cli mods aprover`."
+                                        "No mods installed. Mods live in ~/.zylos/mods/<name>/ and are installed with `zylos-cli mods approve`."
                                     )}
                                 </p>
                             }.into_any()
@@ -497,6 +500,7 @@ pub fn ConfigMods() -> impl IntoView {
                                         <div style="display:flex;gap:8px;align-items:center">
                                             <input
                                                 type="text"
+                                                maxlength="2000"
                                                 placeholder=crate::t!("argumentos", "arguments")
                                                 prop:value=move || c_args.get()
                                                 on:input=move |ev| c_args.set(event_target_value(&ev))

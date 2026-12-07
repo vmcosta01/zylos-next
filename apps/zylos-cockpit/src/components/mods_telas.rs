@@ -83,6 +83,7 @@ struct RespostaAcao {
 
 #[derive(serde::Serialize)]
 struct CorpoAcaoTela {
+    #[serde(rename = "mod")]
     mod_: String,
     lugar: String,
     acao: String,
@@ -169,6 +170,8 @@ fn cor_valida(s: &str) -> bool {
 /// Monta o atributo `points` de uma polyline SVG 240x60 a partir dos pontos.
 /// Vazio = "". Um ponto = linha reta no meio da altura. Normaliza min/max.
 fn pontos_svg(pontos: &[f64], largura: f64, altura: f64) -> String {
+    let pontos: Vec<f64> = pontos.iter().copied().filter(|p| p.is_finite()).collect();
+    let pontos = pontos.as_slice();
     if pontos.is_empty() {
         return String::new();
     }
@@ -405,10 +408,10 @@ fn bloco(b: Bloco, acao_handler: impl Fn(String) + 'static + Clone) -> leptos::p
             maximo,
         } => {
             let max = if maximo > 0.0 { maximo } else { 1.0 };
-            let val = if valor.is_finite() && valor >= 0.0 && valor <= max {
-                valor
+            let val = if valor.is_finite() {
+                valor.clamp(0.0, max)
             } else {
-                max
+                0.0
             };
             view! {
                 <div style="display:flex;align-items:center;gap:8px">
@@ -494,6 +497,7 @@ pub fn TemasMods() -> impl IntoView {
 
     let aplicar = move |mod_nome: String,
                         arquivo: String,
+                        nome_tema: String,
                         cores: std::collections::HashMap<String, String>| {
         mensagem.set(None);
         sucesso.set(None);
@@ -518,7 +522,7 @@ pub fn TemasMods() -> impl IntoView {
         }
         let tema = crate::components::skin_themes::SkinTheme {
             id: format!("mod:{}:{}", mod_nome, arquivo),
-            name: cores.get("nome").cloned().unwrap_or_default(),
+            name: nome_tema,
             description: String::new(),
             preview_color: vars
                 .iter()
@@ -589,6 +593,7 @@ pub fn TemasMods() -> impl IntoView {
                                     .collect();
                                 let mod_clicado = mod_nome.clone();
                                 let arquivo_clicado = arquivo.clone();
+                                let nome_clicado = nome_tema.clone();
                                 let cores_clicadas = cores.clone();
                                 view! {
                                     <div class="card" data-teste="mods-temas-cartao" style="display:flex;flex-direction:column;gap:8px">
@@ -603,6 +608,7 @@ pub fn TemasMods() -> impl IntoView {
                                                 on:click=move |_| aplicar(
                                                     mod_clicado.clone(),
                                                     arquivo_clicado.clone(),
+                                                    nome_clicado.clone(),
                                                     cores_clicadas.clone(),
                                                 )
                                             >

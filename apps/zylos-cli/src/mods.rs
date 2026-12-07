@@ -184,19 +184,38 @@ fn baixar_https(url: &str) -> std::result::Result<Vec<u8>, String> {
     let url = url.to_string();
     tokio::task::block_in_place(|| {
         tokio::runtime::Handle::current().block_on(async move {
+            // Redirecionamentos só para HTTPS, no máximo 5.
+            let politica = reqwest::redirect::Policy::custom(|tentativa| {
+                if tentativa.url().scheme() != "https" {
+                    tentativa.error("redirecionamento para fora do HTTPS")
+                } else if tentativa.previous().len() > 5 {
+                    tentativa.stop()
+                } else {
+                    tentativa.follow()
+                }
+            });
             let cliente = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(60))
+                .redirect(politica)
                 .build()
                 .map_err(|e| e.to_string())?;
-            let r = cliente.get(&url).send().await.map_err(|e| e.to_string())?;
+            let mut r = cliente.get(&url).send().await.map_err(|e| e.to_string())?;
             if !r.status().is_success() {
                 return Err(format!("{url}: HTTP {}", r.status()));
             }
-            let b = r.bytes().await.map_err(|e| e.to_string())?;
-            if b.len() > zylos_mods::catalogo::MAX_BYTES_ARQUIVO {
+            let teto = zylos_mods::catalogo::MAX_BYTES_ARQUIVO;
+            if r.content_length().is_some_and(|n| n > teto as u64) {
                 return Err(format!("{url}: arquivo grande demais"));
             }
-            Ok(b.to_vec())
+            // Lê aos pedaços e para assim que passar do teto.
+            let mut bytes = Vec::new();
+            while let Some(pedaco) = r.chunk().await.map_err(|e| e.to_string())? {
+                if bytes.len() + pedaco.len() > teto {
+                    return Err(format!("{url}: arquivo grande demais"));
+                }
+                bytes.extend_from_slice(&pedaco);
+            }
+            Ok(bytes)
         })
     })
 }

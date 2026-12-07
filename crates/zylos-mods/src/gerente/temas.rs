@@ -35,9 +35,6 @@ fn ler_limitado(caminho: &Path) -> Result<String, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("falha ao ler: {e}"))?;
     if bytes.len() as u64 >= TETO_BYTES {
-        return Ok(String::new()); // sinaliza arquivo grande com conteúdo impossível
-    }
-    if bytes.len() > 65_536 {
         return Err("arquivo maior que 64 KiB".to_string());
     }
     String::from_utf8(bytes).map_err(|_| "arquivo nao e UTF-8 valido".to_string())
@@ -86,27 +83,16 @@ impl Gerente {
                     Err(e) => {
                         tracing::warn!(mod = %mod_nome, arquivo = %caminho, "tema ignorado: {e}");
                     }
-                    Ok(texto) => {
-                        if texto.is_empty()
-                            && arquivo
-                                .metadata()
-                                .map(|m| m.len() >= 65_536)
-                                .unwrap_or(true)
-                        {
-                            tracing::warn!(mod = %mod_nome, arquivo = %caminho, "tema maior que 64 KiB; ignorado");
-                            continue;
+                    Ok(texto) => match ler_tema(&texto) {
+                        Ok(tema) => saida.push(TemaMod {
+                            mod_nome: mod_nome.clone(),
+                            arquivo: caminho.clone(),
+                            tema,
+                        }),
+                        Err(e) => {
+                            tracing::warn!(mod = %mod_nome, arquivo = %caminho, "tema invalido: {e}");
                         }
-                        match ler_tema(&texto) {
-                            Ok(tema) => saida.push(TemaMod {
-                                mod_nome: mod_nome.clone(),
-                                arquivo: caminho.clone(),
-                                tema,
-                            }),
-                            Err(e) => {
-                                tracing::warn!(mod = %mod_nome, arquivo = %caminho, "tema invalido: {e}");
-                            }
-                        }
-                    }
+                    },
                 }
             }
         }
@@ -147,27 +133,16 @@ impl Gerente {
                     Err(e) => {
                         tracing::warn!(mod = %mod_nome, arquivo = %caminho, "estilo ignorado: {e}");
                     }
-                    Ok(texto) => {
-                        if texto.is_empty()
-                            && arquivo
-                                .metadata()
-                                .map(|m| m.len() >= 65_536)
-                                .unwrap_or(true)
-                        {
-                            tracing::warn!(mod = %mod_nome, arquivo = %caminho, "estilo maior que 64 KiB; ignorado");
-                            continue;
+                    Ok(texto) => match ler_estilo(&texto) {
+                        Ok(estilo) => saida.push(EstiloMod {
+                            mod_nome: mod_nome.clone(),
+                            arquivo: caminho.clone(),
+                            estilo,
+                        }),
+                        Err(e) => {
+                            tracing::warn!(mod = %mod_nome, arquivo = %caminho, "estilo invalido: {e}");
                         }
-                        match ler_estilo(&texto) {
-                            Ok(estilo) => saida.push(EstiloMod {
-                                mod_nome: mod_nome.clone(),
-                                arquivo: caminho.clone(),
-                                estilo,
-                            }),
-                            Err(e) => {
-                                tracing::warn!(mod = %mod_nome, arquivo = %caminho, "estilo invalido: {e}");
-                            }
-                        }
-                    }
+                    },
                 }
             }
         }

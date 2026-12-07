@@ -19,6 +19,8 @@ pub const MAX_LINHAS: usize = 200;
 pub const MAX_PONTOS: usize = 500;
 /// Máximo de botões numa tela.
 pub const MAX_BOTOES: usize = 8;
+/// Tamanho máximo, em bytes, do JSON de uma tela (conferido antes de ler).
+pub const MAX_BYTES_TELA: usize = 256 * 1024;
 
 /// Um botão que o cockpit desenha; `acao` é um id curto que volta ao mod.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,6 +197,9 @@ fn validar_bloco(i: usize, bloco: &Bloco) -> Result<(), String> {
                 return Err(format!("bloco {} precisa de 1 a {} botões", i, MAX_BOTOES));
             }
             for (j, botao) in botoes.iter().enumerate() {
+                if botoes[..j].iter().any(|b| b.acao == botao.acao) {
+                    return Err(format!("ação '{}' repetida no bloco {}", botao.acao, i));
+                }
                 conferir_texto(
                     &botao.rotulo,
                     &format!("rótulo do botão {} do bloco {}", j, i),
@@ -230,6 +235,12 @@ fn validar_bloco(i: usize, bloco: &Bloco) -> Result<(), String> {
 
 /// Lê e valida o JSON de descrição de tela enviado pelo mod.
 pub fn ler_tela(json: &str) -> Result<Tela, String> {
+    if json.len() > MAX_BYTES_TELA {
+        return Err(format!(
+            "descrição de tela passa de {} bytes",
+            MAX_BYTES_TELA
+        ));
+    }
     let tela: Tela =
         serde_json::from_str(json).map_err(|e| format!("descrição de tela inválida: {}", e))?;
     validar(&tela)?;
@@ -325,5 +336,20 @@ mod testes {
         let json_final = "{\"titulo\": \"t\", \"blocos\": [{\"tipo\": \"texto\", \"texto\": \"bad\\u0007bell\"}]}";
         let err = ler_tela(json_final).expect_err("deveria falhar");
         assert!(err.contains("controle"), "erro: {}", err);
+    }
+
+    #[test]
+    fn recusa_acao_repetida_e_json_grande() {
+        let repetida = r#"{"titulo": "t", "blocos": [{"tipo": "botoes", "botoes": [
+            {"rotulo": "A", "acao": "x"}, {"rotulo": "B", "acao": "x"}]}]}"#;
+        let err = ler_tela(repetida).expect_err("deveria falhar");
+        assert!(err.contains("repetida"), "erro: {}", err);
+
+        let grande = format!(
+            "{{\"titulo\": \"t\", \"blocos\": [], \"x\": \"{}\"}}",
+            "a".repeat(MAX_BYTES_TELA)
+        );
+        let err = ler_tela(&grande).expect_err("deveria falhar");
+        assert!(err.contains("bytes"), "erro: {}", err);
     }
 }

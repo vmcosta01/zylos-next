@@ -77,6 +77,9 @@ impl Gerente {
     /// Clique num botão: confere que o mod mostra algo em `lugar` e que
     /// `acao` é válida, chama o evento "acao" e devolve a tela nova.
     pub fn acao_tela(&self, mod_nome: &str, lugar: &str, acao: &str) -> Result<TelaMod, String> {
+        if !lugar_valido_para_telas(lugar) {
+            return Err(format!("lugar de tela desconhecido: {lugar}"));
+        }
         if !acao_valida(acao) {
             return Err(
                 "ação inválida: só pode ter a-z, 0-9, _ ou -, de 1 a 40 caracteres".to_string(),

@@ -115,6 +115,9 @@ fn gerar_cargo_toml(nome: &str) -> String {
 /// Devolve o caminho da pasta do mod.
 pub fn novo(destino: &Path, m: &Modelo) -> Result<PathBuf, String> {
     validar_nome(&m.nome)?;
+    if let Some(c) = &m.comando {
+        validar_nome(c).map_err(|e| format!("comando: {e}"))?;
+    }
     let pasta = destino.join(&m.nome);
     if pasta.exists() {
         return Err("a pasta já existe".to_string());
