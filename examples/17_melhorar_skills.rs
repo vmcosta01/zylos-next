@@ -11,7 +11,9 @@
 //! `ZYLOS_BOT` (modelo que responde os casos), `ZYLOS_BENCH_PROPONENTE` (escreve as variações;
 //! padrão o bot), `ZYLOS_BENCH_JUIZ` (gera os casos e julga; padrão o proponente),
 //! `ZYLOS_BENCH_SAIDA` (padrão `target/bench-skills.json`) e `ZYLOS_BENCH_CASOS` (casos
-//! gerados, reusados se já existem; padrão `target/bench-skills-casos`).
+//! gerados, reusados se já existem; padrão `target/bench-skills-casos`),
+//! `ZYLOS_BENCH_SIMULTANEAS` (skills ao mesmo tempo, padrão 4) e `ZYLOS_BENCH_K` (rodadas por
+//! caso, padrão 1).
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -190,6 +192,7 @@ async fn gerar_casos(
     None
 }
 
+#[derive(Clone)]
 struct Modelos {
     bot: Arc<dyn Cerebro>,
     proponente: Arc<dyn Cerebro>,
@@ -202,6 +205,7 @@ async fn rodada(
     texto_skill: &str,
     casos: &[CasoHeldout],
     modo: ModoLaco,
+    k: u32,
 ) -> Linha {
     let nome_modo = match modo {
         ModoLaco::Paralelo => "paralelo",
@@ -274,6 +278,7 @@ async fn rodada(
         suporte_do_alvo: casos.len(),
         regras: zylos_evolucao::portao::Regras {
             rodadas_total: 6,
+            k,
             ..Default::default()
         },
     };
@@ -297,6 +302,46 @@ async fn rodada(
     linha
 }
 
+/// Gera (ou reusa) os casos da skill e roda os dois modos, paralelo e depois sequencial.
+async fn uma_skill(
+    m: &Modelos,
+    pasta_casos: &str,
+    skill: String,
+    texto: String,
+    k: u32,
+) -> Vec<Linha> {
+    let arquivo = Path::new(pasta_casos).join(format!("{skill}.json"));
+    let Some(casos) = gerar_casos(&m.juiz, &skill, &texto, &arquivo).await else {
+        println!("{skill}: sem casos (o juiz não devolveu JSON válido)");
+        return vec![Linha {
+            skill,
+            modo: "-",
+            resolvida: false,
+            aceitos: 0,
+            rodadas: 0,
+            segundos: 0.0,
+            fim: None,
+            erro: Some("casos".into()),
+        }];
+    };
+    let mut linhas = Vec::new();
+    for modo in [ModoLaco::Paralelo, ModoLaco::Sequencial] {
+        let l = rodada(m, &skill, &texto, &casos, modo, k).await;
+        println!(
+            "{:<28} {:<10} resolvida={} aceitos={} rodadas={} {:.1}s {}",
+            l.skill,
+            l.modo,
+            l.resolvida,
+            l.aceitos,
+            l.rodadas,
+            l.segundos,
+            l.erro.as_deref().or(l.fim.as_deref()).unwrap_or_default()
+        );
+        linhas.push(l);
+    }
+    linhas
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     let var = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
@@ -313,6 +358,15 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let pasta_casos =
         var("ZYLOS_BENCH_CASOS").unwrap_or_else(|| "target/bench-skills-casos".into());
     std::fs::create_dir_all(&pasta_casos)?;
+    // Skills ao mesmo tempo e rodadas por caso (pass^k); k = 1 deixa a medição viável.
+    let simultaneas: usize = var("ZYLOS_BENCH_SIMULTANEAS")
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(4)
+        .max(1);
+    let k: u32 = var("ZYLOS_BENCH_K")
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(1)
+        .max(1);
     let modelos = Modelos {
         bot: cerebro_do_bot(&bot)?,
         proponente: cerebro_do_bot(&proponente)?,
@@ -320,38 +374,27 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let nomes = |c: &Arc<dyn Cerebro>| format!("{}/{}", c.provedor(), c.modelo());
 
+    // Várias skills ao mesmo tempo (cada uma roda os dois modos em sequência, com o mesmo
+    // ambiente): uma chamada por vez a um modelo real levava ~35 min por laço.
+    let mut fila: std::collections::VecDeque<(String, String)> =
+        menores_skills(Path::new("skills"), n).into();
+    let mut tarefas = tokio::task::JoinSet::new();
     let mut linhas = Vec::new();
-    for (skill, texto) in menores_skills(Path::new("skills"), n) {
-        let arquivo = Path::new(&pasta_casos).join(format!("{skill}.json"));
-        let Some(casos) = gerar_casos(&modelos.juiz, &skill, &texto, &arquivo).await else {
-            println!("{skill}: sem casos (o juiz não devolveu JSON válido)");
-            linhas.push(Linha {
-                skill,
-                modo: "-",
-                resolvida: false,
-                aceitos: 0,
-                rodadas: 0,
-                segundos: 0.0,
-                fim: None,
-                erro: Some("casos".into()),
-            });
-            continue;
-        };
-        for modo in [ModoLaco::Paralelo, ModoLaco::Sequencial] {
-            let l = rodada(&modelos, &skill, &texto, &casos, modo).await;
-            println!(
-                "{:<28} {:<10} resolvida={} aceitos={} rodadas={} {:.1}s {}",
-                l.skill,
-                l.modo,
-                l.resolvida,
-                l.aceitos,
-                l.rodadas,
-                l.segundos,
-                l.erro.as_deref().or(l.fim.as_deref()).unwrap_or_default()
-            );
-            linhas.push(l);
+    loop {
+        while tarefas.len() < simultaneas {
+            let Some((skill, texto)) = fila.pop_front() else {
+                break;
+            };
+            let (m, pasta) = (modelos.clone(), pasta_casos.clone());
+            tarefas.spawn(async move { uma_skill(&m, &pasta, skill, texto, k).await });
+        }
+        match tarefas.join_next().await {
+            Some(Ok(ls)) => linhas.extend(ls),
+            Some(Err(e)) => println!("tarefa caiu: {e}"),
+            None => break,
         }
     }
+    linhas.sort_by(|a, b| (&a.skill, a.modo).cmp(&(&b.skill, b.modo)));
 
     let r = resumir(&linhas);
     let estado = |ok: bool| if ok { "cumprida" } else { "NÃO cumprida" };

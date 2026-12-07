@@ -294,7 +294,8 @@ jobs:
     # reais, nas N menores skills de skills/ (públicas). Só à mão, com alvo=evolucao-skills.
     # Papéis em modelos diferentes: o bot que responde os casos (GLM-5.3-Flash, barato e
     # imperfeito, para haver o que melhorar), quem escreve as variações (GPTAstra) e quem gera
-    # os casos e julga (Opus 5.5). Nada do PC entra: bots e casos ficam na pasta temporária.
+    # os casos e julga (Sonnet 5.5: o Opus levava ~35 min por laço). 4 skills por vez, k = 1.
+    # Nada do PC entra: bots e casos ficam na pasta temporária.
     name: Melhoria de skills (36.8, modelos reais)
     if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'workflow_dispatch' && inputs.alvo == 'evolucao-skills'
     runs-on: [self-hosted, Windows, zylos-noturno]
@@ -323,7 +324,7 @@ jobs:
           command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
           echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
           rm -rf "$base/zylos-bench" && mkdir -p "$base/zylos-bench/hermes"
-          for par in "bench-bot z-ai/glm-5.3-flash" "bench-proponente gpt-6-astra" "bench-juiz claude-opus-5-5"; do
+          for par in "bench-bot z-ai/glm-5.3-flash" "bench-proponente gpt-6-astra" "bench-juiz claude-sonnet-5-5"; do
             set -- $par
             mkdir -p "$ZYLOS_BOTS_DIR/$1"
             printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$2" > "$ZYLOS_BOTS_DIR/$1/bot.toml"
