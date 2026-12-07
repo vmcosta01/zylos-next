@@ -268,6 +268,26 @@ mod imp {
         }
     }
 
+    /// A janela de cima (a raiz, não o filho da WebView) no ponto da tela (x, y), com o dono
+    /// e o título: diz se um soltar ali cai mesmo no app ou numa notificação por cima dele.
+    pub fn no_ponto(x: i32, y: i32) -> Option<(usize, u32, String)> {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetAncestor, WindowFromPoint, GA_ROOT};
+        // SAFETY: só consulta a janela no ponto, a raiz dela, o dono e o título; um HWND que
+        // sumiu faz as chamadas falharem sem tocar memória nossa.
+        unsafe {
+            let h = WindowFromPoint(POINT { x, y });
+            if h.is_null() {
+                return None;
+            }
+            let raiz = GetAncestor(h, GA_ROOT);
+            let raiz = if raiz.is_null() { h } else { raiz };
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(raiz, &mut pid);
+            Some((raiz as usize, pid, texto(raiz)))
+        }
+    }
+
     pub fn fechar_janela(h: usize) {
         // SAFETY: mensagens para um HWND que pode ter sumido; aí a chamada só falha.
         unsafe {
@@ -315,6 +335,10 @@ mod imp {
     }
 
     pub fn principal(_pid: u32) -> Option<usize> {
+        None
+    }
+
+    pub fn no_ponto(_x: i32, _y: i32) -> Option<(usize, u32, String)> {
         None
     }
 
@@ -405,4 +429,9 @@ pub fn fechar_janela(h: usize) {
 /// deixa o app na frente pelo próprio sistema. `false` fora do Windows ou sem janela.
 pub fn clicar_no_app(pid: u32) -> bool {
     imp::clicar_no_app(pid)
+}
+
+/// A janela raiz no ponto (x, y) da tela: HWND, processo dono e título. `None` fora do Windows.
+pub fn no_ponto(x: i32, y: i32) -> Option<(usize, u32, String)> {
+    imp::no_ponto(x, y)
 }
