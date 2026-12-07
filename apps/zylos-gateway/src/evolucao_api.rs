@@ -407,6 +407,8 @@ struct Preparo {
     bot: String,
     /// Texto atual da skill.
     atual: String,
+    /// Marca de 24 h do modo manual, gravada quando os modelos estão prontos.
+    marca: Option<PathBuf>,
 }
 
 /// De onde vem a skill `nome`: `Some(true)` = escrita pela evolução (no conhecimento),
@@ -438,7 +440,7 @@ fn skill_e_texto(pastas: &Pastas, nome: &str) -> Option<(bool, String)> {
 }
 
 /// Regrava as melhorias automáticas que não puderam ser gravadas antes (custo zero).
-async fn aplicar_pendentes_auto(evo: &Arc<EvolucaoGateway>) {
+async fn aplicar_pendentes_auto(evo: &Arc<EvolucaoGateway>, exceto: Option<&str>) {
     let pasta = evo.ev.pastas().estado.join("laco-pendente");
     let Ok(it) = std::fs::read_dir(&pasta) else {
         return;
@@ -448,6 +450,7 @@ async fn aplicar_pendentes_auto(evo: &Arc<EvolucaoGateway>) {
             .file_stem()
             .and_then(|s| s.to_str())
             .filter(|s| zylos_evolucao::proponente::nome_de_skill_valido(s))
+            .filter(|s| Some(*s) != exceto)
         else {
             continue;
         };
@@ -494,13 +497,12 @@ async fn preparo_manual(
         .ok()
         .filter(|b| !b.trim().is_empty())
         .ok_or(())?;
-    // Marca antes de rodar: um laço que cai não tenta de novo a cada 10 minutos.
-    let _ = std::fs::write(&marca, agora.to_rfc3339());
     Ok(Preparo {
         alvo,
         casos,
         bot,
         atual,
+        marca: Some(marca),
     })
 }
 
@@ -538,6 +540,7 @@ fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Prep
         casos: escolha.casos,
         bot: escolha.bot,
         atual,
+        marca: None,
     })
 }
 
@@ -579,18 +582,20 @@ pub async fn laco_ocioso(
     if std::env::var("ZYLOS_EVOLUCAO_LACO").is_ok_and(|v| v.trim() == "desligado") {
         return None;
     }
-    let preparo = match ler_alvo(&evo.ev.pastas().heldout()).ok().flatten() {
+    let manual = ler_alvo(&evo.ev.pastas().heldout()).ok().flatten();
+    // Regravar o que ficou pendente não custa modelo: roda nos dois modos (o pendente do alvo
+    // manual é tratado em `preparo_manual`).
+    aplicar_pendentes_auto(evo, manual.as_ref().map(|a| a.skill.as_str())).await;
+    let preparo = match manual {
         Some(alvo) => preparo_manual(evo, alvo, agora).await.ok()?,
-        None => {
-            aplicar_pendentes_auto(evo).await;
-            preparo_auto(evo, agora)?
-        }
+        None => preparo_auto(evo, agora)?,
     };
     let Preparo {
         alvo,
         casos,
         bot,
         atual,
+        marca,
     } = preparo;
     let caminho = format!("skills/{}/SKILL.md", alvo.skill);
     // Sem o bot que falhou (apagado, sem modelo), a prova não mediria o mesmo modelo: pula.
@@ -603,6 +608,11 @@ pub async fn laco_ocioso(
         Some(b) => Some(cerebro_local(st, &b, "juiz").await?),
         None => None,
     };
+    // Manual: marca só com os modelos prontos (bot sem modelo tenta de novo na próxima volta)
+    // e antes de rodar (um laço que cai não tenta de novo a cada 10 minutos).
+    if let Some(m) = marca {
+        let _ = std::fs::write(&m, agora.to_rfc3339());
+    }
 
     let texto = Arc::new(Mutex::new(atual.clone()));
     let suporte = casos.iter().filter(|c| c.grupo == alvo.falha_alvo).count();
@@ -1056,7 +1066,7 @@ fn skills_chamadas(e: &zylos_agente::tipos::Execucao) -> Vec<(bool, String)> {
         .collect()
 }
 
-/// Se a conversa leu skills e a pessoa corrigiu o bot, anota a falha em cada skill lida
+/// Se a conversa leu skills e a pessoa corrigiu o bot, anota a falha na última skill lida
 /// (`estado/falhas/<skill>.jsonl`, só na máquina). É o insumo do orquestrador que melhora as
 /// skills sozinho. Só conversas do tenant local: correções de um cliente não mudam as skills
 /// que os outros usam.
@@ -1064,16 +1074,16 @@ pub fn anotar_falhas(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
     if e.tenant != zylos_agente::TENANT_LOCAL {
         return;
     }
-    let mut lidas: Vec<String> = skills_chamadas(e)
+    // A última skill lida é a que guiou a resposta corrigida; anotar em todas as lidas
+    // faria o orquestrador gastar com skills que nada tinham a ver com o erro.
+    let Some(skill) = skills_chamadas(e)
         .into_iter()
-        .filter(|(leu, n)| *leu && zylos_evolucao::proponente::nome_de_skill_valido(n))
+        .rev()
+        .find(|(leu, n)| *leu && zylos_evolucao::proponente::nome_de_skill_valido(n))
         .map(|(_, n)| n)
-        .collect();
-    lidas.sort();
-    lidas.dedup();
-    if lidas.is_empty() {
+    else {
         return;
-    }
+    };
     let Some(mut falha) = zylos_evolucao::falhas::extrair(&conversa_da(e)) else {
         return;
     };
@@ -1087,10 +1097,8 @@ pub fn anotar_falhas(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
         *t = zylos_egress::varredura::mascarar(t, &segredos).0;
     }
     let reg = zylos_evolucao::falhas::RegistroFalhas::abrir(evo.ev.pastas().falhas());
-    for skill in &lidas {
-        if let Err(x) = reg.anotar(skill, &falha) {
-            tracing::warn!(erro = %x, skill, "falha da skill não anotada");
-        }
+    if let Err(x) = reg.anotar(&skill, &falha) {
+        tracing::warn!(erro = %x, skill, "falha da skill não anotada");
     }
 }
 
