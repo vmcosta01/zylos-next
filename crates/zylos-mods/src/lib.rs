@@ -22,6 +22,10 @@ pub use aprovacao::{
 pub use caixa::{CaixaMod, ClienteHttp, Contexto, ErroMod, EstadoMod, SemRede};
 
 pub use gerente::{
-    validar_pasta, Escopo, Gerente, GerenteCompartilhado, InfoMod, Opcoes, Relatorio,
+    desligados, gravar_desligados, nativo_ligado, nativos, validar_pasta, ComandoInfo, Escopo,
+    FerramentaInfo, Gerente, GerenteCompartilhado, InfoMod, Nativo, Opcoes, Relatorio, StatusMod,
+    ARQUIVO_DESLIGADOS, NATIVOS,
 };
-pub use pacote::{ler_pacote, ler_pasta, ErroPacote, Pacote, Permissoes, API_ATUAL};
+pub use pacote::{
+    ler_pacote, ler_pasta, ComandoMod, ErroPacote, FerramentaMod, Pacote, Permissoes, API_ATUAL,
+};

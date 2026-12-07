@@ -1096,21 +1096,54 @@ async fn clicar(c: &Client, css: &str, tempo: Duration) -> Result<()> {
     Ok(())
 }
 
-/// Centro do campo do chat na tela, em pixels de verdade.
+/// Ponto da tela, em pixels de verdade, onde soltar o arquivo no chat.
+///
+/// A conversa aceita o arquivo em qualquer ponto da janela; o preferido é o centro do campo.
+/// Mas uma notificação do Windows (a do 19.B4, por exemplo) pode estar por cima desse ponto
+/// no canto de baixo da tela do runner, e aí quem recusa o arrasto é ela. Então confere com o
+/// `WindowFromPoint` que o ponto é mesmo da janela do app e, se não for, tenta outros pontos
+/// da conversa, mais para cima e para a esquerda.
 async fn ponto_do_campo(c: &Client, janela: usize) -> Result<(i32, i32)> {
     let v = js(
         c,
-        "const r = document.querySelector('.chat-textarea').getBoundingClientRect(); \
-         return [r.left + r.width / 2, r.top + r.height / 2, window.devicePixelRatio];",
+        "const t = document.querySelector('.chat-textarea').getBoundingClientRect(); \
+         const a = (document.querySelector('.chat2') || document.body).getBoundingClientRect(); \
+         const p = [[t.left + t.width / 2, t.top + t.height / 2], \
+                    [t.left + t.width * 0.2, t.top + t.height / 2], \
+                    [a.left + a.width / 2, a.top + a.height * 0.25], \
+                    [a.left + a.width * 0.2, a.top + a.height * 0.4], \
+                    [a.left + a.width * 0.2, a.top + a.height * 0.15]]; \
+         return { p, dpr: window.devicePixelRatio };",
     )
     .await?;
-    let n = |i: usize| v[i].as_f64().context("a página não deu a posição do campo");
-    let (cx, cy, dpr) = (n(0)?, n(1)?, n(2)?);
+    let dpr = v["dpr"]
+        .as_f64()
+        .context("a página não deu o devicePixelRatio")?;
     let (ox, oy) = nativo::origem(janela).context("sem a posição da janela do app")?;
-    Ok((
-        ox + (cx * dpr).round() as i32,
-        oy + (cy * dpr).round() as i32,
-    ))
+    let pontos: Vec<(i32, i32)> = v["p"]
+        .as_array()
+        .context("a página não deu a posição do campo")?
+        .iter()
+        .filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?)))
+        .map(|(x, y)| (ox + (x * dpr).round() as i32, oy + (y * dpr).round() as i32))
+        .collect();
+    let primeiro = *pontos
+        .first()
+        .context("a página não deu a posição do campo")?;
+    if !janela::SUPORTADO {
+        return Ok(primeiro);
+    }
+    for &(x, y) in &pontos {
+        match janela::no_ponto(x, y) {
+            Some((raiz, _, _)) if raiz == janela => return Ok((x, y)),
+            Some((_, dono, titulo)) => {
+                let nome = processos::nome(dono).unwrap_or_default();
+                eprintln!("(em ({x}, {y}) está {nome} \"{titulo}\", não o app; outro ponto)");
+            }
+            None => eprintln!("(nenhuma janela em ({x}, {y}))"),
+        }
+    }
+    Ok(primeiro)
 }
 
 /// Arrasta `caminho` para o campo do chat e solta (numa linha à parte: o OLE bloqueia).

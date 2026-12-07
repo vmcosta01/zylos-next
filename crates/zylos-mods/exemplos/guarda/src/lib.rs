@@ -4,7 +4,7 @@ wit_bindgen::generate!({
 });
 
 use zylos::mods::host;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 struct Guarda;
 
@@ -23,12 +23,38 @@ impl Guest for Guarda {
         match tipo.as_str() {
             "gancho" => tratar_gancho(&valor),
             "teste" => tratar_teste(&valor),
+            "comando" => tratar_comando(&valor),
+            "ferramenta" => tratar_ferramenta(&valor),
+            "status" => Ok(json!({"texto": format!("guarda: {} eventos", eventos())}).to_string()),
             _ => Err(format!("tipo desconhecido: {tipo}")),
         }
     }
 }
 
 export!(Guarda);
+
+fn eventos() -> u64 {
+    host::estado_ler("eventos")
+        .and_then(|texto| texto.parse::<u64>().ok())
+        .unwrap_or(0)
+}
+
+fn tratar_comando(valor: &Value) -> Result<String, String> {
+    if valor["comando"] == "oi" {
+        let args = valor["args"].as_str().unwrap_or("");
+        Ok(json!({"texto": format!("oi, {args}")}).to_string())
+    } else {
+        Err("comando desconhecido".to_string())
+    }
+}
+
+fn tratar_ferramenta(valor: &Value) -> Result<String, String> {
+    if valor["ferramenta"] == "guarda.contar" {
+        Ok(json!({"eventos": eventos()}).to_string())
+    } else {
+        Err("ferramenta desconhecida".to_string())
+    }
+}
 
 fn incrementar_contador() {
     let atual = host::estado_ler("eventos");
