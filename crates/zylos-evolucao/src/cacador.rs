@@ -1824,3 +1824,232 @@ mod testes_t6a {
         assert!(texto_para_juiz(d.path(), "h", &achado).is_err());
     }
 }
+
+#[cfg(test)]
+mod testes_t6c2 {
+    use super::*;
+    use async_trait::async_trait;
+    use std::sync::{Arc, Mutex};
+    use zylos_pensar::conversa::{DefinicaoFerramenta, MotivoParada, Parte, RespostaConversa};
+    use zylos_pensar::linguas::ErroProvedor;
+
+    /// Cérebro falso: devolve os textos de uma fila, um por chamada de `pensar`.
+    struct Fila {
+        modelo: String,
+        textos: Mutex<Vec<Result<String, String>>>,
+    }
+
+    impl Fila {
+        fn novo(textos: Vec<Result<String, String>>) -> Self {
+            Self {
+                modelo: "falso".into(),
+                textos: Mutex::new(textos),
+            }
+        }
+    }
+
+    #[async_trait]
+    impl Cerebro for Fila {
+        fn provedor(&self) -> &str {
+            "falso"
+        }
+        fn modelo(&self) -> &str {
+            &self.modelo
+        }
+        async fn pensar(
+            &self,
+            _s: &str,
+            _m: &[Mensagem],
+            _f: &[DefinicaoFerramenta],
+        ) -> Result<RespostaConversa, ErroProvedor> {
+            let mut f = self.textos.lock().unwrap_or_else(|e| e.into_inner());
+            if f.is_empty() {
+                return Err(ErroProvedor::Rede {
+                    motivo: "fila vazia".into(),
+                });
+            }
+            match f.remove(0) {
+                Ok(t) => Ok(RespostaConversa {
+                    partes: vec![Parte::texto(t)],
+                    chamadas: vec![],
+                    motivo_parada: MotivoParada::Fim,
+                    uso: None,
+                }),
+                Err(m) => Err(ErroProvedor::Rede { motivo: m }),
+            }
+        }
+    }
+
+    /// Checador falso: tudo compila.
+    struct ChecaSempre;
+
+    impl Checador for ChecaSempre {
+        fn cargo_check(&self, _raiz: &Path, _crate_: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    fn dia() -> NaiveDate {
+        NaiveDate::from_ymd_opt(2026, 1, 10).unwrap()
+    }
+
+    fn cfg_exemplo() -> ConfigCacada {
+        ConfigCacada {
+            modelo_cacador: "claude-sonnet-5-5".into(),
+            modelo_juiz: "gpt-6-astra".into(),
+            crates_por_noite: 3,
+            achados_por_crate: 5,
+        }
+    }
+
+    /// Cria `crates/<nome>` com Cargo.toml e um `src/lib.rs` com `#[test]`.
+    fn crate_com_testes(raiz: &Path, nome: &str) {
+        let pasta = raiz.join("crates").join(nome);
+        std::fs::create_dir_all(pasta.join("src")).unwrap();
+        std::fs::write(
+            pasta.join("Cargo.toml"),
+            format!("[package]\nname = \"{nome}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        )
+        .unwrap();
+        std::fs::write(
+            pasta.join("src").join("lib.rs"),
+            "pub fn soma(a: i32, b: i32) -> i32 {\n    a + b\n}\n\n#[test]\nfn t() {}\n",
+        )
+        .unwrap();
+    }
+
+    fn achado_exemplo(crate_: &str) -> Achado {
+        Achado {
+            crate_: crate_.into(),
+            arquivo: format!("{crate_}/src/lib.rs"),
+            linha: 1,
+            descricao: "a soma devolve a - b em vez de a + b".into(),
+            teste: "#[test]\nfn falha_hoje() {\n    assert_eq!(soma(2, 3), 5);\n}".into(),
+            afirmacoes: vec![],
+        }
+    }
+
+    #[tokio::test]
+    async fn cacou_com_um_achado_confirmado() {
+        let tmp = tempfile::tempdir().unwrap();
+        let raiz = tmp.path();
+        crate_com_testes(raiz, "a");
+        let a = achado_exemplo("crates/a");
+        let json = serde_json::to_string(&a).unwrap();
+        let cacador = Fila::novo(vec![Ok(format!("[{json}]"))]);
+        let juiz = Fila::novo(vec![Ok(format!("VEREDITO-ACHADO: CONFIRMA {}", a.hash()))]);
+        let r = cacar(
+            dia(),
+            &cfg_exemplo(),
+            raiz,
+            &["crates/a".to_string()],
+            &cacador,
+            &juiz,
+            &ChecaSempre,
+        )
+        .await;
+        assert!(r.cacou);
+        assert_eq!(r.julgados.len(), 1);
+        assert_eq!(r.julgados[0].hash, a.hash());
+        assert_eq!(r.julgados[0].veredito, Some(Veredito::Confirma));
+        assert_eq!(r.confirmados().count(), 1);
+        assert!(r.nao_rodou.is_empty());
+        assert!(!r.parou_por_repeticao);
+    }
+
+    #[tokio::test]
+    async fn juiz_sem_veredito_fica_none_e_nao_rodou() {
+        let tmp = tempfile::tempdir().unwrap();
+        let raiz = tmp.path();
+        crate_com_testes(raiz, "a");
+        let a = achado_exemplo("crates/a");
+        let json = serde_json::to_string(&a).unwrap();
+        let cacador = Fila::novo(vec![Ok(format!("[{json}]"))]);
+        let juiz = Fila::novo(vec![Ok("li o trecho e não tenho certeza.".to_string())]);
+        let r = cacar(
+            dia(),
+            &cfg_exemplo(),
+            raiz,
+            &["crates/a".to_string()],
+            &cacador,
+            &juiz,
+            &ChecaSempre,
+        )
+        .await;
+        assert!(r.cacou);
+        assert_eq!(r.julgados.len(), 1);
+        assert_eq!(r.julgados[0].veredito, None);
+        assert_eq!(r.confirmados().count(), 0);
+        let etapa = format!("juiz:{}", a.hash());
+        assert!(r.nao_rodou.iter().any(|n| n.etapa == etapa));
+        assert!(!r.parou_por_repeticao);
+    }
+
+    #[tokio::test]
+    async fn juiz_da_mesma_familia_nao_caca() {
+        let tmp = tempfile::tempdir().unwrap();
+        let raiz = tmp.path();
+        crate_com_testes(raiz, "a");
+        let cfg = ConfigCacada {
+            modelo_juiz: "claude-opus-5-5".into(),
+            ..cfg_exemplo()
+        };
+        let cacador = Fila::novo(vec![]);
+        let juiz = Fila::novo(vec![]);
+        let r = cacar(
+            dia(),
+            &cfg,
+            raiz,
+            &["crates/a".to_string()],
+            &cacador,
+            &juiz,
+            &ChecaSempre,
+        )
+        .await;
+        assert!(!r.cacou);
+        let motivo = r.motivo.unwrap_or_default();
+        assert!(motivo.contains("mesma família"), "motivo: {motivo}");
+        assert!(r.julgados.is_empty());
+        assert!(r.crates.is_empty());
+        assert!(!r.parou_por_repeticao);
+    }
+
+    #[tokio::test]
+    async fn erro_repetido_para_a_cacada() {
+        let tmp = tempfile::tempdir().unwrap();
+        let raiz = tmp.path();
+        crate_com_testes(raiz, "a");
+        crate_com_testes(raiz, "b");
+        let cfg = ConfigCacada {
+            crates_por_noite: 2,
+            ..cfg_exemplo()
+        };
+        // Mensagens diferentes, mesma assinatura depois de normalizar (dígitos viram `#`).
+        let cacador = Fila::novo(vec![
+            Err("o modelo caiu: limite de 500 tokens".into()),
+            Err("o modelo caiu: limite de 900 tokens".into()),
+        ]);
+        let juiz = Fila::novo(vec![]);
+        let r = cacar(
+            dia(),
+            &cfg,
+            raiz,
+            &["crates/a".to_string(), "crates/b".to_string()],
+            &cacador,
+            &juiz,
+            &ChecaSempre,
+        )
+        .await;
+        assert!(!r.cacou);
+        assert!(r.parou_por_repeticao);
+        assert!(r.julgados.is_empty());
+        assert!(r
+            .nao_rodou
+            .iter()
+            .any(|n| n.etapa == "crate:crates/a" && n.motivo.contains("o modelo caiu")));
+        assert!(r
+            .nao_rodou
+            .iter()
+            .any(|n| n.etapa == "crate:crates/b" && n.motivo.contains("o modelo caiu")));
+    }
+}
