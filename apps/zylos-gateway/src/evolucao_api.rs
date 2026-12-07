@@ -14,10 +14,13 @@
 //! Ambiente: `ZYLOS_EVOLUCAO` = `desligado` (não liga), `observar` (nível 0: só propõe) ou
 //! vazio/`sozinho` (nível 1, o padrão aprovado em 02/12/2026).
 //!
-//! - Com o zylos ocioso, uma vez por dia, o laço de melhoria da F36 ([`laco_ocioso`]) tenta
-//!   melhorar a skill de `estado/heldout/alvo.json` contra `estado/heldout/casos.json`
-//!   (sub-teto US$ 0,05). `ZYLOS_EVOLUCAO_BOT` avalia, `ZYLOS_EVOLUCAO_PROPONENTE` (opcional,
-//!   outro modelo) propõe; `ZYLOS_EVOLUCAO_LACO=desligado` desliga.
+//! - Quando a pessoa corrige o bot numa conversa que leu skills, a falha é anotada em
+//!   `estado/falhas/<skill>.jsonl` ([`anotar_falhas`], só na máquina, só o tenant local).
+//! - Com o zylos ocioso, o laço de melhoria da F36 ([`laco_ocioso`], sub-teto US$ 0,05 por
+//!   laço) roda sozinho: o orquestrador escolhe a skill que mais falhou (até 3 por dia, cada
+//!   uma descansa 7 dias) e monta os casos das próprias correções. Um `estado/heldout/alvo.json`
+//!   manual tem prioridade. `ZYLOS_EVOLUCAO_PROPONENTE` e `ZYLOS_EVOLUCAO_JUIZ` (opcionais)
+//!   põem outros modelos para propor e julgar; `ZYLOS_EVOLUCAO_LACO=desligado` desliga.
 //!
 //! ## Endpoints (sob `/api/v1`, só quem administra a instalação: o conhecimento é da máquina)
 //! - `GET  /evolucao/resumo?dia=AAAA-MM-DD`  resumo do dia (JSON e `markdown`)

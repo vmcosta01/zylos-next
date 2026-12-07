@@ -19,10 +19,14 @@ on:
   workflow_dispatch:
     inputs:
       alvo:
-        description: "O que rodar (tudo = modelos reais; sandbox-nativo = só as fugas do F17.10 no PC)"
+        description: "O que rodar (tudo = modelos reais; sandbox-nativo = só as fugas do F17.10 no PC; evolucao-skills = medição 36.8)"
         type: choice
         default: tudo
-        options: [tudo, sandbox-nativo]
+        options: [tudo, sandbox-nativo, evolucao-skills]
+      skills:
+        description: "evolucao-skills: quantas skills (as menores de skills/)"
+        type: string
+        default: "20"
 
 permissions:
   contents: read
@@ -69,7 +73,7 @@ jobs:
     # com o Python e o Node que ele usa. Roda toda noite junto e à mão com alvo=sandbox-nativo.
     # Sem segredos: nenhuma chave entra neste job.
     name: Sandbox nativo (PC do Victor)
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target'
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills'
     runs-on: [self-hosted, Windows, zylos-noturno]
     timeout-minutes: 60
     defaults:
@@ -109,7 +113,7 @@ jobs:
 
   ao-vivo:
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo'
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills'
     runs-on: [self-hosted, Windows, zylos-noturno]
     defaults:
       run:
@@ -284,3 +288,71 @@ jobs:
             n="${url##*/}"
           fi
           gh issue comment "$n" --body "$corpo"
+
+  evolucao-skills:
+    # 36.8: o laço de melhoria de skills (F36) nos modos paralelo e sequencial, com modelos
+    # reais, nas N menores skills de skills/ (públicas). Só à mão, com alvo=evolucao-skills.
+    # Papéis em modelos diferentes: o bot que responde os casos (GLM-5.3-Flash, barato e
+    # imperfeito, para haver o que melhorar), quem escreve as variações (GPTAstra) e quem gera
+    # os casos e julga (Opus 5.5). Nada do PC entra: bots e casos ficam na pasta temporária.
+    name: Melhoria de skills (36.8, modelos reais)
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name == 'workflow_dispatch' && inputs.alvo == 'evolucao-skills'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    defaults:
+      run:
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
+    timeout-minutes: 600
+    env:
+      CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          HOME: ${{ runner.temp }}
+      - name: Bots da medição
+        run: |
+          if [ -z "$CHAVE" ]; then echo "::error::sem ZYLOS_TESTE_GHOSTCLI_KEY"; exit 1; fi
+          base="$RUNNER_TEMP"
+          command -v cygpath >/dev/null && base="$(cygpath -m "$RUNNER_TEMP")"
+          ZYLOS_BOTS_DIR="$base/zylos-bench/bots"
+          echo "ZYLOS_BOTS_DIR=$ZYLOS_BOTS_DIR" >> "$GITHUB_ENV"
+          echo "HERMES_HOME=$base/zylos-bench/hermes" >> "$GITHUB_ENV"
+          echo "ZYLOS_DADOS=$base/zylos-bench/dados" >> "$GITHUB_ENV"
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
+          rm -rf "$base/zylos-bench" && mkdir -p "$base/zylos-bench/hermes"
+          for par in "bench-bot z-ai/glm-5.3-flash" "bench-proponente gpt-6-astra" "bench-juiz claude-opus-5-5"; do
+            set -- $par
+            mkdir -p "$ZYLOS_BOTS_DIR/$1"
+            printf 'provedor = "ghostcli"\nmodelo = "%s"\n' "$2" > "$ZYLOS_BOTS_DIR/$1/bot.toml"
+            echo "Você responde em português." > "$ZYLOS_BOTS_DIR/$1/ALMA.md"
+          done
+          CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
+          CHAVE="${CHAVE//[$'\r\n']/}"
+          echo "::add-mask::$CHAVE"
+          echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+      - name: Medição
+        env:
+          ZYLOS_BENCH_SKILLS: ${{ inputs.skills }}
+          ZYLOS_BOT: bench-bot
+          ZYLOS_BENCH_PROPONENTE: bench-proponente
+          ZYLOS_BENCH_JUIZ: bench-juiz
+          ZYLOS_BENCH_SAIDA: bench-skills.json
+          ZYLOS_BENCH_CASOS: bench-skills-casos
+        run: |
+          cargo build -q -p zylos-exemplos --example 17_melhorar_skills || cargo build -q -j 1 -p zylos-exemplos --example 17_melhorar_skills
+          "$CARGO_TARGET_DIR/debug/examples/17_melhorar_skills" 2>&1 | tee bench-skills.log
+          { echo '```'; tail -n 60 bench-skills.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: evolucao-skills-${{ github.run_id }}
+          path: |
+            bench-skills.log
+            bench-skills.json
+            bench-skills-casos/
+      - name: Limpa a pasta da medição
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/zylos-bench"
