@@ -44,7 +44,7 @@ pub fn familia_do_modelo(id: &str) -> String {
     }
     let nome = nome.trim().to_lowercase();
     let partes: Vec<&str> = nome.split(['-', '_', '.', ' ']).collect();
-    let contem = |s: &str| nome.contains(s);
+    let contem = |s: &str| partes.iter().any(|x| x.starts_with(s));
     let parte_comeca = |p: &str| partes.iter().any(|x| x.starts_with(p));
     let familia = if ["claude", "fable", "opus", "sonnet", "haiku"]
         .iter()
@@ -395,7 +395,7 @@ pub fn ler_veredito(texto: &str, hash_esperado: &str) -> Result<Veredito, String
         };
         let mut partes = resto.split_whitespace();
         let palavra = partes.next().unwrap_or("");
-        let v = match palavra.to_ascii_uppercase().as_str() {
+        let v = match palavra {
             "CONFIRMA" => Veredito::Confirma,
             "REFUTA" => Veredito::Refuta,
             _ => {
@@ -447,13 +447,7 @@ pub struct CargoDeVerdade;
 
 impl Checador for CargoDeVerdade {
     fn cargo_check(&self, raiz: &Path, crate_: &str) -> Result<(), String> {
-        // Caminho relativo seguro: sem ".." e sem ser absoluto.
-        if crate_.starts_with('/') || Path::new(crate_).is_absolute() {
-            return Err(format!("caminho absoluto recusado: {crate_}"));
-        }
-        if crate_.split(['/', '\\']).any(|p| p == "..") {
-            return Err(format!("caminho com \"..\" recusado: {crate_}"));
-        }
+        caminho_seguro(crate_).map_err(|e| format!("caminho recusado: {e}"))?;
         let toml_caminho = raiz.join(crate_).join("Cargo.toml");
         let texto = std::fs::read_to_string(&toml_caminho)
             .map_err(|e| format!("{}: {e}", toml_caminho.display()))?;
@@ -503,9 +497,21 @@ fn caminho_seguro(c: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// O caminho real (links seguidos) de `arquivo`, recusado se sair da raiz ou não existir.
+fn dentro_da_raiz(raiz: &Path, arquivo: &str) -> Result<PathBuf, String> {
+    let c = raiz.join(arquivo);
+    let real =
+        std::fs::canonicalize(&c).map_err(|_| format!("o arquivo {} não existe", c.display()))?;
+    let base = std::fs::canonicalize(raiz).map_err(|e| format!("{}: {e}", raiz.display()))?;
+    if !real.starts_with(&base) {
+        return Err(format!("caminho que escapa da raiz recusado: {arquivo}"));
+    }
+    Ok(real)
+}
+
 /// Lê o arquivo e devolve as linhas (sem o terminador).
 fn linhas_de(raiz: &Path, arquivo: &str) -> Result<Vec<String>, String> {
-    let c = raiz.join(arquivo);
+    let c = dentro_da_raiz(raiz, arquivo)?;
     let texto = std::fs::read_to_string(&c)
         .map_err(|_| format!("afirmação falsa: o arquivo {} não existe", c.display()))?;
     Ok(texto.lines().map(|l| l.to_string()).collect())
@@ -533,11 +539,11 @@ pub fn conferir_afirmacoes(
             Afirmacao::ArquivoExiste { arquivo } => {
                 caminho_seguro(arquivo)
                     .map_err(|e| format!("afirmação ArquivoExiste recusada: {e}"))?;
-                let c = raiz.join(arquivo);
+                let c = dentro_da_raiz(raiz, arquivo)
+                    .map_err(|e| format!("afirmação ArquivoExiste falsa: {e}"))?;
                 if !c.is_file() {
                     return Err(format!(
-                        "afirmação ArquivoExiste falsa: o arquivo {} não existe",
-                        c.display()
+                        "afirmação ArquivoExiste falsa: {arquivo} não é um arquivo"
                     ));
                 }
             }
@@ -599,7 +605,10 @@ impl Repeticoes {
         let mut digitos = false;
         for c in erro.chars().flat_map(|c| c.to_lowercase()) {
             if c.is_whitespace() {
-                digitos = false;
+                if digitos {
+                    normalizado.push('#');
+                    digitos = false;
+                }
                 if !ultimo_foi_espaco && !normalizado.is_empty() {
                     normalizado.push(' ');
                     ultimo_foi_espaco = true;
@@ -1402,5 +1411,95 @@ mod testes_t5 {
             "Caçador (2026-03-03): 1 crate(s), 1 achado(s) confirmado(s), 1 refutado(s), \
              1 sem veredito, 1 descartado(s) | não rodou: 2 etapa(s) | parou por erro repetido"
         );
+    }
+}
+
+#[cfg(test)]
+mod testes_revisao {
+    use super::*;
+
+    struct Sempre;
+    impl Checador for Sempre {
+        fn cargo_check(&self, _: &Path, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn digitos_no_meio_viram_cerquilha() {
+        let mut r = Repeticoes::default();
+        assert!(!r.registrar("timeout 30 ao conectar"));
+        assert!(!r.registrar("timeout ao conectar"));
+        assert!(r.registrar("timeout 45 ao conectar"));
+    }
+
+    #[test]
+    fn palavra_do_veredito_so_em_maiusculas() {
+        let h = "ab".repeat(32);
+        assert!(ler_veredito(&format!("VEREDITO-ACHADO: confirma {h}"), &h).is_err());
+    }
+
+    #[test]
+    fn familia_nao_casa_por_pedaco_de_palavra() {
+        assert_eq!(familia_do_modelo("acme-wrappergpt"), "acme-wrappergpt");
+        assert_eq!(familia_do_modelo("replay-sonnet-bridge"), "anthropic");
+    }
+
+    #[test]
+    fn arquivo_com_pontos_dentro_do_crate_e_descartado() {
+        let a = Achado {
+            crate_: "crates/zylos-x".into(),
+            arquivo: "crates/zylos-x/../../apps/y/src/main.rs".into(),
+            linha: 1,
+            descricao: "d".into(),
+            teste: "#[test] fn t() {}".into(),
+            afirmacoes: vec![],
+        };
+        let t = serde_json::to_string(&vec![a]).unwrap_or_default();
+        let (bons, ruins) = ler_achados(&t, "crates/zylos-x").unwrap_or_default();
+        assert!(bons.is_empty());
+        assert_eq!(ruins.len(), 1);
+    }
+
+    #[test]
+    fn compila_com_caminho_malicioso_e_recusado() -> Result<(), String> {
+        let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        std::fs::write(tmp.path().join("a.rs"), "x\n").map_err(|e| e.to_string())?;
+        let a = Achado {
+            crate_: "crates/x".into(),
+            arquivo: "a.rs".into(),
+            linha: 1,
+            descricao: "d".into(),
+            teste: "#[test] fn t() {}".into(),
+            afirmacoes: vec![Afirmacao::Compila {
+                crate_: "../fora".into(),
+            }],
+        };
+        assert!(conferir_afirmacoes(tmp.path(), &a, &Sempre).is_err());
+        assert!(CargoDeVerdade.cargo_check(tmp.path(), "C:/x").is_err());
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_para_fora_da_raiz_e_recusado() -> Result<(), String> {
+        let fora = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let raiz = tempfile::tempdir().map_err(|e| e.to_string())?;
+        std::fs::write(fora.path().join("segredo.rs"), "x\n").map_err(|e| e.to_string())?;
+        std::os::unix::fs::symlink(fora.path().join("segredo.rs"), raiz.path().join("link.rs"))
+            .map_err(|e| e.to_string())?;
+        let a = Achado {
+            crate_: "c".into(),
+            arquivo: "link.rs".into(),
+            linha: 1,
+            descricao: "d".into(),
+            teste: "#[test] fn t() {}".into(),
+            afirmacoes: vec![],
+        };
+        let e = conferir_afirmacoes(raiz.path(), &a, &Sempre)
+            .err()
+            .unwrap_or_default();
+        assert!(e.contains("escapa da raiz"), "{e}");
+        Ok(())
     }
 }
