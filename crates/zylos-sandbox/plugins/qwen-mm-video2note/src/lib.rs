@@ -187,7 +187,7 @@ fn rodar(d: &Map<String, Value>) -> Result<Value, py::PyErr> {
             )?;
             json!([py::saida_float(a), py::saida_float(b)])
         }
-        "sample_window_times" => floats(tempos::sample_window_times(
+        "sample_window_times" => floats(tempos::tempos_janela(
             numero(d, "start")?,
             numero(d, "end")?,
             numero(d, "duration")?,
