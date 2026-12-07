@@ -27,7 +27,7 @@ pub fn coerce_score(v: &Value, maximum: f64) -> Value {
         ("medium", 0.65),
         ("high", 0.9),
     ];
-    let folded = text.to_lowercase();
+    let folded = crate::casefold::casefold(&text);
     for (name, score) in labels.iter() {
         if folded == *name {
             return py::saida_float(score * maximum);
@@ -393,21 +393,7 @@ pub fn unique_text(values: &[String]) -> Vec<String> {
     let mut result = Vec::new();
     for value in values {
         let cleaned = py::strip(value).to_string();
-        // casefold: to_lowercase mais ß -> ss
-        let mut key = String::new();
-        for ch in cleaned.to_lowercase().chars() {
-            match ch {
-                '\u{00DF}' => key.push_str("ss"),
-                '\u{FB00}' => key.push_str("ff"),
-                '\u{FB01}' => key.push_str("fi"),
-                '\u{FB02}' => key.push_str("fl"),
-                '\u{FB03}' => key.push_str("ffi"),
-                '\u{FB04}' => key.push_str("ffl"),
-                '\u{0149}' => key.push_str("\u{02BC}n"),
-                '\u{1E9E}' => key.push_str("ss"),
-                _ => key.push(ch),
-            }
-        }
+        let key = crate::casefold::casefold(&cleaned);
         if !cleaned.is_empty() && !seen.contains(&key) {
             seen.insert(key);
             result.push(cleaned);

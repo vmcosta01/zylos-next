@@ -9,6 +9,7 @@ wit_bindgen::generate!({
     world: "skill",
 });
 
+mod casefold;
 mod difflib;
 mod esquemas;
 mod gateway;
