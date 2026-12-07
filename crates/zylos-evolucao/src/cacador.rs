@@ -1829,7 +1829,7 @@ mod testes_t6a {
 mod testes_t6c2 {
     use super::*;
     use async_trait::async_trait;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Mutex;
     use zylos_pensar::conversa::{DefinicaoFerramenta, MotivoParada, Parte, RespostaConversa};
     use zylos_pensar::linguas::ErroProvedor;
 
