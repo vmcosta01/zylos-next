@@ -3,9 +3,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use clap::{Args, Subcommand};
+use std::collections::BTreeSet;
 use zylos_assinatura::Chave;
 use zylos_mods::aprovacao::{Aprovacoes, ARQUIVO_APROVACOES};
-use zylos_mods::{Gerente, InfoMod, Opcoes, Relatorio, SemRede};
+use zylos_mods::{
+    desligados, gravar_desligados, nativos, Gerente, InfoMod, Opcoes, Relatorio, SemRede, NATIVOS,
+};
 
 #[derive(Args)]
 pub struct ArgsMods {
@@ -40,6 +43,90 @@ enum AcaoMods {
         #[arg(value_enum)]
         acao: Option<AcaoModoSeguro>,
     },
+    /// Lista os comandos que os mods oferecem
+    Comandos,
+    /// Roda um comando de mod (ex.: zylos-cli mods comando clima "SP")
+    Comando {
+        /// Nome do comando, sem a barra inicial
+        comando: String,
+        /// Argumentos do comando
+        #[arg(trailing_var_arg = true)]
+        args: Vec<String>,
+    },
+    /// Lista as ferramentas que os mods oferecem aos modelos
+    Ferramentas,
+    /// Mostra o texto de status publicado por cada mod
+    Status,
+    /// Desliga um mod ou um recurso nativo (`nativo:<nome>`)
+    Desligar { nome: String },
+    /// Liga um mod ou um recurso nativo (`nativo:<nome>`)
+    Ligar { nome: String },
+    /// Lista os recursos nativos e se estão ligados
+    Nativos,
+}
+
+/// Carrega o gerente de mods sem rede (a CLI nunca roda rede real).
+fn gerente(casa: &Path, projeto: Option<PathBuf>) -> (Gerente, Vec<String>) {
+    let opcoes = Opcoes {
+        casa: casa.to_path_buf(),
+        projeto,
+        modo_seguro: false,
+        http: std::sync::Arc::new(SemRede),
+    };
+    Gerente::carregar(opcoes)
+}
+
+/// Interpreta um nome de alvo: "nativo:x" devolve Some("x") se x existe,
+/// None se o alvo é um mod comum, e erro se o nativo não existe.
+fn nome_nativo(nome: &str) -> anyhow::Result<Option<&str>> {
+    let resto = match nome.strip_prefix("nativo:") {
+        Some(r) => r,
+        None => return Ok(None),
+    };
+    if NATIVOS.iter().any(|(n, _)| *n == resto) {
+        Ok(Some(resto))
+    } else {
+        let validos: Vec<&str> = NATIVOS.iter().map(|(n, _)| *n).collect();
+        bail!(
+            "Nativo desconhecido: '{}'. Nativos válidos: {}",
+            resto,
+            validos.join(", ")
+        )
+    }
+}
+
+/// Aplica ligar/desligar na lista de desligados e grava o arquivo.
+fn alternar(casa: &Path, alvo: &str, ligar: bool) -> anyhow::Result<()> {
+    match nome_nativo(alvo)? {
+        Some(x) => {
+            let chave = format!("nativo:{}", x);
+            let mut lista: BTreeSet<String> = desligados(casa);
+            let mudou = if ligar {
+                lista.remove(&chave)
+            } else {
+                lista.insert(chave.clone())
+            };
+            if mudou {
+                gravar_desligados(casa, &lista)?;
+            }
+            let verbo = if ligar { "ligado" } else { "DESLIGADO" };
+            println!("Nativo '{}' agora está {}.", x, verbo);
+        }
+        None => {
+            let mut lista: BTreeSet<String> = desligados(casa);
+            let mudou = if ligar {
+                lista.remove(alvo)
+            } else {
+                lista.insert(alvo.to_string())
+            };
+            if mudou {
+                gravar_desligados(casa, &lista)?;
+            }
+            let verbo = if ligar { "ligado" } else { "DESLIGADO" };
+            println!("Mod '{}' agora está {}.", alvo, verbo);
+        }
+    }
+    Ok(())
 }
 
 #[derive(clap::ValueEnum, Clone, Debug)]
@@ -47,6 +134,12 @@ enum AcaoModoSeguro {
     Ligar,
     Desligar,
     Status,
+}
+
+fn mostrar_avisos(avisos: &[String]) {
+    for a in avisos {
+        eprintln!("aviso: {a}");
+    }
 }
 
 fn casa() -> PathBuf {
@@ -230,13 +323,7 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
 
     match acao {
         AcaoMods::Listar => {
-            let opcoes = Opcoes {
-                casa: casa.clone(),
-                projeto: a.projeto.clone(),
-                modo_seguro: false,
-                http: std::sync::Arc::new(SemRede),
-            };
-            let (gerente, avisos) = Gerente::carregar(opcoes);
+            let (gerente, avisos) = gerente(&casa, a.projeto.clone());
             let infos = gerente.lista();
             let seguro = gerente.modo_seguro();
 
@@ -351,6 +438,60 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             println!("Assinado: {} v{}", pacote.nome, pacote.versao);
         }
 
+        AcaoMods::Comandos => {
+            let (gerente, avisos) = gerente(&casa, a.projeto.clone());
+            mostrar_avisos(&avisos);
+            let comandos = gerente.comandos();
+            if comandos.is_empty() {
+                println!("Nenhum comando de mod.");
+            } else {
+                for c in comandos {
+                    println!("/{}  ({})  {}", c.nome, c.mod_nome, c.descricao);
+                }
+            }
+        }
+        AcaoMods::Comando { comando, args } => {
+            let (gerente, avisos) = gerente(&casa, a.projeto.clone());
+            mostrar_avisos(&avisos);
+            println!(
+                "Aviso: comandos de mod com rede usam a rede real só no gateway; \
+                 na CLI eles rodam sem rede."
+            );
+            let args_juntos = args.join(" ");
+            match gerente.rodar_comando(&comando, &args_juntos) {
+                Ok(texto) => println!("{}", texto),
+                Err(erro) => bail!("Comando '/{}' falhou: {}", comando, erro),
+            }
+        }
+        AcaoMods::Ferramentas => {
+            let (gerente, avisos) = gerente(&casa, a.projeto.clone());
+            mostrar_avisos(&avisos);
+            let ferramentas = gerente.ferramentas();
+            if ferramentas.is_empty() {
+                println!("Nenhuma ferramenta de mod.");
+            } else {
+                for f in ferramentas {
+                    let rede = if f.usa_rede { " [rede]" } else { "" };
+                    println!("{}  ({}){}  {}", f.nome, f.mod_nome, rede, f.descricao);
+                }
+            }
+        }
+        AcaoMods::Status => {
+            let (gerente, avisos) = gerente(&casa, a.projeto.clone());
+            mostrar_avisos(&avisos);
+            for s in gerente.status() {
+                println!("{}: {}", s.mod_nome, s.texto);
+            }
+        }
+        AcaoMods::Desligar { nome } => alternar(&casa, &nome, false)?,
+        AcaoMods::Ligar { nome } => alternar(&casa, &nome, true)?,
+        AcaoMods::Nativos => {
+            for n in nativos(&casa) {
+                let estado = if n.ligado { "ligado" } else { "DESLIGADO" };
+                println!("{}  [{}]  {}", n.nome, estado, n.descricao);
+            }
+            println!("Dica: zylos-cli mods desligar nativo:<nome>");
+        }
         AcaoMods::ModoSeguro { acao } => {
             let arquivo = casa.join("mods-modo-seguro");
             let acao = acao.unwrap_or(AcaoModoSeguro::Status);
@@ -382,6 +523,26 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
 
 #[cfg(test)]
 mod testes {
+    use super::nome_nativo;
+
+    #[test]
+    fn nativo_valido_devolve_some() {
+        let primeiro = NATIVOS[0].0;
+        let alvo = format!("nativo:{}", primeiro);
+        let obtido = nome_nativo(&alvo).expect("deve ser válido");
+        assert_eq!(obtido, Some(primeiro));
+    }
+
+    #[test]
+    fn nome_de_mod_devolve_none() {
+        let obtido = nome_nativo("clima").expect("mod comum não deve dar erro");
+        assert_eq!(obtido, None);
+    }
+
+    #[test]
+    fn nativo_inexistente_devolve_erro() {
+        assert!(nome_nativo("nativo:nao_existe").is_err());
+    }
     use super::*;
     use std::path::PathBuf;
     use zylos_mods::{Escopo, InfoMod};
