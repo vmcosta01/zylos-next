@@ -790,12 +790,54 @@ começar com VEREDITO-ACHADO.";
 /// Texto que vai ao caçador: o código do crate (arquivos `.rs` de `src/`, com caminho e
 /// número de linha), cortado em `limite` bytes.
 pub fn texto_do_crate(raiz: &Path, crate_: &str, limite: usize) -> Result<String, String> {
-    todo!("T6: {} {crate_} {limite}", raiz.display())
+    caminho_seguro(crate_).map_err(|e| format!("caminho recusado: {e}"))?;
+    let src = raiz.join(crate_).join("src");
+    if !src.is_dir() {
+        return Err(format!("{crate_}: sem pasta src"));
+    }
+    let mut rels = vec![];
+    arquivos_rs(&src, "", &mut rels);
+    rels.sort();
+    if rels.is_empty() {
+        return Err(format!("{crate_}/src: nenhum arquivo .rs"));
+    }
+    let mut saida = String::new();
+    for rel in &rels {
+        let caminho = src.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+        let texto =
+            std::fs::read_to_string(&caminho).map_err(|e| format!("{}: {e}", caminho.display()))?;
+        let cabecalho = format!("=== {crate_}/src/{rel}\n");
+        if saida.len() + cabecalho.len() > limite {
+            saida.push_str(&format!("\n[... cortado em {limite} bytes]\n"));
+            return Ok(saida);
+        }
+        saida.push_str(&cabecalho);
+        for (n, linha) in texto.lines().enumerate() {
+            let pedaco = format!("{:>5} | {linha}\n", n + 1);
+            if saida.len() + pedaco.len() > limite {
+                saida.push_str(&format!("\n[... cortado em {limite} bytes]\n"));
+                return Ok(saida);
+            }
+            saida.push_str(&pedaco);
+        }
+    }
+    Ok(saida)
 }
 
 /// Texto que vai ao juiz: hash, achado em JSON e as 40 linhas em volta de `achado.linha`.
 pub fn texto_para_juiz(raiz: &Path, hash: &str, achado: &Achado) -> Result<String, String> {
-    todo!("T6: {} {hash} {achado:?}", raiz.display())
+    let json = serde_json::to_string_pretty(achado).map_err(|e| e.to_string())?;
+    let linhas = linhas_de(raiz, &achado.arquivo)?;
+    let a = achado.linha.saturating_sub(20).max(1);
+    let b = (achado.linha + 20).min(linhas.len());
+    let mut saida = format!(
+        "HASH: {hash}\n\nACHADO:\n{json}\n\nTRECHO ({}, linhas {a}-{b}):\n",
+        achado.arquivo
+    );
+    for n in a..=b {
+        saida.push_str(&format!("{:>5} | {}\n", n, linhas[n - 1]));
+    }
+    Ok(saida)
 }
 
 /// Uma noite de caçada. Nunca devolve erro: tudo vira relatório (gravado pelo chamador).
@@ -1501,5 +1543,106 @@ mod testes_revisao {
             .unwrap_or_default();
         assert!(e.contains("escapa da raiz"), "{e}");
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_t6a {
+    use super::*;
+    use tempfile::tempdir;
+
+    /// Raiz de exemplo: crates/x com src/a.rs e src/sub/b.rs.
+    fn raiz_de_exemplo() -> tempfile::TempDir {
+        let d = tempdir().expect("tempdir");
+        let src = d.path().join("crates").join("x").join("src");
+        std::fs::create_dir_all(src.join("sub")).expect("mkdir");
+        std::fs::write(src.join("a.rs"), "fn um() {}\nfn dois() {}\n").expect("escrever a.rs");
+        std::fs::write(src.join("sub").join("b.rs"), "// b\n").expect("escrever b.rs");
+        d
+    }
+
+    #[test]
+    fn texto_do_crate_lista_tudo_ordenado_e_numerado() {
+        let d = raiz_de_exemplo();
+        let t = texto_do_crate(d.path(), "crates/x", 10_000).expect("texto");
+        let esperado = "=== crates/x/src/a.rs\n    1 | fn um() {}\n    2 | fn dois() {}\n\
+                        === crates/x/src/sub/b.rs\n    1 | // b\n";
+        assert_eq!(t, esperado);
+    }
+
+    #[test]
+    fn texto_do_crate_corta_no_limite_com_marcador() {
+        let d = raiz_de_exemplo();
+        let t = texto_do_crate(d.path(), "crates/x", 45).expect("texto");
+        // Cabeçalho de a.rs (23 bytes) + primeira linha (19) = 42 <= 45; a segunda linha estoura.
+        assert!(t.starts_with("=== crates/x/src/a.rs\n    1 | fn um() {}\n"));
+        assert!(!t.contains("fn dois"));
+        assert!(t.ends_with("\n[... cortado em 45 bytes]\n"));
+    }
+
+    #[test]
+    fn texto_do_crate_sem_rs_da_erro() {
+        let d = tempdir().expect("tempdir");
+        let src = d.path().join("crates").join("vazio").join("src");
+        std::fs::create_dir_all(&src).expect("mkdir");
+        assert!(texto_do_crate(d.path(), "crates/vazio", 1_000).is_err());
+    }
+
+    #[test]
+    fn texto_do_crate_sem_src_da_erro() {
+        let d = tempdir().expect("tempdir");
+        std::fs::create_dir_all(d.path().join("crates").join("fantasma")).expect("mkdir");
+        assert!(texto_do_crate(d.path(), "crates/fantasma", 1_000).is_err());
+    }
+
+    fn achado_de_exemplo(arquivo: &str, linha: usize) -> Achado {
+        Achado {
+            crate_: "crates/x".into(),
+            arquivo: arquivo.into(),
+            linha,
+            descricao: "contador errado".into(),
+            teste: "#[test]\nfn falha_hoje() {\n    assert_eq!(1, 2);\n}\n".into(),
+            afirmacoes: vec![],
+        }
+    }
+
+    #[test]
+    fn texto_para_juiz_traz_hash_json_e_as_41_linhas() {
+        let d = tempdir().expect("tempdir");
+        let src = d.path().join("crates").join("x").join("src");
+        std::fs::create_dir_all(&src).expect("mkdir");
+        let conteudo: String = (1..=50).map(|n| format!("linha {n}\n")).collect();
+        std::fs::write(src.join("a.rs"), &conteudo).expect("escrever");
+        let achado = achado_de_exemplo("crates/x/src/a.rs", 10);
+        let t = texto_para_juiz(d.path(), "cafe123", &achado).expect("texto");
+        assert!(t.starts_with("HASH: cafe123\n\nACHADO:\n"));
+        assert!(t.contains("\"descricao\": \"contador errado\""));
+        // linha 10: janela é 1..=30 (linha-20 satura em 1, linha+20 = 30).
+        assert!(t.contains("TRECHO (crates/x/src/a.rs, linhas 1-30):\n"));
+        assert!(t.contains("    1 | linha 1\n"));
+        assert!(t.contains("   30 | linha 30\n"));
+        assert!(!t.contains("linha 31"));
+    }
+
+    #[test]
+    fn texto_para_juiz_limita_a_janela_ao_fim_do_arquivo() {
+        let d = tempdir().expect("tempdir");
+        let src = d.path().join("crates").join("x").join("src");
+        std::fs::create_dir_all(&src).expect("mkdir");
+        let conteudo: String = (1..=50).map(|n| format!("linha {n}\n")).collect();
+        std::fs::write(src.join("a.rs"), &conteudo).expect("escrever");
+        let achado = achado_de_exemplo("crates/x/src/a.rs", 40);
+        let t = texto_para_juiz(d.path(), "h", &achado).expect("texto");
+        // linha 40: janela é 20..=50 (linha+20 passa do fim do arquivo).
+        assert!(t.contains("TRECHO (crates/x/src/a.rs, linhas 20-50):\n"));
+        assert!(t.contains("   50 | linha 50\n"));
+        assert!(!t.contains("linha 51"));
+    }
+
+    #[test]
+    fn texto_para_juiz_com_arquivo_inexistente_da_erro() {
+        let d = tempdir().expect("tempdir");
+        let achado = achado_de_exemplo("crates/x/src/nada.rs", 1);
+        assert!(texto_para_juiz(d.path(), "h", &achado).is_err());
     }
 }
