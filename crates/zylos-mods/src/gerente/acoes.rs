@@ -35,7 +35,7 @@ pub struct Nativo {
     pub ligado: bool,
 }
 
-/// Recursos nativos do zylos que o dono pode desligar como se fossem mods (linha "nativo:<nome>" no arquivo).
+/// Recursos nativos do zylos que o dono pode desligar como se fossem mods (linha `nativo:<nome>` no arquivo).
 pub const NATIVOS: &[(&str, &str)] = &[
     ("ganchos", "regras de ganchos do usuário e do projeto"),
     ("memoria", "memória de longo prazo do bot"),
@@ -82,7 +82,7 @@ pub fn gravar_desligados(casa: &Path, lista: &BTreeSet<String>) -> std::io::Resu
     Ok(())
 }
 
-/// Um recurso nativo está ligado quando não há linha "nativo:<nome>" nos desligados.
+/// Um recurso nativo está ligado quando não há linha `nativo:<nome>` nos desligados.
 pub fn nativo_ligado(casa: &Path, nome: &str) -> bool {
     !desligados(casa).contains(&format!("nativo:{}", nome))
 }

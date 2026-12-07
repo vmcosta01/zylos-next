@@ -57,9 +57,9 @@ enum AcaoMods {
     Ferramentas,
     /// Mostra o texto de status publicado por cada mod
     Status,
-    /// Desliga um mod ou um recurso nativo (nativo:<nome>)
+    /// Desliga um mod ou um recurso nativo (`nativo:<nome>`)
     Desligar { nome: String },
-    /// Liga um mod ou um recurso nativo (nativo:<nome>)
+    /// Liga um mod ou um recurso nativo (`nativo:<nome>`)
     Ligar { nome: String },
     /// Lista os recursos nativos e se estão ligados
     Nativos,
