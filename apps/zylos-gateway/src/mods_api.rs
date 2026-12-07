@@ -688,32 +688,6 @@ pub async fn post_modo_seguro(
     Json(json!({"modo_seguro": false})).into_response()
 }
 
-#[cfg(test)]
-mod testes {
-    use super::nome_valido;
-
-    #[test]
-    fn nomes_bons() {
-        assert!(nome_valido("meu-mod"));
-        assert!(nome_valido("a"));
-        assert!(nome_valido("nativo:memoria"));
-        assert!(nome_valido("nativo:busca-web"));
-        assert!(nome_valido("abc123"));
-    }
-
-    #[test]
-    fn nomes_ruins() {
-        assert!(!nome_valido(""));
-        assert!(!nome_valido("Meu-Mod"));
-        assert!(!nome_valido("com espaço"));
-        assert!(!nome_valido("com_ponto"));
-        assert!(!nome_valido("nativo:"));
-        assert!(!nome_valido("nativo:Com-Grande"));
-        assert!(!nome_valido(&"a".repeat(65)));
-        assert!(!nome_valido(&format!("nativo:{}", "a".repeat(65))));
-    }
-}
-
 // ===== Telas, temas e estilos (41.5, 41.12, 41.13) =====
 
 #[derive(Deserialize)]
@@ -862,4 +836,30 @@ pub async fn comando_no_canal(msg: &str) -> Option<String> {
         Ok(Err(e)) => format!("O comando /{cmd} falhou: {e}"),
         Err(_) => format!("O comando /{cmd} parou no meio."),
     })
+}
+
+#[cfg(test)]
+mod testes {
+    use super::nome_valido;
+
+    #[test]
+    fn nomes_bons() {
+        assert!(nome_valido("meu-mod"));
+        assert!(nome_valido("a"));
+        assert!(nome_valido("nativo:memoria"));
+        assert!(nome_valido("nativo:busca-web"));
+        assert!(nome_valido("abc123"));
+    }
+
+    #[test]
+    fn nomes_ruins() {
+        assert!(!nome_valido(""));
+        assert!(!nome_valido("Meu-Mod"));
+        assert!(!nome_valido("com espaço"));
+        assert!(!nome_valido("com_ponto"));
+        assert!(!nome_valido("nativo:"));
+        assert!(!nome_valido("nativo:Com-Grande"));
+        assert!(!nome_valido(&"a".repeat(65)));
+        assert!(!nome_valido(&format!("nativo:{}", "a".repeat(65))));
+    }
 }
