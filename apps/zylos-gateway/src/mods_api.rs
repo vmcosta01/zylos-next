@@ -40,14 +40,18 @@ pub async fn gerente(projeto: Option<PathBuf>) -> Option<(Arc<zylos_mods::Gerent
     let projeto_clonado = projeto.clone();
     tokio::task::spawn_blocking(move || {
         let cache = MODS.get_or_init(|| Mutex::new(HashMap::new()));
-        let mut guarda = match cache.lock() {
-            Ok(g) => g,
-            // Lock envenenado: segue sem cache.
-            Err(_) => return None,
+        // O lock só cobre a consulta e a inserção: compilar wasm (carregar/recarregar) roda
+        // fora dele, para um projeto não travar as execuções dos outros.
+        let ja = match cache.lock() {
+            Ok(g) => g.get(&projeto_clonado).cloned(),
+            Err(_) => {
+                tracing::warn!("mods: cache de gerentes envenenado; carregando sem cache");
+                None
+            }
         };
-        if let Some(g) = guarda.get(&projeto_clonado) {
+        if let Some(g) = ja {
             let (avisos, _) = g.recarregar();
-            return Some((g.clone(), avisos));
+            return Some((g, avisos));
         }
         let (gerente, avisos) = zylos_mods::Gerente::carregar(zylos_mods::Opcoes {
             casa,
@@ -56,10 +60,18 @@ pub async fn gerente(projeto: Option<PathBuf>) -> Option<(Arc<zylos_mods::Gerent
             http,
         });
         let gerente = Arc::new(gerente);
-        guarda.insert(projeto_clonado, gerente.clone());
+        if let Ok(mut c) = cache.lock() {
+            // Se outra execução carregou ao mesmo tempo, fica o primeiro (mesmo disco).
+            let g = c
+                .entry(projeto_clonado)
+                .or_insert_with(|| gerente.clone())
+                .clone();
+            return Some((g, avisos));
+        }
         Some((gerente, avisos))
     })
     .await
+    .map_err(|e| tracing::warn!("mods: o carregamento parou no meio: {e}"))
     .ok()
     .flatten()
 }

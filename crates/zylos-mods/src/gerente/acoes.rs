@@ -62,14 +62,24 @@ pub fn desligados(casa: &Path) -> BTreeSet<String> {
 pub fn gravar_desligados(casa: &Path, lista: &BTreeSet<String>) -> std::io::Result<()> {
     fs::create_dir_all(casa)?;
     let caminho = casa.join(ARQUIVO_DESLIGADOS);
-    let temporario = casa.join(format!(".tmp-{}", std::process::id()));
+    // Nome único por chamada: duas gravações ao mesmo tempo não dividem o temporário.
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temporario = casa.join(format!(
+        "{ARQUIVO_DESLIGADOS}.tmp-{}-{n}",
+        std::process::id()
+    ));
     let mut conteudo = String::new();
     for nome in lista {
         conteudo.push_str(nome);
         conteudo.push('\n');
     }
-    fs::write(&temporario, conteudo)?;
-    fs::rename(&temporario, &caminho)
+    if let Err(e) = fs::write(&temporario, conteudo).and_then(|_| fs::rename(&temporario, &caminho))
+    {
+        let _ = fs::remove_file(&temporario);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Um recurso nativo está ligado quando não há linha "nativo:<nome>" nos desligados.
@@ -122,17 +132,15 @@ impl Gerente {
         let encontrados: Vec<String> = mapa
             .iter()
             .filter(|(nome_mod, carregado)| {
-                if let Some(d) = &dono {
-                    nome_mod.as_str() == d.as_str()
-                } else {
-                    carregado
-                        .caixa
-                        .pacote()
-                        .permissoes
-                        .comandos
-                        .iter()
-                        .any(|c| c == &nome)
-                }
+                // Só comandos que o dono aprovou nas permissões do mod, com ou sem prefixo.
+                let tem = carregado
+                    .caixa
+                    .pacote()
+                    .permissoes
+                    .comandos
+                    .iter()
+                    .any(|c| c == &nome);
+                tem && dono.as_deref().is_none_or(|d| nome_mod.as_str() == d)
             })
             .map(|(nome_mod, _)| nome_mod.clone())
             .collect();
@@ -244,7 +252,10 @@ impl Gerente {
                         } else {
                             resposta
                         };
-                    let texto: String = bruto.chars().take(200).collect();
+                    let mut texto: String = bruto.chars().take(200).collect();
+                    if bruto.chars().nth(200).is_some() {
+                        texto.push('…');
+                    }
                     resultado.push(StatusMod {
                         mod_nome: nome,
                         texto,

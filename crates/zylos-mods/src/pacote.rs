@@ -754,4 +754,34 @@ mod testes_comando {
             erro
         );
     }
+
+    #[test]
+    fn rejeita_ferramenta_com_descricao_vazia() {
+        let texto =
+            toml_comando("diz oi").replace("descricao = \"faz a acao\"", "descricao = \"\"");
+        let erro = ler_pacote(&texto).expect_err("deveria falhar");
+        assert!(matches!(erro, ErroPacote::Invalido(ref m) if m.contains("descrição vazia")));
+    }
+
+    #[test]
+    fn rejeita_ferramenta_das_permissoes_sem_bloco() {
+        let texto = toml_comando("diz oi").replace(
+            "ferramentas = [\"grupo.acao\"]",
+            "ferramentas = [\"grupo.acao\", \"grupo.outra\"]",
+        );
+        let erro = ler_pacote(&texto).expect_err("deveria falhar");
+        assert!(matches!(erro, ErroPacote::Invalido(ref m) if m.contains("falta descrever")));
+    }
+
+    #[test]
+    fn rejeita_comando_fora_das_permissoes() {
+        let texto = toml_comando("diz oi").replace(
+            "[[comando]]\nnome = \"oi\"",
+            "[[comando]]\nnome = \"tchau\"",
+        );
+        let erro = ler_pacote(&texto).expect_err("deveria falhar");
+        assert!(
+            matches!(erro, ErroPacote::Invalido(ref m) if m.contains("não está nas permissões"))
+        );
+    }
 }
