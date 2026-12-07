@@ -4,6 +4,7 @@ use crate::dist::*;
 use crate::py::*;
 use serde_json::{json, Map, Value};
 
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 const TRANSFORM_PROPS: [&str; 13] = [
@@ -81,18 +82,25 @@ fn bare_cut_re() -> &'static fancy_regex::Regex {
     RE.get_or_init(|| fancy_regex::Regex::new(r"[\[#.]").unwrap())
 }
 
-/// Padrões `(?<![\w$])prop\s*:` para cada propriedade, na ordem de TRANSFORM_PROPS.
+/// Padrões `(?<![\w$])prop[\s\x1c-\x1f]*:` para cada propriedade, na ordem de TRANSFORM_PROPS.
 fn prop_patterns() -> &'static Vec<(&'static str, fancy_regex::Regex)> {
     static P: OnceLock<Vec<(&'static str, fancy_regex::Regex)>> = OnceLock::new();
-    P.get_or_init(|| {
-        TRANSFORM_PROPS
-            .iter()
-            .map(|p| {
-                let pat = format!(r"(?<![\w$]){}\s*:", regex::escape(p));
-                (*p, fancy_regex::Regex::new(&pat).unwrap())
-            })
-            .collect()
-    })
+    P.get_or_init(|| prop_patterns_for(&TRANSFORM_PROPS))
+}
+
+fn scale_rot_patterns() -> &'static Vec<(&'static str, fancy_regex::Regex)> {
+    static P: OnceLock<Vec<(&'static str, fancy_regex::Regex)>> = OnceLock::new();
+    P.get_or_init(|| prop_patterns_for(&SCALE_ROT_PROPS))
+}
+
+fn prop_patterns_for(props: &[&'static str]) -> Vec<(&'static str, fancy_regex::Regex)> {
+    props
+        .iter()
+        .map(|p| {
+            let pat = format!(r"(?<![\w$]){}[\s\x1c-\x1f]*:", regex::escape(p));
+            (*p, fancy_regex::Regex::new(&pat).unwrap())
+        })
+        .collect()
 }
 
 fn vars_animate_transform(vars_text: &str) -> Option<&'static str> {
@@ -106,8 +114,8 @@ fn vars_animate_transform(vars_text: &str) -> Option<&'static str> {
 
 fn _vars_has(vtext: &str) -> Option<&'static str> {
     let mut res: Option<&'static str> = None;
-    for (p, re) in prop_patterns().iter() {
-        if SCALE_ROT_PROPS.contains(p) && matches_ok(|| re.is_match(vtext)) {
+    for (p, re) in scale_rot_patterns().iter() {
+        if matches_ok(|| re.is_match(vtext)) {
             res = Some(p);
             break;
         }
@@ -119,10 +127,10 @@ fn matches_ok<F: FnOnce() -> Result<bool, fancy_regex::Error>>(f: F) -> bool {
     f().unwrap_or(false)
 }
 
-fn positioned_elements(txt: &str) -> (bool, Vec<String>, Vec<String>, Vec<String>) {
-    let mut ids: Vec<String> = Vec::new();
-    let mut classes: Vec<String> = Vec::new();
-    let mut tags: Vec<String> = Vec::new();
+fn positioned_elements(txt: &str) -> (bool, HashSet<String>, HashSet<String>, HashSet<String>) {
+    let mut ids: HashSet<String> = HashSet::new();
+    let mut classes: HashSet<String> = HashSet::new();
+    let mut tags: HashSet<String> = HashSet::new();
     let mut has_any = false;
     for sm in svg_re().find_iter(txt) {
         let svg = sm.as_str();
@@ -144,19 +152,13 @@ fn positioned_elements(txt: &str) -> (bool, Vec<String>, Vec<String>, Vec<String
             }
             has_any = true;
             let tl = tag.to_lowercase();
-            if !tags.contains(&tl) {
-                tags.push(tl);
-            }
+            tags.insert(tl);
             if let Some(eid) = attr(&fake, "id") {
-                if !ids.contains(&eid) {
-                    ids.push(eid);
-                }
+                ids.insert(eid);
             }
             if let Some(cls) = attr(&fake, "class") {
                 for c in cls.split_whitespace() {
-                    if !classes.contains(&c.to_string()) {
-                        classes.push(c.to_string());
-                    }
+                    classes.insert(c.to_string());
                 }
             }
         }
@@ -164,10 +166,10 @@ fn positioned_elements(txt: &str) -> (bool, Vec<String>, Vec<String>, Vec<String
     (has_any, ids, classes, tags)
 }
 
-fn svg_elements(txt: &str) -> (bool, Vec<String>, Vec<String>, Vec<String>) {
-    let mut ids: Vec<String> = Vec::new();
-    let mut classes: Vec<String> = Vec::new();
-    let mut tags: Vec<String> = Vec::new();
+fn svg_elements(txt: &str) -> (bool, HashSet<String>, HashSet<String>, HashSet<String>) {
+    let mut ids: HashSet<String> = HashSet::new();
+    let mut classes: HashSet<String> = HashSet::new();
+    let mut tags: HashSet<String> = HashSet::new();
     let mut has_svg = false;
     for sm in svg_re().find_iter(txt) {
         let svg = sm.as_str();
@@ -182,20 +184,14 @@ fn svg_elements(txt: &str) -> (bool, Vec<String>, Vec<String>, Vec<String>) {
                 continue;
             }
             has_svg = true;
-            if !tags.contains(&tag) {
-                tags.push(tag.clone());
-            }
+            tags.insert(tag);
             let fake = format!("<x {}>", rest);
             if let Some(eid) = attr(&fake, "id") {
-                if !ids.contains(&eid) {
-                    ids.push(eid);
-                }
+                ids.insert(eid);
             }
             if let Some(cls) = attr(&fake, "class") {
                 for c in cls.split_whitespace() {
-                    if !classes.contains(&c.to_string()) {
-                        classes.push(c.to_string());
-                    }
+                    classes.insert(c.to_string());
                 }
             }
         }
@@ -206,9 +202,9 @@ fn svg_elements(txt: &str) -> (bool, Vec<String>, Vec<String>, Vec<String>) {
 fn selector_hits_positioned(
     sel: &str,
     has_any: bool,
-    ids: &[String],
-    classes: &[String],
-    tags: &[String],
+    ids: &HashSet<String>,
+    classes: &HashSet<String>,
+    tags: &HashSet<String>,
 ) -> bool {
     for raw in sel.split(',') {
         let one = strip(raw);
@@ -225,7 +221,7 @@ fn selector_hits_positioned(
         for m in id_re().captures_iter(token) {
             if let Ok(m) = m {
                 if let Some(g) = m.get(1) {
-                    if ids.iter().any(|x| x == g.as_str()) {
+                    if ids.contains(g.as_str()) {
                         return true;
                     }
                 }
@@ -235,7 +231,7 @@ fn selector_hits_positioned(
         for m in class_re().captures_iter(token) {
             if let Ok(m) = m {
                 if let Some(g) = m.get(1) {
-                    if classes.iter().any(|x| x == g.as_str()) {
+                    if classes.contains(g.as_str()) {
                         return true;
                     }
                 }
@@ -247,7 +243,7 @@ fn selector_hits_positioned(
             _ => token,
         };
         let bare = bare.to_lowercase();
-        if !bare.is_empty() && tags.iter().any(|t| *t == bare) {
+        if !bare.is_empty() && tags.contains(&bare) {
             return true;
         }
     }
