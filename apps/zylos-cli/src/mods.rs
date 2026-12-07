@@ -188,7 +188,7 @@ fn baixar_https(url: &str) -> std::result::Result<Vec<u8>, String> {
             let politica = reqwest::redirect::Policy::custom(|tentativa| {
                 if tentativa.url().scheme() != "https" {
                     tentativa.error("redirecionamento para fora do HTTPS")
-                } else if tentativa.previous().len() > 5 {
+                } else if tentativa.previous().len() >= 5 {
                     tentativa.stop()
                 } else {
                     tentativa.follow()

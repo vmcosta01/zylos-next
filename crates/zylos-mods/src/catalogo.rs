@@ -246,7 +246,14 @@ pub fn instalar(
 
     // Uma troca anterior parou no meio (a pasta final sumiu e só sobrou a antiga): restaura.
     if !final_dest.exists() && antigo.is_dir() {
-        let _ = fs::rename(&antigo, &final_dest);
+        fs::rename(&antigo, &final_dest).map_err(|e| {
+            format!(
+                "mod {:?}: uma troca anterior parou no meio e não deu para restaurar {}: {}",
+                entrada.nome,
+                antigo.display(),
+                e
+            )
+        })?;
     }
     apagar_pasta(&novo);
     fs::create_dir_all(&novo).map_err(|e| {
