@@ -1,0 +1,8455 @@
+{
+  "versao": 1,
+  "skill": "qwen_mm_video2note",
+  "original": "processo: python3 adaptador.py",
+  "origem_sha256": null,
+  "regras_http": [],
+  "cases": [
+    {
+      "id": "c001",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "Como instalar o ffmpeg no Ubuntu usando o terminal apt"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "Como instalar o ffmpeg no Ubuntu usando o terminal apt"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c002",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "This tutorial shows how to analyze video frames step by step"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "This tutorial shows how to analyze video frames step by step"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c003",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "curto"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c004",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": ""
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c005",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "{\"events\": [], \"summary\": \"x\"}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c006",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "[1,2,3] array payload not prose"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c007",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "```python\nprint('code block')\n```"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c008",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "Request failed: Unauthorized access to the resource"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c009",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "error: invalid_api_key provided"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c010",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "无法访问视频，请稍后再试"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c011",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "Cannot read the video file from disk"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c012",
+      "entrada": {
+        "funcao": "plain_evidence",
+        "text": "  HTTP 503 service unavailable, retry later  "
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c013",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"summary\": \"Install ffmpeg\", \"events\": []}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [],
+            "summary": "Install ffmpeg"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c014",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "não tem chaves aqui"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no JSON object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c015",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"title\": \"Demo\", \"steps\": [\"um\", 2, null]"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "steps": [
+              "um",
+              2,
+              null
+            ],
+            "title": "Demo"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c016",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"a\": 1, \"b\": {\"c\": [1,2]}, \"d\": true"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "a": 1,
+            "b": {
+              "c": [
+                1,
+                2
+              ]
+            },
+            "d": true
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c017",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"n\": 1.5, \"s\": \"texto com \\\"aspas\\\"\"}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "n": 1.5,
+            "s": "texto com \"aspas\""
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c018",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{ }"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no recoverable JSON fields"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c019",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "prefixo {\"events\": [{\"start\": 0.0, \"fact\": \"intro\"}, {\"start\": 2"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [
+              {
+                "fact": "intro",
+                "start": 0.0
+              }
+            ]
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c020",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"lista\": [1, 2, 3, }"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "lista": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c021",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"chave_interrupcao\": "
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no recoverable JSON fields"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c022",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"unicode\": \"视频分析 ✅ emoji ünïcødé\", \"cjk\": \"中文内容\"}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "cjk": "中文内容",
+            "unicode": "视频分析 ✅ emoji ünïcødé"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c023",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{123: \"chave não string\"}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no recoverable JSON fields"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c024",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"x\": 1} trailing {\"y\": 2}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "x": 1
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c025",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "  {\"espacos\":   :  valor  \"v\"}  "
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no recoverable JSON fields"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c026",
+      "entrada": {
+        "funcao": "recover_json_object",
+        "text": "{\"aninhado\": {\"profundo\": {\"mais\": [true, false, null]}}, \"fim\": \"sim\""
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "aninhado": {
+              "profundo": {
+                "mais": [
+                  true,
+                  false,
+                  null
+                ]
+              }
+            },
+            "fim": "sim"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c027",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "normalize_understanding",
+        "language": "auto",
+        "raw": {
+          "events": [
+            {
+              "end": "2.5",
+              "fact": "abertura",
+              "start": "0"
+            }
+          ],
+          "summary": "Demo completa do pipeline"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 2.5,
+                "fact": "abertura",
+                "start": 0.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "Demo completa do pipeline",
+            "summary": "Demo completa do pipeline",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c028",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "pt-BR",
+        "raw": {
+          "events": [],
+          "summary": "demo"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [],
+            "language": "pt-BR",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "demo",
+            "summary": "demo",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c029",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": null
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "video understanding did not return an object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c030",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": "texto simples"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "video understanding did not return an object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c031",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "auto",
+        "raw": {}
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "video understanding returned no usable summary or events"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c032",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "events": [
+            {
+              "end": 1,
+              "fact": "",
+              "start": 0
+            }
+          ],
+          "summary": "s"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "s",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c033",
+      "entrada": {
+        "duration": 4.0,
+        "funcao": "normalize_understanding",
+        "language": "auto",
+        "raw": {
+          "events": [
+            {
+              "description": "via alias",
+              "end_time": 999,
+              "start_time": -3
+            }
+          ],
+          "summary": "s"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 4.0,
+                "fact": "via alias",
+                "start": 0.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "s",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c034",
+      "entrada": {
+        "duration": 6.0,
+        "funcao": "normalize_understanding",
+        "language": "auto",
+        "raw": {
+          "events": [
+            {
+              "content": "内容",
+              "end": 2.5,
+              "start": 1.5
+            }
+          ],
+          "summary": "中文摘要测试",
+          "title": "标题"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 2.5,
+                "fact": "内容",
+                "start": 1.5
+              }
+            ],
+            "language": "zh",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "标题",
+            "summary": "中文摘要测试",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c035",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "events": [
+            "não é dict",
+            42,
+            null
+          ],
+          "summary": "s"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "s",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c036",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "ordem",
+              "start": 3.0
+            }
+          ],
+          "summary": "s"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 3.0,
+                "fact": "ordem",
+                "start": 3.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "s",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c037",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "events": [
+            {
+              "fact": "bool start",
+              "start": true
+            }
+          ],
+          "subject": "t",
+          "summary": "s"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 5.0,
+                "fact": "bool start",
+                "start": 0.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "t",
+            "summary": "s",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c038",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "events": [
+            {
+              "end": null,
+              "fact": "nan time",
+              "start": "abc"
+            }
+          ],
+          "summary": "s"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 5.0,
+                "fact": "nan time",
+                "start": 0.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "s",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c039",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "audience": "devs",
+          "prerequisites": "solo",
+          "safety": [],
+          "summary": "s",
+          "tools": [
+            "a",
+            "",
+            "b",
+            "a"
+          ],
+          "uncertainties": "u",
+          "visible_terms": [
+            "termo"
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "devs",
+            "events": [],
+            "language": "en",
+            "prerequisites": [
+              "solo"
+            ],
+            "safety": [],
+            "subject": "s",
+            "summary": "s",
+            "tools": [
+              "a",
+              "b"
+            ],
+            "uncertainties": [
+              "u"
+            ],
+            "visible_terms": [
+              "termo"
+            ]
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c040",
+      "entrada": {
+        "duration": 8.0,
+        "funcao": "normalize_understanding",
+        "language": "auto",
+        "raw": {
+          "events": [
+            {
+              "fact": "f1",
+              "start": 0
+            },
+            {
+              "end": 0.5,
+              "fact": "f0",
+              "start": 0
+            },
+            {
+              "fact": "f2",
+              "start": 1
+            }
+          ],
+          "language": "zh-CN",
+          "summary": "s"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 0.5,
+                "fact": "f0",
+                "start": 0.0
+              },
+              {
+                "end": 8.0,
+                "fact": "f1",
+                "start": 0.0
+              },
+              {
+                "end": 8.0,
+                "fact": "f2",
+                "start": 1.0
+              }
+            ],
+            "language": "zh-CN",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "s",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c041",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "events": [
+            {
+              "end": 1,
+              "fact": "sem summary, só evento",
+              "start": 0
+            }
+          ]
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 1.0,
+                "fact": "sem summary, só evento",
+                "start": 0.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "sem summary, só evento",
+            "summary": "sem summary, só evento",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c042",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "normalize_understanding",
+        "language": "en",
+        "raw": {
+          "events": [
+            {
+              "end": 1,
+              "fact": "{{frame_0}} limpa placeholder",
+              "start": 0
+            }
+          ],
+          "subject": "  ",
+          "summary": "?"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "general audience",
+            "events": [
+              {
+                "end": 1.0,
+                "fact": "limpa placeholder",
+                "start": 0.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "?",
+            "summary": "?",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c043",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "build_document",
+        "max_steps": 5,
+        "raw": {
+          "overview": "Visão geral",
+          "steps": [
+            {
+              "end": 2,
+              "instruction": "Passo um",
+              "start": 0
+            },
+            {
+              "end": 5,
+              "instruction": "Passo dois",
+              "start": 2
+            }
+          ],
+          "title": "Doc"
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f1",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "assunto",
+          "summary": "resumo",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "Visão geral",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 2.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "Passo um",
+                  "start": 0.0,
+                  "title": "Passo um",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "Passo um",
+                      "role": "primary"
+                    }
+                  ]
+                },
+                {
+                  "end": 5.0,
+                  "id": 2,
+                  "image_required": false,
+                  "objective": "Passo dois",
+                  "start": 2.0,
+                  "title": "Passo dois",
+                  "visual_targets": [
+                    {
+                      "id": "step_2",
+                      "query": "Passo dois",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "Doc",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "Visão geral",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "Passo um",
+                  "title": "Passo um"
+                },
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 2,
+                  "instruction": "Passo dois",
+                  "title": "Passo dois"
+                }
+              ],
+              "title": "Doc",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c044",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "build_document",
+        "max_steps": 2,
+        "raw": {},
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "a",
+              "start": 0.0
+            },
+            {
+              "end": 3.0,
+              "fact": "b",
+              "start": 2.0
+            },
+            {
+              "end": 5.0,
+              "fact": "c",
+              "start": 4.0
+            },
+            {
+              "end": 7.0,
+              "fact": "d",
+              "start": 6.0
+            },
+            {
+              "end": 9.0,
+              "fact": "e",
+              "start": 8.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "subj",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 5.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "a",
+                  "start": 0.0,
+                  "title": "a",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "a",
+                      "role": "primary"
+                    }
+                  ]
+                },
+                {
+                  "end": 9.0,
+                  "id": 2,
+                  "image_required": false,
+                  "objective": "d",
+                  "start": 6.0,
+                  "title": "d",
+                  "visual_targets": [
+                    {
+                      "id": "step_2",
+                      "query": "d",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "subj",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [
+                    "b",
+                    "c"
+                  ],
+                  "id": 1,
+                  "instruction": "a",
+                  "title": "a"
+                },
+                {
+                  "caption": "",
+                  "details": [
+                    "e"
+                  ],
+                  "id": 2,
+                  "instruction": "d",
+                  "title": "d"
+                }
+              ],
+              "title": "subj",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c045",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "build_document",
+        "max_steps": 3,
+        "raw": null,
+        "understanding": {
+          "audience": "geral",
+          "events": [],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 0.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "sum",
+                  "start": 0.0,
+                  "title": "s",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "sum",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "s",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "sum",
+                  "title": "s"
+                }
+              ],
+              "title": "s",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c046",
+      "entrada": {
+        "duration": 8.0,
+        "funcao": "build_document",
+        "max_steps": 10,
+        "raw": {
+          "steps": [
+            "x",
+            42,
+            {
+              "caption": "legenda",
+              "details": [
+                "d1",
+                "d1",
+                "d2"
+              ],
+              "end_time": 4,
+              "instruction": "ok",
+              "start_time": 1
+            }
+          ],
+          "title": "T"
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 4.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "ok",
+                  "start": 1.0,
+                  "title": "ok",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "ok",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "T",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "legenda",
+                  "details": [
+                    "d1",
+                    "d2"
+                  ],
+                  "id": 1,
+                  "instruction": "ok",
+                  "title": "ok"
+                }
+              ],
+              "title": "T",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c047",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "build_document",
+        "max_steps": 3,
+        "raw": {
+          "closing": "fim",
+          "common_mistakes": [
+            "erro"
+          ],
+          "prerequisites": [
+            "pre1"
+          ],
+          "safety": [
+            "cuidado"
+          ],
+          "steps": [
+            {
+              "end": 1,
+              "objective": "via objective",
+              "start": 0
+            }
+          ],
+          "tools": [
+            "tool1"
+          ]
+        },
+        "understanding": {
+          "audience": "devs",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [
+            "base"
+          ],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "devs",
+              "common_mistakes": [
+                "erro"
+              ],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [
+                "pre1"
+              ],
+              "safety": [
+                "base",
+                "cuidado"
+              ],
+              "steps": [
+                {
+                  "end": 1.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "via objective",
+                  "start": 0.0,
+                  "title": "via objective",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "via objective",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "s",
+              "tools": [
+                "tool1"
+              ]
+            },
+            {
+              "closing": "fim",
+              "common_mistakes": [
+                "erro"
+              ],
+              "overview": "sum",
+              "prerequisites": [
+                "pre1"
+              ],
+              "safety": [
+                "base",
+                "cuidado"
+              ],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "via objective",
+                  "title": "via objective"
+                }
+              ],
+              "title": "s",
+              "tools": [
+                "tool1"
+              ]
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c048",
+      "entrada": {
+        "duration": 6.0,
+        "funcao": "build_document",
+        "max_steps": 3,
+        "raw": {
+          "steps": [
+            {
+              "end": null,
+              "instruction": "sem tempos válidos",
+              "start": "ruim"
+            }
+          ]
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 3.0,
+              "fact": "f",
+              "start": 2.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 3.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "sem tempos válidos",
+                  "start": 2.0,
+                  "title": "sem tempos válidos",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "sem tempos válidos",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "s",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "sem tempos válidos",
+                  "title": "sem tempos válidos"
+                }
+              ],
+              "title": "s",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c049",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "build_document",
+        "max_steps": 2,
+        "raw": {
+          "overview_goal": "meta via alias",
+          "steps": [
+            {
+              "end": 1,
+              "instruction": "a",
+              "start": 0
+            },
+            {
+              "end": 2,
+              "instruction": "b",
+              "start": 1
+            },
+            {
+              "end": 3,
+              "instruction": "c",
+              "start": 2
+            }
+          ]
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "meta via alias",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 2.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "a",
+                  "start": 0.0,
+                  "title": "a",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "a",
+                      "role": "primary"
+                    }
+                  ]
+                },
+                {
+                  "end": 3.0,
+                  "id": 2,
+                  "image_required": false,
+                  "objective": "c",
+                  "start": 2.0,
+                  "title": "c",
+                  "visual_targets": [
+                    {
+                      "id": "step_2",
+                      "query": "c",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "s",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "meta via alias",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [
+                    "b"
+                  ],
+                  "id": 1,
+                  "instruction": "a",
+                  "title": "a"
+                },
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 2,
+                  "instruction": "c",
+                  "title": "c"
+                }
+              ],
+              "title": "s",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c050",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "build_document",
+        "max_steps": 3,
+        "raw": {
+          "steps": [
+            {
+              "end": 1,
+              "instruction": "i1",
+              "start": 0
+            }
+          ],
+          "title": "  "
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "fallback subject",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 1.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "i1",
+                  "start": 0.0,
+                  "title": "i1",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "i1",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "fallback subject",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "i1",
+                  "title": "i1"
+                }
+              ],
+              "title": "fallback subject",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c051",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "build_document",
+        "max_steps": 3,
+        "raw": {
+          "overview": "  ",
+          "steps": [
+            {
+              "end": 1,
+              "instruction": "título próprio",
+              "start": 0,
+              "title": "Título do passo"
+            }
+          ]
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "resumo base",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "resumo base",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 1.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "título próprio",
+                  "start": 0.0,
+                  "title": "Título do passo",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "título próprio",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "s",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "resumo base",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "título próprio",
+                  "title": "Título do passo"
+                }
+              ],
+              "title": "s",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c052",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "build_document",
+        "max_steps": 5,
+        "raw": {
+          "steps": [
+            {
+              "end": 4,
+              "instruction": "ordenar depois",
+              "start": 3
+            },
+            {
+              "end": 2,
+              "instruction": "ordenar antes",
+              "start": 0.5
+            }
+          ]
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 2.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "ordenar antes",
+                  "start": 0.5,
+                  "title": "ordenar antes",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "ordenar antes",
+                      "role": "primary"
+                    }
+                  ]
+                },
+                {
+                  "end": 4.0,
+                  "id": 2,
+                  "image_required": false,
+                  "objective": "ordenar depois",
+                  "start": 3.0,
+                  "title": "ordenar depois",
+                  "visual_targets": [
+                    {
+                      "id": "step_2",
+                      "query": "ordenar depois",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "s",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "ordenar antes",
+                  "title": "ordenar antes"
+                },
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 2,
+                  "instruction": "ordenar depois",
+                  "title": "ordenar depois"
+                }
+              ],
+              "title": "s",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c053",
+      "entrada": {
+        "duration": 5.0,
+        "funcao": "build_document",
+        "max_steps": 3,
+        "raw": {
+          "steps": [
+            {
+              "end": 1,
+              "instruction": "{{frame_9}} removido",
+              "start": 0
+            }
+          ],
+          "title": "Título {{frame_0}}"
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 1.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "removido",
+                  "start": 0.0,
+                  "title": "removido",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "removido",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "Título",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "removido",
+                  "title": "removido"
+                }
+              ],
+              "title": "Título",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c054",
+      "entrada": {
+        "duration": 4.0,
+        "funcao": "build_document",
+        "max_steps": 3,
+        "raw": {
+          "steps": [
+            {
+              "end": 999,
+              "instruction": "i",
+              "start": -1
+            }
+          ]
+        },
+        "understanding": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "sum",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "audience": "geral",
+              "common_mistakes": [],
+              "completion_checks": [],
+              "overview_goal": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "end": 4.0,
+                  "id": 1,
+                  "image_required": false,
+                  "objective": "i",
+                  "start": 0.0,
+                  "title": "i",
+                  "visual_targets": [
+                    {
+                      "id": "step_1",
+                      "query": "i",
+                      "role": "primary"
+                    }
+                  ]
+                }
+              ],
+              "title": "s",
+              "tools": []
+            },
+            {
+              "closing": "",
+              "common_mistakes": [],
+              "overview": "sum",
+              "prerequisites": [],
+              "safety": [],
+              "steps": [
+                {
+                  "caption": "",
+                  "details": [],
+                  "id": 1,
+                  "instruction": "i",
+                  "title": "i"
+                }
+              ],
+              "title": "s",
+              "tools": []
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c055",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "events": [
+            {
+              "end": 1.5,
+              "fact": "fato",
+              "start": 0.0
+            }
+          ],
+          "language": "pt-BR",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "Assunto",
+          "summary": "Resumo",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "geral",
+            "events": [
+              {
+                "end": 1.5,
+                "fact": "fato",
+                "start": 0.0
+              }
+            ],
+            "language": "pt-BR",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "Assunto",
+            "summary": "Resumo",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c056",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "events": [],
+          "language": "en",
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "",
+            "events": [],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "S",
+            "summary": "Sum",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c057",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "campo_desconhecido": true,
+          "events": [
+            {
+              "end": 1,
+              "fact": "f",
+              "start": 0
+            }
+          ],
+          "language": "en",
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "",
+            "events": [
+              {
+                "end": 1.0,
+                "fact": "f",
+                "start": 0.0
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "S",
+            "summary": "Sum",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c058",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "missing VideoUnderstanding.language"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c059",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "language": 42,
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "VideoUnderstanding.language must be a string"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c060",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "language": "en",
+          "subject": "  ",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "missing VideoUnderstanding.events"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c061",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "invertido",
+              "start": 2.0
+            }
+          ],
+          "language": "en",
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "event times must be finite, non-negative, and ordered"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c062",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "events": [
+            {
+              "end": 1,
+              "fact": "f",
+              "start": "x"
+            }
+          ],
+          "language": "en",
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "TimedEvent.start must be a number"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c063",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "events": [
+            {
+              "end": 1,
+              "fact": "   ",
+              "start": 0
+            }
+          ],
+          "language": "en",
+          "prerequisites": "string solo",
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "event fact is required"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c064",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": 123,
+          "language": "en",
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "missing VideoUnderstanding.events"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c065",
+      "entrada": {
+        "funcao": "validar",
+        "raw": "não é objeto",
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "VideoUnderstanding must be parsed from an object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c066",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "events": [
+            {
+              "end": 1.0,
+              "fact": "f",
+              "start": true
+            }
+          ],
+          "language": "en",
+          "subject": "S",
+          "summary": "Sum"
+        },
+        "schema": "VideoUnderstanding"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "TimedEvent.start must be a number"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c067",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "common_mistakes": [],
+          "overview_goal": "meta",
+          "prerequisites": [],
+          "safety": [],
+          "steps": [
+            {
+              "end": 1.0,
+              "id": 1,
+              "image_required": false,
+              "objective": "obj",
+              "start": 0.0,
+              "title": "P1",
+              "visual_targets": [
+                {
+                  "id": "step_1",
+                  "query": "q",
+                  "role": "primary"
+                }
+              ]
+            }
+          ],
+          "title": "T",
+          "tools": []
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "geral",
+            "common_mistakes": [],
+            "completion_checks": [],
+            "overview_goal": "meta",
+            "prerequisites": [],
+            "safety": [],
+            "steps": [
+              {
+                "end": 1.0,
+                "id": 1,
+                "image_required": false,
+                "objective": "obj",
+                "start": 0.0,
+                "title": "P1",
+                "visual_targets": [
+                  {
+                    "id": "step_1",
+                    "query": "q",
+                    "role": "primary"
+                  }
+                ]
+              }
+            ],
+            "title": "T",
+            "tools": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c068",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "overview_goal": "meta",
+          "steps": [],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "document plan requires at least one step"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c069",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "overview_goal": "meta",
+          "steps": [
+            {
+              "end": 1.0,
+              "id": 1,
+              "image_required": false,
+              "objective": "obj",
+              "start": 1.5,
+              "title": "P1",
+              "visual_targets": []
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "step times must be finite, non-negative, and ordered"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c070",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "overview_goal": "meta",
+          "steps": [
+            {
+              "end": 1.0,
+              "id": 0,
+              "image_required": false,
+              "objective": "obj",
+              "start": 0.0,
+              "title": "P1",
+              "visual_targets": []
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "step id must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c071",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "overview_goal": "meta",
+          "steps": [
+            {
+              "end": 1.0,
+              "id": 1,
+              "image_required": false,
+              "objective": "obj",
+              "start": 0.0,
+              "title": "P1",
+              "visual_targets": [
+                {
+                  "id": "v",
+                  "query": "q",
+                  "role": "invalid_role"
+                }
+              ]
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "VisualTarget.role must be one of ('primary', 'supporting')"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c072",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "overview_goal": "meta",
+          "steps": [
+            {
+              "end": 1.0,
+              "id": 1,
+              "image_required": "sim",
+              "objective": "obj",
+              "start": 0.0,
+              "title": "P1",
+              "visual_targets": []
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "PlanStep.image_required must be a boolean"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c073",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "overview_goal": "meta",
+          "steps": [
+            {
+              "end": 1.0,
+              "id": 1.5,
+              "image_required": false,
+              "objective": "obj",
+              "start": 0.0,
+              "title": "P1",
+              "visual_targets": []
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "PlanStep.id must be an integer"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c074",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "audience": "geral",
+          "extra": "desconhecido",
+          "overview_goal": "meta",
+          "steps": [],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "document plan requires at least one step"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c075",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "closing": "fim",
+          "common_mistakes": [],
+          "overview": "visão",
+          "prerequisites": [],
+          "safety": [],
+          "steps": [
+            {
+              "caption": "cap",
+              "details": [
+                "a",
+                "b"
+              ],
+              "id": 1,
+              "instruction": "ins",
+              "title": "P1"
+            }
+          ],
+          "title": "T",
+          "tools": []
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "closing": "fim",
+            "common_mistakes": [],
+            "overview": "visão",
+            "prerequisites": [],
+            "safety": [],
+            "steps": [
+              {
+                "caption": "cap",
+                "details": [
+                  "a",
+                  "b"
+                ],
+                "id": 1,
+                "instruction": "ins",
+                "title": "P1"
+              }
+            ],
+            "title": "T",
+            "tools": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c076",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "overview": "visão",
+          "steps": [],
+          "title": "T"
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft requires at least one step"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c077",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "overview": "visão",
+          "steps": [
+            {
+              "caption": "",
+              "details": "não é lista",
+              "id": 1,
+              "instruction": "ins",
+              "title": "P1"
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "DraftStep.details must be an array"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c078",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "overview": "  ",
+          "steps": [],
+          "title": "T"
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft overview is required"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c079",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "campo_novo": 1,
+          "overview": "visão",
+          "steps": [
+            {
+              "caption": null,
+              "details": [],
+              "id": 1,
+              "instruction": "ins",
+              "title": "  "
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "DraftStep.caption must be a string"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c080",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "overview": "visão",
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 2,
+              "instruction": "ins",
+              "title": "P2"
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft step ids must be continuous from 1"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c081",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "overview": "visão",
+          "steps": [],
+          "title": ""
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft title is required"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c082",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "overview": "visão",
+          "steps": [
+            {
+              "details": [
+                123
+              ],
+              "id": 1,
+              "instruction": "ins",
+              "title": "P"
+            }
+          ],
+          "title": "T"
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "DraftStep.details[0] must be a string"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c083",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1.0,
+          "fact": "fato",
+          "start": 0.0
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "end": 1.0,
+            "fact": "fato",
+            "start": 0.0
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c084",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1.0,
+          "fact": "zero duration ok",
+          "start": 1.0
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "end": 1.0,
+            "fact": "zero duration ok",
+            "start": 1.0
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c085",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1.0,
+          "fact": "invertido",
+          "start": 2.0
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "event times must be finite, non-negative, and ordered"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c086",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1.0,
+          "fact": "negativo",
+          "start": -0.5
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "event times must be finite, non-negative, and ordered"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c087",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1,
+          "fact": "ints coerem para float",
+          "start": 0
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "end": 1.0,
+            "fact": "ints coerem para float",
+            "start": 0.0
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c088",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1,
+          "extra": "x",
+          "fact": "",
+          "start": 0
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "event fact is required"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c089",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1,
+          "fact": "start string",
+          "start": "0"
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "TimedEvent.start must be a number"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c090",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1,
+          "start": 0
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "missing TimedEvent.fact"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c091",
+      "entrada": {
+        "funcao": "validar",
+        "raw": [
+          0,
+          1,
+          "fato"
+        ],
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "TimedEvent must be parsed from an object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c092",
+      "entrada": {
+        "funcao": "validar",
+        "raw": {
+          "end": 1.5,
+          "fact": "视频 中文 ünïcødé ✅",
+          "start": 0.0
+        },
+        "schema": "TimedEvent"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "end": 1.5,
+            "fact": "视频 中文 ünïcødé ✅",
+            "start": 0.0
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c093",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": "{\"a\": 1}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "a": 1
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c094",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": "  [1, 2, 3]  "
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c095",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": "prefixo {\"x\": [true, null]} suffixo"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "x": [
+              true,
+              null
+            ]
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c096",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": "não é json"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no JSON object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c097",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": "{\"a\": 1,}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "a": 1
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c098",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": ""
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "response contains no JSON object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c099",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": "```json\n{\"k\": \"v\"}\n```"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "k": "v"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c100",
+      "entrada": {
+        "funcao": "json_payload",
+        "text": "texto antes {\"aninhado\": {\"b\": 2.5}} e depois"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "aninhado": {
+              "b": 2.5
+            }
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c101",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": "high"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 9.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c102",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 5.0,
+        "value": " MEDIUM "
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 3.25
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c103",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": "NONE"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c104",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 7.5,
+        "value": "irrelevant"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c105",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": "85%"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 8.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c106",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": "50 %"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 5.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c107",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": "7.5"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 7.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c108",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": "abc"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "abc"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c109",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": 42
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 42
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c110",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 10.0,
+        "value": 6.5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 6.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c111",
+      "entrada": {
+        "funcao": "coerce_score",
+        "maximum": 20.0,
+        "value": "Low"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 7.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c112",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "audience": "devs",
+          "goal": "meta",
+          "overview": "visão geral",
+          "steps": [],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "devs",
+            "goal": "meta",
+            "overview_goal": "visão geral",
+            "steps": [],
+            "title": "T"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c113",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "audience": "devs",
+          "overview_goal": "meta",
+          "steps": [],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "devs",
+            "overview_goal": "meta",
+            "steps": [],
+            "title": "T"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c114",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "audience": "devs",
+          "goal": "b",
+          "overview": "a",
+          "steps": [],
+          "title": "T"
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "devs",
+            "goal": "b",
+            "overview_goal": "a",
+            "steps": [],
+            "title": "T"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c115",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "chave_desconhecida": 1
+        },
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "chave_desconhecida": 1
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c116",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": "não é dict",
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "não é dict"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c117",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": [
+          1,
+          2,
+          3
+        ],
+        "schema": "DocumentPlan"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            1,
+            2,
+            3
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c118",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "overview": "o",
+          "steps": [],
+          "title": "D"
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "overview": "o",
+            "steps": [],
+            "title": "D"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c119",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "desconhecido": true
+        },
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "desconhecido": true
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c120",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": 42,
+        "schema": "DocumentDraft"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 42
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c121",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "extra": "x",
+          "reason": "ok",
+          "relevance": 0.9,
+          "selected_id": "c1",
+          "step_id": 1,
+          "target_id": "t1"
+        },
+        "schema": "CandidateReview"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "extra": "x",
+            "reason": "ok",
+            "relevance": 0.9,
+            "selected_id": "c1",
+            "step_id": 1,
+            "target_id": "t1"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c122",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "reason": "ok",
+          "relevance": "85%",
+          "selected_id": null,
+          "step_id": 1,
+          "target_id": "t1"
+        },
+        "schema": "CandidateReview"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "reason": "ok",
+            "relevance": "85%",
+            "selected_id": null,
+            "step_id": 1,
+            "target_id": "t1"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c123",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": "string solta",
+        "schema": "CandidateReview"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "string solta"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c124",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "issues": null,
+          "overall": "high",
+          "scores": {
+            "accuracy": "medium",
+            "style": 8
+          },
+          "verdict": "pass"
+        },
+        "schema": "ReviewReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "available": true,
+            "issues": [],
+            "overall": 9.0,
+            "scores": {
+              "accuracy": 6.5,
+              "style": 8
+            },
+            "summary": "",
+            "verdict": "pass"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c125",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "available": false,
+          "dimension_scores": {
+            "clarity": "85%"
+          },
+          "overall_score": "7.5",
+          "summary": "s",
+          "verdict": "repair"
+        },
+        "schema": "ReviewReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "available": false,
+            "issues": [],
+            "overall": 7.5,
+            "scores": {
+              "clarity": 8.5
+            },
+            "summary": "s",
+            "verdict": "repair"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c126",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "overall": 9.5,
+          "scores": {
+            "a": 0.5
+          },
+          "verdict": "best_effort"
+        },
+        "schema": "ReviewReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "available": true,
+            "issues": [],
+            "overall": 9.5,
+            "scores": {
+              "a": 0.5
+            },
+            "summary": "",
+            "verdict": "best_effort"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c127",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "issues": [
+            {
+              "description": "desc",
+              "dimension": "d",
+              "location": "l",
+              "severity": "high"
+            }
+          ],
+          "overall": "85%",
+          "scores": null,
+          "verdict": "pass"
+        },
+        "schema": "ReviewReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "available": true,
+            "issues": [
+              {
+                "description": "desc",
+                "dimension": "d",
+                "location": "l",
+                "severity": "high"
+              }
+            ],
+            "overall": 8.5,
+            "scores": null,
+            "summary": "",
+            "verdict": "pass"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c128",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "overall": "NONE",
+          "scores": {},
+          "verdict": "pass"
+        },
+        "schema": "ReviewReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "available": true,
+            "issues": [],
+            "overall": 0.0,
+            "scores": {},
+            "summary": "",
+            "verdict": "pass"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c129",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": "não dict",
+        "schema": "ReviewReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "não dict"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c130",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "coverage": "85%",
+          "input_hash_matches": false,
+          "passed": true,
+          "unresolved_placeholders": false
+        },
+        "schema": "AuditReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "coverage": "85%",
+            "input_hash_matches": false,
+            "passed": true,
+            "unresolved_placeholders": false
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c131",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": {
+          "desconhecido": [
+            1,
+            2
+          ]
+        },
+        "schema": "AuditReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "desconhecido": [
+              1,
+              2
+            ]
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c132",
+      "entrada": {
+        "funcao": "normalize_schema_payload",
+        "raw": null,
+        "schema": "AuditReport"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": null
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c133",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "events": [
+            {
+              "description": "corte",
+              "end_time": "2m",
+              "start_time": "00:01:30"
+            }
+          ],
+          "language": "pt",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [
+              {
+                "end": "2m",
+                "fact": "corte",
+                "start": 90.0
+              }
+            ],
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c134",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "ambiguities": [
+            "a",
+            "b"
+          ],
+          "events": [
+            {
+              "end": 120,
+              "start": "90.5"
+            },
+            {
+              "content": "outro",
+              "end": 10,
+              "start_time": "0:05"
+            }
+          ],
+          "language": "en",
+          "security": "risco baixo",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [
+              {
+                "end": 10.0,
+                "fact": "outro",
+                "start": 5.0
+              },
+              {
+                "end": 120.0,
+                "start": 90.5
+              }
+            ],
+            "language": "en",
+            "prerequisites": [],
+            "safety": [
+              "risco baixo"
+            ],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [
+              "a",
+              "b"
+            ],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c135",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "language": "ja",
+          "safety_notes": [
+            "注意"
+          ],
+          "subject": "s",
+          "summary": "m",
+          "uncertainties_or_ambiguities": "不明"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "language": "ja",
+            "prerequisites": [],
+            "safety": [
+              "注意"
+            ],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [
+              "不明"
+            ],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c136",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "audience": null,
+          "language": "pt",
+          "prerequisites": null,
+          "safety": "  ",
+          "subject": "s",
+          "summary": "m",
+          "tools": null,
+          "uncertainties": null,
+          "visible_terms": null
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": null,
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c137",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "audience": [
+            "  devs ",
+            "iniciantes",
+            ""
+          ],
+          "language": "pt",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "devs / iniciantes",
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c138",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "language": "pt",
+          "prerequisites": "python básico",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "language": "pt",
+            "prerequisites": [
+              "python básico"
+            ],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c139",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "events": [
+            "não é dict",
+            42,
+            null
+          ],
+          "language": "pt",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [
+              "não é dict",
+              42,
+              null
+            ],
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c140",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "events": [
+            {
+              "end": null,
+              "start": "abc"
+            },
+            {
+              "end": 2,
+              "start": 5
+            }
+          ],
+          "language": "pt",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [
+              {
+                "end": null,
+                "start": "abc"
+              },
+              {
+                "end": 2.0,
+                "start": 5.0
+              }
+            ],
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c141",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "events": [
+            {
+              "fact": "b",
+              "start": 30
+            },
+            {
+              "end": 20,
+              "fact": "a",
+              "start": 10
+            },
+            {
+              "description": "c",
+              "end": 25,
+              "start": 10.5
+            }
+          ],
+          "language": "pt",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [
+              {
+                "end": 20.0,
+                "fact": "a",
+                "start": 10.0
+              },
+              {
+                "end": 25.0,
+                "fact": "c",
+                "start": 10.5
+              },
+              {
+                "fact": "b",
+                "start": 30.0
+              }
+            ],
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c142",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "events": [],
+          "language": "pt",
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [],
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c143",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": "não é dict"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "não é dict"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c144",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "events": [
+            {
+              "end": "nan",
+              "start": "1e309"
+            }
+          ],
+          "language": "pt",
+          "safety": {
+            "obj": "desconhecido"
+          },
+          "security_and_safety_notes": [
+            "x"
+          ],
+          "subject": "s",
+          "summary": "m"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "events": [
+              {
+                "end": "nan",
+                "start": "inf"
+              }
+            ],
+            "language": "pt",
+            "prerequisites": [],
+            "safety": [
+              {
+                "obj": "desconhecido"
+              },
+              "x"
+            ],
+            "subject": "s",
+            "summary": "m",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c145",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {
+          "audience": "开发者",
+          "events": [
+            {
+              "end": 10,
+              "fact": "打开终端",
+              "start": 0
+            },
+            {
+              "content": "安装依赖",
+              "end": 15,
+              "start": 5
+            }
+          ],
+          "language": "zh",
+          "subject": "主题",
+          "summary": "摘要"
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "audience": "开发者",
+            "events": [
+              {
+                "end": 10.0,
+                "fact": "打开终端",
+                "start": 0.0
+              },
+              {
+                "end": 15.0,
+                "fact": "安装依赖",
+                "start": 5.0
+              }
+            ],
+            "language": "zh",
+            "prerequisites": [],
+            "safety": [],
+            "subject": "主题",
+            "summary": "摘要",
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c146",
+      "entrada": {
+        "funcao": "normalize_understanding_payload",
+        "raw": {}
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "prerequisites": [],
+            "safety": [],
+            "tools": [],
+            "uncertainties": [],
+            "visible_terms": []
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c147",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "Olá, Mundo! 123"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "olámundo123"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c148",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "instalação_de_pacotes"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "instalação_de_pacotes"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c149",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "  ---   "
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": ""
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c150",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "café ÜBER ño"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "caféüberño"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c151",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "emoji 🎬✨ teste"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "emojiteste"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c152",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "a-b_c.d/e"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "ab_cde"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c153",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "ABC def GHI"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "abcdefghi"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c154",
+      "entrada": {
+        "funcao": "clean_fact",
+        "value": "000 ✓"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "000"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c155",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": [
+          "Python",
+          "python ",
+          "PYTHON",
+          "Rust",
+          "rust\t",
+          "Go"
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "Python",
+            "Rust",
+            "Go"
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c156",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": [
+          "a"
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "a"
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c157",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": []
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": []
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c158",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": [
+          "",
+          "",
+          "  ",
+          "   "
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": []
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c159",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": [
+          "İstanbul",
+          "istanbul",
+          "Istanbul"
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "İstanbul",
+            "istanbul"
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c160",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": [
+          "Straße",
+          "strasse",
+          "STRASSE"
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "Straße"
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c161",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": [
+          "  x  ",
+          "x",
+          "X ",
+          " y ",
+          "Y"
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "x",
+            "y"
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c162",
+      "entrada": {
+        "funcao": "unique_text",
+        "values": [
+          "日本語",
+          "にほんご",
+          "日本語 "
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            "日本語",
+            "にほんご"
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c163",
+      "entrada": {
+        "events": [
+          {
+            "end": 5.0,
+            "fact": "Instalar dependências",
+            "start": 0.0
+          },
+          {
+            "end": 6.0,
+            "fact": "instalar dependencias",
+            "start": 0.5
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 6.0,
+              "fact": "Instalar dependências",
+              "start": 0.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c164",
+      "entrada": {
+        "events": [
+          {
+            "end": 20.0,
+            "fact": "Compilar o projeto",
+            "start": 10.0
+          },
+          {
+            "end": 40.0,
+            "fact": "Executar os testes",
+            "start": 30.0
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 20.0,
+              "fact": "Compilar o projeto",
+              "start": 10.0
+            },
+            {
+              "end": 40.0,
+              "fact": "Executar os testes",
+              "start": 30.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c165",
+      "entrada": {
+        "events": [
+          {
+            "end": 2.0,
+            "fact": "a",
+            "start": 0.0
+          },
+          {
+            "end": 7.0,
+            "fact": "a",
+            "start": 5.0
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 2.0,
+              "fact": "a",
+              "start": 0.0
+            },
+            {
+              "end": 7.0,
+              "fact": "a",
+              "start": 5.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c166",
+      "entrada": {
+        "events": [
+          {
+            "end": 8.0,
+            "fact": "curto",
+            "start": 5.0
+          },
+          {
+            "end": 9.5,
+            "fact": "texto bem mais longo aqui",
+            "start": 4.5
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 9.5,
+              "fact": "texto bem mais longo aqui",
+              "start": 4.5
+            },
+            {
+              "end": 8.0,
+              "fact": "curto",
+              "start": 5.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c167",
+      "entrada": {
+        "events": [
+          {
+            "end": 4.0,
+            "fact": "b",
+            "start": 2.0
+          },
+          {
+            "end": 3.0,
+            "fact": "b",
+            "start": 1.0
+          },
+          {
+            "end": 1.5,
+            "fact": "b",
+            "start": 0.0
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 4.0,
+              "fact": "b",
+              "start": 0.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c168",
+      "entrada": {
+        "events": [
+          {
+            "end": 10.0,
+            "fact": "Abrir o terminal",
+            "start": 0.0
+          },
+          {
+            "end": 15.0,
+            "fact": "abrir o terminal",
+            "start": 12.0
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 10.0,
+              "fact": "Abrir o terminal",
+              "start": 0.0
+            },
+            {
+              "end": 15.0,
+              "fact": "abrir o terminal",
+              "start": 12.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c169",
+      "entrada": {
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "x",
+            "start": 0.0
+          },
+          {
+            "end": 1.0,
+            "fact": "x",
+            "start": 0.0
+          },
+          {
+            "end": 1.0,
+            "fact": "x",
+            "start": 0.0
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 1.0,
+              "fact": "x",
+              "start": 0.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c170",
+      "entrada": {
+        "events": [],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": []
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c171",
+      "entrada": {
+        "events": [
+          {
+            "end": 9.0,
+            "fact": "único evento",
+            "start": 7.0
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 9.0,
+              "fact": "único evento",
+              "start": 7.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c172",
+      "entrada": {
+        "events": [
+          {
+            "end": 5.0,
+            "fact": "editar arquivo",
+            "start": 0.0
+          },
+          {
+            "end": 5.5,
+            "fact": "Editar  arquivo!!",
+            "start": 0.2
+          },
+          {
+            "end": 12.0,
+            "fact": "salvar alterações",
+            "start": 10.0
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 5.5,
+              "fact": "Editar  arquivo!!",
+              "start": 0.0
+            },
+            {
+              "end": 12.0,
+              "fact": "salvar alterações",
+              "start": 10.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c173",
+      "entrada": {
+        "events": [
+          {
+            "end": 110.0,
+            "fact": "总结内容",
+            "start": 100.0
+          },
+          {
+            "end": 108.0,
+            "fact": "总结 内容",
+            "start": 100.5
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 110.0,
+              "fact": "总结 内容",
+              "start": 100.0
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c174",
+      "entrada": {
+        "events": [
+          {
+            "end": 3.0,
+            "fact": "abc def",
+            "start": 0.0
+          },
+          {
+            "end": 3.2,
+            "fact": "abc def ghi",
+            "start": 0.9
+          },
+          {
+            "end": 2.5,
+            "fact": "abc def ghi jkl",
+            "start": 0.1
+          }
+        ],
+        "funcao": "deduplicate_events"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            {
+              "end": 3.0,
+              "fact": "abc def",
+              "start": 0.0
+            },
+            {
+              "end": 2.5,
+              "fact": "abc def ghi jkl",
+              "start": 0.1
+            },
+            {
+              "end": 3.2,
+              "fact": "abc def ghi",
+              "start": 0.9
+            }
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c175",
+      "entrada": {
+        "funcao": "rate",
+        "value": null
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c176",
+      "entrada": {
+        "funcao": "rate",
+        "value": ""
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c177",
+      "entrada": {
+        "funcao": "rate",
+        "value": "0/0"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c178",
+      "entrada": {
+        "funcao": "rate",
+        "value": 42
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 42.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c179",
+      "entrada": {
+        "funcao": "rate",
+        "value": -3.5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": -3.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c180",
+      "entrada": {
+        "funcao": "rate",
+        "value": true
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c181",
+      "entrada": {
+        "funcao": "rate",
+        "value": "720/480"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c182",
+      "entrada": {
+        "funcao": "rate",
+        "value": "1/0"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c183",
+      "entrada": {
+        "funcao": "rate",
+        "value": "2.5/5"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c184",
+      "entrada": {
+        "funcao": "rate",
+        "value": "30000/1001"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 29.97002997002997
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c185",
+      "entrada": {
+        "funcao": "rate",
+        "value": "-4/8"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": -0.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c186",
+      "entrada": {
+        "funcao": "rate",
+        "value": "2.5"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 2.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c187",
+      "entrada": {
+        "funcao": "rate",
+        "value": "abc"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "could not convert string to float: 'abc'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c188",
+      "entrada": {
+        "funcao": "rate",
+        "value": [
+          1,
+          2
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'list' object has no attribute 'partition'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c189",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "bounded_time",
+        "timestamp": 0.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c190",
+      "entrada": {
+        "duration": 0.15,
+        "funcao": "bounded_time",
+        "timestamp": 5.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.075
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c191",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "bounded_time",
+        "timestamp": 9.95
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 9.9
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c192",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "bounded_time",
+        "timestamp": 100.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 9.9
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c193",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "bounded_time",
+        "timestamp": -1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "timestamp must be finite and non-negative"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c194",
+      "entrada": {
+        "duration": 0.0,
+        "funcao": "bounded_time",
+        "timestamp": 5.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "duration must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c195",
+      "entrada": {
+        "duration": -2.0,
+        "funcao": "bounded_time",
+        "timestamp": 5.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "duration must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c196",
+      "entrada": {
+        "duration": 10.0,
+        "funcao": "bounded_time",
+        "timestamp": 1e+308
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 9.9
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c197",
+      "entrada": {
+        "duration": 0.2,
+        "funcao": "bounded_time",
+        "timestamp": 0.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c198",
+      "entrada": {
+        "duration": 0.2000000001,
+        "funcao": "bounded_time",
+        "timestamp": 0.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c199",
+      "entrada": {
+        "duration": 10,
+        "funcao": "bounded_time",
+        "timestamp": "5"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "EntradaInvalidaError",
+        "mensagem": "timestamp precisa ser número"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c200",
+      "entrada": {
+        "count": 4,
+        "duration": 10.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            3.333,
+            6.666,
+            9.999
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c201",
+      "entrada": {
+        "count": 1,
+        "duration": 10.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            5.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c202",
+      "entrada": {
+        "count": 3,
+        "duration": 1.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            0.499,
+            0.999
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c203",
+      "entrada": {
+        "count": 3,
+        "duration": 0.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "duration and anchor count must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c204",
+      "entrada": {
+        "count": 2,
+        "duration": -5.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "duration and anchor count must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c205",
+      "entrada": {
+        "count": 0,
+        "duration": 10.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "duration and anchor count must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c206",
+      "entrada": {
+        "count": -1,
+        "duration": 10.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "duration and anchor count must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c207",
+      "entrada": {
+        "count": 1.5,
+        "duration": 10.0,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "EntradaInvalidaError",
+        "mensagem": "count precisa ser inteiro"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c208",
+      "entrada": {
+        "count": 2,
+        "duration": 1e+308,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            1e+308
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c209",
+      "entrada": {
+        "count": 4,
+        "duration": 0.003,
+        "funcao": "uniform_anchor_times"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            0.001,
+            0.001,
+            0.002
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c210",
+      "entrada": {
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "step_window",
+        "padding": 2.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c211",
+      "entrada": {
+        "duration": 10.0,
+        "end": 9.5,
+        "funcao": "step_window",
+        "padding": 2.0,
+        "start": 0.5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c212",
+      "entrada": {
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "step_window",
+        "padding": 0.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            2.0,
+            8.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c213",
+      "entrada": {
+        "duration": 10.0,
+        "end": 2.0,
+        "funcao": "step_window",
+        "padding": 10.0,
+        "start": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c214",
+      "entrada": {
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "step_window",
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c215",
+      "entrada": {
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "step_window",
+        "padding": 2.0,
+        "start": -1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid step window"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c216",
+      "entrada": {
+        "duration": 10.0,
+        "end": 2.0,
+        "funcao": "step_window",
+        "padding": 2.0,
+        "start": 8.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid step window"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c217",
+      "entrada": {
+        "duration": 0.0,
+        "end": 8.0,
+        "funcao": "step_window",
+        "padding": 2.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid step window"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c218",
+      "entrada": {
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "step_window",
+        "padding": -1.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid step window"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c219",
+      "entrada": {
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "step_window",
+        "padding": 1e+308,
+        "start": 0.5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c220",
+      "entrada": {
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "sample_window_times",
+        "limit": 10,
+        "start": 0.0,
+        "step": 2.5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            2.5,
+            5.0,
+            7.5,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c221",
+      "entrada": {
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "sample_window_times",
+        "limit": 5,
+        "start": 0.0,
+        "step": 0.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "sampling step and limit must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c222",
+      "entrada": {
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "sample_window_times",
+        "limit": 0,
+        "start": 0.0,
+        "step": 2.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "sampling step and limit must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c223",
+      "entrada": {
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "sample_window_times",
+        "limit": 5,
+        "start": 0.0,
+        "step": -1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "sampling step and limit must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c224",
+      "entrada": {
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "sample_window_times",
+        "limit": 1,
+        "start": 0.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            5.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c225",
+      "entrada": {
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "sample_window_times",
+        "limit": 3,
+        "start": 0.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            5.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c226",
+      "entrada": {
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "sample_window_times",
+        "limit": 100,
+        "start": 2.0,
+        "step": 1.5
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            2.0,
+            3.5,
+            5.0,
+            6.5,
+            8.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c227",
+      "entrada": {
+        "duration": 10.0,
+        "end": 2.0,
+        "funcao": "sample_window_times",
+        "limit": 5,
+        "start": 2.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            2.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c228",
+      "entrada": {
+        "duration": 10.0,
+        "end": 9.7,
+        "funcao": "sample_window_times",
+        "limit": 10,
+        "start": 1.0,
+        "step": 3.3
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            1.0,
+            4.3,
+            7.6,
+            9.7
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c229",
+      "entrada": {
+        "duration": 10.0,
+        "end": 2.0,
+        "funcao": "sample_window_times",
+        "limit": 5,
+        "start": 8.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid step window"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c230",
+      "entrada": {
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "sample_window_times",
+        "limit": true,
+        "start": 0.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "EntradaInvalidaError",
+        "mensagem": "limit precisa ser inteiro"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c231",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 10,
+        "radius": 2.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            3.0,
+            4.0,
+            5.0,
+            6.0,
+            7.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c232",
+      "entrada": {
+        "center": 0.5,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 10,
+        "radius": 2.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            1.0,
+            2.0,
+            2.5
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c233",
+      "entrada": {
+        "center": 9.5,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 10,
+        "radius": 2.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            7.5,
+            8.5,
+            9.5,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c234",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 5,
+        "radius": 0.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "fine sampling radius must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c235",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 5,
+        "radius": -1.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "fine sampling radius must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c236",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 5,
+        "radius": 2.0,
+        "step": 0.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "sampling step and limit must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c237",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 1,
+        "radius": 2.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            5.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c238",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 4,
+        "radius": 2.5,
+        "step": 0.7
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            2.5,
+            4.6,
+            6.0,
+            7.5
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c239",
+      "entrada": {
+        "center": -3.0,
+        "duration": 10.0,
+        "funcao": "fine_sample_times",
+        "limit": 5,
+        "radius": 2.0,
+        "step": 1.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid step window"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c240",
+      "entrada": {
+        "dense_step": 2.0,
+        "duration": 10.0,
+        "end": 10.0,
+        "funcao": "candidate_times_r1",
+        "limit": 8,
+        "padding": 1.0,
+        "start": 0.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            2.0,
+            4.0,
+            6.0,
+            8.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c241",
+      "entrada": {
+        "dense_step": 2.5,
+        "duration": 10.0,
+        "end": 9.0,
+        "funcao": "candidate_times_r1",
+        "limit": 3,
+        "padding": 0.0,
+        "start": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            1.0,
+            6.0,
+            9.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c242",
+      "entrada": {
+        "dense_step": 1.0,
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "candidate_times_r1",
+        "limit": 100,
+        "padding": 5.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            6.0,
+            7.0,
+            8.0,
+            9.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c243",
+      "entrada": {
+        "dense_step": 2.0,
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "candidate_times_r1",
+        "limit": 5,
+        "padding": 1.0,
+        "start": -2.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid step window"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c244",
+      "entrada": {
+        "dense_step": 2.0,
+        "duration": 10.0,
+        "end": 20.0,
+        "funcao": "candidate_times_r1",
+        "limit": 5,
+        "padding": 1.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            1.0,
+            3.0,
+            5.0,
+            9.0,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c245",
+      "entrada": {
+        "dense_step": 0.0,
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "candidate_times_r1",
+        "limit": 5,
+        "padding": 1.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "sampling step and limit must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c246",
+      "entrada": {
+        "dense_step": 2.0,
+        "duration": 10.0,
+        "end": 8.0,
+        "funcao": "candidate_times_r1",
+        "limit": 0,
+        "padding": 1.0,
+        "start": 2.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "sampling step and limit must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c247",
+      "entrada": {
+        "dense_step": 2.0,
+        "duration": 10.0,
+        "end": 5.0,
+        "funcao": "candidate_times_r1",
+        "limit": 5,
+        "padding": 1.0,
+        "start": 5.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            4.0,
+            6.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c248",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "fine_step": 0.5,
+        "funcao": "candidate_times_r2",
+        "limit": 10,
+        "radius": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            3.0,
+            3.5,
+            4.0,
+            4.5,
+            5.0,
+            5.5,
+            6.0,
+            6.5,
+            7.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c249",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "fine_step": 1.5,
+        "funcao": "candidate_times_r2",
+        "limit": 2,
+        "radius": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            3.0,
+            7.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c250",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "fine_step": 0.5,
+        "funcao": "candidate_times_r2",
+        "limit": 10,
+        "radius": 0.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "fine sampling radius must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c251",
+      "entrada": {
+        "center": 1.0,
+        "duration": 10.0,
+        "fine_step": 2.0,
+        "funcao": "candidate_times_r2",
+        "limit": 10,
+        "radius": 5.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            0.0,
+            2.0,
+            4.0,
+            6.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c252",
+      "entrada": {
+        "center": 9.9,
+        "duration": 10.0,
+        "fine_step": 0.5,
+        "funcao": "candidate_times_r2",
+        "limit": 10,
+        "radius": 1.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            8.9,
+            9.4,
+            9.9,
+            10.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c253",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "fine_step": -1.0,
+        "funcao": "candidate_times_r2",
+        "limit": 10,
+        "radius": 2.0
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "sampling step and limit must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c254",
+      "entrada": {
+        "center": 5.0,
+        "duration": 10.0,
+        "fine_step": 0.5,
+        "funcao": "candidate_times_r2",
+        "limit": 1,
+        "radius": 2.0
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": [
+            5.0
+          ]
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c255",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "ff",
+        "right": "ff"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c256",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "ff",
+        "right": "00"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 8
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c257",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "deadbeef",
+        "right": "deadbeef"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c258",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "deadbeef",
+        "right": "deadbeee"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c259",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "1",
+        "right": "2"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 2
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c260",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "ab",
+        "right": "abc"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "dHash values must be non-empty and equally sized"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c261",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "",
+        "right": ""
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "dHash values must be non-empty and equally sized"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c262",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "zz",
+        "right": "ff"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid literal for int() with base 16: 'zz'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c263",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "0x10",
+        "right": "0x11"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c264",
+      "entrada": {
+        "funcao": "hamming_distance",
+        "left": "abc",
+        "right": 123
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "EntradaInvalidaError",
+        "mensagem": "right precisa ser texto"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c265",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          0.1,
+          0.2,
+          0.3
+        ],
+        "right": [
+          0.1,
+          0.2,
+          0.3
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.6
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c266",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          0.5,
+          0.5
+        ],
+        "right": [
+          1.0,
+          0.0
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c267",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          1.5,
+          0.5
+        ],
+        "right": [
+          1.0,
+          1.0
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1.5
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c268",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [],
+        "right": []
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c269",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          0.1
+        ],
+        "right": [
+          0.1,
+          0.2
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c270",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          -0.5,
+          2.0
+        ],
+        "right": [
+          0.5,
+          1.5
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 1.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c271",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          0.25,
+          0.25,
+          0.25,
+          0.25
+        ],
+        "right": [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.25
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c272",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          0.1,
+          0.2
+        ],
+        "right": "abc"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c273",
+      "entrada": {
+        "funcao": "histogram_similarity",
+        "left": [
+          0.0
+        ],
+        "right": [
+          0.0
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c274",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          0,
+          15,
+          16,
+          255
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.375
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c275",
+      "entrada": {
+        "funcao": "entropy",
+        "values": []
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c276",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          255,
+          255,
+          255,
+          255
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c277",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          0,
+          1,
+          2,
+          3
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c278",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          16,
+          31,
+          32,
+          47,
+          48,
+          63,
+          64,
+          79,
+          80,
+          95,
+          96,
+          111,
+          112,
+          127,
+          128,
+          143,
+          144,
+          159,
+          160,
+          175,
+          176,
+          191,
+          192,
+          207,
+          208,
+          223,
+          224,
+          239,
+          240,
+          255
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.9767226489021296
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c279",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          -16,
+          -1
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c280",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          256,
+          300
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c281",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          128,
+          128,
+          128,
+          129
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.0
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c282",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          0,
+          0,
+          255
+        ]
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": 0.2295739585136224
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c283",
+      "entrada": {
+        "funcao": "entropy",
+        "values": [
+          1.5,
+          2.5
+        ]
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "list indices must be integers or slices, not float"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c284",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c285",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "hash_distance": 0,
+        "histogram_threshold": 1.0,
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 20.0,
+          "contrast": 10.0,
+          "dark_clip": 0.5,
+          "dhash": "0000000000000000",
+          "edge_density": 0.9,
+          "entropy": 1.0,
+          "height": 480,
+          "histogram": [
+            0.9,
+            0.1
+          ],
+          "laplacian_variance": 1.0,
+          "reject_reasons": [
+            "dark"
+          ],
+          "score": 0.1,
+          "width": 640
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c286",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "hash_distance": 6,
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbee0",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c287",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "hash_distance": -1,
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid near-duplicate thresholds"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c288",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "histogram_threshold": 1.5,
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "invalid near-duplicate thresholds"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c289",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "histogram_threshold": 0.94,
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.8,
+            0.8
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c290",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "hash_distance": 8,
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "ffff",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            1.0
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "ff00",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            1.0
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c291",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "histogram_threshold": 0.0,
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c292",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "left": {},
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "QualityMetrics.__init__() missing 13 required positional arguments: 'width', 'height', 'brightness', 'contrast', 'dark_clip', 'bright_clip', 'laplacian_variance', 'edge_density', 'entropy', 'score', 'reject_reasons', 'dhash', and 'histogram'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c293",
+      "entrada": {
+        "funcao": "are_near_duplicates",
+        "left": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "extra": "campo desconhecido",
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        },
+        "right": {
+          "bright_clip": 0.0,
+          "brightness": 100.0,
+          "contrast": 50.0,
+          "dark_clip": 0.0,
+          "dhash": "deadbeefdeadbeef",
+          "edge_density": 0.1,
+          "entropy": 4.0,
+          "height": 1080,
+          "histogram": [
+            0.1,
+            0.9
+          ],
+          "laplacian_variance": 10.0,
+          "reject_reasons": [],
+          "score": 0.9,
+          "width": 1920
+        }
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "QualityMetrics.__init__() got an unexpected keyword argument 'extra'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c294",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "olá mundo"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c295",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "前置条件"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c296",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "必要的工具"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c297",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "cat"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c298",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": ""
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c299",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "mix 你好"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c300",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "カタカナ"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c301",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "한국어"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c302",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "キ"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c303",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "⺀"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c304",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "⹿"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c305",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "〿"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c306",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "぀"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c307",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "﫿"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": true
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c308",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "＀"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c309",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": "emoji 😀 ok"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": false
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c310",
+      "entrada": {
+        "funcao": "has_cjk",
+        "text": 123
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "EntradaInvalidaError",
+        "mensagem": "text precisa ser texto"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c311",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "zh"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "常见错误",
+            "prerequisites": "前置条件",
+            "safety": "安全提示",
+            "tools": "所需工具"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c312",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "zh-CN"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "常见错误",
+            "prerequisites": "前置条件",
+            "safety": "安全提示",
+            "tools": "所需工具"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c313",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "zh_TW"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "常见错误",
+            "prerequisites": "前置条件",
+            "safety": "安全提示",
+            "tools": "所需工具"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c314",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "en"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "Common mistakes",
+            "prerequisites": "Prerequisites",
+            "safety": "Safety",
+            "tools": "Tools"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c315",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "pt-BR"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "Common mistakes",
+            "prerequisites": "Prerequisites",
+            "safety": "Safety",
+            "tools": "Tools"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c316",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": ""
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "Common mistakes",
+            "prerequisites": "Prerequisites",
+            "safety": "Safety",
+            "tools": "Tools"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c317",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "z"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "Common mistakes",
+            "prerequisites": "Prerequisites",
+            "safety": "Safety",
+            "tools": "Tools"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c318",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "ZH"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "常见错误",
+            "prerequisites": "前置条件",
+            "safety": "安全提示",
+            "tools": "所需工具"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c319",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "Zhtw"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "常见错误",
+            "prerequisites": "前置条件",
+            "safety": "安全提示",
+            "tools": "所需工具"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c320",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": "fr"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "mistakes": "Common mistakes",
+            "prerequisites": "Prerequisites",
+            "safety": "Safety",
+            "tools": "Tools"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c321",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": null
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "EntradaInvalidaError",
+        "mensagem": "language precisa ser texto"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c322",
+      "entrada": {
+        "funcao": "section_labels",
+        "language": 42
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "EntradaInvalidaError",
+        "mensagem": "language precisa ser texto"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c323",
+      "entrada": {
+        "draft": {
+          "closing": "Pronto, teste a torneira.",
+          "common_mistakes": [
+            "Apertar demais"
+          ],
+          "overview": "Guia rápido para consertar uma torneira pingando.",
+          "prerequisites": [
+            "Chave inglesa"
+          ],
+          "safety": [
+            "Cuidado com água quente"
+          ],
+          "steps": [
+            {
+              "caption": "Registro fechado",
+              "details": [
+                "Use luvas",
+                "Desligue a energia"
+              ],
+              "id": 1,
+              "instruction": "Feche o registro de água antes de começar.",
+              "title": "Feche o registro"
+            },
+            {
+              "caption": "",
+              "details": [],
+              "id": 2,
+              "instruction": "Desaparafuse e troque a borracha desgastada.",
+              "title": "Troque a borracha"
+            }
+          ],
+          "title": "Como consertar uma torneira",
+          "tools": [
+            "Chave inglesa",
+            "Nova borracha"
+          ]
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "Como consertar uma torneira\nGuia rápido para consertar uma torneira pingando.\nChave inglesa\nChave inglesa\nNova borracha\nCuidado com água quente\nApertar demais\nPronto, teste a torneira.\nFeche o registro\nFeche o registro de água antes de começar.\nRegistro fechado\nUse luvas\nDesligue a energia\nTroque a borracha\nDesaparafuse e troque a borracha desgastada.\n"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c324",
+      "entrada": {
+        "draft": {
+          "closing": "",
+          "common_mistakes": [],
+          "overview": "O",
+          "prerequisites": [],
+          "safety": [],
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": "T",
+          "tools": []
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "T\nO\n\nS\nI\n"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c325",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "steps": [],
+          "title": "T"
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft requires at least one step"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c326",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": ""
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft title is required"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c327",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 0,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": "T"
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft step id must be positive"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c328",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            },
+            {
+              "caption": "",
+              "details": [],
+              "id": 3,
+              "instruction": "I2",
+              "title": "S2"
+            }
+          ],
+          "title": "T"
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "ValueError",
+        "mensagem": "draft step ids must be continuous from 1"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c329",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": "T"
+        },
+        "extra": "desconhecido",
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "T\nO\n\nS\nI\n"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c330",
+      "entrada": {
+        "draft": {
+          "closing": "Fim",
+          "overview": "O",
+          "steps": [
+            {
+              "caption": "C",
+              "details": [
+                "d1",
+                "d2"
+              ],
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": "T"
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "T\nO\nFim\nS\nI\nC\nd1\nd2"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c331",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": "T"
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "T\nO\n\nS\nI\n"
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c332",
+      "entrada": {
+        "draft": "não é um objeto",
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "DocumentDraft must be parsed from an object"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c333",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "prerequisites": "não é lista",
+          "steps": [
+            {
+              "caption": "",
+              "details": [],
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": "T"
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "DocumentDraft.prerequisites must be an array"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c334",
+      "entrada": {
+        "draft": {
+          "overview": "O",
+          "steps": [
+            {
+              "id": 1,
+              "instruction": "I",
+              "title": "S"
+            }
+          ],
+          "title": "T"
+        },
+        "funcao": "all_text"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": "T\nO\n\nS\nI\n"
+        }
+      },
+      "efeitos": []
+    }
+  ],
+  "instaveis": [],
+  "fingerprint": "221fce0446eef5f1",
+  "gravado_em": "2026-12-07T21:09:15.072244990+00:00"
+}

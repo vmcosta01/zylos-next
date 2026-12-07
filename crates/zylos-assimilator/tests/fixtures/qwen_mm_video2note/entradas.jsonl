@@ -1,0 +1,334 @@
+{"funcao": "plain_evidence", "text": "Como instalar o ffmpeg no Ubuntu usando o terminal apt"}
+{"funcao": "plain_evidence", "text": "This tutorial shows how to analyze video frames step by step"}
+{"funcao": "plain_evidence", "text": "curto"}
+{"funcao": "plain_evidence", "text": ""}
+{"funcao": "plain_evidence", "text": "{\"events\": [], \"summary\": \"x\"}"}
+{"funcao": "plain_evidence", "text": "[1,2,3] array payload not prose"}
+{"funcao": "plain_evidence", "text": "```python\nprint('code block')\n```"}
+{"funcao": "plain_evidence", "text": "Request failed: Unauthorized access to the resource"}
+{"funcao": "plain_evidence", "text": "error: invalid_api_key provided"}
+{"funcao": "plain_evidence", "text": "无法访问视频，请稍后再试"}
+{"funcao": "plain_evidence", "text": "Cannot read the video file from disk"}
+{"funcao": "plain_evidence", "text": "  HTTP 503 service unavailable, retry later  "}
+{"funcao": "recover_json_object", "text": "{\"summary\": \"Install ffmpeg\", \"events\": []}"}
+{"funcao": "recover_json_object", "text": "não tem chaves aqui"}
+{"funcao": "recover_json_object", "text": "{\"title\": \"Demo\", \"steps\": [\"um\", 2, null]"}
+{"funcao": "recover_json_object", "text": "{\"a\": 1, \"b\": {\"c\": [1,2]}, \"d\": true"}
+{"funcao": "recover_json_object", "text": "{\"n\": 1.5, \"s\": \"texto com \\\"aspas\\\"\"}"}
+{"funcao": "recover_json_object", "text": "{ }"}
+{"funcao": "recover_json_object", "text": "prefixo {\"events\": [{\"start\": 0.0, \"fact\": \"intro\"}, {\"start\": 2"}
+{"funcao": "recover_json_object", "text": "{\"lista\": [1, 2, 3, }"}
+{"funcao": "recover_json_object", "text": "{\"chave_interrupcao\": "}
+{"funcao": "recover_json_object", "text": "{\"unicode\": \"视频分析 ✅ emoji ünïcødé\", \"cjk\": \"中文内容\"}"}
+{"funcao": "recover_json_object", "text": "{123: \"chave não string\"}"}
+{"funcao": "recover_json_object", "text": "{\"x\": 1} trailing {\"y\": 2}"}
+{"funcao": "recover_json_object", "text": "  {\"espacos\":   :  valor  \"v\"}  "}
+{"funcao": "recover_json_object", "text": "{\"aninhado\": {\"profundo\": {\"mais\": [true, false, null]}}, \"fim\": \"sim\""}
+{"funcao": "normalize_understanding", "raw": {"summary": "Demo completa do pipeline", "events": [{"start": "0", "end": "2.5", "fact": "abertura"}]}, "duration": 10.0, "language": "auto"}
+{"funcao": "normalize_understanding", "raw": {"summary": "demo", "events": []}, "duration": 5.0, "language": "pt-BR"}
+{"funcao": "normalize_understanding", "raw": null, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": "texto simples", "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {}, "duration": 5.0, "language": "auto"}
+{"funcao": "normalize_understanding", "raw": {"summary": "s", "events": [{"fact": "", "start": 0, "end": 1}]}, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {"summary": "s", "events": [{"description": "via alias", "start_time": -3, "end_time": 999}]}, "duration": 4.0, "language": "auto"}
+{"funcao": "normalize_understanding", "raw": {"summary": "中文摘要测试", "events": [{"content": "内容", "start": 1.5, "end": 2.5}], "title": "标题"}, "duration": 6.0, "language": "auto"}
+{"funcao": "normalize_understanding", "raw": {"summary": "s", "events": ["não é dict", 42, null]}, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {"summary": "s", "events": [{"fact": "ordem", "start": 3.0, "end": 1.0}]}, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {"subject": "t", "summary": "s", "events": [{"fact": "bool start", "start": true}]}, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {"summary": "s", "events": [{"fact": "nan time", "start": "abc", "end": null}]}, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {"summary": "s", "audience": "devs", "prerequisites": "solo", "tools": ["a", "", "b", "a"], "safety": [], "uncertainties": "u", "visible_terms": ["termo"]}, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {"summary": "s", "language": "zh-CN", "events": [{"fact": "f1", "start": 0}, {"fact": "f0", "start": 0, "end": 0.5}, {"fact": "f2", "start": 1}]}, "duration": 8.0, "language": "auto"}
+{"funcao": "normalize_understanding", "raw": {"events": [{"fact": "sem summary, só evento", "start": 0, "end": 1}]}, "duration": 5.0, "language": "en"}
+{"funcao": "normalize_understanding", "raw": {"summary": "?", "subject": "  ", "events": [{"fact": "{{frame_0}} limpa placeholder", "start": 0, "end": 1}]}, "duration": 5.0, "language": "en"}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "Passo um", "start": 0, "end": 2}, {"instruction": "Passo dois", "start": 2, "end": 5}], "overview": "Visão geral", "title": "Doc"}, "understanding": {"language": "en", "subject": "assunto", "summary": "resumo", "events": [{"start": 0.0, "end": 1.0, "fact": "f1"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 10.0, "max_steps": 5}
+{"funcao": "build_document", "raw": {}, "understanding": {"language": "en", "subject": "subj", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "a"}, {"start": 2.0, "end": 3.0, "fact": "b"}, {"start": 4.0, "end": 5.0, "fact": "c"}, {"start": 6.0, "end": 7.0, "fact": "d"}, {"start": 8.0, "end": 9.0, "fact": "e"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 10.0, "max_steps": 2}
+{"funcao": "build_document", "raw": null, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 5.0, "max_steps": 3}
+{"funcao": "build_document", "raw": {"steps": ["x", 42, {"instruction": "ok", "start_time": 1, "end_time": 4, "details": ["d1", "d1", "d2"], "caption": "legenda"}], "title": "T"}, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 8.0, "max_steps": 10}
+{"funcao": "build_document", "raw": {"steps": [{"objective": "via objective", "start": 0, "end": 1}], "closing": "fim", "common_mistakes": ["erro"], "safety": ["cuidado"], "tools": ["tool1"], "prerequisites": ["pre1"]}, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "devs", "prerequisites": [], "tools": [], "safety": ["base"], "uncertainties": [], "visible_terms": []}, "duration": 5.0, "max_steps": 3}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "sem tempos válidos", "start": "ruim", "end": null}]}, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [{"start": 2.0, "end": 3.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 6.0, "max_steps": 3}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "a", "start": 0, "end": 1}, {"instruction": "b", "start": 1, "end": 2}, {"instruction": "c", "start": 2, "end": 3}], "overview_goal": "meta via alias"}, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 5.0, "max_steps": 2}
+{"funcao": "build_document", "raw": {"title": "  ", "steps": [{"instruction": "i1", "start": 0, "end": 1}]}, "understanding": {"language": "en", "subject": "fallback subject", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 5.0, "max_steps": 3}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "título próprio", "title": "Título do passo", "start": 0, "end": 1}], "overview": "  "}, "understanding": {"language": "en", "subject": "s", "summary": "resumo base", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 5.0, "max_steps": 3}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "ordenar depois", "start": 3, "end": 4}, {"instruction": "ordenar antes", "start": 0.5, "end": 2}]}, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 5.0, "max_steps": 5}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "{{frame_9}} removido", "start": 0, "end": 1}], "title": "Título {{frame_0}}"}, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 5.0, "max_steps": 3}
+{"funcao": "build_document", "raw": {"steps": [{"instruction": "i", "start": -1, "end": 999}]}, "understanding": {"language": "en", "subject": "s", "summary": "sum", "events": [{"start": 0.0, "end": 1.0, "fact": "f"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}, "duration": 4.0, "max_steps": 3}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "pt-BR", "subject": "Assunto", "summary": "Resumo", "events": [{"start": 0.0, "end": 1.5, "fact": "fato"}], "audience": "geral", "prerequisites": [], "tools": [], "safety": [], "uncertainties": [], "visible_terms": []}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "S", "summary": "Sum", "events": []}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "S", "summary": "Sum", "events": [{"start": 0, "end": 1, "fact": "f"}], "campo_desconhecido": true}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"subject": "S", "summary": "Sum"}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": 42, "subject": "S", "summary": "Sum"}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "  ", "summary": "Sum"}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "S", "summary": "Sum", "events": [{"start": 2.0, "end": 1.0, "fact": "invertido"}]}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "S", "summary": "Sum", "events": [{"start": "x", "end": 1, "fact": "f"}]}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "S", "summary": "Sum", "events": [{"start": 0, "end": 1, "fact": "   "}], "prerequisites": "string solo"}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "S", "summary": "Sum", "audience": 123}}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": "não é objeto"}
+{"funcao": "validar", "schema": "VideoUnderstanding", "raw": {"language": "en", "subject": "S", "summary": "Sum", "events": [{"start": true, "end": 1.0, "fact": "f"}]}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "steps": [{"id": 1, "title": "P1", "objective": "obj", "start": 0.0, "end": 1.0, "visual_targets": [{"id": "step_1", "role": "primary", "query": "q"}], "image_required": false}], "prerequisites": [], "tools": [], "safety": [], "common_mistakes": []}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "steps": []}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "steps": [{"id": 1, "title": "P1", "objective": "obj", "start": 1.5, "end": 1.0, "visual_targets": [], "image_required": false}]}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "steps": [{"id": 0, "title": "P1", "objective": "obj", "start": 0.0, "end": 1.0, "visual_targets": [], "image_required": false}]}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "steps": [{"id": 1, "title": "P1", "objective": "obj", "start": 0.0, "end": 1.0, "visual_targets": [{"id": "v", "role": "invalid_role", "query": "q"}], "image_required": false}]}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "steps": [{"id": 1, "title": "P1", "objective": "obj", "start": 0.0, "end": 1.0, "visual_targets": [], "image_required": "sim"}]}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "steps": [{"id": 1.5, "title": "P1", "objective": "obj", "start": 0.0, "end": 1.0, "visual_targets": [], "image_required": false}]}}
+{"funcao": "validar", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "geral", "overview_goal": "meta", "extra": "desconhecido", "steps": []}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "T", "overview": "visão", "steps": [{"id": 1, "title": "P1", "instruction": "ins", "details": ["a", "b"], "caption": "cap"}], "closing": "fim", "prerequisites": [], "tools": [], "safety": [], "common_mistakes": []}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "T", "overview": "visão", "steps": []}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "T", "overview": "visão", "steps": [{"id": 1, "title": "P1", "instruction": "ins", "details": "não é lista", "caption": ""}]}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "T", "overview": "  ", "steps": []}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "T", "overview": "visão", "steps": [{"id": 1, "title": "  ", "instruction": "ins", "details": [], "caption": null}], "campo_novo": 1}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "T", "overview": "visão", "steps": [{"id": 2, "title": "P2", "instruction": "ins", "details": [], "caption": ""}]}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "", "overview": "visão", "steps": []}}
+{"funcao": "validar", "schema": "DocumentDraft", "raw": {"title": "T", "overview": "visão", "steps": [{"id": 1, "title": "P", "instruction": "ins", "details": [123]}]}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": 0.0, "end": 1.0, "fact": "fato"}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": 1.0, "end": 1.0, "fact": "zero duration ok"}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": 2.0, "end": 1.0, "fact": "invertido"}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": -0.5, "end": 1.0, "fact": "negativo"}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": 0, "end": 1, "fact": "ints coerem para float"}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": 0, "end": 1, "fact": "", "extra": "x"}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": "0", "end": 1, "fact": "start string"}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": 0, "end": 1}}
+{"funcao": "validar", "schema": "TimedEvent", "raw": [0, 1, "fato"]}
+{"funcao": "validar", "schema": "TimedEvent", "raw": {"start": 0.0, "end": 1.5, "fact": "视频 中文 ünïcødé ✅"}}
+{"funcao": "json_payload", "text": "{\"a\": 1}"}
+{"funcao": "json_payload", "text": "  [1, 2, 3]  "}
+{"funcao": "json_payload", "text": "prefixo {\"x\": [true, null]} suffixo"}
+{"funcao": "json_payload", "text": "não é json"}
+{"funcao": "json_payload", "text": "{\"a\": 1,}"}
+{"funcao": "json_payload", "text": ""}
+{"funcao": "json_payload", "text": "```json\n{\"k\": \"v\"}\n```"}
+{"funcao": "json_payload", "text": "texto antes {\"aninhado\": {\"b\": 2.5}} e depois"}
+{"funcao": "coerce_score", "value": "high", "maximum": 10.0}
+{"funcao": "coerce_score", "value": " MEDIUM ", "maximum": 5.0}
+{"funcao": "coerce_score", "value": "NONE", "maximum": 10.0}
+{"funcao": "coerce_score", "value": "irrelevant", "maximum": 7.5}
+{"funcao": "coerce_score", "value": "85%", "maximum": 10.0}
+{"funcao": "coerce_score", "value": "50 %", "maximum": 10.0}
+{"funcao": "coerce_score", "value": "7.5", "maximum": 10.0}
+{"funcao": "coerce_score", "value": "abc", "maximum": 10.0}
+{"funcao": "coerce_score", "value": 42, "maximum": 10.0}
+{"funcao": "coerce_score", "value": 6.5, "maximum": 10.0}
+{"funcao": "coerce_score", "value": "Low", "maximum": 20.0}
+{"funcao": "normalize_schema_payload", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "devs", "overview": "visão geral", "goal": "meta", "steps": []}}
+{"funcao": "normalize_schema_payload", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "devs", "overview_goal": "meta", "steps": []}}
+{"funcao": "normalize_schema_payload", "schema": "DocumentPlan", "raw": {"title": "T", "audience": "devs", "overview": "a", "goal": "b", "steps": []}}
+{"funcao": "normalize_schema_payload", "schema": "DocumentPlan", "raw": {"chave_desconhecida": 1}}
+{"funcao": "normalize_schema_payload", "schema": "DocumentPlan", "raw": "não é dict"}
+{"funcao": "normalize_schema_payload", "schema": "DocumentPlan", "raw": [1, 2, 3]}
+{"funcao": "normalize_schema_payload", "schema": "DocumentDraft", "raw": {"title": "D", "overview": "o", "steps": []}}
+{"funcao": "normalize_schema_payload", "schema": "DocumentDraft", "raw": {"desconhecido": true}}
+{"funcao": "normalize_schema_payload", "schema": "DocumentDraft", "raw": 42}
+{"funcao": "normalize_schema_payload", "schema": "CandidateReview", "raw": {"step_id": 1, "target_id": "t1", "selected_id": "c1", "relevance": 0.9, "reason": "ok", "extra": "x"}}
+{"funcao": "normalize_schema_payload", "schema": "CandidateReview", "raw": {"step_id": 1, "target_id": "t1", "selected_id": null, "relevance": "85%", "reason": "ok"}}
+{"funcao": "normalize_schema_payload", "schema": "CandidateReview", "raw": "string solta"}
+{"funcao": "normalize_schema_payload", "schema": "ReviewReport", "raw": {"verdict": "pass", "overall": "high", "scores": {"accuracy": "medium", "style": 8}, "issues": null}}
+{"funcao": "normalize_schema_payload", "schema": "ReviewReport", "raw": {"verdict": "repair", "overall_score": "7.5", "dimension_scores": {"clarity": "85%"}, "summary": "s", "available": false}}
+{"funcao": "normalize_schema_payload", "schema": "ReviewReport", "raw": {"verdict": "best_effort", "overall": 9.5, "scores": {"a": 0.5}}}
+{"funcao": "normalize_schema_payload", "schema": "ReviewReport", "raw": {"verdict": "pass", "overall": "85%", "scores": null, "issues": [{"dimension": "d", "severity": "high", "location": "l", "description": "desc"}]}}
+{"funcao": "normalize_schema_payload", "schema": "ReviewReport", "raw": {"verdict": "pass", "overall": "NONE", "scores": {}}}
+{"funcao": "normalize_schema_payload", "schema": "ReviewReport", "raw": "não dict"}
+{"funcao": "normalize_schema_payload", "schema": "AuditReport", "raw": {"passed": true, "input_hash_matches": false, "unresolved_placeholders": false, "coverage": "85%"}}
+{"funcao": "normalize_schema_payload", "schema": "AuditReport", "raw": {"desconhecido": [1, 2]}}
+{"funcao": "normalize_schema_payload", "schema": "AuditReport", "raw": null}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "events": [{"start_time": "00:01:30", "end_time": "2m", "description": "corte"}]}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "en", "subject": "s", "summary": "m", "events": [{"start": "90.5", "end": 120}, {"start_time": "0:05", "end": 10, "content": "outro"}], "security": "risco baixo", "ambiguities": ["a", "b"]}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "ja", "subject": "s", "summary": "m", "safety_notes": ["注意"], "uncertainties_or_ambiguities": "不明"}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "safety": "  ", "uncertainties": null, "prerequisites": null, "tools": null, "visible_terms": null, "audience": null}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "audience": ["  devs ", "iniciantes", ""]}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "prerequisites": "python básico"}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "events": ["não é dict", 42, null]}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "events": [{"start": "abc", "end": null}, {"start": 5, "end": 2}]}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "events": [{"start": 30, "fact": "b"}, {"start": 10, "end": 20, "fact": "a"}, {"start": 10.5, "end": 25, "description": "c"}]}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "events": []}}
+{"funcao": "normalize_understanding_payload", "raw": "não é dict"}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "pt", "subject": "s", "summary": "m", "events": [{"start": "1e309", "end": "nan"}], "safety": {"obj": "desconhecido"}, "security_and_safety_notes": ["x"]}}
+{"funcao": "normalize_understanding_payload", "raw": {"language": "zh", "subject": "主题", "summary": "摘要", "events": [{"start": 0, "end": 10, "fact": "打开终端"}, {"start": 5, "end": 15, "content": "安装依赖"}], "audience": "开发者"}}
+{"funcao": "normalize_understanding_payload", "raw": {}}
+{"funcao": "clean_fact", "value": "Olá, Mundo! 123"}
+{"funcao": "clean_fact", "value": "instalação_de_pacotes"}
+{"funcao": "clean_fact", "value": "  ---   "}
+{"funcao": "clean_fact", "value": "café ÜBER ño"}
+{"funcao": "clean_fact", "value": "emoji 🎬✨ teste"}
+{"funcao": "clean_fact", "value": "a-b_c.d/e"}
+{"funcao": "clean_fact", "value": "ABC def GHI"}
+{"funcao": "clean_fact", "value": "000 ✓"}
+{"funcao": "unique_text", "values": ["Python", "python ", "PYTHON", "Rust", "rust\t", "Go"]}
+{"funcao": "unique_text", "values": ["a"]}
+{"funcao": "unique_text", "values": []}
+{"funcao": "unique_text", "values": ["", "", "  ", "   "]}
+{"funcao": "unique_text", "values": ["İstanbul", "istanbul", "Istanbul"]}
+{"funcao": "unique_text", "values": ["Straße", "strasse", "STRASSE"]}
+{"funcao": "unique_text", "values": ["  x  ", "x", "X ", " y ", "Y"]}
+{"funcao": "unique_text", "values": ["日本語", "にほんご", "日本語 "]}
+{"funcao": "deduplicate_events", "events": [{"start": 0.0, "end": 5.0, "fact": "Instalar dependências"}, {"start": 0.5, "end": 6.0, "fact": "instalar dependencias"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 10.0, "end": 20.0, "fact": "Compilar o projeto"}, {"start": 30.0, "end": 40.0, "fact": "Executar os testes"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 0.0, "end": 2.0, "fact": "a"}, {"start": 5.0, "end": 7.0, "fact": "a"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 5.0, "end": 8.0, "fact": "curto"}, {"start": 4.5, "end": 9.5, "fact": "texto bem mais longo aqui"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 2.0, "end": 4.0, "fact": "b"}, {"start": 1.0, "end": 3.0, "fact": "b"}, {"start": 0.0, "end": 1.5, "fact": "b"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 0.0, "end": 10.0, "fact": "Abrir o terminal"}, {"start": 12.0, "end": 15.0, "fact": "abrir o terminal"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 0.0, "end": 1.0, "fact": "x"}, {"start": 0.0, "end": 1.0, "fact": "x"}, {"start": 0.0, "end": 1.0, "fact": "x"}]}
+{"funcao": "deduplicate_events", "events": []}
+{"funcao": "deduplicate_events", "events": [{"start": 7.0, "end": 9.0, "fact": "único evento"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 0.0, "end": 5.0, "fact": "editar arquivo"}, {"start": 0.2, "end": 5.5, "fact": "Editar  arquivo!!"}, {"start": 10.0, "end": 12.0, "fact": "salvar alterações"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 100.0, "end": 110.0, "fact": "总结内容"}, {"start": 100.5, "end": 108.0, "fact": "总结 内容"}]}
+{"funcao": "deduplicate_events", "events": [{"start": 0.0, "end": 3.0, "fact": "abc def"}, {"start": 0.9, "end": 3.2, "fact": "abc def ghi"}, {"start": 0.1, "end": 2.5, "fact": "abc def ghi jkl"}]}
+{"funcao": "rate", "value": null}
+{"funcao": "rate", "value": ""}
+{"funcao": "rate", "value": "0/0"}
+{"funcao": "rate", "value": 42}
+{"funcao": "rate", "value": -3.5}
+{"funcao": "rate", "value": true}
+{"funcao": "rate", "value": "720/480"}
+{"funcao": "rate", "value": "1/0"}
+{"funcao": "rate", "value": "2.5/5"}
+{"funcao": "rate", "value": "30000/1001"}
+{"funcao": "rate", "value": "-4/8"}
+{"funcao": "rate", "value": "2.5"}
+{"funcao": "rate", "value": "abc"}
+{"funcao": "rate", "value": [1, 2]}
+{"funcao": "bounded_time", "timestamp": 0.0, "duration": 10.0}
+{"funcao": "bounded_time", "timestamp": 5.0, "duration": 0.15}
+{"funcao": "bounded_time", "timestamp": 9.95, "duration": 10.0}
+{"funcao": "bounded_time", "timestamp": 100.0, "duration": 10.0}
+{"funcao": "bounded_time", "timestamp": -1.0, "duration": 10.0}
+{"funcao": "bounded_time", "timestamp": 5.0, "duration": 0.0}
+{"funcao": "bounded_time", "timestamp": 5.0, "duration": -2.0}
+{"funcao": "bounded_time", "timestamp": 1e+308, "duration": 10.0}
+{"funcao": "bounded_time", "timestamp": 0.0, "duration": 0.2}
+{"funcao": "bounded_time", "timestamp": 0.0, "duration": 0.2000000001}
+{"funcao": "bounded_time", "timestamp": "5", "duration": 10}
+{"funcao": "uniform_anchor_times", "duration": 10.0, "count": 4}
+{"funcao": "uniform_anchor_times", "duration": 10.0, "count": 1}
+{"funcao": "uniform_anchor_times", "duration": 1.0, "count": 3}
+{"funcao": "uniform_anchor_times", "duration": 0.0, "count": 3}
+{"funcao": "uniform_anchor_times", "duration": -5.0, "count": 2}
+{"funcao": "uniform_anchor_times", "duration": 10.0, "count": 0}
+{"funcao": "uniform_anchor_times", "duration": 10.0, "count": -1}
+{"funcao": "uniform_anchor_times", "duration": 10.0, "count": 1.5}
+{"funcao": "uniform_anchor_times", "duration": 1e+308, "count": 2}
+{"funcao": "uniform_anchor_times", "duration": 0.003, "count": 4}
+{"funcao": "step_window", "start": 2.0, "end": 8.0, "duration": 10.0, "padding": 2.0}
+{"funcao": "step_window", "start": 0.5, "end": 9.5, "duration": 10.0, "padding": 2.0}
+{"funcao": "step_window", "start": 2.0, "end": 8.0, "duration": 10.0, "padding": 0.0}
+{"funcao": "step_window", "start": 1.0, "end": 2.0, "duration": 10.0, "padding": 10.0}
+{"funcao": "step_window", "start": 2.0, "end": 8.0, "duration": 10.0}
+{"funcao": "step_window", "start": -1.0, "end": 8.0, "duration": 10.0, "padding": 2.0}
+{"funcao": "step_window", "start": 8.0, "end": 2.0, "duration": 10.0, "padding": 2.0}
+{"funcao": "step_window", "start": 2.0, "end": 8.0, "duration": 0.0, "padding": 2.0}
+{"funcao": "step_window", "start": 2.0, "end": 8.0, "duration": 10.0, "padding": -1.0}
+{"funcao": "step_window", "start": 0.5, "end": 8.0, "duration": 10.0, "padding": 1e+308}
+{"funcao": "sample_window_times", "start": 0.0, "end": 10.0, "duration": 10.0, "step": 2.5, "limit": 10}
+{"funcao": "sample_window_times", "start": 0.0, "end": 10.0, "duration": 10.0, "step": 0.0, "limit": 5}
+{"funcao": "sample_window_times", "start": 0.0, "end": 10.0, "duration": 10.0, "step": 2.0, "limit": 0}
+{"funcao": "sample_window_times", "start": 0.0, "end": 10.0, "duration": 10.0, "step": -1.0, "limit": 5}
+{"funcao": "sample_window_times", "start": 0.0, "end": 10.0, "duration": 10.0, "step": 1.0, "limit": 1}
+{"funcao": "sample_window_times", "start": 0.0, "end": 10.0, "duration": 10.0, "step": 1.0, "limit": 3}
+{"funcao": "sample_window_times", "start": 2.0, "end": 8.0, "duration": 10.0, "step": 1.5, "limit": 100}
+{"funcao": "sample_window_times", "start": 2.0, "end": 2.0, "duration": 10.0, "step": 1.0, "limit": 5}
+{"funcao": "sample_window_times", "start": 1.0, "end": 9.7, "duration": 10.0, "step": 3.3, "limit": 10}
+{"funcao": "sample_window_times", "start": 8.0, "end": 2.0, "duration": 10.0, "step": 1.0, "limit": 5}
+{"funcao": "sample_window_times", "start": 0.0, "end": 10.0, "duration": 10.0, "step": 1.0, "limit": true}
+{"funcao": "fine_sample_times", "center": 5.0, "duration": 10.0, "radius": 2.0, "step": 1.0, "limit": 10}
+{"funcao": "fine_sample_times", "center": 0.5, "duration": 10.0, "radius": 2.0, "step": 1.0, "limit": 10}
+{"funcao": "fine_sample_times", "center": 9.5, "duration": 10.0, "radius": 2.0, "step": 1.0, "limit": 10}
+{"funcao": "fine_sample_times", "center": 5.0, "duration": 10.0, "radius": 0.0, "step": 1.0, "limit": 5}
+{"funcao": "fine_sample_times", "center": 5.0, "duration": 10.0, "radius": -1.0, "step": 1.0, "limit": 5}
+{"funcao": "fine_sample_times", "center": 5.0, "duration": 10.0, "radius": 2.0, "step": 0.0, "limit": 5}
+{"funcao": "fine_sample_times", "center": 5.0, "duration": 10.0, "radius": 2.0, "step": 1.0, "limit": 1}
+{"funcao": "fine_sample_times", "center": 5.0, "duration": 10.0, "radius": 2.5, "step": 0.7, "limit": 4}
+{"funcao": "fine_sample_times", "center": -3.0, "duration": 10.0, "radius": 2.0, "step": 1.0, "limit": 5}
+{"funcao": "candidate_times_r1", "start": 0.0, "end": 10.0, "duration": 10.0, "padding": 1.0, "dense_step": 2.0, "limit": 8}
+{"funcao": "candidate_times_r1", "start": 1.0, "end": 9.0, "duration": 10.0, "padding": 0.0, "dense_step": 2.5, "limit": 3}
+{"funcao": "candidate_times_r1", "start": 2.0, "end": 8.0, "duration": 10.0, "padding": 5.0, "dense_step": 1.0, "limit": 100}
+{"funcao": "candidate_times_r1", "start": -2.0, "end": 8.0, "duration": 10.0, "padding": 1.0, "dense_step": 2.0, "limit": 5}
+{"funcao": "candidate_times_r1", "start": 2.0, "end": 20.0, "duration": 10.0, "padding": 1.0, "dense_step": 2.0, "limit": 5}
+{"funcao": "candidate_times_r1", "start": 2.0, "end": 8.0, "duration": 10.0, "padding": 1.0, "dense_step": 0.0, "limit": 5}
+{"funcao": "candidate_times_r1", "start": 2.0, "end": 8.0, "duration": 10.0, "padding": 1.0, "dense_step": 2.0, "limit": 0}
+{"funcao": "candidate_times_r1", "start": 5.0, "end": 5.0, "duration": 10.0, "padding": 1.0, "dense_step": 2.0, "limit": 5}
+{"funcao": "candidate_times_r2", "center": 5.0, "duration": 10.0, "radius": 2.0, "fine_step": 0.5, "limit": 10}
+{"funcao": "candidate_times_r2", "center": 5.0, "duration": 10.0, "radius": 2.0, "fine_step": 1.5, "limit": 2}
+{"funcao": "candidate_times_r2", "center": 5.0, "duration": 10.0, "radius": 0.0, "fine_step": 0.5, "limit": 10}
+{"funcao": "candidate_times_r2", "center": 1.0, "duration": 10.0, "radius": 5.0, "fine_step": 2.0, "limit": 10}
+{"funcao": "candidate_times_r2", "center": 9.9, "duration": 10.0, "radius": 1.0, "fine_step": 0.5, "limit": 10}
+{"funcao": "candidate_times_r2", "center": 5.0, "duration": 10.0, "radius": 2.0, "fine_step": -1.0, "limit": 10}
+{"funcao": "candidate_times_r2", "center": 5.0, "duration": 10.0, "radius": 2.0, "fine_step": 0.5, "limit": 1}
+{"funcao": "hamming_distance", "left": "ff", "right": "ff"}
+{"funcao": "hamming_distance", "left": "ff", "right": "00"}
+{"funcao": "hamming_distance", "left": "deadbeef", "right": "deadbeef"}
+{"funcao": "hamming_distance", "left": "deadbeef", "right": "deadbeee"}
+{"funcao": "hamming_distance", "left": "1", "right": "2"}
+{"funcao": "hamming_distance", "left": "ab", "right": "abc"}
+{"funcao": "hamming_distance", "left": "", "right": ""}
+{"funcao": "hamming_distance", "left": "zz", "right": "ff"}
+{"funcao": "hamming_distance", "left": "0x10", "right": "0x11"}
+{"funcao": "hamming_distance", "left": "abc", "right": 123}
+{"funcao": "histogram_similarity", "left": [0.1, 0.2, 0.3], "right": [0.1, 0.2, 0.3]}
+{"funcao": "histogram_similarity", "left": [0.5, 0.5], "right": [1.0, 0.0]}
+{"funcao": "histogram_similarity", "left": [1.5, 0.5], "right": [1.0, 1.0]}
+{"funcao": "histogram_similarity", "left": [], "right": []}
+{"funcao": "histogram_similarity", "left": [0.1], "right": [0.1, 0.2]}
+{"funcao": "histogram_similarity", "left": [-0.5, 2.0], "right": [0.5, 1.5]}
+{"funcao": "histogram_similarity", "left": [0.25, 0.25, 0.25, 0.25], "right": [0.0, 1.0, 0.0, 0.0]}
+{"funcao": "histogram_similarity", "left": [0.1, 0.2], "right": "abc"}
+{"funcao": "histogram_similarity", "left": [0.0], "right": [0.0]}
+{"funcao": "entropy", "values": [0, 15, 16, 255]}
+{"funcao": "entropy", "values": []}
+{"funcao": "entropy", "values": [255, 255, 255, 255]}
+{"funcao": "entropy", "values": [0, 1, 2, 3]}
+{"funcao": "entropy", "values": [16, 31, 32, 47, 48, 63, 64, 79, 80, 95, 96, 111, 112, 127, 128, 143, 144, 159, 160, 175, 176, 191, 192, 207, 208, 223, 224, 239, 240, 255]}
+{"funcao": "entropy", "values": [-16, -1]}
+{"funcao": "entropy", "values": [256, 300]}
+{"funcao": "entropy", "values": [128, 128, 128, 129]}
+{"funcao": "entropy", "values": [0, 0, 255]}
+{"funcao": "entropy", "values": [1.5, 2.5]}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "right": {"width": 640, "height": 480, "brightness": 20.0, "contrast": 10.0, "dark_clip": 0.5, "bright_clip": 0.0, "laplacian_variance": 1.0, "edge_density": 0.9, "entropy": 1.0, "score": 0.1, "reject_reasons": ["dark"], "dhash": "0000000000000000", "histogram": [0.9, 0.1]}, "hash_distance": 0, "histogram_threshold": 1.0}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbee0", "histogram": [0.1, 0.9]}, "hash_distance": 6}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "hash_distance": -1}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "histogram_threshold": 1.5}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.8, 0.8]}, "histogram_threshold": 0.94}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "ffff", "histogram": [1.0]}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "ff00", "histogram": [1.0]}, "hash_distance": 8}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": []}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": []}, "histogram_threshold": 0.0}
+{"funcao": "are_near_duplicates", "left": {}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}}
+{"funcao": "are_near_duplicates", "left": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9], "extra": "campo desconhecido"}, "right": {"width": 1920, "height": 1080, "brightness": 100.0, "contrast": 50.0, "dark_clip": 0.0, "bright_clip": 0.0, "laplacian_variance": 10.0, "edge_density": 0.1, "entropy": 4.0, "score": 0.9, "reject_reasons": [], "dhash": "deadbeefdeadbeef", "histogram": [0.1, 0.9]}}
+{"funcao": "has_cjk", "text": "olá mundo"}
+{"funcao": "has_cjk", "text": "前置条件"}
+{"funcao": "has_cjk", "text": "必要的工具"}
+{"funcao": "has_cjk", "text": "cat"}
+{"funcao": "has_cjk", "text": ""}
+{"funcao": "has_cjk", "text": "mix 你好"}
+{"funcao": "has_cjk", "text": "カタカナ"}
+{"funcao": "has_cjk", "text": "한국어"}
+{"funcao": "has_cjk", "text": "キ"}
+{"funcao": "has_cjk", "text": "⺀"}
+{"funcao": "has_cjk", "text": "⹿"}
+{"funcao": "has_cjk", "text": "〿"}
+{"funcao": "has_cjk", "text": "぀"}
+{"funcao": "has_cjk", "text": "﫿"}
+{"funcao": "has_cjk", "text": "＀"}
+{"funcao": "has_cjk", "text": "emoji 😀 ok"}
+{"funcao": "has_cjk", "text": 123}
+{"funcao": "section_labels", "language": "zh"}
+{"funcao": "section_labels", "language": "zh-CN"}
+{"funcao": "section_labels", "language": "zh_TW"}
+{"funcao": "section_labels", "language": "en"}
+{"funcao": "section_labels", "language": "pt-BR"}
+{"funcao": "section_labels", "language": ""}
+{"funcao": "section_labels", "language": "z"}
+{"funcao": "section_labels", "language": "ZH"}
+{"funcao": "section_labels", "language": "Zhtw"}
+{"funcao": "section_labels", "language": "fr"}
+{"funcao": "section_labels", "language": null}
+{"funcao": "section_labels", "language": 42}
+{"funcao": "all_text", "draft": {"title": "Como consertar uma torneira", "overview": "Guia rápido para consertar uma torneira pingando.", "steps": [{"id": 1, "title": "Feche o registro", "instruction": "Feche o registro de água antes de começar.", "details": ["Use luvas", "Desligue a energia"], "caption": "Registro fechado"}, {"id": 2, "title": "Troque a borracha", "instruction": "Desaparafuse e troque a borracha desgastada.", "details": [], "caption": ""}], "prerequisites": ["Chave inglesa"], "tools": ["Chave inglesa", "Nova borracha"], "safety": ["Cuidado com água quente"], "common_mistakes": ["Apertar demais"], "closing": "Pronto, teste a torneira."}}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": [], "caption": ""}], "prerequisites": [], "tools": [], "safety": [], "common_mistakes": [], "closing": ""}}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": []}}
+{"funcao": "all_text", "draft": {"title": "", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": [], "caption": ""}]}}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 0, "title": "S", "instruction": "I", "details": [], "caption": ""}]}}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": [], "caption": ""}, {"id": 3, "title": "S2", "instruction": "I2", "details": [], "caption": ""}]}}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": [], "caption": ""}]}, "extra": "desconhecido"}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": ["d1", "d2"], "caption": "C"}], "closing": "Fim"}}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": [], "caption": ""}]}}
+{"funcao": "all_text", "draft": "não é um objeto"}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I", "details": [], "caption": ""}], "prerequisites": "não é lista"}}
+{"funcao": "all_text", "draft": {"title": "T", "overview": "O", "steps": [{"id": 1, "title": "S", "instruction": "I"}]}}
