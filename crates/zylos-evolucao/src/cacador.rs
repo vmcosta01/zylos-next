@@ -843,9 +843,10 @@ pub fn texto_para_juiz(raiz: &Path, hash: &str, achado: &Achado) -> Result<Strin
 /// Monta a lista de crates da noite: os de `ordem` que têm testes, na ordem de `ordem`,
 /// depois os demais em ordem alfabética; cortado em `limite`.
 fn selecionar_crates(ordem: &[String], com_testes: &[String], limite: usize) -> Vec<String> {
+    let mut vistos = std::collections::BTreeSet::new();
     let mut escolhidos: Vec<String> = ordem
         .iter()
-        .filter(|c| com_testes.contains(c))
+        .filter(|c| com_testes.contains(c) && vistos.insert(c.as_str()))
         .cloned()
         .collect();
     let mut demais: Vec<String> = com_testes
@@ -962,9 +963,10 @@ pub async fn cacar(
                 motivo: "limite de achados por crate".into(),
             });
         }
-        for a in achados.into_iter().take(cfg.achados_por_crate) {
+        let julgar: Vec<Achado> = achados.into_iter().take(cfg.achados_por_crate).collect();
+        for (pos_j, a) in julgar.iter().enumerate() {
             let hash = a.hash();
-            if let Err(e) = conferir_afirmacoes(raiz, &a, checador) {
+            if let Err(e) = conferir_afirmacoes(raiz, a, checador) {
                 r.descartados.push(NaoRodou {
                     etapa: format!("achado:{hash}"),
                     motivo: e,
@@ -972,7 +974,7 @@ pub async fn cacar(
                 continue;
             }
             let etapa_juiz = format!("juiz:{hash}");
-            let texto_juiz = match texto_para_juiz(raiz, &hash, &a) {
+            let texto_juiz = match texto_para_juiz(raiz, &hash, a) {
                 Ok(t) => t,
                 Err(e) => {
                     if repeticoes.registrar(&e) {
@@ -984,6 +986,12 @@ pub async fn cacar(
                         motivo: e,
                     });
                     if parou {
+                        for resto in julgar.iter().skip(pos_j + 1) {
+                            r.nao_rodou.push(NaoRodou {
+                                etapa: format!("achado:{}", resto.hash()),
+                                motivo: "parou por erro repetido".into(),
+                            });
+                        }
                         break;
                     }
                     continue;
@@ -1014,6 +1022,12 @@ pub async fn cacar(
                         motivo,
                     });
                     if parou {
+                        for resto in julgar.iter().skip(pos_j + 1) {
+                            r.nao_rodou.push(NaoRodou {
+                                etapa: format!("achado:{}", resto.hash()),
+                                motivo: "parou por erro repetido".into(),
+                            });
+                        }
                         break;
                     }
                     None
@@ -1021,7 +1035,7 @@ pub async fn cacar(
             };
             r.julgados.push(AchadoJulgado {
                 hash,
-                achado: a,
+                achado: a.clone(),
                 veredito,
             });
         }
@@ -2051,5 +2065,30 @@ mod testes_t6c2 {
             .nao_rodou
             .iter()
             .any(|n| n.etapa == "crate:crates/b" && n.motivo.contains("o modelo caiu")));
+    }
+}
+
+#[cfg(test)]
+mod testes_revisao_t6 {
+    use super::*;
+
+    #[test]
+    fn crate_repetido_na_ordem_entra_uma_vez() {
+        let ordem: Vec<String> = ["crates/a", "crates/a", "crates/b"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let com: Vec<String> = ["crates/a", "crates/b", "crates/c"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            selecionar_crates(&ordem, &com, 2),
+            vec!["crates/a", "crates/b"]
+        );
+        assert_eq!(
+            selecionar_crates(&ordem, &com, 9),
+            vec!["crates/a", "crates/b", "crates/c"]
+        );
     }
 }
