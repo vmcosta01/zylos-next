@@ -51,6 +51,14 @@ memoria_mb = 64
 [recursos]
 skills = ["skills/a"]
 
+[[comando]]
+nome = "hora"
+descricao = "Diz a hora"
+
+[[ferramenta]]
+nome = "clima.agora"
+descricao = "Clima de agora"
+
 [[gancho]]
 nome = "g1"
 evento = "inicio_turno"

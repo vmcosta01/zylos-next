@@ -5,10 +5,22 @@ autor = "zylos"
 descricao = "Exemplo: barra apagar arquivos, esconde senhas da mensagem e conta eventos."
 wasm = "mod.wasm"
 
+[[comando]]
+nome = "oi"
+descricao = "Responde oi para o texto dado"
+
+[[ferramenta]]
+nome = "guarda.contar"
+descricao = "Diz quantos eventos o mod guarda já recebeu"
+esquema = '{"type":"object","properties":{}}'
+
 [permissoes]
 rede = ["exemplo.com"]
 ler = ["mod:dados"]
 estado = true
+tela = ["status"]
+comandos = ["oi"]
+ferramentas = ["guarda.contar"]
 
 [[gancho]]
 nome = "nao apagar"

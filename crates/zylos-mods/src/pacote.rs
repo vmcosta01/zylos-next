@@ -31,6 +31,31 @@ const EVENTOS_COM_FERRAMENTAS: &[&str] = &[
 
 const LUGARES_TELA: &[&str] = &["painel", "faixa", "status", "aviso", "pensando"];
 
+/// Descrição de um comando declarado em `[[comando]]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComandoMod {
+    pub nome: String,
+    #[serde(default)]
+    pub descricao: String,
+}
+
+/// Descrição de uma ferramenta declarada em `[[ferramenta]]`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FerramentaMod {
+    pub nome: String,
+    /// Descrição obrigatória, não vazia, até 500 caracteres.
+    pub descricao: String,
+    /// JSON Schema dos argumentos, em texto JSON (objeto com "type": "object").
+    #[serde(default = "esquema_padrao")]
+    pub esquema: String,
+}
+
+fn esquema_padrao() -> String {
+    "{\"type\":\"object\",\"properties\":{}}".to_string()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pacote {
@@ -49,6 +74,10 @@ pub struct Pacote {
     pub recursos: Recursos,
     #[serde(default)]
     pub gancho: Vec<GanchoMod>,
+    #[serde(default)]
+    pub comando: Vec<ComandoMod>,
+    #[serde(default)]
+    pub ferramenta: Vec<FerramentaMod>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -135,6 +164,88 @@ impl Pacote {
         self.permissoes.validar()?;
         validar_recursos(&self.recursos)?;
         validar_ganchos(&self.gancho)?;
+        self.validar_comandos_ferramentas()?;
+        Ok(())
+    }
+
+    /// Confere os blocos `[[comando]]` e `[[ferramenta]]` contra as permissões.
+    fn validar_comandos_ferramentas(&self) -> Result<(), ErroPacote> {
+        let mut comandos_vistos: BTreeSet<String> = BTreeSet::new();
+        for c in &self.comando {
+            if !self.permissoes.comandos.iter().any(|p| p == &c.nome) {
+                return Err(ErroPacote::Invalido(format!(
+                    "o comando /{} não está nas permissões",
+                    c.nome
+                )));
+            }
+            if !comandos_vistos.insert(c.nome.clone()) {
+                return Err(ErroPacote::Invalido(format!(
+                    "comando '{}' repetido",
+                    c.nome
+                )));
+            }
+            if c.descricao.chars().count() > 200 {
+                return Err(ErroPacote::Invalido(format!(
+                    "descrição do comando '{}' passa de 200 caracteres",
+                    c.nome
+                )));
+            }
+        }
+
+        let mut ferramentas_vistas: BTreeSet<String> = BTreeSet::new();
+        for f in &self.ferramenta {
+            if !self.permissoes.ferramentas.iter().any(|p| p == &f.nome) {
+                return Err(ErroPacote::Invalido(format!(
+                    "a ferramenta {} não está nas permissões",
+                    f.nome
+                )));
+            }
+            if !ferramentas_vistas.insert(f.nome.clone()) {
+                return Err(ErroPacote::Invalido(format!(
+                    "ferramenta '{}' repetida",
+                    f.nome
+                )));
+            }
+            if f.descricao.is_empty() {
+                return Err(ErroPacote::Invalido(format!(
+                    "a ferramenta {} tem descrição vazia",
+                    f.nome
+                )));
+            }
+            if f.descricao.chars().count() > 500 {
+                return Err(ErroPacote::Invalido(format!(
+                    "descrição da ferramenta {} passa de 500 caracteres",
+                    f.nome
+                )));
+            }
+            let esquema: serde_json::Value = serde_json::from_str(&f.esquema).map_err(|_| {
+                ErroPacote::Invalido(format!(
+                    "a ferramenta {} tem esquema que não é JSON válido",
+                    f.nome
+                ))
+            })?;
+            if !esquema.is_object() {
+                return Err(ErroPacote::Invalido(format!(
+                    "a ferramenta {} tem esquema que não é um objeto",
+                    f.nome
+                )));
+            }
+            if esquema.get("type").and_then(|t| t.as_str()) != Some("object") {
+                return Err(ErroPacote::Invalido(format!(
+                    "a ferramenta {} precisa de esquema com \"type\": \"object\"",
+                    f.nome
+                )));
+            }
+        }
+
+        for nome in &self.permissoes.ferramentas {
+            if !ferramentas_vistas.contains(nome) {
+                return Err(ErroPacote::Invalido(format!(
+                    "falta descrever a ferramenta {}",
+                    nome
+                )));
+            }
+        }
         Ok(())
     }
 }
@@ -568,5 +679,79 @@ versao = 1
         assert_eq!(a.hash(), b.hash());
         a.comandos.push("hora".into());
         assert_ne!(a.hash(), b.hash());
+    }
+}
+
+#[cfg(test)]
+mod testes_comando {
+    use super::*;
+
+    fn toml_comando(descricao: &str) -> String {
+        format!(
+            "api = 1\nnome = \"exemplo\"\nversao = 1\nwasm = \"mod.wasm\"\n\
+             [permissoes]\ncomandos = [\"oi\"]\nferramentas = [\"grupo.acao\"]\n\n\
+             [[comando]]\nnome = \"oi\"\ndescricao = \"{}\"\n\n\
+             [[ferramenta]]\nnome = \"grupo.acao\"\ndescricao = \"faz a acao\"\n",
+            descricao
+        )
+    }
+
+    #[test]
+    fn aceita_comando_e_ferramenta_validos() {
+        let texto = toml_comando("diz oi");
+        let p = ler_pacote(&texto).expect("deveria ser válido");
+        assert_eq!(p.comando.len(), 1);
+        assert_eq!(p.ferramenta.len(), 1);
+        assert_eq!(
+            p.ferramenta[0].esquema,
+            "{\"type\":\"object\",\"properties\":{}}"
+        );
+    }
+
+    #[test]
+    fn rejeita_ferramenta_fora_das_permissoes() {
+        let texto =
+            toml_comando("diz oi").replace("nome = \"grupo.acao\"", "nome = \"outro.acao\"");
+        let erro = ler_pacote(&texto).expect_err("deveria falhar");
+        assert!(
+            matches!(erro, ErroPacote::Invalido(ref m) if m.contains("não está nas permissões"))
+        );
+    }
+
+    #[test]
+    fn rejeita_ferramenta_sem_descricao() {
+        let mut texto = toml_comando("diz oi");
+        texto = texto.replace("descricao = \"faz a acao\"\n", "");
+        let erro = ler_pacote(&texto).expect_err("deveria falhar");
+        // Sem o campo, o TOML nem é lido (campo obrigatório).
+        assert!(
+            matches!(erro, ErroPacote::Ilegivel(_)),
+            "erro inesperado: {:?}",
+            erro
+        );
+    }
+
+    #[test]
+    fn rejeita_esquema_que_nao_e_objeto() {
+        let mut texto = toml_comando("diz oi");
+        texto.push_str("esquema = \"[1,2]\"\n");
+        let erro = ler_pacote(&texto).expect_err("deveria falhar");
+        assert!(
+            matches!(erro, ErroPacote::Invalido(ref m) if m.contains("não é um objeto")),
+            "erro inesperado: {:?}",
+            erro
+        );
+    }
+
+    #[test]
+    fn rejeita_esquema_com_type_string() {
+        let mut texto = toml_comando("diz oi");
+        texto.push_str("esquema = \"{\\\"type\\\":\\\"string\\\"}\"\n");
+        let erro = ler_pacote(&texto).expect_err("deveria falhar");
+        assert!(
+            matches!(erro, ErroPacote::Invalido(ref m) if m.contains("type")),
+            "erro inesperado: {:?}",
+            erro
+        );
     }
 }

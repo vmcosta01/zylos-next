@@ -14,6 +14,12 @@ use crate::pacote;
 use zylos_assinatura::{Confianca, Vistos};
 use zylos_ganchos::{Entrada, Evento, ExecutorWasm, Gancho, Tipo};
 
+mod acoes;
+pub use acoes::{
+    desligados, gravar_desligados, nativo_ligado, nativos, ComandoInfo, FerramentaInfo, Nativo,
+    StatusMod, ARQUIVO_DESLIGADOS, NATIVOS,
+};
+
 pub struct Opcoes {
     pub casa: PathBuf,
     pub projeto: Option<PathBuf>,
@@ -123,6 +129,9 @@ impl Gerente {
             }
             todos.insert(nome, (pasta, Escopo::Projeto));
         }
+
+        let lista_desligados = desligados(&o.casa);
+        todos.retain(|nome, _| !lista_desligados.contains(nome.as_str()));
 
         let caminho_confianca = o.casa.join("mods-chaves.txt");
         let caminho_vistos = o.casa.join("mods-vistos.json");
@@ -319,6 +328,9 @@ impl Gerente {
             }
             todos.insert(nome, (pasta, Escopo::Projeto));
         }
+
+        let lista_desligados = desligados(&self.opcoes.casa);
+        todos.retain(|nome, _| !lista_desligados.contains(nome.as_str()));
 
         let caminho_confianca = self.opcoes.casa.join("mods-chaves.txt");
         let caminho_vistos = self.opcoes.casa.join("mods-vistos.json");
