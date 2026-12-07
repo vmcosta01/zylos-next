@@ -129,7 +129,10 @@ fn cerebro_do_bot(nome: &str) -> Result<Arc<dyn Cerebro>, Box<dyn Error>> {
     let bot = zylos_pensar::preparar(&cfg, &|n| std::env::var(n).ok(), nome)
         .map_err(|e| format!("não preparou o bot {nome}: {e}"))?;
     println!("({nome}: {}/{})", bot.provedor.nome, bot.modelo);
-    Ok(Arc::new(CerebroProvedor::novo(reqwest::Client::new(), &bot)))
+    Ok(Arc::new(CerebroProvedor::novo(
+        reqwest::Client::new(),
+        &bot,
+    )))
 }
 
 /// Pede ao juiz 8 casos para a skill (duas tentativas) e guarda em `arquivo`.
