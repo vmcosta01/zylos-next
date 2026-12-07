@@ -840,6 +840,25 @@ pub fn texto_para_juiz(raiz: &Path, hash: &str, achado: &Achado) -> Result<Strin
     Ok(saida)
 }
 
+/// Monta a lista de crates da noite: os de `ordem` que têm testes, na ordem de `ordem`,
+/// depois os demais em ordem alfabética; cortado em `limite`.
+fn selecionar_crates(ordem: &[String], com_testes: &[String], limite: usize) -> Vec<String> {
+    let mut escolhidos: Vec<String> = ordem
+        .iter()
+        .filter(|c| com_testes.contains(c))
+        .cloned()
+        .collect();
+    let mut demais: Vec<String> = com_testes
+        .iter()
+        .filter(|c| !ordem.contains(c))
+        .cloned()
+        .collect();
+    demais.sort();
+    escolhidos.extend(demais);
+    escolhidos.truncate(limite);
+    escolhidos
+}
+
 /// Uma noite de caçada. Nunca devolve erro: tudo vira relatório (gravado pelo chamador).
 ///
 /// 1. `cfg.validar()`; falhou = `sem_cacada`.
@@ -859,18 +878,177 @@ pub async fn cacar(
     juiz: &dyn Cerebro,
     checador: &dyn Checador,
 ) -> RelatorioCacada {
-    let _ = (
+    if let Err(e) = cfg.validar() {
+        return RelatorioCacada::sem_cacada(dia, cfg, e);
+    }
+    let com_testes = crates_com_testes(raiz);
+    if com_testes.is_empty() {
+        return RelatorioCacada::sem_cacada(dia, cfg, "nenhum crate com testes");
+    }
+    let selecionados = selecionar_crates(ordem, &com_testes, cfg.crates_por_noite);
+    let mut r = RelatorioCacada {
         dia,
-        cfg,
-        raiz,
-        ordem,
-        cacador,
-        juiz,
-        checador,
-        Mensagem::usuario(String::new()),
-    );
-    let _ = Sha256::new();
-    todo!("T6")
+        cacou: false,
+        motivo: None,
+        modelo_cacador: cfg.modelo_cacador.clone(),
+        modelo_juiz: cfg.modelo_juiz.clone(),
+        crates: selecionados.clone(),
+        julgados: vec![],
+        descartados: vec![],
+        nao_rodou: vec![],
+        parou_por_repeticao: false,
+    };
+    let mut repeticoes = Repeticoes::default();
+    let mut parou = false;
+    let mut indice_parado: Option<usize> = None;
+    for (indice, crate_) in selecionados.iter().enumerate() {
+        let etapa = format!("crate:{crate_}");
+        let texto = match texto_do_crate(raiz, crate_, 120_000) {
+            Ok(t) => t,
+            Err(e) => {
+                if repeticoes.registrar(&e) {
+                    parou = true;
+                    indice_parado = Some(indice);
+                }
+                r.nao_rodou.push(NaoRodou { etapa, motivo: e });
+                if parou {
+                    break;
+                }
+                continue;
+            }
+        };
+        let resposta = cacador
+            .pensar(SISTEMA_CACADOR, &[Mensagem::usuario(texto)], &[])
+            .await;
+        let texto_resposta = match resposta {
+            Ok(rc) => rc.texto(),
+            Err(e) => {
+                let motivo = format!("{e:?}");
+                if repeticoes.registrar(&motivo) {
+                    parou = true;
+                    indice_parado = Some(indice);
+                }
+                r.nao_rodou.push(NaoRodou { etapa, motivo });
+                if parou {
+                    break;
+                }
+                continue;
+            }
+        };
+        let (achados, descartados) = match ler_achados(&texto_resposta, crate_) {
+            Ok(t) => t,
+            Err(e) => {
+                if repeticoes.registrar(&e) {
+                    parou = true;
+                    indice_parado = Some(indice);
+                }
+                r.nao_rodou.push(NaoRodou { etapa, motivo: e });
+                if parou {
+                    break;
+                }
+                continue;
+            }
+        };
+        r.cacou = true;
+        for d in descartados {
+            r.descartados.push(NaoRodou {
+                etapa: format!("achado:{crate_}#{}", d.posicao),
+                motivo: d.motivo,
+            });
+        }
+        for (posicao, _) in achados.iter().enumerate().skip(cfg.achados_por_crate) {
+            r.nao_rodou.push(NaoRodou {
+                etapa: format!("achado:{crate_}#{posicao}"),
+                motivo: "limite de achados por crate".into(),
+            });
+        }
+        for a in achados.into_iter().take(cfg.achados_por_crate) {
+            let hash = a.hash();
+            if let Err(e) = conferir_afirmacoes(raiz, &a, checador) {
+                r.descartados.push(NaoRodou {
+                    etapa: format!("achado:{hash}"),
+                    motivo: e,
+                });
+                continue;
+            }
+            let etapa_juiz = format!("juiz:{hash}");
+            let texto_juiz = match texto_para_juiz(raiz, &hash, &a) {
+                Ok(t) => t,
+                Err(e) => {
+                    if repeticoes.registrar(&e) {
+                        parou = true;
+                        indice_parado = Some(indice);
+                    }
+                    r.nao_rodou.push(NaoRodou {
+                        etapa: etapa_juiz,
+                        motivo: e,
+                    });
+                    if parou {
+                        break;
+                    }
+                    continue;
+                }
+            };
+            let resposta_juiz = juiz
+                .pensar(SISTEMA_JUIZ, &[Mensagem::usuario(texto_juiz)], &[])
+                .await;
+            let veredito = match resposta_juiz {
+                Ok(rc) => match ler_veredito(&rc.texto(), &hash) {
+                    Ok(v) => Some(v),
+                    Err(e) => {
+                        r.nao_rodou.push(NaoRodou {
+                            etapa: etapa_juiz,
+                            motivo: e,
+                        });
+                        None
+                    }
+                },
+                Err(e) => {
+                    let motivo = format!("{e:?}");
+                    if repeticoes.registrar(&motivo) {
+                        parou = true;
+                        indice_parado = Some(indice);
+                    }
+                    r.nao_rodou.push(NaoRodou {
+                        etapa: etapa_juiz,
+                        motivo,
+                    });
+                    if parou {
+                        break;
+                    }
+                    None
+                }
+            };
+            r.julgados.push(AchadoJulgado {
+                hash,
+                achado: a,
+                veredito,
+            });
+        }
+        if parou {
+            break;
+        }
+    }
+    if parou {
+        r.parou_por_repeticao = true;
+        if let Some(i) = indice_parado {
+            for c in selecionados.iter().skip(i + 1) {
+                r.nao_rodou.push(NaoRodou {
+                    etapa: format!("crate:{c}"),
+                    motivo: "parou por erro repetido".into(),
+                });
+            }
+        }
+    }
+    if !r.cacou {
+        let motivo = r
+            .nao_rodou
+            .first()
+            .map(|n| n.motivo.clone())
+            .unwrap_or_else(|| "nenhum crate pôde ser caçado".into());
+        r.motivo = Some(format!("nenhum crate caçado: {motivo}"));
+    }
+    r
 }
 
 #[cfg(test)]
