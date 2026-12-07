@@ -19,6 +19,7 @@ serde_json = { workspace = true }
 toml = "0.8"
 thiserror = { workspace = true }
 sha2 = { workspace = true }
+wit-component = "0.247"
 hex = "0.4"
 
 [dev-dependencies]

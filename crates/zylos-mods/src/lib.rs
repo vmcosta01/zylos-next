@@ -12,6 +12,8 @@
 
 pub mod aprovacao;
 pub mod caixa;
+pub mod catalogo;
+pub mod criar;
 pub mod gerente;
 pub mod pacote;
 pub mod recursos;
