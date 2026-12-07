@@ -21,22 +21,10 @@ fn get_opt<'a>(opts: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
 }
 
 fn np_percentile_linear(sorted: &[f64], p: f64) -> f64 {
-    let n = sorted.len();
-    if n == 0 {
+    if sorted.is_empty() {
         return 0.0;
     }
-    if n == 1 {
-        return sorted[0];
-    }
-    let pos = (p / 100.0) * ((n - 1) as f64);
-    let lo = pos.floor() as usize;
-    let hi = pos.ceil() as usize;
-    let frac = pos - lo as f64;
-    if lo == hi || hi >= n {
-        sorted[lo.min(n - 1)]
-    } else {
-        sorted[lo] * (1.0 - frac) + sorted[hi] * frac
-    }
+    crate::voxels::percentil(sorted, p)
 }
 
 pub fn resolve_intensity(d: &Map<String, Value>) -> Result<Value, PyErr> {

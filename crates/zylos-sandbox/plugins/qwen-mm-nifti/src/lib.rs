@@ -10,14 +10,25 @@ wit_bindgen::generate!({
 
 #[path = "../../comum/py.rs"]
 mod py;
+mod afim;
+mod cabecalho;
+mod arrayprint;
 mod fatias;
 mod intensidade;
+mod leitor;
+mod orientacao;
+mod render;
+mod texto;
+mod voxels;
 
 use serde_json::{json, Map, Value};
 
 struct Plugin;
 
 fn rodar(d: &Map<String, Value>) -> Result<Value, py::PyErr> {
+    if d.contains_key("limite_exato") || d.contains_key("max_amostras") {
+        render::limites(d)?;
+    }
     match d.get("funcao").and_then(Value::as_str) {
         Some("resolve_slice_indices") => fatias::resolve_slice_indices(d),
         Some("sample_stride") => fatias::passo_amostragem(d),
@@ -25,6 +36,8 @@ fn rodar(d: &Map<String, Value>) -> Result<Value, py::PyErr> {
         Some("resolve_intensity") => intensidade::resolve_intensity(d),
         Some("intensity_text") => intensidade::intensity_text(d),
         Some("format_number") => intensidade::format_number(d),
+        Some("metadados") => render::metadados(d),
+        Some("render") => render::render(d),
         _ => Err(py::err(
             "FuncaoDesconhecidaError",
             format!(
