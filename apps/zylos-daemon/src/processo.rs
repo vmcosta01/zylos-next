@@ -390,10 +390,19 @@ mod tests {
             std::fs::set_permissions(&fake_gateway, perms).ok();
         }
 
-        let mut child = Command::new(&fake_gateway)
-            .arg("30")
-            .spawn()
-            .expect("falha ao iniciar zylos-gateway simulado");
+        // Outro teste pode fazer fork enquanto a cópia ainda está aberta para escrita; aí o
+        // exec dá "Text file busy" (ETXTBSY) por um instante. Tenta de novo algumas vezes.
+        let mut tentativas = 0;
+        let mut child = loop {
+            match Command::new(&fake_gateway).arg("30").spawn() {
+                Ok(c) => break c,
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tentativas < 20 => {
+                    tentativas += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => panic!("falha ao iniciar zylos-gateway simulado: {e}"),
+            }
+        };
 
         let pid = child.id();
 
