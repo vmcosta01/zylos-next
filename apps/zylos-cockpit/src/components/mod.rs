@@ -41,6 +41,8 @@ pub mod assimilador_panel;
 pub mod comandos_contexto;
 pub mod evolucao_panel;
 pub mod ganchos_painel;
+pub mod mods_painel;
+pub mod mods_telas;
 pub mod lazy_roster;
 pub mod memory_timeline;
 pub mod personalities_panel;

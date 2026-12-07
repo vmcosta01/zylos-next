@@ -78,6 +78,7 @@ pub fn PainelPreferencias() -> impl IntoView {
             <Secao titulo="Busca na web"><ConfigBusca /></Secao>
             <Secao titulo="Execução de código"><ConfigExecutores /></Secao>
             <Secao titulo="Regras automáticas (ganchos)"><super::ganchos_painel::ConfigGanchos /></Secao>
+            <Secao titulo="Mods"><super::mods_painel::ConfigMods /></Secao>
             {desktop.then(|| view! { <PreferenciasDoDesktop /> })}
             {desktop.then(|| view! {
                 <Secao titulo="Celular">
