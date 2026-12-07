@@ -118,15 +118,12 @@ fn unidades(xyzt: i64) -> (String, String) {
 
 fn zooms(c: &crate::cabecalho::Cru) -> Vec<f64> {
     let ndim = c.dim[0];
-    if ndim == 0 {
-        return vec![1.0];
-    }
     (1..=ndim as usize).map(|i| c.pixdim[i]).collect()
 }
 
 fn slope_inter(c: &crate::cabecalho::Cru) -> Result<(Option<f64>, Option<f64>), PyErr> {
-    let slope = c.scl_slope as f32 as f64;
-    let inter = c.scl_inter as f32 as f64;
+    let slope = if c.n2 { c.scl_slope } else { c.scl_slope as f32 as f64 };
+    let inter = if c.n2 { c.scl_inter } else { c.scl_inter as f32 as f64 };
     if slope == 0.0 || !slope.is_finite() {
         return Ok((None, None));
     }
@@ -192,14 +189,14 @@ pub fn carregar(nome: &str, bytes: &[u8]) -> Result<Imagem, PyErr> {
     let (tipo, itemsize) = tipo_de_codigo(c.datatype)?;
     let ndim_i = c.dim[0];
     if !(3..=4).contains(&ndim_i) {
-        let forma: Vec<String> = c.dim[1..=ndim_i.max(0) as usize].iter().map(|d| d.to_string()).collect();
+        let forma: Vec<String> = c.dim[1..=(ndim_i.max(0) as usize).min(7)].iter().map(|d| d.to_string()).collect();
         return Err(py::err("ValueError", &format!(
-            "NIfTI supports 3D or 4D images, got {}D shape ({})", ndim_i, forma.join(", "))));
+            "NIfTI supports 3D or 4D images, got {}D shape {}", ndim_i, if forma.len() == 1 { format!("({},)", forma[0]) } else { format!("({})", forma.join(", ")) })));
     }
     let ndim = ndim_i as usize;
     let forma: Vec<usize> = c.dim[1..=ndim].iter().map(|&d| d as usize).collect();
-    if forma.iter().any(|&s| s < 1) {
-        let fs: Vec<String> = forma.iter().map(|s| s.to_string()).collect();
+    if c.dim[1..=ndim].iter().any(|&d| d < 1) {
+        let fs: Vec<String> = c.dim[1..=ndim].iter().map(|d| d.to_string()).collect();
         return Err(py::err("ValueError",
             &format!("NIfTI image has an empty dimension: ({})", fs.join(", "))));
     }

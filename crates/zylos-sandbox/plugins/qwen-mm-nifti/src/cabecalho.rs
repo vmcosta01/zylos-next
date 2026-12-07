@@ -41,9 +41,6 @@ fn b64_estrito(s: &str) -> Option<Vec<u8>> {
             acc &= (1 << nbits) - 1;
         }
     }
-    if nbits >= 6 {
-        return None;
-    }
     let esperado = b.len() / 4 * 3 - n_pad;
     if saida.len() != esperado {
         return None;
@@ -117,7 +114,17 @@ pub fn reconhecer(nome: &str, bytes: &[u8]) -> Result<Vec<u8>, PyErr> {
                 &format!("File {} is not a gzip file", nome),
             ));
         }
-        dados = match miniz_oxide::inflate::decompress_to_vec(&bytes[10.min(bytes.len())..]) {
+        let flg = *bytes.get(3).unwrap_or(&0);
+        let mut hpos = 10usize;
+        if flg & 4 != 0 {
+            if bytes.len() < hpos + 2 { return Err(py::err("nibabel.filebasedimages.ImageFileError", &msg_erro)); }
+            hpos += 2 + u16::from_le_bytes([bytes[hpos], bytes[hpos + 1]]) as usize;
+        }
+        if flg & 8 != 0 { while hpos < bytes.len() && bytes[hpos] != 0 { hpos += 1; } hpos += 1; }
+        if flg & 16 != 0 { while hpos < bytes.len() && bytes[hpos] != 0 { hpos += 1; } hpos += 1; }
+        if flg & 2 != 0 { hpos += 8; }
+        if hpos > bytes.len() { return Err(py::err("nibabel.filebasedimages.ImageFileError", &msg_erro)); }
+        dados = match miniz_oxide::inflate::decompress_to_vec(&bytes[hpos..]) {
             Ok(v) if !v.is_empty() => v,
             _ => match miniz_oxide::inflate::decompress_to_vec_zlib(bytes) {
                 Ok(v) if !v.is_empty() => v,
