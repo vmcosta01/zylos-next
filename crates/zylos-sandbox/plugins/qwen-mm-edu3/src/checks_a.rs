@@ -31,26 +31,26 @@ static RE_FONT_PX: OnceLock<regex::Regex> = OnceLock::new();
 static RE_CAPTION_TAG_SIZE: OnceLock<fancy_regex::Regex> = OnceLock::new();
 
 fn get_re_rule_pos() -> &'static fancy_regex::Regex {
-    RE_RULE_POS.get_or_init(|| fancy_regex::Regex::new(r"(?s)(?P<sel>[^{}]+)\{(?P<body>[^{}]*)\}").unwrap())
+    RE_RULE_POS.get_or_init(|| crate::fancy(r"(?s)(?P<sel>[^{}]+)\{(?P<body>[^{}]*)\}").unwrap())
 }
 fn get_re_caption_el_pos() -> &'static fancy_regex::Regex {
-    RE_CAPTION_EL_POS.get_or_init(|| fancy_regex::Regex::new(r#"(?i)<[^>]*class[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(['"])[^'"]*caption[^'"]*\1"#).unwrap())
+    RE_CAPTION_EL_POS.get_or_init(|| crate::fancy(r#"(?i)<[^>]*class[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(['"])[^'"]*caption[^'"]*\1"#).unwrap())
 }
 fn get_re_pos_abs() -> &'static regex::Regex {
     RE_POS_ABS.get_or_init(|| regex::Regex::new(r"(?i)position[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(absolute|fixed)").unwrap())
 }
 fn get_re_bottom() -> &'static fancy_regex::Regex {
-    RE_BOTTOM.get_or_init(|| fancy_regex::Regex::new(r"(?i)(?<![-\w])bottom[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(-?\d+(?:\.\d+)?)(px|%|em|rem|vh)").unwrap())
+    RE_BOTTOM.get_or_init(|| crate::fancy(r"(?i)(?<![-\w])bottom[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(-?\d+(?:\.\d+)?)(px|%|em|rem|vh)").unwrap())
 }
 fn get_re_top() -> &'static fancy_regex::Regex {
-    RE_TOP.get_or_init(|| fancy_regex::Regex::new(r"(?i)(?<![-\w])top[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?!auto)(-?\d+(?:\.\d+)?)(px|%|em|rem|vh)").unwrap())
+    RE_TOP.get_or_init(|| crate::fancy(r"(?i)(?<![-\w])top[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?!auto)(-?\d+(?:\.\d+)?)(px|%|em|rem|vh)").unwrap())
 }
 
 fn get_re_pad_bottom() -> &'static regex::Regex {
     RE_PAD_BOTTOM.get_or_init(|| regex::Regex::new(r"(?i)padding-bottom[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
 }
 fn get_re_pad_short() -> &'static fancy_regex::Regex {
-    RE_PAD_SHORT.get_or_init(|| fancy_regex::Regex::new(r"(?i)(?<![-\w])padding[\s\x1c-\x1f]*:[\s\x1c-\x1f]*([^;{}]+)").unwrap())
+    RE_PAD_SHORT.get_or_init(|| crate::fancy(r"(?i)(?<![-\w])padding[\s\x1c-\x1f]*:[\s\x1c-\x1f]*([^;{}]+)").unwrap())
 }
 fn get_re_calc() -> &'static regex::Regex {
     RE_CALC.get_or_init(|| regex::Regex::new(r"(?i)height[\s\x1c-\x1f]*:[\s\x1c-\x1f]*calc\([\s\x1c-\x1f]*100%[\s\x1c-\x1f]*-[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
@@ -75,13 +75,13 @@ fn get_re_scene_content_open() -> &'static regex::Regex {
 }
 
 fn get_re_rule_size() -> &'static fancy_regex::Regex {
-    RE_RULE_SIZE.get_or_init(|| fancy_regex::Regex::new(r"(?s)(?P<sel>[^{}]+)\{(?P<body>[^{}]*)\}").unwrap())
+    RE_RULE_SIZE.get_or_init(|| crate::fancy(r"(?s)(?P<sel>[^{}]+)\{(?P<body>[^{}]*)\}").unwrap())
 }
 fn get_re_font_px() -> &'static regex::Regex {
     RE_FONT_PX.get_or_init(|| regex::Regex::new(r"(?i)font-size[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
 }
 fn get_re_caption_tag_size() -> &'static fancy_regex::Regex {
-    RE_CAPTION_TAG_SIZE.get_or_init(|| fancy_regex::Regex::new(r#"(?is)<[^>]*class[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q1>['"])[^'"]*caption[^'"]*(?P=q1)[^>]*style[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q2>['"])(?P<style>[^'"]*)(?P=q2)[^>]*>"#).unwrap())
+    RE_CAPTION_TAG_SIZE.get_or_init(|| crate::fancy(r#"(?is)<[^>]*class[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q1>['"])[^'"]*caption[^'"]*(?P=q1)[^>]*style[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q2>['"])(?P<style>[^'"]*)(?P=q2)[^>]*>"#).unwrap())
 }
 
 // --- Helpers ---

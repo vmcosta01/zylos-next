@@ -25,31 +25,31 @@ static RE_ASPECT_RATIO: OnceLock<regex::Regex> = OnceLock::new();
 static RE_SIMPLE_SEL: OnceLock<regex::Regex> = OnceLock::new();
 
 fn re_svg() -> &'static fancy_regex::Regex {
-    RE_SVG.get_or_init(|| fancy_regex::Regex::new(r"(?i)<svg\b[^>]*>").unwrap())
+    RE_SVG.get_or_init(|| crate::fancy(r"(?i)<svg\b[^>]*>").unwrap())
 }
 
 fn re_viewbox() -> &'static fancy_regex::Regex {
-    RE_VIEWBOX.get_or_init(|| fancy_regex::Regex::new(r#"(?i)viewBox[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
+    RE_VIEWBOX.get_or_init(|| crate::fancy(r#"(?i)viewBox[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_id_attr() -> &'static fancy_regex::Regex {
-    RE_ID_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bid[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
+    RE_ID_ATTR.get_or_init(|| crate::fancy(r#"(?i)\bid[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_class_attr() -> &'static fancy_regex::Regex {
-    RE_CLASS_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bclass[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
+    RE_CLASS_ATTR.get_or_init(|| crate::fancy(r#"(?i)\bclass[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_style_attr() -> &'static fancy_regex::Regex {
-    RE_STYLE_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)\bstyle[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
+    RE_STYLE_ATTR.get_or_init(|| crate::fancy(r#"(?i)\bstyle[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_w_attr() -> &'static fancy_regex::Regex {
-    RE_W_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)(?<![-\w])width[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
+    RE_W_ATTR.get_or_init(|| crate::fancy(r#"(?i)(?<![-\w])width[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_h_attr() -> &'static fancy_regex::Regex {
-    RE_H_ATTR.get_or_init(|| fancy_regex::Regex::new(r#"(?i)(?<![-\w])height[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
+    RE_H_ATTR.get_or_init(|| crate::fancy(r#"(?i)(?<![-\w])height[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]+)""#).unwrap())
 }
 
 fn re_maxwidth_px() -> &'static regex::Regex {
@@ -79,7 +79,7 @@ fn decl_value(decls: &str, prop: &str) -> Option<String> {
             return Some(re.clone());
         }
         let pattern = format!(r"(?i)(?<![-\w]){}[\s\x1c-\x1f]*:[\s\x1c-\x1f]*([^;]+)", regex::escape(prop));
-        let re = fancy_regex::Regex::new(&pattern).ok()?;
+        let re = crate::fancy(&pattern).ok()?;
         cache.insert(prop.to_string(), re.clone());
         Some(re)
     })?;

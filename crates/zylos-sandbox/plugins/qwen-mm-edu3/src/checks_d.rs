@@ -76,7 +76,7 @@ fn re_css_rule(cls: &str) -> std::rc::Rc<fancy_regex::Regex> {
             .entry(cls.to_string())
             .or_insert_with(|| {
                 let pattern = format!(r"(?<![\w-])\.{}[\s\x1c-\x1f]*\{{([^}}]*)\}}", regex::escape(cls));
-                std::rc::Rc::new(fancy_regex::Regex::new(&pattern).unwrap())
+                std::rc::Rc::new(crate::fancy(&pattern).unwrap())
             })
             .clone()
     })
@@ -262,13 +262,13 @@ static RE_HEIGHT: OnceLock<fancy_regex::Regex> = OnceLock::new();
 static RE_SCALE: OnceLock<fancy_regex::Regex> = OnceLock::new();
 
 fn re_width() -> &'static fancy_regex::Regex {
-    RE_WIDTH.get_or_init(|| fancy_regex::Regex::new(r"(?i)(?<![-\w])width[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
+    RE_WIDTH.get_or_init(|| crate::fancy(r"(?i)(?<![-\w])width[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
 }
 fn re_height() -> &'static fancy_regex::Regex {
-    RE_HEIGHT.get_or_init(|| fancy_regex::Regex::new(r"(?i)(?<![-\w])height[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
+    RE_HEIGHT.get_or_init(|| crate::fancy(r"(?i)(?<![-\w])height[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(\d+(?:\.\d+)?)px").unwrap())
 }
 fn re_scale() -> &'static fancy_regex::Regex {
-    RE_SCALE.get_or_init(|| fancy_regex::Regex::new(r"(?i)scale(?:3d|X|Y)?\([\s\x1c-\x1f]*(\d+(?:\.\d+)?)").unwrap())
+    RE_SCALE.get_or_init(|| crate::fancy(r"(?i)scale(?:3d|X|Y)?\([\s\x1c-\x1f]*(\d+(?:\.\d+)?)").unwrap())
 }
 
 struct OverflowHit {

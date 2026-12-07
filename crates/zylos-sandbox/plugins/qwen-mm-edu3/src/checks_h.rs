@@ -52,24 +52,24 @@ fn svg_re() -> &'static regex::Regex {
 
 fn tag_re() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| fancy_regex::Regex::new(r"<([a-zA-Z][\w:-]*)\b([^>]*)>").unwrap())
+    RE.get_or_init(|| crate::fancy(r"<([a-zA-Z][\w:-]*)\b([^>]*)>").unwrap())
 }
 
 fn tween_re() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"\.(?:to|from|fromTo)[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(['"])(.*?)\1[\s\x1c-\x1f]*,"#).unwrap()
+        crate::fancy(r#"\.(?:to|from|fromTo)[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(['"])(.*?)\1[\s\x1c-\x1f]*,"#).unwrap()
     })
 }
 
 fn id_re() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| fancy_regex::Regex::new(r"#([\w-]+)").unwrap())
+    RE.get_or_init(|| crate::fancy(r"#([\w-]+)").unwrap())
 }
 
 fn class_re() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| fancy_regex::Regex::new(r"\.([\w-]+)").unwrap())
+    RE.get_or_init(|| crate::fancy(r"\.([\w-]+)").unwrap())
 }
 
 fn split_re() -> &'static regex::Regex {
@@ -79,7 +79,7 @@ fn split_re() -> &'static regex::Regex {
 
 fn bare_cut_re() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| fancy_regex::Regex::new(r"[\[#.]").unwrap())
+    RE.get_or_init(|| crate::fancy(r"[\[#.]").unwrap())
 }
 
 /// Padrões `(?<![\w$])prop[\s\x1c-\x1f]*:` para cada propriedade, na ordem de TRANSFORM_PROPS.
@@ -98,7 +98,7 @@ fn prop_patterns_for(props: &[&'static str]) -> Vec<(&'static str, fancy_regex::
         .iter()
         .map(|p| {
             let pat = format!(r"(?<![\w$]){}[\s\x1c-\x1f]*:", regex::escape(p));
-            (*p, fancy_regex::Regex::new(&pat).unwrap())
+            (*p, crate::fancy(&pat).unwrap())
         })
         .collect()
 }

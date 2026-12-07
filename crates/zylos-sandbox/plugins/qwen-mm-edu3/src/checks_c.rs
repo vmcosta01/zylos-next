@@ -15,25 +15,25 @@ static RE_KATEX_BAD_SEQ: OnceLock<fancy_regex::Regex> = OnceLock::new();
 
 fn re_katex_render() -> &'static fancy_regex::Regex {
     RE_KATEX_RENDER.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?s)katex\.render[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
+        crate::fancy(r#"(?s)katex\.render[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
     })
 }
 
 fn re_katex_prop() -> &'static fancy_regex::Regex {
     RE_KATEX_PROP.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?s)\b(?:tex|latex|formula|math|expr|eq)[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
+        crate::fancy(r#"(?s)\b(?:tex|latex|formula|math|expr|eq)[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?P<q>["'])(?P<v>(?:\\.|[^\\])*?)(?P=q)"#).unwrap()
     })
 }
 
 fn re_katex_lone() -> &'static fancy_regex::Regex {
     RE_KATEX_LONE.get_or_init(|| {
-        fancy_regex::Regex::new(r"(?<!\\)\\[a-zA-Z]").unwrap()
+        crate::fancy(r"(?<!\\)\\[a-zA-Z]").unwrap()
     })
 }
 
 fn re_katex_bad_seq() -> &'static fancy_regex::Regex {
     RE_KATEX_BAD_SEQ.get_or_init(|| {
-        fancy_regex::Regex::new(r"(?<!\\)\\[a-zA-Z]+").unwrap()
+        crate::fancy(r"(?<!\\)\\[a-zA-Z]+").unwrap()
     })
 }
 
@@ -47,7 +47,7 @@ fn re_style() -> &'static regex::Regex {
 }
 
 fn re_opacity0() -> &'static fancy_regex::Regex {
-    RE_OPACITY0.get_or_init(|| fancy_regex::Regex::new(r"(?i)opacity[\s\x1c-\x1f]*:[\s\x1c-\x1f]*0(?![.\d])[\s\x1c-\x1f]*(?:!important)?[\s\x1c-\x1f]*;").unwrap())
+    RE_OPACITY0.get_or_init(|| crate::fancy(r"(?i)opacity[\s\x1c-\x1f]*:[\s\x1c-\x1f]*0(?![.\d])[\s\x1c-\x1f]*(?:!important)?[\s\x1c-\x1f]*;").unwrap())
 }
 
 fn re_vis_hidden() -> &'static regex::Regex {
@@ -68,7 +68,7 @@ fn re_good() -> &'static regex::Regex {
 
 fn re_wrong() -> &'static fancy_regex::Regex {
     RE_WRONG.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?i)<div\b[^>]*?(?<![\w-])(data-src|src)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*["']([^"']*compositions/[^"']+\.html)["']"#).unwrap()
+        crate::fancy(r#"(?i)<div\b[^>]*?(?<![\w-])(data-src|src)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*["']([^"']*compositions/[^"']+\.html)["']"#).unwrap()
     })
 }
 

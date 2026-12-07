@@ -19,21 +19,21 @@ fn re_cjk() -> &'static regex::Regex {
 fn re_svg_text() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r"(?is)<(text|tspan)\b([^>]*)>(.*?)</\1>").unwrap()
+        crate::fancy(r"(?is)<(text|tspan)\b([^>]*)>(.*?)</\1>").unwrap()
     })
 }
 
 fn re_inline_ff() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?is)<[^>]*\bstyle[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q>['"])[^'"]*font-family[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?P<ff>[^;'"]+)[^'"]*(?P=q)[^>]*>(?P<txt>[^<]*)"#).unwrap()
+        crate::fancy(r#"(?is)<[^>]*\bstyle[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q>['"])[^'"]*font-family[\s\x1c-\x1f]*:[\s\x1c-\x1f]*(?P<ff>[^;'"]+)[^'"]*(?P=q)[^>]*>(?P<txt>[^<]*)"#).unwrap()
     })
 }
 
 fn re_ff_attr() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?i)font-family[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q>['"])(?P<ff>[^'"]*)(?P=q)"#).unwrap()
+        crate::fancy(r#"(?i)font-family[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(?P<q>['"])(?P<ff>[^'"]*)(?P=q)"#).unwrap()
     })
 }
 
@@ -59,7 +59,7 @@ fn re_strip_tags() -> &'static regex::Regex {
 fn re_style_block() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r"(?is)<style\b[^>]*>(.*?)</style>").unwrap()
+        crate::fancy(r"(?is)<style\b[^>]*>(.*?)</style>").unwrap()
     })
 }
 
@@ -78,7 +78,7 @@ fn re_ff_decl() -> &'static regex::Regex {
 fn re_element_with_class() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"<([a-zA-Z][\w-]*)\b([^>]*)\bclass[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(["'])([^"']*)\3([^>]*)>([^<]*)"#).unwrap()
+        crate::fancy(r#"<([a-zA-Z][\w-]*)\b([^>]*)\bclass[\s\x1c-\x1f]*=[\s\x1c-\x1f]*(["'])([^"']*)\3([^>]*)>([^<]*)"#).unwrap()
     })
 }
 
@@ -92,14 +92,14 @@ fn re_root_div() -> &'static regex::Regex {
 fn re_script_style() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r"(?is)<(script|style)\b[^>]*>.*?</\1>").unwrap()
+        crate::fancy(r"(?is)<(script|style)\b[^>]*>.*?</\1>").unwrap()
     })
 }
 
 fn re_cm_spans() -> &'static fancy_regex::Regex {
     static RE: OnceLock<fancy_regex::Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        fancy_regex::Regex::new(r#"(?is)<span\b[^>]*\bclass="[^"]*\bcm\b[^"]*"[^>]*>.*?</span>"#).unwrap()
+        crate::fancy(r#"(?is)<span\b[^>]*\bclass="[^"]*\bcm\b[^"]*"[^>]*>.*?</span>"#).unwrap()
     })
 }
 
@@ -124,11 +124,11 @@ fn frac_patterns() -> &'static [(fancy_regex::Regex, &'static str); 5] {
     static PATTERNS: OnceLock<[(fancy_regex::Regex, &'static str); 5]> = OnceLock::new();
     PATTERNS.get_or_init(|| {
         [
-            (fancy_regex::Regex::new(r"(?i)\bdfrac\b|\bdfrac\{").unwrap(), "dfrac (from \\dfrac with \\d eaten by JS)"),
-            (fancy_regex::Regex::new(r"(?i)\btfrac\b|\btfrac\{").unwrap(), "tfrac (from \\tfrac with \\t eaten by JS)"),
-            (fancy_regex::Regex::new(r"(?<!\w)frac\{").unwrap(), "frac{ (raw \\frac not rendered by KaTeX)"),
-            (fancy_regex::Regex::new(r"(?<!\w)rac\{").unwrap(), "rac{ (from \\frac with \\f eaten by JS)"),
-            (fancy_regex::Regex::new(r"\bdfrac\d").unwrap(), "dfrac+digit (e.g. dfrac12 = unrendered \\dfrac{1}{2})"),
+            (crate::fancy(r"(?i)\bdfrac\b|\bdfrac\{").unwrap(), "dfrac (from \\dfrac with \\d eaten by JS)"),
+            (crate::fancy(r"(?i)\btfrac\b|\btfrac\{").unwrap(), "tfrac (from \\tfrac with \\t eaten by JS)"),
+            (crate::fancy(r"(?<!\w)frac\{").unwrap(), "frac{ (raw \\frac not rendered by KaTeX)"),
+            (crate::fancy(r"(?<!\w)rac\{").unwrap(), "rac{ (from \\frac with \\f eaten by JS)"),
+            (crate::fancy(r"\bdfrac\d").unwrap(), "dfrac+digit (e.g. dfrac12 = unrendered \\dfrac{1}{2})"),
         ]
     })
 }
@@ -375,7 +375,7 @@ fn scan_composition_root_id(_path: &str, txt: &str) -> Vec<(usize, String)> {
 
     // Check if #cid is referenced (not followed by word char or hyphen)
     let ref_pattern = format!(r"#{}(?![\w-])", regex::escape(cid));
-    let ref_re = match fancy_regex::Regex::new(&ref_pattern) {
+    let ref_re = match crate::fancy(&ref_pattern) {
         Ok(r) => r,
         Err(_) => return hits,
     };
@@ -386,7 +386,7 @@ fn scan_composition_root_id(_path: &str, txt: &str) -> Vec<(usize, String)> {
 
     // Check standalone id="cid" not preceded by word char or hyphen
     let id_pattern = format!(r#"(?<![\w-])id[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"{}""#, regex::escape(cid));
-    let id_re = match fancy_regex::Regex::new(&id_pattern) {
+    let id_re = match crate::fancy(&id_pattern) {
         Ok(r) => r,
         Err(_) => return hits,
     };

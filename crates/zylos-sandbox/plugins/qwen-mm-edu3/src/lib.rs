@@ -75,3 +75,9 @@ impl Guest for Plugin {
 }
 
 export!(Plugin);
+
+/// fancy-regex com limite de backtracking alto: o `re` do Python não tem limite, e o
+/// padrão (1 milhão de passos) devolveria Err em entradas longas, divergindo do original.
+pub(crate) fn fancy(padrao: &str) -> Result<fancy_regex::Regex, fancy_regex::Error> {
+    fancy_regex::RegexBuilder::new(padrao).backtrack_limit(1_000_000_000).build()
+}

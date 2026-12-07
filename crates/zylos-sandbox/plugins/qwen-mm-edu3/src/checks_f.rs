@@ -24,10 +24,10 @@ static RE_TEXT_OPEN: OnceLock<regex::Regex> = OnceLock::new();
 static RE_G_OPEN: OnceLock<regex::Regex> = OnceLock::new();
 
 fn re_svg() -> &'static fancy_regex::Regex {
-    RE_SVG.get_or_init(|| fancy_regex::Regex::new(r"(?is)<svg\b[^>]*>.*?</svg>").unwrap())
+    RE_SVG.get_or_init(|| crate::fancy(r"(?is)<svg\b[^>]*>.*?</svg>").unwrap())
 }
 fn re_style_block() -> &'static fancy_regex::Regex {
-    RE_STYLE_BLOCK.get_or_init(|| fancy_regex::Regex::new(r"(?is)<style\b[^>]*>(.*?)</style>").unwrap())
+    RE_STYLE_BLOCK.get_or_init(|| crate::fancy(r"(?is)<style\b[^>]*>(.*?)</style>").unwrap())
 }
 fn re_tspan_dy() -> &'static regex::Regex {
     RE_TSPAN_DY.get_or_init(|| regex::Regex::new(r"(?i)<tspan\b[^>]*\bdy[\s\x1c-\x1f]*=").unwrap())
@@ -39,7 +39,7 @@ fn re_ws() -> &'static regex::Regex {
     RE_WS.get_or_init(|| regex::Regex::new(r"[\s\x1c-\x1f]+").unwrap())
 }
 fn re_token() -> &'static fancy_regex::Regex {
-    RE_TOKEN.get_or_init(|| fancy_regex::Regex::new(r"(?is)<g\b[^>]*>|</g[\s\x1c-\x1f]*>|<text\b[^>]*>.*?</text>").unwrap())
+    RE_TOKEN.get_or_init(|| crate::fancy(r"(?is)<g\b[^>]*>|</g[\s\x1c-\x1f]*>|<text\b[^>]*>.*?</text>").unwrap())
 }
 fn re_translate() -> &'static regex::Regex {
     RE_TRANSLATE.get_or_init(|| regex::Regex::new(r"(?i)translate\([\s\x1c-\x1f]*(-?[\d.]+)(?:[ ,]+(-?[\d.]+))?[\s\x1c-\x1f]*\)").unwrap())
@@ -48,10 +48,10 @@ fn re_nontranslate_tf() -> &'static regex::Regex {
     RE_NONTRANSLATE_TF.get_or_init(|| regex::Regex::new(r"(?i)\b(rotate|scale|matrix|skew[XY]?)[\s\x1c-\x1f]*\(").unwrap())
 }
 fn re_script() -> &'static fancy_regex::Regex {
-    RE_SCRIPT.get_or_init(|| fancy_regex::Regex::new(r"(?is)<script\b[^>]*>(.*?)</script>").unwrap())
+    RE_SCRIPT.get_or_init(|| crate::fancy(r"(?is)<script\b[^>]*>(.*?)</script>").unwrap())
 }
 fn re_tween() -> &'static fancy_regex::Regex {
-    RE_TWEEN.get_or_init(|| fancy_regex::Regex::new(r#"(?s)\.(?:to|from|fromTo)[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(['"])(.*?)\1"#).unwrap())
+    RE_TWEEN.get_or_init(|| crate::fancy(r#"(?s)\.(?:to|from|fromTo)[\s\x1c-\x1f]*\([\s\x1c-\x1f]*(['"])(.*?)\1"#).unwrap())
 }
 fn re_pos_prop() -> &'static regex::Regex {
     RE_POS_PROP.get_or_init(|| regex::Regex::new(r"(?i)translate\(|[\{,][\s\x1c-\x1f]*x[\s\x1c-\x1f]*:|[\{,][\s\x1c-\x1f]*y[\s\x1c-\x1f]*:|left[\s\x1c-\x1f]*:|top[\s\x1c-\x1f]*:").unwrap())

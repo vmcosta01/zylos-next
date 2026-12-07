@@ -33,8 +33,8 @@ fn re_full_rgba() -> &'static regex::Regex {
 
 fn re_css_class(class: &str) -> fancy_regex::Regex {
     // lookbehind: (?<![\w-])
-    fancy_regex::Regex::new(&format!(r"(?<![\w-])\.{}[\s\x1c-\x1f]*\{{([^}}]*)\}}", regex::escape(class)))
-        .unwrap_or_else(|_| fancy_regex::Regex::new(r"(?![\w-])\.\x00[\s\x1c-\x1f]*\{([^}]*)\}").unwrap())
+    crate::fancy(&format!(r"(?<![\w-])\.{}[\s\x1c-\x1f]*\{{([^}}]*)\}}", regex::escape(class)))
+        .unwrap_or_else(|_| crate::fancy(r"(?![\w-])\.\x00[\s\x1c-\x1f]*\{([^}]*)\}").unwrap())
 }
 
 fn re_css_fill() -> &'static regex::Regex {
