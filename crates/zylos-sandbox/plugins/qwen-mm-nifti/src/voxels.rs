@@ -54,13 +54,16 @@ pub fn ler_volume(img: &Imagem, volume: Option<usize>) -> Result<Vol3, PyErr> {
             if !forma4 && v != 0 {
                 return Err(py::err(
                     "IndexError",
-                    "too many indices for array",
+                    "too many indices for array: array is 3-dimensional, but 4 were indexed",
                 ));
             }
             if v >= nv {
                 return Err(py::err(
                     "IndexError",
-                    "index out of bounds for axis 3 with size",
+                    &format!(
+                        "index {} is out of bounds for axis 3 with size {}",
+                        v, nv
+                    ),
                 ));
             }
             v
@@ -85,8 +88,6 @@ pub fn ler_volume(img: &Imagem, volume: Option<usize>) -> Result<Vol3, PyErr> {
     }
     let mut v = Vec::with_capacity(n_vox);
     let be = img.big_endian;
-    let complexo = matches!(img.tipo, TipoVoxel::C64 | TipoVoxel::C128);
-    let escala_complexa = complexo && !cru_igual;
     let mut i = 0usize;
     while i < n_vox {
         let off = base + i * item;
@@ -136,7 +137,7 @@ pub fn ler_volume(img: &Imagem, volume: Option<usize>) -> Result<Vol3, PyErr> {
                 }
             }
         };
-        v.push(if complexo || !escala_complexa { x } else { x });
+        v.push(x);
         i += 1;
     }
     Ok(Vol3 { forma, v })
@@ -182,12 +183,8 @@ pub fn estatisticas(
 ) -> Estat {
     let voxel_count: u64 = (vol.forma[0] * vol.forma[1] * vol.forma[2]) as u64;
     let (slope, inter) = img.slope_inter;
-    let escalado = match (slope, inter) {
-        (None, _) => false,
-        (Some(s), i) => {
-            !(s == 1.0 && matches!(i, None | Some(0.0)))
-        }
-    };
+    let escalado =
+        !matches!(slope, None | Some(1.0)) || !matches!(inter, None | Some(0.0));
     let itemsize = if escalado {
         if eh_complexo(img.tipo) {
             16
@@ -252,6 +249,9 @@ pub fn estatisticas(
 
 pub fn percentil(ordenados: &[f64], p: f64) -> f64 {
     let n = ordenados.len();
+    if n == 0 {
+        return f64::NAN;
+    }
     let q = p / 100.0;
     let virtual_ = n as f64 * q + (1.0 + q * (-1.0)) - 1.0;
     if virtual_ >= (n - 1) as f64 {

@@ -170,7 +170,6 @@ pub fn render(d: &Map<String, Value>) -> Result<Value, PyErr> {
     let axis_default = Value::from(2);
     let axis_v = opts.get("slice_axis").unwrap_or(&axis_default);
     let source_axis: usize = match axis_v {
-        Value::Null => 0,
         v if e_int_py(v) => {
             let a = py::como_i128(v).unwrap_or(0);
             if a < 0 || a > 2 {
@@ -180,7 +179,6 @@ pub fn render(d: &Map<String, Value>) -> Result<Value, PyErr> {
         }
         _ => return Err(py::err("ValueError", "slice_axis must be 0, 1, or 2")),
     };
-    let (ornt, meta) = header_metadata(&img)?;
     let mut sm = Map::new();
     sm.insert("axis_size".into(), Value::from(img.forma[source_axis] as i64));
     sm.insert("opts".into(), Value::Object(opts.clone()));
@@ -197,6 +195,7 @@ pub fn render(d: &Map<String, Value>) -> Result<Value, PyErr> {
             .filter_map(|x| if x.is_number() { x.as_f64() } else { None })
             .collect()
     });
+    let (ornt, meta) = header_metadata(&img)?;
     let pos_ref = posicoes.as_deref();
     let volumes_opt = opt(opts, "volumes");
     let defaulted_4d = img.ndim == 4 && volumes_opt.is_none();
