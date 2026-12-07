@@ -44,17 +44,34 @@ pub fn calcular_selo(pasta: &Path) -> Result<String, String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Marca de que o separado já foi selado alguma vez: sem ela e sem selo é a primeira vez;
+/// com ela e sem selo, alguém apagou o selo.
+pub fn caminho_da_marca(p: &Pastas) -> PathBuf {
+    p.estado.join("heldout.selado")
+}
+
 /// Refaz o selo depois de uma gravação legítima (o minerador).
 pub fn selar(p: &Pastas) -> Result<String, String> {
     let s = calcular_selo(&p.heldout())?;
     std::fs::create_dir_all(&p.estado).map_err(|e| format!("{}: {e}", p.estado.display()))?;
     let c = caminho_do_selo(p);
     std::fs::write(&c, &s).map_err(|e| format!("{}: {e}", c.display()))?;
+    let m = caminho_da_marca(p);
+    std::fs::write(&m, "1").map_err(|e| format!("{}: {e}", m.display()))?;
     Ok(s)
 }
 
-/// Confere o selo antes de avaliar. Sem selo gravado e sem separado = primeira vez, ok.
-/// Sem selo mas com casos no separado = alguém pôs casos fora do minerador: recusa.
+/// `true` se a pasta não existe ou não tem nenhum `.json` (o que o selo cobre).
+fn separado_vazio(pasta: &Path) -> bool {
+    std::fs::read_dir(pasta).map_or(true, |ls| {
+        !ls.flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+    })
+}
+
+/// Confere o selo antes de avaliar. Sem selo, sem marca e sem casos = primeira vez, ok.
+/// Sem selo mas com casos no separado = alguém pôs casos fora do minerador: recusa. Sem selo
+/// mas com a marca = alguém apagou o selo (e talvez esvaziou o separado): recusa.
 pub fn conferir_selo(p: &Pastas) -> Result<(), String> {
     let atual = calcular_selo(&p.heldout())?;
     match std::fs::read_to_string(caminho_do_selo(p)) {
@@ -64,7 +81,11 @@ pub fn conferir_selo(p: &Pastas) -> Result<(), String> {
              alguém conferir"
                 .into(),
         ),
-        Err(_) if atual == calcular_selo(Path::new("/não/existe"))? => Ok(()),
+        Err(_) if caminho_da_marca(p).exists() => Err(
+            "o selo do conjunto separado (heldout) sumiu: avaliação recusada até alguém conferir"
+                .into(),
+        ),
+        Err(_) if separado_vazio(&p.heldout()) => Ok(()),
         Err(_) => Err("o conjunto separado (heldout) tem casos mas não tem selo".into()),
     }
 }
@@ -134,6 +155,51 @@ pub fn revisao_exigida(diff: &[ArquivoMudado]) -> Revisao {
     }
 }
 
+/// O2 com testes embutidos: além dos arquivos de teste, `embutidos` são arquivos de código
+/// cujo módulo de teste (`#[cfg(test)]`) teve linhas alteradas ou apagadas
+/// ([`mexe_no_modulo_de_teste`]). Também exigem revisão isolada.
+pub fn revisao_com_embutidos(diff: &[ArquivoMudado], embutidos: &[String]) -> Revisao {
+    let mut testes = match revisao_exigida(diff) {
+        Revisao::Normal => vec![],
+        Revisao::Isolada { testes } => testes,
+    };
+    testes.extend(embutidos.iter().cloned());
+    testes.sort();
+    testes.dedup();
+    if testes.is_empty() {
+        Revisao::Normal
+    } else {
+        Revisao::Isolada { testes }
+    }
+}
+
+/// `true` se o diff `-U0` de um arquivo (saída de `git diff -U0 BASE...HEAD -- arquivo`) altera
+/// ou apaga alguma linha que, na versão `base`, fica no módulo de teste: da primeira linha
+/// `#[cfg(test)]` até o fim do arquivo. Só acrescentar linhas (teste novo) não conta.
+pub fn mexe_no_modulo_de_teste(base: &str, diff_u0: &str) -> bool {
+    let Some(inicio) = base
+        .lines()
+        .position(|l| l.trim_start().starts_with("#[cfg(test)]"))
+        .map(|i| i + 1)
+    else {
+        return false;
+    };
+    diff_u0.lines().any(|l| {
+        let Some(resto) = l.strip_prefix("@@ -") else {
+            return false;
+        };
+        let antes = resto.split_whitespace().next().unwrap_or("");
+        let (a, n) = match antes.split_once(',') {
+            Some((a, n)) => (a.parse::<usize>().ok(), n.parse::<usize>().ok()),
+            None => (antes.parse::<usize>().ok(), Some(1)),
+        };
+        match (a, n) {
+            (Some(a), Some(n)) if n > 0 => a + n > inicio,
+            _ => false,
+        }
+    })
+}
+
 /// Lê a saída de `git diff --name-status` (`M\tcaminho`, `A\t...`, `D\t...`, `R100\tde\tpara`).
 pub fn diff_de_name_status(texto: &str) -> Vec<ArquivoMudado> {
     texto
@@ -201,5 +267,47 @@ mod testes {
         );
         let so_novo = diff_de_name_status("A\tcrates/a/tests/novo.rs\nM\tcrates/a/src/lib.rs\n");
         assert_eq!(revisao_exigida(&so_novo), Revisao::Normal);
+        assert_eq!(
+            revisao_com_embutidos(&so_novo, &["crates/a/src/lib.rs".into()]),
+            Revisao::Isolada {
+                testes: vec!["crates/a/src/lib.rs".into()]
+            }
+        );
+    }
+
+    #[test]
+    fn selo_apagado_depois_de_selado_e_recusado() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let p = Pastas::na_casa(dir.path());
+        // primeira vez: nada, ok
+        conferir_selo(&p)?;
+        std::fs::create_dir_all(p.heldout()).map_err(|e| e.to_string())?;
+        std::fs::write(p.heldout().join("c.json"), "{}").map_err(|e| e.to_string())?;
+        assert!(conferir_selo(&p).is_err(), "caso sem selo");
+        selar(&p)?;
+        conferir_selo(&p)?;
+        // esvazia o separado e apaga o selo: tem de recusar
+        std::fs::remove_file(p.heldout().join("c.json")).map_err(|e| e.to_string())?;
+        std::fs::remove_file(caminho_do_selo(&p)).map_err(|e| e.to_string())?;
+        assert!(conferir_selo(&p).is_err(), "selo apagado passou");
+        Ok(())
+    }
+
+    #[test]
+    fn modulo_de_teste_embutido() {
+        let base = "fn a() {}\nfn b() {}\n\n#[cfg(test)]\nmod testes {\n    #[test]\n    fn t() { assert!(a_ok()); }\n}\n";
+        // linha 7 (dentro do módulo de teste) trocada
+        assert!(mexe_no_modulo_de_teste(base, "@@ -7 +7 @@\n-x\n+y\n"));
+        // linha 7 apagada
+        assert!(mexe_no_modulo_de_teste(base, "@@ -7,1 +6,0 @@\n-x\n"));
+        // só código fora do teste mudou
+        assert!(!mexe_no_modulo_de_teste(base, "@@ -1 +1 @@\n-x\n+y\n"));
+        // teste novo acrescentado (nada removido)
+        assert!(!mexe_no_modulo_de_teste(
+            base,
+            "@@ -7,0 +8,3 @@\n+a\n+b\n+c\n"
+        ));
+        // arquivo sem módulo de teste
+        assert!(!mexe_no_modulo_de_teste("fn a() {}\n", "@@ -1 +1 @@\n"));
     }
 }

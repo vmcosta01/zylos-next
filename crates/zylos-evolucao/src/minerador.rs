@@ -216,7 +216,8 @@ pub async fn minerar(
         });
     }
     if rel.novos.iter().any(|n| n.separado) {
-        crate::trilha_d::selar(pastas)?;
+        crate::trilha_d::selar(pastas)
+            .map_err(|e| format!("gravou o separado mas não conseguiu selar: {e}"))?;
     }
     Ok(rel)
 }

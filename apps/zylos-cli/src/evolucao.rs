@@ -206,6 +206,45 @@ pub fn texto_saude(v: &Value) -> String {
     s
 }
 
+/// Arquivos `.rs` de código (não de teste) modificados cujo módulo `#[cfg(test)]` teve linhas
+/// alteradas ou apagadas em `BASE...HEAD`.
+fn testes_embutidos_mexidos(
+    base: &str,
+    diff: &[zylos_evolucao::trilha_d::ArquivoMudado],
+) -> Result<Vec<String>> {
+    use zylos_evolucao::trilha_d::{e_teste, mexe_no_modulo_de_teste, Alteracao};
+    let git = |args: &[&str]| -> Result<String> {
+        let s = std::process::Command::new("git")
+            .args(args)
+            .output()
+            .context("não deu para rodar o git")?;
+        if !s.status.success() {
+            bail!(
+                "git {} falhou: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&s.stderr).trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&s.stdout).into_owned())
+    };
+    let raiz = git(&["merge-base", base, "HEAD"])?.trim().to_string();
+    let mut achados = vec![];
+    for a in diff {
+        if a.alteracao != Alteracao::Modificado
+            || !a.caminho.ends_with(".rs")
+            || e_teste(&a.caminho)
+        {
+            continue;
+        }
+        let antes = git(&["show", &format!("{raiz}:{}", a.caminho)])?;
+        let d = git(&["diff", "-U0", &format!("{base}...HEAD"), "--", &a.caminho])?;
+        if mexe_no_modulo_de_teste(&antes, &d) {
+            achados.push(a.caminho.clone());
+        }
+    }
+    Ok(achados)
+}
+
 /// O veredito da O2 em palavras.
 pub fn texto_revisao(r: &zylos_evolucao::trilha_d::Revisao) -> String {
     match r {
@@ -331,13 +370,16 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             let diff = zylos_evolucao::trilha_d::diff_de_name_status(&String::from_utf8_lossy(
                 &saida.stdout,
             ));
-            let r = zylos_evolucao::trilha_d::revisao_exigida(&diff);
+            let embutidos = testes_embutidos_mexidos(base.trim(), &diff)?;
+            let r = zylos_evolucao::trilha_d::revisao_com_embutidos(&diff, &embutidos);
             let t = texto_revisao(&r);
             if json_saida {
                 println!("{}", serde_json::to_string_pretty(&r)?);
             } else {
                 print!("{t}");
             }
+            // `exit` não esvazia o buffer da saída: sem isto, num pipe o veredito se perde.
+            std::io::Write::flush(&mut std::io::stdout())?;
             if !r.aceita_lote() {
                 std::process::exit(2);
             }
