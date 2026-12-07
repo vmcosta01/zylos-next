@@ -1900,3 +1900,17 @@ Revisão separada (2026-12-05): o código foi escrito por modelos Anthropic; rev
 ### 2026-12-06 — F41: mods do zylos aprovados (15 itens)
 
 - 🟡 41.1 a 41.15 aprovados pelo Victor em 2026-12-06; seção F41 em `docs/PLANO-100.md` e análise em `docs/reverse-engineering/mods-claude-2026-12-06.md`. Rascunho GPTAstra, revisão Opus 5.5 (GhostCLI), conferência dos componentes citados no código. Nenhum item implementado ainda.
+
+### 2026-12-06 — #187: 19.B7 no Windows arm64 depois do lote 7
+
+- O E2E do app instalado soltava o arquivo no centro do campo do chat. Na tela pequena do runner arm64 esse ponto (656, 664) fica no canto onde o Windows mostra as notificações (as do 19.B4, que roda antes), e uma notificação por cima recusou o arrasto duas vezes no lote 7. Agora o teste confere com `WindowFromPoint` que o ponto é da janela do app e, se não for, solta em outro ponto da conversa (que aceita arquivo na janela toda desde o #125), dizendo no log o que estava por cima. Só o teste mudou.
+
+### 2026-12-07 — F41 parte 2 (P1): mods do zylos — comandos, ferramentas, status, escopos e recursos nativos desligáveis
+
+- ✅ 41.7 Comandos com barra sem modelo: `[[comando]]` no `mod.toml` (só os das permissões), `Gerente::comandos`/`rodar_comando` (aceita `/x` e `/mod:x`; nome repetido em dois mods pede o prefixo), `GET /api/v1/mods/comandos`, `POST /api/v1/mods/comandos/rodar`, `zylos-cli mods comandos|comando`. Evidência: `tests/acoes.rs` (`roda_comando_com_e_sem_prefixo`) e teste manual da CLI com o mod `guarda` (`/oi mundo` → `oi, mundo`).
+- ✅ 41.8 Ferramentas dos mods: `[[ferramenta]]` com descrição e JSON Schema (toda ferramenta das permissões precisa estar descrita), ponte `FerramentaDoMod` no gateway; entram no registro do bot respeitando a lista de ferramentas do bot e a pasta só de leitura; nome igual ao de uma nativa é pulado (a nativa vence). Evidência: `tests/acoes.rs` (`lista_e_roda_ferramenta`), testes de `pacote.rs`.
+- ✅ 41.9 Escopos usuário e projeto: já vinham da parte 1 (`<casa>/mods` e `<projeto>/.zylos/mods`, o do projeto vence).
+- ✅ 41.10 Recursos nativos como mods: `<casa>/mods-desligados.txt` (mods ali não carregam; `nativo:<x>` desliga memoria, busca-web, modo-codigo, lsp ou ganchos), `zylos-cli mods ligar|desligar|nativos`, `POST /api/v1/mods/ligar|desligar`. Evidência: `tests/acoes.rs` (`desligar_e_ligar`, `nativos_desligaveis`) e testes da CLI.
+- ✅ 41.6 Linha de status (parte do servidor): evento `status` para mods com tela `status`, `GET /api/v1/mods/status`, `zylos-cli mods status`. Evidência: `tests/acoes.rs` (`status_do_mod`).
+- 🟡 Telas do cockpit (paleta de comandos, barra de status, avisos) ficam para a parte 3 junto com 41.5.
+- Método: rascunhos por GPTAstra via GhostCLI (uma conversa por tarefa, blocos de edição), revisão por Opus 5.5.
