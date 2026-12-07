@@ -186,3 +186,8 @@ crate = "winch-codegen"
 versao = "36.0.24"
 motivo = "correção de segurança wasmtime 36.0.24 (RUSTSEC-2026-0633/0634/0637), publicada pela Bytecode Alliance em 2026-12-04; exceção aprovada pelo Victor em 2026-12-05"
 
+
+[[excecao]]
+crate = "serde_json"
+versao = "1.0.157"
+motivo = "correção de segurança (RUSTSEC-2026-0649/0650), publicada em 2026-12-07; exceção aprovada pelo Victor em 2026-12-07"
