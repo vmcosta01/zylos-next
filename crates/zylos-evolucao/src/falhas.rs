@@ -7,6 +7,7 @@
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -76,6 +77,10 @@ pub fn extrair(c: &Conversa) -> Option<Falha> {
     })
 }
 
+/// Uma escrita por vez no processo: o gateway termina várias execuções ao mesmo tempo, e o
+/// corte (regrava + troca de nome) não pode correr junto com um acréscimo.
+static ESCRITA: Mutex<()> = Mutex::new(());
+
 /// `<pasta>/<skill>.jsonl`, uma falha por linha.
 pub struct RegistroFalhas {
     pasta: PathBuf,
@@ -99,6 +104,7 @@ impl RegistroFalhas {
     /// Acrescenta a falha; passando de [`MAX_FALHAS`], regrava só as mais novas.
     pub fn anotar(&self, skill: &str, f: &Falha) -> Resultado<()> {
         let caminho = self.arquivo(skill)?;
+        let _vez = ESCRITA.lock().unwrap_or_else(|e| e.into_inner());
         fs::create_dir_all(&self.pasta).map_err(|e| ErroEvolucao::io(&self.pasta, e))?;
         let mut falhas = self.ler(skill)?;
         if falhas.len() < MAX_FALHAS {

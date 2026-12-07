@@ -593,11 +593,8 @@ pub async fn laco_ocioso(
         atual,
     } = preparo;
     let caminho = format!("skills/{}/SKILL.md", alvo.skill);
-    let juiz = match cerebro_local(st, &bot, "prova").await {
-        Some(c) => c,
-        // O bot que mais falhou pode ter sido apagado: tenta o bot configurado.
-        None => cerebro_local(st, &env_bot("ZYLOS_EVOLUCAO_BOT")?, "prova").await?,
-    };
+    // Sem o bot que falhou (apagado, sem modelo), a prova não mediria o mesmo modelo: pula.
+    let juiz = cerebro_local(st, &bot, "prova").await?;
     let proponente = match env_bot("ZYLOS_EVOLUCAO_PROPONENTE") {
         Some(b) => cerebro_local(st, &b, "proponente").await?,
         None => juiz.clone(),
@@ -1077,9 +1074,18 @@ pub fn anotar_falhas(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
     if lidas.is_empty() {
         return;
     }
-    let Some(falha) = zylos_evolucao::falhas::extrair(&conversa_da(e)) else {
+    let Some(mut falha) = zylos_evolucao::falhas::extrair(&conversa_da(e)) else {
         return;
     };
+    // Chaves e senhas ditas na conversa não ficam no disco nem vão para o laço.
+    let segredos = zylos_egress::varredura::Segredos::novo();
+    for t in [
+        &mut falha.pergunta,
+        &mut falha.resposta,
+        &mut falha.correcao,
+    ] {
+        *t = zylos_egress::varredura::mascarar(t, &segredos).0;
+    }
     let reg = zylos_evolucao::falhas::RegistroFalhas::abrir(evo.ev.pastas().falhas());
     for skill in &lidas {
         if let Err(x) = reg.anotar(skill, &falha) {
@@ -1182,8 +1188,15 @@ mod testes_pendente {
             &exec_com_skill(zylos_agente::TENANT_LOCAL, "está errado, é semana que vem"),
         );
         assert_eq!(reg.skills().expect("skills"), ["prazos"]);
+        let chave = format!("sk-{}", "a".repeat(30));
+        anotar_falhas(
+            &evo,
+            &exec_com_skill(zylos_agente::TENANT_LOCAL, &format!("errado, use {chave}")),
+        );
         let f = reg.ler("prazos").expect("ler");
-        assert_eq!(f.len(), 1);
+        assert_eq!(f.len(), 2);
+        assert!(!f[1].correcao.contains(&chave));
+        assert!(f[1].correcao.contains("[segredo removido]"));
         assert_eq!(f[0].resposta, "amanhã.");
         assert_eq!(f[0].bot, "bot-x");
     }
