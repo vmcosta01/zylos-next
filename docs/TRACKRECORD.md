@@ -1933,3 +1933,11 @@ Revisão separada (2026-12-05): o código foi escrito por modelos Anthropic; rev
 
 - Pediu mudanças; aplicadas: (1) apagar o selo depois de já ter selado (e esvaziar o separado) agora é recusado: `selar` grava a marca `estado/heldout.selado`; (2) sai o truque do "hash da pasta que não existe" (frágil no Windows); (3) erro ao selar depois de gravar o separado diz o que aconteceu; (5) teste dentro do próprio arquivo de código (`#[cfg(test)]`) alterado ou apagado também exige revisão à parte (`mexe_no_modulo_de_teste`, `revisao_com_embutidos`; o CLI lê `git diff -U0` e a versão da base); (6) o CLI esvazia a saída antes de sair com código 2.
 - Não aplicadas, com motivo: (4) o selo cobre só `*.json` da raiz porque o replay (`carregar_casos`) também só lê esses; (7) renomear código para dentro de `tests/` cria um teste novo, o que a O2 permite; (8) `git fetch` automático no CLI fica de fora (funciona sem rede; no CI a base já vem atualizada).
+
+### 2026-12-07 — Teste instável do daemon (processo simulado)
+
+- ✅ `identifica_e_encerra_processo_zylos_simulado` estável: repete o spawn só em ETXTBSY; `identificar_linux` trata o `/proc/<pid>/exe` ilegível, com o processo ainda lá, como alheio (nunca recebe sinal), e não como ausente. 50 rodadas paralelas sem falha. Rascunho claude-sonnet-5-5, revisão claude-opus-5-5 via GhostCLI.
+
+### 2026-12-07 — serde_json 1.0.157 (alertas RUSTSEC-2026-0649 e 0650)
+
+- ✅ `cargo update -p serde_json` (1.0.154 → 1.0.157) no lote 10: o `cargo deny` voltava a reprovar em todo PR pelos dois alertas novos. Só o Cargo.lock muda.
