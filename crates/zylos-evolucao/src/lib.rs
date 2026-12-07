@@ -57,6 +57,7 @@ pub mod memoria;
 pub mod minerador;
 pub mod modos;
 pub mod orcamento;
+pub mod orquestrador;
 pub mod pesquisador;
 pub mod portao;
 pub mod proponente;
