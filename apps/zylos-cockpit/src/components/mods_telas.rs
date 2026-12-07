@@ -10,23 +10,14 @@ use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
 
 // ---------- Tipos das rotas do gateway ----------
 
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct TelaMod {
     titulo: String,
     blocos: Vec<Value>,
 }
 
-impl Default for TelaMod {
-    fn default() -> Self {
-        Self {
-            titulo: String::new(),
-            blocos: Vec::new(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct TelaDeMod {
     mod_nome: String,
@@ -34,41 +25,19 @@ struct TelaDeMod {
     tela: TelaMod,
 }
 
-impl Default for TelaDeMod {
-    fn default() -> Self {
-        Self {
-            mod_nome: String::new(),
-            lugar: String::new(),
-            tela: TelaMod::default(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct RespostaTelas {
     telas: Vec<TelaDeMod>,
 }
 
-impl Default for RespostaTelas {
-    fn default() -> Self {
-        Self { telas: Vec::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct RespostaTemas {
     temas: Vec<TemaDeMod>,
 }
 
-impl Default for RespostaTemas {
-    fn default() -> Self {
-        Self { temas: Vec::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct TemaDeMod {
     mod_nome: String,
@@ -76,47 +45,20 @@ struct TemaDeMod {
     tema: TemaConteudo,
 }
 
-impl Default for TemaDeMod {
-    fn default() -> Self {
-        Self {
-            mod_nome: String::new(),
-            arquivo: String::new(),
-            tema: TemaConteudo::default(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct TemaConteudo {
     nome: String,
     cores: std::collections::HashMap<String, String>,
 }
 
-impl Default for TemaConteudo {
-    fn default() -> Self {
-        Self {
-            nome: String::new(),
-            cores: std::collections::HashMap::new(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct RespostaEstilos {
     estilos: Vec<EstiloDeMod>,
 }
 
-impl Default for RespostaEstilos {
-    fn default() -> Self {
-        Self {
-            estilos: Vec::new(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct EstiloDeMod {
     mod_nome: String,
@@ -124,17 +66,7 @@ struct EstiloDeMod {
     estilo: EstiloConteudo,
 }
 
-impl Default for EstiloDeMod {
-    fn default() -> Self {
-        Self {
-            mod_nome: String::new(),
-            arquivo: String::new(),
-            estilo: EstiloConteudo::default(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct EstiloConteudo {
     nome: String,
@@ -143,34 +75,10 @@ struct EstiloConteudo {
     tokens_por_turno: u32,
 }
 
-impl Default for EstiloConteudo {
-    fn default() -> Self {
-        Self {
-            nome: String::new(),
-            descricao: String::new(),
-            instrucoes: String::new(),
-            tokens_por_turno: 0,
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct RespostaAcao {
     tela: TelaMod,
-}
-
-impl Default for RespostaAcao {
-    fn default() -> Self {
-        Self {
-            tela: TelaMod::default(),
-        }
-    }
-}
-
-#[derive(serde::Serialize)]
-struct CorpoNome {
-    nome: String,
 }
 
 #[derive(serde::Serialize)]
@@ -218,27 +126,15 @@ enum Bloco {
     },
 }
 
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 struct BotaoBloco {
     rotulo: String,
     acao: String,
 }
 
-impl Default for BotaoBloco {
-    fn default() -> Self {
-        Self {
-            rotulo: String::new(),
-            acao: String::new(),
-        }
-    }
-}
-
 fn converter_bloco(v: &Value) -> Option<Bloco> {
-    match serde_json::from_value::<Bloco>(v.clone()) {
-        Ok(b) => Some(b),
-        Err(_) => None,
-    }
+    serde_json::from_value::<Bloco>(v.clone()).ok()
 }
 
 // ---------- Funções puras testáveis ----------
@@ -303,7 +199,11 @@ fn pontos_svg(pontos: &[f64], largura: f64, altura: f64) -> String {
     };
     let mut partes: Vec<String> = Vec::with_capacity(n);
     for (i, &p) in pontos.iter().enumerate() {
-        let x = if n == 1 { largura / 2.0 } else { passo_x * i as f64 };
+        let x = if n == 1 {
+            largura / 2.0
+        } else {
+            passo_x * i as f64
+        };
         partes.push(format!("{:.2},{:.2}", x, escala_y(p)));
     }
     partes.join(" ")
@@ -368,11 +268,13 @@ pub fn TelasMods() -> impl IntoView {
                 }
                 Err(e) => {
                     if e.contains("403") {
-                        mensagem.set(Some(crate::t!(
-                            "Sem permissão para essa ação (403).",
-                            "No permission for that action (403)."
-                        )
-                        .to_string()));
+                        mensagem.set(Some(
+                            crate::t!(
+                                "Sem permissão para essa ação (403).",
+                                "No permission for that action (403)."
+                            )
+                            .to_string(),
+                        ));
                     } else {
                         mensagem.set(Some(e));
                     }
@@ -431,7 +333,7 @@ pub fn TelasMods() -> impl IntoView {
                                                 let blocos_desenhados: Vec<leptos::prelude::AnyView> = tela
                                                     .blocos
                                                     .iter()
-                                                    .filter_map(|v| converter_bloco(v))
+                                                    .filter_map(converter_bloco)
                                                     .map(|b| bloco(b, acao_handler.clone()))
                                                     .collect();
                                                 view! {
@@ -497,9 +399,17 @@ fn bloco(b: Bloco, acao_handler: impl Fn(String) + 'static + Clone) -> leptos::p
             }
             .into_any()
         }
-        Bloco::Progresso { rotulo, valor, maximo } => {
+        Bloco::Progresso {
+            rotulo,
+            valor,
+            maximo,
+        } => {
             let max = if maximo > 0.0 { maximo } else { 1.0 };
-            let val = if valor.is_finite() && valor >= 0.0 && valor <= max { valor } else { max };
+            let val = if valor.is_finite() && valor >= 0.0 && valor <= max {
+                valor
+            } else {
+                max
+            };
             view! {
                 <div style="display:flex;align-items:center;gap:8px">
                     <span>{rotulo}</span>
@@ -582,7 +492,9 @@ pub fn TemasMods() -> impl IntoView {
     };
     carregar();
 
-    let aplicar = move |mod_nome: String, arquivo: String, cores: std::collections::HashMap<String, String>| {
+    let aplicar = move |mod_nome: String,
+                        arquivo: String,
+                        cores: std::collections::HashMap<String, String>| {
         mensagem.set(None);
         sucesso.set(None);
         // Monta o mapa de variáveis do SkinTheme, validando cada cor de novo no cliente.
@@ -595,11 +507,13 @@ pub fn TemasMods() -> impl IntoView {
             }
         }
         if vars.is_empty() {
-            mensagem.set(Some(crate::t!(
-                "Nenhuma cor do tema é válida; tema não aplicado.",
-                "No theme color is valid; theme not applied."
-            )
-            .to_string()));
+            mensagem.set(Some(
+                crate::t!(
+                    "Nenhuma cor do tema é válida; tema não aplicado.",
+                    "No theme color is valid; theme not applied."
+                )
+                .to_string(),
+            ));
             return;
         }
         let tema = crate::components::skin_themes::SkinTheme {
@@ -614,7 +528,9 @@ pub fn TemasMods() -> impl IntoView {
             css_variables: vars,
         };
         tema.apply();
-        sucesso.set(Some(crate::t!("Tema aplicado.", "Theme applied.").to_string()));
+        sucesso.set(Some(
+            crate::t!("Tema aplicado.", "Theme applied.").to_string(),
+        ));
     };
 
     view! {
@@ -821,15 +737,15 @@ mod testes {
         let s = pontos_svg(&[0.0, 10.0], 240.0, 60.0);
         let partes: Vec<&str> = s.split(' ').collect();
         assert_eq!(partes.len(), 2);
-        // primeiro ponto no topo (valor maximo -> y proximo de 1), ultimo embaixo
+        // primeiro ponto (o menor) fica embaixo, perto de y = 59; o último (o maior) no topo
         let primeira: Vec<&str> = partes[0].split(',').collect();
         let segunda: Vec<&str> = partes[1].split(',').collect();
         assert_eq!(primeira[0], "0.00");
         assert_eq!(segunda[0], "240.00");
         let y0: f64 = primeira[1].parse().unwrap_or(0.0);
         let y1: f64 = segunda[1].parse().unwrap_or(0.0);
-        assert!((y0 - 1.0).abs() < 0.01, "y0 = {}", y0);
-        assert!((y1 - 59.0).abs() < 0.01, "y1 = {}", y1);
+        assert!((y0 - 59.0).abs() < 0.01, "y0 = {}", y0);
+        assert!((y1 - 1.0).abs() < 0.01, "y1 = {}", y1);
     }
 
     #[test]

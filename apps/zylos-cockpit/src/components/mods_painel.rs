@@ -8,7 +8,7 @@ use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
 
 // ---------- Tipos das respostas do gateway ----------
 
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct InfoMod {
     pub nome: String,
@@ -18,19 +18,7 @@ pub struct InfoMod {
     pub ganchos: usize,
 }
 
-impl Default for InfoMod {
-    fn default() -> Self {
-        Self {
-            nome: String::new(),
-            versao: 0,
-            escopo: String::new(),
-            permissoes: Vec::new(),
-            ganchos: 0,
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct Nativo {
     pub nome: String,
@@ -38,13 +26,7 @@ pub struct Nativo {
     pub ligado: bool,
 }
 
-impl Default for Nativo {
-    fn default() -> Self {
-        Self { nome: String::new(), descricao: String::new(), ligado: true }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct RespostaMods {
     pub modo_seguro: bool,
@@ -54,19 +36,7 @@ pub struct RespostaMods {
     pub avisos: Vec<String>,
 }
 
-impl Default for RespostaMods {
-    fn default() -> Self {
-        Self {
-            modo_seguro: false,
-            mods: Vec::new(),
-            desligados: Vec::new(),
-            nativos: Vec::new(),
-            avisos: Vec::new(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct ComandoMod {
     pub mod_nome: String,
@@ -74,59 +44,29 @@ pub struct ComandoMod {
     pub descricao: String,
 }
 
-impl Default for ComandoMod {
-    fn default() -> Self {
-        Self { mod_nome: String::new(), nome: String::new(), descricao: String::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct RespostaComandos {
     pub comandos: Vec<ComandoMod>,
 }
 
-impl Default for RespostaComandos {
-    fn default() -> Self {
-        Self { comandos: Vec::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct RespostaRodar {
     pub texto: String,
 }
 
-impl Default for RespostaRodar {
-    fn default() -> Self {
-        Self { texto: String::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct StatusLinha {
     pub mod_nome: String,
     pub texto: String,
 }
 
-impl Default for StatusLinha {
-    fn default() -> Self {
-        Self { mod_nome: String::new(), texto: String::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct RespostaStatus {
     pub status: Vec<StatusLinha>,
-}
-
-impl Default for RespostaStatus {
-    fn default() -> Self {
-        Self { status: Vec::new() }
-    }
 }
 
 // ---------- Blocos de tela dos mods ----------
@@ -170,37 +110,25 @@ pub enum Bloco {
     },
 }
 
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct BotaoAcao {
     pub rotulo: String,
     pub acao: String,
 }
 
-impl Default for BotaoAcao {
-    fn default() -> Self {
-        Self { rotulo: String::new(), acao: String::new() }
-    }
-}
-
 pub fn bloco_de_valor(v: &Value) -> Option<Bloco> {
     serde_json::from_value::<Bloco>(v.clone()).ok()
 }
 
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct TelaMod {
     pub titulo: String,
     pub blocos: Vec<Value>,
 }
 
-impl Default for TelaMod {
-    fn default() -> Self {
-        Self { titulo: String::new(), blocos: Vec::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct TelaDeMod {
     pub mod_nome: String,
@@ -208,34 +136,16 @@ pub struct TelaDeMod {
     pub tela: TelaMod,
 }
 
-impl Default for TelaDeMod {
-    fn default() -> Self {
-        Self { mod_nome: String::new(), lugar: String::new(), tela: TelaMod::default() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct RespostaTelas {
     pub telas: Vec<TelaDeMod>,
 }
 
-impl Default for RespostaTelas {
-    fn default() -> Self {
-        Self { telas: Vec::new() }
-    }
-}
-
-#[derive(Deserialize, Clone, PartialEq, Debug)]
+#[derive(Deserialize, Clone, PartialEq, Debug, Default)]
 #[serde(default)]
 pub struct RespostaAcao {
     pub tela: TelaMod,
-}
-
-impl Default for RespostaAcao {
-    fn default() -> Self {
-        Self { tela: TelaMod::default() }
-    }
 }
 
 // ---------- Corpo das requisicoes ----------
@@ -287,31 +197,13 @@ fn eh_403(erro: &str) -> bool {
 
 fn mensagem_erro(erro: &str) -> String {
     if eh_403(erro) {
-        crate::t!("Só o dono ou um admin desta instalação vê os mods.", "Only the owner or an admin of this installation sees the mods.").to_string()
+        crate::t!(
+            "Só o dono ou um admin desta instalação vê os mods.",
+            "Only the owner or an admin of this installation sees the mods."
+        )
+        .to_string()
     } else {
         erro.to_string()
-    }
-}
-
-fn rotulo_bloco(rotulo: &str) -> String {
-    if rotulo.is_empty() {
-        String::new()
-    } else {
-        format!("{rotulo}: ")
-    }
-}
-
-fn porcentagem(valor: f64, maximo: f64) -> u32 {
-    if maximo <= 0.0 {
-        return 0;
-    }
-    let p = (valor / maximo * 100.0).round();
-    if p < 0.0 {
-        0
-    } else if p > 100.0 {
-        100
-    } else {
-        p as u32
     }
 }
 
@@ -329,13 +221,19 @@ pub fn ConfigMods() -> impl IntoView {
     let carregar = move || {
         mensagem.set(None);
         leptos::task::spawn_local(async move {
-            estado.set(Some(get_json_detalhado::<RespostaMods>("/api/v1/mods").await));
+            estado.set(Some(
+                get_json_detalhado::<RespostaMods>("/api/v1/mods").await,
+            ));
         });
         leptos::task::spawn_local(async move {
-            comandos.set(Some(get_json_detalhado::<RespostaComandos>("/api/v1/mods/comandos").await));
+            comandos.set(Some(
+                get_json_detalhado::<RespostaComandos>("/api/v1/mods/comandos").await,
+            ));
         });
         leptos::task::spawn_local(async move {
-            status.set(Some(get_json_detalhado::<RespostaStatus>("/api/v1/mods/status").await));
+            status.set(Some(
+                get_json_detalhado::<RespostaStatus>("/api/v1/mods/status").await,
+            ));
         });
     };
 
@@ -343,7 +241,11 @@ pub fn ConfigMods() -> impl IntoView {
 
     let alternar_mod = move |nome: String, ligar: bool| {
         mensagem.set(None);
-        let caminho = if ligar { "/api/v1/mods/ligar" } else { "/api/v1/mods/desligar" };
+        let caminho = if ligar {
+            "/api/v1/mods/ligar"
+        } else {
+            "/api/v1/mods/desligar"
+        };
         let corpo = CorpoNome { nome: nome.clone() };
         leptos::task::spawn_local(async move {
             let r = post_json_detalhado::<CorpoNome, Value>(caminho, &corpo).await;
@@ -368,7 +270,12 @@ pub fn ConfigMods() -> impl IntoView {
         modo_seguro_armado.set(false);
         let corpo = CorpoModoSeguro { ligado };
         leptos::task::spawn_local(async move {
-            match post_json_detalhado::<CorpoModoSeguro, RespostaMods>("/api/v1/mods/modo-seguro", &corpo).await {
+            match post_json_detalhado::<CorpoModoSeguro, RespostaMods>(
+                "/api/v1/mods/modo-seguro",
+                &corpo,
+            )
+            .await
+            {
                 Ok(r) => {
                     let mut novo = match estado.get_untracked() {
                         Some(Ok(atual)) => atual,
@@ -384,9 +291,17 @@ pub fn ConfigMods() -> impl IntoView {
 
     let rodar_comando = move |comando: String, args: String| {
         mensagem.set(None);
-        let corpo = CorpoRodar { comando: comando.clone(), args };
+        let corpo = CorpoRodar {
+            comando: comando.clone(),
+            args,
+        };
         leptos::task::spawn_local(async move {
-            match post_json_detalhado::<CorpoRodar, RespostaRodar>("/api/v1/mods/comandos/rodar", &corpo).await {
+            match post_json_detalhado::<CorpoRodar, RespostaRodar>(
+                "/api/v1/mods/comandos/rodar",
+                &corpo,
+            )
+            .await
+            {
                 Ok(r) => {
                     let mut lista = respostas_comando.get_untracked();
                     lista.push(format!("{comando}\n{}", r.texto));
@@ -574,7 +489,6 @@ pub fn ConfigMods() -> impl IntoView {
                                 {crate::t!("Roda na hora, sem gastar o modelo.", "Runs instantly, without spending the model.")}
                             </p>
                             {lista.into_iter().map(|c| {
-                                let c_nome = format!("/{}", c.nome);
                                 let c_args = RwSignal::new(String::new());
                                 let c_rodar = c.clone();
                                 view! {
@@ -584,7 +498,7 @@ pub fn ConfigMods() -> impl IntoView {
                                             <input
                                                 type="text"
                                                 placeholder=crate::t!("argumentos", "arguments")
-                                                prop:value=MaybeSignal::from(c_args.get())
+                                                prop:value=move || c_args.get()
                                                 on:input=move |ev| c_args.set(event_target_value(&ev))
                                                 data-teste="mod-comando-args"
                                             />
@@ -661,7 +575,10 @@ mod testes {
             "nativo:editores".to_string(),
             "temas".to_string(),
         ];
-        assert_eq!(so_mods(&entrada), vec!["contador".to_string(), "temas".to_string()]);
+        assert_eq!(
+            so_mods(&entrada),
+            vec!["contador".to_string(), "temas".to_string()]
+        );
     }
 
     #[test]
