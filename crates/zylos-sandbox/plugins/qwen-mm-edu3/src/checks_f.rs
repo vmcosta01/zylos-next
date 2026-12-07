@@ -77,79 +77,12 @@ fn re_g_open() -> &'static regex::Regex {
 
 const OVERLAP_FRAC: f64 = 0.35;
 
-fn html_unescape(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '&' {
-            let mut name = String::new();
-            let mut found_semi = false;
-            for _ in 0..10 {
-                if let Some(&nc) = chars.peek() {
-                    if nc == ';' {
-                        found_semi = true;
-                        chars.next();
-                        break;
-                    }
-                    if nc.is_ascii_alphanumeric() || nc == '#' {
-                        name.push(nc);
-                        chars.next();
-                    } else {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-            if found_semi {
-                match name.as_str() {
-                    "amp" => out.push('&'),
-                    "lt" => out.push('<'),
-                    "gt" => out.push('>'),
-                    "quot" => out.push('"'),
-                    "apos" => out.push('\''),
-                    "nbsp" => out.push('\u{00A0}'),
-                    other => {
-                        if let Some(stripped) = other.strip_prefix('#') {
-                            let cp = if let Some(hex) = stripped
-                                .strip_prefix('x')
-                                .or_else(|| stripped.strip_prefix('X'))
-                            {
-                                u32::from_str_radix(hex, 16).ok()
-                            } else {
-                                stripped.parse::<u32>().ok()
-                            };
-                            if let Some(code) = cp.and_then(char::from_u32) {
-                                out.push(code);
-                            } else {
-                                // divergência conhecida
-                                out.push('&');
-                                out.push_str(other);
-                                out.push(';');
-                            }
-                        } else {
-                            // divergência conhecida
-                            out.push('&');
-                            out.push_str(other);
-                            out.push(';');
-                        }
-                    }
-                }
-            } else {
-                out.push('&');
-                out.push_str(&name);
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    out
-}
+use crate::html::html_unescape;
 
 fn num_from_val(val: Option<&str>) -> Option<f64> {
     let v = val?;
     let m = re_num().find(v)?;
-    m.as_str().parse::<f64>().ok()
+    crate::py::float_de_str(m.as_str()).ok()
 }
 
 fn parse_class_font_sizes(page_text: &str) -> Map<String, Value> {
@@ -163,7 +96,7 @@ fn parse_class_font_sizes(page_text: &str) -> Map<String, Value> {
                     let body = rule.get(2).map(|m| m.as_str()).unwrap_or("");
                     if let Some(fm) = re_font_size_px().captures(body) {
                         if let Some(fs_str) = fm.get(1) {
-                            if let Ok(fs) = fs_str.as_str().parse::<f64>() {
+                            if let Ok(fs) = crate::py::float_de_str(fs_str.as_str()) {
                                 for cls in re_class_sel().find_iter(selectors) {
                                     sizes.insert(cls.as_str()[1..].to_string(), json!(fs));
                                 }
@@ -186,7 +119,7 @@ fn resolve_font_size(tag: &str, class_sizes: &Map<String, Value>) -> Option<f64>
     if let Some(style) = attr(tag, "style") {
         if let Some(fm) = re_font_size_px().captures(&style) {
             if let Some(fs_str) = fm.get(1) {
-                if let Ok(fs) = fs_str.as_str().parse::<f64>() {
+                if let Ok(fs) = crate::py::float_de_str(fs_str.as_str()) {
                     return Some(fs);
                 }
             }
@@ -210,7 +143,7 @@ fn inner_text(text_el: &str) -> String {
         &body[..body.len() - 7]
     } else {
         // Python: re.sub(r"</text>$", "", body, flags=re.I) — apenas sufixo exato (re.I)
-        if body.len() >= 7 && body[body.len() - 7..].eq_ignore_ascii_case("</text>") {
+        if body.len() >= 7 && body.get(body.len() - 7..).is_some_and(|t| t.eq_ignore_ascii_case("</text>")) {
             &body[..body.len() - 7]
         } else {
             &body
@@ -283,12 +216,12 @@ fn parse_transform(tag: &str) -> (f64, f64, bool) {
     let mut dy = 0.0f64;
     for cap in re_translate().captures_iter(&tr) {
         if let Some(g1) = cap.get(1) {
-            if let Ok(v) = g1.as_str().parse::<f64>() {
+            if let Ok(v) = crate::py::float_de_str(g1.as_str()) {
                 dx += v;
             }
         }
         if let Some(g2) = cap.get(2) {
-            if let Ok(v) = g2.as_str().parse::<f64>() {
+            if let Ok(v) = crate::py::float_de_str(g2.as_str()) {
                 dy += v;
             }
         }
@@ -326,7 +259,8 @@ fn moved_selectors(page_text: &str) -> Vec<String> {
             if let Some(sel_match) = c.get(2) {
                 let sel = sel_match.as_str();
                 let end_byte = sel_match.end();
-                let window_end = (end_byte + 500).min(js.len());
+                // Python fatia 500 caracteres, não bytes
+                let window_end = js[end_byte..].char_indices().nth(500).map_or(js.len(), |(i, _)| end_byte + i);
                 let mut cut = window_end;
                 let window_slice = &js[end_byte..window_end];
                 for pat in &[");", ".to(", ".from(", ".fromTo("] {
@@ -406,9 +340,8 @@ fn scan_file(dist: &Dist, rel: &str) -> Vec<(usize, String, usize, String)> {
                             bad_depth += 1;
                         }
                         for s in &sels {
-                            if !active_sel.contains(s) {
-                                active_sel.push(s.clone());
-                            }
+                            // Python: active_sel.extend(sels) — mantém duplicatas
+                            active_sel.push(s.clone());
                         }
                         gstack.push((dx, dy, unsup, sels));
                         continue;

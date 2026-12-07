@@ -192,8 +192,8 @@ fn text_width(content: &str, fs: f64) -> f64 {
 }
 
 fn text_bbox(tag: &str, content: &str, css: &str) -> Result<(f64, f64, f64, f64), PyErr> {
-    let x = float_de_str(&attr(tag, "x").unwrap_or_else(|| "0".to_string()))?;
-    let y = float_de_str(&attr(tag, "y").unwrap_or_else(|| "0".to_string()))?;
+    let x = float_de_str(&attr(tag, "x").filter(|s| !s.is_empty()).unwrap_or_else(|| "0".to_string()))?;
+    let y = float_de_str(&attr(tag, "y").filter(|s| !s.is_empty()).unwrap_or_else(|| "0".to_string()))?;
     let fs = font_size_of(tag, css);
     let w = text_width(content, fs);
     let anchor = strip(&attr(tag, "text-anchor").unwrap_or_else(|| "start".to_string())).to_string();

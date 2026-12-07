@@ -203,7 +203,7 @@ fn container_ceiling(txt: &str) -> f64 {
     let mut widths: Vec<f64> = Vec::new();
     for caps in re.captures_iter(txt) {
         if let Some(m) = caps.get(1) {
-            if let Ok(w) = m.as_str().parse::<f64>() {
+            if let Ok(w) = crate::py::float_de_str(m.as_str()) {
                 if w >= 400.0 && w <= FRAME_W {
                     widths.push(w);
                 }

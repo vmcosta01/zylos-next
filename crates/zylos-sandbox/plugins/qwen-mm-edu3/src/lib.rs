@@ -12,6 +12,7 @@ wit_bindgen::generate!({
 mod dist;
 #[path = "../../comum/py.rs"]
 mod py;
+mod html;
 mod checks_a;
 mod checks_b;
 mod checks_c;

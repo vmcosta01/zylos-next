@@ -120,7 +120,7 @@ fn shorthand_bottom_px(value: &str) -> Option<f64> {
     let tok = toks[idx];
     if let Some(m) = get_re_px().captures(tok) {
         if let Some(g) = m.get(1) {
-            if let Ok(v) = g.as_str().parse::<f64>() {
+            if let Ok(v) = crate::py::float_de_str(g.as_str()) {
                 return Some(v);
             }
         }
@@ -136,7 +136,7 @@ fn reserved_px(style: &str) -> f64 {
 
     if let Some(caps) = get_re_pad_bottom().captures(style) {
         if let Some(m) = caps.get(1) {
-            if let Ok(v) = m.as_str().parse::<f64>() {
+            if let Ok(v) = crate::py::float_de_str(m.as_str()) {
                 if v > best { best = v; }
             }
         }
@@ -156,7 +156,7 @@ fn reserved_px(style: &str) -> f64 {
 
     if let Some(caps) = get_re_calc().captures(style) {
         if let Some(m) = caps.get(1) {
-            if let Ok(v) = m.as_str().parse::<f64>() {
+            if let Ok(v) = crate::py::float_de_str(m.as_str()) {
                 if v > best { best = v; }
             }
         }
@@ -370,7 +370,7 @@ pub fn check_caption_size(d: &Map<String, Value>) -> Result<Value, PyErr> {
                             if sel.to_lowercase().contains("caption") {
                                 for fm in get_re_font_px().captures_iter(body_m.as_str()) {
                                     if let Some(g) = fm.get(1) {
-                                        if let Ok(px) = g.as_str().parse::<f64>() {
+                                        if let Ok(px) = crate::py::float_de_str(g.as_str()) {
                                             if px > max_px {
                                                 let line = linha_de(&txt, sel_m.start());
                                                 let sel_clean = strip(sel);
@@ -401,7 +401,7 @@ pub fn check_caption_size(d: &Map<String, Value>) -> Result<Value, PyErr> {
                             if let Some(full_m) = cap.get(0) {
                                 for fm in get_re_font_px().captures_iter(style_body) {
                                     if let Some(g) = fm.get(1) {
-                                        if let Ok(px) = g.as_str().parse::<f64>() {
+                                        if let Ok(px) = crate::py::float_de_str(g.as_str()) {
                                             if px > max_px {
                                                 let line = linha_de(&txt, full_m.start());
                                                 saida.push_str(&format!("{}:{}: caption font-size {}px exceeds {}px \u{2014} inline style font-size:{}px\n",

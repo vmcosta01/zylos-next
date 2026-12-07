@@ -1652,5 +1652,29 @@
   "arquivos": {
    "index.html": "<style>.sc\u001c{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;}</style><div class=\"scene-content\u001fsc\"><div>OK</div></div>"
   }
+ },
+ {
+  "funcao": "check_svg_node_graph",
+  "arquivos": {
+   "index.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='black'/><text x='' y='30' fill='#000'>AB</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_height_bound",
+  "arquivos": {
+   "index.html": "<div style=\"max-width:٥٠٠px\"><svg viewBox=\"0 0 ١٠٠٠ ٧٦٠\" width=\"100%\"></svg></div>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><text x='10' y='20' font-size='20'>a&minus;b&times;c</text><text x='30' y='20' font-size='20'>&amp x</text></svg>"
+  }
+ },
+ {
+  "funcao": "check_svg_label_overlap",
+  "arquivos": {
+   "index.html": "<svg><g class='m'><g class='m'></g><text x='10' y='20'>AAAA</text><text x='12' y='20'>BBBB</text></g></svg><script>gsap.to('.m',{x:5});</script>"
+  }
  }
 ]

@@ -286,7 +286,7 @@ fn scan_file_overflow(dist: &Dist, rel: &str) -> Vec<OverflowHit> {
     for cap in re_width().captures_iter(&txt) {
         if let Ok(c) = cap {
             if let Some(m) = c.get(1) {
-                if let Ok(val) = m.as_str().parse::<f64>() {
+                if let Ok(val) = crate::py::float_de_str(m.as_str()) {
                     if val > FRAME_W {
                         let line = if let Some(m0) = c.get(0) { linha_de(&txt, m0.start()) } else { 0 };
                         hits.push(OverflowHit {
@@ -302,7 +302,7 @@ fn scan_file_overflow(dist: &Dist, rel: &str) -> Vec<OverflowHit> {
     for cap in re_height().captures_iter(&txt) {
         if let Ok(c) = cap {
             if let Some(m) = c.get(1) {
-                if let Ok(val) = m.as_str().parse::<f64>() {
+                if let Ok(val) = crate::py::float_de_str(m.as_str()) {
                     if val > FRAME_H {
                         let line = if let Some(m0) = c.get(0) { linha_de(&txt, m0.start()) } else { 0 };
                         hits.push(OverflowHit {
@@ -318,7 +318,7 @@ fn scan_file_overflow(dist: &Dist, rel: &str) -> Vec<OverflowHit> {
     for cap in re_scale().captures_iter(&txt) {
         if let Ok(c) = cap {
             if let Some(m) = c.get(1) {
-                if let Ok(val) = m.as_str().parse::<f64>() {
+                if let Ok(val) = crate::py::float_de_str(m.as_str()) {
                     if val > MAX_SCALE {
                         let line = if let Some(m0) = c.get(0) { linha_de(&txt, m0.start()) } else { 0 };
                         hits.push(OverflowHit {

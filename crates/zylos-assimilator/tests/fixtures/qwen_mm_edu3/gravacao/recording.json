@@ -5229,9 +5229,85 @@
         }
       },
       "efeitos": []
+    },
+    {
+      "id": "c276",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><rect x='0' y='0' width='100' height='50' stroke='black'/><text x='' y='30' fill='#000'>AB</text></svg>"
+        },
+        "funcao": "check_svg_node_graph"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: text label overlaps a node 方框 it doesn't belong to (move the label into the gap / give it clearance)\n\nFAIL: 1 node-graph collision(s) — invisible in-shape labels or arrows/labels overlapping node boxes (箭头/文字与方框重叠).\nFIX:\n  - Put every in-shape label in the SAME <g> as its shape: <g><circle/><text/></g> (never independent siblings).\n  - White SVG text is allowed ONLY inside a dark shape that contains it.\n  - Stop arrow/connector endpoints >= 6u before a node box; keep edge labels out of the boxes.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c277",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<div style=\"max-width:٥٠٠px\"><svg viewBox=\"0 0 ١٠٠٠ ٧٦٠\" width=\"100%\"></svg></div>"
+        },
+        "funcao": "check_svg_height_bound"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no unbounded-height SVG overflow across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c278",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><text x='10' y='20' font-size='20'>a&minus;b&times;c</text><text x='30' y='20' font-size='20'>&amp x</text></svg>"
+        },
+        "funcao": "check_svg_label_overlap"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: SVG <text> \"a−b×c\" overlaps <text> \"& x\" (line 1) — labels collide in the same <svg>.\n\nFAIL: 1 overlapping SVG <text> label pair(s). The text mashes together in the rendered diagram (文字重叠).\nFIX (see SKILL.md Rule #28):\n  - Never stack multiple labels on a shared point / short diameter.\n  - Put a center/fulcrum label ABOVE the line and arm/segment labels BELOW it,\n    or offset each perpendicular to the line, with a gap of ≥ ~1 label-height.\n  - Anchor arm labels end/start and push them outward past the shape edge.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c279",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<svg><g class='m'><g class='m'></g><text x='10' y='20'>AAAA</text><text x='12' y='20'>BBBB</text></g></svg><script>gsap.to('.m',{x:5});</script>"
+        },
+        "funcao": "check_svg_label_overlap"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no overlapping SVG <text> labels across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
     }
   ],
   "instaveis": [],
-  "fingerprint": "ed24799018b54451",
-  "gravado_em": "2026-12-07T02:49:35.164124415+00:00"
+  "fingerprint": "315cba59105dcd6e",
+  "gravado_em": "2026-12-07T03:18:06.907542786+00:00"
 }
