@@ -513,6 +513,13 @@ async fn rodar_dentro(
                 continue;
             }
         };
+        // 42.17: lições da fila manual (registro compartilhado editado direto, por exemplo).
+        for txt in crate::licoes::conferir(pr.numero, &arquivos) {
+            if estado.avisar_uma_vez(format!("{}:{}:licao:{txt}", pr.numero, pr.sha)) {
+                avisos.avisar(&Aviso::texto(txt.clone())).await;
+                r.avisos.push(txt);
+            }
+        }
         match regras::avaliar(&cfg.origem(pr), &arquivos, &cfg.regras) {
             Decisao::PorRegra { .. } => {
                 if let Some(rev) = revisor_codigo {
