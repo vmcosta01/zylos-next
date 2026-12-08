@@ -373,21 +373,24 @@ async fn post_chat(
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
         };
-        coordenador::postar(&st, &quem.tenant, &nome, autor, &p.texto, p.conversa, None)
-            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "mensagem-invalida", m))
-            .inspect(|m| {
-                if p.conversa.is_none() {
-                    let _ = coordenador::reagir(
-                        &st,
-                        &quem.tenant,
-                        &nome,
-                        m.id,
-                        zylos_empresa::projeto::RECEBI,
-                        Autor::Coordenador,
-                        false,
-                    );
-                }
-            })
+        let m = coordenador::postar(&st, &quem.tenant, &nome, autor, &p.texto, p.conversa, None)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "mensagem-invalida", m))?;
+        // F42 42.4: no chat principal o coordenador marca "recebi" (👀) até a volta dele
+        // terminar. A resposta já leva a reação.
+        if p.conversa.is_none() {
+            if let Ok(com) = coordenador::reagir(
+                &st,
+                &quem.tenant,
+                &nome,
+                m.id,
+                zylos_empresa::projeto::RECEBI,
+                Autor::Coordenador,
+                false,
+            ) {
+                return Ok(com);
+            }
+        }
+        Ok(m)
     });
     let m = match r {
         Ok(m) => m,

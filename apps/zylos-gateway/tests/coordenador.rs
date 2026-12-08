@@ -507,7 +507,7 @@ async fn pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina() {
         visto
     });
 
-    let (s, _) = pedir(
+    let (s, m) = pedir(
         &app,
         Method::POST,
         "/api/v1/projetos/site/chat",
@@ -515,9 +515,14 @@ async fn pessoa_pede_coordenador_abre_conversa_e_responde_quando_ela_termina() {
     )
     .await;
     assert_eq!(s, StatusCode::CREATED);
+    // F42 42.4: a mensagem já volta com o "recebi" do coordenador.
+    assert_eq!(m["reacoes"][0]["emoji"], "👀", "{m}");
 
     // O coordenador abriu a conversa sem esperar e, quando ela terminou, respondeu.
     let principal = esperar_no_chat(&app, "principal", "Pronto: o rodapé foi corrigido.").await;
+    // E o "recebi" saiu quando a volta dele terminou.
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/chat", None).await;
+    assert!(v["mensagens"][0]["reacoes"].is_null(), "{v}");
     assert!(
         principal[0].starts_with("pessoa: Corrija o rodapé"),
         "{principal:#?}"

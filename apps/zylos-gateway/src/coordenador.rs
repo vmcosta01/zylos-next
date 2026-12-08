@@ -540,6 +540,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
             Ok(())
         }
         (estado, _) => {
+            tirar_recebi(p).await;
             let motivo = fim.erro.clone().unwrap_or_else(|| format!("{estado:?}"));
             let m = format!("O coordenador não terminou: {motivo}");
             let _ = p.postar(Autor::Sistema, &m, None, None);
