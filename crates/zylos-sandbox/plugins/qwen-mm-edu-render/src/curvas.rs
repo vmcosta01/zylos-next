@@ -300,6 +300,7 @@ fn falhas_video(
     results: &[Value],
     timing: &[(String, (f64, f64))],
     quadros: &[(String, Option<Quadro>)],
+    pedidos: &mut Vec<(String, f64)>,
 ) -> Result<(Vec<String>, usize, Vec<String>), PyErr> {
     let (mut fails, mut checked, mut notas) = (Vec::new(), 0usize, Vec::new());
     for r in results {
@@ -324,6 +325,7 @@ fn falhas_video(
         };
         let nome = str_valor(arquivo);
         let ts = start + dur * FRAC2;
+        pedidos.push((fmt_f(ts, 3), ts));
         let Some(buf) = quadro(quadros, ts) else {
             notas.push(format!("skipped {nome} — 抽帧失败 (t≈{}s)。", fmt_f(ts, 2)));
             continue;
@@ -382,6 +384,33 @@ fn run_driver(d: &Map<String, Value>) -> (Option<Value>, String) {
 pub fn check_curves_rendered(
     d: &Map<String, Value>,
     quadros: &[(String, Option<Quadro>)],
+) -> Result<Value, PyErr> {
+    rodar_check(d, quadros, &mut Vec::new())
+}
+
+/// Plano para o host (não existe no original): o `timing` que o driver recebe e os instantes
+/// em que o check vai pedir um quadro do vídeo para a medição dada (`extract_frame(video, t)`),
+/// com a chave `f"{t:.3f}"` usada em `quadros`. Erros do check só encurtam a lista.
+pub fn curves_plano(d: &Map<String, Value>) -> Result<Value, PyErr> {
+    let dist = Dist::de(d)?;
+    let timing: Map<String, Value> = scene_timing(&dist)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(k, (s, dur))| (k, json!([s, dur])))
+        .collect();
+    let mut pedidos = Vec::new();
+    let _ = rodar_check(d, &[], &mut pedidos);
+    let quadros: Vec<Value> = pedidos
+        .into_iter()
+        .map(|(chave, t)| json!({"chave": chave, "t": t}))
+        .collect();
+    Ok(json!({"timing": timing, "quadros": quadros}))
+}
+
+fn rodar_check(
+    d: &Map<String, Value>,
+    quadros: &[(String, Option<Quadro>)],
+    pedidos: &mut Vec<(String, f64)>,
 ) -> Result<Value, PyErr> {
     let dist = Dist::de(d)?;
     let mut saida = String::new();
@@ -459,7 +488,7 @@ pub fn check_curves_rendered(
                 .to_string(),
         );
     } else {
-        let (f, c, n) = falhas_video(&lista, &timing, quadros)?;
+        let (f, c, n) = falhas_video(&lista, &timing, quadros, pedidos)?;
         video_fails = f;
         scenes_checked = c;
         note_lines.extend(n);

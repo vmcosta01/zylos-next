@@ -143,6 +143,10 @@ fn rodar(d: &Map<String, Value>) -> Result<Value, py::PyErr> {
         let quadros = validar_curvas(d)?;
         return curvas::check_curves_rendered(d, &quadros);
     }
+    if d.get("funcao").and_then(Value::as_str) == Some("curves_plano") {
+        validar_curvas(d)?;
+        return curvas::curves_plano(d);
+    }
     let conhecida = matches!(
         d.get("funcao").and_then(Value::as_str),
         Some(
