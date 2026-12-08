@@ -40,13 +40,14 @@ tracing = { workspace = true }
 zylos-vlm-ocr = { path = "../zylos-vlm-ocr" }
 zylos-sandbox = { workspace = true, optional = true }
 zylos-risco-comando = { workspace = true, optional = true }
+png = { version = "0.18", optional = true }
 zylos-memory-system = { workspace = true, optional = true }
 zylos-rag = { workspace = true, optional = true }
 zylos-browser = { workspace = true, optional = true }
 
 [features]
 # codigo.executar (Docker, Podman, WASM, WSL), codigo.executar_wasm. Puxa o zylos-sandbox.
-codigo = ["dep:zylos-sandbox", "dep:zylos-risco-comando"]
+codigo = ["dep:zylos-sandbox", "dep:zylos-risco-comando", "dep:png"]
 memoria = ["dep:zylos-memory-system", "dep:zylos-rag"]
 navegador = ["dep:zylos-browser"]
 
@@ -55,6 +56,10 @@ tokio = { workspace = true }
 tempfile = { workspace = true }
 axum = { workspace = true }
 futures = { workspace = true }
+
+[[test]]
+name = "plugins_wasm"
+required-features = ["codigo"]
 
 [lints]
 workspace = true
