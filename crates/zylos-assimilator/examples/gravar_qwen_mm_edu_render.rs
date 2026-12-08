@@ -25,8 +25,7 @@ pub const ARQUIVOS: &[&str] = &[
 ];
 
 fn main() {
-    let pasta =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qwen_mm_edu_render");
+    let pasta = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/qwen_mm_edu_render");
     let mut original =
         ComandoOriginal::novo("python3", &["adaptador.py"]).com_arquivo(pasta.join("adaptador.py"));
     for nome in ARQUIVOS {
