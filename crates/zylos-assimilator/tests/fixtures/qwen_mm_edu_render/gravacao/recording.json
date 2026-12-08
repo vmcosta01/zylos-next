@@ -3416,9 +3416,853 @@
         }
       },
       "efeitos": []
+    },
+    {
+      "id": "c160",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": null
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'NoneType' object has no attribute 'strip'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c161",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "",
+        "stderr": "  erro com espaços  \n\n"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_scene_fit skipped — no measurement output. stderr:   erro com espaços  \n\n\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c162",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"results\": \"ab\"}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c163",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"results\": {\"k\": 1}}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c164",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"results\": [1, \"x\"]}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'int' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c165",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"results\": 5}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "'int' object is not iterable"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c166",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 场景内容溢出 1920×1080 画面被裁切:\n  - compositions/a.html: 场景内容高度超过 1080 画面（；t≈None）→ 内容被画面边缘裁切(排版崩塌)。\n\nFIX: 一屏只放一件事(one concept per scene)。把过高的内容拆成多个场景，或缩小字号/面板、改用更紧凑布局，使内容整体高度 ≤ 可用高度(≈1080 − 顶部padding − 底部字幕安全区180px ≈ 860px)；也可给内容外层加 `transform: scale(min(1, 可用高/内容高))` 并 `transform-origin: top center` 整体缩放适配。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c167",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 场景内容溢出 1920×1080 画面被裁切:\n  - compositions/7: 场景内容高度超过 1080 画面（；t≈None）→ 内容被画面边缘裁切(排版崩塌)。\n\nFIX: 一屏只放一件事(one concept per scene)。把过高的内容拆成多个场景，或缩小字号/面板、改用更紧凑布局，使内容整体高度 ≤ 可用高度(≈1080 − 顶部padding − 底部字幕安全区180px ≈ 860px)；也可给内容外层加 `transform: scale(min(1, 可用高/内容高))` 并 `transform-origin: top center` 整体缩放适配。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c168",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_scene_fit skipped — linha unicode\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c169",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"results\": [], \"__skip__\": [0]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_scene_fit skipped — [0]\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c170",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_scene_fit",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 场景内容溢出 1920×1080 画面被裁切:\n  - compositions/a.html: 场景内容高度超过 1080 画面（顶部超出并被裁切 ~1e+300px；t≈t）→ 内容被画面边缘裁切(排版崩塌)。\n\nFIX: 一屏只放一件事(one concept per scene)。把过高的内容拆成多个场景，或缩小字号/面板、改用更紧凑布局，使内容整体高度 ≤ 可用高度(≈1080 − 顶部padding − 底部字幕安全区180px ≈ 860px)；也可给内容外层加 `transform: scale(min(1, 可用高/内容高))` 并 `transform-origin: top center` 整体缩放适配。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c171",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": null
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_render_overlap skipped — no measurement output. stderr: \n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c172",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "",
+        "stderr": "  erro com espaços  \n\n"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_render_overlap skipped — no measurement output. stderr:   erro com espaços  \n\n\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c173",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"results\": \"ab\"}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c174",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"results\": {\"k\": 1}}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c175",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"results\": [1, \"x\"]}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'int' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c176",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"results\": 5}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "'int' object is not iterable"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c177",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 渲染实测发现文字被方框覆盖/压框:\n  - compositions/a.html: 文字「None」被一个方框覆盖/压住 (渲染实测 ~None% 面积在框内, t≈None) → 标签被后画的方框遮挡/裁切(如 取食→取, 捕食→捕)。\n\nFIX: 让该标签完全离开方框——把连接词/边标签移到两框正中的空隙、并与相邻框保持足够 clearance (标签整体 bbox 不得与任何非自身方框相交)；或把标签放到连接线的正上方、抬高 y 使其在框顶之外。不要只按 viewBox 坐标估算——渲染缩放+CJK 字宽会让'看着有空隙'的标签实际压上框。改完务必抽帧自查(见 step-6 视觉自查闭环)，直到本闸门通过。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c178",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 渲染实测发现文字被方框覆盖/压框:\n  - compositions/7: 文字「None」被一个方框覆盖/压住 (渲染实测 ~None% 面积在框内, t≈None) → 标签被后画的方框遮挡/裁切(如 取食→取, 捕食→捕)。\n\nFIX: 让该标签完全离开方框——把连接词/边标签移到两框正中的空隙、并与相邻框保持足够 clearance (标签整体 bbox 不得与任何非自身方框相交)；或把标签放到连接线的正上方、抬高 y 使其在框顶之外。不要只按 viewBox 坐标估算——渲染缩放+CJK 字宽会让'看着有空隙'的标签实际压上框。改完务必抽帧自查(见 step-6 视觉自查闭环)，直到本闸门通过。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c179",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_render_overlap skipped — linha unicode\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c180",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"results\": [], \"__skip__\": [0]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_render_overlap skipped — [0]\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c181",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_render_overlap",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 渲染实测发现文字被方框覆盖/压框:\n  - compositions/a.html: 文字「None」被一个方框覆盖/压住 (渲染实测 ~1.0% 面积在框内, t≈t) → 标签被后画的方框遮挡/裁切(如 取食→取, 捕食→捕)。\n\nFIX: 让该标签完全离开方框——把连接词/边标签移到两框正中的空隙、并与相邻框保持足够 clearance (标签整体 bbox 不得与任何非自身方框相交)；或把标签放到连接线的正上方、抬高 y 使其在框顶之外。不要只按 viewBox 坐标估算——渲染缩放+CJK 字宽会让'看着有空隙'的标签实际压上框。改完务必抽帧自查(见 step-6 视觉自查闭环)，直到本闸门通过。\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c182",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": null
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'NoneType' object has no attribute 'strip'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c183",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "",
+        "stderr": "  erro com espaços  \n\n"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_smooth_curve_render skipped — no output\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c184",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"results\": \"ab\"}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c185",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"results\": {\"k\": 1}}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c186",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"results\": [1, \"x\"]}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'int' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c187",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"results\": 5}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "'int' object is not iterable"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c188",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c189",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: continuous curve(s) rendered as straight chords (分段直线逼近曲线):\n  compositions/7: rendered curve <p> is a STRAIGHT-CHORD polyline — 1 sharp kinks (max turn 1°, 1% dead-straight between kinks, 1 samples, span 1px) → 用分段直线逼近曲线 (jagged zig-zag, not smooth).\n\nFIX: rewrite the curve so its RENDERED path is smooth, then re-render and re-check:\n  - Build the path `d` with the Catmull-Rom `smoothPath()` helper (cubic Béziers through your data points) — see references/step-5-build-components.md → \"Smooth curves (顺滑曲线)\"; OR\n  - Emit a DENSELY-sampled point list (~1 pt per ≤10 px, ~120+ pts across a wide axis) so no single step turns sharply.\n  Genuinely piecewise-linear graphs (y=|x|, 分段函数, 折线统计图, 匀速距离-时间) are exempt — do not force those smooth.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c190",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_smooth_curve_render skipped — linha unicode\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c191",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"results\": [], \"__skip__\": [0]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: check_smooth_curve_render skipped — [0]\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c192",
+      "entrada": {
+        "arquivos": {
+          "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+        },
+        "chrome": true,
+        "funcao": "check_smooth_curve_render",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: continuous curves render smooth (no straight-chord polylines).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c193",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": null
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'NoneType' object has no attribute 'strip'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c194",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "",
+        "stderr": "  erro com espaços  \n\n"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: no wire geometry found and headless Chrome unavailable — circuit closure NOT verified (install Chrome / set it in ~/.qwen-mm-plugins/config for the render-based check).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c195",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"results\": \"ab\"}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c196",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"results\": {\"k\": 1}}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'str' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c197",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"results\": [1, \"x\"]}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "AttributeError",
+        "mensagem": "'int' object has no attribute 'get'"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c198",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"results\": 5}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "'int' object is not iterable"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c199",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: circuit loop appears closed [render check] — no dangling wire endpoints, series components sit on the loop.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c200",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+      },
+      "resultado": {
+        "tipo": "erro",
+        "erro": "TypeError",
+        "mensagem": "list indices must be integers or slices, not str"
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c201",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: no wire geometry found and headless Chrome unavailable — circuit closure NOT verified (install Chrome / set it in ~/.qwen-mm-plugins/config for the render-based check).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c202",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"results\": [], \"__skip__\": [0]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "NOTE: no wire geometry found and headless Chrome unavailable — circuit closure NOT verified (install Chrome / set it in ~/.qwen-mm-plugins/config for the render-based check).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c203",
+      "entrada": {
+        "arquivos": {
+          "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+        },
+        "chrome": true,
+        "funcao": "check_circuit_closed",
+        "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "FAIL: 1 circuit loop-closure problem(s) [render check] — open loop / dangling wire / component off the rendered loop (电路未闭合):\n  compositions/a.html: rendered circuit has a DANGLING wire endpoint at screen (1.5,-0.0) — it connects to no other wire and lands on no component (悬空导线/元件飘离导线, 回路未闭合). A series component (如 R₂/电阻/电流表) is NOT on the closed loop in the RENDERED frame (source坐标看似在线上, 但被 transform 挪歪了). [tol≈12.0px, wires=None, boxes=None]\n\nFIX:\n  - Every series component (电流表/电阻/变阻器/开关/电源) must sit ON the closed loop: BOTH its terminals connect to a wire, and the wire endpoints land exactly on the component terminals.\n  - Prefer the skill's sch-* components; if hand-drawing SVG, put the main wires in a `<g id=\"wires\">` group and verify each wire endpoint meets a component terminal or another wire at a corner.\n  - If it looks right in the source but fails the RENDER check, a GSAP transform / transform-origin (or scoped CSS) is displacing the component group at render time — fix the transform so the rendered element stays on its wire.\n"
+          }
+        }
+      },
+      "efeitos": []
     }
   ],
   "instaveis": [],
-  "fingerprint": "5e6f7fdd6feeb8fd",
-  "gravado_em": "2026-12-07T23:08:51.750040365+00:00"
+  "fingerprint": "74fc49d37521928f",
+  "gravado_em": "2026-12-08T00:16:12.676106830+00:00"
 }

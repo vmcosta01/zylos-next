@@ -1379,5 +1379,361 @@
   "funcao": "check_circuit_closed",
   "arquivos": {},
   "chrome": false
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": null
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "  erro com espaços  \n\n"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": \"ab\"}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": {\"k\": 1}}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [1, \"x\"]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": 5}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [], \"__skip__\": [0]}"
+ },
+ {
+  "funcao": "check_scene_fit",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": null
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "  erro com espaços  \n\n"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": \"ab\"}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": {\"k\": 1}}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [1, \"x\"]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": 5}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [], \"__skip__\": [0]}"
+ },
+ {
+  "funcao": "check_render_overlap",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": null
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "  erro com espaços  \n\n"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": \"ab\"}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": {\"k\": 1}}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [1, \"x\"]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": 5}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [], \"__skip__\": [0]}"
+ },
+ {
+  "funcao": "check_smooth_curve_render",
+  "arquivos": {
+   "compositions/a.html": "<div data-composition-id=\"a\"><div class=\"scene-content\">x</div></div>"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": null
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "",
+  "stderr": "  erro com espaços  \n\n"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": \"ab\"}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": {\"k\": 1}}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [1, \"x\"]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": 5}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"skip\": true, \"skipped\": \"\", \"isCircuit\": 1, \"dangling\": \"xy\", \"findings\": \"ab\"}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"__skip__\": 0, \"results\": [{\"file\": 7, \"ok\": null, \"isCircuit\": true, \"dangling\": [[1,2]], \"findings\": [{\"id\": 0, \"tag\": \"p\", \"kinks\": 1, \"maxAng\": 1, \"straightPct\": 1, \"samples\": 1, \"spanPx\": 1}]}]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "\r\n{\"results\": []} {\"__skip__\": \"linha unicode\"}\f"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [], \"__skip__\": [0]}"
+ },
+ {
+  "funcao": "check_circuit_closed",
+  "arquivos": {
+   "compositions/c.html": "<svg><g id=\"wires\"><line x1=\"0\" y1=\"0\" x2=\"100\" y2=\"0\"/></g></svg> 电路 电源"
+  },
+  "chrome": true,
+  "medicao": "{\"results\": [{\"file\": \"a.html\", \"ok\": false, \"isCircuit\": true, \"dangling\": [{\"x\": 1.5, \"y\": -0.0}], \"tol\": 12.0, \"nWires\": null, \"topOver\": 1e300, \"botOver\": -5, \"text\": null, \"frac\": 1.0, \"at\": \"t\"}]}"
  }
 ]
