@@ -140,3 +140,35 @@ F39.37, F39.109, F40.2, F40.5 a F40.9, F40.11, F40.13, 19.D5, 20.2, 20.3, 24.2a,
 Pausado às 17h UTC a pedido do dono (migração da memória para outra instalação). Para
 retomar: gateway de teste e bots descritos na memória do projeto (`aceite-modelo-real`); os
 pendentes são os desta tabela marcados 🟡 e os listados no fim da rodada 2.
+
+### 2026-12-08 — Aceite com modelo real, rodada 4 (retomada)
+
+**30.10, os 3 modelos** (`11_codigo_modo`, 20 tarefas; Lightning com 3 repetições, Ultra e Super com 1; teto com o preço real de cada modelo):
+
+| Modelo | Grupo | Acerto direto → programa | Tokens de entrada | Voltas | Tempo |
+|---|---|---|---|---|---|
+| Nemotron 3 Ultra 550B | um passo | 5/5 → 5/5 | +21% | +0% | −1% |
+| | vários passos | 9/10 → 10/10 | +17% | +0% | +19% |
+| | dados grandes | 3/5 → 5/5 | **−83%** | **−58%** | **−77%** |
+| Nemotron 3.5 Super 120B | um passo | 5/5 → 5/5 | +24% | +0% | −9% |
+| | vários passos | 10/10 → 10/10 | +23% | +0% | −1% |
+| | dados grandes | 4/5 → 3/5 | **−62%** | +0% | **−77%** |
+| Nemotron 3.5 Lightning 30B | um passo | 15/15 → 15/15 | +21% | +0% | +18% |
+| | vários passos | 17/21 → 15/21 | −0% | −17% | −2% |
+| | dados grandes | 6/15 → 9/15 | −31% | +0% | −40% |
+
+Resultado contra a meta do plano: **dados grandes cumpre com os modelos fortes** (−83% e −62% de
+tokens; meta −50%) e falha com o pequeno (−31%), como o próprio `docs/codigo-modo.md` prevê.
+**Vários passos não cumpre** em nenhum (os modelos resolvem em 3 voltas diretas, e o programa não
+tem onde economizar). **Um passo passa do teto** (+21% a +24%; meta até +10%): a descrição de
+`programa.executar` custa ~1.300 a 1.500 tokens fixos por pedido. Fica como achado para decisão
+(encurtar a descrição, ou ligar o code mode só quando a tarefa pede); não é defeito de código.
+
+| Item | Resultado | O que foi rodado e o que se viu |
+|---|---|---|
+| F40.2 | ✅ | `GET /execucoes/:id/trajetoria?desde=0&ate=4` e `?so_erros=true&limite=3` numa execução real: eventos crus por fatia (pensamento com uso e modelo, chamadas com argumentos) |
+| F40.9 | ✅ | Depois de `skills.ler` real, `GET /custos` trouxe `contar-vogais` com a versão `3848b6161737`, 1 execução e 100% concluídas. Achado menor: a skill usada por `agente.delegar {skill}` não entra na conta |
+| F40.13 | ✅ | `GET /custos` com os dados reais das rodadas: 12 falsas conclusões em 70 execuções terminadas (10%), separadas por bot |
+| F40.1, F40.12 | ✅ | O mesmo `GET /custos` trouxe as assinaturas reais (`mesmo_erro:testes.rodar:program not found`, `repeticao:relogio.agora`) e o placar do ambiente (1 bloqueio) |
+| F40.7 | ✅ (parte) | Com `[aprovacao] juiz_risco = true`, a chamada `api.petstore.add_pet` (sai da máquina) veio com `arriscada: false` declarado e parou para a pessoa (cancelada, nada foi enviado). O juiz limpo não foi exercitado porque o modelo não declarou risco |
+| 27.13 | 🟡 | Provedor `lingua = "agente_cli"` com o Claude Code (apontado para a GhostCLI) e `ZYLOS_ASSINATURA_COMO_CEREBRO=1`: o zylos chamou o Claude Code como cérebro, mas cada volta passou do limite de 2 min (a GhostCLI levava ~96 s por pedido no momento) |
