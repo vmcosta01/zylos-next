@@ -168,6 +168,11 @@ fn so_arvore_linha_de_base() {
 fn arvore_mais_ocr() {
     use zylos_ferramentas::mobile::ocr::LeitorOcrs;
     let Some(leitor) = LeitorOcrs::do_ambiente().unwrap() else {
+        // Na CI (job "OCR do celular") a medida é obrigatória: sem modelos, falha.
+        assert!(
+            std::env::var_os("ZYLOS_EXIGIR_OCR").is_none(),
+            "ZYLOS_EXIGIR_OCR definido, mas sem ZYLOS_OCR_MODELOS"
+        );
         eprintln!("sem ZYLOS_OCR_MODELOS: medida com OCR pulada (defina a pasta dos modelos)");
         return;
     };

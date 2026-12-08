@@ -4,7 +4,7 @@
 
 | # | Achado do juiz | Sev. | Conferido no código | O que foi feito |
 |---|---|---|---|---|
-| 1 | D-T5: falta o workflow da CI que baixa os modelos do OCR; sem ele a medida com OCR não roda na CI | Alta | Procede | Mudar `.github/workflows/` precisa de aprovação (AGENTS.md, Boundaries). A medida só-árvore roda em todo `cargo test`; a com OCR roda no PC (`ZYLOS_OCR_MODELOS`) e o resultado fica em `evals/mobile/medidas.json` com o SHA-256 dos modelos. Pendência registrada. |
+| 1 | D-T5: falta o workflow da CI que baixa os modelos do OCR; sem ele a medida com OCR não roda na CI | Alta | Procede | Com o OK do Victor (2026-12-08), novo job `OCR do celular` no `ci.yml`: baixa os dois modelos, confere o SHA-256 e roda a medida com `ZYLOS_EXIGIR_OCR=1` (sem modelo, falha). |
 | 2 | `verificar_depois` tirava uma segunda captura para o OCR de `esperar_ver`, diferente da usada para ver se a tela mudou | Média | Procede | Uma captura só depois da ação, reaproveitada pelo OCR (`ler_png`). |
 | 3 | Custo em US$ do verificador do modo cuidadoso não é somado | Média | Não procede | O uso do verificador entra com `e.gasto.somar_uso`, o mesmo caminho do modelo ajudante (`uso_ajudante`), que o precificador converte. |
 | 4 | Desempate por `numero` em `achar_sem_acento` contradiz "empate, o primeiro" | Média | Não procede | `max_by` com `b.numero.cmp(&a.numero)` trata o menor número como maior, então o primeiro ganha; coberto pelos testes do `localizar`. |

@@ -81,7 +81,7 @@ apontada por `ZYLOS_OCR_MODELOS`. Sem a variável, o OCR fica desligado e só a 
 
 Medida nas 20 telas rotuladas de `evals/mobile/telas/` (desenhadas imitando telas reais,
 6 delas com o alvo só na imagem): só a árvore acha 14 de 20; árvore + OCR acha 20 de 20.
-O resultado fica em `evals/mobile/medidas.json`. Para medir de novo:
+O resultado fica em `evals/mobile/medidas.json`, e a CI roda a mesma medida no job "OCR do celular". Para medir de novo:
 
 ```bash
 cargo xtask telas-mobile                 # regera os .xml e .png a partir do telas.yaml

@@ -18,4 +18,4 @@ As telas são sintéticas: são desenhadas a partir de uma descrição, imitando
 
 ## Situação (2026-12-06)
 
-D-T1 a D-T8 feitas e testadas; D-T9 com `docs/mobile.md`, `docs/trackrecord.d/` e `REVISAO-D.md`. Fica de fora do D-T5 o passo da CI que baixa os modelos: mudar workflow precisa de aprovação; a medida com OCR roda no PC e o resultado está em `evals/mobile/medidas.json`.
+D-T1 a D-T8 feitas e testadas; D-T9 com `docs/mobile.md`, `docs/trackrecord.d/` e `REVISAO-D.md`. O passo da CI do D-T5 entrou em 2026-12-08 com o OK do Victor: job `OCR do celular` no `ci.yml`.
