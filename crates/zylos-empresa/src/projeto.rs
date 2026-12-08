@@ -1574,6 +1574,54 @@ pub fn aparelho_valido(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | '-' | '_'))
 }
 
+/// Revisão por outro modelo depois de cada conversa de código (42.5): `modelo` é o da revisora (precisa ser diferente do da conversa); `cargo`, se dado, é quem revisa (senão o mesmo cargo da conversa).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revisao {
+    pub modelo: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cargo: Option<String>,
+}
+
+/// Título e texto da tarefa da revisora, ou None quando a conversa não cabe revisão (42.5).
+pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(String, String)> {
+    let rev = e.revisao.as_ref()?;
+    if t.revisa.is_some() {
+        return None;
+    }
+    if t.worktree.is_none() && t.pr.is_none() {
+        return None;
+    }
+    if t.situacao != crate::Situacao::Feita {
+        return None;
+    }
+    let modelo = rev.modelo.trim();
+    if modelo.is_empty() || t.modelo.as_deref().map(str::trim) == Some(modelo) {
+        return None;
+    }
+    let titulo = format!("Revisar a conversa #{}", t.id);
+    let mut texto = format!(
+        "Isto é uma REVISÃO de código feita por outro modelo: a conversa #{} fez o trabalho abaixo e você vai conferir o resultado. Não altere o código, só revise.\n\nTítulo original: {}\nDescrição original:\n{}\n\n",
+        t.id, t.titulo, t.descricao
+    );
+    let resultado = t.resultado.as_deref().unwrap_or("(sem resultado)");
+    let mut r: String = resultado.chars().take(4000).collect();
+    if resultado.chars().count() > 4000 {
+        r.push('…');
+    }
+    texto.push_str(&format!("Resultado entregue:\n{}\n\n", r));
+    if let Some(w) = &t.worktree {
+        texto.push_str(&format!(
+            "O código está no ramo `{}`: compare com a base usando git diff.\n",
+            w.ramo
+        ));
+    }
+    if let Some(pr) = &t.pr {
+        texto.push_str(&format!("PR: {}\n", pr.url));
+    }
+    texto.push_str("\nO que fazer:\n1. Conferir se o código cumpre o pedido (título e descrição originais).\n2. Conferir a qualidade: bugs, casos de borda, testes fracos, segurança.\n\nResponda com uma lista numerada dos problemas reais encontrados, cada um com gravidade (alta/média/baixa) e correção sugerida; se não houver problemas reais, responda apenas \"APROVADO\". Não altere o código, só revise.");
+    Some((titulo, texto))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2069,6 +2117,36 @@ mod tests {
         assert_eq!(l.chat(&nome, None)[0].texto, m.texto);
         let proxima = l.postar(&nome, coord, "confirmado", None, None).unwrap();
         assert_eq!(proxima.id, 2);
+    }
+
+    #[test]
+    fn revisao_so_em_conversa_de_codigo_e_com_outro_modelo() {
+        let mut e = crate::tests::redacao();
+        let mut t = tarefa(Situacao::Feita);
+        assert_eq!(pedido_de_revisao(&e, &t), None);
+
+        e.revisao = Some(Revisao {
+            modelo: "claude-opus-5-5".into(),
+            cargo: None,
+        });
+        assert_eq!(pedido_de_revisao(&e, &t), None);
+
+        t.pr = Some(PrConversa::da_url("https://github.com/a/b/pull/7").unwrap());
+        let (titulo, texto) = pedido_de_revisao(&e, &t).unwrap();
+        assert_eq!(titulo, "Revisar a conversa #1");
+        assert!(texto.contains("APROVADO"));
+        assert!(texto.contains("https://github.com/a/b/pull/7"));
+
+        t.modelo = Some("claude-opus-5-5".into());
+        assert_eq!(pedido_de_revisao(&e, &t), None);
+
+        t.modelo = None;
+        t.revisa = Some(3);
+        assert_eq!(pedido_de_revisao(&e, &t), None);
+
+        t.revisa = None;
+        t.situacao = Situacao::Fazendo;
+        assert_eq!(pedido_de_revisao(&e, &t), None);
     }
 
     #[test]

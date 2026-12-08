@@ -69,6 +69,9 @@ pub struct Empresa {
     /// Desliga a cópia (git worktree) por conversa quando uma das pastas é um repositório.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_worktree: bool,
+    /// Revisão por outro modelo depois de cada conversa de código (42.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisao: Option<projeto::Revisao>,
 }
 
 /// O mês de uma data, como os gastos são somados (`AAAA-MM`).
@@ -268,6 +271,9 @@ pub struct Tarefa {
     /// Quanto a conversa pode trabalhar por execução (F31 lote 10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub esforco: Option<projeto::Esforco>,
+    /// Esta conversa revisa a conversa N (42.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisa: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -369,6 +375,7 @@ impl Quadro {
             aparelho: None,
             modelo: None,
             esforco: None,
+            revisa: None,
         });
         Ok(id)
     }

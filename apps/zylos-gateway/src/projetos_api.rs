@@ -148,6 +148,7 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
         "pr": t.pr,
         "worktree": t.worktree.as_ref().map(|w| json!({"ramo": w.ramo, "pasta": w.pasta})),
         "aparelho": t.aparelho,
+        "revisa": t.revisa,
         "modelo": t.modelo,
         "esforco": t.esforco,
         "atualizada_em": t.atualizada_em,

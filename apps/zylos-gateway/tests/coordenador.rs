@@ -173,6 +173,10 @@ async fn subir_falso() -> String {
             for n in ["projeto__abrir_conversa", "projeto__decidir", "projeto__concluir", "projeto__memoria__gravar"] {
                 assert!(!nomes.iter().any(|x| x == n), "a conversa não deveria ver {n}");
             }
+            if primeiro.contains("Isto é uma REVISÃO") {
+                // F42 42.5: a revisora roda com o modelo da revisão, não o da conversa.
+                return resposta(&format!("APROVADO pelo {}", c["model"].as_str().unwrap_or("?")));
+            }
             if primeiro.contains("Abra o PR do login") {
                 let ferramentas = msgs.iter().filter(|m| m["role"] == "tool").count();
                 return if ferramentas == 0 {
@@ -1163,6 +1167,67 @@ async fn conversa(app: &Router, id: u64) -> Value {
 /// 31.8 e 32.10: num projeto ligado a um repositório git, a conversa trabalha numa cópia
 /// própria (git worktree, ramo só dela), volta a um passo da execução e, concluída sem
 /// mudança, a cópia e o ramo somem.
+/// F42 42.5: com `[revisao]` no projeto, a conversa de código que termina ganha uma revisora
+/// com outro modelo, e o parecer dela volta ao chat da conversa revisada.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn conversa_de_codigo_ganha_revisao_por_outro_modelo() {
+    let (d, app, _) = montar_tudo_com(false, true).await;
+    let repo = d.path().join("app");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["config", "user.email", "t@t"]);
+    git(&repo, &["config", "user.name", "t"]);
+    std::fs::write(repo.join("README"), "app").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-qm", "inicio"]);
+    let toml = SITE.replace(
+        "instrucoes = \"Responda em português.\"\n",
+        &format!(
+            "instrucoes = \"Responda em português.\"\npastas = [{:?}]\n\n[revisao]\nmodelo = \"m-revisora\"\n",
+            repo.display().to_string()
+        ),
+    );
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/empresas",
+        Some(json!({"toml": toml})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Escreva a nota"})),
+    )
+    .await;
+    let chat = esperar_no_chat(&app, "1", "APROVADO pelo m-revisora").await;
+    assert!(
+        chat.iter()
+            .any(|m| m.contains("Revisão por outro modelo (m-revisora) aberta na conversa #2")),
+        "{chat:#?}"
+    );
+    let r = conversa(&app, 2).await;
+    assert_eq!(r["revisa"], 1, "{r}");
+    assert_eq!(r["modelo"], "m-revisora", "{r}");
+    assert!(
+        r["titulo"]
+            .as_str()
+            .unwrap()
+            .starts_with("Revisar a conversa #1"),
+        "{r}"
+    );
+    // A revisora também trabalhou numa cópia git, mas revisão não ganha revisão.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+    assert_eq!(
+        p["conversas"].as_array().unwrap().len(),
+        2,
+        "revisão da revisão: {p}"
+    );
+}
+
 #[tokio::test]
 async fn conversa_trabalha_na_copia_git_volta_a_um_passo_e_limpa_ao_concluir() {
     let (d, app, _) = montar_tudo_com(false, true).await;

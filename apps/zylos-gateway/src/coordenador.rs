@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 use tokio::sync::broadcast;
 use zylos_agente::{Decisao, EstadoExecucao, EventoAgente, Execucao, LimitesPedidos, Observador};
 use zylos_empresa::projeto::{
-    checklist_do_plano, estado_conversa, frase_de_mudanca, pedido_da_conversa,
+    checklist_do_plano, estado_conversa, frase_de_mudanca, pedido_da_conversa, pedido_de_revisao,
     pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
     MEMORIA_DO_COORDENADOR,
 };
@@ -688,6 +688,8 @@ pub(crate) async fn retomar_com_mensagem(
 pub(crate) struct AjusteConversa {
     pub(crate) modelo: Option<String>,
     pub(crate) esforco: Option<String>,
+    /// A conversa nova revisa esta outra (42.5); gravado antes de ela começar a rodar.
+    pub(crate) revisa: Option<u64>,
 }
 
 impl AjusteConversa {
@@ -695,6 +697,7 @@ impl AjusteConversa {
         AjusteConversa {
             modelo: a["modelo"].as_str().map(|m| m.trim().to_string()),
             esforco: a["esforco"].as_str().map(|e| e.trim().to_string()),
+            revisa: None,
         }
     }
 
@@ -718,6 +721,9 @@ impl AjusteConversa {
         }
         if let Some(e) = &self.esforco {
             t.esforco = zylos_empresa::projeto::Esforco::de_texto(e);
+        }
+        if self.revisa.is_some() {
+            t.revisa = self.revisa;
         }
     }
 }
@@ -1124,6 +1130,86 @@ async fn esperar_sair_da_espera(st: &ExecucoesState, entrada: &Arc<Entrada>, lim
     }
 }
 
+/// Depois que uma conversa termina (42.5): a revisora devolve o parecer à conversa revisada
+/// e acorda o coordenador; uma conversa de código, com a revisão ligada no projeto, ganha uma
+/// revisora com outro modelo. Em tarefa própria e encaixotada: `abrir_conversa` lança `vigiar`,
+/// que chama esta função (sem a caixa o tipo do futuro seria recursivo).
+fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
+    tokio::spawn(Box::pin(async move {
+        if let Some(n) = t.revisa {
+            let texto = t
+                .resultado
+                .clone()
+                .or_else(|| t.erro.clone())
+                .unwrap_or_else(|| "(sem resultado)".to_string());
+            let msg = format!("Revisão por outro modelo:\n{texto}");
+            let primeira = texto.lines().next().unwrap_or_default().to_string();
+            let _ = p.postar(Autor::Conversa { tarefa: t.id }, &msg, Some(n), None);
+            let alvo = {
+                let _g = p.st.empresas.trava.lock().await;
+                p.loja().quadro(&p.nome).tarefa(n).cloned()
+            };
+            if let Some(alvo) = alvo {
+                if rodando(&p.st, &alvo) {
+                    orientar_conversa(&p.st, &alvo, &msg);
+                }
+            }
+            acordar(
+                &p.st,
+                &p.quem,
+                &p.nome,
+                format!("A revisão da conversa #{n} terminou: {primeira}. Se houver problemas, mande a conversa #{n} corrigir (projeto.mensagem_conversa)."),
+            );
+            return;
+        }
+        let empresa = match p.loja().ler(&p.nome) {
+            Some(e) => e,
+            None => return,
+        };
+        let Some((titulo, texto)) = pedido_de_revisao(&empresa, &t) else {
+            return;
+        };
+        let Some(rev) = &empresa.revisao else {
+            return;
+        };
+        match abrir_conversa(
+            &p,
+            &titulo,
+            &texto,
+            rev.cargo.as_deref(),
+            None,
+            AjusteConversa {
+                modelo: Some(rev.modelo.clone()),
+                esforco: None,
+                revisa: Some(t.id),
+            },
+        )
+        .await
+        {
+            Ok(nova) => {
+                let _ = p.postar(
+                    Autor::Sistema,
+                    &format!(
+                        "Revisão por outro modelo ({}) aberta na conversa #{}.",
+                        rev.modelo, nova.id
+                    ),
+                    Some(t.id),
+                    None,
+                );
+            }
+            Err(m) => {
+                let _ = p.postar(
+                    Autor::Sistema,
+                    &format!("Não abri a revisão por outro modelo: {m}"),
+                    Some(t.id),
+                    None,
+                );
+            }
+        }
+    })
+        as std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>);
+}
+
 /// Acompanha a execução de uma conversa até ela terminar: a cada parada (esperando uma
 /// pessoa) e no fim, atualiza a tarefa, guarda o aviso e acorda o coordenador.
 async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
@@ -1160,6 +1246,7 @@ async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
         publicar_conversa(&p, &t);
         acordar(&p.st, &p.quem, &p.nome, frase);
         if terminou {
+            depois_do_fim(p.clone(), t.clone());
             return;
         }
         let falta = ate.saturating_duration_since(tokio::time::Instant::now());
