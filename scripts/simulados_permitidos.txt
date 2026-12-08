@@ -8,4 +8,3 @@ crates/zylos-integrations/src/executor.rs | In production | 1 | checagem de egre
 crates/zylos-memory-system/src/memory_kind.rs | placeholder implementation | 1 | classificação de memória provisória | F22
 crates/zylos-router/src/channels/wechat.rs | In production | 1 | parâmetros do WeChat fixos | F25
 crates/zylos-verification/src/guardrail.rs | TODO | 1 | não é pendência: o detector procura a palavra TODO em respostas | permanente
-crates/zylos-sandbox/plugins/qwen-mm-video2note/src/tempos.rs | fn sample_ | 1 | não é simulação: porte fiel de sample_window_times do omni-video2note (amostragem de quadros do vídeo) | permanente
