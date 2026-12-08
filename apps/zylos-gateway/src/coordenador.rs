@@ -1995,6 +1995,7 @@ enum Acao {
     Reagir,
     EditarMensagem,
     Anexar,
+    PublicarArtefato,
 }
 
 fn def_reagir() -> DefFerramenta {
@@ -2030,6 +2031,27 @@ fn def_anexar() -> DefFerramenta {
                 "texto": {"type": "string", "maxLength": 4000}
             },
             "required": ["nome"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+}
+
+fn def_publicar_artefato() -> DefFerramenta {
+    (
+        Acao::PublicarArtefato,
+        "projeto.publicar_artefato",
+        "Publica uma página HTML para a pessoa ver no cockpit (relatório, protótipo, painel, plano para revisar). Dê `html` ou `de_arquivo` (relativo à sua pasta de trabalho). Publicar de novo com o mesmo `slug` troca a página e sobe a versão. Os comentários que a pessoa deixar na página chegam para quem publicou. A página roda isolada: sem rede, só o que vier nela.",
+        json!({
+            "type": "object",
+            "properties": {
+                "slug": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$", "description": "nome curto e estável, ex.: plano-de-vendas"},
+                "titulo": {"type": "string", "minLength": 1, "maxLength": 200},
+                "html": {"type": "string", "maxLength": 2097152},
+                "de_arquivo": {"type": "string", "minLength": 1, "maxLength": 300},
+                "texto": {"type": "string", "maxLength": 4000, "description": "a mensagem que vai junto no chat"}
+            },
+            "required": ["slug", "titulo"],
             "additionalProperties": false
         }),
         Efeito::EscritaLocal,
@@ -2119,6 +2141,7 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
         def_reagir(),
         def_editar_mensagem(),
         def_anexar(),
+        def_publicar_artefato(),
         (
             Acao::FalarComCoordenador,
             "projeto.falar_com_coordenador",
@@ -2517,6 +2540,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         def_reagir(),
         def_editar_mensagem(),
         def_anexar(),
+        def_publicar_artefato(),
         def_registrar(),
         def_buscar_registro(),
     ];
@@ -2534,6 +2558,79 @@ fn conversa_de(a: &Value) -> Result<u64, ErroFerramenta> {
 }
 
 impl FerramentaProjeto {
+    /// O conteúdo de `conteudo` (texto) ou de `de_arquivo` (relativo à pasta de trabalho da
+    /// conversa, sem sair dela), para projeto.anexar e projeto.publicar_artefato.
+    async fn conteudo_ou_arquivo(
+        &self,
+        p: &Arc<Projeto>,
+        a: &Value,
+    ) -> Result<Vec<u8>, ErroFerramenta> {
+        let conteudo = a.get("conteudo").and_then(|v| v.as_str());
+        let de_arquivo = a.get("de_arquivo").and_then(|v| v.as_str());
+        let bytes = match (conteudo, de_arquivo) {
+            (Some(_), Some(_)) => {
+                return Err(ErroFerramenta::ArgumentosInvalidos(
+                    "use apenas um de conteudo ou de_arquivo".into(),
+                ));
+            }
+            (None, None) => {
+                return Err(ErroFerramenta::ArgumentosInvalidos(
+                    "informe conteudo ou de_arquivo".into(),
+                ));
+            }
+            (Some(c), None) => c.as_bytes().to_vec(),
+            (None, Some(caminho)) => {
+                if caminho.is_empty() || caminho.len() > 300 {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(
+                        "de_arquivo deve ter entre 1 e 300 caracteres".into(),
+                    ));
+                }
+                let rel = std::path::Path::new(caminho);
+                if rel.is_absolute()
+                    || rel
+                        .components()
+                        .any(|c| matches!(c, std::path::Component::ParentDir))
+                {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "caminho inválido: {caminho}"
+                    )));
+                }
+                let base: PathBuf = if let Some(id) = self.de {
+                    let t = self.tarefa(id)?;
+                    t.worktree.map(|w| w.pasta)
+                } else {
+                    None
+                }
+                .or_else(|| {
+                    p.loja()
+                        .ler(&p.nome)
+                        .and_then(|e| e.pastas.first().cloned())
+                })
+                .ok_or_else(|| {
+                    ErroFerramenta::falhou("sem pasta de trabalho para ler de_arquivo")
+                })?;
+                let alvo = base.join(rel);
+                let (base_c, alvo_c) = match (base.canonicalize(), alvo.canonicalize()) {
+                    (Ok(b), Ok(a)) => (b, a),
+                    _ => {
+                        return Err(ErroFerramenta::falhou(format!(
+                            "arquivo não encontrado: {caminho}"
+                        )))
+                    }
+                };
+                if !alvo_c.starts_with(&base_c) {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "caminho fora da pasta de trabalho: {caminho}"
+                    )));
+                }
+                tokio::fs::read(&alvo_c)
+                    .await
+                    .map_err(|e| ErroFerramenta::falhou(format!("falha ao ler {caminho}: {e}")))?
+            }
+        };
+        Ok(bytes)
+    }
+
     fn tarefa(&self, id: u64) -> Result<Tarefa, ErroFerramenta> {
         self.p
             .loja()
@@ -2809,6 +2906,52 @@ impl FerramentaProjeto {
                     "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
                 ))
             }
+            Acao::PublicarArtefato => {
+                let slug = texto_arg(&a, "slug").to_string();
+                let titulo = texto_arg(&a, "titulo").to_string();
+                // `html` faz o papel de `conteudo` na leitura comum com projeto.anexar.
+                let mut args = a.clone();
+                if let Some(h) = args.as_object_mut().and_then(|o| o.remove("html")) {
+                    args["conteudo"] = h;
+                }
+                let bytes = self.conteudo_ou_arquivo(p, &args).await?;
+                let html = String::from_utf8(bytes).map_err(|_| {
+                    ErroFerramenta::ArgumentosInvalidos("o HTML não é UTF-8".into())
+                })?;
+                let art = {
+                    let _g = p.st.empresas.trava.lock().await;
+                    p.loja()
+                        .publicar_artefato(&p.nome, &slug, &titulo, self.de, &html)
+                        .map_err(ErroFerramenta::ArgumentosInvalidos)?
+                };
+                let autor = self
+                    .de
+                    .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
+                let extra = texto_arg(&a, "texto");
+                let texto = if art.versao > 1 {
+                    format!(
+                        "Atualizei o artefato \"{}\" (versão {}). {extra}",
+                        art.titulo, art.versao
+                    )
+                } else {
+                    format!("Publiquei o artefato \"{}\". {extra}", art.titulo)
+                };
+                let m = postar_com_anexos(
+                    &p.st,
+                    &p.quem.tenant,
+                    &p.nome,
+                    autor,
+                    texto.trim(),
+                    self.de,
+                    vec![],
+                )
+                .map_err(ErroFerramenta::falhou)?;
+                publicar(&p.st, &p.quem.tenant, &p.nome, "artefato", json!(art));
+                Ok(Saida::texto(format!(
+                    "Artefato {slug} publicado (versão {}), avisado na mensagem #{}. Os comentários da pessoa chegam para você.",
+                    art.versao, m.id
+                )))
+            }
             Acao::Anexar => {
                 let nome = texto_arg(&a, "nome").to_string();
                 if nome.is_empty() || nome.len() > 200 {
@@ -2816,69 +2959,7 @@ impl FerramentaProjeto {
                         "nome deve ter entre 1 e 200 caracteres".into(),
                     ));
                 }
-                let conteudo = a.get("conteudo").and_then(|v| v.as_str());
-                let de_arquivo = a.get("de_arquivo").and_then(|v| v.as_str());
-                let bytes = match (conteudo, de_arquivo) {
-                    (Some(_), Some(_)) => {
-                        return Err(ErroFerramenta::ArgumentosInvalidos(
-                            "use apenas um de conteudo ou de_arquivo".into(),
-                        ));
-                    }
-                    (None, None) => {
-                        return Err(ErroFerramenta::ArgumentosInvalidos(
-                            "informe conteudo ou de_arquivo".into(),
-                        ));
-                    }
-                    (Some(c), None) => c.as_bytes().to_vec(),
-                    (None, Some(caminho)) => {
-                        if caminho.is_empty() || caminho.len() > 300 {
-                            return Err(ErroFerramenta::ArgumentosInvalidos(
-                                "de_arquivo deve ter entre 1 e 300 caracteres".into(),
-                            ));
-                        }
-                        let rel = std::path::Path::new(caminho);
-                        if rel.is_absolute()
-                            || rel
-                                .components()
-                                .any(|c| matches!(c, std::path::Component::ParentDir))
-                        {
-                            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                                "caminho inválido: {caminho}"
-                            )));
-                        }
-                        let base: PathBuf = if let Some(id) = self.de {
-                            let t = self.tarefa(id)?;
-                            t.worktree.map(|w| w.pasta)
-                        } else {
-                            None
-                        }
-                        .or_else(|| {
-                            p.loja()
-                                .ler(&p.nome)
-                                .and_then(|e| e.pastas.first().cloned())
-                        })
-                        .ok_or_else(|| {
-                            ErroFerramenta::falhou("sem pasta de trabalho para ler de_arquivo")
-                        })?;
-                        let alvo = base.join(rel);
-                        let (base_c, alvo_c) = match (base.canonicalize(), alvo.canonicalize()) {
-                            (Ok(b), Ok(a)) => (b, a),
-                            _ => {
-                                return Err(ErroFerramenta::falhou(format!(
-                                    "arquivo não encontrado: {caminho}"
-                                )))
-                            }
-                        };
-                        if !alvo_c.starts_with(&base_c) {
-                            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                                "caminho fora da pasta de trabalho: {caminho}"
-                            )));
-                        }
-                        tokio::fs::read(&alvo_c).await.map_err(|e| {
-                            ErroFerramenta::falhou(format!("falha ao ler {caminho}: {e}"))
-                        })?
-                    }
-                };
+                let bytes = self.conteudo_ou_arquivo(p, &a).await?;
                 let texto_msg = a.get("texto").and_then(|v| v.as_str()).unwrap_or("");
                 {
                     let _g = p.st.empresas.trava.lock().await;

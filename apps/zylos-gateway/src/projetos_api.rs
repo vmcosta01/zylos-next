@@ -56,6 +56,12 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos/:nome", get(get_projeto))
         .route("/projetos/:nome/chat", get(get_chat).post(post_chat))
         .route("/projetos/:nome/biblioteca", get(get_biblioteca))
+        .route("/projetos/:nome/artefatos", get(get_artefatos))
+        .route("/projetos/:nome/artefatos/:slug", get(get_artefato))
+        .route(
+            "/projetos/:nome/artefatos/:slug/comentarios",
+            post(post_comentario),
+        )
         .route(
             "/projetos/:nome/biblioteca/*caminho",
             get(get_arquivo_biblioteca),
@@ -451,33 +457,37 @@ async fn post_chat(
         ),
         // Numa conversa trabalhando: entra no próximo passo dela, sem parar (F32 32.11).
         // Numa conversa que já parou: ela volta a trabalhar com a mensagem.
-        Some(t) => {
-            let proj = Projeto::novo(&st, &quem, &nome);
-            if let Err(e) = coordenador::zerar_testes(&proj, t).await {
-                tracing::warn!(conversa = t, erro = %e, "contagem de testes não zerada");
-            }
-            let loja = st.empresas.do_tenant(&quem.tenant);
-            let tarefa = loja.quadro(&nome).tarefa(t).cloned();
-            if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(&st, x)) {
-                coordenador::orientar_conversa(&st, x, &format!("{}: {}", quem.dono, p.texto));
-            }
-            // Uma conversa importada (42.10) ainda não rodou aqui, mas tem o histórico trazido.
-            let parada = tarefa.as_ref().is_some_and(|x| {
-                (x.execucao_id.is_some() || loja.historico_importado(&nome, t).is_some())
-                    && !coordenador::rodando(&st, x)
-            });
-            if parada && tokio::runtime::Handle::try_current().is_ok() {
-                let proj = Projeto::novo(&st, &quem, &nome);
-                let texto = p.texto.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = coordenador::retomar_com_mensagem(&proj, t, &texto).await {
-                        tracing::warn!(conversa = t, erro = %e, "conversa não retomada");
-                    }
-                });
-            }
-        }
+        Some(t) => acordar_conversa(&st, &quem, &nome, t, &p.texto).await,
     }
     (StatusCode::CREATED, Json(json!(m))).into_response()
+}
+
+/// A pessoa escreveu numa conversa (no chat dela ou num artefato que ela publicou): se ela
+/// está trabalhando, a mensagem entra no próximo passo; se parou, volta a trabalhar com ela.
+async fn acordar_conversa(st: &ExecucoesState, quem: &Identidade, nome: &str, t: u64, texto: &str) {
+    let proj = Projeto::novo(st, quem, nome);
+    if let Err(e) = coordenador::zerar_testes(&proj, t).await {
+        tracing::warn!(conversa = t, erro = %e, "contagem de testes não zerada");
+    }
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let tarefa = loja.quadro(nome).tarefa(t).cloned();
+    if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(st, x)) {
+        coordenador::orientar_conversa(st, x, &format!("{}: {}", quem.dono, texto));
+    }
+    // Uma conversa importada (42.10) ainda não rodou aqui, mas tem o histórico trazido.
+    let parada = tarefa.as_ref().is_some_and(|x| {
+        (x.execucao_id.is_some() || loja.historico_importado(nome, t).is_some())
+            && !coordenador::rodando(st, x)
+    });
+    if parada && tokio::runtime::Handle::try_current().is_ok() {
+        let proj = Projeto::novo(st, quem, nome);
+        let texto = texto.to_string();
+        tokio::spawn(async move {
+            if let Err(e) = coordenador::retomar_com_mensagem(&proj, t, &texto).await {
+                tracing::warn!(conversa = t, erro = %e, "conversa não retomada");
+            }
+        });
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -897,6 +907,110 @@ async fn post_importar(
             m,
         )),
     }
+}
+
+/// F42 42.14: os artefatos publicados no projeto, com os comentários.
+async fn get_artefatos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(loja) => ok(json!({"artefatos": loja.artefatos(&nome)})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// A política da página de um artefato: roda isolada (origem opaca, sem cookies nem acesso ao
+/// gateway), sem buscar nada fora da própria página.
+const CSP_ARTEFATO: &str = "sandbox allow-scripts allow-popups; default-src 'none'; \
+     script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; \
+     media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+
+async fn get_artefato(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, slug)): Path<(String, String)>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let Some(html) = loja.html_do_artefato(&nome, &slug) else {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "artefato-inexistente",
+            format!("não há o artefato {slug}"),
+        ));
+    };
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (axum::http::header::CONTENT_SECURITY_POLICY, CSP_ARTEFATO),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (axum::http::header::REFERRER_POLICY, "no-referrer"),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct NovoComentario {
+    texto: String,
+}
+
+/// Comentário da pessoa num artefato: fica guardado e acorda quem publicou (a conversa ou o
+/// coordenador).
+async fn post_comentario(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, slug)): Path<(String, String)>,
+    Json(c): Json<NovoComentario>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("comentar artefatos");
+    }
+    let g = st.empresas.trava.lock().await;
+    let r = loja_com(&st, &quem, &nome).and_then(|loja| {
+        let autor = Autor::Pessoa {
+            nome: quem.dono.clone(),
+        };
+        let (a, com) = loja
+            .comentar_artefato(&nome, &slug, autor.clone(), &c.texto)
+            .map_err(|m| {
+                let status = if loja.artefato(&nome, &slug).is_none() {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                };
+                erro(status, "comentario-invalido", m)
+            })?;
+        // Aparece no chat de quem publicou, para a conversa ver e a pessoa achar depois.
+        let texto = format!(
+            "Comentário no artefato \"{}\" (versão {}): {}",
+            a.titulo, com.versao, com.texto
+        );
+        let tarefa = a.tarefa.filter(|t| loja.quadro(&nome).tarefa(*t).is_some());
+        coordenador::postar(&st, &quem.tenant, &nome, autor, &texto, tarefa, None)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "comentario-invalido", m))?;
+        Ok((com, tarefa, texto))
+    });
+    drop(g);
+    let (com, tarefa, texto) = match r {
+        Ok(x) => x,
+        Err(e) => return resposta_erro(e),
+    };
+    match tarefa {
+        Some(t) => acordar_conversa(&st, &quem, &nome, t, &texto).await,
+        None => coordenador::acordar(
+            &st,
+            &quem,
+            &nome,
+            format!("{} escreveu: {texto}", quem.dono),
+        ),
+    }
+    (StatusCode::CREATED, Json(json!(com))).into_response()
 }
 
 /// F42 42.7: os arquivos da biblioteca do projeto.

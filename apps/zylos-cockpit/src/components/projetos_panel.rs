@@ -304,6 +304,8 @@ pub fn PainelProjetos() -> impl IntoView {
     let mensagens = RwSignal::new(Vec::<Value>::new());
     let conversa = RwSignal::new(None::<u64>);
     let filtro_estado = RwSignal::new(String::new());
+    let artefatos = RwSignal::new(Vec::<Value>::new());
+    let comentario = RwSignal::new(String::new());
     let mostrar_concluidas = RwSignal::new(false);
     let texto = RwSignal::new(String::new());
     let novo_titulo = RwSignal::new(String::new());
@@ -346,6 +348,11 @@ pub fn PainelProjetos() -> impl IntoView {
                 Ok(_) => return,
                 Err(e) => falha.set(Some(msg(e))),
             }
+            if let Ok(v) = crate::gateway_http::get_json::<Value>(&format!("{b}/artefatos")).await {
+                if ainda(&b, &f) {
+                    artefatos.set(v["artefatos"].as_array().cloned().unwrap_or_default());
+                }
+            }
             match crate::gateway_http::get_json::<Value>(&format!("{b}/chat?conversa={f}")).await {
                 Ok(v) if ainda(&b, &f) => {
                     mensagens.set(v["mensagens"].as_array().cloned().unwrap_or_default())
@@ -373,6 +380,7 @@ pub fn PainelProjetos() -> impl IntoView {
         resumo.set(None);
         detalhe.set(None);
         mensagens.set(Vec::new());
+        artefatos.set(Vec::new());
         falha.set(None);
         let b = format!("/api/v1/projetos/{}", crate::auth::url_encode(&nome));
         wasm_bindgen_futures::spawn_local(async move {
@@ -582,6 +590,48 @@ pub fn PainelProjetos() -> impl IntoView {
         })
     };
 
+    // 42.14: as páginas publicadas pelas conversas, com campo de comentário.
+    let lista_de_artefatos = move || {
+        let b = base()?;
+        let v = artefatos.get();
+        if v.is_empty() {
+            return None;
+        }
+        let itens = v
+            .into_iter()
+            .map(|a| {
+                let slug = txt(&a["slug"]);
+                let caminho = format!("{b}/artefatos/{}", crate::auth::url_encode(&slug));
+                let href = crate::gateway_http::api_url(&caminho).unwrap_or(caminho);
+                let n = a["comentarios"].as_array().map_or(0, Vec::len);
+                let rota = format!("/artefatos/{}/comentarios", crate::auth::url_encode(&slug));
+                view! {
+                    <li>
+                        <a href=href target="_blank" rel="noopener noreferrer">{txt(&a["titulo"])}</a>
+                        <span class="muted">{crate::tf!(" · versão {} · {} comentário(s)", " · version {} · {} comment(s)", a["versao"].as_u64().unwrap_or(1), n)}</span>
+                        <button class="btn btn-sm" prop:disabled=move || ocupado.get() || comentario.get().trim().is_empty()
+                            on:click=move |_| {
+                                let texto = comentario.get_untracked();
+                                comentario.set(String::new());
+                                acao(rota.clone(), json!({"texto": texto}));
+                            }>
+                            {crate::t!("Comentar", "Comment")}
+                        </button>
+                    </li>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <section class="projeto-artefatos" aria-label={crate::t!("Artefatos", "Artifacts")}>
+                <h3>{crate::t!("Artefatos", "Artifacts")}</h3>
+                <input class="input" placeholder={crate::t!("Comentário para quem publicou", "Comment for whoever published it")}
+                    prop:value=move || comentario.get()
+                    on:input=move |ev| comentario.set(event_target_value(&ev))/>
+                <ul>{itens}</ul>
+            </section>
+        })
+    };
+
     let cartoes = move || {
         let d = detalhe.get()?;
         let abertos = d["cartoes_abertos"].as_array()?.clone();
@@ -747,6 +797,7 @@ pub fn PainelProjetos() -> impl IntoView {
                 })}
                 {move || aberto.get().map(|n| view! { <h2>{n}</h2> })}
                 {cartoes}
+                {lista_de_artefatos}
                 {detalhe_da_conversa}
                 {move || conversa.get().map(|id| view! {
                     <details class="projeto-renomear">

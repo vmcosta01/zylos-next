@@ -719,3 +719,71 @@ async fn lista_de_conversas_filtra_por_estado() {
     assert_eq!(n(&so), 1);
     assert_eq!(so["conversas"][0]["id"], json!(t));
 }
+
+#[tokio::test]
+async fn artefato_abre_isolado_e_comentario_vai_para_a_conversa() {
+    // F42 42.14: a página publicada abre no cockpit e o comentário chega a quem publicou.
+    let (d, app) = montar();
+    let t = criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    loja.publicar_artefato("site", "plano", "Plano", Some(t), "<h1>Plano</h1>")
+        .unwrap();
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/artefatos", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["artefatos"][0]["slug"], "plano");
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/projetos/site/artefatos/plano")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let csp = r.headers()["content-security-policy"].to_str().unwrap();
+    assert!(csp.starts_with("sandbox"), "{csp}");
+    assert!(!csp.contains("allow-same-origin"), "{csp}");
+    let (s, c) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/artefatos/plano/comentarios",
+        Some(json!({"texto": "Troque o título"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    assert_eq!(c["versao"], 1);
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/projetos/site/chat?conversa={t}"),
+        None,
+    )
+    .await;
+    let ultimo = v["mensagens"].as_array().unwrap().last().unwrap().clone();
+    assert!(
+        ultimo["texto"]
+            .as_str()
+            .unwrap()
+            .contains("Troque o título"),
+        "{v}"
+    );
+    assert_eq!(ultimo["autor"]["tipo"], "pessoa");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/artefatos/nada/comentarios",
+        Some(json!({"texto": "oi"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/artefatos/plano/comentarios",
+        Some(json!({"texto": "  "})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
