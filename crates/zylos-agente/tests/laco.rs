@@ -3426,6 +3426,7 @@ async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
                 testar: false,
                 exigir_mudanca: false,
                 simplificar: false,
+                podar_testes: false,
             },
         ),
     ] {
@@ -3453,6 +3454,7 @@ async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
             testar: true,
             exigir_mudanca: true,
             simplificar: false,
+            podar_testes: false,
         });
     let e = a
         .executar(pedido("mude a.rs"), CancellationToken::new())
@@ -4162,6 +4164,7 @@ async fn regras_de_simplicidade_no_comeco_da_tarefa_de_codigo() {
             Some(vec![true]),
             pre_parada::Config {
                 simplificar: false,
+                podar_testes: false,
                 ..pre_parada::Config::default()
             },
             false,

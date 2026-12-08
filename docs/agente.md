@@ -929,13 +929,13 @@ o fim, guiada por uma pergunta, "essas partes deveriam mudar juntas?". O roteiro
 1. Testes antes (fora do modo `listar`).
 2. Lista, sem mudar nada, as ligações escondidas, as ligações desnecessárias, as sobras e os casos
    especiais, com subagentes `cacador-acoplamento` (só leitura) por área.
-3. Escreve tudo em `docs/desembaracar/registro.md`, com o redesenho: cada correção acima dos
+3. Escreve tudo em um registro.md na pasta desembaracar de docs (criado pelo comando), com o redesenho: cada correção acima dos
    problemas que resolve, procurando a correção única por trás de vários deles.
 4. Corrige em passos pequenos, com testes a cada passo; o que quebrar volta e é refeito.
 5. `comentarios` e `testes` (por último) limpam comentários e testes que só repetem o código.
 6. Caçadores novos conferem e o ciclo repete até não sobrar nada que valha a pena.
 
-`listar` para no registro: escreve só `docs/desembaracar/registro.md`, sem editar código. O ciclo de checagem vai até 5 rodadas. Os critérios também valem sempre: entram nas
+`listar` para no registro: escreve só um registro.md na pasta desembaracar de docs (criado pelo comando), sem editar código. O ciclo de checagem vai até 5 rodadas. Os critérios também valem sempre: entram nas
 regras que o bot de código recebe no começo de cada tarefa e na passada automática do
 simplificador.
 
@@ -950,6 +950,11 @@ de sair (PODAR, REESCREVER ou MANTER; na dúvida, MANTER), os testes rodam antes
 código de produção que só existia para teste também sai, e teste vermelho nunca é podado por
 estar vermelho. `listar` só mostra a tabela. Os mesmos critérios entram nas regras do bot de
 código para todo teste novo, e no passo `testes` do `/desembaracar`.
+
+Também é automático, ligado por padrão: depois dos testes verdes, o mesmo pedido de arremate
+que chama o simplificador manda os testes que a tarefa criou ou mudou ao `verificador-poda`,
+e só sai o que ele marcar PODAR (com os testes rodando de novo depois). Para desligar num bot:
+`[encerrar] podar_testes = false` no `bot.toml`.
 
 ## Eventos de fora na execução (F37.19)
 

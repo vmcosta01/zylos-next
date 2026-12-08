@@ -17,6 +17,7 @@
 //! testar = true            # padrão: exige testes.rodar verde depois de mudar arquivos
 //! exigir_mudanca = false   # recusa "terminei" quando nenhum arquivo mudou
 //! simplificar = true       # padrão: depois dos testes verdes, uma passada do simplificador-codigo
+//! podar_testes = true      # padrão: e os testes criados ou mudados passam pelo verificador-poda
 //! ```
 //!
 //! `testar` só vale quando o bot tem `testes.rodar` entre as ferramentas.
@@ -30,6 +31,8 @@
 pub const TESTES: &str = "testes.rodar";
 /// Perfil embutido que simplifica o código que mudou, sem mudar o que ele faz.
 pub const SIMPLIFICADOR: &str = "simplificador-codigo";
+/// Perfil embutido que confere se um teste guarda comportamento (skill prune-tests).
+pub const PODA: &str = "verificador-poda";
 /// Ferramentas que podem mudar arquivos do espaço de trabalho, além das de arquivo
 /// (`ganchos::ESCREVEM_ARQUIVO`): código que roda na sandbox e programas do code mode (que
 /// chamam ferramentas por dentro, sem passar por este ponto do laço).
@@ -99,6 +102,8 @@ pub struct Config {
     pub exigir_mudanca: bool,
     /// Depois dos testes verdes, pede uma passada do simplificador-codigo.
     pub simplificar: bool,
+    /// Depois dos testes verdes, pede a conferência dos testes novos pelo verificador-poda.
+    pub podar_testes: bool,
 }
 
 impl Default for Config {
@@ -107,6 +112,7 @@ impl Default for Config {
             testar: true,
             exigir_mudanca: false,
             simplificar: true,
+            podar_testes: true,
         }
     }
 }
@@ -190,6 +196,31 @@ pub enum Decisao {
     Falhar(String),
 }
 
+/// A nota única do arremate automático, com as passadas ligadas no `[encerrar]`.
+fn nota_de_arremate(cfg: &Config) -> String {
+    let mut n = String::from("[arremate automático] Antes de terminar:");
+    if cfg.simplificar {
+        n.push_str(
+            " chame agente.delegar com perfil \"simplificador-codigo\" e a tarefa \"Simplifique \
+             o código que mudou nesta execução, sem mudar o que ele faz\".",
+        );
+    }
+    if cfg.podar_testes {
+        n.push_str(&format!(
+            " Para cada teste que você criou ou mudou nesta execução, chame agente.delegar com \
+             perfil \"{PODA}\" passando o teste e a pergunta se ele guarda comportamento: o que \
+             voltar PODAR sai, REESCREVER é reescrito contra o comportamento, MANTER fica. Nunca \
+             tire um teste por estar falhando."
+        ));
+    }
+    n.push_str(
+        " Depois rode testes.rodar; se um teste que passava falhar, desfaça a mudança que o \
+         quebrou. Se não houver nada a fazer, siga e responda. (Para desligar: [encerrar] \
+         simplificar = false ou podar_testes = false no bot.toml.)",
+    );
+    n
+}
+
 /// Decide se o agente pode encerrar. `tem_testes`: o bot tem `testes.rodar`. `pode_simplificar`:
 /// é a execução principal e o bot pode delegar (subagente nunca simplifica).
 pub fn decidir(
@@ -209,7 +240,8 @@ pub fn decidir(
             "os arquivos mudaram e ainda não foram compilados e testados"
         }
     } else {
-        if cfg.simplificar
+        let quer = cfg.simplificar || cfg.podar_testes;
+        if quer
             && pode_simplificar
             && estado.mudou
             && estado.ultimo_teste == Some(true)
@@ -219,15 +251,7 @@ pub fn decidir(
             if cfg.testar && tem_testes {
                 estado.sujo = true;
             }
-            return Decisao::Continuar(
-                "[simplificação automática] Antes de terminar, chame agente.delegar com perfil \
-                 \"simplificador-codigo\" e a tarefa \"Simplifique o código que mudou nesta \
-                 execução, sem mudar o que ele faz\". Depois rode testes.rodar; se um teste que \
-                 passava falhar, desfaça a simplificação que o quebrou. Se o simplificador não \
-                 achar nada para simplificar, siga e responda. (Para desligar: [encerrar] \
-                 simplificar = false no bot.toml.)"
-                    .to_string(),
-            );
+            return Decisao::Continuar(nota_de_arremate(cfg));
         }
         return Decisao::Encerrar;
     };
@@ -386,6 +410,7 @@ mod tests {
             testar: false,
             exigir_mudanca: true,
             simplificar: false,
+            podar_testes: false,
         };
         match decidir(&cfg, &mut Estado::default(), false, false) {
             Decisao::Continuar(n) => assert!(n.contains("nenhum arquivo foi alterado")),
@@ -404,6 +429,7 @@ mod tests {
             testar: false,
             exigir_mudanca: false,
             simplificar: false,
+            podar_testes: false,
         };
         assert_eq!(decidir(&cfg, &mut e, true, false), Decisao::Encerrar);
     }
@@ -426,7 +452,7 @@ mod tests {
         e.registrar(TESTES, false, true, false, Some(true));
         let cfg = Config::default();
         match decidir(&cfg, &mut e, true, true) {
-            Decisao::Continuar(n) => assert!(n.contains(SIMPLIFICADOR), "{n}"),
+            Decisao::Continuar(n) => assert!(n.contains(SIMPLIFICADOR) && n.contains(PODA), "{n}"),
             outra => panic!("{outra:?}"),
         }
         assert!(e.simplificou && e.sujo);
@@ -446,6 +472,7 @@ mod tests {
     fn simplificacao_so_quando_pode_e_ligada() {
         let desligada = Config {
             simplificar: false,
+            podar_testes: false,
             ..Config::default()
         };
         for (cfg, pode) in [(Config::default(), false), (desligada, true)] {
@@ -472,10 +499,25 @@ mod tests {
         assert!(!regras_de_simplicidade(&cfg, false, true));
         let desligada = Config {
             simplificar: false,
+            podar_testes: false,
             ..cfg
         };
         assert!(!regras_de_simplicidade(&desligada, true, true));
         assert!(REGRAS_SIMPLICIDADE.starts_with(MARCA_SIMPLICIDADE));
+    }
+
+    #[test]
+    fn arremate_so_com_poda() {
+        let cfg = Config {
+            simplificar: false,
+            ..Config::default()
+        };
+        let mut e = mudou();
+        e.registrar(TESTES, false, true, false, Some(true));
+        match decidir(&cfg, &mut e, true, true) {
+            Decisao::Continuar(n) => assert!(n.contains(PODA) && !n.contains(SIMPLIFICADOR), "{n}"),
+            outra => panic!("{outra:?}"),
+        }
     }
 
     #[test]

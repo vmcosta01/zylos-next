@@ -1866,6 +1866,7 @@ async fn montar(
         testar: enc.testar,
         exigir_mudanca: enc.exigir_mudanca,
         simplificar: enc.simplificar,
+        podar_testes: enc.podar_testes,
     });
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente
