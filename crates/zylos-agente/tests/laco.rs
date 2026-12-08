@@ -4149,3 +4149,29 @@ async fn aparelho_real_pede_aprovacao() {
         .iter()
         .any(|(id, t, erro)| id == "t1" && *erro && t.contains("pede aprovação")));
 }
+
+/// As regras do simplificador entram no começo só para bot de código (escreve e testa), e
+/// `[encerrar] simplificar = false` as desliga.
+#[tokio::test]
+async fn regras_de_simplicidade_no_comeco_da_tarefa_de_codigo() {
+    let marca = pre_parada::MARCA_SIMPLICIDADE;
+    let casos = [
+        (Some(vec![true]), pre_parada::Config::default(), true),
+        (None, pre_parada::Config::default(), false),
+        (
+            Some(vec![true]),
+            pre_parada::Config {
+                simplificar: false,
+                ..pre_parada::Config::default()
+            },
+            false,
+        ),
+    ];
+    for (testes, cfg, espera) in casos {
+        let c = Roteiro::com(vec![texto("Pronto.")]);
+        let a = Agente::novo(c, com_escrita_e_testes(testes)).com_pre_parada(cfg);
+        let e = a.executar(pedido("oi"), CancellationToken::new()).await;
+        assert_eq!(e.sistema.contains(marca), espera, "{}", e.sistema);
+        assert!(e.sistema.matches(marca).count() <= 1);
+    }
+}

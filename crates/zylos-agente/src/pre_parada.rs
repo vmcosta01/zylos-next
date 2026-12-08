@@ -57,6 +57,25 @@ pub fn escreve_ferramenta(nome: &str, efeito: Option<zylos_ferramentas::Efeito>)
             && !NAO_MUDAM_CONTEUDO.contains(&grupo))
 }
 
+/// Começo das regras de simplicidade na mensagem de sistema (também marca que já entraram).
+pub const MARCA_SIMPLICIDADE: &str = "[código simples desde o início]";
+
+/// As regras do simplificador para quem escreve, já no começo da tarefa: o código nasce simples
+/// e a passada do fim ([`decidir`]) só arremata. Adaptadas do code-simplifier da Anthropic
+/// (anthropics/claude-plugins-official, Apache-2.0).
+pub const REGRAS_SIMPLICIDADE: &str = "[código simples desde o início] Ao escrever ou mudar \
+código: siga as regras do projeto e o estilo do código em volta; prefira o explícito e legível \
+ao compacto e esperto; pouco aninhamento (retorno cedo, `?` em Rust); sem código, abstração ou \
+comentário que não faz falta; nomes claros; nada de if/else ou match aninhados demais nem \
+encadeamentos densos de uma linha; não junte responsabilidades demais numa função. Mude só o \
+necessário para a tarefa.";
+
+/// As regras de simplicidade valem para esta execução? Só com `simplificar` ligado e para bot
+/// que escreve arquivos e roda testes (bot de código).
+pub fn regras_de_simplicidade(cfg: &Config, escreve_arquivo: bool, tem_testes: bool) -> bool {
+    cfg.simplificar && escreve_arquivo && tem_testes
+}
+
 /// A chamada `nome` foi uma delegação ao simplificador de código?
 pub fn delegou_simplificador(nome: &str, argumentos: &serde_json::Value) -> bool {
     nome == "agente.delegar" && argumentos["perfil"].as_str() == Some(SIMPLIFICADOR)
@@ -435,6 +454,20 @@ mod tests {
             outra => panic!("{outra:?}"),
         }
         assert!(!e.simplificou);
+    }
+
+    #[test]
+    fn regras_de_simplicidade_so_para_bot_de_codigo() {
+        let cfg = Config::default();
+        assert!(regras_de_simplicidade(&cfg, true, true));
+        assert!(!regras_de_simplicidade(&cfg, true, false));
+        assert!(!regras_de_simplicidade(&cfg, false, true));
+        let desligada = Config {
+            simplificar: false,
+            ..cfg
+        };
+        assert!(!regras_de_simplicidade(&desligada, true, true));
+        assert!(REGRAS_SIMPLICIDADE.starts_with(MARCA_SIMPLICIDADE));
     }
 
     #[test]

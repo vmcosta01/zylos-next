@@ -1445,6 +1445,7 @@ impl Agente {
     /// Põe as instruções do começo (usuário, raiz e regras sem caminho) no fim da mensagem de
     /// sistema, uma vez por execução.
     fn carregar_instrucoes(&self, e: &mut Execucao) {
+        self.carregar_simplicidade(e);
         let Some(o) = &self.instrucoes else { return };
         if e.instrucoes_iniciais {
             return;
@@ -1456,6 +1457,21 @@ impl Agente {
             &mut e.instrucoes_carregadas,
         );
         e.sistema.push_str(&instrucoes::bloco(&fontes, true));
+    }
+
+    /// As regras do simplificador entram no começo da tarefa de código, uma vez por execução:
+    /// o código nasce simples, e a passada do fim (`pre_parada`) só arremata.
+    fn carregar_simplicidade(&self, e: &mut Execucao) {
+        let escreve = ["arquivos.editar", "arquivos.escrever"]
+            .iter()
+            .any(|n| self.ferramentas.perfil(n).is_some());
+        let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+        if pre_parada::regras_de_simplicidade(&self.pre_parada, escreve, tem_testes)
+            && !e.sistema.contains(pre_parada::MARCA_SIMPLICIDADE)
+        {
+            e.sistema.push_str("\n\n");
+            e.sistema.push_str(pre_parada::REGRAS_SIMPLICIDADE);
+        }
     }
 
     /// As instruções que passam a valer porque esta chamada tocou uma subpasta ou um arquivo

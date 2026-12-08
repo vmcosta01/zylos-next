@@ -904,6 +904,10 @@ em volta. O gateway troca o comando por um roteiro:
    simplificou e compara o antes guardado com o depois; o que voltar `MUDOU` é desfeito.
 6. Relatório: arquivo, o que foi simplificado, linhas antes e depois, testes e o que foi desfeito.
 
+**Desde o início:** para bot de código (escreve arquivos e roda `testes.rodar`), as regras do
+simplificador entram na mensagem de sistema no começo de cada tarefa, então o código já nasce
+simples; a passada do fim só arremata.
+
 **Automática (ligada por padrão):** quando a execução principal mudou arquivos e os testes já
 passaram, a verificação antes de encerrar pede uma vez ao bot que chame o `simplificador-codigo`
 e rode os testes de novo; o que quebrar é desfeito. Só vale para bot que pode delegar
