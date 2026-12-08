@@ -1145,15 +1145,16 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 .unwrap_or_else(|| "(sem resultado)".to_string());
             let msg = format!("Revisão por outro modelo:\n{texto}");
             let primeira = texto.lines().next().unwrap_or_default().to_string();
-            let _ = p.postar(Autor::Conversa { tarefa: t.id }, &msg, Some(n), None);
             let alvo = {
                 let _g = p.st.empresas.trava.lock().await;
                 p.loja().quadro(&p.nome).tarefa(n).cloned()
             };
-            if let Some(alvo) = alvo {
-                if rodando(&p.st, &alvo) {
-                    orientar_conversa(&p.st, &alvo, &msg);
-                }
+            let Some(alvo) = alvo else {
+                return;
+            };
+            let _ = p.postar(Autor::Conversa { tarefa: t.id }, &msg, Some(n), None);
+            if rodando(&p.st, &alvo) {
+                orientar_conversa(&p.st, &alvo, &msg);
             }
             acordar(
                 &p.st,
@@ -1173,6 +1174,26 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
         let Some(rev) = &empresa.revisao else {
             return;
         };
+        // Sem modelo próprio, a conversa usou o do bot do cargo: a revisora precisa de outro.
+        let do_bot = || {
+            let bot = empresa.cargo(&t.cargo).map(|c| c.bot.clone())?;
+            zylos_pensar::bots::carregar(&p.st.cfg.pasta_bots, &bot)
+                .ok()?
+                .modelo
+        };
+        let efetivo = t.modelo.clone().or_else(do_bot);
+        if efetivo.as_deref().map(str::trim) == Some(rev.modelo.trim()) {
+            let _ = p.postar(
+                Autor::Sistema,
+                &format!(
+                    "Não abri a revisão por outro modelo: {} é o mesmo modelo da conversa.",
+                    rev.modelo
+                ),
+                Some(t.id),
+                None,
+            );
+            return;
+        }
         match abrir_conversa(
             &p,
             &titulo,

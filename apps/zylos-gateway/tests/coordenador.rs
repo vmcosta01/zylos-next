@@ -1223,14 +1223,25 @@ async fn conversa_de_codigo_ganha_revisao_por_outro_modelo() {
             .starts_with("Revisar a conversa #1"),
         "{r}"
     );
-    // A revisora também trabalhou numa cópia git, mas revisão não ganha revisão.
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
-    assert_eq!(
-        p["conversas"].as_array().unwrap().len(),
-        2,
-        "revisão da revisão: {p}"
-    );
+    // A revisora também trabalhou numa cópia git, mas revisão não ganha revisão: espera as
+    // duas pararem e confere que não surgiu uma terceira.
+    let ate = Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+        let cs = p["conversas"].as_array().unwrap().clone();
+        if cs.iter().all(|c| c["estado"] != "trabalhando") {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            let (_, p) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+            assert_eq!(
+                p["conversas"].as_array().unwrap().len(),
+                2,
+                "revisão da revisão: {p}"
+            );
+            break;
+        }
+        assert!(Instant::now() < ate, "as conversas não pararam: {p}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 #[tokio::test]
