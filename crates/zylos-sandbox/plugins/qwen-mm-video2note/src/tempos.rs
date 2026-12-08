@@ -251,8 +251,11 @@ pub fn histogram_similarity(a: &Value, b: &Value) -> Result<f64, py::PyErr> {
     };
     let num = |v: &Value| py::e_num(v) || v.is_boolean();
     let (xa, xb) = (itens(a), itens(b));
-    // sum() comeca em int 0; o tipo do acumulado muda para float ao somar float.
+    // sum() comeca em int 0; o tipo do acumulado muda para float ao somar float. Como no
+    // CPython >= 3.12, depois disso os floats entram com a soma compensada de Neumaier (os
+    // ints seguem a soma simples), e a compensação é somada no fim.
     let mut total = 0.0;
+    let mut comp = 0.0;
     let mut tipo_total = "int";
     for (i, j) in xa.iter().zip(xb.iter()) {
         // min(a, b) avalia `b < a`.
@@ -296,10 +299,24 @@ pub fn histogram_similarity(a: &Value, b: &Value) -> Result<f64, py::PyErr> {
                 ),
             ));
         }
-        if !py::e_intlike(menor) {
-            tipo_total = "float";
+        let x = py::como_f64(menor).unwrap_or(0.0);
+        if tipo_total == "int" || py::e_intlike(menor) {
+            if !py::e_intlike(menor) {
+                tipo_total = "float";
+            }
+            total += x;
+        } else {
+            let t = total + x;
+            if total.abs() >= x.abs() {
+                comp += (total - t) + x;
+            } else {
+                comp += (x - t) + total;
+            }
+            total = t;
         }
-        total += py::como_f64(menor).unwrap_or(0.0);
+    }
+    if comp != 0.0 && comp.is_finite() {
+        total += comp;
     }
     Ok(total)
 }
