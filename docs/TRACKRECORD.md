@@ -89,7 +89,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F36 Lições do harness2 | 9 | 8 | 🟡 | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 27 | 5 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 12 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202 |
+| F39 Catálogo de repositórios | 95 | 12 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #203 |
 | F40 Papers de harness | 13 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 🔵 | #177, #189 (#195 em rascunho) |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 🟡 | #205 (plano), #207 |
@@ -805,7 +805,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.105 | Pré-visualização e rascunho nunca "sobrevivem" por acidente a um reinício | ⬜ | — | — | — |
 | F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso | ✅ | #163 | `mesma_chave_de_operacao_nao_cria_duas_execucoes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.107 + F39.108 | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com o motivo visível | ⬜ | — | — | — |
-| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
+| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202, #203 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
 
 ### F40 — Papers de harness
 
@@ -2087,3 +2087,10 @@ com algo que orquestre, e a medição com modelo real tem de ser feita.
 - **42.16** `fuso` (IANA) no projeto: os pedidos dizem a hora local, `projeto.acordar_em` responde na hora local e o chat do cockpit mostra as horas no fuso.
 - **42.17** quatro regras novas no bloco de regras de trabalho (lista de tarefas com subagente por tarefa e revisão de outro modelo, blocos de edição, 502 = conversa nova, um push por lote); `zylos-prs` avisa quando um PR edita `docs/TRACKRECORD.md` direto.
 - Revisões: Opus 5.5 no que o GPTAstra escreveu e GPTAstra no que o Claude escreveu, cada uma num pedido novo pela GhostCLI; achados conferidos no código (os que não batiam, como trava pega duas vezes em `loja_com`, foram descartados).
+
+### 2026-12-08 — F39.109 lote 9b: checks edu medidos no navegador do zylos (ferramenta do agente)
+
+- ✅ `zylos-ferramentas/src/edu_render.rs`: porte para Rust, sobre o CDP do `zylos-browser`, do driver Node/puppeteer de `check_scene_fit`, `check_render_overlap`, `check_smooth_curve_render` e `check_circuit_closed` (Qwen-MM-Plugins, Apache-2.0, arquivo modificado). O JavaScript que roda dentro da página vem sem mudança em `edu_render/*.js`, com NOTICE.
+- ✅ Nova ferramenta `multimodal.edu_verificar_render` (feature `navegador`): abre cada cena no Chrome sem janela, mede e passa a medição ao plugin `qwen-mm-edu-render` (#202), que dá o veredito do original. Sem Chrome, só a checagem estática do circuito roda.
+- ✅ Medição igual à do driver original em 44 cenas gravadas no Chromium real, e veredito da ferramenta igual ao do Python original em 30+ casos. Evidência: `cargo test -p zylos-ferramentas --features codigo,navegador --test edu_render_chrome` (sem Chrome o teste avisa e passa).
+- ⏳ `check_curves_rendered` (precisa de gravação de vídeo + ffmpeg) fica para depois.
