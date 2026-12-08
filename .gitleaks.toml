@@ -1,0 +1,36 @@
+# Configuração do gitleaks (https://github.com/gitleaks/gitleaks) para o zylos-next.
+# Usa todas as regras padrão do gitleaks e só ignora valores falsos de teste e exemplos de
+# documentação, conferidos um a um na varredura de 2026-12-08 (nenhum segredo real achado).
+# Um valor falso novo pode levar o comentário `gitleaks:allow` na mesma linha.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Valores falsos de teste e exemplos de documentação"
+regexTarget = "secret"
+regexes = [
+  # Valores falsos dos testes do zylos, ancorados no formato exato usado nos testes
+  '''^segredo-''',
+  '''^valor-''',
+  '''-test-secret-0123456789abcdef$''',
+  '''^abcdef''',
+  '''^(sk-|sk_live_|ghp_)abc''',
+  '''^ghp_valor''',
+  # JWT de exemplo do jwt.io ("sub": "1234567890")
+  '''eyJzdWIiOiIxMjM0NTY3ODkwIn0''',
+  # Sec-WebSocket-Key de exemplo da RFC 6455 ("the sample nonce")
+  '''^dGhlIHNhbXBsZSBub25jZQ==$''',
+  # "testkeytestkey..." em base64 (chave AES falsa do teste de canais)
+  '''^dGVzdGtleXRlc3RrZXl0ZXN0a2V5''',
+  # Nome de variável do .env.example, não um valor
+  '''^ZYLOS_GITLEAKS''',
+  # Texto de plano ("token no keystore, biometria/PIN"), não um valor
+  '''^biometria/''',
+]
+
+[[allowlists]]
+description = "Cópia de estudo do OpenMausBot (código público de terceiros), já apagada; só existe no histórico"
+paths = [
+  '''^scratch/openmausbot/''',
+]
