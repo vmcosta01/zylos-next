@@ -2570,12 +2570,12 @@ impl FerramentaProjeto {
         let bytes = match (conteudo, de_arquivo) {
             (Some(_), Some(_)) => {
                 return Err(ErroFerramenta::ArgumentosInvalidos(
-                    "use apenas um de conteudo ou de_arquivo".into(),
+                    "use só um: o texto (conteudo ou html) ou de_arquivo".into(),
                 ));
             }
             (None, None) => {
                 return Err(ErroFerramenta::ArgumentosInvalidos(
-                    "informe conteudo ou de_arquivo".into(),
+                    "informe o texto (conteudo ou html) ou de_arquivo".into(),
                 ));
             }
             (Some(c), None) => c.as_bytes().to_vec(),
@@ -2915,6 +2915,12 @@ impl FerramentaProjeto {
                     args["conteudo"] = h;
                 }
                 let bytes = self.conteudo_ou_arquivo(p, &args).await?;
+                if bytes.len() > zylos_empresa::projeto::MAX_ARTEFATO {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                        "o HTML passa de {} bytes",
+                        zylos_empresa::projeto::MAX_ARTEFATO
+                    )));
+                }
                 let html = String::from_utf8(bytes).map_err(|_| {
                     ErroFerramenta::ArgumentosInvalidos("o HTML não é UTF-8".into())
                 })?;

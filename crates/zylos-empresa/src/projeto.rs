@@ -1345,9 +1345,8 @@ impl Loja {
         saida
     }
 
-    /// Caminho completo no disco de um anexo válido e existente na biblioteca do projeto.
     /// Publica (ou republica) um artefato HTML (42.14). Na republicação os comentários ficam
-    /// e a versão sobe.
+    /// e a versão sobe. Lê e grava o `.json` do artefato: o chamador segura a trava da empresa.
     pub fn publicar_artefato(
         &self,
         nome: &str,
@@ -1423,7 +1422,9 @@ impl Loja {
         v
     }
 
-    /// Guarda um comentário num artefato e devolve o artefato com ele.
+    /// Guarda um comentário num artefato e devolve o artefato com ele. Lê e grava o `.json`
+    /// do artefato: o chamador segura a trava da empresa (senão dois comentários ao mesmo
+    /// tempo podem ganhar o mesmo número).
     pub fn comentar_artefato(
         &self,
         nome: &str,
@@ -1452,6 +1453,7 @@ impl Loja {
         Ok((a, c))
     }
 
+    /// Caminho completo no disco de um anexo válido e existente na biblioteca do projeto.
     pub fn arquivo_da_biblioteca(&self, nome: &str, caminho: &str) -> Option<PathBuf> {
         if !caminho_de_anexo_valido(caminho) {
             return None;
