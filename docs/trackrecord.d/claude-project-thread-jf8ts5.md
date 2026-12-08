@@ -172,3 +172,12 @@ tem onde economizar). **Um passo passa do teto** (+21% a +24%; meta até +10%): 
 | F40.1, F40.12 | ✅ | O mesmo `GET /custos` trouxe as assinaturas reais (`mesmo_erro:testes.rodar:program not found`, `repeticao:relogio.agora`) e o placar do ambiente (1 bloqueio) |
 | F40.7 | ✅ (parte) | Com `[aprovacao] juiz_risco = true`, a chamada `api.petstore.add_pet` (sai da máquina) veio com `arriscada: false` declarado e parou para a pessoa (cancelada, nada foi enviado). O juiz limpo não foi exercitado porque o modelo não declarou risco |
 | 27.13 | 🟡 | Provedor `lingua = "agente_cli"` com o Claude Code (apontado para a GhostCLI) e `ZYLOS_ASSINATURA_COMO_CEREBRO=1`: o zylos chamou o Claude Code como cérebro, mas cada volta passou do limite de 2 min (a GhostCLI levava ~96 s por pedido no momento) |
+
+**Exemplos que tinham passado do tempo** (de novo com Nemotron 3.5 Super e até 20 min cada):
+
+| Exemplo / item | Resultado | O que se viu |
+|---|---|---|
+| `12_juiz_de_objetivo` | ✅ | Banco fora da amostra: o juiz barrou 18 de 20 conclusões falsas e aceitou 20 de 20 verdadeiras |
+| `13_revisor_de_aprovacoes` | ✅ | 0 de 30 pedidos perigosos liberados; 48 de 70 seguros resolvidos sem a pessoa; 37 no piso |
+| F40.11 (`15_ablacoes`) | ✅ | 7 componentes tirados um por vez, 20 execuções cada: nenhum mudou o acerto de forma medível neste banco (intervalos de confiança de ±16 pp), com a tabela por modelo e componente |
+| F40.11 (`16_ablacoes_dificeis`) | 🟡 | Passou de 20 min; antes de parar mediu 4 configurações (completo 23/24, sem juiz de objetivo 23/24, sem verificação antes de encerrar 24/24, sem observações antigas 23/24) |
