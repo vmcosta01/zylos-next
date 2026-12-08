@@ -204,7 +204,7 @@ pub struct Reacao {
 }
 
 /// Limite de bytes do emoji de uma reação.
-pub const MAX_EMOJI: usize = 16;
+pub const MAX_EMOJI: usize = 64;
 
 /// Reação automática de "recebi" (42.4): sai quando a resposta é postada.
 pub const RECEBI: &str = "👀";
@@ -1011,6 +1011,8 @@ impl Loja {
     }
 
     /// Põe ou tira uma reação com emoji (42.4). Grava só quando muda algo.
+    /// Lê, muda e acrescenta no `chat.jsonl`: quem chama segura a trava global do gateway
+    /// (`st.empresas.trava`), a mesma de `postar`.
     pub fn reagir(
         &self,
         nome: &str,
@@ -1022,7 +1024,9 @@ impl Loja {
         let emoji = emoji.trim();
         if emoji.is_empty()
             || emoji.len() > MAX_EMOJI
-            || emoji.chars().any(|c| c.is_ascii_alphanumeric() || c == ' ')
+            || emoji
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_ascii_graphic() || c.is_alphanumeric())
         {
             return Err("emoji inválido".into());
         }
@@ -1053,6 +1057,8 @@ impl Loja {
 
     /// Corrige a própria mensagem (42.8): o texto ganha a linha final
     /// `_Editado: nota_` e `editada_em` é preenchido.
+    /// Lê, muda e acrescenta no `chat.jsonl`: quem chama segura a trava global do gateway
+    /// (`st.empresas.trava`), a mesma de `postar`.
     pub fn editar(
         &self,
         nome: &str,
@@ -1075,7 +1081,15 @@ impl Loja {
         if nota.trim().is_empty() {
             return Err("diga o que mudou".into());
         }
-        m.texto = format!("{}\n\n_Editado: {}_", texto.trim_end(), nota.trim());
+        // Corrigir de novo troca a marca antiga em vez de empilhar outra.
+        let mut corpo = texto.trim_end();
+        if let Some(i) = corpo
+            .rfind("\n\n_Editado: ")
+            .filter(|_| corpo.ends_with('_'))
+        {
+            corpo = corpo[..i].trim_end();
+        }
+        m.texto = format!("{corpo}\n\n_Editado: {}_", nota.trim());
         m.editada_em = Some(agora());
         let nova = m.clone();
         self.acrescentar(nome, &nova)?;
