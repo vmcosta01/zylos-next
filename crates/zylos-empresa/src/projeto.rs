@@ -963,18 +963,26 @@ pub fn slug_valido(s: &str) -> bool {
 // Fuso da pessoa (42.16)
 // ---------------------------------------------------------------------------
 
-/// O fuso IANA, se o nome for conhecido.
-pub fn fuso_valido(f: &str) -> Option<chrono_tz::Tz> {
-    f.trim().parse().ok()
+/// O fuso IANA, se o nome for conhecido (base de fusos do sistema; no Windows, a embutida).
+pub fn fuso_valido(f: &str) -> Option<jiff::tz::TimeZone> {
+    let f = f.trim();
+    if f.is_empty() {
+        return None;
+    }
+    jiff::tz::TimeZone::get(f).ok()
+}
+
+fn instante(t: DateTime<Utc>) -> Option<jiff::Timestamp> {
+    jiff::Timestamp::new(t.timestamp(), t.timestamp_subsec_nanos() as i32).ok()
 }
 
 /// Quantos minutos o fuso está à frente de UTC neste instante (negativo a oeste). Sem fuso,
 /// ou com um nome desconhecido, 0.
 pub fn deslocamento_min(fuso: Option<&str>, agora: DateTime<Utc>) -> i32 {
-    use chrono::Offset;
-    fuso.and_then(fuso_valido)
-        .map(|tz| agora.with_timezone(&tz).offset().fix().local_minus_utc() / 60)
-        .unwrap_or(0)
+    match (fuso.and_then(fuso_valido), instante(agora)) {
+        (Some(tz), Some(ts)) => tz.to_offset(ts).seconds() / 60,
+        _ => 0,
+    }
 }
 
 /// Um instante RFC 3339 como "dd/mm HH:MM" no fuso da pessoa; sem fuso, em UTC com o
@@ -983,22 +991,22 @@ pub fn hora_local(em: &str, fuso: Option<&str>) -> String {
     let Ok(t) = DateTime::parse_from_rfc3339(em) else {
         return em.to_string();
     };
-    match fuso.and_then(fuso_valido) {
-        Some(tz) => t.with_timezone(&tz).format("%d/%m %H:%M").to_string(),
-        None => t.with_timezone(&Utc).format("%d/%m %H:%M UTC").to_string(),
+    let t = t.with_timezone(&Utc);
+    match (fuso.and_then(fuso_valido), instante(t)) {
+        (Some(tz), Some(ts)) => ts.to_zoned(tz).strftime("%d/%m %H:%M").to_string(),
+        _ => t.format("%d/%m %H:%M UTC").to_string(),
     }
 }
 
 /// A linha dos pedidos que diz a hora local da pessoa, quando o projeto tem fuso.
 pub fn linha_do_fuso(e: &crate::Empresa, agora: DateTime<Utc>) -> Option<String> {
     let f = e.fuso.as_deref()?;
-    let tz = fuso_valido(f)?;
-    let local = agora.with_timezone(&tz);
+    let local = instante(agora)?.to_zoned(fuso_valido(f)?);
     Some(format!(
         "Fuso da pessoa: {f}. Agora são {} lá (UTC{}). Diga horários nesse fuso; em datas \
          RFC 3339 (lembretes, projeto.acordar_em) use esse deslocamento.",
-        local.format("%d/%m/%Y %H:%M"),
-        local.format("%:z")
+        local.strftime("%d/%m/%Y %H:%M"),
+        local.strftime("%:z")
     ))
 }
 
