@@ -4,7 +4,8 @@
 //! `$ARGUMENTS` trocado pelo que vem depois do comando (e `$1`..`$9` por palavra). Um
 //! cabeçalho opcional entre `---` dá `descricao:` (ou `description:`) e `argumentos:`.
 //!
-//! `GET /api/v1/comandos?bot=` lista; quem expande é o cockpit, então nada aqui roda código.
+//! `GET /api/v1/comandos?bot=` lista. O cockpit expande antes de mandar; o `POST .../executar`
+//! expande também (`expandir`), para quem chama a API direto. Nada aqui roda código.
 
 use std::path::Path;
 
@@ -172,6 +173,45 @@ pub fn juntar(usuario: Vec<Comando>, bot: Vec<Comando>) -> Vec<Comando> {
     v
 }
 
+/// `/nome argumentos` de um comando do usuário vira o texto do comando, com `$ARGUMENTS`
+/// trocado pelos argumentos e `$1`..`$9` por palavra (sem nenhum deles, os argumentos vão no
+/// fim). `None` = não é comando do usuário. É a mesma regra do cockpit, aqui para quem chama a
+/// API direto (`zylos -p "/revisar x"`, Telegram, ACP), que antes mandava o `/nome` cru ao modelo.
+pub fn expandir(texto: &str, comandos: &[Comando]) -> Option<String> {
+    let t = texto.trim();
+    let nome = t.strip_prefix('/')?;
+    let (nome, args) = nome.split_once(char::is_whitespace).unwrap_or((nome, ""));
+    let args = args.trim();
+    let c = comandos.iter().find(|c| c.nome == nome)?;
+    let palavras: Vec<&str> = args.split_whitespace().collect();
+    let mut corpo = c.corpo.replace("$ARGUMENTS", args);
+    for i in (1..=9).rev() {
+        corpo = corpo.replace(&format!("${i}"), palavras.get(i - 1).copied().unwrap_or(""));
+    }
+    if !c.corpo.contains("$ARGUMENTS")
+        && !(1..=9).any(|i| c.corpo.contains(&format!("${i}")))
+        && !args.is_empty()
+    {
+        corpo.push_str("\n\n");
+        corpo.push_str(args);
+    }
+    Some(corpo)
+}
+
+/// Os comandos que valem para este tenant e este bot (os da casa só para o dono da instalação).
+pub fn do_bot(pasta_bots: &Path, bot: &str, tenant: &str) -> Vec<Comando> {
+    let usuario = crate::identidade::eh_tenant_da_instalacao(tenant)
+        .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente))
+        .map(|c| ler_pasta(&c.join("comandos"), "usuario"))
+        .unwrap_or_default();
+    let do_bot = if bot_valido(bot) {
+        ler_pasta(&pasta_bots.join(bot).join("comandos"), "bot")
+    } else {
+        Vec::new()
+    };
+    juntar(usuario, do_bot)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Consulta {
     #[serde(default)]
@@ -219,6 +259,36 @@ pub async fn get_comandos(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expande_como_o_cockpit() {
+        let cs = vec![
+            Comando {
+                nome: "sauda".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Diga oi para $1".into(),
+                origem: "bot",
+            },
+            Comando {
+                nome: "resumir".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Resuma o texto.".into(),
+                origem: "usuario",
+            },
+        ];
+        assert_eq!(
+            expandir("/sauda Victor", &cs).as_deref(),
+            Some("Diga oi para Victor")
+        );
+        assert_eq!(
+            expandir("/resumir isto aqui", &cs).as_deref(),
+            Some("Resuma o texto.\n\nisto aqui")
+        );
+        assert_eq!(expandir("/desconhecido x", &cs), None);
+        assert_eq!(expandir("sauda Victor", &cs), None);
+    }
 
     #[test]
     fn nomes() {

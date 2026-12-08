@@ -17,7 +17,7 @@ nada no terminal. O bot vem de `--bot` ou de `ZYLOS_BOT`.
 |---|---|
 | `--saida texto` | padrão: só a resposta final em stdout; avisos em stderr |
 | `--saida json` | um objeto: `estado`, `motivo_fim`, `resposta`, `resposta_estruturada`, `erro`, `gasto`, `pendentes`, `codigo_saida` |
-| `--saida fluxo` | linhas JSON: `{"tipo":"inicio"}`, uma `{"tipo":"mensagem"}` por mensagem nova e `{"tipo":"fim",...}` com o mesmo conteúdo do `json` |
+| `--saida fluxo` | linhas JSON: `{"tipo":"inicio"}`, uma `{"tipo":"mensagem"}` por mensagem nova (com `texto` e as `linhas` das chamadas de ferramenta) e `{"tipo":"fim",...}` com o mesmo conteúdo do `json` |
 | `--esquema arquivo.json` | esquema JSON da resposta final (37.10); ela volta em `resposta_estruturada` |
 | `--max-usd`, `--max-passos`, `--max-segundos` | tetos desta execução |
 | `--modo`, `--modelo`, `--objetivo` | modo de permissão (37.4), modelo só para este pedido (37.23), condição de término (37.8) |

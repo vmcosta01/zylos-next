@@ -3350,6 +3350,23 @@ async fn post_executar(
             )
         }
     };
+    // F37.11: `/nome ...` de um comando do usuário vira o texto do comando (o cockpit já manda
+    // expandido; aqui é para quem chama a API direto, como `zylos -p` e os canais).
+    let tarefa = if tarefa.trim_start().starts_with('/') {
+        let (pasta_bots, bot, tenant) =
+            (st.cfg.pasta_bots.clone(), nome.clone(), quem.tenant.clone());
+        let t = tarefa.clone();
+        tokio::task::spawn_blocking(move || {
+            let cs = crate::comandos_api::do_bot(&pasta_bots, &bot, &tenant);
+            crate::comandos_api::expandir(&t, &cs)
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(tarefa)
+    } else {
+        tarefa
+    };
     // F37.17: `/revisao ...` vira o roteiro da revisão de código.
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
