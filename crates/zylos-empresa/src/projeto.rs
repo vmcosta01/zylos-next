@@ -996,7 +996,21 @@ pub struct ConversaExportada {
     pub mensagens: Vec<Mensagem>,
     #[serde(default)]
     pub historico: serde_json::Value,
+    /// Os arquivos da biblioteca que as mensagens anexam, para os anexos valerem na outra
+    /// máquina.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arquivos: Vec<ArquivoExportado>,
 }
+
+/// Um anexo levado junto da conversa exportada (conteúdo em base64).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ArquivoExportado {
+    pub caminho: String,
+    pub base64: String,
+}
+
+/// Quanto os anexos de uma conversa exportada podem somar.
+pub const MAX_ANEXOS_EXPORTADOS: u64 = 50 * 1024 * 1024;
 
 pub const VERSAO_EXPORTACAO: u32 = 1;
 
@@ -1038,7 +1052,7 @@ pub struct ArquivoBiblioteca {
 pub const TESTES_ANTES_DE_PERGUNTAR: u32 = 5;
 
 /// Comandos de teste que reconhecemos (42.12).
-const COMANDOS_DE_TESTE: [&str; 14] = [
+const COMANDOS_DE_TESTE: [&str; 18] = [
     "cargo test",
     "cargo nextest",
     "npm test",
@@ -1053,6 +1067,10 @@ const COMANDOS_DE_TESTE: [&str; 14] = [
     "vitest",
     "jest",
     "playwright test",
+    "pnpm run test",
+    "yarn run test",
+    "mix test",
+    "phpunit",
 ];
 
 /// Diz se a chamada é de uma ferramenta que roda comandos e está executando testes (42.12).
@@ -1064,8 +1082,26 @@ pub fn comando_de_teste(ferramenta: &str, argumentos: &serde_json::Value) -> boo
     if !roda_comandos {
         return false;
     }
-    let texto = argumentos.to_string().to_lowercase();
-    COMANDOS_DE_TESTE.iter().any(|c| texto.contains(c))
+    // Por palavras inteiras: "jest" não casa com "digest".
+    let palavras: String = argumentos
+        .to_string()
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    let texto = format!(
+        " {} ",
+        palavras.split_whitespace().collect::<Vec<_>>().join(" ")
+    );
+    COMANDOS_DE_TESTE
+        .iter()
+        .any(|c| texto.contains(&format!(" {c} ")))
 }
 
 /// Cartão que pergunta como seguir depois de vários testes seguidos (42.12).
@@ -1168,7 +1204,6 @@ impl Loja {
     }
 
     /// Tamanho máximo de um arquivo guardado na biblioteca do projeto (42.7).
-    pub const MAX_ANEXO: u64 = 20 * 1024 * 1024;
 
     /// Guarda `bytes` em `biblioteca/<caminho>` do projeto (42.7). Gravação atômica:
     /// escreve um `.tmp` ao lado e renomeia por cima do destino. Devolve o caminho.
@@ -1185,8 +1220,8 @@ impl Loja {
             return Err(format!("caminho de anexo inválido: {caminho}"));
         }
         let tamanho = bytes.len() as u64;
-        if tamanho > Self::MAX_ANEXO {
-            return Err(format!("arquivo passa de {} bytes", Self::MAX_ANEXO));
+        if tamanho > MAX_ANEXO {
+            return Err(format!("arquivo passa de {} bytes", MAX_ANEXO));
         }
         let destino = self.arquivo(nome, &format!("biblioteca/{caminho}"))?;
         if let Some(pai) = destino.parent() {
@@ -1196,8 +1231,10 @@ impl Loja {
             ".{}.tmp",
             destino.file_name().unwrap_or_default().to_string_lossy()
         ));
-        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, &destino).map_err(|e| e.to_string())?;
+        if let Err(e) = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, &destino)) {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.to_string());
+        }
         Ok(caminho.to_string())
     }
 
@@ -1219,13 +1256,19 @@ impl Loja {
             };
             for entrada in entradas.flatten() {
                 let caminho = entrada.path();
-                if caminho.is_dir() {
+                let Ok(tipo) = entrada.file_type() else {
+                    continue;
+                };
+                if tipo.is_symlink() {
+                    continue;
+                }
+                if tipo.is_dir() {
                     if nivel + 1 < 4 {
                         fila.push((caminho, nivel + 1));
                     }
                     continue;
                 }
-                if !caminho.is_file() {
+                if !tipo.is_file() {
                     continue;
                 }
                 let relativo = match caminho.strip_prefix(&raiz) {
@@ -1262,7 +1305,8 @@ impl Loja {
             return None;
         }
         let p = self.arquivo(nome, &format!("biblioteca/{caminho}")).ok()?;
-        if p.is_file() {
+        // Sem seguir links: um link plantado na biblioteca não lê fora dela.
+        if p.symlink_metadata().is_ok_and(|m| m.is_file()) {
             Some(p)
         } else {
             None
@@ -1282,12 +1326,35 @@ impl Loja {
             .cloned()
             .ok_or_else(|| format!("tarefa #{} não existe", id))?;
         let mensagens = self.chat(nome, Some(Some(id)));
+        use base64::Engine as _;
+        let mut arquivos: Vec<ArquivoExportado> = Vec::new();
+        let mut soma = 0u64;
+        for c in mensagens.iter().flat_map(|m| m.anexos.iter()) {
+            if arquivos.iter().any(|a| &a.caminho == c) {
+                continue;
+            }
+            let Some(p) = self.arquivo_da_biblioteca(nome, c) else {
+                continue;
+            };
+            let bytes = std::fs::read(&p).map_err(|e| e.to_string())?;
+            soma += bytes.len() as u64;
+            if soma > MAX_ANEXOS_EXPORTADOS {
+                return Err(format!(
+                    "os anexos da conversa passam de {MAX_ANEXOS_EXPORTADOS} bytes"
+                ));
+            }
+            arquivos.push(ArquivoExportado {
+                caminho: c.clone(),
+                base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+            });
+        }
         Ok(ConversaExportada {
             versao: VERSAO_EXPORTACAO,
             projeto: nome.to_string(),
             tarefa,
             mensagens,
             historico,
+            arquivos,
         })
     }
 
@@ -1299,6 +1366,21 @@ impl Loja {
         let mut e = self
             .ler(nome)
             .ok_or_else(|| format!("projeto '{}' não existe", nome))?;
+        // Os anexos primeiro: se algum for inválido, nada da conversa entra.
+        use base64::Engine as _;
+        let mut anexos_ok: Vec<(String, Vec<u8>)> = Vec::new();
+        for a in &x.arquivos {
+            if !caminho_de_anexo_valido(&a.caminho) {
+                return Err(format!("anexo com caminho inválido: {}", a.caminho));
+            }
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&a.base64)
+                .map_err(|_| format!("anexo {} não é base64", a.caminho))?;
+            anexos_ok.push((a.caminho.clone(), bytes));
+        }
+        for (c, bytes) in &anexos_ok {
+            self.guardar_na_biblioteca(nome, c, bytes)?;
+        }
         let cargo = if e.cargo(&x.tarefa.cargo).is_some() {
             x.tarefa.cargo.clone()
         } else if let Some(c) = e.cargos.iter().find(|c| c.chefe.is_some()) {
@@ -1337,6 +1419,12 @@ impl Loja {
                 id: proximo,
                 tarefa: Some(novo),
                 cartao: None,
+                anexos: m
+                    .anexos
+                    .iter()
+                    .filter(|c| self.arquivo_da_biblioteca(nome, c).is_some())
+                    .cloned()
+                    .collect(),
                 ..m.clone()
             };
             self.acrescentar(nome, &nova)?;
@@ -1428,7 +1516,7 @@ impl Loja {
             cartao,
             reacoes: Vec::new(),
             editada_em: None,
-            anexos: anexos,
+            anexos,
         };
         self.acrescentar(nome, &m)?;
         Ok(m)
@@ -2804,6 +2892,12 @@ mod tests {
         assert!(!comando_de_teste("codigo.executar", &nao));
         let ler = serde_json::json!({"caminho": "cargo test"});
         assert!(!comando_de_teste("arquivos.ler", &ler));
+        let digest = serde_json::json!({"codigo": "sha256 digest > jester.txt"});
+        assert!(!comando_de_teste("codigo.executar", &digest));
+        let py = serde_json::json!({"comando": "python -m pytest -q"});
+        assert!(comando_de_teste("programa.executar", &py));
+        let cargo = serde_json::json!({"codigo": "cd x && cargo test -p y"});
+        assert!(comando_de_teste("codigo.executar", &cargo));
         let cartao = cartao_de_testes(3, 5);
         assert!(validar_cartao(&cartao).is_ok());
         assert!(cartao.pergunta.contains("5 vezes"));

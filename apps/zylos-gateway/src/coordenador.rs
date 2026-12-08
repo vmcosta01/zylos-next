@@ -2889,7 +2889,7 @@ impl FerramentaProjeto {
                 let autor = self
                     .de
                     .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
-                let m = postar_com_anexos(
+                let m = match postar_com_anexos(
                     &p.st,
                     &p.quem.tenant,
                     &p.nome,
@@ -2897,11 +2897,19 @@ impl FerramentaProjeto {
                     texto_msg,
                     self.de,
                     vec![nome.clone()],
-                )
-                .map_err(ErroFerramenta::falhou)?;
-                let _ = m;
+                ) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        // Sem a mensagem o anexo ficaria órfão na biblioteca.
+                        if let Some(f) = p.loja().arquivo_da_biblioteca(&p.nome, &nome) {
+                            let _ = std::fs::remove_file(f);
+                        }
+                        return Err(ErroFerramenta::falhou(e));
+                    }
+                };
                 Ok(Saida::texto(format!(
-                    "Anexo {nome} guardado na biblioteca e postado."
+                    "Anexo {nome} guardado na biblioteca e postado na mensagem #{}.",
+                    m.id
                 )))
             }
             Acao::Reagir => {
@@ -3410,9 +3418,14 @@ impl Observador for ParaProjeto {
                     .await
                     {
                         Ok(t) => t.testes_seguidos,
-                        Err(_) => 0,
+                        Err(err) => {
+                            tracing::warn!(conversa = tarefa, erro = %err, "teste seguido não contado");
+                            0
+                        }
                     };
-                    if n == zylos_empresa::projeto::TESTES_ANTES_DE_PERGUNTAR {
+                    // No 5º e, se a pessoa não escrever, de novo a cada 5.
+                    let a_cada = zylos_empresa::projeto::TESTES_ANTES_DE_PERGUNTAR;
+                    if n > 0 && n % a_cada == 0 {
                         if let Err(err) =
                             abrir_cartao(&p, zylos_empresa::projeto::cartao_de_testes(tarefa, n))
                                 .await

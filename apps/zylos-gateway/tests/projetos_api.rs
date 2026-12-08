@@ -598,6 +598,17 @@ async fn conversa_exportada_volta_em_outro_projeto() {
     )
     .await;
     assert!(s.is_success(), "{s}");
+    let loja = Loja::nova(_d.path().join("empresas"));
+    loja.guardar_na_biblioteca("site", "notas/plano.md", b"# Plano\n")
+        .unwrap();
+    loja.postar_com_anexos(
+        "site",
+        zylos_empresa::projeto::Autor::Conversa { tarefa: t },
+        "Segue o plano.",
+        Some(t),
+        vec!["notas/plano.md".into()],
+    )
+    .unwrap();
     let (s, x) = pedir(
         &app,
         Method::GET,
@@ -628,6 +639,16 @@ async fn conversa_exportada_volta_em_outro_projeto() {
     .await;
     assert_eq!(s, StatusCode::CREATED, "{r}");
     let novo = r["id"].as_u64().unwrap();
+    // O anexo foi junto e vale na outra máquina.
+    assert_eq!(x["arquivos"][0]["caminho"], "notas/plano.md");
+    let (s, _) = pedir(
+        &outro,
+        Method::GET,
+        "/api/v1/projetos/site/biblioteca/notas/plano.md",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
     let (_, v) = pedir(
         &outro,
         Method::GET,
