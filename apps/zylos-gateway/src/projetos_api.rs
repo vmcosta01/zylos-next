@@ -979,12 +979,11 @@ async fn post_comentario(
         let (a, com) = loja
             .comentar_artefato(&nome, &slug, autor.clone(), &c.texto)
             .map_err(|m| {
-                let status = if loja.artefato(&nome, &slug).is_none() {
-                    StatusCode::NOT_FOUND
+                if loja.artefato(&nome, &slug).is_none() {
+                    erro(StatusCode::NOT_FOUND, "artefato-inexistente", m)
                 } else {
-                    StatusCode::UNPROCESSABLE_ENTITY
-                };
-                erro(status, "comentario-invalido", m)
+                    erro(StatusCode::UNPROCESSABLE_ENTITY, "comentario-invalido", m)
+                }
             })?;
         // Aparece no chat de quem publicou, para a conversa ver e a pessoa achar depois.
         let texto = format!(
@@ -992,8 +991,11 @@ async fn post_comentario(
             a.titulo, com.versao, com.texto
         );
         let tarefa = a.tarefa.filter(|t| loja.quadro(&nome).tarefa(*t).is_some());
-        coordenador::postar(&st, &quem.tenant, &nome, autor, &texto, tarefa, None)
-            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "comentario-invalido", m))?;
+        // O comentário já está guardado: se o chat falhar, ele continua valendo e quem
+        // publicou é acordado do mesmo jeito.
+        if let Err(m) = coordenador::postar(&st, &quem.tenant, &nome, autor, &texto, tarefa, None) {
+            tracing::warn!(projeto = %nome, artefato = %slug, erro = %m, "comentário fora do chat");
+        }
         Ok((com, tarefa, texto))
     });
     drop(g);
