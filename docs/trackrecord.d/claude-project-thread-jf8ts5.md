@@ -124,3 +124,19 @@ Ainda não rodados: 37.1, 37.4 (seletor), 37.7 (acerto de cache real), 37.25, 27
 Claude Code), 27.11, 27.13, 27.16, 27.26, 27.27, 30.10 (benchmark de 20 tarefas x 3 modelos),
 31.1, 31.7, 31.8, 31.9 (noturno), 33.14 a 33.16, 34.x, 36.8, C0, F39.8 (custo/sem progresso),
 F39.37, F39.109, F40.2, F40.5 a F40.9, F40.11, F40.13, 19.D5, 20.2, 20.3, 24.2a, 29.C2, 29.C3.
+
+### 2026-12-08 — Aceite com modelo real, rodada 3 (pausada a pedido do dono)
+
+| Item | Resultado | O que foi rodado e o que se viu |
+|---|---|---|
+| 27.9 | ✅ | Com o gateway de teste apontando o Claude Code para a GhostCLI (como o Claude Code do dono já faz), `codigo.delegar_claude` pediu aprovação, o Claude Code tirou o `or True` de `calc.py`, o diff esperou a segunda aceitação (`codigo.aplicar_delegacao`) e só então foi aplicado na pasta real |
+| 33.16 | ✅ | `cargo xtask deriva`: 362 documentos auditados; pegou um caminho para arquivo de outro ramo no registro de correções (corrigido) e a catraca ficou "nenhuma deriva nova" |
+| 31.9 | ✅ | Exemplo `14_coordenador_de_projeto` com modelo real: 4 de 4 (pergunta rápida sem conversa, pedido grande abre conversa, estado final certo, resumo junta os avisos) |
+| F39.8 | ✅ | Noturno local: o `zylos-portao` leu 11 execuções gravadas e deu os motivos com nome (custo, trabalho repetido, sem progresso, sucesso das ferramentas) e "portão: passou" |
+| 30.10 | ❌ meta | `11_codigo_modo`, NVIDIA Nemotron 3.5 Lightning, 3 repetições, preço real do modelo no teto (`ZYLOS_TESTE_PRECO_ENTRADA=0.1`, `_SAIDA=0.4`; o preço pessimista padrão, de US$ 15/M, fazia quase toda tarefa bater no teto de US$ 0,30): um passo +21% de tokens (meta: até +10%); vários passos −0% de tokens, −17% de voltas, −2% de tempo, acerto 15/21 contra 17/21 (meta: −50%, −30%, −25%); dados grandes −31% de tokens, −40% de tempo, acerto 9/15 contra 6/15. O benchmark media só 17 das 20 tarefas (corrigido no PR de correções). Falta medir com mais 2 modelos, de preferência um forte |
+| Exemplos 12, 13, 15, 16 | 🟡 | Passaram do tempo (180 s; o 15 também em 900 s) com este modelo; o 12 deu um veredito errado (`v_admite_falha`). Rodar de novo com um modelo mais rápido ou com limite maior |
+| 36.8 | 🟡 | Disparado no runner do PC (`noturno.yml`, alvo `evolucao-skills`, 20 skills): o runner perdeu a conexão aos 10 min com a máquina cheia (RAM livre ~3 GB). Repetir com o PC folgado |
+
+Pausado às 17h UTC a pedido do dono (migração da memória para outra instalação). Para
+retomar: gateway de teste e bots descritos na memória do projeto (`aceite-modelo-real`); os
+pendentes são os desta tabela marcados 🟡 e os listados no fim da rodada 2.
