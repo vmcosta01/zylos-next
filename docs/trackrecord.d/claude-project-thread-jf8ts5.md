@@ -91,3 +91,36 @@ TRACKRECORD só muda na junção do lote, conforme a regra 2.
 - 37.20: a linha `mensagem` do fluxo traz `"texto":"pronto"`.
 - 27.14: `zylos doutor` mostra `codex codex-cli 0.147.0: pronto`.
 - 27.21: o prompt ACP real mandou `agent_thought_chunk` (raciocínio) e um só `agent_message_chunk` com `144`.
+
+### 2026-12-08 — Aceite com modelo real, rodada 2
+
+Mesmo PC e mesma montagem, já com as correções da rodada 1. Modelo principal: NVIDIA
+Nemotron 3.5 Lightning (a GhostCLI voltou a responder, mas levava 20 a 45 s por pedido).
+
+| Item | Resultado | O que foi rodado e o que se viu |
+|---|---|---|
+| 37.3 | ✅ | `ganchos.toml` do bot com regra `antes_ferramenta` em `arquivos.escrever` (comando que sai com 2 para `proibido.txt`); sem aprovação a regra não vale (a escrita só pediu aprovação); depois de `zylos ganchos aprovar --sim --bot`, a escrita foi barrada com o nome da regra e o arquivo não existe |
+| 37.9 | ✅ | `[modelos] conselheiro = "eco-openai/conselho-forte"`: `conselheiro.perguntar` chegou ao provedor com esse modelo. O modelo principal inventou a resposta do conselheiro ("Paris") quando o eco devolveu "ok": é do modelo |
+| 37.14 | ❌ → corrigido | `testes.rodar` num projeto npm dava "program not found" no Windows (`npm` é `npm.cmd`). Depois da correção: foi para o fundo como `p1` após `esperar_s: 2`, `processo.ler` trouxe as 8 linhas e `FIM-LENTO`, código 0 |
+| 37.15 | ✅ (parte) | `programa.executar` em JavaScript fez 4 `zylos.agente.delegar` ao mesmo tempo (4 chamadas, 13 s). O modelo esqueceu o `return` e o resultado voltou `null`; uma rodada teve um subagente que passou de 120 s no provedor |
+| 37.19 | ✅ | `POST /execucoes/:id/orientar` com uma execução rodando: a orientação entrou como mensagem e a execução terminou com `ORIENTADO` |
+| F39.77 | ✅ | Dois `POST .../executar` ao mesmo tempo com a mesma `Idempotency-Key`: um 202 e um 409 ("o mesmo pedido ainda está rodando"), uma execução só |
+| F40.1 | ✅ (parte) | Três `relogio.agora` iguais em seguida: o resultado trouxe "você fez esta mesma chamada 3 vezes seguidas... na 5ª a execução para" |
+| F40.4, F40.10, F40.12 | ❌ → corrigido | Com `[contexto] limites_ambiente/catalogo_memoria/experiencia = true`, nada disso chegava ao modelo nas execuções do gateway: só o `Agente::executar` da biblioteca chamava esses passos, e o gateway usa `executar_existente`. Teste novo pelo caminho do gateway (mordida conferida: os dois testes dos limites falham sem a correção) |
+| 28.8 | ✅ | Petstore 3 importada por URL: 19 ferramentas `api.petstore.*`, base relativa `/api/v3` resolvida pela origem, efeito por método; `api.petstore.find_pets_by_status` real devolveu HTTP 200 dentro do invólucro de conteúdo externo |
+| 31.5 | ✅ | `humano.perguntar` com `recomendada: 0`, `consequencia` por opção e `sem_volta: true`; a execução parou em `aguardando_resposta` (código 2) |
+| 31.6 | ✅ | `POST /projetos/:nome/presenca` na volta deu `estava_fora: true` e um resumo único ("Precisa de você (1): ..."); a segunda chamada logo depois, `estava_fora: false` e sem resumo |
+| 27.20, 27.22, 27.25 | ✅ | Cliente ACP: `session/set_mode` aceito; `session/request_permission` respondido pelo cliente liberou `arquivos.escrever` (arquivo criado com `ACP-OK`), com `tool_call` e `tool_call_update`; `session/cancel` no meio de um prompt longo deu `stopReason: cancelled`; `session/load` numa conexão nova reenviou o histórico (`user_message_chunk`, `agent_message_chunk`) |
+| 27.10 | 🟡 | Com a correção do `codex.cmd`, a delegação abriu o Codex CLI, que recusou: o modelo configurado na conta pede uma versão mais nova do Codex CLI. O zylos mostrou o erro do Codex sem inventar resultado. Depende de atualizar o Codex CLI neste PC |
+| 29.B1 a 29.B6, 38.2 a 38.4 | ✅ (testes) | `cargo test -p zylos-gateway --lib relay` (37 ok) e `--lib celular` (14 ok); sem celular de verdade, o pareamento físico fica para depois |
+| 29.C1 | ✅ (testes) | `cargo test -p zylos-mobile` (29 ok) |
+
+Achado sem correção nesta rodada (precisa de decisão de desenho): a verificação antes de
+encerrar (F40.3) conta `codigo.executar` e `programa.executar` como "mudou arquivo", então uma
+pergunta respondida com um cálculo em código acaba pedindo `testes.rodar` (e, sem aprovação,
+para esperando alguém). Visto em 28.8 e 37.15.
+
+Ainda não rodados: 37.1, 37.4 (seletor), 37.7 (acerto de cache real), 37.25, 27.9 (chave do
+Claude Code), 27.11, 27.13, 27.16, 27.26, 27.27, 30.10 (benchmark de 20 tarefas x 3 modelos),
+31.1, 31.7, 31.8, 31.9 (noturno), 33.14 a 33.16, 34.x, 36.8, C0, F39.8 (custo/sem progresso),
+F39.37, F39.109, F40.2, F40.5 a F40.9, F40.11, F40.13, 19.D5, 20.2, 20.3, 24.2a, 29.C2, 29.C3.
