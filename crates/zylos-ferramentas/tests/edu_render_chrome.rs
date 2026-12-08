@@ -46,13 +46,20 @@ fn cena_real(nomes: &[String]) -> bool {
 /// Tolerância em pixels entre máquinas: a gravação foi feita num Chrome com outras fontes do
 /// sistema (o `sans-serif` das cenas muda de máquina para máquina), e o texto acima do SVG empurra
 /// o desenho alguns pixels. Coordenadas e medidas podem diferir até isso; o resto é exato.
+/// Números pequenos (contagens, linhas, percentuais baixos) continuam exatos: só valores a
+/// partir de `MIN_PX` dos dois lados são tratados como posição na tela.
 const TOL_PX: f64 = 6.0;
+const MIN_PX: f64 = 20.0;
+
+fn px_perto(x: f64, y: f64) -> bool {
+    x == y || (x.abs().min(y.abs()) >= MIN_PX && (x - y).abs() <= TOL_PX)
+}
 
 fn perto(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             let (x, y) = (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0));
-            (x - y).abs() <= TOL_PX.max(1e-6 * (1.0 + x.abs().max(y.abs())))
+            px_perto(x, y) || (x - y).abs() <= 1e-6 * (1.0 + x.abs().max(y.abs()))
         }
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(a, b)| perto(a, b))
@@ -70,7 +77,10 @@ fn pedacos(s: &str) -> Vec<(bool, &str)> {
     let mut ini = 0;
     let mut num: Option<bool> = None;
     for (i, c) in s.char_indices() {
-        let e = c.is_ascii_digit() || (c == '.' && num == Some(true));
+        let e = c.is_ascii_digit()
+            || (c == '.'
+                && num == Some(true)
+                && s[i + 1..].starts_with(|d: char| d.is_ascii_digit()));
         if num.is_some_and(|n| n != e) {
             out.push((num.unwrap_or(false), &s[ini..i]));
             ini = i;
@@ -91,7 +101,7 @@ fn texto_perto(a: &str, b: &str) -> bool {
             na == nb
                 && if *na {
                     match (ta.parse::<f64>(), tb.parse::<f64>()) {
-                        (Ok(x), Ok(y)) => (x - y).abs() <= TOL_PX,
+                        (Ok(x), Ok(y)) => px_perto(x, y),
                         _ => ta == tb,
                     }
                 } else {
@@ -111,6 +121,8 @@ fn texto_perto_tolera_pixels() {
         "ponta solta em (120, 170)"
     ));
     assert!(!texto_perto("FAIL: a", "OK: a"));
+    assert!(!texto_perto("linha 12", "linha 18"));
+    assert!(!texto_perto("x 12.5", "x 12."));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -263,10 +275,10 @@ async fn ferramenta_igual_ao_original() {
         let esp = &caso["resultado"]["valor"]["resultado"];
         let igual = saida.dados.as_ref().is_some_and(|obt| {
             obt["codigo"] == esp["codigo"]
-                && texto_perto(
-                    obt["saida"].as_str().unwrap_or_default(),
-                    esp["saida"].as_str().unwrap_or_default(),
-                )
+                && match (obt["saida"].as_str(), esp["saida"].as_str()) {
+                    (Some(a), Some(b)) => texto_perto(a, b),
+                    _ => obt["saida"] == esp["saida"],
+                }
         });
         if !igual {
             falhas.push(format!(
