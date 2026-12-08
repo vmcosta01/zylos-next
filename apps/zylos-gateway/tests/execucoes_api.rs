@@ -2751,6 +2751,22 @@ async fn revisao_vira_o_roteiro_com_verificacao() {
 }
 
 #[tokio::test]
+async fn desembaracar_vira_o_roteiro_com_registro() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/desembaracar o gateway").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("cacador-acoplamento")
+            && tarefa.contains("docs/desembaracar/registro.md")
+            && tarefa.contains("o gateway")
+            && tarefa.contains("ANTES de editar")
+            && !tarefa.starts_with("/desembaracar"),
+        "{tarefa}"
+    );
+}
+
+#[tokio::test]
 async fn simplificar_vira_o_roteiro_com_prova() {
     let (_d, app) = roteador().await;
     let id = executar(&app, "calc", "/simplificar profundo src/lib.rs").await;

@@ -920,6 +920,25 @@ não roda testes. O que o zylos faz a mais que o original: prova por testes, des
 quebrar e, no modo profundo, um verificador independente. Um arquivo
 `agentes/simplificador-codigo.md` do bot ou da casa substitui o papel embutido.
 
+## Desembaraçar o código (/desembaracar)
+
+`/desembaracar [listar] [comentarios] [testes] [foco]` (ou `/untangle`) é a versão zylos da skill
+[untangle-codebase](https://github.com/caldoai/skills) (MIT): uma refatoração estrutural levada até
+o fim, guiada por uma pergunta, "essas partes deveriam mudar juntas?". O roteiro:
+
+1. Testes antes (fora do modo `listar`).
+2. Lista, sem mudar nada, as ligações escondidas, as ligações desnecessárias, as sobras e os casos
+   especiais, com subagentes `cacador-acoplamento` (só leitura) por área.
+3. Escreve tudo em `docs/desembaracar/registro.md`, com o redesenho: cada correção acima dos
+   problemas que resolve, procurando a correção única por trás de vários deles.
+4. Corrige em passos pequenos, com testes a cada passo; o que quebrar volta e é refeito.
+5. `comentarios` e `testes` (por último) limpam comentários e testes que só repetem o código.
+6. Caçadores novos conferem e o ciclo repete até não sobrar nada que valha a pena.
+
+`listar` para no registro: escreve só `docs/desembaracar/registro.md`, sem editar código. O ciclo de checagem vai até 5 rodadas. Os critérios também valem sempre: entram nas
+regras que o bot de código recebe no começo de cada tarefa e na passada automática do
+simplificador.
+
 ## Eventos de fora na execução (F37.19)
 
 Uma execução em andamento pode receber notícias de fora sem parar:

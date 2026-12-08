@@ -33,6 +33,7 @@ pub mod cotas;
 pub mod crawl_api;
 pub mod crdt_sync;
 pub mod dados;
+pub mod desembaracar;
 pub mod desempenho_api;
 pub mod documentos_api;
 pub mod empresas_api;

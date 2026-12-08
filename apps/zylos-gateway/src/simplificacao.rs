@@ -52,7 +52,8 @@ pub fn ler(tarefa: &str) -> Option<Pedido> {
     p.alvo = alvo
         .join(" ")
         .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}'))
+        .filter(|c| !c.is_control()
+                && !matches!(c, '\u{2028}' | '\u{2029}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
         .map(|c| {
             if matches!(c, '"' | '\\' | '`') {
                 '\''

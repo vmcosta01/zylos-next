@@ -80,6 +80,10 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/simplificar [sugerir] [profundo] [alvo]",
         "simplifica o código que mudou sem mudar o que ele faz; testes antes e depois, desfaz o que quebrar",
     ),
+    (
+        "/desembaracar [listar] [comentarios] [testes] [foco]",
+        "desembaraça o código (ligações escondidas, desnecessárias, sobras e casos especiais) até não sobrar nada; testes antes e depois",
+    ),
 ];
 
 /// Texto do `/ajuda`, com os comandos do usuário (nome e descrição) no fim.
