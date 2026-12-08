@@ -300,7 +300,7 @@ fn pasta_ignorada(rel: &str) -> bool {
         .any(|p| p == ".git" || p == "node_modules" || p == "target")
 }
 
-/// Lê a pasta (Pasta) e embute {"<rel>": "<conteúdo>"} na entrada.
+/// Lê a pasta (Pasta) e embute `{"<rel>": "<conteúdo>"}` na entrada.
 fn aplicar_pasta(raiz: &Path, mapa: &mut Map<String, Value>) -> Result<(), ErroFerramenta> {
     let Some(Value::String(rel)) = mapa.get("pasta") else {
         return Ok(());
@@ -374,7 +374,7 @@ fn aplicar_pasta(raiz: &Path, mapa: &mut Map<String, Value>) -> Result<(), ErroF
     Ok(())
 }
 
-/// Troca cada "pixels_b64" por "<omitido>" para não pesar o rastro em `dados`.
+/// Troca cada `"pixels_b64"` por `"<omitido>"` para não pesar o rastro em `dados`.
 fn limpar_pixels(valor: &Value) -> Value {
     match valor {
         Value::Object(m) => {

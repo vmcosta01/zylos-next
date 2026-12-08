@@ -1933,3 +1933,73 @@ Revisão separada (2026-12-05): o código foi escrito por modelos Anthropic; rev
 
 - Pediu mudanças; aplicadas: (1) apagar o selo depois de já ter selado (e esvaziar o separado) agora é recusado: `selar` grava a marca `estado/heldout.selado`; (2) sai o truque do "hash da pasta que não existe" (frágil no Windows); (3) erro ao selar depois de gravar o separado diz o que aconteceu; (5) teste dentro do próprio arquivo de código (`#[cfg(test)]`) alterado ou apagado também exige revisão à parte (`mexe_no_modulo_de_teste`, `revisao_com_embutidos`; o CLI lê `git diff -U0` e a versão da base); (6) o CLI esvazia a saída antes de sair com código 2.
 - Não aplicadas, com motivo: (4) o selo cobre só `*.json` da raiz porque o replay (`carregar_casos`) também só lê esses; (7) renomear código para dentro de `tests/` cria um teste novo, o que a O2 permite; (8) `git fetch` automático no CLI fica de fora (funciona sem rede; no CI a base já vem atualizada).
+
+### 2026-12-07 — Teste instável do daemon (processo simulado)
+
+- ✅ `identifica_e_encerra_processo_zylos_simulado` estável: repete o spawn só em ETXTBSY; `identificar_linux` trata o `/proc/<pid>/exe` ilegível, com o processo ainda lá, como alheio (nunca recebe sinal), e não como ausente. 50 rodadas paralelas sem falha. Rascunho claude-sonnet-5-5, revisão claude-opus-5-5 via GhostCLI.
+
+### 2026-12-07 — serde_json 1.0.157 (alertas RUSTSEC-2026-0649 e 0650)
+
+- ✅ `cargo update -p serde_json` (1.0.154 → 1.0.157) no lote 10: o `cargo deny` voltava a reprovar em todo PR pelos dois alertas novos. Só o Cargo.lock muda.
+
+### 2026-12-07 — F39.109 lote 7: leitor de NIfTI em Rust (plugin nifti do Qwen-MM-Plugins)
+
+- ✅ Plugin `qwen-mm-nifti` ganha as funções `metadados` (load_image + header_metadata) e `render` (fatias em tons de cinza, intensidade, textos), sem Python: lê NIfTI-1 e NIfTI-2, `.nii` e `.nii.gz` (miniz_oxide), nas duas ordens de bytes, com os 12 tipos de voxel inteiros, float e complexos; matriz afim sform/qform/base; `io_orientation`, `aff2axcodes`, `inv_ornt_aff` e obliquidade do nibabel; escala slope/intercept; estatística exata ou por grade de amostragem; percentil linear do numpy; planos orientados e `np.rot90`; `np.array2string` da matriz no texto. Portão 100% (106 casos + 300 de fuzz, 0 instáveis), selftest e deriva. Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_nifti_leitor`; o lote 3 (`--test qwen_mm_nifti`) segue 100%.
+- ✅ Conferências extras fora do portão: orientação contra 3000 matrizes do nibabel (0 divergências) e `array2string` contra 3000 matrizes do numpy 2.5 (0 divergências).
+- ✅ Gravação: fixture `qwen_mm_nifti_leitor` com nibabel 5.5 + numpy 2.5. O adaptador troca o `labeled_image` (redimensiona e codifica PNG/JPEG) por um bloco com os pixels crus; o zylos codifica a imagem pelo pipeline dele. O `max_obliquity_degrees` sai com 9 casas no adaptador porque o `np.arccos` muda o último bit conforme a CPU (SVML com AVX-512 ou libm).
+- ✅ Rascunhos via GhostCLI em partes pequenas (desde a tarde de 07/12 respostas acima de ~3000 tokens voltam 502 aos 444 s): gpt-6-astra, claude-sonnet-5-5 e z-ai/glm-5.3. Revisões cruzadas por outro modelo: matriz afim (gpt-6-astra), texto (GLM), voxels (GLM), render (DeepSeek-V4.1-Flash), cabeçalho (claude-sonnet-5-5) e leitor (GLM). O pedido de revisão do `array2string` estourou o tempo da GhostCLI quatro vezes (GLM e DeepSeek, 444 s); ele fica coberto pela conferência diferencial contra 3000 matrizes do numpy. Achados corrigidos: deslocamentos do cabeçalho NIfTI-2, códigos de tipo de voxel, decodificação de inteiros, detecção de ordem de bytes como `guessed_endian`, translação da afim base (`-origin*zooms`), transposição e `rot90` dos planos, alinhamento do `array2string`, mensagens de IndexError do numpy, `null` em `slice_axis`/`slice_indices`, gzip com campos opcionais no cabeçalho, `dim[0]` fora de 0..7 sem pânico, slope/intercept do NIfTI-2 sem passar por float32.
+- ✅ Créditos: NOTICE.md do plugin cita Qwen-MM-Plugins (Apache-2.0), nibabel (MIT, `LICENSE-nibabel`) e NumPy (BSD-3, `LICENSE-numpy`); cada arquivo novo diz que foi modificado (reescrito em Rust).
+- ⚪ Pendentes da F39.109: media_info via ffprobe, omni-video2note, os 5 checks de renderização do edu-agent (precisam de navegador) e o `html_unescape` completo no edu2.
+
+### 2026-12-07 — F39.109 lote 8: partes puras do omni-video2note (Qwen-MM-Plugins) em Rust
+
+- ✅ Novo plugin `qwen-mm-video2note` (wasm, Apache-2.0 com NOTICE): esquemas pydantic do pipeline (19 modelos, validação com as mensagens do pydantic), normalização das respostas do modelo (`normalize_schema_payload`, `normalize_understanding_payload`, `coerce_score`, `extract_json`/`recover_json_object`), deduplicação de eventos (SequenceMatcher do difflib do CPython portado em `src/difflib.rs`), montagem do documento de passos (`build_document`, agrupamento de passos), tempos de amostragem de quadros (`uniform_anchor_times`, `fine_sample_times`, `sample_window_times`, `step_window`, `bounded_time`), métricas de duplicata de imagem (`hamming_distance`, `histogram_similarity`, `entropy`, `are_near_duplicates`) e rótulos de seção. 25 funções no total.
+- ✅ Portão 100%: 347 casos gravados + 300 de fuzz, com deriva e selftest. Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_video2note`; `cargo xtask plugins --conferir` ok.
+- ✅ Processo: rascunho por módulo no GPTAstra (via `delegar`), revisão por arquivo em modelo diferente (GLM-5.3, DeepSeek V4.1 Flash, Sonnet 5.5); as correções vieram como blocos de edição. As revisões acharam casos que a gravação não cobria (max_steps negativo, espaços Unicode 0x1c–0x1f, ligaduras no casefold, `-0.0` no dedup, prefixo `0x_` em hex); entraram 13 entradas novas na gravação para cobri-los.
+- ⏳ Fora deste lote: chamadas ao modelo Omni/DashScope, ffmpeg e renderização HTML/PDF (dependem de rede e binários); ligar o plugin como ferramenta do agente vem depois do #198.
+
+### 2026-12-07 — F36: melhoria automática de skills para todos os bots (orquestrador) + medição 36.8
+
+Pedido do Victor (2026-12-07): o laço de melhoria tem de rodar sozinho em todos os bots e skills,
+com algo que orquestre, e a medição com modelo real tem de ser feita.
+
+- ✅ Falhas por skill (`zylos-evolucao/src/falhas.rs`, gateway `anotar_falhas`): conversa que leu
+  uma skill e em que a pessoa corrigiu o bot vira uma linha em `estado/falhas/<skill>.jsonl`
+  (pergunta, resposta errada, correção; 200 por skill; chaves e senhas mascaradas; só o tenant
+  local; uma escrita por vez). Evidência: `falhas::testes` (6), `testes_pendente` no gateway.
+- ✅ Casos automáticos (`casos_auto.rs`): até 20 casos sem pergunta repetida, correção = rubrica,
+  metade escondida do proponente pelo hash. Evidência: `casos_auto::testes` (3).
+- ✅ Juiz de rubrica (`proponente.rs`: `CasoHeldout.rubrica`, `AvaliadorModelo::com_juiz`, dados
+  delimitados contra injeção; juiz fora do ar = avaliador indisponível). Evidência: 2 testes novos.
+- ✅ Orquestrador (`orquestrador.rs`): a skill com mais casos (mínimo 3 em 30 dias), o bot que
+  mais falhou, até 3 por 24 h, 7 dias de descanso; nunca skill instalada pela pessoa. Evidência:
+  `orquestrador::testes` (7).
+- ✅ Gateway: `laco_ocioso` usa o orquestrador quando não há `alvo.json` manual, ligado por
+  padrão dentro do teto diário (`ZYLOS_EVOLUCAO_LACO=desligado` desliga; `ZYLOS_EVOLUCAO_JUIZ`
+  opcional). Skill da evolução muda direto; skill embutida vira proposta.
+- 🟡 36.8 medição real: exemplo `17_melhorar_skills` + job `evolucao-skills` do workflow noturno
+  (só à mão). Rodada 47855758541 (2026-12-07, 4 h 56 min): 20 menores skills, bot GLM-5.3-Flash,
+  proponente GPTAstra, juiz Sonnet 5.5, k = 1, 4 skills por vez. 18 skills com casos (2 sem JSON
+  válido do juiz). O laço melhorou 9 das 18 em ao menos um modo: o paralelo resolveu 6
+  (handoff, prd, staged-deploy, agents-rules, dashboard, implementation-plan) e o sequencial 4
+  (app-flow, acceptance-criteria, review-prompts, dashboard). Meta (a) NÃO cumprida: o
+  sequencial resolveu 3 que o paralelo recusou (pedia ≥ 5). Meta (b) cumprida só numa skill
+  (dashboard, a única que os dois resolveram: paralelo 59% mais rápido), amostra pequena demais
+  para valer. Neste conjunto o sequencial não mostrou a vantagem esperada; o modo continua
+  escolhido por domínio, com o paralelo como padrão do orquestrador.
+  Primeira tentativa (Opus como juiz, k = 3, uma skill por vez) levava ~35 min por laço e foi
+  cancelada.
+- Processo: subagent-driven (GPTAstra escreve, Opus 5.5 revisa cada tarefa; Fable 5.2 audita o
+  PR). Achados aplicados: injeção no juiz, corrida de escrita, segredos, falha anotada só na
+  última skill lida, marca do modo manual só com os modelos prontos, pendentes nos dois modos.
+
+- 2026-12-07 — **F39.109 (plugins como ferramentas)**: os plugins portados do Qwen-MM-Plugins (lotes 1-7) passam a ser ferramentas do agente: `multimodal.utilidades`, `multimodal.legendas`, `multimodal.mhs`, `multimodal.nifti` (arquivo da pasta da execução, fatias em PNG), `multimodal.edu_verificar` (30 verificações, pasta do projeto) e `multimodal.midia_info` (ffprobe nativo + resumo do plugin core, igual ao `media_info` do Qwen). Wasm embutido, sandbox sem rede. Rascunho GPTAstra, revisão Opus 5.5 (GhostCLI), testes de reprodução das gravações (6 ok). PR #198 (sobre o #197).
+
+### 2026-12-07 — F39.109: edu2 com o html.unescape completo
+
+- ✅ `qwen-mm-edu2` (check_svg_label_on_figure) passa a usar o `src/html.rs` do `qwen-mm-edu3` (todas as entidades de `html.entities.html5` do Python 3.13), no lugar da versão com 13 entidades. 5 entradas novas com entidades na gravação; portão 100% (97 casos + 800 de fuzz). Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_edu2`.
+
+### 2026-12-08 — F39.109 lote 9: checks edu medidos no Chrome (plugin Rust)
+
+- ✅ Novo plugin `qwen-mm-edu-render` (wasm, Apache-2.0 com NOTICE): porte da lógica em volta da medição de `scene_fit`, `render_overlap`, `smooth_curve_render` e `circuit_closed` do edu-agent do Qwen-MM-Plugins, incluindo a checagem estática de circuito. Portão 100% (203 casos + 400 de fuzz), com medições gravadas em Chromium de verdade. Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_edu_render`.
+- ⏳ A medição dentro da página pelo `zylos-browser` e a ferramenta do agente vêm no PR seguinte (depende do #198).

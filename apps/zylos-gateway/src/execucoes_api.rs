@@ -2063,6 +2063,7 @@ async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
     if fim.pai_id.is_some() {
         return;
     }
+    crate::evolucao_api::anotar_falhas(&evo, fim);
     match cerebro_do_bot(st, &fim.tenant, &fim.bot).await {
         Ok(cerebro) => crate::evolucao_api::revisar_em_segundo_plano(
             evo,

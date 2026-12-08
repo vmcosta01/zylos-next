@@ -127,10 +127,12 @@ fn identificar_linux(pid: u32, nomes_esperados: &[&str]) -> Identidade {
         }
         Err(e) => {
             // Se /proc/{pid}/exe existe mas não podemos ler, é permissão negada
-            if e.kind() == std::io::ErrorKind::PermissionDenied {
+            if e.kind() == std::io::ErrorKind::PermissionDenied || Path::new(&proc_dir).exists() {
+                // Sem permissão, ou o processo segue lá e o link falhou por um instante (ou já é
+                // zumbi): não dá para provar que é do zylos, então é alheio e nunca recebe sinal.
                 Identidade::Alheio { exe: String::new() }
             } else {
-                // Outros erros (ex.: race condition onde o processo sumiu entre exists e read_link)
+                // O processo sumiu entre o exists e o read_link.
                 Identidade::Ausente
             }
         }
@@ -390,15 +392,16 @@ mod tests {
             std::fs::set_permissions(&fake_gateway, perms).ok();
         }
 
-        // Outro teste pode fazer fork enquanto a cópia ainda está aberta para escrita; aí o
-        // exec dá "Text file busy" (ETXTBSY) por um instante. Tenta de novo algumas vezes.
+        // ETXTBSY: outro teste do mesmo binário pode fazer fork enquanto a cópia ainda está
+        // aberta para escrita; o filho dele herda o descritor até o exec e o nosso exec recebe
+        // "Text file busy". Passa em milissegundos: tenta de novo só nesse erro.
         let mut tentativas = 0;
         let mut child = loop {
             match Command::new(&fake_gateway).arg("30").spawn() {
                 Ok(c) => break c,
-                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tentativas < 20 => {
+                Err(e) if e.raw_os_error() == Some(libc::ETXTBSY) && tentativas < 50 => {
                     tentativas += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    std::thread::sleep(Duration::from_millis(20));
                 }
                 Err(e) => panic!("falha ao iniciar zylos-gateway simulado: {e}"),
             }
@@ -420,8 +423,9 @@ mod tests {
         let id_a = identificar(pid, &["outro"]);
         assert!(
             matches!(id_a, Identidade::Alheio { .. }),
-            "esperado Alheio com nome errado, got {:?}",
-            id_a
+            "esperado Alheio com nome errado, got {:?} (filho: {:?})",
+            id_a,
+            child.try_wait()
         );
 
         // Encerrar com nome errado deve recusar e processo continua vivo
