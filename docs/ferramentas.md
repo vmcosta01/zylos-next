@@ -23,7 +23,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 10 |
-| [`multimodal`](#multimodal) | 7 |
+| [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 8 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`plano`](#plano) | 3 |
