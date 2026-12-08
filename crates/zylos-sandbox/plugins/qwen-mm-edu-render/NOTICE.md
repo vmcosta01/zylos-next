@@ -11,3 +11,9 @@ JavaScript que mede dentro da página é executado pelo navegador do zylos.
 Modificações: reescrito em Rust para o zylos (F39.109, lote 9); a equivalência com o original é
 conferida pelo portão do zylos-assimilator contra a gravação em
 crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_render/.
+
+Lote 9c: check_curves_rendered.py (e as funções de ambiente dele: find_lib, find_video,
+scene_timing, find_fonts_dir, hit_ratio). O plugin porta a lógica em volta da medição do traço
+na página e do quadro tirado do vídeo; a medição no Chrome e a extração do quadro pelo ffmpeg
+ficam fora do plugin. Equivalência conferida contra a gravação em
+crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_curves/.
