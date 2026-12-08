@@ -14,9 +14,12 @@ mod checks_c;
 mod checks_d;
 mod circuito;
 mod circuito_checks;
+mod curvas;
+mod curvas_amb;
 #[path = "../../qwen-mm-edu/src/dist.rs"]
 mod dist;
 mod driver;
+mod png;
 #[path = "../../comum/py.rs"]
 mod py;
 
@@ -76,7 +79,74 @@ fn validar(d: &Map<String, Value>) -> Result<(), py::PyErr> {
     Ok(())
 }
 
+/// Checagens do adaptador do lote 9c (`check_curves_rendered`), na ordem dele: arquivos,
+/// chrome/ffmpeg, medicao, stderr, falha e quadros (decodificados aqui: PNG RGB 8 bits).
+fn validar_curvas(d: &Map<String, Value>) -> Result<Vec<(String, Option<png::Quadro>)>, py::PyErr> {
+    let Some(Value::Object(arqs)) = d.get("arquivos") else {
+        return Err(py::err(
+            "EntradaInvalidaError",
+            "arquivos precisa ser objeto",
+        ));
+    };
+    for (rel, texto) in arqs {
+        if rel.split(['/', '\\']).any(|p| p == "..") {
+            return Err(py::err(
+                "EntradaInvalidaError",
+                format!("caminho inválido: {}", py::repr_str(rel)),
+            ));
+        }
+        dist::Dist::de(&Map::from_iter([(
+            "arquivos".to_string(),
+            Value::Object(Map::from_iter([(rel.clone(), texto.clone())])),
+        )]))?;
+    }
+    let booleano = |c: &str| matches!(d.get(c), None | Some(Value::Bool(_)));
+    if !booleano("chrome") || !booleano("ffmpeg") {
+        return Err(py::err(
+            "EntradaInvalidaError",
+            "chrome e ffmpeg precisam ser booleanos",
+        ));
+    }
+    if !matches!(
+        d.get("medicao"),
+        None | Some(Value::Null) | Some(Value::String(_))
+    ) {
+        return Err(py::err(
+            "EntradaInvalidaError",
+            "medicao precisa ser texto ou null",
+        ));
+    }
+    if !matches!(d.get("stderr"), None | Some(Value::String(_))) {
+        return Err(py::err("EntradaInvalidaError", "stderr precisa ser texto"));
+    }
+    if !matches!(
+        d.get("falha"),
+        None | Some(Value::Null) | Some(Value::String(_))
+    ) {
+        return Err(py::err(
+            "EntradaInvalidaError",
+            "falha precisa ser texto ou null",
+        ));
+    }
+    match d.get("quadros") {
+        None => Ok(Vec::new()),
+        Some(Value::Object(q)) => png::decodificar_quadros(q),
+        Some(_) => Err(py::err(
+            "EntradaInvalidaError",
+            "quadros precisa ser objeto",
+        )),
+    }
+}
+
 fn rodar(d: &Map<String, Value>) -> Result<Value, py::PyErr> {
+    if d.get("funcao").and_then(Value::as_str) == Some("check_curves_rendered") {
+        let quadros = validar_curvas(d)?;
+        return curvas::check_curves_rendered(d, &quadros);
+    }
+    if d.get("funcao").and_then(Value::as_str) == Some("curves_plano") {
+        validar_curvas(d)?;
+        return curvas::curves_plano(d);
+    }
     let conhecida = matches!(
         d.get("funcao").and_then(Value::as_str),
         Some(
