@@ -23,7 +23,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 10 |
-| [`multimodal`](#multimodal) | 7 |
+| [`multimodal`](#multimodal) | 6 |
 | [`navegador`](#navegador) | 8 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`plano`](#plano) | 3 |
@@ -175,7 +175,6 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `multimodal.edu_verificar` | leitura | `funcao`*, `pasta` | Verificações de projetos de vídeo educativo (HyperFrames) do Qwen-MM-Plugins: legendas, KaTeX, SVG, composições e cenas. Passe a pasta do projeto em `pasta`; devolve o código de saída e o relatório. |
-| `multimodal.edu_verificar_render` | leitura | `funcao`*, `pasta`* | Verificações de vídeo educativo (HyperFrames) do Qwen-MM-Plugins que abrem cada cena no Chrome sem janela e medem o resultado: conteúdo cortado pelo quadro 1920x1080, texto coberto por caixas, curvas desenhadas como segmentos retos e circuito com fio solto. Sem Chrome, só a checagem estática do circuito roda. Devolve o código de saída e o relatório. |
 | `multimodal.legendas` | leitura | `funcao`* | Lê legendas SRT/VTT e intervalos de páginas como o Qwen-MM-Plugins. |
 | `multimodal.mhs` | leitura | `funcao`* | Protocolo MHS do Qwen-MM-Plugins: normaliza resumo e metadados de dispositivo, confere leitura e escrita, monta blocos de conteúdo e segmenta. |
 | `multimodal.midia_info` | leitura | `caminho`*, `raw` | Rodando ffprobe para obter metadados de mídia, como o plugin media_info do Qwen-MM-Plugins. Passe o arquivo em `caminho`. |
