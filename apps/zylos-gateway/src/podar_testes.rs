@@ -70,26 +70,31 @@ pub fn roteiro(p: &Pedido) -> String {
              falhava.\n\n",
         );
     }
+    if p.listar {
+        s.push_str("Modo listar: não edite nada, nem nos passos abaixo; só descreva.\n");
+    }
     s.push_str(
         "Classificação: leia cada teste do alvo e o código que ele testa, e monte a lista de \
          candidatos com arquivo:linha, o motivo (passado, nada, implementação ou cópia de \
-         outro teste, dizendo qual) e a ação (apagar, ou reescrever contra o comportamento \
-         quando ele também cobre algo de que alguém depende).\n\
+         outro teste, dizendo qual) e a ação proposta (apagar, ou reescrever contra o \
+         comportamento quando ele também cobre algo de que alguém depende).\n\
          Conferência independente: para cada candidato, chame agente.delegar com perfil \
-         \"verificador-poda\", passando só o teste e o motivo, sem a sua opinião. Só o que \
-         voltar PODAR é apagado; REESCREVER é reescrito; MANTER fica como está.\n",
+         \"verificador-poda\", passando só o teste e o motivo, sem a sua opinião. Ele \
+         responde PODAR, REESCREVER ou MANTER.\n",
     );
     if p.listar {
         s.push_str(
-            "\nModo listar: não edite nada. Entregue a tabela com arquivo:linha, motivo, ação e \
+            "\nEntregue a tabela com arquivo:linha, motivo, ação e \
              o veredito do verificador. Se nada sairia, diga isso e o que foi olhado.\n",
         );
         return s;
     }
     s.push_str(
-        "\nPoda: apague os testes confirmados, reescreva os marcados para reescrever (contra o \
-         que quem chama vê, com valores esperados escritos à mão) e apague o código de produção \
-         que só existia para os testes removidos. Nunca apague nem desligue um teste porque ele \
+        "\nPoda: só o que voltou PODAR é apagado; o que voltou REESCREVER é reescrito (contra o \
+         que quem chama vê, com valores esperados escritos à mão); MANTER fica como está. \
+         Código de produção só sai depois disso, se nenhum uso sobrar (procure os usos, \
+         inclusive nos testes reescritos) e se o verificador-poda, chamado com o código e a \
+         lista de usos, voltar PODAR. Nunca apague nem desligue um teste porque ele \
          está falhando: teste vermelho guarda comportamento até prova em contrário.\n\
          Prova: rode testes.rodar de novo; tudo o que passava na linha de base e continua \
          existindo tem que passar.\n\n\
@@ -135,9 +140,15 @@ mod tests {
         let padrao = roteiro(&ler("/podar-testes").unwrap());
         assert!(padrao.contains("testes.rodar") && padrao.contains("Nunca apague nem desligue"));
         assert_eq!(expandir("oi".into()), "oi");
-        // As expansões rodam em sequência: nenhuma reescreve o roteiro da outra.
+        assert!(!listar.contains("Poda: "));
+        // A cadeia real roda simplificacao, desembaracar, podar_testes e revisao, nessa ordem:
+        // nenhuma expansão engole o roteiro que veio antes dela.
+        for antes in [
+            crate::simplificacao::expandir("/simplificar".into()),
+            crate::desembaracar::expandir("/desembaracar".into()),
+        ] {
+            assert_eq!(expandir(antes.clone()), antes);
+        }
         assert_eq!(crate::revisao::expandir(padrao.clone()), padrao);
-        assert_eq!(crate::simplificacao::expandir(padrao.clone()), padrao);
-        assert_eq!(crate::desembaracar::expandir(padrao.clone()), padrao);
     }
 }
