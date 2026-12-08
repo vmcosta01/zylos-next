@@ -62,8 +62,8 @@ pub const MARCA_SIMPLICIDADE: &str = "[código simples desde o início]";
 
 /// As regras do simplificador para quem escreve, já no começo da tarefa: o código nasce simples
 /// e a passada do fim ([`decidir`]) só arremata. Adaptadas do code-simplifier da Anthropic
-/// (anthropics/claude-plugins-official, Apache-2.0) e da skill untangle-codebase (caldoai/skills,
-/// MIT).
+/// (anthropics/claude-plugins-official, Apache-2.0) e das skills untangle-codebase e
+/// prune-tests (caldoai/skills, MIT).
 pub const REGRAS_SIMPLICIDADE: &str = "[código simples desde o início] Ao escrever ou mudar \
 código: siga as regras do projeto e o estilo do código em volta; prefira o explícito e legível \
 ao compacto e esperto; pouco aninhamento (retorno cedo, `?` em Rust); sem código, abstração ou \
@@ -74,7 +74,9 @@ escondidas (cópia de lógica ou valor, global lido por outro módulo, convenç�
 precisa saber), ligações desnecessárias (depender de detalhes internos, importar algo mais \
 volátil), sobras (embrulho que só repassa, extensão para o que nunca varia, código morto) nem \
 casos especiais (if para um valor, erro engolido, espera ou nova tentativa para contornar). \
-Mude só o necessário para a tarefa.";
+Teste novo guarda comportamento: falha numa regressão e só nela, com valor esperado escrito à \
+mão (não calculado com a lógica do código), sem conferir estado privado nem ordem interna, sem \
+repetir o que outro teste já guarda. Mude só o necessário para a tarefa.";
 
 /// As regras de simplicidade valem para esta execução? Só com `simplificar` ligado e para bot
 /// que escreve arquivos e roda testes (bot de código).

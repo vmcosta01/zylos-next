@@ -56,22 +56,7 @@ pub fn ler(tarefa: &str) -> Option<Pedido> {
             foco.push(w);
         }
     }
-    // O foco vai entre aspas no roteiro: sem aspas nem controles dentro, ele não fecha a citação
-    // para virar instrução.
-    p.foco = foco
-        .join(" ")
-        .chars()
-        .filter(|c| !c.is_control()
-                && !matches!(c, '\u{2028}' | '\u{2029}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-        .map(|c| {
-            if matches!(c, '"' | '\\' | '`') {
-                '\''
-            } else {
-                c
-            }
-        })
-        .take(500)
-        .collect();
+    p.foco = crate::simplificacao::limpar_citacao(&foco.join(" "));
     Some(p)
 }
 
@@ -156,7 +141,8 @@ pub fn roteiro(p: &Pedido) -> String {
         s.push_str(
             "\nTestes (por último, porque os testes são a rede de segurança): remova os que \
              repetem a implementação ou que não podem falhar; reescreva os presos a detalhes \
-             internos para dependerem do comportamento, que muda menos.\n",
+             internos para dependerem do comportamento, que muda menos. Antes de apagar, \
+             confirme cada um com agente.delegar e perfil \"verificador-poda\".\n",
         );
     }
     s.push_str(

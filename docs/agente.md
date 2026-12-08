@@ -939,6 +939,18 @@ o fim, guiada por uma pergunta, "essas partes deveriam mudar juntas?". O roteiro
 regras que o bot de código recebe no começo de cada tarefa e na passada automática do
 simplificador.
 
+## Podar testes (/podar-testes)
+
+`/podar-testes [listar] [caminho]` (ou `/prune-tests`) é a versão zylos da skill
+[prune-tests](https://github.com/caldoai/skills) (MIT): tira os testes que não guardam
+comportamento, os que dependem do passado (código removido continua fora), de nada (nenhuma
+mudança os faz falhar) ou da implementação (mudam junto com o código mesmo sem mudar
+comportamento), e as cópias. Cada candidato passa por um `verificador-poda` independente antes
+de sair (PODAR, REESCREVER ou MANTER; na dúvida, MANTER), os testes rodam antes e depois, o
+código de produção que só existia para teste também sai, e teste vermelho nunca é podado por
+estar vermelho. `listar` só mostra a tabela. Os mesmos critérios entram nas regras do bot de
+código para todo teste novo, e no passo `testes` do `/desembaracar`.
+
 ## Eventos de fora na execução (F37.19)
 
 Uma execução em andamento pode receber notícias de fora sem parar:

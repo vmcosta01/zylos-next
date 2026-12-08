@@ -47,23 +47,23 @@ pub fn ler(tarefa: &str) -> Option<Pedido> {
             alvo.push(w);
         }
     }
-    // O alvo vai entre aspas no roteiro: sem aspas nem controles dentro, ele não fecha a
-    // citação para virar instrução.
-    p.alvo = alvo
-        .join(" ")
-        .chars()
-        .filter(|c| !c.is_control()
-                && !matches!(c, '\u{2028}' | '\u{2029}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
-        .map(|c| {
-            if matches!(c, '"' | '\\' | '`') {
-                '\''
-            } else {
-                c
-            }
-        })
-        .take(500)
-        .collect();
+    p.alvo = limpar_citacao(&alvo.join(" "));
     Some(p)
+}
+
+/// Texto da pessoa que vai entre aspas num roteiro: sem aspas, barras, crases, controles nem
+/// marcas invisíveis ou de direção, ele não fecha a citação para virar instrução. Até 500
+/// caracteres. Vale para todos os comandos que viram roteiro.
+pub fn limpar_citacao(texto: &str) -> String {
+    texto
+        .chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c, '\u{2028}' | '\u{2029}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+        .map(|c| if matches!(c, '"' | '\\' | '`') { '\'' } else { c })
+        .take(500)
+        .collect()
 }
 
 /// O roteiro que o bot recebe no lugar do comando.

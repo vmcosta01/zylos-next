@@ -3353,9 +3353,10 @@ async fn post_executar(
         }
     };
     // F37.17: `/revisao ...` vira o roteiro da revisão de código; `/simplificar ...` vira o
-    // roteiro da simplificação; `/desembaracar ...`, o do desembaraço. Todos só casam com o comando na primeira palavra, então o
+    // roteiro da simplificação; `/desembaracar ...`, o do desembaraço; `/podar-testes ...`, o da poda. Todos só casam com o comando na primeira palavra, então o
     // roteiro de um não vira o outro.
-    let tarefa = crate::desembaracar::expandir(crate::simplificacao::expandir(tarefa));
+    let tarefa = crate::simplificacao::expandir(tarefa);
+    let tarefa = crate::podar_testes::expandir(crate::desembaracar::expandir(tarefa));
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
         Ok(t) => t,

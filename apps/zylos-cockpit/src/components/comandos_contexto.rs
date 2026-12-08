@@ -81,6 +81,10 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "simplifica o código que mudou sem mudar o que ele faz; testes antes e depois, desfaz o que quebrar",
     ),
     (
+        "/podar-testes [listar] [caminho]",
+        "tira testes que não guardam comportamento; cada um passa por um verificador antes de sair",
+    ),
+    (
         "/desembaracar [listar] [comentarios] [testes] [foco]",
         "desembaraça o código (ligações escondidas, desnecessárias, sobras e casos especiais) até não sobrar nada; testes antes e depois",
     ),

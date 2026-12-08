@@ -81,6 +81,7 @@ pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
 pub mod planos_api;
+pub mod podar_testes;
 pub mod precos;
 pub mod projetos_api;
 pub mod prs_api;
