@@ -170,7 +170,7 @@ async fn subir_falso() -> String {
                 nomes.iter().any(|n| n == "projeto__falar_com_coordenador"),
                 "a conversa deveria poder falar com o coordenador: {nomes:?}"
             );
-            for n in ["projeto__abrir_conversa", "projeto__decidir", "projeto__concluir", "projeto__memoria__gravar"] {
+            for n in ["projeto__abrir_conversa", "projeto__decidir", "projeto__concluir"] {
                 assert!(!nomes.iter().any(|x| x == n), "a conversa não deveria ver {n}");
             }
             if primeiro.contains("Isto é uma REVISÃO") {

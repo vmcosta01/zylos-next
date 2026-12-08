@@ -694,6 +694,9 @@ pub struct NotaMemoria {
     /// A primeira linha não vazia (sem `#`): serve de índice.
     pub resumo: String,
     pub tamanho: usize,
+    /// Quando o assunto foi gravado pela última vez (42.13).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gravada_em: Option<String>,
 }
 
 fn primeira_linha(t: &str) -> String {
@@ -892,6 +895,38 @@ pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> 
         ));
     }
     s
+}
+
+/// 42.9: prioridade de um recado entre conversas.
+/// Agora = a conversa para o que faz e trata o recado primeiro.
+/// Próxima = entra no próximo passo sem parar.
+/// Depois = espera o fim da execução atual e o coordenador decide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Prioridade {
+    Agora,
+    #[default]
+    Proxima,
+    Depois,
+}
+
+impl Prioridade {
+    pub fn de_texto(s: &str) -> Option<Prioridade> {
+        match s.trim().to_lowercase().as_str() {
+            "agora" => Some(Prioridade::Agora),
+            "proxima" | "próxima" | "" => Some(Prioridade::Proxima),
+            "depois" => Some(Prioridade::Depois),
+            _ => None,
+        }
+    }
+
+    pub fn orientacao(self, origem: &str, texto: &str) -> String {
+        match self {
+            Prioridade::Agora => format!(
+                "URGENTE, {origem}: pare o que está fazendo e trate isto antes de seguir: {texto}"
+            ),
+            Prioridade::Proxima | Prioridade::Depois => format!("{origem}: {texto}"),
+        }
+    }
 }
 
 /// A frase que o coordenador e a pessoa recebem quando uma conversa muda de estado.
@@ -1190,10 +1225,17 @@ impl Loja {
                     return None;
                 }
                 let t = std::fs::read_to_string(e.path()).ok()?;
+                let gravada_em = e
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .map(DateTime::<Utc>::from)
+                    .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
                 Some(NotaMemoria {
                     resumo: primeira_linha(&t),
                     tamanho: t.len(),
                     assunto,
+                    gravada_em,
                 })
             })
             .collect();
@@ -1230,24 +1272,57 @@ impl Loja {
 
     /// A memória inteira como vai no começo de uma conversa: assunto por assunto, até
     /// `max_bytes`. O que não cabe entra só no índice (assunto e primeira linha).
+    /// Descreve a idade da lembrança: "gravada hoje", "gravada ontem",
+    /// "gravada há N dias" (N = dias inteiros) ou "sem data"; sempre
+    /// seguida de "; confira antes de usar" (42.13).
+    pub fn idade_da_lembranca(gravada_em: Option<&str>, agora: DateTime<Utc>) -> String {
+        let idade = match gravada_em
+            .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            .map(|d| d.with_timezone(&Utc))
+        {
+            None => "sem data".to_string(),
+            Some(d) => {
+                let dias = (agora - d).num_days();
+                if dias <= 0 {
+                    "gravada hoje".to_string()
+                } else if dias == 1 {
+                    "gravada ontem".to_string()
+                } else {
+                    format!("gravada há {dias} dias")
+                }
+            }
+        };
+        format!("{idade}; confira antes de usar")
+    }
+
     pub fn contexto_memoria(&self, nome: &str, max_bytes: usize) -> String {
+        self.contexto_memoria_em(nome, max_bytes, Utc::now())
+    }
+
+    pub fn contexto_memoria_em(
+        &self,
+        nome: &str,
+        max_bytes: usize,
+        agora: DateTime<Utc>,
+    ) -> String {
         let mut s = String::new();
         let mut fora = Vec::new();
         for n in self.memoria(nome) {
             let Some(t) = self.ler_memoria(nome, &n.assunto) else {
                 continue;
             };
-            let bloco = format!("## {}\n{}\n\n", n.assunto, t.trim());
+            let idade = Self::idade_da_lembranca(n.gravada_em.as_deref(), agora);
+            let bloco = format!("## {} ({})\n{}\n\n", n.assunto, idade, t.trim());
             if s.len() + bloco.len() <= max_bytes {
                 s.push_str(&bloco);
             } else {
-                fora.push(n);
+                fora.push((n, idade));
             }
         }
         if !fora.is_empty() {
             s.push_str("Outros assuntos (leia com projeto.memoria.ler):\n");
-            for n in fora {
-                s.push_str(&format!("- {}: {}\n", n.assunto, n.resumo));
+            for (n, idade) in fora {
+                s.push_str(&format!("- {} ({}): {}\n", n.assunto, idade, n.resumo));
             }
         }
         s.trim_end().to_string()
@@ -1929,9 +2004,12 @@ mod tests {
 
         let tudo = l.contexto_memoria("redacao", 10_000);
         assert!(tudo.contains("## estilo") && tudo.contains("## repo"));
-        let pouco = l.contexto_memoria("redacao", 60);
+        let pouco = l.contexto_memoria("redacao", 110);
         assert!(pouco.contains("## estilo"), "{pouco}");
-        assert!(pouco.contains("- repo: Repositório"), "{pouco}");
+        assert!(
+            pouco.contains("- repo (gravada hoje; confira antes de usar): Repositório"),
+            "{pouco}"
+        );
 
         assert!(l.apagar_memoria("redacao", "repo"));
         assert!(l.ler_memoria("redacao", "repo").is_none());
@@ -2147,6 +2225,51 @@ mod tests {
         t.revisa = None;
         t.situacao = Situacao::Fazendo;
         assert_eq!(pedido_de_revisao(&e, &t), None);
+    }
+
+    #[test]
+    fn prioridade_de_texto_e_orientacao() {
+        assert_eq!(Prioridade::de_texto("agora"), Some(Prioridade::Agora));
+        assert_eq!(Prioridade::de_texto("AGORA"), Some(Prioridade::Agora));
+        assert_eq!(Prioridade::de_texto("proxima"), Some(Prioridade::Proxima));
+        assert_eq!(Prioridade::de_texto("próxima"), Some(Prioridade::Proxima));
+        assert_eq!(Prioridade::de_texto("depois"), Some(Prioridade::Depois));
+        assert_eq!(Prioridade::de_texto(""), Some(Prioridade::Proxima));
+        assert_eq!(Prioridade::de_texto("x"), None);
+        assert_eq!(Prioridade::default(), Prioridade::Proxima);
+        assert_eq!(
+            Prioridade::Agora.orientacao("do coordenador", "pare"),
+            "URGENTE, do coordenador: pare o que está fazendo e trate isto antes de seguir: pare"
+        );
+        assert_eq!(
+            Prioridade::Proxima.orientacao("da conversa #1 (t)", "oi"),
+            "da conversa #1 (t): oi"
+        );
+        assert_eq!(Prioridade::Depois.orientacao("a", "b"), "a: b");
+    }
+
+    #[test]
+    fn lembrancas_mostram_a_idade() {
+        let (_dir, l) = loja();
+        l.gravar_memoria("redacao", "estilo", "# estilo\nPrefira frases curtas.")
+            .expect("grava");
+        let agora = Utc::now() + chrono::Duration::days(3);
+        let ctx = l.contexto_memoria_em("redacao", 4096, agora);
+        assert!(
+            ctx.contains("gravada há 3 dias; confira antes de usar"),
+            "{ctx}"
+        );
+        assert_eq!(
+            Loja::idade_da_lembranca(None, agora),
+            "sem data; confira antes de usar"
+        );
+        assert_eq!(
+            Loja::idade_da_lembranca(
+                Some(&agora.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)),
+                agora
+            ),
+            "gravada hoje; confira antes de usar"
+        );
     }
 
     #[test]

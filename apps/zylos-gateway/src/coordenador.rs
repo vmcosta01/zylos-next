@@ -32,7 +32,7 @@ use zylos_agente::{Decisao, EstadoExecucao, EventoAgente, Execucao, LimitesPedid
 use zylos_empresa::projeto::{
     checklist_do_plano, estado_conversa, frase_de_mudanca, pedido_da_conversa, pedido_de_revisao,
     pedido_do_coordenador, Autor, Aviso, CartaoNovo, ConversaVista, Espera, Mensagem, Opcao,
-    MEMORIA_DO_COORDENADOR,
+    Prioridade, MEMORIA_DO_COORDENADOR,
 };
 use zylos_empresa::projeto::{foto_pr, PrConversa};
 use zylos_empresa::worktree::WorktreeConversa;
@@ -1994,6 +1994,24 @@ fn montar_ferramentas(
         .collect()
 }
 
+fn def_memoria_gravar() -> DefFerramenta {
+    (
+        Acao::MemoriaGravar,
+        "projeto.memoria.gravar",
+        "Grava (substitui) um assunto da memória do projeto, em markdown, até 4 KB. Um arquivo por assunto (ex.: preferencias, deploy). Guarde o que uma conversa futura precisaria perguntar de novo. Grave na hora, quando aprender; não espere o fim.",
+        json!({
+            "type": "object",
+            "properties": {
+                "assunto": {"type": "string", "minLength": 1, "maxLength": 64},
+                "texto": {"type": "string", "minLength": 1, "maxLength": 4096}
+            },
+            "required": ["assunto", "texto"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+}
+
 fn def_listar_conversas() -> DefFerramenta {
     (
         Acao::ListarConversas,
@@ -2009,6 +2027,7 @@ fn def_listar_conversas() -> DefFerramenta {
 pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn Ferramenta>> {
     let defs = vec![
         def_listar_conversas(),
+        def_memoria_gravar(),
         def_reagir(),
         def_editar_mensagem(),
         (
@@ -2031,7 +2050,8 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
                 "type": "object",
                 "properties": {
                     "conversa": conversa_arg(),
-                    "texto": {"type": "string", "minLength": 1, "maxLength": 4000}
+                    "texto": {"type": "string", "minLength": 1, "maxLength": 4000},
+                    "prioridade": prioridade_arg()
                 },
                 "required": ["conversa", "texto"],
                 "additionalProperties": false
@@ -2177,6 +2197,20 @@ fn esforco_arg() -> Value {
     json!({"type": "string", "enum": ["baixo", "medio", "alto", ""], "description": "baixo: até 8 voltas e 3 min; medio: até 15 voltas; alto: os limites do bot"})
 }
 
+fn prioridade_arg() -> Value {
+    json!({
+        "type": "string",
+        "enum": ["agora", "proxima", "depois"],
+        "description": "agora: a conversa para o que faz e trata isto primeiro (só para bloqueio ou mudança de rumo); proxima (padrão): entra no próximo passo dela; depois: espera ela terminar a execução atual"
+    })
+}
+
+fn prioridade_de(a: &Value) -> Result<Prioridade, ErroFerramenta> {
+    Prioridade::de_texto(texto_arg(a, "prioridade")).ok_or_else(|| {
+        ErroFerramenta::ArgumentosInvalidos("prioridade: use agora, proxima ou depois".into())
+    })
+}
+
 fn conversa_arg() -> Value {
     json!({"type": "integer", "minimum": 1})
 }
@@ -2211,7 +2245,8 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                 "type": "object",
                 "properties": {
                     "conversa": conversa_arg(),
-                    "texto": {"type": "string", "minLength": 1, "maxLength": 20000}
+                    "texto": {"type": "string", "minLength": 1, "maxLength": 20000},
+                    "prioridade": prioridade_arg()
                 },
                 "required": ["conversa", "texto"],
                 "additionalProperties": false
@@ -2272,21 +2307,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
             }),
             Efeito::Leitura,
         ),
-        (
-            Acao::MemoriaGravar,
-            "projeto.memoria.gravar",
-            "Grava (substitui) um assunto da memória do projeto, em markdown, até 4 KB. Um arquivo por assunto (ex.: preferencias, deploy). Guarde o que uma conversa futura precisaria perguntar de novo.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "assunto": {"type": "string", "minLength": 1, "maxLength": 64},
-                    "texto": {"type": "string", "minLength": 1, "maxLength": 4096}
-                },
-                "required": ["assunto", "texto"],
-                "additionalProperties": false
-            }),
-            Efeito::EscritaLocal,
-        ),
+        def_memoria_gravar(),
         (
             Acao::Lembrete,
             "projeto.lembrete",
@@ -2437,8 +2458,16 @@ impl FerramentaProjeto {
                 let id = conversa_de(&a)?;
                 let t = self.tarefa(id)?;
                 let texto = texto_arg(&a, "texto");
+                let prio = prioridade_de(&a)?;
+                if prio == Prioridade::Depois && rodando(&p.st, &t) {
+                    p.postar(Autor::Coordenador, texto, Some(id), None)
+                        .map_err(ErroFerramenta::falhou)?;
+                    return Ok(Saida::texto(format!(
+                        "A conversa #{id} está trabalhando; a mensagem ficou no chat dela e entra quando a execução atual terminar (mande de novo com projeto.mensagem_conversa se ela não voltar)."
+                    )));
+                }
                 if rodando(&p.st, &t) {
-                    if orientar_conversa(&p.st, &t, &format!("do coordenador: {texto}")) {
+                    if orientar_conversa(&p.st, &t, &prio.orientacao("do coordenador", texto)) {
                         p.postar(Autor::Coordenador, texto, Some(id), None)
                             .map_err(ErroFerramenta::falhou)?;
                         return Ok(Saida::texto(format!(
@@ -2948,13 +2977,29 @@ impl FerramentaProjeto {
                 if texto.is_empty() {
                     return Err(ErroFerramenta::ArgumentosInvalidos("texto vazio".into()));
                 }
+                let prio = prioridade_de(&a)?;
                 p.postar(Autor::Conversa { tarefa: de }, texto, Some(alvo), None)
                     .map_err(ErroFerramenta::falhou)?;
+                if prio == Prioridade::Depois && rodando(&p.st, &t) {
+                    acordar(
+                        &p.st,
+                        &p.quem,
+                        &p.nome,
+                        format!(
+                            "A conversa #{de} ({}) deixou um recado para depois à #{alvo} ({}): {texto}. Quando a #{alvo} terminar, decida se ela volta com o recado (projeto.mensagem_conversa).",
+                            origem.titulo,
+                            t.titulo
+                        ),
+                    );
+                    return Ok(Saida::texto(format!(
+                        "Recado deixado para quando a conversa #{alvo} terminar; o coordenador foi avisado."
+                    )));
+                }
                 if rodando(&p.st, &t)
                     && orientar_conversa(
                         &p.st,
                         &t,
-                        &format!("da conversa #{de} ({}): {texto}", origem.titulo),
+                        &prio.orientacao(&format!("da conversa #{de} ({})", origem.titulo), texto),
                     )
                 {
                     return Ok(Saida::texto(format!(
