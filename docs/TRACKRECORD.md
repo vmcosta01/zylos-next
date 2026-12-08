@@ -2117,3 +2117,7 @@ com algo que orquestre, e a medição com modelo real tem de ser feita.
 - ✅ Rascunhos: png.rs (GPTAstra) e curvas_amb.rs (DeepSeek) via GhostCLI; o restante foi escrito na thread porque os pedidos de rascunho à GhostCLI caíram (502 aos ~445 s ou limite de 20 min do job) entre 14:30 e 16:20Z. Revisão por outro modelo: png.rs pelo Opus 5.5 (sem problemas); curvas_amb.rs e curvas.rs pelo GLM-5.3 (5 apontamentos conferidos contra o CPython 3.13 e o código, nenhum real: Path("..").name é "..", mostrar("") imprime "dist", o quadro sempre tem 1920x1080x3 bytes).
 - ✅ Ferramenta (Chrome + ffmpeg) no PR #214, empilhado sobre o #203.
 
+
+### 2026-12-08 — Jobs de macOS fora dos PRs (rodam uma vez por dia)
+
+- ✅ A pedido do Victor, os jobs de macOS do `ci.yml` (Sandbox nativo, Serviço do sistema e Desktop) não rodam mais em PR nem em push. Motivo: os runners de macOS ficavam horas na fila e cancelavam lotes (o lote 13 perdeu duas rodadas assim). Agora eles rodam no agendamento diário (`schedule`, 09:00 UTC, sobre o master, em runner hospedado do GitHub) e em `workflow_dispatch`. Linux e Windows seguem em todo PR.

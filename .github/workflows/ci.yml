@@ -5,6 +5,12 @@ on:
     branches: [ "main", "master" ]
   pull_request:
     branches: [ "main", "master" ]
+  # Os jobs de macOS saíram dos PRs e da fila de merge (Victor, 2026-12-08): os runners de
+  # macOS ficavam horas na fila e cancelavam lotes. Eles rodam uma vez por dia sobre o
+  # master, em runner hospedado do GitHub (nunca no PC), e quando alguém pedir à mão.
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
 
 # Um push novo no mesmo PR cancela a rodada anterior do PR (como no desktop-e2e.yml): com
 # várias conversas abrindo PRs ao mesmo tempo, rodadas velhas seguravam a fila por horas.
@@ -400,7 +406,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
@@ -435,7 +441,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -538,8 +544,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS: o menu da aplicação (19.B11) só compila lá.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS: o menu da aplicação (19.B11) só compila lá; roda só no agendamento diário.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_INCREMENTAL: 0
