@@ -274,6 +274,9 @@ pub struct Tarefa {
     /// Esta conversa revisa a conversa N (42.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisa: Option<u64>,
+    /// Recados com prioridade "depois" (42.9), entregues quando a execução atual termina.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recados: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -376,6 +379,7 @@ impl Quadro {
             modelo: None,
             esforco: None,
             revisa: None,
+            recados: Vec::new(),
         });
         Ok(id)
     }

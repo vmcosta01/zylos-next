@@ -1137,6 +1137,35 @@ async fn esperar_sair_da_espera(st: &ExecucoesState, entrada: &Arc<Entrada>, lim
 /// que chama esta função (sem a caixa o tipo do futuro seria recursivo).
 fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
     tokio::spawn(Box::pin(async move {
+        // 42.9: recados "depois" guardados enquanto ela trabalhava voltam agora.
+        let recados = {
+            let _g = p.st.empresas.trava.lock().await;
+            let loja = p.loja();
+            let mut q = loja.quadro(&p.nome);
+            let r = q
+                .tarefa_mut(t.id)
+                .map(|x| std::mem::take(&mut x.recados))
+                .unwrap_or_default();
+            if !r.is_empty() {
+                let _ = loja.gravar_quadro(&p.nome, &q);
+            }
+            r
+        };
+        if !recados.is_empty() {
+            let texto = format!(
+                "Recados que chegaram enquanto você trabalhava:\n- {}",
+                recados.join("\n- ")
+            );
+            if let Err(m) = retomar_com_mensagem(&p, t.id, &texto).await {
+                let _ = p.postar(
+                    Autor::Sistema,
+                    &format!("Não entreguei os recados guardados: {m}"),
+                    Some(t.id),
+                    None,
+                );
+            }
+            return;
+        }
         if let Some(n) = t.revisa {
             let texto = t
                 .resultado
@@ -2205,6 +2234,19 @@ fn prioridade_arg() -> Value {
     })
 }
 
+/// Guarda um recado "depois" (42.9) na conversa; `depois_do_fim` o entrega quando a execução
+/// atual dela terminar.
+async fn guardar_recado(p: &Projeto, id: u64, recado: String) -> Result<(), ErroFerramenta> {
+    mudar_situacao(p, id, |t| {
+        t.recados.push(recado);
+        Ok(t.situacao)
+    })
+    .await
+    .map(|_| ())
+    .map_err(ErroFerramenta::falhou)
+}
+
+/// Sem `prioridade` (ou vazia) vale `proxima`.
 fn prioridade_de(a: &Value) -> Result<Prioridade, ErroFerramenta> {
     Prioridade::de_texto(texto_arg(a, "prioridade")).ok_or_else(|| {
         ErroFerramenta::ArgumentosInvalidos("prioridade: use agora, proxima ou depois".into())
@@ -2462,8 +2504,9 @@ impl FerramentaProjeto {
                 if prio == Prioridade::Depois && rodando(&p.st, &t) {
                     p.postar(Autor::Coordenador, texto, Some(id), None)
                         .map_err(ErroFerramenta::falhou)?;
+                    guardar_recado(p, id, format!("do coordenador: {texto}")).await?;
                     return Ok(Saida::texto(format!(
-                        "A conversa #{id} está trabalhando; a mensagem ficou no chat dela e entra quando a execução atual terminar (mande de novo com projeto.mensagem_conversa se ela não voltar)."
+                        "A conversa #{id} está trabalhando; a mensagem ficou no chat dela e ela volta a trabalhar com o recado quando a execução atual terminar."
                     )));
                 }
                 if rodando(&p.st, &t) {
@@ -2981,18 +3024,14 @@ impl FerramentaProjeto {
                 p.postar(Autor::Conversa { tarefa: de }, texto, Some(alvo), None)
                     .map_err(ErroFerramenta::falhou)?;
                 if prio == Prioridade::Depois && rodando(&p.st, &t) {
-                    acordar(
-                        &p.st,
-                        &p.quem,
-                        &p.nome,
-                        format!(
-                            "A conversa #{de} ({}) deixou um recado para depois à #{alvo} ({}): {texto}. Quando a #{alvo} terminar, decida se ela volta com o recado (projeto.mensagem_conversa).",
-                            origem.titulo,
-                            t.titulo
-                        ),
-                    );
+                    guardar_recado(
+                        p,
+                        alvo,
+                        format!("da conversa #{de} ({}): {texto}", origem.titulo),
+                    )
+                    .await?;
                     return Ok(Saida::texto(format!(
-                        "Recado deixado para quando a conversa #{alvo} terminar; o coordenador foi avisado."
+                        "Recado guardado: a conversa #{alvo} volta a trabalhar com ele quando a execução atual terminar."
                     )));
                 }
                 if rodando(&p.st, &t)

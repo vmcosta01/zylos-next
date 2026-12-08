@@ -170,6 +170,8 @@ async fn subir_falso() -> String {
                 nomes.iter().any(|n| n == "projeto__falar_com_coordenador"),
                 "a conversa deveria poder falar com o coordenador: {nomes:?}"
             );
+            // F42 42.13: a conversa grava memória na hora.
+            assert!(nomes.iter().any(|n| n == "projeto__memoria__gravar"), "{nomes:?}");
             for n in ["projeto__abrir_conversa", "projeto__decidir", "projeto__concluir"] {
                 assert!(!nomes.iter().any(|x| x == n), "a conversa não deveria ver {n}");
             }

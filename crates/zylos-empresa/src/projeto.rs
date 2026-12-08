@@ -695,6 +695,7 @@ pub struct NotaMemoria {
     pub resumo: String,
     pub tamanho: usize,
     /// Quando o assunto foi gravado pela última vez (42.13).
+    /// Vem da data de modificação do arquivo: backup restaurado ou cópia mudam a idade.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gravada_em: Option<String>,
 }
