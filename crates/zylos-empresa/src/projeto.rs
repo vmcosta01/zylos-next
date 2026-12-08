@@ -227,6 +227,10 @@ pub struct Mensagem {
     /// Quando a mensagem foi corrigida pelo autor (42.8).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub editada_em: Option<String>,
+
+    /// Arquivos da biblioteca do projeto que esta mensagem leva (caminhos relativos a `biblioteca/`, 42.7).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub anexos: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -930,6 +934,55 @@ impl Prioridade {
     }
 }
 
+/// Estado de uma conversa exportado para levar a outra máquina (item 42.10).
+/// O `historico` é a lista de mensagens da última execução (formato do
+/// zylos-pensar); aqui ele é opaco, apenas um `serde_json::Value`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConversaExportada {
+    pub versao: u32,
+    pub projeto: String,
+    pub tarefa: crate::Tarefa,
+    pub mensagens: Vec<Mensagem>,
+    #[serde(default)]
+    pub historico: serde_json::Value,
+}
+
+pub const VERSAO_EXPORTACAO: u32 = 1;
+
+/// Tamanho máximo de um anexo guardado na biblioteca do projeto (42.7).
+pub const MAX_ANEXO: u64 = 20 * 1024 * 1024;
+
+/// Um caminho relativo é válido se usa `/`, tem 1 a 4 segmentos de 1..=100 bytes
+/// com só ASCII alfanumérico, `-`, `_`, `.`; sem segmento `.` ou `..`; não começa
+/// com `.`; total ≤ 200 bytes (42.7).
+pub fn caminho_de_anexo_valido(c: &str) -> bool {
+    if c.is_empty() || c.len() > 200 || c.starts_with('.') || c.starts_with('/') || c.ends_with('/')
+    {
+        return false;
+    }
+    let segmentos: Vec<&str> = c.split('/').collect();
+    if segmentos.is_empty() || segmentos.len() > 4 {
+        return false;
+    }
+    segmentos.iter().all(|s| {
+        let n = s.len();
+        (1..=100).contains(&n)
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+            && *s != "."
+            && *s != ".."
+    })
+}
+
+/// Arquivo da biblioteca de um projeto (42.7). `em` é a hora de modificação em
+/// RFC 3339 UTC (`chrono::SecondsFormat::Secs`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArquivoBiblioteca {
+    pub caminho: String,
+    pub tamanho: u64,
+    pub em: String,
+}
+
 /// A frase que o coordenador e a pessoa recebem quando uma conversa muda de estado.
 pub fn frase_de_mudanca(t: &Tarefa, estado: EstadoConversa) -> String {
     let detalhe = match estado {
@@ -1002,6 +1055,213 @@ impl Loja {
             .collect()
     }
 
+    /// Tamanho máximo de um arquivo guardado na biblioteca do projeto (42.7).
+    pub const MAX_ANEXO: u64 = 20 * 1024 * 1024;
+
+    /// Guarda `bytes` em `biblioteca/<caminho>` do projeto (42.7). Gravação atômica:
+    /// escreve um `.tmp` ao lado e renomeia por cima do destino. Devolve o caminho.
+    pub fn guardar_na_biblioteca(
+        &self,
+        nome: &str,
+        caminho: &str,
+        bytes: &[u8],
+    ) -> Result<String, String> {
+        if !self.existe(nome) {
+            return Err(format!("não há o projeto {nome}"));
+        }
+        if !caminho_de_anexo_valido(caminho) {
+            return Err(format!("caminho de anexo inválido: {caminho}"));
+        }
+        let tamanho = bytes.len() as u64;
+        if tamanho > Self::MAX_ANEXO {
+            return Err(format!("arquivo passa de {} bytes", Self::MAX_ANEXO));
+        }
+        let destino = self.arquivo(nome, &format!("biblioteca/{caminho}"))?;
+        if let Some(pai) = destino.parent() {
+            std::fs::create_dir_all(pai).map_err(|e| e.to_string())?;
+        }
+        let tmp = destino.with_file_name(format!(
+            ".{}.tmp",
+            destino.file_name().unwrap_or_default().to_string_lossy()
+        ));
+        std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &destino).map_err(|e| e.to_string())?;
+        Ok(caminho.to_string())
+    }
+
+    /// Lista recursiva (até 4 níveis) dos arquivos válidos de `biblioteca/`, ordenada por caminho.
+    pub fn biblioteca(&self, nome: &str) -> Vec<ArquivoBiblioteca> {
+        let mut saida = Vec::new();
+        if !self.existe(nome) {
+            return saida;
+        }
+        let raiz = match self.arquivo(nome, "biblioteca") {
+            Ok(p) => p,
+            Err(_) => return saida,
+        };
+        let mut fila: Vec<(PathBuf, usize)> = vec![(raiz.clone(), 0)];
+        while let Some((dir, nivel)) = fila.pop() {
+            let entradas = match std::fs::read_dir(&dir) {
+                Ok(e) => e,
+                Err(_) => continue,
+            };
+            for entrada in entradas.flatten() {
+                let caminho = entrada.path();
+                if caminho.is_dir() {
+                    if nivel + 1 < 4 {
+                        fila.push((caminho, nivel + 1));
+                    }
+                    continue;
+                }
+                if !caminho.is_file() {
+                    continue;
+                }
+                let relativo = match caminho.strip_prefix(&raiz) {
+                    Ok(r) => r.to_string_lossy().replace('\\', "/"),
+                    Err(_) => continue,
+                };
+                if !caminho_de_anexo_valido(&relativo) {
+                    continue;
+                }
+                let meta = match entrada.metadata() {
+                    Ok(m) => m,
+                    Err(_) => continue,
+                };
+                let em = meta
+                    .modified()
+                    .ok()
+                    .map(|t| chrono::DateTime::<chrono::Utc>::from(t).with_timezone(&chrono::Utc))
+                    .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+                    .unwrap_or_else(agora);
+                saida.push(ArquivoBiblioteca {
+                    caminho: relativo,
+                    tamanho: meta.len(),
+                    em,
+                });
+            }
+        }
+        saida.sort_by(|a, b| a.caminho.cmp(&b.caminho));
+        saida
+    }
+
+    /// Caminho completo no disco de um anexo válido e existente na biblioteca do projeto.
+    pub fn arquivo_da_biblioteca(&self, nome: &str, caminho: &str) -> Option<PathBuf> {
+        if !caminho_de_anexo_valido(caminho) {
+            return None;
+        }
+        let p = self.arquivo(nome, &format!("biblioteca/{caminho}")).ok()?;
+        if p.is_file() {
+            Some(p)
+        } else {
+            None
+        }
+    }
+
+    /// Exporta o estado de uma conversa de projeto (item 42.10).
+    pub fn exportar_conversa(
+        &self,
+        nome: &str,
+        id: u64,
+        historico: serde_json::Value,
+    ) -> Result<ConversaExportada, String> {
+        let q = self.quadro(nome);
+        let tarefa = q
+            .tarefa(id)
+            .cloned()
+            .ok_or_else(|| format!("tarefa #{} não existe", id))?;
+        let mensagens = self.chat(nome, Some(Some(id)));
+        Ok(ConversaExportada {
+            versao: VERSAO_EXPORTACAO,
+            projeto: nome.to_string(),
+            tarefa,
+            mensagens,
+            historico,
+        })
+    }
+
+    /// Importa uma conversa exportada e devolve o id novo da tarefa (item 42.10).
+    pub fn importar_conversa(&self, nome: &str, x: &ConversaExportada) -> Result<u64, String> {
+        if x.versao != VERSAO_EXPORTACAO {
+            return Err("versão de exportação desconhecida".into());
+        }
+        let mut e = self
+            .ler(nome)
+            .ok_or_else(|| format!("projeto '{}' não existe", nome))?;
+        let cargo = if e.cargo(&x.tarefa.cargo).is_some() {
+            x.tarefa.cargo.clone()
+        } else if let Some(c) = e.cargos.iter().find(|c| c.chefe.is_some()) {
+            c.id.clone()
+        } else {
+            e.chefe_geral()
+                .map(|c| c.id.clone())
+                .ok_or("o projeto não tem cargos")?
+        };
+        let mut q = self.quadro(nome);
+        let novo = q.adicionar(
+            &e,
+            crate::TarefaNova {
+                titulo: x.tarefa.titulo.clone(),
+                descricao: x.tarefa.descricao.clone(),
+                cargo,
+                precisa_aprovacao: false,
+                depende_de: vec![],
+            },
+            None,
+        )?;
+        let t = q.tarefa_mut(novo).expect("tarefa recém-criada");
+        t.situacao = crate::Situacao::Parada;
+        t.resultado = x.tarefa.resultado.clone();
+        t.checklist = x.tarefa.checklist.clone();
+        t.modelo = x.tarefa.modelo.clone();
+        t.esforco = x.tarefa.esforco.clone();
+        t.custo_usd = x.tarefa.custo_usd;
+        t.pr = x.tarefa.pr.clone();
+        t.erro = x.tarefa.erro.clone();
+        self.gravar_quadro(nome, &q)?;
+        let ultimo = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0);
+        let mut proximo = ultimo + 1;
+        for m in &x.mensagens {
+            let nova = Mensagem {
+                id: proximo,
+                tarefa: Some(novo),
+                cartao: None,
+                ..m.clone()
+            };
+            self.acrescentar(nome, &nova)?;
+            proximo += 1;
+        }
+        let aviso = Mensagem {
+            id: proximo,
+            autor: Autor::Sistema,
+            texto: format!("Conversa importada de {} (#{})", x.projeto, x.tarefa.id),
+            em: crate::agora(),
+            tarefa: Some(novo),
+            cartao: None,
+            reacoes: vec![],
+            editada_em: None,
+            anexos: vec![],
+        };
+        self.acrescentar(nome, &aviso)?;
+        if !x.historico.is_null() {
+            let p = self.arquivo(nome, &format!("historicos/{}.json", novo))?;
+            if let Some(pasta) = p.parent() {
+                std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+            }
+            let bytes = serde_json::to_vec(&x.historico).map_err(|e| e.to_string())?;
+            std::fs::write(&p, bytes).map_err(|e| e.to_string())?;
+        }
+        Ok(novo)
+    }
+
+    /// Lê o histórico de execução gravado junto de uma conversa importada.
+    pub fn historico_importado(&self, nome: &str, id: u64) -> Option<serde_json::Value> {
+        let p = self
+            .arquivo(nome, &format!("historicos/{}.json", id))
+            .ok()?;
+        let bytes = std::fs::read(p).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
     /// Acrescenta uma mensagem ao chat e devolve-a com id e hora.
     pub fn postar(
         &self,
@@ -1011,10 +1271,39 @@ impl Loja {
         tarefa: Option<u64>,
         cartao: Option<u64>,
     ) -> Result<Mensagem, String> {
+        self.postar_tudo(nome, autor, texto, tarefa, cartao, Vec::new())
+    }
+
+    /// Posta uma mensagem que leva arquivos da biblioteca do projeto (42.7).
+    pub fn postar_com_anexos(
+        &self,
+        nome: &str,
+        autor: Autor,
+        texto: &str,
+        tarefa: Option<u64>,
+        anexos: Vec<String>,
+    ) -> Result<Mensagem, String> {
+        for a in &anexos {
+            if self.arquivo_da_biblioteca(nome, a).is_none() {
+                return Err(format!("o anexo {a} não está na biblioteca"));
+            }
+        }
+        self.postar_tudo(nome, autor, texto, tarefa, None, anexos)
+    }
+
+    fn postar_tudo(
+        &self,
+        nome: &str,
+        autor: Autor,
+        texto: &str,
+        tarefa: Option<u64>,
+        cartao: Option<u64>,
+        anexos: Vec<String>,
+    ) -> Result<Mensagem, String> {
         if !self.existe(nome) {
             return Err(format!("não há o projeto {nome}"));
         }
-        if texto.trim().is_empty() && cartao.is_none() {
+        if texto.trim().is_empty() && cartao.is_none() && anexos.is_empty() {
             return Err("mensagem vazia".into());
         }
         let id = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0) + 1;
@@ -1027,6 +1316,7 @@ impl Loja {
             cartao,
             reacoes: Vec::new(),
             editada_em: None,
+            anexos: anexos,
         };
         self.acrescentar(nome, &m)?;
         Ok(m)
@@ -2052,6 +2342,7 @@ mod tests {
                 cartao: None,
                 reacoes: Vec::new(),
                 editada_em: None,
+                anexos: Vec::new(),
             })
             .collect();
         let p = pedido_do_coordenador(
@@ -2274,6 +2565,126 @@ mod tests {
     }
 
     #[test]
+    fn biblioteca_guarda_lista_e_anexa() {
+        let (_tmp, loja) = loja();
+        let bytes = b"vendas de hoje".to_vec();
+        let caminho = loja
+            .guardar_na_biblioteca("redacao", "relatorios/vendas.md", &bytes)
+            .expect("guarda");
+        assert_eq!(caminho, "relatorios/vendas.md");
+
+        let lista = loja.biblioteca("redacao");
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].caminho, "relatorios/vendas.md");
+        assert_eq!(lista[0].tamanho, bytes.len() as u64);
+
+        for ruim in ["../x", ".oculto", "a//b", "a/../b"] {
+            assert!(
+                loja.guardar_na_biblioteca("redacao", ruim, &bytes).is_err(),
+                "deveria recusar {ruim}"
+            );
+        }
+
+        let m = loja
+            .postar_com_anexos(
+                "redacao",
+                Autor::Pessoa { nome: "ana".into() },
+                "",
+                None,
+                vec!["relatorios/vendas.md".into()],
+            )
+            .expect("posta com anexo");
+        assert_eq!(m.anexos, vec!["relatorios/vendas.md".to_string()]);
+        assert_eq!(m.texto, "");
+
+        assert!(loja
+            .postar_com_anexos(
+                "redacao",
+                Autor::Pessoa { nome: "ana".into() },
+                "",
+                None,
+                vec!["falta.md".into()]
+            )
+            .is_err());
+
+        let chat = loja.chat("redacao", None);
+        assert_eq!(chat.len(), 1);
+        assert_eq!(chat[0].anexos, vec!["relatorios/vendas.md".to_string()]);
+    }
+
+    #[test]
+    fn exportar_e_importar_continua_do_mesmo_ponto() {
+        let (_d, l) = loja();
+        let cargo = crate::tests::redacao().cargos[1].id.clone();
+        let mut q = l.quadro("redacao");
+        let id = q
+            .adicionar(
+                &crate::tests::redacao(),
+                crate::TarefaNova {
+                    titulo: "Escrever o post".into(),
+                    descricao: "d".into(),
+                    cargo: cargo.clone(),
+                    precisa_aprovacao: false,
+                    depende_de: vec![],
+                },
+                None,
+            )
+            .unwrap();
+        l.gravar_quadro("redacao", &q).unwrap();
+        l.acrescentar(
+            "redacao",
+            &Mensagem {
+                id: 1,
+                autor: Autor::Sistema,
+                texto: "primeira".into(),
+                em: crate::agora(),
+                tarefa: Some(id),
+                cartao: None,
+                reacoes: vec![],
+                editada_em: None,
+                anexos: vec![],
+            },
+        )
+        .unwrap();
+        l.acrescentar(
+            "redacao",
+            &Mensagem {
+                id: 2,
+                autor: Autor::Sistema,
+                texto: "segunda".into(),
+                em: crate::agora(),
+                tarefa: Some(id),
+                cartao: None,
+                reacoes: vec![],
+                editada_em: None,
+                anexos: vec![],
+            },
+        )
+        .unwrap();
+        let historico = serde_json::json!([{"papel": "x"}]);
+        let x = l
+            .exportar_conversa("redacao", id, historico.clone())
+            .unwrap();
+        let bytes = serde_json::to_vec(&x).unwrap();
+        let x: ConversaExportada = serde_json::from_slice(&bytes).unwrap();
+
+        let (_d2, l2) = loja();
+        let novo = l2.importar_conversa("redacao", &x).unwrap();
+        let q2 = l2.quadro("redacao");
+        let t2 = q2.tarefa(novo).unwrap();
+        assert_eq!(t2.situacao, crate::Situacao::Parada);
+        let msgs = l2.chat("redacao", Some(Some(novo)));
+        assert_eq!(msgs.len(), 3);
+        assert!(msgs.iter().all(|m| m.tarefa == Some(novo)));
+        assert!(msgs[2].texto.contains("Conversa importada de redacao"));
+        assert_eq!(l2.historico_importado("redacao", novo).unwrap(), historico);
+
+        let mut ruim = x.clone();
+        ruim.versao = 9;
+        assert!(l2.importar_conversa("redacao", &ruim).is_err());
+    }
+
+    #[test]
     fn pedido_da_conversa_leva_as_instrucoes() {
         let mut e = crate::tests::redacao();
         let t = tarefa(Situacao::Fazendo);
@@ -2464,6 +2875,7 @@ mod tests {
             cartao: None,
             reacoes: Vec::new(),
             editada_em: None,
+            anexos: Vec::new(),
         };
         let pessoa = || Autor::Pessoa { nome: "Ana".into() };
         // A pessoa acabou de escrever: nada.
