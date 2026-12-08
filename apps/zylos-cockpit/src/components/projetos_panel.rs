@@ -83,6 +83,36 @@ pub fn linhas_do_checklist(checklist: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Reações rápidas oferecidas como atalho no chat.
+pub const REACOES_RAPIDAS: [&str; 3] = ["👍", "✅", "👀"];
+
+/// Agrupa as reações de uma mensagem por emoji, na ordem da primeira aparição.
+/// Devolve `(emoji, quantidade_de_autores, a_pessoa_reagiu)`.
+pub fn reacoes_agrupadas(m: &Value) -> Vec<(String, usize, bool)> {
+    let mut grupos: Vec<(String, usize, bool)> = Vec::new();
+    for r in m["reacoes"].as_array().unwrap_or(&Vec::new()) {
+        let emoji = txt(&r["emoji"]);
+        let pessoa = r["autor"]["tipo"] == "pessoa";
+        if let Some(g) = grupos.iter_mut().find(|(e, _, _)| *e == emoji) {
+            g.1 += 1;
+            g.2 = g.2 || pessoa;
+        } else {
+            grupos.push((emoji, 1, pessoa));
+        }
+    }
+    grupos
+}
+
+/// Marca "editada" quando a mensagem tem `editada_em` não vazio.
+pub fn marca_de_editada(m: &Value) -> Option<String> {
+    let em = m["editada_em"].as_str().unwrap_or_default();
+    if em.is_empty() {
+        None
+    } else {
+        Some(crate::t!("editada", "edited").to_string())
+    }
+}
+
 /// Quem escreveu a mensagem, como aparece no chat.
 pub fn nome_do_autor(autor: &Value) -> String {
     match autor["tipo"].as_str() {
@@ -533,6 +563,39 @@ pub fn PainelProjetos() -> impl IntoView {
                         <span class="projeto-msg-autor">{nome_do_autor(&m["autor"])}</span>
                         <span class="muted">{txt(&m["em"]).get(11..16).unwrap_or_default().to_string()}</span>
                         <p>{txt(&m["texto"])}</p>
+                        {
+                            let id = m["id"].as_u64().unwrap_or(0);
+                            let grupos = reacoes_agrupadas(&m);
+                            let mut botoes: Vec<(String, String, bool, &'static str)> = grupos
+                                .iter()
+                                .map(|(e, n, minha)| {
+                                    let classe = if *minha {
+                                        "projeto-reacao projeto-reacao-minha"
+                                    } else {
+                                        "projeto-reacao"
+                                    };
+                                    (e.clone(), format!("{e} {n}"), *minha, classe)
+                                })
+                                .collect();
+                            for e in REACOES_RAPIDAS {
+                                if !grupos.iter().any(|(g, _, _)| g == e) {
+                                    botoes.push((e.to_string(), e.to_string(), false, "projeto-reacao projeto-reacao-nova"));
+                                }
+                            }
+                            let botoes = botoes
+                                .into_iter()
+                                .map(|(emoji, rotulo, tirar, classe)| view! {
+                                    <button class=classe title=crate::t!("Reagir", "React")
+                                        on:click=move |_| acao(format!("/chat/{id}/reagir"), json!({"emoji": emoji.clone(), "tirar": tirar}))>
+                                        {rotulo}
+                                    </button>
+                                })
+                                .collect_view();
+                            view! {
+                                {marca_de_editada(&m).map(|t| view! { <span class="muted projeto-msg-editada">{t}</span> })}
+                                <div class="projeto-reacoes">{botoes}</div>
+                            }
+                        }
                     </div>
                 }
             })
@@ -711,6 +774,25 @@ mod tests {
         assert_eq!(ids, vec![3, 4, 2, 1]);
         assert!(classe_do_estado("precisa_de_voce").contains("voce"));
         assert_eq!(classe_do_estado("parada"), "projeto-estado");
+    }
+
+    #[test]
+    fn reacoes_e_marca_de_editada() {
+        let m = json!({
+            "reacoes": [
+                {"emoji": "👍", "autor": {"tipo": "pessoa", "nome": "Ana"}},
+                {"emoji": "👍", "autor": {"tipo": "coordenador", "nome": "Bia"}},
+                {"emoji": "👀", "autor": {"tipo": "coordenador", "nome": "Bia"}}
+            ],
+            "editada_em": "2026-02-01T10:00:00Z"
+        });
+        assert_eq!(
+            reacoes_agrupadas(&m),
+            vec![("👍".to_string(), 2, true), ("👀".to_string(), 1, false)]
+        );
+        assert_eq!(reacoes_agrupadas(&json!({})), vec![]);
+        assert_eq!(marca_de_editada(&m), Some("editada".to_string()));
+        assert_eq!(marca_de_editada(&json!({})), None);
     }
 
     #[test]

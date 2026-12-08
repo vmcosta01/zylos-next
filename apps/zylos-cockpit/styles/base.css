@@ -2307,6 +2307,12 @@ body {
 .projeto-msg p { margin: .15rem 0 0; white-space: pre-wrap; }
 .projeto-msg-pessoa { border-left-color: var(--accent, #7aa2f7); }
 .projeto-msg-autor { font-weight: 600; margin-right: .5rem; }
+.projeto-reacoes { display: flex; gap: .25rem; margin-top: .25rem; }
+.projeto-reacao { border: 1px solid var(--border, #ccc); border-radius: 999px; padding: 0 .4rem; background: transparent; font-size: .85rem; cursor: pointer; }
+.projeto-reacao-minha { border-color: var(--accent, #4a7); }
+.projeto-reacao-nova { opacity: .4; }
+.projeto-reacao-nova:hover { opacity: 1; }
+.projeto-msg-editada { margin-left: .5rem; font-size: .8rem; }
 .projeto-resumo pre { white-space: pre-wrap; margin: .5rem 0; }
 .projetos-empresas { padding: 0 1rem 1rem; }
 
