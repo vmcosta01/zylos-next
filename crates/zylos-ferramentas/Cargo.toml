@@ -61,5 +61,9 @@ futures = { workspace = true }
 name = "plugins_wasm"
 required-features = ["codigo"]
 
+[[test]]
+name = "edu_render_chrome"
+required-features = ["codigo", "navegador"]
+
 [lints]
 workspace = true

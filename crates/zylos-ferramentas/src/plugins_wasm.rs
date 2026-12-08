@@ -502,6 +502,11 @@ static EDU2: Pacote = Pacote::novo(
     "qwen-mm-edu2",
     include_bytes!("../../zylos-sandbox/tests/plugins/qwen-mm-edu2.wasm"),
 );
+#[cfg(feature = "navegador")]
+static EDU_RENDER: Pacote = Pacote::novo(
+    "qwen-mm-edu-render",
+    include_bytes!("../../zylos-sandbox/tests/plugins/qwen-mm-edu-render.wasm"),
+);
 static EDU3: Pacote = Pacote::novo(
     "qwen-mm-edu3",
     include_bytes!("../../zylos-sandbox/tests/plugins/qwen-mm-edu3.wasm"),
@@ -751,5 +756,102 @@ pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
             ModoArquivo::Pasta,
         )),
         Arc::new(MidiaInfo::nova()),
+        #[cfg(feature = "navegador")]
+        Arc::new(EduRender::nova()),
     ]
+}
+
+/// Checks do edu-agent que medem a página renderizada (lote 9): o navegador do zylos mede
+/// (`crate::edu_render`) e o plugin `qwen-mm-edu-render` aplica as regras do original.
+#[cfg(feature = "navegador")]
+struct EduRender {
+    perfil: Perfil,
+}
+
+#[cfg(feature = "navegador")]
+impl EduRender {
+    fn nova() -> Self {
+        let esquema = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "funcao": {
+                    "type": "string",
+                    "enum": ["check_scene_fit", "check_render_overlap", "check_smooth_curve_render", "check_circuit_closed"],
+                    "description": "Qual verificação rodar"
+                },
+                "pasta": { "type": "string", "description": "Pasta do projeto (a `dist`, com compositions/*.html)" }
+            },
+            "required": ["funcao", "pasta"],
+            "additionalProperties": false
+        });
+        let mut perfil = Perfil::novo(
+            "multimodal.edu_verificar_render",
+            "Verificações de vídeo educativo (HyperFrames) do Qwen-MM-Plugins que abrem cada cena no Chrome sem janela e medem o resultado: conteúdo cortado pelo quadro 1920x1080, texto coberto por caixas, curvas desenhadas como segmentos retos e circuito com fio solto. Sem Chrome, só a checagem estática do circuito roda. Devolve o código de saída e o relatório.",
+            esquema,
+            Efeito::Leitura,
+        );
+        perfil.tempo_limite = Duration::from_secs(300);
+        Self { perfil }
+    }
+}
+
+#[cfg(feature = "navegador")]
+#[async_trait]
+impl Ferramenta for EduRender {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+
+    async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let funcao = argumentos
+            .get("funcao")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let Some(check) = crate::edu_render::Check::de_funcao(&funcao) else {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "função '{funcao}' desconhecida; válidas: check_scene_fit, check_render_overlap, check_smooth_curve_render, check_circuit_closed"
+            )));
+        };
+        let Some(rel) = argumentos.get("pasta").and_then(Value::as_str) else {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "campo `pasta` (string) é obrigatório".into(),
+            ));
+        };
+        let raiz = arquivos::raiz(ctx)?;
+        let pasta = arquivos::resolver(&raiz, rel)?;
+        let mut mapa = Map::new();
+        mapa.insert("funcao".into(), Value::String(funcao.clone()));
+        mapa.insert("pasta".into(), Value::String(rel.to_string()));
+        let mut mapa = spawn_blocking(move || -> Result<Map<String, Value>, ErroFerramenta> {
+            aplicar_pasta(&raiz, &mut mapa)?;
+            Ok(mapa)
+        })
+        .await
+        .map_err(|_| ErroFerramenta::falhou("tarefa de leitura de arquivos encerrada"))??;
+        mapa.remove("pasta");
+
+        // O original só chama o Chrome quando há compositions/; sem Chrome, `chrome: false`.
+        let exe = zylos_browser::cdp::achar_executavel();
+        let comp = pasta.join("compositions");
+        let medicao = match &exe {
+            Some(exe) if comp.is_dir() => {
+                tokio::select! {
+                    m = crate::edu_render::medir(check, &comp, exe) => m,
+                    _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
+                }
+            }
+            _ => String::new(),
+        };
+        mapa.insert("chrome".into(), Value::Bool(exe.is_some()));
+        mapa.insert("medicao".into(), Value::String(medicao));
+        mapa.insert("stderr".into(), Value::String(String::new()));
+        mapa.insert("falha".into(), Value::Null);
+
+        let resultado = chamar(&EDU_RENDER, Value::Object(mapa), &ctx.cancelar).await?;
+        Ok(Saida {
+            partes: para_partes(&resultado),
+            dados: Some(resultado),
+        })
+    }
 }
