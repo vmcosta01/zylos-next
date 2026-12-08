@@ -43,11 +43,23 @@ fn cena_real(nomes: &[String]) -> bool {
         .all(|n| n.trim_end_matches(".html").chars().count() > 1)
 }
 
+/// Tolerância em pixels entre máquinas: a gravação foi feita num Chrome com outras fontes do
+/// sistema (o `sans-serif` das cenas muda de máquina para máquina), e o texto acima do SVG empurra
+/// o desenho alguns pixels. Coordenadas e medidas podem diferir até isso; o resto é exato.
+/// Números pequenos (contagens, linhas, percentuais baixos) continuam exatos: só valores a
+/// partir de `MIN_PX` dos dois lados são tratados como posição na tela.
+const TOL_PX: f64 = 6.0;
+const MIN_PX: f64 = 20.0;
+
+fn px_perto(x: f64, y: f64) -> bool {
+    x == y || (x.abs().min(y.abs()) >= MIN_PX && (x - y).abs() <= TOL_PX)
+}
+
 fn perto(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             let (x, y) = (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0));
-            (x - y).abs() <= 1e-6 * (1.0 + x.abs().max(y.abs()))
+            px_perto(x, y) || (x - y).abs() <= 1e-6 * (1.0 + x.abs().max(y.abs()))
         }
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(a, b)| perto(a, b))
@@ -57,6 +69,60 @@ fn perto(a: &Value, b: &Value) -> bool {
         }
         _ => a == b,
     }
+}
+
+/// Separa o texto em trechos de número e de não número.
+fn pedacos(s: &str) -> Vec<(bool, &str)> {
+    let mut out = Vec::new();
+    let mut ini = 0;
+    let mut num: Option<bool> = None;
+    for (i, c) in s.char_indices() {
+        let e = c.is_ascii_digit()
+            || (c == '.'
+                && num == Some(true)
+                && s[i + 1..].starts_with(|d: char| d.is_ascii_digit()));
+        if num.is_some_and(|n| n != e) {
+            out.push((num.unwrap_or(false), &s[ini..i]));
+            ini = i;
+        }
+        num = Some(e);
+    }
+    if ini < s.len() {
+        out.push((num.unwrap_or(false), &s[ini..]));
+    }
+    out
+}
+
+/// Textos iguais, exceto números (coordenadas, medidas) que podem diferir até `TOL_PX`.
+fn texto_perto(a: &str, b: &str) -> bool {
+    let (pa, pb) = (pedacos(a), pedacos(b));
+    pa.len() == pb.len()
+        && pa.iter().zip(&pb).all(|((na, ta), (nb, tb))| {
+            na == nb
+                && if *na {
+                    match (ta.parse::<f64>(), tb.parse::<f64>()) {
+                        (Ok(x), Ok(y)) => px_perto(x, y),
+                        _ => ta == tb,
+                    }
+                } else {
+                    ta == tb
+                }
+        })
+}
+
+#[test]
+fn texto_perto_tolera_pixels() {
+    assert!(texto_perto(
+        "ponta solta em (120, 156)",
+        "ponta solta em (120, 159)"
+    ));
+    assert!(!texto_perto(
+        "ponta solta em (120, 156)",
+        "ponta solta em (120, 170)"
+    ));
+    assert!(!texto_perto("FAIL: a", "OK: a"));
+    assert!(!texto_perto("linha 12", "linha 18"));
+    assert!(!texto_perto("x 12.5", "x 12."));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -207,7 +273,14 @@ async fn ferramenta_igual_ao_original() {
             .expect("chamada falhou");
         rodados += 1;
         let esp = &caso["resultado"]["valor"]["resultado"];
-        if saida.dados.as_ref() != Some(esp) {
+        let igual = saida.dados.as_ref().is_some_and(|obt| {
+            obt["codigo"] == esp["codigo"]
+                && match (obt["saida"].as_str(), esp["saida"].as_str()) {
+                    (Some(a), Some(b)) => texto_perto(a, b),
+                    _ => obt["saida"] == esp["saida"],
+                }
+        });
+        if !igual {
             falhas.push(format!(
                 "caso {i}: esperado {esp}\nobtido {:?}",
                 saida.dados
