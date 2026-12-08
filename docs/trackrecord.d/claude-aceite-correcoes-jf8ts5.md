@@ -28,3 +28,44 @@ alvos) e na lib do zylos-agente. Rust: ok.
 | Item | Defeito | Correção | Evidência |
 |---|---|---|---|
 | 30.10 | O benchmark `11_codigo_modo` "completo" (padrão de 20 tarefas) media só 17: `20.div_ceil(3)` = 7 cortava 3 das 10 tarefas de vários passos | Com 20 ou mais, roda todas | Depois da correção, as tarefas 13, 14 e 15 rodaram com o modelo real nos dois modos |
+
+#### Code mode só quando a execução pede (30.10, decisão do dono em 2026-12-08)
+
+**Quando compensa** (58 pares tarefa × modelo das medições com Nemotron Lightning, Super e
+Ultra): o programa sempre visível gastou de +18% a +24% de tokens em todas as tarefas com até 10
+chamadas pequenas (resultados de menos de 1.000 caracteres) e economizou de 62% a 97% quando
+apareceram resultados grandes (páginas de catálogo de mais de 15.000 caracteres) ou mais de 10
+chamadas. A regra implementada: `programa.*` fica fora da lista do modelo até um resultado de
+ferramenta com 8.000 caracteres ou mais, ou 12 chamadas de ferramenta; quando liga, o modelo
+recebe um aviso e fica ligado até o fim (estado na execução, sobrevive à compactação).
+`modo = "auto"` passa a ser isso; `"sempre"` não muda.
+
+**Medida de novo** (`11_codigo_modo`, 20 tarefas, 3 modos; Nemotron 3.5 Lightning completo):
+
+| Grupo | Modo | Acerto | Tokens | Voltas | Tempo |
+|---|---|---|---|---|---|
+| um passo | direto | 5/5 | 7152 | 2 | 2,1 s |
+| | sempre | 5/5 | +21% | +0% | +60% |
+| | **sob demanda** | 5/5 | **+0%** | +0% | −1% |
+| vários passos | direto | 9/10 | 23454 | 6 | 6,9 s |
+| | sempre | 9/10 | +8% | −8% | +6% |
+| | **sob demanda** | 8/10 | **−26%** | **−25%** | +17% |
+| dados grandes | direto | 3/5 | 81529 | 10 | 42,1 s |
+| | sempre | 4/5 | −17% | −10% | −28% |
+| | **sob demanda** | 4/5 | **−51%** | **−30%** | **−45%** |
+
+Com o Nemotron Ultra (um passo e vários passos medidos antes do limite de taxa da NVIDIA): um
+passo +0% de tokens no sob demanda (contra +21% no sempre), vários passos −4% com 10/10 de
+acerto. Os dados grandes com Ultra e Super pararam no limite de taxa da NVIDIA (HTTP 429) e
+ficam para outra medição.
+
+Contra a meta da F30: **um passo cumpre** (+0%, meta até +10%); **dados grandes cumpre** no
+Lightning (−51% de tokens, −30% de voltas, −45% de tempo, acerto 4/5 contra 3/5); vários passos
+melhora (−26% de tokens, −25% de voltas) mas não chega aos −50%.
+
+Testes: `cargo test -p zylos-agente --lib programa_sob_demanda` e `--test programa
+programa_sob_demanda_so_aparece_quando_a_execucao_pede` (mordida: sem o filtro, o teste falha em
+"antes de qualquer sinal, sem programa"). Revisão independente (Nemotron Ultra): o apontamento
+de que a compactação podia esconder o programa de novo foi aceito e corrigido (estado
+`programa_ligado` na execução); os demais não se aplicavam (limiares não são configuráveis
+pelo operador).

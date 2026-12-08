@@ -10,7 +10,8 @@
 //! - 5 de um passo, 10 de vários passos e 5 com dados grandes (catálogo de 500 produtos);
 //! - `ZYLOS_BENCH_TAREFAS=6` roda só as 2 primeiras de cada grupo (o noturno usa assim);
 //! - `ZYLOS_BENCH_REPETICOES=3` repete cada tarefa;
-//! - `ZYLOS_BENCH_SAIDA=arquivo.json` grava as medidas.
+//! - `ZYLOS_BENCH_SAIDA=arquivo.json` grava as medidas;
+//! - `ZYLOS_BENCH_GRUPO="dados grandes"` mede um grupo só.
 //!
 //! As ferramentas são falsas e determinísticas (`loja.*`, `clima.agora`, `cambio.cotacao`),
 //! então a resposta certa é conhecida.
@@ -488,8 +489,11 @@ async fn main() {
     } else {
         n_tarefas.div_ceil(3).max(1)
     };
+    // `ZYLOS_BENCH_GRUPO` mede um grupo só (repetir o que um limite de taxa cortou).
+    let grupo = std::env::var("ZYLOS_BENCH_GRUPO").ok();
     let escolhidas: Vec<(usize, &Tarefa)> = ["um passo", "vários passos", "dados grandes"]
         .iter()
+        .filter(|g| grupo.as_deref().is_none_or(|x| x == **g))
         .flat_map(|g| {
             todas
                 .iter()
