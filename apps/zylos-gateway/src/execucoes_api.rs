@@ -1879,9 +1879,17 @@ async fn montar(
     if let Some(r) = revisor {
         agente = agente.com_revisor(Arc::new(zylos_agente::revisor::RevisorModelo::novo(r)));
     }
+    let cerebro_mobile = cerebro_juiz.clone();
     if pronto.bot.agente.aprovacao.juiz_risco {
         agente = agente.com_juiz_risco(Arc::new(zylos_agente::juiz::JuizLimpo::novo(cerebro_juiz)));
     }
+    // F29 D3: `[mobile] modo = "cuidadoso"`: um verificador confere cada ação no celular.
+    agente = agente.com_modo_mobile(
+        pronto.bot.agente.mobile.modo,
+        Arc::new(zylos_agente::cuidadoso::VerificadorModelo::novo(
+            cerebro_mobile,
+        )),
+    );
     let delegador: Arc<dyn zylos_agente::subagentes::Delegador> =
         Arc::new(DelegadorGateway(st.clone()));
     agente = agente.com_delegador(delegador.clone(), profundidade);

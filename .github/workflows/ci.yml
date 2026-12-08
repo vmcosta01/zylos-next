@@ -121,6 +121,39 @@ jobs:
           name: avaliacao-rag
           path: target/avaliacao-rag-*.json
 
+  ocr-celular:
+    # F29 D2: a medida das 20 telas do celular com o OCR local (ocrs 0.14, modelos .onnx de
+    # ~12 MB guardados em cache e conferidos pelo SHA-256). Só a árvore acha 14 de 20; com o
+    # OCR precisa achar 19 ou mais e 3 a mais que a árvore. Sem modelo, falha.
+    name: OCR do celular
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      ZYLOS_OCR_MODELOS: ${{ github.workspace }}/.modelos-ocr
+      ZYLOS_EXIGIR_OCR: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ocr-celular
+      - uses: actions/cache@v4
+        with:
+          path: .modelos-ocr
+          key: modelos-ocrs-a917b23d-86c145c2
+      - name: Baixar e conferir os modelos do OCR
+        run: |
+          mkdir -p .modelos-ocr && cd .modelos-ocr
+          for m in text-detection text-recognition; do
+            [ -f "$m.onnx" ] || curl -fsSL --retry 5 -o "$m.onnx" "https://ocrs-models.s3-accelerate.amazonaws.com/$m.onnx"
+          done
+          sha256sum -c - <<'SOMAS'
+          a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe  text-detection.onnx
+          86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5  text-recognition.onnx
+          SOMAS
+      - run: cargo test --release -p zylos-ferramentas --features ocr --test localizacao_telas -- --nocapture
+        timeout-minutes: 30
+
   rag-windows:
     # F22 no Windows: tract, tokenizers (onig) e sqlite-vec compilam com MSVC e o modelo
     # local roda (sem DLL do ONNX Runtime).
