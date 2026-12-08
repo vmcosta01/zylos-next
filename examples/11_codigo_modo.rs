@@ -343,12 +343,15 @@ fn mediana(mut v: Vec<f64>) -> f64 {
     }
 }
 
+/// Os modos medidos: só as ferramentas, programa sempre visível e programa sob demanda.
+const MODOS: [&str; 3] = ["direto", "programa", "sob_demanda"];
+
 fn relatorio(ms: &[Medida]) {
     println!("\n| Grupo | Modo | Acerto | Tokens de entrada (mediana) | Voltas (mediana) | Tempo s (mediana) |");
     println!("|---|---|---|---|---|---|");
     for g in ["um passo", "vários passos", "dados grandes"] {
         let mut base = None;
-        for modo in ["direto", "programa"] {
+        for modo in MODOS {
             let v: Vec<&Medida> = ms
                 .iter()
                 .filter(|m| m.grupo == g && m.modo == modo)
@@ -361,7 +364,7 @@ fn relatorio(ms: &[Medida]) {
             let vol = mediana(v.iter().map(|m| m.voltas as f64).collect());
             let seg = mediana(v.iter().map(|m| m.segundos).collect());
             let var = match base {
-                Some((bt, bv, bs)) if modo == "programa" => {
+                Some((bt, bv, bs)) if modo != "direto" => {
                     let pct = |a: f64, b: f64| {
                         if b > 0.0 {
                             format!(" ({:+.0}%)", (a / b - 1.0) * 100.0)
@@ -498,10 +501,20 @@ async fn main() {
     let mut ms = Vec::new();
     for (i, t) in escolhidas {
         for _ in 0..reps {
-            for modo in ["direto", "programa"] {
-                let mut a = agente(roteiro(modo), registro());
-                if modo == "programa" {
+            for modo in MODOS {
+                // `sob_demanda` (o padrão do gateway, F30): o programa só aparece quando a
+                // execução pede (dados grandes ou laço longo).
+                let base = if modo == "direto" {
+                    "direto"
+                } else {
+                    "programa"
+                };
+                let mut a = agente(roteiro(base), registro());
+                if modo != "direto" {
                     a = a.com_programas(programas());
+                }
+                if modo == "sob_demanda" {
+                    a = a.com_programa_sob_demanda(Default::default());
                 }
                 let (e, s) = rodar(&a, &t.texto).await;
                 let m = medir(i, t, modo, &e, s);

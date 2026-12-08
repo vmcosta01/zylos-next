@@ -1954,6 +1954,11 @@ async fn montar(
             p.limites.max_chamadas = n.clamp(1, 500);
         }
         agente = agente.com_programas(Arc::new(p));
+        // `auto`: o code mode só aparece quando a execução pede (dados grandes ou laço
+        // longo); `sempre`: visível desde a primeira volta.
+        if cm.modo == zylos_pensar::bots::ModoCodigo::Auto {
+            agente = agente.com_programa_sob_demanda(Default::default());
+        }
     }
     if let Some(x) = &st.otlp {
         agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));

@@ -379,6 +379,10 @@ pub struct Execucao {
     /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub catalogo_memoria: u32,
+    /// F30: o code mode sob demanda já ligou nesta execução. Fica ligado mesmo depois de a
+    /// compactação apagar o resultado grande ou o aviso que o ligaram.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub programa_ligado: bool,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

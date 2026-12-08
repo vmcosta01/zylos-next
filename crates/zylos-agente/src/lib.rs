@@ -54,6 +54,7 @@ pub mod piso_caminhos;
 mod plano;
 pub mod pre_parada;
 pub mod programa;
+pub mod programa_sob_demanda;
 pub mod rastro;
 pub mod recibos;
 mod resumo;
@@ -368,6 +369,7 @@ impl Execucao {
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
             catalogo_memoria: 0,
+            programa_ligado: false,
         }
     }
 
@@ -468,6 +470,8 @@ pub struct Agente {
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
     programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
+    /// Code mode sob demanda: `programa.*` só aparece quando a execução pede.
+    programa_sob_demanda: Option<programa_sob_demanda::Gatilho>,
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
     revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
@@ -537,6 +541,7 @@ impl Agente {
             compactacoes: Default::default(),
             efeitos: None,
             programas: None,
+            programa_sob_demanda: None,
             juiz: None,
             avaliador_condicao: None,
             conselheiro: None,
@@ -1288,6 +1293,14 @@ impl Agente {
             }
         }
         self.programas = Some(p);
+        self
+    }
+
+    /// Code mode sob demanda (F30): as ferramentas `programa.*` só aparecem para o modelo
+    /// quando a execução dá o sinal do [`programa_sob_demanda::Gatilho`] (dados grandes ou
+    /// laço longo). Sem isto, com [`Agente::com_programas`], ficam sempre visíveis.
+    pub fn com_programa_sob_demanda(mut self, g: programa_sob_demanda::Gatilho) -> Self {
+        self.programa_sob_demanda = Some(g);
         self
     }
 
@@ -2104,6 +2117,35 @@ impl Agente {
             self.ganchos_contexto(e, zylos_ganchos::Evento::InicioTurno)
                 .await;
 
+            // F30: code mode sob demanda. Até a execução pedir, `programa.*` fica de fora.
+            let definicoes_volta: std::borrow::Cow<'_, [_]> = match &self.programa_sob_demanda {
+                Some(g) if self.programas.is_some() => {
+                    if e.programa_ligado
+                        || programa_sob_demanda::ligado(
+                            g,
+                            &e.mensagens,
+                            e.gasto.chamadas_ferramenta,
+                        )
+                    {
+                        if !e.programa_ligado && !programa_sob_demanda::avisado(&e.mensagens) {
+                            e.mensagens
+                                .push(Mensagem::usuario(programa_sob_demanda::aviso()));
+                        }
+                        e.programa_ligado = true;
+                        std::borrow::Cow::Borrowed(&definicoes[..])
+                    } else {
+                        std::borrow::Cow::Owned(
+                            definicoes
+                                .iter()
+                                .filter(|d| !programa_sob_demanda::do_programa(&d.nome))
+                                .cloned()
+                                .collect::<Vec<_>>(),
+                        )
+                    }
+                }
+                _ => std::borrow::Cow::Borrowed(&definicoes[..]),
+            };
+
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
             self.emitir(&EventoAgente::PassoIniciado { numero }, e)
@@ -2118,7 +2160,8 @@ impl Agente {
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        self.cerebro.pensar(&sistema, &e.mensagens, &definicoes),
+                        self.cerebro
+                            .pensar(&sistema, &e.mensagens, &definicoes_volta),
                     ),
                 );
                 tokio::pin!(pensar);
