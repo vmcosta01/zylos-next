@@ -1,7 +1,7 @@
 ### 2026-12-08 — Correções achadas no aceite com modelo real (rodada 1)
 
-Defeitos que a rodada de aceite com modelo real achou (registro completo no PR da rodada,
-`docs/trackrecord.d/claude-project-thread-jf8ts5.md`). Cada correção foi conferida de novo no
+Defeitos que a rodada de aceite com modelo real achou (registro completo no PR da rodada, o
+#210). Cada correção foi conferida de novo no
 mesmo PC, com modelo real (NVIDIA Nemotron), depois do teste automático.
 
 | Item | Defeito | Correção | Evidência |
