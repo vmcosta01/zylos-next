@@ -402,6 +402,13 @@ pub struct Corredor {
     pub args: Vec<&'static str>,
 }
 
+/// O `npm` desta máquina. No Windows ele é `npm.cmd`: o `CreateProcess` não acha o script sem
+/// extensão e `testes.rodar` dava "program not found" (aceite de 2026-12-08).
+pub const NPM: &str = if cfg!(windows) { "npm.cmd" } else { "npm" };
+/// O Python desta máquina: no Windows o instalador põe `python` (o `python3` costuma ser só o
+/// atalho da loja, que abre a Microsoft Store em vez de rodar).
+pub const PYTHON: &str = if cfg!(windows) { "python" } else { "python3" };
+
 /// Descobre o corredor pelos arquivos da pasta, ou pelo nome pedido.
 pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     let c = |nome, programa, args: &[&'static str]| Corredor {
@@ -421,8 +428,8 @@ pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     };
     Some(match escolhido {
         "cargo" => c("cargo", "cargo", &["test"]),
-        "npm" => c("npm", "npm", &["test", "--"]),
-        "pytest" => c("pytest", "python3", &["-m", "pytest", "-q"]),
+        "npm" => c("npm", NPM, &["test", "--"]),
+        "pytest" => c("pytest", PYTHON, &["-m", "pytest", "-q"]),
         "go" => c("go", "go", &["test", "./..."]),
         "make" => c("make", "make", &["test"]),
         _ => return None,
@@ -665,10 +672,10 @@ mod tests {
         assert_eq!(corredor(d.path(), None).unwrap().nome, "go");
         std::fs::write(d.path().join("Cargo.toml"), "").unwrap();
         assert_eq!(corredor(d.path(), None).unwrap().nome, "cargo");
-        assert_eq!(
-            corredor(d.path(), Some("pytest")).unwrap().programa,
-            "python3"
-        );
+        assert_eq!(corredor(d.path(), Some("pytest")).unwrap().programa, PYTHON);
+        // No Windows o npm é `npm.cmd`; sem a extensão o processo não acha o programa.
+        let npm = corredor(d.path(), Some("npm")).unwrap().programa;
+        assert_eq!(npm, if cfg!(windows) { "npm.cmd" } else { "npm" });
         assert_eq!(corredor(d.path(), Some("rm")), None);
         assert!(filtro_ok("modulo::teste_x"));
         assert!(!filtro_ok("--exec=rm"));

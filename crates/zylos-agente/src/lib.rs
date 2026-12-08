@@ -1529,23 +1529,22 @@ impl Agente {
     /// Roda uma tarefa nova até o fim (ou até parar para aprovação).
     pub async fn executar(&self, pedido: PedidoExecucao, cancelar: CancellationToken) -> Execucao {
         let mut e = Execucao::nova(pedido);
-        self.carregar_instrucoes(&mut e);
-        self.emitir(&EventoAgente::Iniciou, &mut e).await;
-        if self.ganchos_inicio(&mut e).await {
-            self.lembrar_experiencias(&mut e).await;
-            self.mostrar_catalogo_memoria(&mut e).await;
-            self.mostrar_limites_ambiente(&mut e);
-            self.continuar(&mut e, &cancelar).await;
-        }
+        self.executar_existente(&mut e, cancelar).await;
         e
     }
 
     /// Continua uma execução que está em [`EstadoExecucao::Pendente`] (criada com
-    /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar.
+    /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar. É o caminho
+    /// do gateway: as experiências (F40.4), o catálogo da memória (F40.10) e os limites do
+    /// ambiente (F40.12) entram aqui também (antes só entravam em [`Agente::executar`], e as
+    /// execuções do gateway nunca os viam; aceite de 2026-12-08).
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
         if self.ganchos_inicio(e).await {
+            self.lembrar_experiencias(e).await;
+            self.mostrar_catalogo_memoria(e).await;
+            self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
         }
     }

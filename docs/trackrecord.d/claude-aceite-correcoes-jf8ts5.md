@@ -15,3 +15,10 @@ mesmo PC, com modelo real (NVIDIA Nemotron), depois do teste automático.
 
 Clippy `-D warnings` limpo em zylos-rag, zylos-ferramentas, zylos-cli e zylos-gateway (todos os
 alvos) e na lib do zylos-agente. Rust: ok.
+
+#### Rodada 2 (mesmo dia)
+
+| Item | Defeito | Correção | Evidência |
+|---|---|---|---|
+| 37.14 | No Windows `testes.rodar` num projeto npm dava "program not found" (`npm` é `npm.cmd`); a prévia do app (`npm run dev`) tinha o mesmo problema | `NPM` = `npm.cmd` no Windows; `pytest` usa `python` no Windows (o `python3` costuma ser o atalho da loja) | `cargo test -p zylos-ferramentas --lib descobre_o_corredor` e `previa`; com modelo real, `testes.rodar` foi para o fundo e terminou com `FIM-LENTO`, código 0 |
+| F40.4, F40.10, F40.12 | Memória experiencial, catálogo da memória e limites do ambiente nunca chegavam ao modelo nas execuções do gateway (só `Agente::executar` chamava esses passos; o gateway usa `executar_existente`) | `executar` passa a chamar `executar_existente`, que faz os três passos | `cargo test -p zylos-agente --test laco limites_do_ambiente` (mordida: sem a correção os dois falham; sha conferido antes e depois); pelo eco, o pedido ao provedor passou a levar o bloco `[limites do ambiente]` |
