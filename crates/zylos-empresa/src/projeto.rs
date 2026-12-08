@@ -774,11 +774,7 @@ pub fn pedido_do_coordenador(
          Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\" \
          (não vai para o chat).",
     );
-    s.push_str("\n\n");
-    s.push_str(REGRAS_DE_TRABALHO);
-    if let Some(l) = linha_do_fuso(e, Utc::now()) {
-        s.push_str(&format!("\n\n{l}"));
-    }
+    s.push_str(&bloco_regras_de_trabalho(e));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -897,14 +893,19 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Erro 502 ou 524, ou resposta cortada, numa conversa longa com um modelo: abra uma conversa nova com o pedido menor em vez de insistir.\n\
      - PRs: um push por lote de mudanças; não junte o ramo principal no seu enquanto o PR espera a fila de merge.";
 
-/// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
-pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> String {
-    let mut s = crate::pedido_de_trabalho(e, q, t);
-    s.push_str("\n\n");
-    s.push_str(REGRAS_DE_TRABALHO);
+/// O bloco comum (`REGRAS_DE_TRABALHO` + fuso) anexado ao pedido do coordenador e das conversas.
+fn bloco_regras_de_trabalho(e: &crate::Empresa) -> String {
+    let mut s = format!("\n\n{REGRAS_DE_TRABALHO}");
     if let Some(l) = linha_do_fuso(e, Utc::now()) {
         s.push_str(&format!("\n\n{l}"));
     }
+    s
+}
+
+/// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
+pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> String {
+    let mut s = crate::pedido_de_trabalho(e, q, t);
+    s.push_str(&bloco_regras_de_trabalho(e));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -1074,7 +1075,7 @@ pub fn caminho_de_anexo_valido(c: &str) -> bool {
         return false;
     }
     let segmentos: Vec<&str> = c.split('/').collect();
-    if segmentos.is_empty() || segmentos.len() > 4 {
+    if segmentos.len() > 4 {
         return false;
     }
     segmentos.iter().all(|s| {
@@ -1238,10 +1239,10 @@ impl Loja {
             .lines()
             .filter_map(|l| serde_json::from_str::<Mensagem>(l).ok())
         {
-            match pos.get(&m.id) {
-                Some(&i) => msgs[i] = m,
-                None => {
-                    pos.insert(m.id, msgs.len());
+            match pos.entry(m.id) {
+                std::collections::hash_map::Entry::Occupied(e) => msgs[*e.get()] = m,
+                std::collections::hash_map::Entry::Vacant(e) => {
+                    e.insert(msgs.len());
                     msgs.push(m);
                 }
             }
@@ -1331,7 +1332,7 @@ impl Loja {
                 let em = meta
                     .modified()
                     .ok()
-                    .map(|t| chrono::DateTime::<chrono::Utc>::from(t).with_timezone(&chrono::Utc))
+                    .map(chrono::DateTime::<chrono::Utc>::from)
                     .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
                     .unwrap_or_else(agora);
                 saida.push(ArquivoBiblioteca {
@@ -1626,8 +1627,7 @@ impl Loja {
         let p = self
             .arquivo(nome, &format!("historicos/{}.json", id))
             .ok()?;
-        let bytes = std::fs::read(p).ok()?;
-        serde_json::from_slice(&bytes).ok()
+        serde_json::from_slice(&std::fs::read(p).ok()?).ok()
     }
 
     /// Acrescenta uma mensagem ao chat e devolve-a com id e hora.
@@ -1776,11 +1776,10 @@ impl Loja {
         }
         // Corrigir de novo troca a marca antiga em vez de empilhar outra.
         let mut corpo = texto.trim_end();
-        if let Some(i) = corpo
-            .rfind("\n\n_Editado: ")
-            .filter(|_| corpo.ends_with('_'))
-        {
-            corpo = corpo[..i].trim_end();
+        if corpo.ends_with('_') {
+            if let Some(i) = corpo.rfind("\n\n_Editado: ") {
+                corpo = corpo[..i].trim_end();
+            }
         }
         m.texto = format!("{corpo}\n\n_Editado: {}_", nota.trim());
         m.editada_em = Some(agora());
@@ -2338,8 +2337,9 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
         t.id, t.titulo, t.descricao
     );
     let resultado = t.resultado.as_deref().unwrap_or("(sem resultado)");
+    let n_chars = resultado.chars().count();
     let mut r: String = resultado.chars().take(4000).collect();
-    if resultado.chars().count() > 4000 {
+    if n_chars > 4000 {
         r.push('…');
     }
     texto.push_str(&format!("Resultado entregue:\n{}\n\n", r));
@@ -2802,13 +2802,13 @@ mod tests {
     fn reacoes_entram_saem_e_nao_repetem() {
         let (_d, l) = loja();
         let nome = crate::tests::redacao().nome;
-        let pessoa = Autor::Pessoa { nome: "Ana".into() };
+        let pessoa = || Autor::Pessoa { nome: "Ana".into() };
         let coord = Autor::Coordenador;
-        l.postar(&nome, pessoa.clone(), "tudo certo?", None, None)
+        l.postar(&nome, pessoa(), "tudo certo?", None, None)
             .unwrap();
-        let m = l.reagir(&nome, 1, "👍", pessoa.clone(), false).unwrap();
+        let m = l.reagir(&nome, 1, "👍", pessoa(), false).unwrap();
         assert_eq!(m.reacoes.len(), 1);
-        let m = l.reagir(&nome, 1, "👍", pessoa, false).unwrap();
+        let m = l.reagir(&nome, 1, "👍", pessoa(), false).unwrap();
         assert_eq!(m.reacoes.len(), 1, "não repete a mesma reação");
         let m = l.reagir(&nome, 1, RECEBI, coord.clone(), false).unwrap();
         assert_eq!(m.reacoes.len(), 2);

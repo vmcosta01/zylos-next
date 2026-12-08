@@ -300,18 +300,19 @@ pub(crate) fn editar(
 /// ele mesmo respondeu.
 async fn tirar_recebi(p: &Projeto) {
     let recebi = zylos_empresa::projeto::RECEBI;
-    let _g = p.st.empresas.trava.lock().await;
-    let loja = p.st.empresas.do_tenant(&p.quem.tenant);
-    let ids: Vec<u64> = loja
-        .chat(&p.nome, Some(None))
-        .into_iter()
-        .filter(|m| {
-            m.reacoes
-                .iter()
-                .any(|r| r.emoji == recebi && r.autor == Autor::Coordenador)
-        })
-        .map(|m| m.id)
-        .collect();
+    let ids: Vec<u64> = {
+        let _g = p.st.empresas.trava.lock().await;
+        let loja = p.st.empresas.do_tenant(&p.quem.tenant);
+        loja.chat(&p.nome, Some(None))
+            .into_iter()
+            .filter(|m| {
+                m.reacoes
+                    .iter()
+                    .any(|r| r.emoji == recebi && r.autor == Autor::Coordenador)
+            })
+            .map(|m| m.id)
+            .collect()
+    };
     for id in ids {
         let _ = reagir(
             &p.st,
@@ -546,12 +547,10 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         return Ok(());
     }
     match (fim.estado, fim.resposta.as_deref().map(str::trim)) {
-        (EstadoExecucao::Concluida, Some(r)) if !r.is_empty() && r != SEM_RESPOSTA => {
-            let _ = p.postar(Autor::Coordenador, r, None, None);
-            tirar_recebi(p).await;
-            Ok(())
-        }
-        (EstadoExecucao::Concluida, _) => {
+        (EstadoExecucao::Concluida, resposta) => {
+            if let Some(r) = resposta.filter(|r| !r.is_empty() && *r != SEM_RESPOSTA) {
+                let _ = p.postar(Autor::Coordenador, r, None, None);
+            }
             tirar_recebi(p).await;
             Ok(())
         }
@@ -1261,7 +1260,7 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
             );
             return;
         }
-        match abrir_conversa(
+        let msg = match abrir_conversa(
             &p,
             &titulo,
             &texto,
@@ -1275,26 +1274,13 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
         )
         .await
         {
-            Ok(nova) => {
-                let _ = p.postar(
-                    Autor::Sistema,
-                    &format!(
-                        "Revisão por outro modelo ({}) aberta na conversa #{}.",
-                        rev.modelo, nova.id
-                    ),
-                    Some(t.id),
-                    None,
-                );
-            }
-            Err(m) => {
-                let _ = p.postar(
-                    Autor::Sistema,
-                    &format!("Não abri a revisão por outro modelo: {m}"),
-                    Some(t.id),
-                    None,
-                );
-            }
-        }
+            Ok(nova) => format!(
+                "Revisão por outro modelo ({}) aberta na conversa #{}.",
+                rev.modelo, nova.id
+            ),
+            Err(m) => format!("Não abri a revisão por outro modelo: {m}"),
+        };
+        let _ = p.postar(Autor::Sistema, &msg, Some(t.id), None);
     })
         as std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>);
 }
@@ -2579,56 +2565,59 @@ impl FerramentaProjeto {
                 ));
             }
             (Some(c), None) => c.as_bytes().to_vec(),
-            (None, Some(caminho)) => {
-                if caminho.is_empty() || caminho.len() > 300 {
-                    return Err(ErroFerramenta::ArgumentosInvalidos(
-                        "de_arquivo deve ter entre 1 e 300 caracteres".into(),
-                    ));
-                }
-                let rel = std::path::Path::new(caminho);
-                if rel.is_absolute()
-                    || rel
-                        .components()
-                        .any(|c| matches!(c, std::path::Component::ParentDir))
-                {
-                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                        "caminho inválido: {caminho}"
-                    )));
-                }
-                let base: PathBuf = if let Some(id) = self.de {
-                    let t = self.tarefa(id)?;
-                    t.worktree.map(|w| w.pasta)
-                } else {
-                    None
-                }
-                .or_else(|| {
-                    p.loja()
-                        .ler(&p.nome)
-                        .and_then(|e| e.pastas.first().cloned())
-                })
-                .ok_or_else(|| {
-                    ErroFerramenta::falhou("sem pasta de trabalho para ler de_arquivo")
-                })?;
-                let alvo = base.join(rel);
-                let (base_c, alvo_c) = match (base.canonicalize(), alvo.canonicalize()) {
-                    (Ok(b), Ok(a)) => (b, a),
-                    _ => {
-                        return Err(ErroFerramenta::falhou(format!(
-                            "arquivo não encontrado: {caminho}"
-                        )))
-                    }
-                };
-                if !alvo_c.starts_with(&base_c) {
-                    return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                        "caminho fora da pasta de trabalho: {caminho}"
-                    )));
-                }
-                tokio::fs::read(&alvo_c)
-                    .await
-                    .map_err(|e| ErroFerramenta::falhou(format!("falha ao ler {caminho}: {e}")))?
-            }
+            (None, Some(caminho)) => self.ler_de_arquivo(p, caminho).await?,
         };
         Ok(bytes)
+    }
+
+    /// Valida e lê `de_arquivo`, relativo à pasta de trabalho da conversa e sem sair dela.
+    async fn ler_de_arquivo(
+        &self,
+        p: &Arc<Projeto>,
+        caminho: &str,
+    ) -> Result<Vec<u8>, ErroFerramenta> {
+        if caminho.is_empty() || caminho.len() > 300 {
+            return Err(ErroFerramenta::ArgumentosInvalidos(
+                "de_arquivo deve ter entre 1 e 300 caracteres".into(),
+            ));
+        }
+        let rel = std::path::Path::new(caminho);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "caminho inválido: {caminho}"
+            )));
+        }
+        let base: PathBuf = match self.de {
+            Some(id) => self.tarefa(id)?.worktree.map(|w| w.pasta),
+            None => None,
+        }
+        .or_else(|| {
+            p.loja()
+                .ler(&p.nome)
+                .and_then(|e| e.pastas.first().cloned())
+        })
+        .ok_or_else(|| ErroFerramenta::falhou("sem pasta de trabalho para ler de_arquivo"))?;
+        let alvo = base.join(rel);
+        let (base_c, alvo_c) = match (base.canonicalize(), alvo.canonicalize()) {
+            (Ok(b), Ok(a)) => (b, a),
+            _ => {
+                return Err(ErroFerramenta::falhou(format!(
+                    "arquivo não encontrado: {caminho}"
+                )))
+            }
+        };
+        if !alvo_c.starts_with(&base_c) {
+            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                "caminho fora da pasta de trabalho: {caminho}"
+            )));
+        }
+        tokio::fs::read(&alvo_c)
+            .await
+            .map_err(|e| ErroFerramenta::falhou(format!("falha ao ler {caminho}: {e}")))
     }
 
     fn tarefa(&self, id: u64) -> Result<Tarefa, ErroFerramenta> {
@@ -2915,10 +2904,10 @@ impl FerramentaProjeto {
                     args["conteudo"] = h;
                 }
                 let bytes = self.conteudo_ou_arquivo(p, &args).await?;
-                if bytes.len() > zylos_empresa::projeto::MAX_ARTEFATO {
+                let limite = zylos_empresa::projeto::MAX_ARTEFATO;
+                if bytes.len() > limite {
                     return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                        "o HTML passa de {} bytes",
-                        zylos_empresa::projeto::MAX_ARTEFATO
+                        "o HTML passa de {limite} bytes"
                     )));
                 }
                 let html = String::from_utf8(bytes).map_err(|_| {
@@ -2978,7 +2967,7 @@ impl FerramentaProjeto {
                 let autor = self
                     .de
                     .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
-                let m = match postar_com_anexos(
+                let m = postar_com_anexos(
                     &p.st,
                     &p.quem.tenant,
                     &p.nome,
@@ -2986,19 +2975,17 @@ impl FerramentaProjeto {
                     texto_msg,
                     self.de,
                     vec![nome.clone()],
-                ) {
-                    Ok(m) => m,
-                    Err(e) => {
-                        // Sem a mensagem o anexo ficaria órfão na biblioteca (só o que esta
-                        // chamada criou; um arquivo que já estava lá fica).
-                        if !ja_havia {
-                            if let Some(f) = p.loja().arquivo_da_biblioteca(&p.nome, &nome) {
-                                let _ = std::fs::remove_file(f);
-                            }
+                )
+                .map_err(|e| {
+                    // Sem a mensagem o anexo ficaria órfão na biblioteca (só o que esta
+                    // chamada criou; um arquivo que já estava lá fica).
+                    if !ja_havia {
+                        if let Some(f) = p.loja().arquivo_da_biblioteca(&p.nome, &nome) {
+                            let _ = std::fs::remove_file(f);
                         }
-                        return Err(ErroFerramenta::falhou(e));
                     }
-                };
+                    ErroFerramenta::falhou(e)
+                })?;
                 Ok(Saida::texto(format!(
                     "Anexo {nome} guardado na biblioteca e postado na mensagem #{}.",
                     m.id
@@ -3020,14 +3007,15 @@ impl FerramentaProjeto {
                     .de
                     .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
                 let _g = p.st.empresas.trava.lock().await;
-                match reagir(&p.st, &p.quem.tenant, &p.nome, id, emoji, autor, tirar) {
-                    Ok(_) => Ok(Saida::texto(if tirar {
-                        "Reação tirada."
-                    } else {
-                        "Reação posta."
-                    })),
-                    Err(m) => Err(ErroFerramenta::falhou(m)),
-                }
+                reagir(&p.st, &p.quem.tenant, &p.nome, id, emoji, autor, tirar)
+                    .map_err(ErroFerramenta::falhou)
+                    .map(|_| {
+                        Saida::texto(if tirar {
+                            "Reação tirada."
+                        } else {
+                            "Reação posta."
+                        })
+                    })
             }
             Acao::EditarMensagem => {
                 let id = a
@@ -3045,10 +3033,9 @@ impl FerramentaProjeto {
                     .de
                     .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
                 let _g = p.st.empresas.trava.lock().await;
-                match editar(&p.st, &p.quem.tenant, &p.nome, id, &autor, texto, nota) {
-                    Ok(_) => Ok(Saida::texto("Mensagem corrigida.")),
-                    Err(m) => Err(ErroFerramenta::falhou(m)),
-                }
+                editar(&p.st, &p.quem.tenant, &p.nome, id, &autor, texto, nota)
+                    .map_err(ErroFerramenta::falhou)
+                    .map(|_| Saida::texto("Mensagem corrigida."))
             }
             Acao::Registrar => {
                 let tipo = zylos_empresa::registro::TipoRegistro::de_texto(texto_arg(&a, "tipo"))
@@ -3503,18 +3490,16 @@ impl Observador for ParaProjeto {
                 .map(|v| v.value().clone())
             {
                 if zylos_empresa::projeto::comando_de_teste(&chamada.nome, &chamada.argumentos) {
-                    let n = match mudar_situacao(&p, tarefa, |t| {
+                    let n = mudar_situacao(&p, tarefa, |t| {
                         t.testes_seguidos += 1;
                         Ok(t.situacao)
                     })
                     .await
-                    {
-                        Ok(t) => t.testes_seguidos,
-                        Err(err) => {
-                            tracing::warn!(conversa = tarefa, erro = %err, "teste seguido não contado");
-                            0
-                        }
-                    };
+                    .map(|t| t.testes_seguidos)
+                    .inspect_err(|err| {
+                        tracing::warn!(conversa = tarefa, erro = %err, "teste seguido não contado");
+                    })
+                    .unwrap_or(0);
                     // No 5º e, se a pessoa não escrever, de novo a cada 5.
                     let a_cada = zylos_empresa::projeto::TESTES_ANTES_DE_PERGUNTAR;
                     if n > 0 && n % a_cada == 0 {

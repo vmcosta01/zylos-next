@@ -240,9 +240,7 @@ async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Respon
 /// concluídas e `estado` (vários separados por vírgula) fica só com esses estados.
 #[derive(Deserialize, Default)]
 struct FiltroConversas {
-    #[serde(default)]
     estado: Option<String>,
-    #[serde(default)]
     concluidas: Option<bool>,
 }
 
@@ -250,13 +248,11 @@ fn filtrar_conversas(cs: &[Value], f: &FiltroConversas) -> Vec<Value> {
     let estados: Vec<&str> = f
         .estado
         .as_deref()
-        .map(|e| {
-            e.split(',')
-                .map(str::trim)
-                .filter(|x| !x.is_empty())
-                .collect()
-        })
-        .unwrap_or_default();
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .collect();
     cs.iter()
         .filter(|c| {
             let e = c["estado"].as_str().unwrap_or_default();
@@ -867,11 +863,11 @@ async fn get_exportar(
             format!("não há a conversa {id}"),
         ));
     };
-    let h = coordenador::historico_da_execucao(&st, &t);
-    let historico = if h.is_empty() {
+    let executada = coordenador::historico_da_execucao(&st, &t);
+    let historico = if executada.is_empty() {
         loja.historico_importado(&nome, id).unwrap_or(Value::Null)
     } else {
-        serde_json::to_value(h).unwrap_or(Value::Null)
+        serde_json::to_value(executada).unwrap_or(Value::Null)
     };
     match loja.exportar_conversa(&nome, id, historico) {
         Ok(x) => ok(json!(x)),
@@ -976,7 +972,7 @@ async fn post_comentario(
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
         };
-        let (a, com) = loja
+        let (artefato, comentario) = loja
             .comentar_artefato(&nome, &slug, autor.clone(), &c.texto)
             .map_err(|m| {
                 if loja.artefato(&nome, &slug).is_none() {
@@ -988,15 +984,17 @@ async fn post_comentario(
         // Aparece no chat de quem publicou, para a conversa ver e a pessoa achar depois.
         let texto = format!(
             "Comentário no artefato \"{}\" (versão {}): {}",
-            a.titulo, com.versao, com.texto
+            artefato.titulo, comentario.versao, comentario.texto
         );
-        let tarefa = a.tarefa.filter(|t| loja.quadro(&nome).tarefa(*t).is_some());
+        let tarefa = artefato
+            .tarefa
+            .filter(|t| loja.quadro(&nome).tarefa(*t).is_some());
         // O comentário já está guardado: se o chat falhar, ele continua valendo e quem
         // publicou é acordado do mesmo jeito.
         if let Err(m) = coordenador::postar(&st, &quem.tenant, &nome, autor, &texto, tarefa, None) {
             tracing::warn!(projeto = %nome, artefato = %slug, erro = %m, "comentário fora do chat");
         }
-        Ok((com, tarefa, texto))
+        Ok((comentario, tarefa, texto))
     });
     drop(g);
     let (com, tarefa, texto) = match r {
@@ -1070,7 +1068,11 @@ async fn get_arquivo_biblioteca(
     let Ok(bytes) = tokio::fs::read(&arquivo).await else {
         return nao_ha();
     };
-    let nome_arquivo = caminho.rsplit('/').next().unwrap_or("anexo").to_string();
+    let nome_arquivo = caminho.rsplit('/').next().unwrap_or("anexo");
+    let disposition = format!(
+        "inline; filename=\"{}\"",
+        nome_arquivo.replace(['"', '\\', '\r', '\n'], "_")
+    );
     (
         [
             (
@@ -1081,13 +1083,7 @@ async fn get_arquivo_biblioteca(
                 axum::http::header::X_CONTENT_TYPE_OPTIONS,
                 "nosniff".to_string(),
             ),
-            (
-                axum::http::header::CONTENT_DISPOSITION,
-                format!(
-                    "inline; filename=\"{}\"",
-                    nome_arquivo.replace(['"', '\\', '\r', '\n'], "_")
-                ),
-            ),
+            (axum::http::header::CONTENT_DISPOSITION, disposition),
         ],
         bytes,
     )
