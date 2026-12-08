@@ -130,7 +130,7 @@ impl Interna {
     /// nomes em `perfil` e a descrição os lista, para o modelo não inventar um (B14). Lista
     /// vazia = qualquer nome (o registro de referência e quem não sabe os bots).
     pub fn delegar_para(bots: &[String]) -> Self {
-        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge.".to_string();
+        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge.".to_string();
         let mut perfil = json!({"type": "string", "maxLength": 64});
         descricao.push_str(" `destino = \"acp:<agente>\"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina.");
         if !bots.is_empty() {
@@ -152,6 +152,7 @@ impl Interna {
                         "skill": {"type": "string", "maxLength": 64},
                         "max_passos": {"type": "integer", "minimum": 1, "maximum": 100},
                         "isolar": {"type": "boolean"},
+                        "herdar": {"type": "boolean"},
                         "destino": {"type": "string", "maxLength": 64, "pattern": "^acp:[A-Za-z0-9_.-]+$"}
                     },
                     "required": ["tarefa"],
