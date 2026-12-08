@@ -1157,6 +1157,14 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 recados.join("\n- ")
             );
             if let Err(m) = retomar_com_mensagem(&p, t.id, &texto).await {
+                // Não perde os recados: voltam para a conversa até a próxima entrega.
+                let _ = mudar_situacao(&p, t.id, |x| {
+                    let mut r = recados.clone();
+                    r.append(&mut x.recados);
+                    x.recados = r;
+                    Ok(x.situacao)
+                })
+                .await;
                 let _ = p.postar(
                     Autor::Sistema,
                     &format!("Não entreguei os recados guardados: {m}"),
@@ -2236,14 +2244,20 @@ fn prioridade_arg() -> Value {
 
 /// Guarda um recado "depois" (42.9) na conversa; `depois_do_fim` o entrega quando a execução
 /// atual dela terminar.
-async fn guardar_recado(p: &Projeto, id: u64, recado: String) -> Result<(), ErroFerramenta> {
+async fn guardar_recado(p: &Projeto, id: u64, recado: String) -> Result<bool, ErroFerramenta> {
+    // Confere "ainda rodando" sob a mesma trava em que `depois_do_fim` tira os recados: se a
+    // execução já terminou, não guarda (quem chamou entrega pelo caminho normal).
+    let mut guardou = false;
     mudar_situacao(p, id, |t| {
-        t.recados.push(recado);
+        if rodando(&p.st, t) {
+            t.recados.push(recado);
+            guardou = true;
+        }
         Ok(t.situacao)
     })
     .await
-    .map(|_| ())
-    .map_err(ErroFerramenta::falhou)
+    .map_err(ErroFerramenta::falhou)?;
+    Ok(guardou)
 }
 
 /// Sem `prioridade` (ou vazia) vale `proxima`.
@@ -2501,10 +2515,11 @@ impl FerramentaProjeto {
                 let t = self.tarefa(id)?;
                 let texto = texto_arg(&a, "texto");
                 let prio = prioridade_de(&a)?;
-                if prio == Prioridade::Depois && rodando(&p.st, &t) {
+                if prio == Prioridade::Depois
+                    && guardar_recado(p, id, format!("do coordenador: {texto}")).await?
+                {
                     p.postar(Autor::Coordenador, texto, Some(id), None)
                         .map_err(ErroFerramenta::falhou)?;
-                    guardar_recado(p, id, format!("do coordenador: {texto}")).await?;
                     return Ok(Saida::texto(format!(
                         "A conversa #{id} está trabalhando; a mensagem ficou no chat dela e ela volta a trabalhar com o recado quando a execução atual terminar."
                     )));
@@ -3023,13 +3038,14 @@ impl FerramentaProjeto {
                 let prio = prioridade_de(&a)?;
                 p.postar(Autor::Conversa { tarefa: de }, texto, Some(alvo), None)
                     .map_err(ErroFerramenta::falhou)?;
-                if prio == Prioridade::Depois && rodando(&p.st, &t) {
-                    guardar_recado(
+                if prio == Prioridade::Depois
+                    && guardar_recado(
                         p,
                         alvo,
                         format!("da conversa #{de} ({}): {texto}", origem.titulo),
                     )
-                    .await?;
+                    .await?
+                {
                     return Ok(Saida::texto(format!(
                         "Recado guardado: a conversa #{alvo} volta a trabalhar com ele quando a execução atual terminar."
                     )));

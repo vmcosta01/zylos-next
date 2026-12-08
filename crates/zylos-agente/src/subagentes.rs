@@ -377,6 +377,9 @@ pub fn resumo_para_fork(pai: &crate::Execucao, max: usize) -> String {
     resumo_de(&pai.tarefa, &pai.mensagens, max)
 }
 
+/// O pedido original entra até este tamanho (o resto do resumo precisa caber em `max`).
+const MAX_PEDIDO_FORK: usize = 4_000;
+
 /// 42.11: monta o resumo puro a partir do pedido original e das mensagens.
 pub fn resumo_de(
     tarefa: &str,
@@ -410,6 +413,13 @@ pub fn resumo_de(
         s
     }
 
+    let tarefa_curta: String;
+    let tarefa = if tarefa.chars().count() > MAX_PEDIDO_FORK {
+        tarefa_curta = tarefa.chars().take(MAX_PEDIDO_FORK).collect::<String>() + "…";
+        tarefa_curta.as_str()
+    } else {
+        tarefa
+    };
     let mut linhas = Vec::new();
     for m in mensagens {
         match m {
@@ -445,23 +455,50 @@ pub fn resumo_de(
         return montar(tarefa, &linhas);
     }
     let corte = "- (… mais antigas cortadas)";
-    let mut cortadas = 0usize;
-    while cortadas <= linhas.len() {
-        let mut tentativa = Vec::new();
-        if cortadas > 0 {
-            tentativa.push(corte.to_string());
+    // Busca binária pelo menor corte que cabe (montar o texto inteiro a cada linha seria
+    // quadrático em históricos longos).
+    let com_corte = |n: usize| {
+        let mut v = Vec::with_capacity(linhas.len() - n + 1);
+        if n > 0 {
+            v.push(corte.to_string());
         }
-        tentativa.extend(linhas[cortadas.min(linhas.len())..].iter().cloned());
-        if montar(tarefa, &tentativa).chars().count() <= max || cortadas == linhas.len() {
-            return montar(tarefa, &tentativa);
+        v.extend(linhas[n..].iter().cloned());
+        montar(tarefa, &v)
+    };
+    let (mut lo, mut hi) = (0usize, linhas.len());
+    while lo < hi {
+        let meio = (lo + hi) / 2;
+        if com_corte(meio).chars().count() <= max {
+            hi = meio;
+        } else {
+            lo = meio + 1;
         }
-        cortadas += 1;
     }
-    unreachable!()
+    com_corte(lo)
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fork_trunca_textos_longos_e_marca_erro() {
+        use super::*;
+        use zylos_pensar::conversa::{Mensagem, Parte};
+        let mensagens = vec![
+            Mensagem::usuario("x".repeat(400)),
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "1".into(),
+                partes: vec![Parte::Texto {
+                    texto: "falhou".into(),
+                }],
+                erro: true,
+            },
+        ];
+        let r = resumo_de(&"p".repeat(5000), &mensagens, MAX_RESUMO_FORK);
+        assert!(r.contains(&format!("- Pessoa: {}…", "x".repeat(300))));
+        assert!(r.contains("- Resultado (erro): falhou"));
+        assert!(!r.contains(&"p".repeat(4001)));
+    }
+
     #[test]
     fn fork_leva_o_resumo_e_corta_o_mais_antigo() {
         use zylos_pensar::conversa::{Mensagem, Parte};
