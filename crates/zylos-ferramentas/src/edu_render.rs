@@ -90,11 +90,24 @@ fn unwrap_fragment(html: &str) -> String {
 
 /// URL file:// a partir de um caminho absoluto, escapando bytes fora do conjunto seguro.
 fn url_arquivo(caminho: &Path) -> String {
-    let bytes = caminho.as_os_str().to_string_lossy().into_owned();
+    url_de_caminho(&caminho.as_os_str().to_string_lossy())
+}
+
+/// Como o `pathToFileURL` do Node: no Windows, `C:\pasta\a b.html` vira
+/// `file:///C:/pasta/a%20b.html` (barras normais, "/" antes da letra do drive, ":" sem escape).
+fn url_de_caminho(caminho: &str) -> String {
+    let mut c = caminho.replace('\\', "/");
+    if let Some(resto) = c.strip_prefix("//?/") {
+        c = resto.to_string();
+    }
+    let b = c.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        c.insert(0, '/');
+    }
     let mut s = String::from("file://");
-    for b in bytes.as_bytes() {
+    for b in c.as_bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'.' | b'_' | b'~' | b'-' => {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'.' | b'_' | b'~' | b'-' | b':' => {
                 s.push(*b as char)
             }
             _ => {
@@ -516,6 +529,22 @@ mod testes {
         let html = "<template><!DOCTYPE html><html><head><title>t</title></head><body><p>x</p></body></html></template>";
         // Como no JS original: só as tags saem, o <title> fica.
         assert_eq!(unwrap_fragment(html), "<title>t</title><p>x</p>");
+    }
+
+    #[test]
+    fn url_de_caminho_windows_e_unix() {
+        assert_eq!(
+            url_de_caminho("/tmp/a b/c.html"),
+            "file:///tmp/a%20b/c.html"
+        );
+        assert_eq!(
+            url_de_caminho(r"C:\Users\x\comp\__fitcheck_c.html"),
+            "file:///C:/Users/x/comp/__fitcheck_c.html"
+        );
+        assert_eq!(
+            url_de_caminho(r"\\?\D:\dist\a.html"),
+            "file:///D:/dist/a.html"
+        );
     }
 
     #[test]
