@@ -79,7 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 12 | 🔵 | #89 (27.1–27.7), #91 |
 | F28 Provedores locais e integrações abertas | 10 | 9 | 🔵 | #57, #104 |
-| F29 Celular | 27 | 1 | 🔵 | #165, #170 |
+| F29 Celular | 27 | 1 | 🔵 | #165, #170, #186 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 0 | 🔵 | #84, #93 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 🔵 | #87, #114 |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 2 | 🔵 | #98 (plano), #106, #107, #109, #123, #130, #132 |
@@ -805,7 +805,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.105 | Pré-visualização e rascunho nunca "sobrevivem" por acidente a um reinício | ⬜ | — | — | — |
 | F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso | ✅ | #163 | `mesma_chave_de_operacao_nao_cria_duas_execucoes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.107 + F39.108 | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com o motivo visível | ⬜ | — | — | — |
-| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
+| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202, #203, #212, #213 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
 
 ### F40 — Papers de harness
 
@@ -841,9 +841,9 @@ Plano: [docs/f29-celular/PLANO.md](f29-celular/PLANO.md) · PRD, arquitetura, se
 | 29.C1 | Trait `Aparelho` com `AparelhoAdb` | 🟡 | #165 | `mobile.rs`: trait `Aparelho` (primitivas `tela`, `tocar_em`, `digitar`, `tecla`, `deslizar`, `tamanho`, `abrir_app/url`, `parar/limpar_app`, `captura`; `esperar`, `esperar_sumir`, `ponto_de`, `deslizar_para` prontos), `Dispositivo` (= `AparelhoAdb`) implementa; `rodar_fluxo` recebe `&dyn Aparelho`; argumento `aparelho` (serial validado; `cel:` responde "29.F") | Testes atuais de `mobile.*` e de `zylos-cli mobile` passam sem mudança. Rust: ok |
 | 29.C2 | `mobile.parear_wifi` e aparelhos por Wi-Fi | 🟡 | #165 | `adb pair` com código de 6 dígitos e `adb connect`, conferindo o texto (o `connect` sai 0 mesmo falhando); só `ip:porta` da rede local; `EscritaExterna` (sempre pede aprovação), código marcado sensível; `mobile.dispositivos` devolve `conexao` e `real` e avisa do Wi-Fi; `docs/mobile.md` | `wifi_pareia_e_celular_real_pede_aprovacao` (adb falso: pareia, código errado, IP público, par incompleto, connect que falha). **Falta:** o emulador com `adb tcpip` na CI. Rust: ok |
 | 29.C3 | Aprovação por alvo (aparelho real pede) | 🟡 | #165 | `Ferramenta::aprovacao_pelo_alvo` (padrão `None`) e `Registro::aprovacao_pelo_alvo`; o agente junta o motivo aos da governança no laço e no caminho da pergunta; `nunca = ["*"]` não dispensa, `mobile.*` explícito dispensa; ações `mobile.*` pedem em serial não `emulator-*`, em `cel:` e em aparelho desconhecido; `tela`/`captura` não pedem | `aparelho_real_pede_aprovacao` (emulador roda, Wi-Fi pausa com motivo e roda depois do sim, `*` x `mobile.*`, junto com pergunta não roda) + teste nas ferramentas. Mordida: tirar a exigência do laço derruba o do agente; `aparelho_real` só `cel:` derruba o das ferramentas. Rust: ok |
-| 29.D1 | 20 telas rotuladas e linha de base | ⬜ | — | — | — |
-| 29.D2 | Localização árvore + OCR + coordenada (≥ 95%) | ⬜ | — | — | — |
-| 29.D3 | Verificação depois da ação e modo cuidadoso | ⬜ | — | — | — |
+| 29.D1 | 20 telas rotuladas e linha de base | 🟡 | #186 | `evals/mobile/telas/` (20 telas) e `cargo xtask telas-mobile`; só árvore: 14 de 20 | revisão por outro modelo via GhostCLI; falta execução real |
+| 29.D2 | Localização árvore + OCR + coordenada (≥ 95%) | 🟡 | #186 | `localizar` com OCR (`ocrs` + `rten`): 20 de 20 (`evals/mobile/medidas.json`) | revisão por outro modelo via GhostCLI; falta execução real |
+| 29.D3 | Verificação depois da ação e modo cuidadoso | 🟡 | #186 | `verificacao` e `esperar_ver`; `[mobile] modo = "cuidadoso"` | revisão por outro modelo via GhostCLI; falta execução real |
 | 29.D4 | 10 tarefas no emulador + relatório + Artemis | ⬜ | — | — | — |
 | 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | ⬜ | — | — | — |
 | 29.E2 | Pareamento no app, token no keystore | ⬜ | — | — | — |
@@ -2087,3 +2087,33 @@ com algo que orquestre, e a medição com modelo real tem de ser feita.
 - **42.16** `fuso` (IANA) no projeto: os pedidos dizem a hora local, `projeto.acordar_em` responde na hora local e o chat do cockpit mostra as horas no fuso.
 - **42.17** quatro regras novas no bloco de regras de trabalho (lista de tarefas com subagente por tarefa e revisão de outro modelo, blocos de edição, 502 = conversa nova, um push por lote); `zylos-prs` avisa quando um PR edita `docs/TRACKRECORD.md` direto.
 - Revisões: Opus 5.5 no que o GPTAstra escreveu e GPTAstra no que o Claude escreveu, cada uma num pedido novo pela GhostCLI; achados conferidos no código (os que não batiam, como trava pega duas vezes em `loja_com`, foram descartados).
+
+### 2026-12-08 — F39.109 lote 9b: checks edu medidos no navegador do zylos (ferramenta do agente)
+
+- ✅ `zylos-ferramentas/src/edu_render.rs`: porte para Rust, sobre o CDP do `zylos-browser`, do driver Node/puppeteer de `check_scene_fit`, `check_render_overlap`, `check_smooth_curve_render` e `check_circuit_closed` (Qwen-MM-Plugins, Apache-2.0, arquivo modificado). O JavaScript que roda dentro da página vem sem mudança em `edu_render/*.js`, com NOTICE.
+- ✅ Nova ferramenta `multimodal.edu_verificar_render` (feature `navegador`): abre cada cena no Chrome sem janela, mede e passa a medição ao plugin `qwen-mm-edu-render` (#202), que dá o veredito do original. Sem Chrome, só a checagem estática do circuito roda.
+- ✅ Medição igual à do driver original em 44 cenas gravadas no Chromium real, e veredito da ferramenta igual ao do Python original em 30+ casos. Evidência: `cargo test -p zylos-ferramentas --features codigo,navegador --test edu_render_chrome` (sem Chrome o teste avisa e passa).
+- ⏳ `check_curves_rendered` (precisa de gravação de vídeo + ffmpeg) fica para depois.
+
+### 2026-12-08 — F39.109: omni-video2note como ferramenta do agente
+
+- ✅ Nova ferramenta `multimodal.video_nota` (feature `codigo`): expõe ao agente as 27 funções puras do plugin `qwen-mm-video2note` (#199): amostragem de quadros, quase-duplicatas (hash, histograma, entropia), limpeza e validação da resposta do modelo de vídeo, eventos sem repetição e montagem da nota. Evidência: `cargo test -p zylos-ferramentas --features codigo --test plugins_wasm` (`video_nota_replay` reproduz os 252 casos de sucesso gravados do original).
+- ✅ `histogram_similarity` agora soma como o `sum()` do CPython 3.12+ (compensação de Neumaier): 0 diferenças em 1500 vetores aleatórios contra o Python real, 460 deles onde a soma simples erraria o último dígito.
+- Revisão: GLM-5.3 (sem problemas).
+
+### 2026-12-06 — F29 etapa D: achar o alvo na tela do celular (árvore, OCR, coordenada) e conferir cada ação
+
+- 🟡 29.D1 — 20 telas rotuladas (`evals/mobile/telas/telas.yaml`, 6 com o alvo só na imagem) e gerador `cargo xtask telas-mobile` (XML no formato do `uiautomator dump` + PNG). Linha de base só com a árvore: **14 de 20** (teste `so_arvore_linha_de_base`).
+- 🟡 29.D2 — `localizar` (árvore → árvore sem acento → OCR → coordenada, tolera 1 erro de OCR) e `LeitorOcrs` (feature `ocr`, `ocrs` 0.14 + `rten` 0.28, modelos .onnx em `ZYLOS_OCR_MODELOS`). Medida árvore + OCR: **20 de 20** (`evals/mobile/medidas.json`, com SHA-256 dos modelos). `mobile.tocar`/`digitar` usam o OCR quando a árvore não acha e dizem a `fonte`.
+- 🟡 29.D3 — `verificacao {tela_mudou, alvo_esperado_visto}` com `esperar_ver`; modo cuidadoso `[mobile] modo = "cuidadoso"`: um verificador (segunda chamada ao modelo) compara a tela antes e depois de cada ação e responde OK/REPETIR/DESFAZER, que entra na conversa. Testes: `mobile_verificacao` (adb falso), `tests/cuidadoso.rs` (laço com modelo falso).
+- Revisão por outro modelo: `docs/f29-celular/REVISAO-D.md` (gpt-6-astra, aprovado com correções; achados tratados).
+- Medida com OCR na CI: job `OCR do celular` (modelos com SHA-256 conferido, falha sem eles), com o OK do Victor em 2026-12-08.
+- Pendente para ✅: auditoria isolada e o 29.D4 (10 tarefas no emulador com telas reais).
+
+### 2026-12-08 — F39.109 lote 9c: check_curves_rendered do edu-agent em Rust (plugin)
+
+- ✅ Gravação do `check_curves_rendered.py` original (QwenLM/Qwen-MM-Plugins, Apache-2.0, commit eea01615) em `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_curves/`: 91 casos (21 cenas reais medidas no Chrome com o vídeo renderizado pelo ffmpeg, 70 sintéticos para os ramos de erro) + 100 variações, 0 instáveis. O adaptador troca o driver Node pela medição gravada e o ffmpeg por quadros PNG sem perda (só a vizinhança dos pontos medidos, para o arquivo ficar pequeno).
+- ✅ Plugin `qwen-mm-edu-render` ganhou `check_curves_rendered`: `src/curvas.rs` (hit_ratio, run_driver, main), `src/curvas_amb.rs` (find_lib, find_video, scene_timing, find_fonts_dir) e `src/png.rs` (base64 estrito + PNG RGB 8 bits com miniz_oxide). Portão `tests/qwen_mm_edu_curves.rs`: 191/191 idênticos ao Python. Os portões dos lotes 5, 5b, 6 e 9 continuam passando (o `dist.rs` compartilhado ganhou `tamanho`).
+- ✅ Rascunhos: png.rs (GPTAstra) e curvas_amb.rs (DeepSeek) via GhostCLI; o restante foi escrito na thread porque os pedidos de rascunho à GhostCLI caíram (502 aos ~445 s ou limite de 20 min do job) entre 14:30 e 16:20Z. Revisão por outro modelo: png.rs pelo Opus 5.5 (sem problemas); curvas_amb.rs e curvas.rs pelo GLM-5.3 (5 apontamentos conferidos contra o CPython 3.13 e o código, nenhum real: Path("..").name é "..", mostrar("") imprime "dist", o quadro sempre tem 1920x1080x3 bytes).
+- ✅ Ferramenta (Chrome + ffmpeg) no PR #214, empilhado sobre o #203.
+
