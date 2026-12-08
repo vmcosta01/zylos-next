@@ -1,6 +1,7 @@
 //! Medição dos checks do edu-agent (QwenLM/Qwen-MM-Plugins, Apache-2.0) que rodam no Chrome:
 //! porte para Rust do driver Node/puppeteer dos scripts check_scene_fit, check_render_overlap,
-//! check_smooth_curve_render e check_circuit_closed (arquivo modificado, F39.109 lote 9). O
+//! check_smooth_curve_render e check_circuit_closed (arquivo modificado, F39.109 lote 9) e de
+//! check_curves_rendered, com a extração de quadros do vídeo pelo ffmpeg (lote 9c). O
 //! JavaScript que roda dentro da página vem sem mudança em `edu_render/pagina.rs`.
 
 use std::path::{Path, PathBuf};
@@ -257,6 +258,253 @@ pub async fn medir(check: Check, dir: &Path, exe: &Path) -> String {
     }
     drop(nav);
     serde_json::to_string(&json!({ "results": resultados })).unwrap_or_default()
+}
+
+/// Parâmetros do driver de `check_curves_rendered.py` (o `tunables` que ele passa ao Node).
+const CURVAS_P: &str = r#"{"FRAME_W": 1920, "FRAME_H": 1080, "MIN_WIDTH": 2.0, "MIN_SCREEN_LEN": 55.0, "N_SAMPLES": 16, "DEGENERATE_LEN": 5.0, "MAX_STROKES": 48, "MOVE_TOL": 9.0, "FRAC1": 0.5, "FRAC2": 0.85}"#;
+const CURVAS_PREFIXO: &str = "__curvechk_";
+const FONTES: [(&str, &str, &str); 5] = [
+    ("Noto Sans SC", "NotoSansSC-Bold.woff2", "400 700"),
+    ("Noto Sans SC", "NotoSansSC-ExtraBold.woff2", "800"),
+    ("Noto Sans SC", "NotoSansSC-Black.woff2", "900"),
+    ("Inter", "Inter-Variable.woff2", "100 900"),
+    ("JetBrains Mono", "JetBrainsMono-Bold.woff2", "700"),
+];
+
+/// Bibliotecas e fontes que o driver de curvas injeta no `<head>` (caminhos absolutos).
+#[derive(Clone, Debug, Default)]
+pub struct LibsCurvas {
+    pub gsap: Option<PathBuf>,
+    pub katex: Option<PathBuf>,
+    pub fontes: Option<PathBuf>,
+}
+
+impl LibsCurvas {
+    /// `find_lib` e `find_fonts_dir` do original, a partir da pasta `dist`.
+    pub fn achar(dist: &Path) -> Self {
+        let lib = |rel: &str| {
+            [dist.join(rel), dist.join("compositions").join(rel)]
+                .into_iter()
+                .find(|c| c.is_file())
+        };
+        let fontes = [
+            dist.join("assets/fonts"),
+            dist.join("compositions/assets/fonts"),
+        ]
+        .into_iter()
+        .find(|c| c.join("NotoSansSC-Bold.woff2").is_file());
+        Self {
+            gsap: lib("gsap/gsap.min.js"),
+            katex: lib("katex/katex.min.js"),
+            fontes,
+        }
+    }
+
+    /// `headLibs()` do driver.
+    fn head(&self) -> String {
+        let mut s = String::from("<style>html,body{margin:0;padding:0;background:#fff;}</style>");
+        if let Some(dir) = &self.fontes {
+            s.push_str("<style>");
+            for (familia, arquivo, peso) in FONTES {
+                s.push_str(&format!(
+                    "@font-face{{font-family:\"{familia}\";src:url(\"{}\") format(\"woff2\");font-weight:{peso};font-display:block;}}",
+                    url_arquivo(&dir.join(arquivo))
+                ));
+            }
+            s.push_str("</style>");
+        }
+        for lib in [&self.gsap, &self.katex].into_iter().flatten() {
+            s.push_str(&format!("<script src=\"{}\"></script>", url_arquivo(lib)));
+        }
+        s
+    }
+}
+
+/// O driver Node de `check_curves_rendered.py`: mede os traços de cada cena em `dir`
+/// (compositions/) no Chrome, com `timing` = {nome do arquivo: [início, duração]}.
+pub async fn medir_curvas(dir: &Path, exe: &Path, libs: &LibsCurvas, timing: &Value) -> String {
+    let dir = match std::path::absolute(dir) {
+        Ok(d) => d,
+        Err(e) => return erro_driver(e),
+    };
+    let libs = LibsCurvas {
+        gsap: libs
+            .gsap
+            .as_deref()
+            .map(std::path::absolute)
+            .transpose()
+            .ok()
+            .flatten(),
+        katex: libs
+            .katex
+            .as_deref()
+            .map(std::path::absolute)
+            .transpose()
+            .ok()
+            .flatten(),
+        fontes: libs
+            .fontes
+            .as_deref()
+            .map(std::path::absolute)
+            .transpose()
+            .ok()
+            .flatten(),
+    };
+    let arquivos = match listar_html(&dir, CURVAS_PREFIXO) {
+        Ok(a) => a,
+        Err(msg) => return erro_driver(msg),
+    };
+    let nav = match Navegador::abrir(&OpcoesNavegador {
+        executavel: Some(exe.to_path_buf()),
+        perfil: None,
+        sem_janela: true,
+        largura: 1920,
+        altura: 1080,
+        tempo_limite: Duration::from_secs(20),
+    })
+    .await
+    {
+        Ok(n) => n,
+        Err(e) => {
+            return json!({ "__skip__": format!("chrome launch failed: {}", e) }).to_string();
+        }
+    };
+    let head = libs.head();
+    let mut resultados: Vec<Value> = Vec::new();
+    for f in &arquivos {
+        let src = match std::fs::read(dir.join(f)) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(e) => return erro_driver(e),
+        };
+        let doc = format!(
+            "<!doctype html><html><head><meta charset=\"utf-8\">{head}</head><body>{}</body></html>",
+            unwrap_fragment(&src)
+        );
+        let tmp = Temporario(dir.join(format!("{CURVAS_PREFIXO}{f}")));
+        if let Err(e) = std::fs::write(&tmp.0, doc) {
+            return erro_driver(e);
+        }
+        let aba = match nav.nova_aba().await {
+            Ok(a) => a,
+            Err(e) => return erro_driver(e),
+        };
+        if let Err(e) = aba
+            .comando(
+                "Emulation.setDeviceMetricsOverride",
+                json!({"width": 1920, "height": 1080, "deviceScaleFactor": 1, "mobile": false}),
+            )
+            .await
+        {
+            let _ = aba.fechar().await;
+            return erro_driver(e);
+        }
+        // `(timing[f] && timing[f][1]) ? timing[f][1] : null`
+        let clip = timing
+            .get(f)
+            .and_then(|t| t.get(1))
+            .filter(|d| d.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()))
+            .cloned()
+            .unwrap_or(Value::Null);
+        let chamada = format!("({})({CURVAS_P}, {clip})", pagina::CURVES_RENDERED);
+        let medida = async {
+            aba.navegar(&url_arquivo(&tmp.0)).await?;
+            aba.avaliar("(async () => { try { await document.fonts.ready; } catch(e) {} })()")
+                .await?;
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            aba.avaliar(&chamada).await
+        }
+        .await;
+        let _ = aba.fechar().await;
+        drop(tmp);
+        // `rec = await page.evaluate(...); rec.file = f;` (null → TypeError → measure error).
+        resultados.push(match medida {
+            Ok(Value::Object(mut mapa)) => {
+                mapa.insert("file".into(), Value::String(f.clone()));
+                Value::Object(mapa)
+            }
+            Ok(Value::Null) => {
+                erro_curvas(f, "Cannot set properties of undefined (setting 'file')")
+            }
+            Ok(outro) => outro,
+            Err(e) => erro_curvas(f, &e.to_string()),
+        });
+    }
+    drop(nav);
+    serde_json::to_string(&json!({ "results": resultados })).unwrap_or_default()
+}
+
+fn erro_curvas(f: &str, msg: &str) -> Value {
+    json!({ "file": f, "ok": true, "strokes": [], "skipped": format!("measure error: {msg}") })
+}
+
+/// `find_video` do original: output.mp4, final.mp4, video.mp4, ou o maior `*.mp4` de `dist`.
+pub fn achar_video(dist: &Path) -> Option<PathBuf> {
+    for nome in ["output.mp4", "final.mp4", "video.mp4"] {
+        let p = dist.join(nome);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let mut vids: Vec<(PathBuf, u64)> = std::fs::read_dir(dist)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "mp4"))
+        .map(|p| {
+            let n = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+            (p, n)
+        })
+        .collect();
+    vids.sort_by(|a, b| a.0.cmp(&b.0));
+    vids.sort_by(|a, b| b.1.cmp(&a.1));
+    vids.into_iter().next().map(|(p, _)| p)
+}
+
+/// `extract_frame(video, t)` do original: o quadro mais próximo de `t` em rgb24 1920x1080,
+/// pelo mesmo comando do ffmpeg. None se o ffmpeg falha ou devolve menos que um quadro.
+pub async fn extrair_quadro(ffmpeg: &Path, video: &Path, t: f64) -> Option<Vec<u8>> {
+    let pre = (t - 1.2).max(0.0);
+    let inner = t - pre;
+    let saida = tokio::time::timeout(
+        Duration::from_secs(120),
+        tokio::process::Command::new(ffmpeg)
+            .args(["-nostdin", "-v", "error", "-ss", &format!("{pre:.3}"), "-i"])
+            .arg(video)
+            .args([
+                "-ss",
+                &format!("{inner:.3}"),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+            ])
+            .args(["-pix_fmt", "rgb24", "-"])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    let n = 1920 * 1080 * 3;
+    (saida.stdout.len() >= n).then(|| {
+        let mut v = saida.stdout;
+        v.truncate(n);
+        v
+    })
+}
+
+/// Um quadro rgb24 1920x1080 como PNG em base64 (o formato de `quadros` do plugin).
+pub fn quadro_png_b64(rgb: &[u8]) -> Option<String> {
+    use base64::Engine as _;
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 1920, 1080);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().ok()?;
+        w.write_image_data(rgb).ok()?;
+    }
+    Some(base64::engine::general_purpose::STANDARD.encode(png))
 }
 
 #[cfg(test)]

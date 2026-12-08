@@ -65,5 +65,9 @@ required-features = ["codigo"]
 name = "edu_render_chrome"
 required-features = ["codigo", "navegador"]
 
+[[test]]
+name = "edu_curvas_chrome"
+required-features = ["codigo", "navegador"]
+
 [lints]
 workspace = true

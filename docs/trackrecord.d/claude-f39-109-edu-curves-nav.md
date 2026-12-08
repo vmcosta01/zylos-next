@@ -1,0 +1,6 @@
+### 2026-12-08 — F39.109 lote 9c (ferramenta): check_curves_rendered no `multimodal.edu_verificar_render`
+
+- ✅ `crates/zylos-ferramentas/src/edu_render.rs`: porte do driver Node do `check_curves_rendered.py` (fontes e GSAP/KaTeX injetados por file://, `timing` das cenas, a função de página original sem mudança em `edu_render/pagina.rs`), `achar_video`, `extrair_quadro` (o mesmo comando do ffmpeg) e `quadro_png_b64`.
+- ✅ A ferramenta chama o plugin duas vezes para planejar (`curves_plano`: timing e instantes dos quadros), mede no Chrome, tira os quadros com o ffmpeg e chama `check_curves_rendered`.
+- ✅ `tests/edu_curvas_chrome.rs`: a medição CDP bate com a gravação do driver Node nas cenas reais (com `ZYLOS_TESTE_GSAP` apontando para um gsap.min.js; o GSAP não entra no repositório) e a extração de quadro pelo ffmpeg funciona. Conferência manual: em 5 projetos com vídeo real (curva presente, GSAP ausente, render_plan.json, duas cenas), a saída da ferramenta foi idêntica à do script Python original.
+- ⏸️ PAUSADO 2026-12-08 17:00Z a pedido do Victor (migração da memória). Falta: revisão por outro modelo (GhostCLI caiu nos pedidos maiores à tarde), registro do código no PR #213 (revisões de curvas_amb.rs/curvas.rs pendentes), marcar #213 e este PR como prontos depois do #203.
