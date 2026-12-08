@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-873 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+875 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 64 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 5, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 544 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 546 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,7 +34,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (28)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (96)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (98)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (307)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (45)
@@ -505,6 +505,7 @@ README de cada pacote do workspace.
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu2/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu2/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu3/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu3/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_render/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_render/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti_leitor/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti_leitor/original/NOTICE.md`
@@ -570,6 +571,7 @@ README de cada pacote do workspace.
 - [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
+- [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu2/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu2/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu3/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu3/NOTICE.md`

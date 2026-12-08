@@ -89,7 +89,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F36 Lições do harness2 | 9 | 8 | 🟡 | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 27 | 5 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 12 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197 |
+| F39 Catálogo de repositórios | 95 | 12 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202 |
 | F40 Papers de harness | 13 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 🔵 | #177, #189 (#195 em rascunho) |
 | **Total** | **484** | **195** | | |
@@ -804,7 +804,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.105 | Pré-visualização e rascunho nunca "sobrevivem" por acidente a um reinício | ⬜ | — | — | — |
 | F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso | ✅ | #163 | `mesma_chave_de_operacao_nao_cria_duas_execucoes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.107 + F39.108 | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com o motivo visível | ⬜ | — | — | — |
-| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197 (#199 no lote 12) | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
+| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
 
 ### F40 — Papers de harness
 
@@ -2016,6 +2016,17 @@ com algo que orquestre, e a medição com modelo real tem de ser feita.
 - Processo: subagent-driven (GPTAstra escreve, Opus 5.5 revisa cada tarefa; Fable 5.2 audita o
   PR). Achados aplicados: injeção no juiz, corrida de escrita, segredos, falha anotada só na
   última skill lida, marca do modo manual só com os modelos prontos, pendentes nos dois modos.
+
+- 2026-12-07 — **F39.109 (plugins como ferramentas)**: os plugins portados do Qwen-MM-Plugins (lotes 1-7) passam a ser ferramentas do agente: `multimodal.utilidades`, `multimodal.legendas`, `multimodal.mhs`, `multimodal.nifti` (arquivo da pasta da execução, fatias em PNG), `multimodal.edu_verificar` (30 verificações, pasta do projeto) e `multimodal.midia_info` (ffprobe nativo + resumo do plugin core, igual ao `media_info` do Qwen). Wasm embutido, sandbox sem rede. Rascunho GPTAstra, revisão Opus 5.5 (GhostCLI), testes de reprodução das gravações (6 ok). PR #198 (sobre o #197).
+
+### 2026-12-07 — F39.109: edu2 com o html.unescape completo
+
+- ✅ `qwen-mm-edu2` (check_svg_label_on_figure) passa a usar o `src/html.rs` do `qwen-mm-edu3` (todas as entidades de `html.entities.html5` do Python 3.13), no lugar da versão com 13 entidades. 5 entradas novas com entidades na gravação; portão 100% (97 casos + 800 de fuzz). Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_edu2`.
+
+### 2026-12-08 — F39.109 lote 9: checks edu medidos no Chrome (plugin Rust)
+
+- ✅ Novo plugin `qwen-mm-edu-render` (wasm, Apache-2.0 com NOTICE): porte da lógica em volta da medição de `scene_fit`, `render_overlap`, `smooth_curve_render` e `circuit_closed` do edu-agent do Qwen-MM-Plugins, incluindo a checagem estática de circuito. Portão 100% (203 casos + 400 de fuzz), com medições gravadas em Chromium de verdade. Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_edu_render`.
+- ⏳ A medição dentro da página pelo `zylos-browser` e a ferramenta do agente vêm no PR seguinte (depende do #198).
 
 ### 2026-12-08 — Passada única na tabela-resumo e nas tabelas por fase
 

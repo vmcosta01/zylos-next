@@ -23,6 +23,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`matematica`](#matematica) | 1 |
 | [`memoria`](#memoria) | 4 |
 | [`mobile`](#mobile) | 10 |
+| [`multimodal`](#multimodal) | 6 |
 | [`navegador`](#navegador) | 8 |
 | [`orquestrador`](#orquestrador) | 4 |
 | [`plano`](#plano) | 3 |
@@ -168,6 +169,17 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `mobile.tecla` | escrita local | `aparelho`, `tecla`* | Aperta uma tecla do sistema: voltar, inicio, enter, apagar, tab, menu, recentes ou KEYCODE_*. |
 | `mobile.tela` | leitura | `aparelho`, `contendo` | Mostra a tela do celular: cada elemento com número, tipo, texto, id e centro. Use antes de tocar. |
 | `mobile.tocar` | escrita local | `aparelho`, `elemento`, `esperar`, `id`, `texto`, `x`, `y` | Toca num elemento pelo texto, id, número (de mobile.tela) ou em x e y. |
+
+## multimodal
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `multimodal.edu_verificar` | leitura | `funcao`*, `pasta` | Verificações de projetos de vídeo educativo (HyperFrames) do Qwen-MM-Plugins: legendas, KaTeX, SVG, composições e cenas. Passe a pasta do projeto em `pasta`; devolve o código de saída e o relatório. |
+| `multimodal.legendas` | leitura | `funcao`* | Lê legendas SRT/VTT e intervalos de páginas como o Qwen-MM-Plugins. |
+| `multimodal.mhs` | leitura | `funcao`* | Protocolo MHS do Qwen-MM-Plugins: normaliza resumo e metadados de dispositivo, confere leitura e escrita, monta blocos de conteúdo e segmenta. |
+| `multimodal.midia_info` | leitura | `caminho`*, `raw` | Rodando ffprobe para obter metadados de mídia, como o plugin media_info do Qwen-MM-Plugins. Passe o arquivo em `caminho`. |
+| `multimodal.nifti` | leitura | `caminho`, `funcao`* | Lê imagens médicas NIfTI (.nii, .nii.gz) da pasta da execução: metadados do cabeçalho, fatias em PNG e estatísticas de intensidade, como o plugin nifti do Qwen-MM-Plugins. Passe o arquivo em `caminho`. |
+| `multimodal.utilidades` | leitura | `funcao`* | Utilitários de imagem, tempo e grounding portados do Qwen-MM-Plugins: redimensionamento inteligente, coordenadas normalizadas, FPS dinâmico, timestamps e caixas de grounding. Argumentos com os mesmos nomes da função Python original. |
 
 ## navegador
 

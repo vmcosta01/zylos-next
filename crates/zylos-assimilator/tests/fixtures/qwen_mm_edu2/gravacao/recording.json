@@ -1753,9 +1753,104 @@
         }
       },
       "efeitos": []
+    },
+    {
+      "id": "c093",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.lbl{font-size:20px}</style><svg><text x=\"50\" y=\"50\" class=\"lbl\">Caf&eacute; &alpha;&beta;&Gamma;</text><line x1=\"0\" y1=\"48\" x2=\"300\" y2=\"48\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: label \"Café αβΓ\" has a <line> passing THROUGH it (stroke crosses the letters) → offset the label off the stroke (~18–24u away from the figure).\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c094",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.lbl{font-size:20px}</style><svg><text x=\"50\" y=\"50\" class=\"lbl\">&notit; &notin x &ampx &LongRightArrow;</text><line x1=\"0\" y1=\"200\" x2=\"300\" y2=\"200\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no label overlaps the drawing across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c095",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.lbl{font-size:20px}</style><svg><text x=\"50\" y=\"50\" class=\"lbl\">&#x1F600;&#128512;&#0;&#x110000;&#150; &nbsp&copy2</text><line x1=\"0\" y1=\"48\" x2=\"300\" y2=\"48\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: label \"😀😀��– ©2\" has a <line> passing THROUGH it (stroke crosses the letters) → offset the label off the stroke (~18–24u away from the figure).\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c096",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.lbl{font-size:20px}</style><svg><text x=\"50\" y=\"50\" class=\"lbl\">&acE;&NotEqualTilde;&fjlig;&ThickSpace; &zwj;</text><line x1=\"0\" y1=\"200\" x2=\"300\" y2=\"200\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 0,
+            "saida": "OK: no label overlaps the drawing across 1 file(s).\n"
+          }
+        }
+      },
+      "efeitos": []
+    },
+    {
+      "id": "c097",
+      "entrada": {
+        "arquivos": {
+          "index.html": "<style>.lbl{font-size:20px}</style><svg><text x=\"50\" y=\"50\" class=\"lbl\">&Aacute&aacute;&frac12;&frac14 &lang;&rang;</text><line x1=\"0\" y1=\"48\" x2=\"300\" y2=\"48\"/></svg>"
+        },
+        "funcao": "check_svg_label_on_figure"
+      },
+      "resultado": {
+        "tipo": "ok",
+        "valor": {
+          "resultado": {
+            "codigo": 1,
+            "saida": "dist/index.html:1: label \"Áá½¼ ⟨⟩\" has a <line> passing THROUGH it (stroke crosses the letters) → offset the label off the stroke (~18–24u away from the figure).\n\nFAIL: 1 label(s) overlap the drawing (文字和画图重叠).\nFIX: offset each point/vertex/curve label OUTWARD ~18–24 units, away from the shape center; never place a label on a stroke or exactly on a point/dot.\n"
+          }
+        }
+      },
+      "efeitos": []
     }
   ],
   "instaveis": [],
-  "fingerprint": "fc58c7edd59956f4",
-  "gravado_em": "2026-12-06T05:17:13.701550044+00:00"
+  "fingerprint": "707c0c935c49a9ec",
+  "gravado_em": "2026-12-07T22:38:26.719898725+00:00"
 }

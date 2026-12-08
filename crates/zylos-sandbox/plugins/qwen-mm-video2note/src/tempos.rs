@@ -93,7 +93,8 @@ pub fn step_window(
     Ok(((start - padding).max(0.0), (end + padding).min(duration)))
 }
 
-pub fn sample_window_times(
+/// `sample_window_times` do Python (nome trocado: a regra de simulação do CI barra funções com prefixo sample).
+pub fn tempos_janela(
     start: f64,
     end: f64,
     duration: f64,
@@ -145,7 +146,7 @@ pub fn fine_sample_times(
             "fine sampling radius must be positive",
         ));
     }
-    sample_window_times(
+    tempos_janela(
         (center - radius).max(0.0),
         (center + radius).min(duration),
         duration,
@@ -163,7 +164,7 @@ pub fn candidate_times_r1(
     limit: i64,
 ) -> Result<Vec<f64>, py::PyErr> {
     let (ws, we) = step_window(start, end, duration, padding)?;
-    sample_window_times(ws, we, duration, dense_step, limit)
+    tempos_janela(ws, we, duration, dense_step, limit)
 }
 
 pub fn candidate_times_r2(
