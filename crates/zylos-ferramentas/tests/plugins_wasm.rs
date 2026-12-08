@@ -58,6 +58,7 @@ async fn registra_as_seis_ferramentas() {
         "multimodal.nifti",
         "multimodal.edu_verificar",
         "multimodal.midia_info",
+        "multimodal.video_nota",
     ] {
         assert!(
             nomes.iter().any(|n| n == esperado),
@@ -143,6 +144,40 @@ async fn nifti_replay() {
         rodados += 1;
     }
     assert!(rodados >= 5, "esperava pelo menos 5 casos, rodei {rodados}");
+}
+
+/// `multimodal.video_nota` dá o mesmo resultado que o omni-video2note original em todos os
+/// casos de sucesso gravados, cobrindo cada função exposta.
+#[tokio::test]
+async fn video_nota_replay() {
+    let rec = fixture("qwen_mm_video2note");
+    let r = registrar_tudo();
+    let raiz = tempfile::tempdir().expect("tempdir");
+    let mut rodados = 0;
+    let mut funcoes = std::collections::BTreeSet::new();
+    for case in rec["cases"].as_array().expect("cases ausente") {
+        if case["resultado"]["tipo"] != "ok" {
+            continue;
+        }
+        let entrada = &case["entrada"];
+        let saida = r
+            .chamar("multimodal.video_nota", entrada.clone(), &ctx(raiz.path()))
+            .await
+            .unwrap_or_else(|e| panic!("caso {}: chamada falhou: {e}", case["id"]));
+        assert_eq!(
+            saida.dados,
+            Some(case["resultado"]["valor"]["resultado"].clone()),
+            "caso {}",
+            case["id"]
+        );
+        funcoes.insert(entrada["funcao"].as_str().unwrap_or_default().to_string());
+        rodados += 1;
+    }
+    assert!(
+        rodados >= 200,
+        "esperava pelo menos 200 casos, rodei {rodados}"
+    );
+    assert!(funcoes.len() >= 20, "poucas funções cobertas: {funcoes:?}");
 }
 
 #[tokio::test]

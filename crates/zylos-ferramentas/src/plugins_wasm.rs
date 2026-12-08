@@ -498,6 +498,10 @@ static EDU: Pacote = Pacote::novo(
     "qwen-mm-edu",
     include_bytes!("../../zylos-sandbox/tests/plugins/qwen-mm-edu.wasm"),
 );
+static VIDEO2NOTE: Pacote = Pacote::novo(
+    "qwen-mm-video2note",
+    include_bytes!("../../zylos-sandbox/tests/plugins/qwen-mm-video2note.wasm"),
+);
 static EDU2: Pacote = Pacote::novo(
     "qwen-mm-edu2",
     include_bytes!("../../zylos-sandbox/tests/plugins/qwen-mm-edu2.wasm"),
@@ -518,6 +522,38 @@ const SHARED_FNS: &[&str] = &[
 ];
 
 const CORE_TEXTO_FNS: &[&str] = &["parse_srt", "parse_vtt", "parse_pages"];
+
+/// Partes puras do omni-video2note (lote 8): amostragem de quadros, quase-duplicatas,
+/// limpeza da resposta do modelo Omni e montagem da nota. Rede, ffmpeg e disco ficam no zylos.
+const VIDEO2NOTE_FNS: &[&str] = &[
+    "rate",
+    "bounded_time",
+    "uniform_anchor_times",
+    "step_window",
+    "sample_window_times",
+    "fine_sample_times",
+    "candidate_times_r1",
+    "candidate_times_r2",
+    "hamming_distance",
+    "histogram_similarity",
+    "entropy",
+    "are_near_duplicates",
+    "has_cjk",
+    "section_labels",
+    "all_text",
+    "plain_evidence",
+    "recover_json_object",
+    "json_payload",
+    "normalize_understanding",
+    "normalize_understanding_payload",
+    "normalize_schema_payload",
+    "validar",
+    "build_document",
+    "coerce_score",
+    "clean_fact",
+    "unique_text",
+    "deduplicate_events",
+];
 
 const MHS_FNS: &[&str] = &[
     "normalize_device_summary",
@@ -749,6 +785,12 @@ pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
                 .chain(EDU3_FNS.iter().map(|f| (*f, &EDU3)))
                 .collect(),
             ModoArquivo::Pasta,
+        )),
+        Arc::new(FerramentaPlugin::nova(
+            "multimodal.video_nota",
+            "Partes puras do omni-video2note do Qwen-MM-Plugins: escolhe os instantes de quadro a amostrar, compara quadros (hash, histograma, entropia) para descartar quase-duplicatas, limpa e normaliza a resposta JSON do modelo de vídeo, remove eventos repetidos e monta a nota final em Markdown. Argumentos com os mesmos nomes da função Python original.",
+            VIDEO2NOTE_FNS.iter().map(|f| (*f, &VIDEO2NOTE)).collect(),
+            ModoArquivo::Nenhum,
         )),
         Arc::new(MidiaInfo::nova()),
     ]
