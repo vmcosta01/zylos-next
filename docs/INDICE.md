@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-875 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+876 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 64 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 5, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 546 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 547 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (28)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (98)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (307)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (308)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (45)
 - [Outros documentos](#outros-documentos) (15)
@@ -797,6 +797,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Codex (openai/codex): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/codex-report.md) · `docs/reverse-engineering/codex-report.md`
 - [Comparação do zylos com a nova leva de concorrentes (2026-12-01)](reverse-engineering/comparacao-zylos-2026-12-01.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`
 - [Comparação do zylos com a rodada de concorrentes de 2026-12-02](reverse-engineering/comparacao-zylos-2026-12-02.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`
+- [Projetos do Claude × zylos (2026-12-08)](reverse-engineering/conversas-claude-2026-12-08.md) · `docs/reverse-engineering/conversas-claude-2026-12-08.md`
 - [crewAI: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/crewai-report.md) · `docs/reverse-engineering/crewai-report.md`
 - [Relatório de engenharia reversa por leitura: joschonarth/crm-system](reverse-engineering/crm-system-report.md) · `docs/reverse-engineering/crm-system-report.md`
 - [Engenharia Reversa: langchain-ai/deepagents](reverse-engineering/deepagents-report.md) · `docs/reverse-engineering/deepagents-report.md`

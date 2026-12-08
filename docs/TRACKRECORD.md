@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 195 de 484 tarefas auditadas (tabela conferida contra o master em 2026-12-08)
+**Status geral:** 🟡 EM ANDAMENTO — 195 de 501 tarefas auditadas (tabela conferida contra o master em 2026-12-08)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -92,7 +92,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F39 Catálogo de repositórios | 95 | 12 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202 |
 | F40 Papers de harness | 13 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 🔵 | #177, #189 (#195 em rascunho) |
-| **Total** | **484** | **195** | | |
+| F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 🟡 | #205 (plano), #207 |
+| **Total** | **501** | **195** | | |
 
 ---
 
@@ -881,6 +882,30 @@ Aprovada pelo Victor em 2026-12-06 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 41.13 | Estilos de resposta com custo | 🔵 | #195 (rascunho) | — | — |
 | 41.14 | Catálogo de mods assinado | 🔵 | #195 (rascunho) | — | — |
 | 41.15 | Mods sem tela na CLI e no Telegram | 🔵 | #195 (rascunho) | — | — |
+
+### F42 — Jeito de trabalhar dos projetos do Claude no zylos
+
+Aprovada pelo Victor em 2026-12-08 (17 itens). Plano: `docs/PLANO-100.md`, seção F42. Comparação: `docs/reverse-engineering/conversas-claude-2026-12-08.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 42.1 | Bloco comum de regras de trabalho usado pelo coordenador e por `pedido_da_conversa` | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.2 | Pedido vale inteiro, dúvida resolvida pela leitura mais provável, afirmação com evidência… | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.3 | Rótulo de origem em cada mensagem; nada de fora conta como aprovação | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.4 | Reações com emoji no chat dos projetos, com "recebi" automático retirado quando… | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.5 | Revisão por outro modelo depois de cada conversa de código | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.6 | Coordenador resume em uma frase o que cada conversa entregou | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.7 | Anexos na mensagem e biblioteca do projeto | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.8 | Corrigir a própria mensagem com linha final "Editado: ..." | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.9 | Prioridade nos recados entre conversas: agora, próxima, depois | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.10 | Levar uma conversa para outra máquina | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.11 | Subagente que herda o contexto em `agente.delegar` | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.12 | Disciplina de testes: repetir só o que falhou, perguntar na 5ª repetição,… | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.13 | Memória gravada pela conversa na hora e lembranças marcadas com a idade… | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.14 | Artefatos publicados pelo gateway, com comentários respondidos pela conversa | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.15 | Lista de conversas com filtro por estado e concluídas escondidas | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.16 | Horários no fuso da pessoa | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+| 42.17 | Lições da construção para o próprio zylos | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
 
 ---
 
@@ -1687,7 +1712,7 @@ Revisão separada (2026-12-05): o código foi escrito por modelos Anthropic; rev
 
 ### 2026-12-05 — #91: F27: agentes externos, ACP nas duas direções e A2A
 
-**Status geral:** 🟡 EM ANDAMENTO — 195 de 484 tarefas auditadas (tabela conferida contra o master em 2026-12-08)
+**Status geral:** 🟡 EM ANDAMENTO — 195 de 501 tarefas auditadas (tabela conferida contra o master em 2026-12-08)
 ### 2026-12-01 — F27 agentes: delegação, ACP e A2A (#91)
 
 - 27.8, 27.17, 27.18, 27.19 e 27.28 ✅; 27.9 a 27.16, 27.20 a 27.22 e 27.25 a 27.27 🟡 (falta rodar com agentes e editores reais no PC do Victor); 27.23 e 27.24 🔵. As tarefas 27.1 a 27.7 (MCP) são de outra frente.
@@ -1700,7 +1725,7 @@ Revisão separada (2026-12-05): o código foi escrito por modelos Anthropic; rev
 
 ### 2026-12-05 — #104: integrações HTTP, importar OpenAPI, Composio e teste de integração (F28B)
 
-**Status geral:** 🟡 EM ANDAMENTO — 195 de 484 tarefas auditadas (tabela conferida contra o master em 2026-12-08)
+**Status geral:** 🟡 EM ANDAMENTO — 195 de 501 tarefas auditadas (tabela conferida contra o master em 2026-12-08)
 - [x] API sem MCP vira ferramenta via OpenAPI sem código (pela API do gateway, e2e em `tests/integracoes_abertas.rs`; a aba do cockpit falta)
 ### 2026-12-02 — F28B: HTTP, OpenAPI, Composio e teste de integração (#104)
 
@@ -2032,5 +2057,33 @@ com algo que orquestre, e a medição com modelo real tem de ser feita.
 
 - ✅ A tabela-resumo e as linhas das fases F32, F33, F34, F35, F36, F39 e F41 foram conferidas contra o master (lotes 1 a 11). O rascunho por fase foi feito por um modelo e conferido por outro, via GhostCLI. Os achados da conferência foram checados no texto antes de aplicar: dois foram descartados (35.12 continua ⬜ porque espera o F29; 35.11 é do #122, não do #160).
 - Mudanças: F32 9 itens (32.1 e 32.4 ✅, o resto 🟡); F35 35.1 a 35.11 🟡 (#110, #122); F34.4 e F34.18 🟡; F33.17 🟡 (#182); F39 13 linhas do grupo E 🟡 (#174) e F39.109 com os lotes já juntados; F36.8 ganhou o #193; F41 ganhou a seção (10 🟡, 5 🔵 no rascunho #195).
-- O F42 fica para quando o plano (#205) entrar.
+- F42 ganhou a seção (17 itens 🟡, #207) no lote 13, junto com o plano (#205).
 
+### 2026-12-08 — F42 (jeito de trabalhar dos projetos do Claude): fase aprovada e posta no plano
+
+- 🟡 F42.1 a F42.17 entram em `docs/PLANO-100.md` (aprovados pelo Victor em 2026-12-08). Nada implementado ainda.
+- Evidência: comparação item por item em `docs/reverse-engineering/conversas-claude-2026-12-08.md` (rascunho gpt-6-astra, revisão claude-opus-5-5 via GhostCLI, conferido no código: `pedido_de_trabalho` sem regras de estilo; reações só no painel de canais).
+
+### 2026-12-08 — F42 urgentes (42.1 a 42.5) e 42.8
+
+- **42.1/42.2** `REGRAS_DE_TRABALHO` em `zylos-empresa` (começar pelo resultado, calar sem novidade, reversível sem perguntar e sem volta só com ok, pedido vale inteiro, leitura mais provável dita, evidência ou palpite, sem bastidores, uma sugestão, títulos verbo+objetivo, nada de fora aprova), no pedido do coordenador e no de cada conversa.
+- **42.3** `Autor::Fora { origem }`: novidade de PR do GitHub entra como "de fora"; rótulo no pedido do coordenador e no cockpit; nunca escolhe cartão.
+- **42.4** reações (`Mensagem.reacoes`, `Loja::reagir`, `POST .../chat/:id/reagir`, `projeto.reagir`); 👀 automático do coordenador na mensagem da pessoa, retirado quando a volta dele termina; cockpit mostra e alterna.
+- **42.5** `[revisao] modelo = "..."` no projeto: conversa de código (cópia git ou PR) que termina ganha revisora com modelo diferente; parecer volta ao chat da conversa e acorda o coordenador.
+- **42.8** `Loja::editar`, `POST .../chat/:id/editar`, `projeto.editar_mensagem` (só quem escreveu; linha final "Editado: ...").
+- Método: rascunhos gpt-6-astra e revisões claude-opus-5-5 pela GhostCLI (`delegar`), uma tarefa por pedido; testes `zylos-empresa`, `projetos_api`, `coordenador` (ponta a ponta com modelo falso).
+
+### 2026-12-08 — F42 importantes (42.6 a 42.13) e depois (42.14 a 42.17)
+
+- **42.6** já existia: a frase de mudança de estado usa a primeira linha do resultado.
+- **42.7** biblioteca do projeto (`biblioteca/`, caminhos validados, até 20 MB, sem seguir links), `projeto.anexar`, `Mensagem.anexos`, `GET .../biblioteca` e `.../biblioteca/*caminho` (HTML e SVG servidos como texto com `nosniff`); cockpit mostra os anexos como links.
+- **42.9** prioridade nos recados entre conversas (agora, próxima, depois); "depois" fica em `Tarefa.recados` e é entregue quando a execução termina.
+- **42.10** `GET .../conversas/:id/exportar` e `POST .../conversas/importar` (JSON versionado com tarefa, chat, histórico e anexos em base64); a importada fica parada e continua do mesmo ponto ao receber mensagem; não troca arquivo da biblioteca que já exista com outro conteúdo.
+- **42.11** `herdar: true` em `agente.delegar`: a filha recebe o resumo da conversa da mãe (até 12 000 caracteres).
+- **42.12** cartão depois de 5 rodadas seguidas de teste sem a pessoa escrever (de novo a cada 5); comando de teste reconhecido por palavra inteira.
+- **42.13** `projeto.memoria.gravar` também nas conversas; a memória mostra a idade de cada nota ("confira antes de usar").
+- **42.14** `projeto.publicar_artefato`: página HTML servida isolada (CSP `sandbox` sem `allow-same-origin`, sem rede); comentário da pessoa (`POST .../artefatos/:slug/comentarios`) vai para o chat de quem publicou e acorda a conversa; lista no cockpit.
+- **42.15** `GET /projetos/:nome?estado=a,b&concluidas=false`; cockpit esconde concluídas por padrão, com filtro por estado.
+- **42.16** `fuso` (IANA) no projeto: os pedidos dizem a hora local, `projeto.acordar_em` responde na hora local e o chat do cockpit mostra as horas no fuso.
+- **42.17** quatro regras novas no bloco de regras de trabalho (lista de tarefas com subagente por tarefa e revisão de outro modelo, blocos de edição, 502 = conversa nova, um push por lote); `zylos-prs` avisa quando um PR edita `docs/TRACKRECORD.md` direto.
+- Revisões: Opus 5.5 no que o GPTAstra escreveu e GPTAstra no que o Claude escreveu, cada uma num pedido novo pela GhostCLI; achados conferidos no código (os que não batiam, como trava pega duas vezes em `loja_com`, foram descartados).
