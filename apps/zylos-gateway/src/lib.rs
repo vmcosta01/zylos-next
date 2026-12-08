@@ -96,6 +96,7 @@ pub mod security_headers;
 pub mod segredos_operador;
 pub mod sentinel_api;
 pub mod sentinel_runtime;
+pub mod simplificacao;
 pub mod skills_api;
 pub mod soar_api;
 pub mod spaces_api;

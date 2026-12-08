@@ -76,6 +76,10 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/revisao [baixo|medio|alto|maximo] [corrigir] [comentar] [alvo]",
         "revisão de código; de alto para cima, cada achado é conferido por outro verificador",
     ),
+    (
+        "/simplificar [sugerir] [profundo] [alvo]",
+        "simplifica o código que mudou sem mudar o que ele faz; testes antes e depois, desfaz o que quebrar",
+    ),
 ];
 
 /// Texto do `/ajuda`, com os comandos do usuário (nome e descrição) no fim.

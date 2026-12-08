@@ -2750,6 +2750,24 @@ async fn revisao_vira_o_roteiro_com_verificacao() {
     );
 }
 
+#[tokio::test]
+async fn simplificar_vira_o_roteiro_com_prova() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/simplificar profundo src/lib.rs").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("simplificador-codigo")
+            && tarefa.contains("verificador-simplificacao")
+            && tarefa.contains("src/lib.rs")
+            && tarefa.contains("testes.rodar")
+            && tarefa.contains("ANTES de editar")
+            && tarefa.contains("desfaça")
+            && !tarefa.starts_with("/simplificar"),
+        "{tarefa}"
+    );
+}
+
 /// F37.27: interruptores da conversa desligam grupos de ferramentas e ligam a pesquisa
 /// profunda; pesquisa sem web é recusada.
 #[tokio::test]

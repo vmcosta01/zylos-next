@@ -886,6 +886,29 @@ que é do zylos). Sem alvo, revisa as mudanças atuais do repositório.
 `revisor-codigo` e `verificador-achado` são papéis embutidos (só leitura; o verificador também
 roda testes). Um arquivo `agentes/revisor-codigo.md` do bot ou da casa os substitui.
 
+## Simplificação de código sob pedido (/simplificar)
+
+`/simplificar [sugerir] [profundo] [alvo]` (ou `/simplifique`, `/simplify`) no chat, em
+`zylos -p "/simplificar"` ou num canal. É a versão zylos do agente
+[code-simplifier](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier)
+da Anthropic (Apache-2.0): deixa o código que mudou mais claro e mais simples sem mudar o que ele
+faz, seguindo as regras do projeto (`ZYLOS.md`, `AGENTS.md` ou `CLAUDE.md`) e o estilo do código
+em volta. O gateway troca o comando por um roteiro:
+
+1. Escopo: sem alvo, só o que mudou agora no repositório (`git.status` e `git.diff`).
+2. Linha de base: roda os testes antes e guarda o texto atual de cada arquivo que vai mexer.
+3. Simplificação pelo papel embutido `simplificador-codigo` (no modo `profundo`, um por arquivo).
+4. Prova: roda os testes de novo; o que fizer cair um teste que passava volta ao texto guardado,
+   sem tocar no que a pessoa tinha mudado.
+5. No modo `profundo`, cada arquivo vai a um `verificador-simplificacao`, que não foi quem
+   simplificou e compara o antes guardado com o depois; o que voltar `MUDOU` é desfeito.
+6. Relatório: arquivo, o que foi simplificado, linhas antes e depois, testes e o que foi desfeito.
+
+`sugerir` só propõe: usa o papel `propositor-simplificacao`, que não tem ferramentas de edição, e
+não roda testes. O que o zylos faz a mais que o original: prova por testes, desfaz sozinho o que
+quebrar e, no modo profundo, um verificador independente. Um arquivo
+`agentes/simplificador-codigo.md` do bot ou da casa substitui o papel embutido.
+
 ## Eventos de fora na execução (F37.19)
 
 Uma execução em andamento pode receber notícias de fora sem parar:

@@ -3350,8 +3350,12 @@ async fn post_executar(
             )
         }
     };
-    // F37.17: `/revisao ...` vira o roteiro da revisão de código.
-    let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
+    // F37.17: `/revisao ...` vira o roteiro da revisão de código; `/simplificar ...` vira o
+    // roteiro da simplificação. Os dois só casam com o comando na primeira palavra, então o
+    // roteiro de um não vira o outro.
+    let tarefa = interruptores.tarefa(crate::revisao::expandir(crate::simplificacao::expandir(
+        tarefa,
+    )));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
         Ok(t) => t,
         Err(motivo) => {
