@@ -248,6 +248,67 @@ pub(crate) fn postar(
     Ok(m)
 }
 
+/// Põe ou tira uma reação e avisa quem está no SSE.
+pub(crate) fn reagir(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+    id: u64,
+    emoji: &str,
+    autor: Autor,
+    tirar: bool,
+) -> Result<Mensagem, String> {
+    let loja = st.empresas.do_tenant(tenant);
+    let m = loja.reagir(nome, id, emoji, autor, tirar)?;
+    publicar(st, tenant, nome, "mensagem", json!(m));
+    Ok(m)
+}
+
+/// Corrige uma mensagem e avisa quem está no SSE.
+pub(crate) fn editar(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+    id: u64,
+    autor: &Autor,
+    texto: &str,
+    nota: &str,
+) -> Result<Mensagem, String> {
+    let loja = st.empresas.do_tenant(tenant);
+    let m = loja.editar(nome, id, autor, texto, nota)?;
+    publicar(st, tenant, nome, "mensagem", json!(m));
+    Ok(m)
+}
+
+/// Tira o 👀 (recebi) do coordenador nas mensagens do chat principal que
+/// ele mesmo respondeu.
+async fn tirar_recebi(p: &Projeto) {
+    let recebi = zylos_empresa::projeto::RECEBI;
+    let _g = p.st.empresas.trava.lock().await;
+    let loja = p.st.empresas.do_tenant(&p.quem.tenant);
+    let ids: Vec<u64> = loja
+        .chat(&p.nome, Some(None))
+        .into_iter()
+        .filter(|m| {
+            m.reacoes
+                .iter()
+                .any(|r| r.emoji == recebi && r.autor == Autor::Coordenador)
+        })
+        .map(|m| m.id)
+        .collect();
+    for id in ids {
+        let _ = reagir(
+            &p.st,
+            &p.quem.tenant,
+            &p.nome,
+            id,
+            recebi,
+            Autor::Coordenador,
+            true,
+        );
+    }
+}
+
 // ---------------------------------------------------------------------------
 // O laço do coordenador
 // ---------------------------------------------------------------------------
@@ -471,9 +532,13 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
     match (fim.estado, fim.resposta.as_deref().map(str::trim)) {
         (EstadoExecucao::Concluida, Some(r)) if !r.is_empty() && r != SEM_RESPOSTA => {
             let _ = p.postar(Autor::Coordenador, r, None, None);
+            tirar_recebi(p).await;
             Ok(())
         }
-        (EstadoExecucao::Concluida, _) => Ok(()),
+        (EstadoExecucao::Concluida, _) => {
+            tirar_recebi(p).await;
+            Ok(())
+        }
         (estado, _) => {
             let motivo = fim.erro.clone().unwrap_or_else(|| format!("{estado:?}"));
             let m = format!("O coordenador não terminou: {motivo}");
@@ -1751,6 +1816,46 @@ enum Acao {
     SugerirConector,
     Registrar,
     BuscarRegistro,
+    Reagir,
+    EditarMensagem,
+}
+
+fn def_reagir() -> DefFerramenta {
+    (
+        Acao::Reagir,
+        "projeto.reagir",
+        "Põe ou tira uma reação com emoji numa mensagem do chat do projeto (👀 recebi, 👍 ok, ✅ feito). Use no lugar de uma mensagem quando só precisa mostrar que viu.",
+        json!({
+            "type": "object",
+            "properties": {
+                "mensagem": {"type": "integer", "minimum": 1},
+                "emoji": {"type": "string", "minLength": 1, "maxLength": 16},
+                "tirar": {"type": "boolean"}
+            },
+            "required": ["mensagem", "emoji"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+}
+
+fn def_editar_mensagem() -> DefFerramenta {
+    (
+        Acao::EditarMensagem,
+        "projeto.editar_mensagem",
+        "Corrige uma mensagem sua que ficou errada (fato errado, link quebrado). Não use para dar novidade: para isso mande outra mensagem. A mensagem ganha no fim a linha 'Editado: <nota>'.",
+        json!({
+            "type": "object",
+            "properties": {
+                "mensagem": {"type": "integer", "minimum": 1},
+                "texto": {"type": "string", "minLength": 1, "maxLength": 8000},
+                "nota": {"type": "string", "minLength": 1, "maxLength": 200}
+            },
+            "required": ["mensagem", "texto", "nota"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
 }
 
 struct FerramentaProjeto {
@@ -1795,6 +1900,8 @@ fn def_listar_conversas() -> DefFerramenta {
 pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn Ferramenta>> {
     let defs = vec![
         def_listar_conversas(),
+        def_reagir(),
+        def_editar_mensagem(),
         (
             Acao::FalarComCoordenador,
             "projeto.falar_com_coordenador",
@@ -2169,6 +2276,8 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         ),
         def_conectores(),
         def_sugerir_conector(),
+        def_reagir(),
+        def_editar_mensagem(),
         def_registrar(),
         def_buscar_registro(),
     ];
@@ -2448,6 +2557,52 @@ impl FerramentaProjeto {
                 Ok(Saida::texto(
                     "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
                 ))
+            }
+            Acao::Reagir => {
+                let id = a
+                    .get("mensagem")
+                    .and_then(Value::as_u64)
+                    .filter(|i| *i >= 1)
+                    .ok_or_else(|| {
+                        ErroFerramenta::ArgumentosInvalidos(
+                            "campo 'mensagem' deve ser um id >= 1".into(),
+                        )
+                    })?;
+                let emoji = texto_arg(&a, "emoji");
+                let tirar = a.get("tirar").and_then(Value::as_bool).unwrap_or(false);
+                let autor = self
+                    .de
+                    .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
+                let _g = p.st.empresas.trava.lock().await;
+                match reagir(&p.st, &p.quem.tenant, &p.nome, id, emoji, autor, tirar) {
+                    Ok(_) => Ok(Saida::texto(if tirar {
+                        "Reação tirada."
+                    } else {
+                        "Reação posta."
+                    })),
+                    Err(m) => Err(ErroFerramenta::falhou(m)),
+                }
+            }
+            Acao::EditarMensagem => {
+                let id = a
+                    .get("mensagem")
+                    .and_then(Value::as_u64)
+                    .filter(|i| *i >= 1)
+                    .ok_or_else(|| {
+                        ErroFerramenta::ArgumentosInvalidos(
+                            "campo 'mensagem' deve ser um id >= 1".into(),
+                        )
+                    })?;
+                let texto = texto_arg(&a, "texto");
+                let nota = texto_arg(&a, "nota");
+                let autor = self
+                    .de
+                    .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
+                let _g = p.st.empresas.trava.lock().await;
+                match editar(&p.st, &p.quem.tenant, &p.nome, id, &autor, texto, nota) {
+                    Ok(_) => Ok(Saida::texto("Mensagem corrigida.")),
+                    Err(m) => Err(ErroFerramenta::falhou(m)),
+                }
             }
             Acao::Registrar => {
                 let tipo = zylos_empresa::registro::TipoRegistro::de_texto(texto_arg(&a, "tipo"))

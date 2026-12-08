@@ -215,6 +215,64 @@ async fn projeto_mostra_conversas_com_estado_e_cartoes() {
 }
 
 #[tokio::test]
+async fn reacoes_recebi_e_correcao_no_chat() {
+    // F42 42.4 e 42.8: o coordenador marca 👀 ao receber; a pessoa reage e corrige a sua.
+    let (_d, app) = montar();
+    criar(&app).await;
+    let (s, m) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Publica amanhã."})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{m}");
+    let id = m["id"].as_u64().unwrap();
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/chat", None).await;
+    assert_eq!(v["mensagens"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        v["mensagens"][0]["reacoes"],
+        json!([{"emoji": "👀", "autor": {"tipo": "coordenador"}}])
+    );
+    let url = format!("/api/v1/projetos/site/chat/{id}/reagir");
+    let (s, r) = pedir(&app, Method::POST, &url, Some(json!({"emoji": "👍"}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["reacoes"].as_array().unwrap().len(), 2);
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        &url,
+        Some(json!({"emoji": "👍", "tirar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["reacoes"].as_array().unwrap().len(), 1);
+    let (s, _) = pedir(&app, Method::POST, &url, Some(json!({"emoji": "ok"}))).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat/99/reagir",
+        Some(json!({"emoji": "👍"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/chat/{id}/editar"),
+        Some(json!({"texto": "Publica sexta.", "nota": "data corrigida"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["texto"], "Publica sexta.\n\n_Editado: data corrigida_");
+    assert!(r["editada_em"].is_string());
+    let (_, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/chat", None).await;
+    assert_eq!(v["mensagens"].as_array().unwrap().len(), 1);
+    assert_eq!(v["mensagens"][0]["texto"], r["texto"]);
+}
+
+#[tokio::test]
 async fn chat_separa_principal_e_conversas() {
     let (_d, app) = montar();
     let t = criar(&app).await;

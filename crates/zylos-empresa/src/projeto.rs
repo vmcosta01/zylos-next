@@ -981,7 +981,6 @@ impl Loja {
         if texto.trim().is_empty() && cartao.is_none() {
             return Err("mensagem vazia".into());
         }
-        let p = self.arquivo(nome, "chat.jsonl")?;
         let id = self.chat(nome, None).last().map(|m| m.id).unwrap_or(0) + 1;
         let m = Mensagem {
             id,

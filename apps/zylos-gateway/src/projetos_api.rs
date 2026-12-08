@@ -55,6 +55,8 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos", get(get_lista))
         .route("/projetos/:nome", get(get_projeto))
         .route("/projetos/:nome/chat", get(get_chat).post(post_chat))
+        .route("/projetos/:nome/chat/:id/reagir", post(post_reagir))
+        .route("/projetos/:nome/chat/:id/editar", post(post_editar))
         .route(
             "/projetos/:nome/cartoes",
             get(get_cartoes).post(post_cartao),
@@ -286,6 +288,65 @@ struct NovaMensagem {
     conversa: Option<u64>,
 }
 
+#[derive(Deserialize)]
+struct NovaReacao {
+    emoji: String,
+    #[serde(default)]
+    tirar: bool,
+}
+
+#[derive(Deserialize)]
+struct Correcao {
+    texto: String,
+    nota: String,
+}
+
+async fn post_reagir(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(p): Json<NovaReacao>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("reagir no chat dos projetos");
+    }
+    let _g = st.empresas.trava.lock().await;
+    let r = loja_com(&st, &quem, &nome).and_then(|_| {
+        let autor = Autor::Pessoa {
+            nome: quem.dono.clone(),
+        };
+        coordenador::reagir(&st, &quem.tenant, &nome, id, &p.emoji, autor, p.tirar)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "reacao-invalida", m))
+    });
+    match r {
+        Ok(m) => ok(json!(m)),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn post_editar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(p): Json<Correcao>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("corrigir mensagens dos projetos");
+    }
+    let _g = st.empresas.trava.lock().await;
+    let r = loja_com(&st, &quem, &nome).and_then(|_| {
+        let autor = Autor::Pessoa {
+            nome: quem.dono.clone(),
+        };
+        coordenador::editar(&st, &quem.tenant, &nome, id, &autor, &p.texto, &p.nota)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "correcao-invalida", m))
+    });
+    match r {
+        Ok(m) => ok(json!(m)),
+        Err(e) => resposta_erro(e),
+    }
+}
+
 async fn post_chat(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -313,6 +374,19 @@ async fn post_chat(
         };
         coordenador::postar(&st, &quem.tenant, &nome, autor, &p.texto, p.conversa, None)
             .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "mensagem-invalida", m))
+            .inspect(|m| {
+                if p.conversa.is_none() {
+                    let _ = coordenador::reagir(
+                        &st,
+                        &quem.tenant,
+                        &nome,
+                        m.id,
+                        zylos_empresa::projeto::RECEBI,
+                        Autor::Coordenador,
+                        false,
+                    );
+                }
+            })
     });
     let m = match r {
         Ok(m) => m,
