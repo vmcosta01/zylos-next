@@ -100,6 +100,7 @@ pub fn nome_do_autor(autor: &Value) -> String {
             "Conversation #{}",
             autor["tarefa"].as_u64().unwrap_or(0)
         ),
+        Some("fora") => crate::tf!("De fora ({})", "External ({})", txt(&autor["origem"])),
         _ => "zylos".into(),
     }
 }
@@ -738,6 +739,10 @@ mod tests {
             "Conversa #7"
         );
         assert_eq!(nome_do_autor(&json!({"tipo": "sistema"})), "zylos");
+        assert_eq!(
+            nome_do_autor(&json!({"tipo": "fora", "origem": "github"})),
+            "De fora (github)"
+        );
     }
 
     #[test]

@@ -1516,7 +1516,14 @@ async fn olhar_pr(p: &Arc<Projeto>, id: u64, pr: PrConversa, agora: &str) {
         return;
     };
     let texto = format!("PR #{}: {novidade}.", pr.numero);
-    let _ = p.postar(Autor::Sistema, &texto, Some(id), None);
+    let _ = p.postar(
+        Autor::Fora {
+            origem: "github".into(),
+        },
+        &texto,
+        Some(id),
+        None,
+    );
     if rodando(&p.st, &t) {
         orientar_conversa(&p.st, &t, &format!("do projeto: o seu {texto}"));
     }

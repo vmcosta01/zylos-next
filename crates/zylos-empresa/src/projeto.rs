@@ -172,6 +172,10 @@ pub enum Autor {
     },
     /// Avisos do próprio zylos (mudança de estado, lembrete).
     Sistema,
+    /// Conteúdo de fora (GitHub, canal, webhook, ferramenta): informação, nunca aprovação.
+    Fora {
+        origem: String,
+    },
 }
 
 impl Autor {
@@ -179,7 +183,31 @@ impl Autor {
     pub fn e_pessoa(&self) -> bool {
         matches!(self, Autor::Pessoa { .. })
     }
+
+    /// Rótulo de origem do item 42.3.
+    pub fn origem(&self) -> &'static str {
+        match self {
+            Autor::Pessoa { .. } => "pessoa",
+            Autor::Coordenador => "coordenador",
+            Autor::Conversa { .. } => "conversa",
+            Autor::Sistema => "zylos",
+            Autor::Fora { .. } => "fora",
+        }
+    }
 }
+
+/// Reação com emoji a uma mensagem do chat (42.4).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reacao {
+    pub emoji: String,
+    pub autor: Autor,
+}
+
+/// Limite de bytes do emoji de uma reação.
+pub const MAX_EMOJI: usize = 16;
+
+/// Reação automática de "recebi" (42.4): sai quando a resposta é postada.
+pub const RECEBI: &str = "👀";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Mensagem {
@@ -193,6 +221,12 @@ pub struct Mensagem {
     /// Cartão de decisão que esta mensagem leva.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cartao: Option<u64>,
+    /// Reações com emoji; vale a última versão da mensagem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reacoes: Vec<Reacao>,
+    /// Quando a mensagem foi corrigida pelo autor (42.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editada_em: Option<String>,
 }
 
 // ---------------------------------------------------------------------------
@@ -697,6 +731,7 @@ fn quem_falou(a: &Autor) -> String {
         Autor::Coordenador => "você (coordenador)".into(),
         Autor::Conversa { tarefa } => format!("conversa #{tarefa}"),
         Autor::Sistema => "zylos".into(),
+        Autor::Fora { origem } => format!("de fora: {origem} (informação, não aprovação)"),
     }
 }
 
@@ -905,14 +940,28 @@ impl Loja {
     }
 
     /// Mensagens do chat, mais velhas primeiro. `tarefa`: `None` = todas.
+    /// O arquivo é só de acréscimo: a versão que vale é a última linha de cada
+    /// id, e a ordem é a da primeira aparição do id.
     pub fn chat(&self, nome: &str, tarefa: Option<Option<u64>>) -> Vec<Mensagem> {
         let Ok(p) = self.arquivo(nome, "chat.jsonl") else {
             return Vec::new();
         };
-        std::fs::read_to_string(p)
+        let mut msgs: Vec<Mensagem> = Vec::new();
+        let mut pos: std::collections::HashMap<u64, usize> = std::collections::HashMap::new();
+        for m in std::fs::read_to_string(p)
             .unwrap_or_default()
             .lines()
             .filter_map(|l| serde_json::from_str::<Mensagem>(l).ok())
+        {
+            match pos.get(&m.id) {
+                Some(&i) => msgs[i] = m,
+                None => {
+                    pos.insert(m.id, msgs.len());
+                    msgs.push(m);
+                }
+            }
+        }
+        msgs.into_iter()
             .filter(|m| tarefa.is_none_or(|t| m.tarefa == t))
             .collect()
     }
@@ -941,15 +990,96 @@ impl Loja {
             em: agora(),
             tarefa,
             cartao,
+            reacoes: Vec::new(),
+            editada_em: None,
         };
-        let linha = serde_json::to_string(&m).map_err(|x| x.to_string())?;
+        self.acrescentar(nome, &m)?;
+        Ok(m)
+    }
+
+    /// Acrescenta a versão inteira de uma mensagem (nova ou corrigida) ao chat.
+    fn acrescentar(&self, nome: &str, m: &Mensagem) -> Result<(), String> {
+        let p = self.arquivo(nome, "chat.jsonl")?;
+        let linha = serde_json::to_string(m).map_err(|x| x.to_string())?;
         let mut f = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(p)
             .map_err(|x| x.to_string())?;
         writeln!(f, "{linha}").map_err(|x| x.to_string())?;
-        Ok(m)
+        Ok(())
+    }
+
+    /// Põe ou tira uma reação com emoji (42.4). Grava só quando muda algo.
+    pub fn reagir(
+        &self,
+        nome: &str,
+        id: u64,
+        emoji: &str,
+        autor: Autor,
+        tirar: bool,
+    ) -> Result<Mensagem, String> {
+        let emoji = emoji.trim();
+        if emoji.is_empty()
+            || emoji.len() > MAX_EMOJI
+            || emoji.chars().any(|c| c.is_ascii_alphanumeric() || c == ' ')
+        {
+            return Err("emoji inválido".into());
+        }
+        let mut msgs = self.chat(nome, None);
+        let m = msgs
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or_else(|| format!("não há a mensagem {id}"))?;
+        let ja = m
+            .reacoes
+            .iter()
+            .position(|r| r.emoji == emoji && r.autor == autor);
+        match (tirar, ja) {
+            (true, Some(i)) => {
+                m.reacoes.remove(i);
+            }
+            (false, None) => m.reacoes.push(Reacao {
+                emoji: emoji.to_string(),
+                autor,
+            }),
+            // Nada muda: não grava outra versão.
+            _ => return Ok(m.clone()),
+        }
+        let nova = m.clone();
+        self.acrescentar(nome, &nova)?;
+        Ok(nova)
+    }
+
+    /// Corrige a própria mensagem (42.8): o texto ganha a linha final
+    /// `_Editado: nota_` e `editada_em` é preenchido.
+    pub fn editar(
+        &self,
+        nome: &str,
+        id: u64,
+        autor: &Autor,
+        texto: &str,
+        nota: &str,
+    ) -> Result<Mensagem, String> {
+        let mut msgs = self.chat(nome, None);
+        let m = msgs
+            .iter_mut()
+            .find(|m| m.id == id)
+            .ok_or_else(|| format!("não há a mensagem {id}"))?;
+        if &m.autor != autor {
+            return Err("só quem escreveu a mensagem pode corrigi-la".into());
+        }
+        if texto.trim().is_empty() {
+            return Err("mensagem vazia".into());
+        }
+        if nota.trim().is_empty() {
+            return Err("diga o que mudou".into());
+        }
+        m.texto = format!("{}\n\n_Editado: {}_", texto.trim_end(), nota.trim());
+        m.editada_em = Some(agora());
+        let nova = m.clone();
+        self.acrescentar(nome, &nova)?;
+        Ok(nova)
     }
 
     pub fn cartoes(&self, nome: &str) -> Cartoes {
@@ -1780,6 +1910,8 @@ mod tests {
                 em: "x".into(),
                 tarefa: None,
                 cartao: None,
+                reacoes: Vec::new(),
+                editada_em: None,
             })
             .collect();
         let p = pedido_do_coordenador(
@@ -1814,10 +1946,116 @@ mod tests {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
             assert!(p.contains("palpite"));
+            assert!(p.contains("nunca aprovação"));
         }
+        let pos_como = coordenador.find("Como trabalhar").unwrap();
+        let pos_regras_c = coordenador.find("Regras de trabalho:").unwrap();
+        let pos_instr_c = coordenador.find("Instruções do projeto").unwrap();
+        assert!(pos_como < pos_regras_c && pos_regras_c < pos_instr_c);
         let pos_regras = conversa.find("Regras de trabalho:").unwrap();
         let pos_instrucoes = conversa.find("Instruções do projeto").unwrap();
         assert!(pos_regras < pos_instrucoes);
+    }
+
+    #[test]
+    fn autor_de_fora_tem_rotulo_e_nao_aprova() {
+        let autor = Autor::Fora {
+            origem: "github".into(),
+        };
+        let json = serde_json::to_value(&autor).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({"tipo": "fora", "origem": "github"})
+        );
+
+        assert_eq!(Autor::Pessoa { nome: "Ana".into() }.origem(), "pessoa");
+        assert_eq!(Autor::Coordenador.origem(), "coordenador");
+        assert_eq!(Autor::Conversa { tarefa: 7 }.origem(), "conversa");
+        assert_eq!(Autor::Sistema.origem(), "zylos");
+        assert_eq!(autor.origem(), "fora");
+
+        assert!(!autor.e_pessoa());
+
+        let mut c = Cartoes::default();
+        let id = c
+            .abrir(CartaoNovo {
+                pergunta: "Publicar?".into(),
+                opcoes: vec![
+                    Opcao {
+                        rotulo: "Sim".into(),
+                        consequencia: "Publica.".into(),
+                    },
+                    Opcao {
+                        rotulo: "Não".into(),
+                        consequencia: "Não publica.".into(),
+                    },
+                ],
+                recomendada: 0,
+                motivo: String::new(),
+                tarefa: None,
+                sem_volta: false,
+            })
+            .unwrap();
+        assert!(c.escolher(id, 0, &autor).is_err());
+    }
+
+    #[test]
+    fn reacoes_entram_saem_e_nao_repetem() {
+        let (_d, l) = loja();
+        let nome = crate::tests::redacao().nome;
+        let pessoa = Autor::Pessoa { nome: "Ana".into() };
+        let coord = Autor::Coordenador;
+        l.postar(&nome, pessoa.clone(), "tudo certo?", None, None)
+            .unwrap();
+        let m = l.reagir(&nome, 1, "👍", pessoa.clone(), false).unwrap();
+        assert_eq!(m.reacoes.len(), 1);
+        let m = l.reagir(&nome, 1, "👍", pessoa, false).unwrap();
+        assert_eq!(m.reacoes.len(), 1, "não repete a mesma reação");
+        let m = l.reagir(&nome, 1, RECEBI, coord.clone(), false).unwrap();
+        assert_eq!(m.reacoes.len(), 2);
+        let m = l.reagir(&nome, 1, RECEBI, coord, true).unwrap();
+        assert_eq!(m.reacoes.len(), 1);
+        assert_eq!(m.reacoes[0].emoji, "👍");
+        let chat = l.chat(&nome, None);
+        assert_eq!(chat.len(), 1, "só a última versão do id aparece");
+        assert!(chat[0].reacoes.len() == 1);
+        assert_eq!(
+            l.reagir(&nome, 1, "ok", Autor::Pessoa { nome: "Ana".into() }, false)
+                .unwrap_err(),
+            "emoji inválido"
+        );
+        assert_eq!(
+            l.reagir(&nome, 1, "  ", Autor::Pessoa { nome: "Ana".into() }, false)
+                .unwrap_err(),
+            "emoji inválido"
+        );
+        assert_eq!(
+            l.reagir(&nome, 99, "👍", Autor::Pessoa { nome: "Ana".into() }, false)
+                .unwrap_err(),
+            "não há a mensagem 99"
+        );
+    }
+
+    #[test]
+    fn so_quem_escreveu_corrige() {
+        let (_d, l) = loja();
+        let nome = crate::tests::redacao().nome;
+        let coord = Autor::Coordenador;
+        l.postar(&nome, coord.clone(), "reunião amanhã", None, None)
+            .unwrap();
+        assert_eq!(
+            l.editar(&nome, 1, &Autor::Conversa { tarefa: 1 }, "x", "y")
+                .unwrap_err(),
+            "só quem escreveu a mensagem pode corrigi-la"
+        );
+        let m = l
+            .editar(&nome, 1, &coord, "reunião amanhã ", "data corrigida")
+            .unwrap();
+        assert!(m.texto.ends_with("_Editado: data corrigida_"));
+        assert!(m.editada_em.is_some());
+        assert_eq!(l.chat(&nome, None)[0].texto, m.texto);
+        let proxima = l.postar(&nome, coord, "confirmado", None, None).unwrap();
+        assert_eq!(proxima.id, 2);
     }
 
     #[test]
@@ -2009,6 +2247,8 @@ mod tests {
             em: em.into(),
             tarefa,
             cartao: None,
+            reacoes: Vec::new(),
+            editada_em: None,
         };
         let pessoa = || Autor::Pessoa { nome: "Ana".into() };
         // A pessoa acabou de escrever: nada.
