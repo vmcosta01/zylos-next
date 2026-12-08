@@ -2753,8 +2753,10 @@ impl FerramentaProjeto {
                     .map_err(ErroFerramenta::ArgumentosInvalidos)?;
                 loja.gravar_agenda(&p.nome, &ag)
                     .map_err(ErroFerramenta::falhou)?;
+                let fuso = loja.ler(&p.nome).and_then(|e| e.fuso);
+                let local = zylos_empresa::projeto::hora_local(quando, fuso.as_deref());
                 Ok(Saida::texto(format!(
-                    "Marcado (#{id}): você volta em {quando} para \"{motivo}\"."
+                    "Marcado (#{id}): você volta em {local} para \"{motivo}\"."
                 )))
             }
             Acao::Concluir => {

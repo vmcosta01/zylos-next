@@ -2364,3 +2364,4 @@ body {
 .projeto-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
 .projeto-anexos:empty { display: none; }
 .projeto-anexo { font-size: 0.85em; }
+.projeto-filtro { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }

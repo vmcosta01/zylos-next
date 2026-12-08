@@ -230,10 +230,42 @@ async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Respon
     ok(json!({"projetos": v}))
 }
 
+/// Filtro da lista de conversas (42.15). Sem nada vêm todas; `concluidas=false` esconde as
+/// concluídas e `estado` (vários separados por vírgula) fica só com esses estados.
+#[derive(Deserialize, Default)]
+struct FiltroConversas {
+    #[serde(default)]
+    estado: Option<String>,
+    #[serde(default)]
+    concluidas: Option<bool>,
+}
+
+fn filtrar_conversas(cs: &[Value], f: &FiltroConversas) -> Vec<Value> {
+    let estados: Vec<&str> = f
+        .estado
+        .as_deref()
+        .map(|e| {
+            e.split(',')
+                .map(str::trim)
+                .filter(|x| !x.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    cs.iter()
+        .filter(|c| {
+            let e = c["estado"].as_str().unwrap_or_default();
+            (f.concluidas != Some(false) || e != "concluida")
+                && (estados.is_empty() || estados.contains(&e))
+        })
+        .cloned()
+        .collect()
+}
+
 async fn get_projeto(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(nome): Path<String>,
+    Query(f): Query<FiltroConversas>,
 ) -> Response {
     let loja = st.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
@@ -244,7 +276,11 @@ async fn get_projeto(
     ok(json!({
         "projeto": e,
         "coordenador": e.chefe_geral().map(|c| c.bot.clone()),
-        "conversas": cs,
+        "conversas": filtrar_conversas(&cs, &f),
+        "deslocamento_min": zylos_empresa::projeto::deslocamento_min(
+            e.fuso.as_deref(),
+            chrono::Utc::now()
+        ),
         "contagem": contagem(&cs),
         "cartoes_abertos": cartoes.abertos(None),
         "memoria": loja.memoria(&nome),
@@ -417,15 +453,19 @@ async fn post_chat(
         // Numa conversa que já parou: ela volta a trabalhar com a mensagem.
         Some(t) => {
             let proj = Projeto::novo(&st, &quem, &nome);
-            let _ = coordenador::zerar_testes(&proj, t).await;
+            if let Err(e) = coordenador::zerar_testes(&proj, t).await {
+                tracing::warn!(conversa = t, erro = %e, "contagem de testes não zerada");
+            }
             let loja = st.empresas.do_tenant(&quem.tenant);
             let tarefa = loja.quadro(&nome).tarefa(t).cloned();
             if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(&st, x)) {
                 coordenador::orientar_conversa(&st, x, &format!("{}: {}", quem.dono, p.texto));
             }
-            let parada = tarefa
-                .as_ref()
-                .is_some_and(|x| x.execucao_id.is_some() && !coordenador::rodando(&st, x));
+            // Uma conversa importada (42.10) ainda não rodou aqui, mas tem o histórico trazido.
+            let parada = tarefa.as_ref().is_some_and(|x| {
+                (x.execucao_id.is_some() || loja.historico_importado(&nome, t).is_some())
+                    && !coordenador::rodando(&st, x)
+            });
             if parada && tokio::runtime::Handle::try_current().is_ok() {
                 let proj = Projeto::novo(&st, &quem, &nome);
                 let texto = p.texto.clone();
@@ -927,7 +967,10 @@ async fn get_arquivo_biblioteca(
             ),
             (
                 axum::http::header::CONTENT_DISPOSITION,
-                format!("inline; filename=\"{nome_arquivo}\""),
+                format!(
+                    "inline; filename=\"{}\"",
+                    nome_arquivo.replace(['"', '\\', '\r', '\n'], "_")
+                ),
             ),
         ],
         bytes,

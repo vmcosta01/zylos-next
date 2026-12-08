@@ -575,6 +575,14 @@ async fn biblioteca_lista_e_serve_sem_rodar_html() {
     )
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/biblioteca/..%2Fsite.toml",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -645,4 +653,48 @@ async fn conversa_exportada_volta_em_outro_projeto() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn lista_de_conversas_filtra_por_estado() {
+    // F42 42.15: a lista pode esconder as concluídas e ficar só com alguns estados.
+    let (_d, app) = montar();
+    let t = criar(&app).await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/empresas/site/tarefas",
+        Some(json!({"titulo": "Trocar o logo", "cargo": "dev"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/projetos/site/conversas/{t}/concluir"),
+        Some(json!({})),
+    )
+    .await;
+    assert!(s.is_success(), "{r}");
+    let n = |v: &Value| v["conversas"].as_array().unwrap().len();
+    let (_, todas) = pedir(&app, Method::GET, "/api/v1/projetos/site", None).await;
+    assert_eq!(n(&todas), 2);
+    let (_, sem) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site?concluidas=false",
+        None,
+    )
+    .await;
+    assert_eq!(n(&sem), 1, "{sem}");
+    assert_eq!(sem["contagem"], todas["contagem"]);
+    let (_, so) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site?estado=concluida",
+        None,
+    )
+    .await;
+    assert_eq!(n(&so), 1);
+    assert_eq!(so["conversas"][0]["id"], json!(t));
 }

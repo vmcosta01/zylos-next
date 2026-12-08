@@ -46,6 +46,38 @@ pub fn ordenar_conversas(cs: &[Value]) -> Vec<Value> {
     v
 }
 
+/// Estados oferecidos no filtro da barra de conversas (42.15): `(valor, rótulo)`.
+pub const FILTROS_DE_ESTADO: [(&str, &str); 6] = [
+    ("", "Todos os estados"),
+    ("precisa_de_voce", "Precisa de você"),
+    ("trabalhando", "Trabalhando"),
+    ("pronta_para_revisao", "Pronta para revisão"),
+    ("parada", "Parada"),
+    ("falhou", "Falhou"),
+];
+
+/// As conversas que a barra mostra (42.15): só as do estado escolhido (vazio = todos) e,
+/// a menos que a pessoa peça, sem as concluídas. A conversa aberta sempre aparece.
+pub fn filtrar_conversas(
+    cs: Vec<Value>,
+    estado: &str,
+    mostrar_concluidas: bool,
+    aberta: Option<u64>,
+) -> Vec<Value> {
+    cs.into_iter()
+        .filter(|c| {
+            if aberta.is_some() && c["id"].as_u64() == aberta {
+                return true;
+            }
+            let e = c["estado"].as_str().unwrap_or_default();
+            if e == "concluida" && !mostrar_concluidas {
+                return false;
+            }
+            estado.is_empty() || e == estado
+        })
+        .collect()
+}
+
 /// Classe CSS do selo de estado.
 pub fn classe_do_estado(e: &str) -> &'static str {
     match e {
@@ -126,6 +158,18 @@ pub fn anexos_da_mensagem(m: &Value, base: &str) -> Vec<(String, String)> {
                     (nome, format!("{base}/biblioteca/{}", partes.join("/")))
                 })
                 .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// "HH:MM" de um instante RFC 3339 no fuso do projeto (42.16): `deslocamento_min` vem do
+/// gateway. Texto que não é data dá vazio.
+pub fn hora_no_fuso(em: &str, deslocamento_min: i64) -> String {
+    chrono::DateTime::parse_from_rfc3339(em)
+        .map(|t| {
+            (t.with_timezone(&chrono::Utc) + chrono::Duration::minutes(deslocamento_min))
+                .format("%H:%M")
+                .to_string()
         })
         .unwrap_or_default()
 }
@@ -259,6 +303,8 @@ pub fn PainelProjetos() -> impl IntoView {
     let detalhe = RwSignal::new(None::<Value>);
     let mensagens = RwSignal::new(Vec::<Value>::new());
     let conversa = RwSignal::new(None::<u64>);
+    let filtro_estado = RwSignal::new(String::new());
+    let mostrar_concluidas = RwSignal::new(false);
     let texto = RwSignal::new(String::new());
     let novo_titulo = RwSignal::new(String::new());
     let passo = RwSignal::new(String::new());
@@ -409,11 +455,18 @@ pub fn PainelProjetos() -> impl IntoView {
 
     let barra = move || {
         let d = detalhe.get()?;
-        let cs = ordenar_conversas(
+        let todas = ordenar_conversas(
             d["conversas"]
                 .as_array()
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
+        );
+        let concluidas = todas.iter().filter(|c| c["estado"] == "concluida").count();
+        let cs = filtrar_conversas(
+            todas,
+            &filtro_estado.get(),
+            mostrar_concluidas.get(),
+            conversa.get(),
         );
         let itens = cs
             .into_iter()
@@ -461,6 +514,21 @@ pub fn PainelProjetos() -> impl IntoView {
                     <strong>{crate::t!("Chat do projeto", "Project chat")}</strong>
                     <span class="muted">{d["coordenador"].as_str().map(|c| crate::tf!("coordenador: {c}", "coordinator: {c}"))}</span>
                 </button>
+                <div class="projeto-filtro">
+                    <select aria-label={crate::t!("Filtrar por estado", "Filter by state")}
+                        on:change=move |ev| filtro_estado.set(event_target_value(&ev))>
+                        {FILTROS_DE_ESTADO.iter().map(|(v, r)| view! {
+                            <option value=*v selected=move || filtro_estado.get() == *v>{*r}</option>
+                        }).collect_view()}
+                    </select>
+                    {(concluidas > 0).then(|| view! {
+                        <label class="muted">
+                            <input type="checkbox" prop:checked=move || mostrar_concluidas.get()
+                                on:change=move |ev| mostrar_concluidas.set(event_target_checked(&ev))/>
+                            {crate::tf!(" Concluídas ({})", " Resolved ({})", concluidas)}
+                        </label>
+                    })}
+                </div>
                 {itens}
             </nav>
         })
@@ -578,7 +646,10 @@ pub fn PainelProjetos() -> impl IntoView {
                 view! {
                     <div class=classe>
                         <span class="projeto-msg-autor">{nome_do_autor(&m["autor"])}</span>
-                        <span class="muted">{txt(&m["em"]).get(11..16).unwrap_or_default().to_string()}</span>
+                        <span class="muted">{hora_no_fuso(
+                            &txt(&m["em"]),
+                            detalhe.get_untracked().and_then(|d| d["deslocamento_min"].as_i64()).unwrap_or(0),
+                        )}</span>
                         <p>{txt(&m["texto"])}</p>
                         {
                             let anexos = base()
@@ -803,6 +874,44 @@ mod tests {
         assert_eq!(ids, vec![3, 4, 2, 1]);
         assert!(classe_do_estado("precisa_de_voce").contains("voce"));
         assert_eq!(classe_do_estado("parada"), "projeto-estado");
+    }
+
+    #[test]
+    fn hora_do_chat_no_fuso_do_projeto() {
+        assert_eq!(hora_no_fuso("2026-12-08T15:30:00Z", -180), "12:30");
+        assert_eq!(hora_no_fuso("2026-12-08T01:10:00+00:00", -180), "22:10");
+        assert_eq!(hora_no_fuso("2026-12-08T15:30:00Z", 0), "15:30");
+        assert_eq!(hora_no_fuso("x", 0), "");
+    }
+
+    #[test]
+    fn filtro_esconde_concluidas_mas_nao_a_aberta() {
+        let cs = vec![
+            json!({"id": 1, "estado": "trabalhando"}),
+            json!({"id": 2, "estado": "concluida"}),
+            json!({"id": 3, "estado": "parada"}),
+        ];
+        let ids = |v: Vec<Value>| {
+            v.iter()
+                .map(|c| c["id"].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(filtrar_conversas(cs.clone(), "", false, None)),
+            vec![1, 3]
+        );
+        assert_eq!(
+            ids(filtrar_conversas(cs.clone(), "", true, None)),
+            vec![1, 2, 3]
+        );
+        assert_eq!(
+            ids(filtrar_conversas(cs.clone(), "parada", false, None)),
+            vec![3]
+        );
+        assert_eq!(
+            ids(filtrar_conversas(cs, "parada", false, Some(2))),
+            vec![2, 3]
+        );
     }
 
     #[test]

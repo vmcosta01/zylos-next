@@ -776,6 +776,9 @@ pub fn pedido_do_coordenador(
     );
     s.push_str("\n\n");
     s.push_str(REGRAS_DE_TRABALHO);
+    if let Some(l) = linha_do_fuso(e, Utc::now()) {
+        s.push_str(&format!("\n\n{l}"));
+    }
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -895,6 +898,9 @@ pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> 
     let mut s = crate::pedido_de_trabalho(e, q, t);
     s.push_str("\n\n");
     s.push_str(REGRAS_DE_TRABALHO);
+    if let Some(l) = linha_do_fuso(e, Utc::now()) {
+        s.push_str(&format!("\n\n{l}"));
+    }
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
             "\n\nInstruções do projeto (valem sempre):\n{}",
@@ -902,6 +908,49 @@ pub fn pedido_da_conversa(e: &crate::Empresa, q: &crate::Quadro, t: &Tarefa) -> 
         ));
     }
     s
+}
+
+// ---------------------------------------------------------------------------
+// Fuso da pessoa (42.16)
+// ---------------------------------------------------------------------------
+
+/// O fuso IANA, se o nome for conhecido.
+pub fn fuso_valido(f: &str) -> Option<chrono_tz::Tz> {
+    f.trim().parse().ok()
+}
+
+/// Quantos minutos o fuso está à frente de UTC neste instante (negativo a oeste). Sem fuso,
+/// ou com um nome desconhecido, 0.
+pub fn deslocamento_min(fuso: Option<&str>, agora: DateTime<Utc>) -> i32 {
+    use chrono::Offset;
+    fuso.and_then(fuso_valido)
+        .map(|tz| agora.with_timezone(&tz).offset().fix().local_minus_utc() / 60)
+        .unwrap_or(0)
+}
+
+/// Um instante RFC 3339 como "dd/mm HH:MM" no fuso da pessoa; sem fuso, em UTC com o
+/// sufixo " UTC". Texto que não é data volta como veio.
+pub fn hora_local(em: &str, fuso: Option<&str>) -> String {
+    let Ok(t) = DateTime::parse_from_rfc3339(em) else {
+        return em.to_string();
+    };
+    match fuso.and_then(fuso_valido) {
+        Some(tz) => t.with_timezone(&tz).format("%d/%m %H:%M").to_string(),
+        None => t.with_timezone(&Utc).format("%d/%m %H:%M UTC").to_string(),
+    }
+}
+
+/// A linha dos pedidos que diz a hora local da pessoa, quando o projeto tem fuso.
+pub fn linha_do_fuso(e: &crate::Empresa, agora: DateTime<Utc>) -> Option<String> {
+    let f = e.fuso.as_deref()?;
+    let tz = fuso_valido(f)?;
+    let local = agora.with_timezone(&tz);
+    Some(format!(
+        "Fuso da pessoa: {f}. Agora são {} lá (UTC{}). Diga horários nesse fuso; em datas \
+         RFC 3339 (lembretes, projeto.acordar_em) use esse deslocamento.",
+        local.format("%d/%m/%Y %H:%M"),
+        local.format("%:z")
+    ))
 }
 
 /// 42.9: prioridade de um recado entre conversas.
@@ -3060,5 +3109,29 @@ mod tests {
         assert_eq!(n.as_deref(), Some("foi fundido"));
         assert!(p.encerrado());
         assert_eq!(p.visto_em.as_deref(), Some("t6"));
+    }
+
+    #[test]
+    fn fuso_da_pessoa_nos_horarios_e_nos_pedidos() {
+        // 42.16
+        let em = "2026-12-08T15:30:00Z";
+        assert_eq!(hora_local(em, Some("America/Sao_Paulo")), "08/12 12:30");
+        assert_eq!(hora_local(em, None), "08/12 15:30 UTC");
+        assert_eq!(hora_local(em, Some("Lugar/Nenhum")), "08/12 15:30 UTC");
+        assert_eq!(hora_local("ontem", None), "ontem");
+        let agora: DateTime<Utc> = em.parse().unwrap();
+        assert_eq!(deslocamento_min(Some("America/Sao_Paulo"), agora), -180);
+        assert_eq!(deslocamento_min(None, agora), 0);
+        let mut e: crate::Empresa =
+            toml::from_str("nome = \"x\"\nfuso = \"America/Sao_Paulo\"\n").unwrap();
+        let l = linha_do_fuso(&e, agora).unwrap();
+        assert!(l.contains("08/12/2026 12:30"), "{l}");
+        assert!(l.contains("UTC-03:00"), "{l}");
+        assert!(!e.validar().iter().any(|p| p.starts_with("fuso")));
+        e.fuso = Some("Marte/Base".into());
+        assert!(linha_do_fuso(&e, agora).is_none());
+        assert!(e.validar().iter().any(|p| p.starts_with("fuso")));
+        e.fuso = None;
+        assert!(linha_do_fuso(&e, agora).is_none());
     }
 }

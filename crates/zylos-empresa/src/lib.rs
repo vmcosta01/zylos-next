@@ -72,6 +72,10 @@ pub struct Empresa {
     /// Revisão por outro modelo depois de cada conversa de código (42.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revisao: Option<projeto::Revisao>,
+    /// Fuso horário da pessoa, nome IANA como `America/Sao_Paulo` (F42 42.16). Os pedidos
+    /// do coordenador e das conversas dizem a hora local nele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuso: Option<String>,
 }
 
 /// O mês de uma data, como os gastos são somados (`AAAA-MM`).
@@ -108,6 +112,13 @@ impl Empresa {
         }
         if self.cargos.is_empty() {
             p.push("a empresa precisa de pelo menos um cargo".into());
+        }
+        if let Some(f) = &self.fuso {
+            if projeto::fuso_valido(f).is_none() {
+                p.push(format!(
+                    "fuso: {f} não é um fuso conhecido (ex.: America/Sao_Paulo)"
+                ));
+            }
         }
         let mut vistos = HashSet::new();
         for c in &self.cargos {
