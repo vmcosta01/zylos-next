@@ -2338,7 +2338,17 @@ impl Agente {
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
                     let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
-                    let d = pre_parada::decidir(&self.pre_parada, &mut e.pre_parada, tem_testes);
+                    // Só a execução principal com poder de delegar pede o simplificador
+                    // (senão o próprio simplificador entraria em laço).
+                    let pode_simplificar = e.pai_id.is_none()
+                        && self.delegador.is_some()
+                        && self.ferramentas.perfil("agente.delegar").is_some();
+                    let d = pre_parada::decidir(
+                        &self.pre_parada,
+                        &mut e.pre_parada,
+                        tem_testes,
+                        pode_simplificar,
+                    );
                     if d != pre_parada::Decisao::Encerrar {
                         let i = e.novo_passo(
                             TipoPasso::Verificacao,
@@ -3432,6 +3442,11 @@ impl Agente {
                     erro,
                     passou_teste,
                 );
+                // Quem já chamou o simplificador (pelo /simplificar ou por conta própria)
+                // não recebe o pedido de novo.
+                if rodou && pre_parada::delegou_simplificador(&c.nome, &c.argumentos) {
+                    e.pre_parada.simplificou = true;
+                }
             }
             let (contexto_ganchos, rastro_ganchos) = if rodou {
                 self.ganchos_depois(e, &c, &mut partes, &mut erro).await

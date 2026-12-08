@@ -57,6 +57,7 @@ struct BotToml {
 /// testar = true            # padrão: depois de mudar arquivos, só encerra com testes.rodar verde
 /// exigir_mudanca = false   # recusa "terminei" quando nenhum arquivo mudou
 /// verificar_coordenador = true  # F40.5: coordenador de projeto passa por um verificador
+/// simplificar = true       # padrão: depois dos testes verdes, uma passada do simplificador-codigo
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -67,6 +68,9 @@ pub struct SecaoEncerrar {
     pub exigir_mudanca: bool,
     #[serde(default = "verdadeiro")]
     pub verificar_coordenador: bool,
+    /// Simplificação automática (versão zylos do code-simplifier da Anthropic).
+    #[serde(default = "verdadeiro")]
+    pub simplificar: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -79,6 +83,7 @@ impl Default for SecaoEncerrar {
             testar: true,
             exigir_mudanca: false,
             verificar_coordenador: true,
+            simplificar: true,
         }
     }
 }
@@ -977,14 +982,16 @@ mod testes_agente {
         assert!(bot.agente.encerrar.testar);
         assert!(!bot.agente.encerrar.exigir_mudanca);
         assert!(bot.agente.encerrar.verificar_coordenador);
+        assert!(bot.agente.encerrar.simplificar);
         std::fs::write(
             b.join("bot.toml"),
-            "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\n",
+            "provedor = \"x\"\n[encerrar]\ntestar = false\nexigir_mudanca = true\nsimplificar = false\n",
         )
         .unwrap();
         let bot = carregar(d.path(), "en").unwrap();
         assert!(!bot.agente.encerrar.testar);
         assert!(bot.agente.encerrar.exigir_mudanca);
+        assert!(!bot.agente.encerrar.simplificar);
         std::fs::write(
             b.join("bot.toml"),
             "provedor = \"x\"\n[encerrar]\ncompilar = true\n",

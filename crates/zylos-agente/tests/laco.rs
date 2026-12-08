@@ -3425,6 +3425,7 @@ async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
             pre_parada::Config {
                 testar: false,
                 exigir_mudanca: false,
+                simplificar: false,
             },
         ),
     ] {
@@ -3451,6 +3452,7 @@ async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
         Agente::novo(c.clone(), com_escrita_e_testes(None)).com_pre_parada(pre_parada::Config {
             testar: true,
             exigir_mudanca: true,
+            simplificar: false,
         });
     let e = a
         .executar(pedido("mude a.rs"), CancellationToken::new())

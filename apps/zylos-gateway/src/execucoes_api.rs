@@ -1860,10 +1860,12 @@ async fn montar(
         });
     }
     // F40.3: depois de mudar arquivos, só encerra com `testes.rodar` verde (`[encerrar]`).
+    // Depois dos testes verdes, uma passada automática do `simplificador-codigo`.
     let enc = pronto.bot.agente.encerrar;
     agente = agente.com_pre_parada(zylos_agente::pre_parada::Config {
         testar: enc.testar,
         exigir_mudanca: enc.exigir_mudanca,
+        simplificar: enc.simplificar,
     });
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente

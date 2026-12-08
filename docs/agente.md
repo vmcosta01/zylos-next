@@ -904,6 +904,13 @@ em volta. O gateway troca o comando por um roteiro:
    simplificou e compara o antes guardado com o depois; o que voltar `MUDOU` é desfeito.
 6. Relatório: arquivo, o que foi simplificado, linhas antes e depois, testes e o que foi desfeito.
 
+**Automática (ligada por padrão):** quando a execução principal mudou arquivos e os testes já
+passaram, a verificação antes de encerrar pede uma vez ao bot que chame o `simplificador-codigo`
+e rode os testes de novo; o que quebrar é desfeito. Só vale para bot que pode delegar
+(`agente.delegar`) e que rodou `testes.rodar` (bot de código); subagente nunca dispara, e quem
+já chamou o simplificador (como o `/simplificar`) não recebe o pedido de novo. Para desligar
+num bot: `[encerrar] simplificar = false` no `bot.toml`.
+
 `sugerir` só propõe: usa o papel `propositor-simplificacao`, que não tem ferramentas de edição, e
 não roda testes. O que o zylos faz a mais que o original: prova por testes, desfaz sozinho o que
 quebrar e, no modo profundo, um verificador independente. Um arquivo

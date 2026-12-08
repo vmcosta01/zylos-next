@@ -16,12 +16,20 @@
 //! [encerrar]
 //! testar = true            # padrão: exige testes.rodar verde depois de mudar arquivos
 //! exigir_mudanca = false   # recusa "terminei" quando nenhum arquivo mudou
+//! simplificar = true       # padrão: depois dos testes verdes, uma passada do simplificador-codigo
 //! ```
 //!
 //! `testar` só vale quando o bot tem `testes.rodar` entre as ferramentas.
+//!
+//! Com `simplificar` ligado (padrão), a verificação pede também uma passada do simplificador
+//! de código (versão zylos do code-simplifier da Anthropic), uma vez por execução, só na
+//! execução principal e só se o bot pode delegar; depois os testes rodam de novo. O
+//! simplificador não muda comportamento e o que quebrar teste é desfeito.
 
 /// Nome da ferramenta que compila e testa o projeto.
 pub const TESTES: &str = "testes.rodar";
+/// Perfil embutido que simplifica o código que mudou, sem mudar o que ele faz.
+pub const SIMPLIFICADOR: &str = "simplificador-codigo";
 /// Ferramentas que podem mudar arquivos do espaço de trabalho, além das de arquivo
 /// (`ganchos::ESCREVEM_ARQUIVO`): código que roda na sandbox e programas do code mode (que
 /// chamam ferramentas por dentro, sem passar por este ponto do laço).
@@ -49,6 +57,11 @@ pub fn escreve_ferramenta(nome: &str, efeito: Option<zylos_ferramentas::Efeito>)
             && !NAO_MUDAM_CONTEUDO.contains(&grupo))
 }
 
+/// A chamada `nome` foi uma delegação ao simplificador de código?
+pub fn delegou_simplificador(nome: &str, argumentos: &serde_json::Value) -> bool {
+    nome == "agente.delegar" && argumentos["perfil"].as_str() == Some(SIMPLIFICADOR)
+}
+
 /// Quantas vezes a regra devolve o trabalho ao modelo antes de falhar a execução.
 pub const MAX_AVISOS: u32 = 3;
 
@@ -57,6 +70,8 @@ pub const MAX_AVISOS: u32 = 3;
 pub struct Config {
     pub testar: bool,
     pub exigir_mudanca: bool,
+    /// Depois dos testes verdes, pede uma passada do simplificador-codigo.
+    pub simplificar: bool,
 }
 
 impl Default for Config {
@@ -64,6 +79,7 @@ impl Default for Config {
         Config {
             testar: true,
             exigir_mudanca: false,
+            simplificar: true,
         }
     }
 }
@@ -83,6 +99,9 @@ pub struct Estado {
     /// A pessoa negou (ou uma regra barrou) `testes.rodar`.
     #[serde(default)]
     pub negado: bool,
+    /// Já pediu (ou já houve) a delegação ao simplificador nesta execução.
+    #[serde(default)]
+    pub simplificou: bool,
     /// Avisos já dados nesta execução (não zeram quando o modelo volta a trabalhar).
     #[serde(default)]
     pub avisos: u32,
@@ -128,6 +147,7 @@ impl Estado {
             "sujo": self.sujo,
             "ultimo_teste": self.ultimo_teste,
             "negado": self.negado,
+            "simplificou": self.simplificou,
             "avisos": self.avisos,
         })
     }
@@ -143,8 +163,14 @@ pub enum Decisao {
     Falhar(String),
 }
 
-/// Decide se o agente pode encerrar. `tem_testes`: o bot tem `testes.rodar`.
-pub fn decidir(cfg: &Config, estado: &mut Estado, tem_testes: bool) -> Decisao {
+/// Decide se o agente pode encerrar. `tem_testes`: o bot tem `testes.rodar`. `pode_simplificar`:
+/// é a execução principal e o bot pode delegar (subagente nunca simplifica).
+pub fn decidir(
+    cfg: &Config,
+    estado: &mut Estado,
+    tem_testes: bool,
+    pode_simplificar: bool,
+) -> Decisao {
     let falta_mudanca = cfg.exigir_mudanca && !estado.mudou;
     let falta_teste = cfg.testar && tem_testes && estado.sujo && !estado.negado;
     let motivo = if falta_mudanca {
@@ -156,6 +182,26 @@ pub fn decidir(cfg: &Config, estado: &mut Estado, tem_testes: bool) -> Decisao {
             "os arquivos mudaram e ainda não foram compilados e testados"
         }
     } else {
+        if cfg.simplificar
+            && pode_simplificar
+            && estado.mudou
+            && estado.ultimo_teste == Some(true)
+            && !estado.simplificou
+        {
+            estado.simplificou = true;
+            if cfg.testar && tem_testes {
+                estado.sujo = true;
+            }
+            return Decisao::Continuar(
+                "[simplificação automática] Antes de terminar, chame agente.delegar com perfil \
+                 \"simplificador-codigo\" e a tarefa \"Simplifique o código que mudou nesta \
+                 execução, sem mudar o que ele faz\". Depois rode testes.rodar; se um teste que \
+                 passava falhar, desfaça a simplificação que o quebrou. Se o simplificador não \
+                 achar nada para simplificar, siga e responda. (Para desligar: [encerrar] \
+                 simplificar = false no bot.toml.)"
+                    .to_string(),
+            );
+        }
         return Decisao::Encerrar;
     };
     if estado.avisos >= MAX_AVISOS {
@@ -190,7 +236,10 @@ mod tests {
     #[test]
     fn sem_mudanca_encerra() {
         let mut e = Estado::default();
-        assert_eq!(decidir(&Config::default(), &mut e, true), Decisao::Encerrar);
+        assert_eq!(
+            decidir(&Config::default(), &mut e, true, false),
+            Decisao::Encerrar
+        );
         assert!(e.vazio());
     }
 
@@ -215,9 +264,12 @@ mod tests {
         let cfg = Config::default();
         let mut e = mudou();
         for _ in 0..MAX_AVISOS {
-            assert!(matches!(decidir(&cfg, &mut e, true), Decisao::Continuar(_)));
+            assert!(matches!(
+                decidir(&cfg, &mut e, true, false),
+                Decisao::Continuar(_)
+            ));
         }
-        match decidir(&cfg, &mut e, true) {
+        match decidir(&cfg, &mut e, true, false) {
             Decisao::Falhar(m) => assert!(m.contains("ainda não foram compilados")),
             outra => panic!("esperava Falhar, veio {outra:?}"),
         }
@@ -235,14 +287,17 @@ mod tests {
     fn teste_que_passa_libera() {
         let mut e = mudou();
         e.registrar(TESTES, false, true, false, Some(true));
-        assert_eq!(decidir(&Config::default(), &mut e, true), Decisao::Encerrar);
+        assert_eq!(
+            decidir(&Config::default(), &mut e, true, false),
+            Decisao::Encerrar
+        );
     }
 
     #[test]
     fn teste_que_falha_pede_de_novo_com_o_motivo() {
         let mut e = mudou();
         e.registrar(TESTES, false, true, false, Some(false));
-        match decidir(&Config::default(), &mut e, true) {
+        match decidir(&Config::default(), &mut e, true, false) {
             Decisao::Continuar(n) => assert!(n.contains("os testes falharam")),
             outra => panic!("esperava Continuar, veio {outra:?}"),
         }
@@ -280,16 +335,22 @@ mod tests {
         let cfg = Config::default();
         let mut e = mudou();
         e.registrar(TESTES, false, true, false, Some(true));
-        assert_eq!(decidir(&cfg, &mut e, true), Decisao::Encerrar);
+        assert_eq!(decidir(&cfg, &mut e, true, false), Decisao::Encerrar);
         e.registrar(ESCREVE, true, true, false, None);
-        assert!(matches!(decidir(&cfg, &mut e, true), Decisao::Continuar(_)));
+        assert!(matches!(
+            decidir(&cfg, &mut e, true, false),
+            Decisao::Continuar(_)
+        ));
     }
 
     #[test]
     fn negado_libera() {
         let mut e = mudou();
         e.registrar(TESTES, false, false, false, None);
-        assert_eq!(decidir(&Config::default(), &mut e, true), Decisao::Encerrar);
+        assert_eq!(
+            decidir(&Config::default(), &mut e, true, false),
+            Decisao::Encerrar
+        );
     }
 
     #[test]
@@ -297,8 +358,9 @@ mod tests {
         let cfg = Config {
             testar: false,
             exigir_mudanca: true,
+            simplificar: false,
         };
-        match decidir(&cfg, &mut Estado::default(), false) {
+        match decidir(&cfg, &mut Estado::default(), false, false) {
             Decisao::Continuar(n) => assert!(n.contains("nenhum arquivo foi alterado")),
             outra => panic!("esperava Continuar, veio {outra:?}"),
         }
@@ -308,14 +370,15 @@ mod tests {
     fn sem_a_ferramenta_ou_com_testar_desligado_libera() {
         let mut e = mudou();
         assert_eq!(
-            decidir(&Config::default(), &mut e, false),
+            decidir(&Config::default(), &mut e, false, false),
             Decisao::Encerrar
         );
         let cfg = Config {
             testar: false,
             exigir_mudanca: false,
+            simplificar: false,
         };
-        assert_eq!(decidir(&cfg, &mut e, true), Decisao::Encerrar);
+        assert_eq!(decidir(&cfg, &mut e, true, false), Decisao::Encerrar);
     }
 
     #[test]
@@ -328,5 +391,60 @@ mod tests {
             serde_json::from_value::<Estado>(serde_json::json!({})).unwrap(),
             Estado::default()
         );
+    }
+
+    #[test]
+    fn simplificacao_automatica_depois_de_testes_verdes() {
+        let mut e = mudou();
+        e.registrar(TESTES, false, true, false, Some(true));
+        let cfg = Config::default();
+        match decidir(&cfg, &mut e, true, true) {
+            Decisao::Continuar(n) => assert!(n.contains(SIMPLIFICADOR), "{n}"),
+            outra => panic!("{outra:?}"),
+        }
+        assert!(e.simplificou && e.sujo);
+        assert_eq!(e.avisos, 0);
+        // Teste vermelho depois da simplificação: volta o aviso dos testes, não a nota.
+        e.registrar(TESTES, false, true, false, Some(false));
+        match decidir(&cfg, &mut e, true, true) {
+            Decisao::Continuar(n) => assert!(n.contains("os testes falharam"), "{n}"),
+            outra => panic!("{outra:?}"),
+        }
+        // Testes verdes de novo depois da simplificação: agora encerra.
+        e.registrar(TESTES, false, true, false, Some(true));
+        assert_eq!(decidir(&cfg, &mut e, true, true), Decisao::Encerrar);
+    }
+
+    #[test]
+    fn simplificacao_so_quando_pode_e_ligada() {
+        let desligada = Config {
+            simplificar: false,
+            ..Config::default()
+        };
+        for (cfg, pode) in [(Config::default(), false), (desligada, true)] {
+            let mut e = mudou();
+            e.registrar(TESTES, false, true, false, Some(true));
+            assert_eq!(decidir(&cfg, &mut e, true, pode), Decisao::Encerrar);
+            assert!(!e.simplificou);
+        }
+        // Teste vermelho: o aviso é o dos testes, não o da simplificação.
+        let mut e = mudou();
+        e.registrar(TESTES, false, true, false, Some(false));
+        match decidir(&Config::default(), &mut e, true, true) {
+            Decisao::Continuar(n) => assert!(n.contains("os testes falharam"), "{n}"),
+            outra => panic!("{outra:?}"),
+        }
+        assert!(!e.simplificou);
+    }
+
+    #[test]
+    fn delegou_simplificador_detecta_o_perfil() {
+        let s = serde_json::json!({"perfil": SIMPLIFICADOR, "tarefa": "x"});
+        let r = serde_json::json!({"perfil": "revisor-codigo", "tarefa": "x"});
+        assert!(delegou_simplificador("agente.delegar", &s));
+        assert!(!delegou_simplificador("agente.delegar", &r));
+        assert!(!delegou_simplificador("arquivos.escrever", &s));
+        let citado = serde_json::json!({"perfil": "revisor-codigo", "tarefa": SIMPLIFICADOR});
+        assert!(!delegou_simplificador("agente.delegar", &citado));
     }
 }
