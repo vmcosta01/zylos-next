@@ -860,6 +860,17 @@ impl Ferramenta for EduRender {
     }
 }
 
+/// Chamada de planejamento ao plugin: um erro do plugin só deixa o plano vazio (o check final
+/// repete e mostra o erro), mas o cancelamento é propagado.
+#[cfg(feature = "navegador")]
+async fn planejar(entrada: Value, ctx: &Contexto) -> Result<Option<Value>, ErroFerramenta> {
+    match chamar(&EDU_RENDER, entrada, &ctx.cancelar).await {
+        Ok(v) => Ok(Some(v)),
+        Err(ErroFerramenta::Cancelada) => Err(ErroFerramenta::Cancelada),
+        Err(_) => Ok(None),
+    }
+}
+
 /// `check_curves_rendered` (lote 9c): o plugin dá o `timing` das cenas, o Chrome mede os traços
 /// com o JavaScript do driver original, o plugin diz em que instantes quer quadros do vídeo, o
 /// ffmpeg tira esses quadros e o plugin aplica as regras do original.
@@ -897,9 +908,8 @@ async fn curvas_renderizadas(
     let comp = pasta.join("compositions");
     let libs = er::LibsCurvas::achar(pasta);
     if let (Some(exe), true, true) = (&exe, comp.is_dir(), libs.gsap.is_some()) {
-        let timing = chamar(&EDU_RENDER, plano(&mapa), &ctx.cancelar)
-            .await
-            .ok()
+        let timing = planejar(plano(&mapa), ctx)
+            .await?
             .and_then(|p| p.get("timing").cloned())
             .unwrap_or_else(|| Value::Object(Map::new()));
         let medicao = tokio::select! {
@@ -911,9 +921,8 @@ async fn curvas_renderizadas(
 
     let mut quadros = Map::new();
     if let (Some(ffmpeg), Some(video)) = (&ffmpeg, &video) {
-        let pedidos = chamar(&EDU_RENDER, plano(&mapa), &ctx.cancelar)
-            .await
-            .ok()
+        let pedidos = planejar(plano(&mapa), ctx)
+            .await?
             .and_then(|p| p.get("quadros").cloned())
             .unwrap_or_default();
         for q in pedidos.as_array().into_iter().flatten() {
