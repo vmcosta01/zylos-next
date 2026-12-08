@@ -1992,3 +1992,14 @@ com algo que orquestre, e a medição com modelo real tem de ser feita.
 - Processo: subagent-driven (GPTAstra escreve, Opus 5.5 revisa cada tarefa; Fable 5.2 audita o
   PR). Achados aplicados: injeção no juiz, corrida de escrita, segredos, falha anotada só na
   última skill lida, marca do modo manual só com os modelos prontos, pendentes nos dois modos.
+
+- 2026-12-07 — **F39.109 (plugins como ferramentas)**: os plugins portados do Qwen-MM-Plugins (lotes 1-7) passam a ser ferramentas do agente: `multimodal.utilidades`, `multimodal.legendas`, `multimodal.mhs`, `multimodal.nifti` (arquivo da pasta da execução, fatias em PNG), `multimodal.edu_verificar` (30 verificações, pasta do projeto) e `multimodal.midia_info` (ffprobe nativo + resumo do plugin core, igual ao `media_info` do Qwen). Wasm embutido, sandbox sem rede. Rascunho GPTAstra, revisão Opus 5.5 (GhostCLI), testes de reprodução das gravações (6 ok). PR #198 (sobre o #197).
+
+### 2026-12-07 — F39.109: edu2 com o html.unescape completo
+
+- ✅ `qwen-mm-edu2` (check_svg_label_on_figure) passa a usar o `src/html.rs` do `qwen-mm-edu3` (todas as entidades de `html.entities.html5` do Python 3.13), no lugar da versão com 13 entidades. 5 entradas novas com entidades na gravação; portão 100% (97 casos + 800 de fuzz). Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_edu2`.
+
+### 2026-12-08 — F39.109 lote 9: checks edu medidos no Chrome (plugin Rust)
+
+- ✅ Novo plugin `qwen-mm-edu-render` (wasm, Apache-2.0 com NOTICE): porte da lógica em volta da medição de `scene_fit`, `render_overlap`, `smooth_curve_render` e `circuit_closed` do edu-agent do Qwen-MM-Plugins, incluindo a checagem estática de circuito. Portão 100% (203 casos + 400 de fuzz), com medições gravadas em Chromium de verdade. Evidência: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_edu_render`.
+- ⏳ A medição dentro da página pelo `zylos-browser` e a ferramenta do agente vêm no PR seguinte (depende do #198).

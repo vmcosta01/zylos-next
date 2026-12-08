@@ -17188,6 +17188,7 @@ dependencies = [
  "hex",
  "htmd",
  "jsonschema",
+ "png",
  "rand 0.8.8",
  "regex",
  "reqwest 0.12.28",
