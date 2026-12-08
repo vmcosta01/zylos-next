@@ -45,17 +45,20 @@
 
 mod arquivo;
 pub mod autonomia;
+pub mod casos_auto;
 pub mod conhecimento;
 pub mod contabilidade;
 pub mod curador;
 mod erro;
 pub mod evolucao;
+pub mod falhas;
 pub mod isolamento;
 pub mod laco;
 pub mod memoria;
 pub mod minerador;
 pub mod modos;
 pub mod orcamento;
+pub mod orquestrador;
 pub mod pesquisador;
 pub mod portao;
 pub mod proponente;

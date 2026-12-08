@@ -48,8 +48,8 @@ pub fn resolve_slice_indices(d: &Map<String, Value>) -> Result<Value, PyErr> {
     }
     let opts = opts_val.as_object().unwrap();
 
-    let requested_indices = opts.get("slice_indices");
-    let requested_positions = opts.get("slice_positions");
+    let requested_indices = opts.get("slice_indices").filter(|v| !v.is_null());
+    let requested_positions = opts.get("slice_positions").filter(|v| !v.is_null());
 
     if requested_indices.is_some() && requested_positions.is_some() {
         return Err(err("ValueError", "slice_indices and slice_positions are mutually exclusive"));
