@@ -55,6 +55,11 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos", get(get_lista))
         .route("/projetos/:nome", get(get_projeto))
         .route("/projetos/:nome/chat", get(get_chat).post(post_chat))
+        .route("/projetos/:nome/biblioteca", get(get_biblioteca))
+        .route(
+            "/projetos/:nome/biblioteca/*caminho",
+            get(get_arquivo_biblioteca),
+        )
         .route("/projetos/:nome/chat/:id/reagir", post(post_reagir))
         .route("/projetos/:nome/chat/:id/editar", post(post_editar))
         .route(
@@ -65,6 +70,8 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos/:nome/cartoes/:id/fechar", post(post_fechar))
         .route("/projetos/:nome/conversas/:id/parar", post(post_parar))
         .route("/projetos/:nome/conversas/:id/retomar", post(post_retomar))
+        .route("/projetos/:nome/conversas/:id/exportar", get(get_exportar))
+        .route("/projetos/:nome/conversas/importar", post(post_importar))
         .route(
             "/projetos/:nome/conversas/:id/renomear",
             post(post_renomear),
@@ -396,6 +403,8 @@ async fn post_chat(
         Ok(m) => m,
         Err(e) => return resposta_erro(e),
     };
+    // Daqui em diante (zerar a contagem de testes, retomar a conversa) a trava é pega de novo.
+    drop(_g);
     match p.conversa {
         // No chat principal: o coordenador acorda com o que a pessoa disse.
         None => coordenador::acordar(
@@ -407,6 +416,8 @@ async fn post_chat(
         // Numa conversa trabalhando: entra no próximo passo dela, sem parar (F32 32.11).
         // Numa conversa que já parou: ela volta a trabalhar com a mensagem.
         Some(t) => {
+            let proj = Projeto::novo(&st, &quem, &nome);
+            let _ = coordenador::zerar_testes(&proj, t).await;
             let loja = st.empresas.do_tenant(&quem.tenant);
             let tarefa = loja.quadro(&nome).tarefa(t).cloned();
             if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(&st, x)) {
@@ -783,6 +794,145 @@ async fn post_retomar(
         Ok(v) => ok(v),
         Err(e) => resposta_erro(e),
     }
+}
+
+/// F42 42.10: a conversa inteira (tarefa, chat e histórico da última execução) para levar a
+/// outra máquina.
+async fn get_exportar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("exportar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let Some(t) = loja.quadro(&nome).tarefa(id).cloned() else {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    };
+    let h = coordenador::historico_da_execucao(&st, &t);
+    let historico = if h.is_empty() {
+        loja.historico_importado(&nome, id).unwrap_or(Value::Null)
+    } else {
+        serde_json::to_value(h).unwrap_or(Value::Null)
+    };
+    match loja.exportar_conversa(&nome, id, historico) {
+        Ok(x) => ok(json!(x)),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "exportacao-invalida",
+            m,
+        )),
+    }
+}
+
+/// F42 42.10: traz uma conversa exportada; ela fica parada e continua do mesmo ponto quando
+/// receber uma mensagem.
+async fn post_importar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(x): Json<zylos_empresa::projeto::ConversaExportada>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("importar conversas");
+    }
+    let _g = st.empresas.trava.lock().await;
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    match loja.importar_conversa(&nome, &x) {
+        Ok(novo) => (StatusCode::CREATED, Json(json!({"id": novo}))).into_response(),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "importacao-invalida",
+            m,
+        )),
+    }
+}
+
+/// F42 42.7: os arquivos da biblioteca do projeto.
+async fn get_biblioteca(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(loja) => ok(json!({"arquivos": loja.biblioteca(&nome)})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// O tipo com que um anexo é servido. HTML e SVG nunca vão como página (texto puro e imagem
+/// com `nosniff`), para um anexo não rodar script no cockpit.
+fn tipo_do_anexo(caminho: &str) -> &'static str {
+    let ext = caminho
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "md" | "txt" | "csv" | "json" | "log" | "html" | "htm" | "svg" | "rs" | "toml" => {
+            "text/plain; charset=utf-8"
+        }
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn get_arquivo_biblioteca(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, caminho)): Path<(String, String)>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let nao_ha = || {
+        resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "anexo-inexistente",
+            format!("não há o anexo {caminho}"),
+        ))
+    };
+    let Some(arquivo) = loja.arquivo_da_biblioteca(&nome, &caminho) else {
+        return nao_ha();
+    };
+    let Ok(bytes) = tokio::fs::read(&arquivo).await else {
+        return nao_ha();
+    };
+    let nome_arquivo = caminho.rsplit('/').next().unwrap_or("anexo").to_string();
+    (
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                tipo_do_anexo(&caminho).to_string(),
+            ),
+            (
+                axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                "nosniff".to_string(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{nome_arquivo}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 #[derive(Deserialize)]

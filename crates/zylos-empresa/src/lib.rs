@@ -277,6 +277,9 @@ pub struct Tarefa {
     /// Recados com prioridade "depois" (42.9), entregues quando a execução atual termina.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recados: Vec<String>,
+    /// Comandos de teste rodados desde a última mensagem da pessoa nesta conversa (42.12).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub testes_seguidos: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -287,6 +290,10 @@ pub struct Meta {
     /// A resposta do chefe ao planejar (texto livre além do JSON).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plano: Option<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Uma tarefa nova, como vem da API ou do plano do chefe.
@@ -380,6 +387,7 @@ impl Quadro {
             esforco: None,
             revisa: None,
             recados: Vec::new(),
+            testes_seguidos: 0,
         });
         Ok(id)
     }

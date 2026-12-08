@@ -113,6 +113,23 @@ pub fn marca_de_editada(m: &Value) -> Option<String> {
     }
 }
 
+/// Anexos de uma mensagem (42.7): `(nome do arquivo, caminho na API da biblioteca)`.
+pub fn anexos_da_mensagem(m: &Value, base: &str) -> Vec<(String, String)> {
+    m["anexos"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str())
+                .map(|c| {
+                    let nome = c.rsplit('/').next().unwrap_or(c).to_string();
+                    let partes: Vec<String> = c.split('/').map(crate::auth::url_encode).collect();
+                    (nome, format!("{base}/biblioteca/{}", partes.join("/")))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Quem escreveu a mensagem, como aparece no chat.
 pub fn nome_do_autor(autor: &Value) -> String {
     match autor["tipo"].as_str() {
@@ -564,6 +581,18 @@ pub fn PainelProjetos() -> impl IntoView {
                         <span class="muted">{txt(&m["em"]).get(11..16).unwrap_or_default().to_string()}</span>
                         <p>{txt(&m["texto"])}</p>
                         {
+                            let anexos = base()
+                                .map(|b| anexos_da_mensagem(&m, &b))
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|(nome, caminho)| {
+                                    let href = crate::gateway_http::api_url(&caminho).unwrap_or(caminho);
+                                    view! { <a class="projeto-anexo" href=href target="_blank" rel="noopener">{format!("📎 {nome}")}</a> }
+                                })
+                                .collect_view();
+                            view! { <div class="projeto-anexos">{anexos}</div> }
+                        }
+                        {
                             let id = m["id"].as_u64().unwrap_or(0);
                             let grupos = reacoes_agrupadas(&m);
                             let mut botoes: Vec<(String, String, bool, &'static str)> = grupos
@@ -774,6 +803,19 @@ mod tests {
         assert_eq!(ids, vec![3, 4, 2, 1]);
         assert!(classe_do_estado("precisa_de_voce").contains("voce"));
         assert_eq!(classe_do_estado("parada"), "projeto-estado");
+    }
+
+    #[test]
+    fn anexos_viram_links_da_biblioteca() {
+        let m = json!({"anexos": ["relatorios/fim do mes.md"]});
+        assert_eq!(
+            anexos_da_mensagem(&m, "/api/v1/projetos/site"),
+            vec![(
+                "fim do mes.md".to_string(),
+                "/api/v1/projetos/site/biblioteca/relatorios/fim%20do%20mes.md".to_string()
+            )]
+        );
+        assert!(anexos_da_mensagem(&json!({}), "/x").is_empty());
     }
 
     #[test]

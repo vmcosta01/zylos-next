@@ -527,3 +527,122 @@ async fn mensagens_ao_mesmo_tempo_tem_numeros_diferentes() {
     ids.dedup();
     assert_eq!(ids.len(), 24, "números repetidos: {ids:?}");
 }
+
+#[tokio::test]
+async fn biblioteca_lista_e_serve_sem_rodar_html() {
+    // F42 42.7: o que as conversas anexam fica na biblioteca do projeto.
+    let (d, app) = montar();
+    criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    loja.guardar_na_biblioteca("site", "relatorios/fim.md", b"# Fim\n")
+        .unwrap();
+    loja.guardar_na_biblioteca("site", "pagina.html", b"<script>x()</script>")
+        .unwrap();
+    assert!(loja
+        .guardar_na_biblioteca("site", "../fora.md", b"x")
+        .is_err());
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/projetos/site/biblioteca", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let caminhos: Vec<&str> = v["arquivos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["caminho"].as_str().unwrap())
+        .collect();
+    assert!(caminhos.contains(&"relatorios/fim.md"), "{v}");
+    assert!(caminhos.contains(&"pagina.html"), "{v}");
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/v1/projetos/site/biblioteca/pagina.html")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()["content-type"]
+        .to_str()
+        .unwrap()
+        .starts_with("text/plain"));
+    assert_eq!(r.headers()["x-content-type-options"], "nosniff");
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/biblioteca/nao-existe.md",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn conversa_exportada_volta_em_outro_projeto() {
+    // F42 42.10: exporta a conversa com o chat e importa noutra máquina (aqui, noutra loja).
+    let (_d, app) = montar();
+    let t = criar(&app).await;
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/chat",
+        Some(json!({"texto": "Olha o formulário primeiro.", "conversa": t})),
+    )
+    .await;
+    assert!(s.is_success(), "{s}");
+    let (s, x) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/projetos/site/conversas/{t}/exportar"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{x}");
+    assert_eq!(x["versao"], 1);
+    assert!(!x["mensagens"].as_array().unwrap().is_empty(), "{x}");
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/conversas/999/exportar",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (_d2, outro) = montar();
+    criar(&outro).await;
+    let (s, r) = pedir(
+        &outro,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/importar",
+        Some(x.clone()),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let novo = r["id"].as_u64().unwrap();
+    let (_, v) = pedir(
+        &outro,
+        Method::GET,
+        &format!("/api/v1/projetos/site/chat?conversa={novo}"),
+        None,
+    )
+    .await;
+    let textos: Vec<String> = v["mensagens"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["tarefa"].as_u64() == Some(novo))
+        .map(|m| m["texto"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert!(textos.iter().any(|t| t.contains("formulário")), "{v}");
+    let mut ruim = x;
+    ruim["versao"] = json!(99);
+    let (s, _) = pedir(
+        &outro,
+        Method::POST,
+        "/api/v1/projetos/site/conversas/importar",
+        Some(ruim),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}

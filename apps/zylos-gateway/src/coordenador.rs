@@ -248,6 +248,22 @@ pub(crate) fn postar(
     Ok(m)
 }
 
+/// Posta no chat com anexos e avisa quem está no SSE.
+pub(crate) fn postar_com_anexos(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+    autor: Autor,
+    texto: &str,
+    tarefa: Option<u64>,
+    anexos: Vec<String>,
+) -> Result<Mensagem, String> {
+    let loja = st.empresas.do_tenant(tenant);
+    let m = loja.postar_com_anexos(nome, autor, texto, tarefa, anexos)?;
+    publicar(st, tenant, nome, "mensagem", json!(m));
+    Ok(m)
+}
+
 /// Põe ou tira uma reação e avisa quem está no SSE.
 pub(crate) fn reagir(
     st: &ExecucoesState,
@@ -644,6 +660,18 @@ pub(crate) async fn abrir_conversa(
 
 /// Põe uma mensagem nova numa conversa que já terminou: outra execução, com a conversa
 /// anterior como histórico. A mensagem já deve estar no chat da conversa.
+/// As mensagens da última execução da conversa (vazio se ela não está na memória).
+pub(crate) fn historico_da_execucao(
+    st: &ExecucoesState,
+    t: &Tarefa,
+) -> Vec<zylos_pensar::conversa::Mensagem> {
+    t.execucao_id
+        .as_ref()
+        .and_then(|x| st.execucoes.get(x).map(|v| v.value().clone()))
+        .and_then(|v| v.execucao.lock().ok().map(|x| x.mensagens.clone()))
+        .unwrap_or_default()
+}
+
 pub(crate) async fn retomar_com_mensagem(
     p: &Arc<Projeto>,
     id: u64,
@@ -666,12 +694,14 @@ pub(crate) async fn retomar_com_mensagem(
             ));
         }
         let resta = e.pode_gastar(&loja.gastos(&p.nome), &t.cargo, &mes())?;
-        let historico = t
-            .execucao_id
-            .as_ref()
-            .and_then(|x| p.st.execucoes.get(x).map(|v| v.value().clone()))
-            .and_then(|v| v.execucao.lock().ok().map(|x| x.mensagens.clone()))
-            .unwrap_or_default();
+        let mut historico = historico_da_execucao(&p.st, &t);
+        if historico.is_empty() {
+            // 42.10: conversa trazida de outra máquina continua do histórico que veio junto.
+            historico = loja
+                .historico_importado(&p.nome, id)
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+        }
         q.mudar(id, Situacao::Fazendo);
         if let Some(x) = q.tarefa_mut(id) {
             x.erro = None;
@@ -1964,6 +1994,7 @@ enum Acao {
     BuscarRegistro,
     Reagir,
     EditarMensagem,
+    Anexar,
 }
 
 fn def_reagir() -> DefFerramenta {
@@ -1979,6 +2010,26 @@ fn def_reagir() -> DefFerramenta {
                 "tirar": {"type": "boolean"}
             },
             "required": ["mensagem", "emoji"],
+            "additionalProperties": false
+        }),
+        Efeito::EscritaLocal,
+    )
+}
+
+fn def_anexar() -> DefFerramenta {
+    (
+        Acao::Anexar,
+        "projeto.anexar",
+        "Guarda um arquivo na biblioteca do projeto e posta uma mensagem que o leva como anexo (relatório, planilha, imagem que você produziu). Dê `conteudo` (texto) ou `de_arquivo` (caminho relativo à sua pasta de trabalho). A pessoa vê o anexo na mensagem e na biblioteca.",
+        json!({
+            "type": "object",
+            "properties": {
+                "nome": {"type": "string", "minLength": 1, "maxLength": 200, "description": "caminho na biblioteca, ex.: relatorios/vendas.md"},
+                "conteudo": {"type": "string", "maxLength": 1000000},
+                "de_arquivo": {"type": "string", "minLength": 1, "maxLength": 300},
+                "texto": {"type": "string", "maxLength": 4000}
+            },
+            "required": ["nome"],
             "additionalProperties": false
         }),
         Efeito::EscritaLocal,
@@ -2067,6 +2118,7 @@ pub(crate) fn ferramentas_da_conversa(p: &Arc<Projeto>, id: u64) -> Vec<Arc<dyn 
         def_memoria_gravar(),
         def_reagir(),
         def_editar_mensagem(),
+        def_anexar(),
         (
             Acao::FalarComCoordenador,
             "projeto.falar_com_coordenador",
@@ -2464,6 +2516,7 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
         def_sugerir_conector(),
         def_reagir(),
         def_editar_mensagem(),
+        def_anexar(),
         def_registrar(),
         def_buscar_registro(),
     ];
@@ -2753,6 +2806,101 @@ impl FerramentaProjeto {
                 Ok(Saida::texto(
                     "Entregue ao coordenador. Siga no seu trabalho; se ele responder, a resposta entra no seu próximo passo.",
                 ))
+            }
+            Acao::Anexar => {
+                let nome = texto_arg(&a, "nome").to_string();
+                if nome.is_empty() || nome.len() > 200 {
+                    return Err(ErroFerramenta::ArgumentosInvalidos(
+                        "nome deve ter entre 1 e 200 caracteres".into(),
+                    ));
+                }
+                let conteudo = a.get("conteudo").and_then(|v| v.as_str());
+                let de_arquivo = a.get("de_arquivo").and_then(|v| v.as_str());
+                let bytes = match (conteudo, de_arquivo) {
+                    (Some(_), Some(_)) => {
+                        return Err(ErroFerramenta::ArgumentosInvalidos(
+                            "use apenas um de conteudo ou de_arquivo".into(),
+                        ));
+                    }
+                    (None, None) => {
+                        return Err(ErroFerramenta::ArgumentosInvalidos(
+                            "informe conteudo ou de_arquivo".into(),
+                        ));
+                    }
+                    (Some(c), None) => c.as_bytes().to_vec(),
+                    (None, Some(caminho)) => {
+                        if caminho.is_empty() || caminho.len() > 300 {
+                            return Err(ErroFerramenta::ArgumentosInvalidos(
+                                "de_arquivo deve ter entre 1 e 300 caracteres".into(),
+                            ));
+                        }
+                        let rel = std::path::Path::new(caminho);
+                        if rel.is_absolute()
+                            || rel
+                                .components()
+                                .any(|c| matches!(c, std::path::Component::ParentDir))
+                        {
+                            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                                "caminho inválido: {caminho}"
+                            )));
+                        }
+                        let base: PathBuf = if let Some(id) = self.de {
+                            let t = self.tarefa(id)?;
+                            t.worktree.map(|w| w.pasta)
+                        } else {
+                            None
+                        }
+                        .or_else(|| {
+                            p.loja()
+                                .ler(&p.nome)
+                                .and_then(|e| e.pastas.first().cloned())
+                        })
+                        .ok_or_else(|| {
+                            ErroFerramenta::falhou("sem pasta de trabalho para ler de_arquivo")
+                        })?;
+                        let alvo = base.join(rel);
+                        let (base_c, alvo_c) = match (base.canonicalize(), alvo.canonicalize()) {
+                            (Ok(b), Ok(a)) => (b, a),
+                            _ => {
+                                return Err(ErroFerramenta::falhou(format!(
+                                    "arquivo não encontrado: {caminho}"
+                                )))
+                            }
+                        };
+                        if !alvo_c.starts_with(&base_c) {
+                            return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+                                "caminho fora da pasta de trabalho: {caminho}"
+                            )));
+                        }
+                        tokio::fs::read(&alvo_c).await.map_err(|e| {
+                            ErroFerramenta::falhou(format!("falha ao ler {caminho}: {e}"))
+                        })?
+                    }
+                };
+                let texto_msg = a.get("texto").and_then(|v| v.as_str()).unwrap_or("");
+                {
+                    let _g = p.st.empresas.trava.lock().await;
+                    let loja = p.loja();
+                    loja.guardar_na_biblioteca(&p.nome, &nome, &bytes)
+                        .map_err(ErroFerramenta::falhou)?;
+                }
+                let autor = self
+                    .de
+                    .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
+                let m = postar_com_anexos(
+                    &p.st,
+                    &p.quem.tenant,
+                    &p.nome,
+                    autor,
+                    texto_msg,
+                    self.de,
+                    vec![nome.clone()],
+                )
+                .map_err(ErroFerramenta::falhou)?;
+                let _ = m;
+                Ok(Saida::texto(format!(
+                    "Anexo {nome} guardado na biblioteca e postado."
+                )))
             }
             Acao::Reagir => {
                 let id = a
@@ -3129,6 +3277,16 @@ impl Ferramenta for FerramentaProjeto {
     }
 }
 
+/// Zera a contagem de testes seguidos quando a pessoa manda nova mensagem (42.12).
+pub(crate) async fn zerar_testes(p: &Projeto, id: u64) -> Result<(), String> {
+    mudar_situacao(p, id, |t| {
+        t.testes_seguidos = 0;
+        Ok(t.situacao)
+    })
+    .await
+    .map(|_| ())
+}
+
 /// Muda a situação de uma conversa sob a trava do quadro e avisa o SSE.
 async fn mudar_situacao(
     p: &Projeto,
@@ -3232,6 +3390,38 @@ pub(crate) struct ParaProjeto(pub(crate) ExecucoesState);
 #[async_trait]
 impl Observador for ParaProjeto {
     async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        // 42.12: conta comandos de teste seguidos e abre o cartão de pergunta no 5º.
+        if let EventoAgente::ChamadaFerramenta { chamada, .. } = ev {
+            if let Some((p, tarefa)) = self
+                .0
+                .empresas
+                .coordenacao
+                .conversas
+                .get(&e.id)
+                .map(|v| v.value().clone())
+            {
+                if zylos_empresa::projeto::comando_de_teste(&chamada.nome, &chamada.argumentos) {
+                    let n = match mudar_situacao(&p, tarefa, |t| {
+                        t.testes_seguidos += 1;
+                        Ok(t.situacao)
+                    })
+                    .await
+                    {
+                        Ok(t) => t.testes_seguidos,
+                        Err(_) => 0,
+                    };
+                    if n == zylos_empresa::projeto::TESTES_ANTES_DE_PERGUNTAR {
+                        if let Err(err) =
+                            abrir_cartao(&p, zylos_empresa::projeto::cartao_de_testes(tarefa, n))
+                                .await
+                        {
+                            tracing::warn!("não abriu o cartão de testes: {err}");
+                        }
+                    }
+                    return;
+                }
+            }
+        }
         let novo = match ev {
             EventoAgente::Cartao {
                 pergunta,
