@@ -54,14 +54,14 @@ fn porte_wasm_passa_no_portao() {
 
 #[test]
 fn gravacao_ainda_bate_com_o_original() {
-    let mods = "json".replace(' ', "");
+    let mods = "json, pydantic".replace(' ', "");
     let tem = Command::new("python3")
         .args(["-c", &format!("import {mods}")])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
     if !tem {
-        eprintln!("sem python3 + json: pulando a deriva");
+        eprintln!("sem python3 + json + pydantic: pulando a deriva");
         return;
     }
     let pasta = fixtures();
