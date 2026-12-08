@@ -387,7 +387,7 @@ pub fn resumo_de(
     max: usize,
 ) -> String {
     fn texto_curto(texto: &str) -> String {
-        let mut t = texto.replace('\n', " ").replace('\r', " ");
+        let mut t = texto.replace(['\n', '\r'], " ");
         if t.chars().count() > 300 {
             t = t.chars().take(300).collect();
             t.push('…');
@@ -531,7 +531,7 @@ mod tests {
         assert!(resumo.contains("- Resultado: conteúdo"));
 
         let muitas: Vec<Mensagem> = (0..200)
-            .map(|i| Mensagem::usuario(&format!("m{}", i)))
+            .map(|i| Mensagem::usuario(format!("m{}", i)))
             .collect();
         let cortado = resumo_de("faça X", &muitas, 2000);
         assert!(cortado.contains("mais antigas cortadas"));

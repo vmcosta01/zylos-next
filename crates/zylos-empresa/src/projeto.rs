@@ -1515,7 +1515,7 @@ impl Loja {
         if x.versao != VERSAO_EXPORTACAO {
             return Err("versão de exportação desconhecida".into());
         }
-        let mut e = self
+        let e = self
             .ler(nome)
             .ok_or_else(|| format!("projeto '{}' não existe", nome))?;
         // Os anexos primeiro: se algum for inválido, nada da conversa entra.
@@ -1573,7 +1573,7 @@ impl Loja {
         t.resultado = x.tarefa.resultado.clone();
         t.checklist = x.tarefa.checklist.clone();
         t.modelo = x.tarefa.modelo.clone();
-        t.esforco = x.tarefa.esforco.clone();
+        t.esforco = x.tarefa.esforco;
         t.custo_usd = x.tarefa.custo_usd;
         t.pr = x.tarefa.pr.clone();
         t.erro = x.tarefa.erro.clone();
