@@ -22,3 +22,9 @@ alvos) e na lib do zylos-agente. Rust: ok.
 |---|---|---|---|
 | 37.14 | No Windows `testes.rodar` num projeto npm dava "program not found" (`npm` é `npm.cmd`); a prévia do app (`npm run dev`) tinha o mesmo problema | `NPM` = `npm.cmd` no Windows; `pytest` usa `python` no Windows (o `python3` costuma ser o atalho da loja) | `cargo test -p zylos-ferramentas --lib descobre_o_corredor` e `previa`; com modelo real, `testes.rodar` foi para o fundo e terminou com `FIM-LENTO`, código 0 |
 | F40.4, F40.10, F40.12 | Memória experiencial, catálogo da memória e limites do ambiente nunca chegavam ao modelo nas execuções do gateway (só `Agente::executar` chamava esses passos; o gateway usa `executar_existente`) | `executar` passa a chamar `executar_existente`, que faz os três passos | `cargo test -p zylos-agente --test laco limites_do_ambiente` (mordida: sem a correção os dois falham; sha conferido antes e depois); pelo eco, o pedido ao provedor passou a levar o bloco `[limites do ambiente]` |
+
+#### Rodada 3 (mesmo dia)
+
+| Item | Defeito | Correção | Evidência |
+|---|---|---|---|
+| 30.10 | O benchmark `11_codigo_modo` "completo" (padrão de 20 tarefas) media só 17: `20.div_ceil(3)` = 7 cortava 3 das 10 tarefas de vários passos | Com 20 ou mais, roda todas | Depois da correção, as tarefas 13, 14 e 15 rodaram com o modelo real nos dois modos |

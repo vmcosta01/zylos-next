@@ -477,8 +477,14 @@ async fn main() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(1)
         .max(1);
-    // Com menos de 20, pega as primeiras de cada grupo, por igual.
-    let por_grupo = n_tarefas.div_ceil(3).max(1);
+    // Com menos de 20, pega as primeiras de cada grupo, por igual. Com 20 (o padrão), todas:
+    // o grupo de vários passos tem 10, e `20.div_ceil(3)` = 7 deixava 3 de fora (aceite de
+    // 2026-12-08: a rodada "completa" mediu 17 tarefas).
+    let por_grupo = if n_tarefas >= todas.len() {
+        todas.len()
+    } else {
+        n_tarefas.div_ceil(3).max(1)
+    };
     let escolhidas: Vec<(usize, &Tarefa)> = ["um passo", "vários passos", "dados grandes"]
         .iter()
         .flat_map(|g| {
