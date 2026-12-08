@@ -1251,8 +1251,6 @@ impl Loja {
             .collect()
     }
 
-    /// Tamanho máximo de um arquivo guardado na biblioteca do projeto (42.7).
-
     /// Guarda `bytes` em `biblioteca/<caminho>` do projeto (42.7). Gravação atômica:
     /// escreve um `.tmp` ao lado e renomeia por cima do destino. Devolve o caminho.
     pub fn guardar_na_biblioteca(
@@ -1527,13 +1525,24 @@ impl Loja {
             if !caminho_de_anexo_valido(&a.caminho) {
                 return Err(format!("anexo com caminho inválido: {}", a.caminho));
             }
+            // Antes de decodificar: base64 ocupa 4/3 do tamanho.
+            if a.base64.len() as u64 > MAX_ANEXO / 3 * 4 + 4 {
+                return Err(format!("anexo {} passa de {MAX_ANEXO} bytes", a.caminho));
+            }
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&a.base64)
                 .map_err(|_| format!("anexo {} não é base64", a.caminho))?;
+            // Um arquivo da biblioteca daqui com o mesmo nome e outro conteúdo não é trocado.
+            if let Some(p) = self.arquivo_da_biblioteca(nome, &a.caminho) {
+                if std::fs::read(p).ok().as_deref() != Some(bytes.as_slice()) {
+                    return Err(format!(
+                        "a biblioteca já tem outro arquivo em {}; renomeie antes de importar",
+                        a.caminho
+                    ));
+                }
+                continue;
+            }
             anexos_ok.push((a.caminho.clone(), bytes));
-        }
-        for (c, bytes) in &anexos_ok {
-            self.guardar_na_biblioteca(nome, c, bytes)?;
         }
         let cargo = if e.cargo(&x.tarefa.cargo).is_some() {
             x.tarefa.cargo.clone()
@@ -1544,6 +1553,9 @@ impl Loja {
                 .map(|c| c.id.clone())
                 .ok_or("o projeto não tem cargos")?
         };
+        for (c, bytes) in &anexos_ok {
+            self.guardar_na_biblioteca(nome, c, bytes)?;
+        }
         let mut q = self.quadro(nome);
         let novo = q.adicionar(
             &e,

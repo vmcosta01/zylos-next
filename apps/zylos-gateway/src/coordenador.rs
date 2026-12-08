@@ -2961,12 +2961,14 @@ impl FerramentaProjeto {
                 }
                 let bytes = self.conteudo_ou_arquivo(p, &a).await?;
                 let texto_msg = a.get("texto").and_then(|v| v.as_str()).unwrap_or("");
-                {
+                let ja_havia = {
                     let _g = p.st.empresas.trava.lock().await;
                     let loja = p.loja();
+                    let ja_havia = loja.arquivo_da_biblioteca(&p.nome, &nome).is_some();
                     loja.guardar_na_biblioteca(&p.nome, &nome, &bytes)
                         .map_err(ErroFerramenta::falhou)?;
-                }
+                    ja_havia
+                };
                 let autor = self
                     .de
                     .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
@@ -2981,9 +2983,12 @@ impl FerramentaProjeto {
                 ) {
                     Ok(m) => m,
                     Err(e) => {
-                        // Sem a mensagem o anexo ficaria órfão na biblioteca.
-                        if let Some(f) = p.loja().arquivo_da_biblioteca(&p.nome, &nome) {
-                            let _ = std::fs::remove_file(f);
+                        // Sem a mensagem o anexo ficaria órfão na biblioteca (só o que esta
+                        // chamada criou; um arquivo que já estava lá fica).
+                        if !ja_havia {
+                            if let Some(f) = p.loja().arquivo_da_biblioteca(&p.nome, &nome) {
+                                let _ = std::fs::remove_file(f);
+                            }
                         }
                         return Err(ErroFerramenta::falhou(e));
                     }
