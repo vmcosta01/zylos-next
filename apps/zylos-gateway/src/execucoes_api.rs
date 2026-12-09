@@ -1953,12 +1953,10 @@ async fn montar(
         if let Some(n) = cm.max_chamadas {
             p.limites.max_chamadas = n.clamp(1, 500);
         }
+        // Visível desde a primeira volta. O modo sob demanda (`com_programa_sob_demanda`)
+        // existe na biblioteca e no benchmark, mas o dono escolheu o sempre ligado em
+        // 2026-12-09: nos 10 modelos da GhostCLI ele gastou menos no total das 20 tarefas.
         agente = agente.com_programas(Arc::new(p));
-        // `auto`: o code mode só aparece quando a execução pede (dados grandes ou laço
-        // longo); `sempre`: visível desde a primeira volta.
-        if cm.modo == zylos_pensar::bots::ModoCodigo::Auto {
-            agente = agente.com_programa_sob_demanda(Default::default());
-        }
     }
     if let Some(x) = &st.otlp {
         agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));

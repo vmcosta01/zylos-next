@@ -111,7 +111,7 @@ pub struct SecaoContexto {
 ///
 /// ```toml
 /// [codigo_modo]
-/// modo = "auto"        # "auto" (padrão: só quando a execução pede), "sempre" ou "nunca"
+/// modo = "auto"        # "auto" (padrão), "sempre" ou "nunca"
 /// tempo_s = 30         # tempo do programa, sem contar as ferramentas
 /// max_chamadas = 50    # chamadas de ferramenta por programa
 /// ```
@@ -130,9 +130,7 @@ pub struct SecaoCodigoModo {
 #[serde(rename_all = "snake_case")]
 pub enum ModoCodigo {
     /// Liga quando o modelo chama ferramentas de forma nativa e não é um provedor local
-    /// (modelos pequenos escrevem programas ruins; o benchmark da F30 ajusta esta regra), e
-    /// só aparece para o modelo quando a execução pede: dados grandes ou laço longo (ver
-    /// `zylos_agente::programa_sob_demanda`). Antes disso, não custa tokens.
+    /// (modelos pequenos escrevem programas ruins; o benchmark da F30 ajusta esta regra).
     #[default]
     Auto,
     Sempre,

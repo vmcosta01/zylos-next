@@ -29,19 +29,21 @@ No `bot.toml`:
 
 ```toml
 [codigo_modo]
-modo = "auto"        # "auto" (padrão: só quando a execução pede), "sempre" ou "nunca"
+modo = "auto"        # "auto" (padrão), "sempre" ou "nunca"
 tempo_s = 30         # tempo do programa, sem contar as ferramentas (1 a 300)
 max_chamadas = 50    # chamadas de ferramenta por programa (1 a 500)
 ```
 
 - `auto` liga o code mode quando o modelo chama ferramentas de forma nativa e o provedor não é
-  local (`ollama`, `llamacpp`, `lmstudio`, `jan`, `localai`, `vllm`, `gpt4all`), e **só quando
-  a execução pede**: as ferramentas `programa.*` ficam fora da lista do modelo até aparecer um
-  resultado de ferramenta com 8.000 caracteres ou mais (dados grandes) ou até a execução fazer
-  12 chamadas de ferramenta (laço longo). Aí o modelo recebe um aviso curto e o programa fica
-  disponível até o fim da execução. Antes disso, a descrição da ferramenta (~1.300 a 1.500
-  tokens) não é paga. Os números vêm do benchmark abaixo (decisão de 2026-12-08).
-- `sempre` mostra o programa desde a primeira volta.
+  local (`ollama`, `llamacpp`, `lmstudio`, `jan`, `localai`, `vllm`, `gpt4all`). Ligado, o
+  programa fica visível desde a primeira volta.
+- **Por que sempre visível (decisão de 2026-12-09):** a descrição da ferramenta custa ~1.300 a
+  1.500 tokens por pedido (+15% numa tarefa de um passo). Uma variante "sob demanda", que só
+  mostrava o programa depois de um resultado de 8.000 caracteres ou de 12 chamadas, zerou esse
+  custo, mas nos 10 modelos da GhostCLI gastou mais no total das 20 tarefas do benchmark: ela
+  só ligava depois de ler a primeira página grande, que continuava no contexto. A variante
+  segue na biblioteca (`Agente::com_programa_sob_demanda`) e no benchmark (modo
+  `sob_demanda`), para medir de novo quando mudar.
 - `programa.*` em `[ferramentas] negadas` também desliga o code mode.
 
 Com o code mode ligado, o bot ganha duas ferramentas:

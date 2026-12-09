@@ -142,3 +142,7 @@ seguintes. Somando as 20 tarefas, o sempre gastou menos que o sob demanda em tod
 (−34% a −77% contra +4% a −67%). Com esta mistura de tarefas, o ganho de ~1.000 tokens por
 tarefa simples não paga os 20 a 60 mil a mais de cada tarefa de dados grandes. Decisão aberta
 para o dono (ver o PR).
+
+**Decisão do dono (2026-12-09): opção 2, code mode sempre visível.** O gateway deixou de usar o
+sob demanda; `modo = "auto"` volta a mostrar `programa.*` desde a primeira volta. A variante sob
+demanda continua na biblioteca e no benchmark (modo `sob_demanda`) para nova medição.
