@@ -1577,11 +1577,10 @@ fn token_fixo_ok(cab: &HeaderMap) -> bool {
 /// reescrita) e argumentos fora de objeto são erro de parâmetro (-32602), como sem política;
 /// o resto (negada, só leitura, fixo trocado) volta como resultado com `isError`.
 fn recusa_da_politica(nome: &str, motivo: String) -> Result<Resultado, ErroMcp> {
+    use zylos_ferramentas::politica_mcp::{ARGS_NAO_OBJETO, DESCONHECIDA};
     match motivo.as_str() {
-        "ferramenta desconhecida" => {
-            Err(ErroMcp::params(format!("ferramenta desconhecida: {nome}")))
-        }
-        "argumentos precisam ser um objeto JSON" => Err(ErroMcp::params(motivo)),
+        DESCONHECIDA => Err(ErroMcp::params(format!("ferramenta desconhecida: {nome}"))),
+        ARGS_NAO_OBJETO => Err(ErroMcp::params(motivo)),
         _ => Ok(Resultado::falha(motivo)),
     }
 }

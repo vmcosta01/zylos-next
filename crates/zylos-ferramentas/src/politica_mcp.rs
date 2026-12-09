@@ -47,6 +47,12 @@ pub struct Exposta {
     pub somente_leitura: bool,
 }
 
+/// Motivo de recusa: o nome não existe para o cliente (ou é o real escondido por reescrita).
+/// Quem expõe o MCP o devolve como erro de parâmetro, não como resultado.
+pub const DESCONHECIDA: &str = "ferramenta desconhecida";
+/// Motivo de recusa: os argumentos não são um objeto JSON.
+pub const ARGS_NAO_OBJETO: &str = "argumentos precisam ser um objeto JSON";
+
 impl PoliticaMcp {
     pub fn de_toml(texto: &str) -> Result<Self, String> {
         let p: Self = toml::from_str(texto).map_err(|e| format!("erro ao ler TOML: {}", e))?;
@@ -173,7 +179,7 @@ impl PoliticaMcp {
     ) -> Result<(String, serde_json::Value), String> {
         let mut args = match argumentos {
             serde_json::Value::Object(map) => map,
-            _ => return Err("argumentos precisam ser um objeto JSON".to_string()),
+            _ => return Err(ARGS_NAO_OBJETO.to_string()),
         };
 
         // Resolver nome cliente: nome reescrito primeiro; nome real só se a ferramenta não tem nome reescrito.
@@ -206,18 +212,18 @@ impl PoliticaMcp {
                 if so_le(nome_cliente).is_some() {
                     let regra_padrao = self.regra(nome_cliente);
                     if regra_padrao.and_then(|r| r.nome.as_ref()).is_some() {
-                        return Err("ferramenta desconhecida".to_string());
+                        return Err(DESCONHECIDA.to_string());
                     }
                     nome_cliente.to_string()
                 } else {
-                    return Err("ferramenta desconhecida".to_string());
+                    return Err(DESCONHECIDA.to_string());
                 }
             }
         };
 
         let eh_so_le = match so_le(&nome_real) {
             Some(v) => v,
-            None => return Err("ferramenta desconhecida".to_string()),
+            None => return Err(DESCONHECIDA.to_string()),
         };
 
         let acao = if let Some(r) = regra_encontrada {
