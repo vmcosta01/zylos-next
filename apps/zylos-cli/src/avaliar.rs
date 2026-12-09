@@ -27,6 +27,42 @@ pub enum EvalAcao {
     },
     /// Mostra um experimento
     Ver { id: String },
+    /// Cria um dataset a partir de um arquivo JSONL (um caso por linha: `entrada`,
+    /// `esperado?`, `criterios?`) ou CSV (`entrada,esperado`, com cabeçalho)
+    Importar {
+        arquivo: std::path::PathBuf,
+        #[arg(long)]
+        nome: String,
+    },
+    /// Compara dois experimentos lado a lado (nota, custo e tempo de cada lado e caso a caso)
+    Comparar { a: String, b: String },
+    /// Otimiza a ALMA.md de um bot num dataset (variações, avaliação e a melhor)
+    Otimizar {
+        #[arg(long)]
+        bot: String,
+        #[arg(long)]
+        dataset: String,
+        #[arg(long, default_value = "2")]
+        rodadas: usize,
+        #[arg(long, default_value = "3")]
+        variacoes: usize,
+        /// Bot cujo modelo escreve as variações (padrão: o próprio bot)
+        #[arg(long)]
+        propositor: Option<String>,
+        #[arg(long)]
+        juiz: Option<String>,
+        /// Grava a melhor ALMA.md no bot se ela ganhar na validação
+        #[arg(long)]
+        aplicar: bool,
+    },
+    /// Skills sugeridas pelo minerador (sequências de ferramentas que se repetem nos rastros)
+    Skills {
+        #[arg(long, default_value = "3")]
+        minimo: usize,
+        /// Grava cada SKILL.md sugerida nesta pasta (uma subpasta por skill)
+        #[arg(long)]
+        salvar: Option<std::path::PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -40,8 +76,45 @@ pub enum RastrosAcao {
     },
     /// Os spans de uma execução
     Ver { id: String },
-    /// O rastro no formato OTLP/HTTP JSON (para mandar a um coletor)
-    Exportar { id: String },
+    /// O rastro no formato OTLP/HTTP JSON; com `--enviar`, manda a um coletor OTLP
+    /// (Langfuse: `https://cloud.langfuse.com/api/public/otel`, com `--cabecalhos
+    /// "Authorization=Basic <base64 pk:sk>"`; Phoenix: `http://localhost:6006`; Jaeger,
+    /// Tempo, Honeycomb...)
+    Exportar {
+        id: String,
+        #[arg(long)]
+        enviar: Option<String>,
+        /// `chave=valor,chave2=valor2`, como `OTEL_EXPORTER_OTLP_HEADERS`
+        #[arg(long, env = "OTEL_EXPORTER_OTLP_HEADERS")]
+        cabecalhos: Option<String>,
+    },
+    /// As execuções concluídas como dados de ajuste fino (formato de chat com ferramentas):
+    /// grava `treino.jsonl`, `validacao.jsonl` e `manifesto.json` na pasta
+    Trajetorias {
+        /// Pasta de saída
+        #[arg(long, default_value = "trajetorias")]
+        saida: std::path::PathBuf,
+        #[arg(long)]
+        bot: Option<String>,
+        /// Fração para validação (0 a 0,5)
+        #[arg(long, default_value = "0.1")]
+        validacao: f64,
+        /// Semente da divisão (a mesma semente mantém cada execução do mesmo lado)
+        #[arg(long, default_value = "")]
+        semente: String,
+        /// Inclui execuções em que alguma ferramenta falhou
+        #[arg(long)]
+        aceitar_erros: bool,
+    },
+}
+
+/// Uma linha JSON por exemplo.
+pub fn jsonl(v: &Value) -> String {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .map(|x| format!("{x}\n"))
+        .collect()
 }
 
 fn url(base: &str, caminho: &str) -> String {
@@ -244,8 +317,265 @@ pub async fn eval(base: &str, json_saida: bool, acao: EvalAcao) -> Result<()> {
                 print!("{}", texto_do_experimento(&x));
             }
         }
+        EvalAcao::Importar { arquivo, nome } => {
+            let texto = std::fs::read_to_string(&arquivo)
+                .with_context(|| format!("não li {}", arquivo.display()))?;
+            let casos = casos_do_arquivo(&arquivo.to_string_lossy(), &texto)?;
+            let n = casos.len();
+            let v = post(base, "datasets", &json!({"nome": nome, "casos": casos})).await?;
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                println!("{}  ({n} casos)", v["id"].as_str().unwrap_or_default());
+            }
+        }
+        EvalAcao::Comparar { a, b } => {
+            let xa = get(base, &format!("experimentos/{a}")).await?;
+            let xb = get(base, &format!("experimentos/{b}")).await?;
+            if json_saida {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json!({"a": xa, "b": xb}))?
+                );
+            } else {
+                print!("{}", texto_da_comparacao(&xa, &xb));
+            }
+        }
+        EvalAcao::Otimizar {
+            bot,
+            dataset,
+            rodadas,
+            variacoes,
+            propositor,
+            juiz,
+            aplicar,
+        } => {
+            let mut corpo =
+                json!({"bot": bot, "dataset": dataset, "rodadas": rodadas, "variacoes": variacoes});
+            if let Some(p) = propositor {
+                corpo["propositor"] = json!(p);
+            }
+            if let Some(j) = juiz {
+                corpo["juiz"] = json!(j);
+            }
+            let v = post(base, "otimizacoes", &corpo).await?;
+            let id = v["otimizacao_id"].as_str().unwrap_or_default().to_string();
+            eprintln!("otimização {id} rodando...");
+            let mut ultima = String::new();
+            let x = loop {
+                let x = get(base, &format!("otimizacoes/{id}")).await?;
+                if x["estado"] != "rodando" {
+                    break x;
+                }
+                let etapa = x["etapa"].as_str().unwrap_or_default().to_string();
+                if etapa != ultima {
+                    eprintln!("  {etapa}");
+                    ultima = etapa;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            };
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&x)?);
+            } else {
+                println!(
+                    "validação: original {:.1} → melhor {:.1} ({:+.1} pontos)\n{}",
+                    x["validacao_original"].as_f64().unwrap_or(0.0),
+                    x["validacao_melhor"].as_f64().unwrap_or(0.0),
+                    x["ganho_pontos"].as_f64().unwrap_or(0.0),
+                    x["explicacao"].as_str().unwrap_or_default()
+                );
+                if let Some(e) = x["erro"].as_str() {
+                    println!("aviso: {e}");
+                }
+            }
+            if aplicar {
+                if x["ganho_pontos"].as_f64().unwrap_or(0.0) > 0.0 {
+                    let r = post(base, &format!("otimizacoes/{id}/aplicar"), &json!({})).await?;
+                    eprintln!(
+                        "ALMA.md aplicada (anterior em {})",
+                        r["copia_anterior"].as_str().unwrap_or_default()
+                    );
+                } else {
+                    eprintln!("nada aplicado: a melhor não ganhou na validação");
+                }
+            }
+        }
+        EvalAcao::Skills { minimo, salvar } => {
+            let v = get(base, &format!("skills/sugeridas?minimo={minimo}")).await?;
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&v)?);
+            } else {
+                println!("{} execuções lidas", v["execucoes_lidas"]);
+                for s in v["sugestoes"].as_array().into_iter().flatten() {
+                    println!(
+                        "{}  (em {} execuções)  {}",
+                        s["nome"].as_str().unwrap_or_default(),
+                        s["apoio"],
+                        s["passos"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join(" → ")
+                    );
+                }
+            }
+            if let Some(pasta) = salvar {
+                for s in v["sugestoes"].as_array().into_iter().flatten() {
+                    let nome = s["nome"].as_str().unwrap_or("skill");
+                    let d = pasta.join(nome);
+                    std::fs::create_dir_all(&d)?;
+                    std::fs::write(
+                        d.join("SKILL.md"),
+                        s["skill_md"].as_str().unwrap_or_default(),
+                    )?;
+                }
+            }
+        }
     }
     Ok(())
+}
+
+/// A URL de traces de um coletor: base (`http://localhost:4318`) ou já `.../v1/traces`.
+pub fn url_otlp(destino: &str) -> String {
+    let b = destino.trim_end_matches('/');
+    if b.ends_with("/v1/traces") {
+        b.to_string()
+    } else {
+        format!("{b}/v1/traces")
+    }
+}
+
+/// `a=1,b=2` → pares (o valor pode ter `=`, como no base64).
+pub fn pares(t: &str) -> Vec<(String, String)> {
+    t.split(',')
+        .filter_map(|p| {
+            let (k, v) = p.split_once('=')?;
+            let k = k.trim();
+            (!k.is_empty()).then(|| (k.to_string(), v.trim().to_string()))
+        })
+        .collect()
+}
+
+/// Casos de um arquivo JSONL ou CSV (`entrada,esperado`, primeira linha é o cabeçalho).
+pub fn casos_do_arquivo(nome: &str, texto: &str) -> Result<Vec<Value>> {
+    let mut casos = Vec::new();
+    if nome.to_lowercase().ends_with(".csv") {
+        for (i, linha) in texto.lines().enumerate().skip(1) {
+            if linha.trim().is_empty() {
+                continue;
+            }
+            let campos = campos_csv(linha);
+            let entrada = campos.first().cloned().unwrap_or_default();
+            if entrada.trim().is_empty() {
+                bail!("linha {}: sem entrada", i + 1);
+            }
+            let mut c = json!({"entrada": entrada});
+            if let Some(e) = campos.get(1).filter(|e| !e.trim().is_empty()) {
+                c["esperado"] = json!(e);
+            }
+            casos.push(c);
+        }
+    } else {
+        for (i, linha) in texto.lines().enumerate() {
+            if linha.trim().is_empty() {
+                continue;
+            }
+            let v: Value = serde_json::from_str(linha)
+                .with_context(|| format!("linha {}: JSON inválido", i + 1))?;
+            if !v["entrada"].is_string() {
+                bail!("linha {}: falta `entrada`", i + 1);
+            }
+            casos.push(v);
+        }
+    }
+    if casos.is_empty() {
+        bail!("o arquivo não tem casos");
+    }
+    Ok(casos)
+}
+
+/// Um campo CSV com aspas duplas (e `""` dentro delas).
+fn campos_csv(linha: &str) -> Vec<String> {
+    let mut v = Vec::new();
+    let mut atual = String::new();
+    let mut aspas = false;
+    let mut it = linha.chars().peekable();
+    while let Some(c) = it.next() {
+        match (c, aspas) {
+            ('"', true) if it.peek() == Some(&'"') => {
+                atual.push('"');
+                it.next();
+            }
+            ('"', _) => aspas = !aspas,
+            (',', false) => v.push(std::mem::take(&mut atual)),
+            _ => atual.push(c),
+        }
+    }
+    v.push(atual);
+    v
+}
+
+/// Dois experimentos lado a lado.
+pub fn texto_da_comparacao(a: &Value, b: &Value) -> String {
+    let mut s = String::new();
+    for (rot, x) in [("A", a), ("B", b)] {
+        for l in x["resumo"].as_array().into_iter().flatten() {
+            s.push_str(&format!(
+                "{rot} {:<20} nota {:>5.1}  {}  {:>6.2}s  falhas {}\n",
+                l["rotulo"].as_str().unwrap_or_default(),
+                100.0 * l["nota_media"].as_f64().unwrap_or(0.0),
+                usd(&l["custo_usd"]),
+                l["segundos_medio"].as_f64().unwrap_or(0.0),
+                l["falhas"],
+            ));
+        }
+    }
+    let nota = |x: &Value, caso: &str| {
+        x["rodadas"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|r| r["caso_id"] == caso && r["lado"] == 0)
+            .map(|r| r["nota"].as_f64().unwrap_or(0.0))
+            .next()
+    };
+    let mut casos: Vec<String> = a["rodadas"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["caso_id"].as_str().map(str::to_string))
+        .collect();
+    casos.sort();
+    casos.dedup();
+    let mut melhor = Vec::new();
+    let mut pior = Vec::new();
+    for c in &casos {
+        if let (Some(x), Some(y)) = (nota(a, c), nota(b, c)) {
+            if y > x + 1e-9 {
+                melhor.push(c.as_str());
+            } else if y + 1e-9 < x {
+                pior.push(c.as_str());
+            }
+        }
+    }
+    s.push_str(&format!(
+        "B melhor que A em {} caso(s){}; pior em {}{}\n",
+        melhor.len(),
+        if melhor.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", melhor.join(", "))
+        },
+        pior.len(),
+        if pior.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", pior.join(", "))
+        },
+    ));
+    s
 }
 
 /// `--desde 7d` ou `--desde 30` → dias.
@@ -307,17 +637,145 @@ pub async fn rastros(base: &str, json_saida: bool, acao: RastrosAcao) -> Result<
                 print!("{}", texto_do_rastro(&v));
             }
         }
-        RastrosAcao::Exportar { id } => {
+        RastrosAcao::Exportar {
+            id,
+            enviar,
+            cabecalhos,
+        } => {
             let v = get(base, &format!("execucoes/{id}/rastro/otlp")).await?;
-            println!("{}", serde_json::to_string_pretty(&v)?);
+            match enviar {
+                None => println!("{}", serde_json::to_string_pretty(&v)?),
+                Some(destino) => {
+                    let url = url_otlp(&destino);
+                    let mut r = cliente()?.post(&url).json(&v);
+                    for (k, val) in pares(cabecalhos.as_deref().unwrap_or("")) {
+                        r = r.header(k, val);
+                    }
+                    let resp = r.send().await.context("o coletor não respondeu")?;
+                    let st = resp.status();
+                    if !st.is_success() {
+                        let t = resp.text().await.unwrap_or_default();
+                        bail!("o coletor respondeu {st}: {}", t.trim());
+                    }
+                    let n = v["resourceSpans"][0]["scopeSpans"][0]["spans"]
+                        .as_array()
+                        .map_or(0, Vec::len);
+                    println!("{n} spans enviados para {url}");
+                }
+            }
+        }
+        RastrosAcao::Trajetorias {
+            saida,
+            bot,
+            validacao,
+            semente,
+            aceitar_erros,
+        } => {
+            let mut c = format!(
+                "trajetorias?validacao={validacao}&aceitar_erros={aceitar_erros}&semente={}",
+                url_cod(&semente)
+            );
+            if let Some(b) = bot {
+                c.push_str(&format!("&bot={}", url_cod(&b)));
+            }
+            let v = get(base, &c).await?;
+            std::fs::create_dir_all(&saida)?;
+            std::fs::write(saida.join("treino.jsonl"), jsonl(&v["treino"]))?;
+            std::fs::write(saida.join("validacao.jsonl"), jsonl(&v["validacao"]))?;
+            std::fs::write(
+                saida.join("manifesto.json"),
+                serde_json::to_string_pretty(
+                    &serde_json::json!({"exemplos": v["manifesto"], "descartadas": v["descartadas"]}),
+                )?,
+            )?;
+            let n = |k: &str| v[k].as_array().map_or(0, Vec::len);
+            if json_saida {
+                println!(
+                    "{}",
+                    serde_json::json!({"treino": n("treino"), "validacao": n("validacao"), "descartadas": v["descartadas"]})
+                );
+            } else {
+                println!(
+                    "{} exemplos de treino e {} de validação em {}; {} execução(ões) ficaram de fora (motivos em manifesto.json)",
+                    n("treino"),
+                    n("validacao"),
+                    saida.display(),
+                    n("descartadas")
+                );
+            }
         }
     }
     Ok(())
 }
 
+fn url_cod(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trajetorias_em_jsonl() {
+        let v = serde_json::json!([{"messages": [{"role": "user", "content": "a\nb"}]}, {"messages": []}]);
+        let t = jsonl(&v);
+        assert_eq!(t.lines().count(), 2);
+        // A ordem das chaves muda com o recurso `preserve_order` do serde_json, ligado por
+        // outros pacotes do workspace: confere a linha lida de volta.
+        let primeira: Value = serde_json::from_str(t.lines().next().unwrap()).unwrap();
+        assert_eq!(primeira, v[0], "{t}");
+        assert_eq!(jsonl(&Value::Null), "");
+        assert_eq!(url_cod("a b&c"), "a%20b%26c");
+    }
+
+    #[test]
+    fn casos_de_jsonl_e_csv() {
+        let j = casos_do_arquivo(
+            "c.jsonl",
+            "{\"entrada\": \"oi\", \"esperado\": \"olá\"}\n\n{\"entrada\": \"2+2\"}\n",
+        )
+        .unwrap();
+        assert_eq!(j.len(), 2);
+        assert_eq!(j[0]["esperado"], "olá");
+        assert!(casos_do_arquivo("c.jsonl", "{\"x\": 1}").is_err());
+        let c = casos_do_arquivo(
+            "c.csv",
+            "entrada,esperado\n\"Quanto é 1,5 + 1?\",\"2,5\"\nsó entrada,\n",
+        )
+        .unwrap();
+        assert_eq!(c[0]["entrada"], "Quanto é 1,5 + 1?");
+        assert_eq!(c[0]["esperado"], "2,5");
+        assert!(c[1].get("esperado").is_none());
+        assert!(casos_do_arquivo("c.csv", "entrada,esperado\n").is_err());
+    }
+
+    #[test]
+    fn otlp_url_e_cabecalhos() {
+        assert_eq!(
+            url_otlp("http://localhost:6006/"),
+            "http://localhost:6006/v1/traces"
+        );
+        assert_eq!(
+            url_otlp("https://cloud.langfuse.com/api/public/otel/v1/traces"),
+            "https://cloud.langfuse.com/api/public/otel/v1/traces"
+        );
+        assert_eq!(
+            pares("Authorization=Basic cGs6c2s=, x-a = 1"),
+            vec![
+                ("Authorization".to_string(), "Basic cGs6c2s=".to_string()),
+                ("x-a".to_string(), "1".to_string())
+            ]
+        );
+    }
 
     #[test]
     fn le_dias() {

@@ -182,14 +182,14 @@ async fn openai_com_429_e_ferramenta() {
     assert_eq!(e.gasto.tokens_entrada, 130);
     let corpos = s.corpos.lock().unwrap();
     assert_eq!(corpos.len(), 3, "429 + duas voltas");
-    // Ferramentas foram oferecidas com o nome do fio.
+    // Ferramentas foram oferecidas com o nome do fio (curto quando não há ambiguidade, F25.2).
     let nomes: Vec<&str> = corpos[1]["tools"]
         .as_array()
         .unwrap()
         .iter()
         .map(|t| t["function"]["name"].as_str().unwrap())
         .collect();
-    assert!(nomes.contains(&"matematica__calcular"));
+    assert!(nomes.contains(&"calcular"), "{nomes:?}");
     // A terceira chamada leva o resultado da ferramenta.
     let ultima = corpos[2]["messages"].as_array().unwrap().last().unwrap();
     assert_eq!(ultima["role"], "tool");

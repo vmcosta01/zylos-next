@@ -129,7 +129,8 @@ pub fn rota_publica(path: &str) -> bool {
     matches!(
         path,
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
-    ) || webhook_do_soar(path)
+    ) || crate::canais_nativos::CAMINHOS.contains(&path)
+        || webhook_do_soar(path)
         || crate::a2a_api::rota_publica(path)
 }
 

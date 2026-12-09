@@ -1,7 +1,7 @@
 # Benchmarks
 
 Testes que você pode rodar de novo na sua máquina: a extração de texto do rastreador
-contra o crawl4AI, o laço do agente contra o LangGraph e o code mode contra chamadas diretas. Os números abaixo foram medidos em
+contra o crawl4AI, o laço do agente e os grafos contra o LangGraph e o code mode contra chamadas diretas. Os números abaixo foram medidos em
 29/11/2026 numa máquina Linux de nuvem (contêiner, sem GPU). Eles servem para comparar as
 ferramentas no mesmo trabalho, não como números absolutos.
 
@@ -15,7 +15,8 @@ ferramentas no mesmo trabalho, não como números absolutos.
 | Tempo do framework por tarefa do agente (mediana) | **1,98 ms** | LangGraph: 10,3 ms |
 | Memória com 10 bots carregados e parados | **20 MB** | LangGraph: 121 MB |
 | 10 execuções ao mesmo tempo | **14 ms** | LangGraph: 1.070 ms (veja as ressalvas) |
-| Tokens de entrada por tarefa | 350 | **LangGraph: 226** |
+| Tokens de entrada por tarefa (medido de novo em 01/12/2026, F25.2) | **223** (era 350) | LangGraph: 226 |
+| 5 padrões de grafo dos tutoriais do LangGraph, tokens de entrada somados (F25.1c) | **1.034**, mesmos resultados | LangGraph: 1.040 |
 
 ## 1. Extração de texto: Zylos contra crawl4AI
 
@@ -80,7 +81,7 @@ caracteres que recebe, e daí sai a estimativa de tokens (caracteres / 4).
 | 10 execuções ao mesmo tempo, total | **14 ms** | 1.070 ms |
 | Memória com os bots parados | **20,3 MB** (10 bots) | 121 MB (1 agente) |
 | Memória depois das tarefas | **25,5 MB** | 125 MB |
-| Tokens de entrada estimados por tarefa | 350 | **226** |
+| Tokens de entrada estimados por tarefa | **223** (350 antes do F25.2) | 226 |
 | Respostas certas | 30/30 | 30/30 |
 
 O Zylos faz mais trabalho por tarefa que o LangGraph (HTTP, stream de eventos, checkpoint em
@@ -100,7 +101,45 @@ python3 docs/benchmarks/scripts/agente_langgraph.py http://127.0.0.1:8766/v1 30 
 Os dois últimos argumentos são o número de tarefas em sequência e o de execuções ao mesmo
 tempo. `modelo_falso -- 8766 --atraso-ms 300` simula a latência de um provedor real.
 
-## 3. Code mode: programa contra chamadas diretas
+## 3. Grafos: os 5 padrões dos tutoriais do LangGraph
+
+**O trabalho.** Os cinco padrões que os tutoriais oficiais do LangGraph ensinam, montados nos
+dois motores com os mesmos prompts e contra o mesmo provedor falso, que responde por papel
+(`[papel:redator]`, `[papel:critico]` etc. no prompt de sistema):
+
+- **ReAct:** modelo ⇄ ferramenta `calcular` até responder.
+- **Humano no meio:** o mesmo, parando antes da ferramenta; a execução continua do checkpoint.
+- **Reflexão:** escrever → criticar → reescrever até a crítica aprovar.
+- **Planejar e executar:** um plano de 3 passos, um passo por volta, e um resumo no fim.
+- **Supervisor:** o supervisor escolhe o pesquisador, depois o escritor, depois termina.
+
+- **Zylos:** `tests/zylos-e2e/examples/bench_grafo.rs`, sobre o `zylos-grafo` (Rust).
+- **LangGraph:** `scripts/grafos_langgraph.py` (langgraph 1.2.24, `StateGraph`,
+  `MemorySaver`, `create_react_agent`, `ToolNode`, `interrupt_before`).
+
+| Padrão | Pedidos ao modelo | Tokens Zylos | Tokens LangGraph | Resultado |
+| --- | --- | --- | --- | --- |
+| ReAct | 2 | **222** | 225 | igual ("Dá 391.") |
+| Humano no meio | 2 | **222** | 225 | igual |
+| Reflexão | 4 | 158 | 158 | igual ("rascunho 2") |
+| Planejar e executar | 5 | 196 | 196 | igual (3 feitos e o resumo) |
+| Supervisor | 5 | 236 | 236 | igual |
+| **Soma** | 18 | **1.034** | 1.040 | 5/5 |
+
+Nos padrões com ferramenta o Zylos manda menos porque o esquema e a descrição vão enxutos e
+o nome vai curto (a mesma economia do F25.2, agora também nos nós do grafo). Nos outros três
+o pedido é só o prompt do nó, e os dois motores mandam exatamente os mesmos caracteres: não
+há o que cortar sem mudar o prompt. Medido em 02/12/2026.
+
+### Como rodar
+
+```bash
+cargo run -p zylos-e2e --example modelo_falso -- 8790 &
+cargo run -p zylos-e2e --example bench_grafo -- http://127.0.0.1:8790/v1
+python3 docs/benchmarks/scripts/grafos_langgraph.py http://127.0.0.1:8790/v1
+```
+
+## 4. Code mode: programa contra chamadas diretas
 
 O exemplo `11_codigo_modo` mede o code mode (F30, `docs/codigo-modo.md`). São 20 tarefas
 sobre ferramentas falsas e determinísticas (`loja.*`, `clima.agora`, `cambio.cotacao`), com
@@ -196,10 +235,14 @@ Como ler:
   o que custa velocidade mas executa JavaScript. O rastreador do Zylos usa HTTP simples; para
   páginas que só aparecem com JavaScript, o Zylos tem `navegador.*`, que não entrou nesta
   medida. A comparação de velocidade é, portanto, entre dois modos diferentes.
-- **O Zylos manda mais tokens.** O prompt de sistema e o esquema das ferramentas do Zylos são
-  maiores, o que dá cerca de 124 tokens a mais por tarefa (55% a mais). Com um provedor pago,
-  isso custa mais que o tempo economizado no framework. Encurtar esse texto fica como
-  trabalho futuro.
+- **Tokens: o Zylos mandava 55% a mais; desde o F25.2 manda menos.** Na 1.0 eram 350 tokens
+  por tarefa contra 226 do LangGraph. A economia de tokens (`crates/zylos-agente/src/economia.rs`,
+  detalhes em `docs/agente.md`) levou a 223, medidos em 01/12/2026 com o LangGraph 1.2.24
+  rodado de novo na mesma máquina (226,0). Com `ZYLOS_ECONOMIA_TOKENS=0` o Zylos volta a 350,
+  o que confirma de onde veio a diferença. Num bot com as 13 ferramentas nativas, os
+  esquemas que vão ao modelo caem de 5.658 para 3.651 caracteres por pedido
+  (`cargo run -p zylos-agente --example descricoes_curtas`), antes do nome curto e do
+  carregamento preguiçoso.
 - **A concorrência do LangGraph parece alta demais.** Os 1.070 ms das 10 execuções ao mesmo
   tempo podem vir do pool de conexões do cliente HTTP em Python, e não do LangGraph em si.
   Leia esse número com cautela.

@@ -24,7 +24,6 @@ workspace dependia deles.
 | `zylos-ag-ui` | Tipos e codificação AG-UI | Reimplementado em `zylos-agente::agui` (tradutor de eventos) e `zylos-gateway::agui_api`. O pacote AG-UI reutilizável é a 25.1j |
 | `zylos-bot-system` | Ciclo de vida de agentes, DAG, P2P, DSL de workflow (fase 0-2) | Agente: `zylos-agente` (subagentes, durável); DAG: `zylos-fluxos` |
 | `zylos-brief` | Resumo da manhã (calendário e metas eram TODO) | Sem equivalente. O "o que precisa de você" está na aba Triagem do cockpit, que lê as APIs reais. Pode virar fluxo de exemplo na F25 |
-| `zylos-browser-persistent` | Perfis de navegador persistentes por agente | `zylos-browser::cdp::OpcoesNavegador::perfil` (pasta de perfil com login e cookies). Login no rastreador é a 25.1a |
 | `zylos-cerebelo` | Checkpoint/rollback com shadow-git e catraca de testes | Sem dono. Consultar na 25.1e (minerador de skills, otimizador) ou 25.1l (laço testa-corrige) |
 | `zylos-core` | Tipos base (AgentId, CoreError) que nenhum crate usava | Cada crate tem os seus; nada a reaproveitar |
 | `zylos-docker` | Contêiner por agente com aprovação | `zylos-sandbox::docker_sandbox` e `executor_conteiner` (F17) |

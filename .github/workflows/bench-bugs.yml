@@ -1,0 +1,68 @@
+name: Benchmark do agente de código (modelo real)
+
+# F25.1l: o modo programador conserta os 10 bugs semeados de docs/benchmarks/bugs-semeados com um
+# modelo de verdade da GhostCLI, no runner do PC do Victor (rótulo `zylos-noturno`; a chave da
+# GhostCLI só aceita IPs autorizados). Só roda à mão. Aceite do plano: 7 de 10, com a suíte
+# inteira passando e os arquivos de tests/ intactos. Precisa de Python 3.9+ no PC.
+# Segredo: ZYLOS_TESTE_GHOSTCLI_KEY (o mesmo do noturno). Sem ele, avisa e termina verde.
+
+on:
+  workflow_dispatch:
+    inputs:
+      modelo:
+        description: "Modelo da GhostCLI do agente de código"
+        default: "claude-sonnet-5-5"
+      bugs:
+        description: "Ids dos bugs separados por espaço (vazio = os 10)"
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  bugs:
+    if: github.repository == 'vmcosta01/zylos-next'
+    runs-on: [self-hosted, Windows, zylos-noturno]
+    defaults:
+      run:
+        # Mesmo motivo do noturno.yml: `bash` no PC é o lançador do WSL.
+        shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
+    timeout-minutes: 180
+    env:
+      CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+    steps:
+      - name: Tem chave?
+        id: pronto
+        run: |
+          if [ -z "$CHAVE" ]; then
+            echo "::warning::sem ZYLOS_TESTE_GHOSTCLI_KEY; benchmark pulado."
+            echo "rodar=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "rodar=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.pronto.outputs.rodar == 'sim'
+      - name: Ambiente
+        if: steps.pronto.outputs.rodar == 'sim'
+        run: |
+          ws="$RUNNER_WORKSPACE"
+          command -v cygpath >/dev/null && ws="$(cygpath -m "$RUNNER_WORKSPACE")"
+          echo "CARGO_TARGET_DIR=$ws/target-noturno" >> "$GITHUB_ENV"
+          CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
+          CHAVE="${CHAVE//[$'\r\n']/}"
+          echo "::add-mask::$CHAVE"
+          echo "GHOSTCLI_API_KEY=$CHAVE" >> "$GITHUB_ENV"
+      - name: Consertar os bugs
+        if: steps.pronto.outputs.rodar == 'sim'
+        env:
+          BUGS: ${{ inputs.bugs }}
+        run: |
+          cargo build -q -p zylos-e2e --example bench_bugs || cargo build -q -j 1 -p zylos-e2e --example bench_bugs
+          # shellcheck disable=SC2086
+          "$CARGO_TARGET_DIR/debug/examples/bench_bugs" ghostcli "${{ inputs.modelo }}" $BUGS | tee resultado.json
+          if [ -z "$BUGS" ]; then grep -q '"aceite_7_de_10": true' resultado.json; fi
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.pronto.outputs.rodar == 'sim'
+        with:
+          name: bench-bugs
+          path: resultado.json

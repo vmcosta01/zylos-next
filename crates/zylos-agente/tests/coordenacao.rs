@@ -134,6 +134,15 @@ fn ultimo(m: &[Mensagem]) -> Option<(String, String, bool)> {
     Some((nome, texto, *erro))
 }
 
+/// O nome que o modelo viu pode vir encurtado pela economia de tokens (F25.2): `ler` por
+/// `arquivos.ler`.
+fn mesmo(visto: &str, nome: &str) -> bool {
+    visto == nome
+        || nome
+            .rsplit_once('.')
+            .is_some_and(|(_, curto)| curto == visto)
+}
+
 fn todo_texto(m: &[Mensagem]) -> String {
     m.iter()
         .flat_map(|x| match x {
@@ -252,11 +261,11 @@ async fn quatro_agentes_gravam_o_mesmo_arquivo_sem_perder_nada() {
         let recusas = recusas.clone();
         let mut c = Reativo::novo(move |_, m| match ultimo(m) {
             None => chamar("arquivos.ler", json!({"caminho": "x.txt"})),
-            Some((n, atual, false)) if n == "arquivos.ler" => chamar(
+            Some((n, atual, false)) if mesmo(&n, "arquivos.ler") => chamar(
                 "arquivos.escrever",
                 json!({"caminho": "x.txt", "conteudo": format!("{atual}agente {k}\n")}),
             ),
-            Some((n, _, true)) if n == "arquivos.escrever" => {
+            Some((n, _, true)) if mesmo(&n, "arquivos.escrever") => {
                 *recusas.lock().unwrap() += 1;
                 chamar("arquivos.ler", json!({"caminho": "x.txt"}))
             }

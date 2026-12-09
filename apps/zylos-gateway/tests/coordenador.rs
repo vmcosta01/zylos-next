@@ -36,6 +36,10 @@ fn chamada(nome: &str, args: Value) -> Json<Value> {
 /// O coordenador abre uma conversa quando a pessoa pede trabalho e responde aos eventos;
 /// o dev responde à tarefa e, numa segunda volta, à mensagem nova.
 async fn subir_falso() -> String {
+    // Os modelos falsos conferem os nomes inteiros das ferramentas (`projeto__abrir_conversa`):
+    // sem a economia de tokens (F25.2), que encurta os nomes e esconde categorias.
+    static SEM_ECONOMIA: std::sync::Once = std::sync::Once::new();
+    SEM_ECONOMIA.call_once(|| std::env::set_var("ZYLOS_ECONOMIA_TOKENS", "0"));
     let app = Router::new().route(
         "/v1/chat/completions",
         post(|Json(c): Json<Value>| async move {

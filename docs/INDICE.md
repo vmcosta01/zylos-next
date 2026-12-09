@@ -947,7 +947,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-ag-ui](../arquivo/crates/zylos-ag-ui/README.md) · `arquivo/crates/zylos-ag-ui/README.md`
 - [zylos-bot-system](../arquivo/crates/zylos-bot-system/README.md) · `arquivo/crates/zylos-bot-system/README.md`
 - [zylos-brief](../arquivo/crates/zylos-brief/README.md) · `arquivo/crates/zylos-brief/README.md`
-- [zylos-browser-persistent](../arquivo/crates/zylos-browser-persistent/README.md) · `arquivo/crates/zylos-browser-persistent/README.md`
+- [zylos-browser-persistent](../crates/zylos-browser-persistent/README.md) · `crates/zylos-browser-persistent/README.md`
 - [zylos-cerebelo](../arquivo/crates/zylos-cerebelo/README.md) · `arquivo/crates/zylos-cerebelo/README.md`
 - [zylos-core](../arquivo/crates/zylos-core/README.md) · `arquivo/crates/zylos-core/README.md`
 - [zylos-docker](../arquivo/crates/zylos-docker/README.md) · `arquivo/crates/zylos-docker/README.md`

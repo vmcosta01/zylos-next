@@ -45,6 +45,12 @@ fn panel_for(key: &str) -> AnyView {
             </div>
         }
         .into_any(),
+        "tab-grafos" => view! {
+            <div class="tab-panel tab-panel-grafos">
+                <zylos_cockpit::components::grafos_panel::PainelGrafos />
+            </div>
+        }
+        .into_any(),
         "tab-tokens" => view! {
             <div class="tab-panel tab-panel-tokens">
                 <zylos_cockpit::components::tokens_panel::PainelTokens />

@@ -13,6 +13,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`codigo`](#codigo) | 13 |
 | [`computador`](#computador) | 6 |
 | [`contexto`](#contexto) | 1 |
+| [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
 | [`github`](#github) | 2 |
@@ -31,7 +32,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
 | [`skills`](#skills) | 3 |
-| [`testes`](#testes) | 1 |
+| [`testes`](#testes) | 2 |
 | [`video`](#video) | 2 |
 | [`web`](#web) | 2 |
 
@@ -87,6 +88,12 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `contexto.recuperar` | leitura | `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar. |
+
+## design
+
+| Ferramenta | Efeito | Argumentos | O que faz |
+| --- | --- | --- | --- |
+| `design.conferir` | leitura | `caminho`, `ignorar` | Confere páginas HTML/CSS do espaço contra o piso de design e acessibilidade (contraste, foco, movimento, viewport, alt, rótulos) e os vícios de página gerada por IA (gradiente roxo-azul, caixa alta espaçada, transition: all, formulário que não envia). Devolve `passou` e os achados com arquivo e linha. |
 
 ## documentos
 
@@ -248,6 +255,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `testes.rodar` | escrita externa, sai (egress) | `caminho`, `corredor`, `esperar_s`, `filtro`, `fundo`, `tempo_limite_s` | Roda os testes do projeto no espaço de trabalho (cargo, npm, pytest, go ou make, descoberto pelos arquivos). Devolve se passaram e o fim da saída. Se passar de esperar_s (padrão 120 s), continua em segundo plano: as linhas novas e o fim chegam sozinhos, e processo.ler / processo.parar acompanham. fundo=true volta na hora. |
+| `testes.rodar_isolado` | escrita local | `caminho`, `corredor`, `filtro`, `tempo_limite_s` | Roda os testes do projeto isolado (contêiner sem rede, o espaço de trabalho em /work): pytest ou unittest, cargo, npm, go ou make, descoberto pelos arquivos. Devolve se passaram e o fim da saída. Use depois de cada correção. |
 
 ## video
 

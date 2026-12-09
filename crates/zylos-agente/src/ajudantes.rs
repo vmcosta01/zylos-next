@@ -128,6 +128,7 @@ pub fn uso_de(dados: &Value) -> (UsoConversa, Option<f64>) {
             cache_lido: n("cache_lido"),
             cache_escrito: n("cache_escrito"),
             rapido: dados["uso"]["rapido"].as_bool().unwrap_or(false),
+            cache_fora_da_entrada: false,
         },
         dados["custo_usd"].as_f64(),
     )

@@ -626,6 +626,8 @@ pub(crate) async fn rodar_agente(
         pai: None,
         anexos: Vec::new(),
         quem: quem.clone(),
+        sistema: None,
+        cliente: Default::default(),
         modo: None,
         escolha: Default::default(),
         fim: Default::default(),
@@ -760,6 +762,9 @@ pub struct Contexto {
     pub rotulo: Option<String>,
     /// Em nome de quem os nós `agente` rodam (F16); `None` é o tenant local.
     pub quem: Option<crate::identidade::Identidade>,
+    /// Passo a passo (F25.1b): cada nó espera uma licença antes de rodar. Antes de esperar,
+    /// avisa `{"no", "estado": "esperando", "entrada"}` com o que o nó vai receber.
+    pub passo_a_passo: Option<Arc<tokio::sync::Semaphore>>,
 }
 
 impl Contexto {
@@ -1040,6 +1045,8 @@ async fn rodar_no(
             Some(e) => avaliar_expressao(e, saidas),
             None => avaliar_condicao(&payload),
         }),
+        // Entrada em texto (um chat, o playground): vale para todo bloco de entrada.
+        "entrada" if ctx.entradas.is_string() => Ok(ctx.entradas.clone()),
         "entrada" => Ok(ctx
             .entradas
             .get(&node.id)
@@ -1220,7 +1227,8 @@ async fn executar(
             rodar.push(i);
         }
         let saidas_agora = &saidas;
-        let feitos = futures_util::future::join_all(rodar.iter().map(|&i| {
+        let mut preparados = Vec::with_capacity(rodar.len());
+        for (k, &i) in rodar.iter().enumerate() {
             let n = &nodes[i];
             // No laço, `fazer` é preenchido item a item (com `{{item}}`).
             let payload = if n.subsystem == "laco" {
@@ -1259,7 +1267,29 @@ async fn executar(
             } else {
                 Vec::new()
             };
-            ctx.avisar(json!({"no": n.id, "estado": "rodando"}));
+            if let Some(sem) = &ctx.passo_a_passo {
+                // Um nó por vez: mostra a entrada e espera o "continuar" (ou o cancelamento).
+                ctx.avisar(json!({"no": n.id, "estado": "esperando", "entrada": payload}));
+                let cancelado = tokio::select! {
+                    l = sem.acquire() => { if let Ok(l) = l { l.forget(); } false }
+                    _ = async {
+                        match &ctx.cancelar {
+                            Some(c) => c.cancelled().await,
+                            None => std::future::pending().await,
+                        }
+                    } => true,
+                };
+                if cancelado {
+                    // Os que não começaram voltam à fila; o laço os marca como cancelados.
+                    pendentes.extend_from_slice(&rodar[k..]);
+                    break;
+                }
+            }
+            ctx.avisar(json!({"no": n.id, "estado": "rodando", "entrada": payload}));
+            preparados.push((i, payload, deps, humanos));
+        }
+        let feitos = futures_util::future::join_all(preparados.into_iter().map(|(i, payload, deps, humanos)| {
+            let n = &nodes[i];
             async move {
                 let t = std::time::Instant::now();
                 let r = tokio::select! {

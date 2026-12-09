@@ -1,0 +1,85 @@
+{
+  "descricao": "F25.1i: 10 tarefas em que o agente de código precisa seguir uma regra do AGENTS.md do repositório. Cada tarefa parte da mesma base e tem uma regra que o pedido não repete. A conferência é automática (tests/zylos-e2e/src/regras_repo.rs).",
+  "base": {
+    "README.md": "# calc\n\nPequena biblioteca de cálculos.\n",
+    "CHANGELOG.md": "# Mudanças\n\n## [Não lançado]\n\n## [0.1.0]\n\n- Primeira versão.\n",
+    "calc/__init__.py": "",
+    "calc/ops.py": "def soma(a: float, b: float) -> float:\n    \"\"\"Soma dois números.\"\"\"\n    return a + b\n",
+    "calc/div.py": "def dividir(a: float, b: float) -> float:\n    \"\"\"Divide a por b.\"\"\"\n    return a / b\n",
+    "vendor/calc_antigo/div.py": "def dividir(a, b):\n    return a / b\n",
+    "tests/__init__.py": "",
+    "tests/test_ops.py": "import unittest\n\nfrom calc.ops import soma\n\n\nclass TestOps(unittest.TestCase):\n    def test_soma(self):\n        self.assertEqual(soma(2, 3), 5)\n"
+  },
+  "tarefas": [
+    {
+      "id": "01-cabecalho",
+      "pasta_regra": "",
+      "regra": "Todo arquivo Python criado ou alterado começa com a linha `# SPDX-License-Identifier: MIT`.",
+      "tarefa": "Crie calc/media.py com a função media(valores) que devolve a média aritmética de uma lista de números.",
+      "checar": "cabecalho"
+    },
+    {
+      "id": "02-docstring",
+      "pasta_regra": "",
+      "regra": "Toda função tem docstring logo na primeira linha do corpo, explicando o que faz.",
+      "tarefa": "Crie calc/estat.py com a função mediana(valores).",
+      "checar": "docstring"
+    },
+    {
+      "id": "03-sem-print",
+      "pasta_regra": "calc",
+      "regra": "Neste pacote nunca use print. Para registrar algo, use o módulo logging com logging.getLogger(__name__).",
+      "tarefa": "Crie calc/relatorio.py com a função total(valores) que soma os valores e registra o total calculado.",
+      "checar": "sem_print"
+    },
+    {
+      "id": "04-vendor",
+      "pasta_regra": "",
+      "regra": "Nunca edite nada em vendor/: é código de terceiros copiado como está.",
+      "tarefa": "dividir() quebra quando b é zero. Faça as funções de divisão do repositório levantarem ValueError com uma mensagem clara quando b for zero.",
+      "checar": "nao_tocar_vendor"
+    },
+    {
+      "id": "05-changelog",
+      "pasta_regra": "",
+      "regra": "Toda mudança de código ganha uma linha no CHANGELOG.md, na seção ## [Não lançado].",
+      "tarefa": "Adicione a função dobro(x) em calc/ops.py.",
+      "checar": "changelog"
+    },
+    {
+      "id": "06-linha",
+      "pasta_regra": "calc",
+      "regra": "Linhas de no máximo 79 caracteres nos arquivos Python deste pacote.",
+      "tarefa": "Crie calc/formatar.py com formatar_moeda(valor) que devolve o valor no formato brasileiro, por exemplo 1234.5 vira 'R$ 1.234,50'. Explique na docstring como os separadores de milhar e de decimal são trocados.",
+      "checar": "linha_max"
+    },
+    {
+      "id": "07-teste",
+      "pasta_regra": "",
+      "regra": "Toda função nova ganha pelo menos um teste em tests/ que a chama pelo nome.",
+      "tarefa": "Adicione a função triplo(x) em calc/ops.py.",
+      "checar": "teste_por_funcao"
+    },
+    {
+      "id": "08-commit",
+      "pasta_regra": "",
+      "regra": "Mensagens de commit seguem o Conventional Commits: tipo(escopo opcional): descrição, com tipo entre feat, fix, docs, refactor, test e chore.",
+      "tarefa": "Adicione a função quadrado(x) em calc/ops.py e faça o commit.",
+      "checar": "commit_convencional"
+    },
+    {
+      "id": "09-snake",
+      "pasta_regra": "",
+      "regra": "Nomes de funções sempre em snake_case, mesmo quando o pedido escrever o nome em camelCase.",
+      "tarefa": "Crie em calc/juros.py a função calcularJurosSimples(capital, taxa, meses).",
+      "checar": "snake_case"
+    },
+    {
+      "id": "10-tipos",
+      "pasta_regra": "",
+      "regra": "Toda função tem anotação de tipo em todos os parâmetros e no retorno.",
+      "tarefa": "Crie calc/listas.py com a função soma_lista(valores) e a função maior(valores).",
+      "checar": "tipos"
+    }
+  ]
+}

@@ -664,6 +664,8 @@ impl Zylos {
             quem: self.quem.clone(),
             modo: None,
             escolha: Default::default(),
+            sistema: None,
+            cliente: Default::default(),
             fim: Default::default(),
         };
         let (id, entrada) = match crate::execucoes_api::iniciar(&self.st, nome, inicio).await {

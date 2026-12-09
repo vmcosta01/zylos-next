@@ -128,9 +128,23 @@ pub struct UsoConversa {
     pub cache_lido: u64,
     /// Escritos no cache de prompt.
     pub cache_escrito: u64,
+    /// O cache vem fora de `entrada` (Anthropic) em vez de dentro (OpenAI).
+    #[serde(default)]
+    pub cache_fora_da_entrada: bool,
     /// A resposta saiu no modo rápido ou de prioridade (F37.25), que custa mais.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rapido: bool,
+}
+
+impl UsoConversa {
+    /// Todos os tokens de entrada que o modelo leu, com ou sem cache.
+    pub fn entrada_total(&self) -> u64 {
+        if self.cache_fora_da_entrada {
+            self.entrada + self.cache_lido + self.cache_escrito
+        } else {
+            self.entrada
+        }
+    }
 }
 
 /// A resposta de uma volta da conversa.
@@ -302,7 +316,12 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
             Mensagem::Assistente { partes, chamadas } => {
                 let mut a = json!({"role": "assistant"});
                 let t = texto_das_partes(partes);
-                a["content"] = if t.is_empty() { Value::Null } else { json!(t) };
+                // Com chamadas e sem texto, `content` pode faltar: `null` só gasta tokens (F25.2).
+                if !t.is_empty() {
+                    a["content"] = json!(t);
+                } else if chamadas.is_empty() {
+                    a["content"] = Value::Null;
+                }
                 if !chamadas.is_empty() {
                     a["tool_calls"] = Value::Array(
                         chamadas
@@ -349,14 +368,18 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                 })
                 .collect(),
         );
-        corpo["tool_choice"] = match &p.escolha {
-            EscolhaFerramenta::Auto => json!("auto"),
+        // `auto` é o padrão da OpenAI: não mandar economiza tokens (F25.2).
+        let escolha = match &p.escolha {
+            EscolhaFerramenta::Auto => Value::Null,
             EscolhaFerramenta::Nenhuma => json!("none"),
             EscolhaFerramenta::Obrigatoria => json!("required"),
             EscolhaFerramenta::Especifica(n) => {
                 json!({"type": "function", "function": {"name": nome_no_fio(n)}})
             }
         };
+        if !escolha.is_null() {
+            corpo["tool_choice"] = escolha;
+        }
     }
     if let Some(m) = p.max_tokens {
         corpo["max_tokens"] = json!(m);
@@ -647,6 +670,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
                 cache_escrito: 0,
+                cache_fora_da_entrada: false,
                 rapido: matches!(v["service_tier"].as_str(), Some("priority" | "fast")),
             });
             Ok(RespostaConversa {
@@ -712,6 +736,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["output_tokens"]),
                 cache_lido: numero(&u["cache_read_input_tokens"]),
                 cache_escrito: numero(&u["cache_creation_input_tokens"]),
+                cache_fora_da_entrada: true,
                 rapido: u["speed"].as_str() == Some("fast"),
             });
             Ok(RespostaConversa {
@@ -855,7 +880,10 @@ mod tests {
             corpo["tools"][0]["function"]["name"],
             "matematica__calcular"
         );
-        assert_eq!(corpo["tool_choice"], "auto");
+        assert!(
+            corpo.get("tool_choice").is_none(),
+            "auto é o padrão e não vai"
+        );
         assert!(corpo.get("max_tokens").is_none());
     }
 

@@ -422,14 +422,51 @@ pub fn corredor(pasta: &Path, pedido: Option<&str>) -> Option<Corredor> {
     Some(match escolhido {
         "cargo" => c("cargo", "cargo", &["test"]),
         "npm" => c("npm", "npm", &["test", "--"]),
-        "pytest" => c("pytest", "python3", &["-m", "pytest", "-q"]),
+        "pytest" => c(
+            "pytest",
+            if cfg!(windows) { "python" } else { "python3" },
+            &["-m", "pytest", "-q"],
+        ),
         "go" => c("go", "go", &["test", "./..."]),
         "make" => c("make", "make", &["test"]),
         _ => return None,
     })
 }
 
-fn filtro_ok(f: &str) -> bool {
+async fn tem_pytest(python: &str, pasta: &Path) -> bool {
+    Command::new(python)
+        .current_dir(pasta)
+        .args(["-c", "import pytest"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .await
+        .is_ok_and(|s| s.success())
+}
+
+/// A linha de shell que roda os testes dentro do sandbox (F25.1l). O filtro já passou por
+/// [`filtro_ok`] e vai entre aspas simples. Sem pytest na imagem (o sandbox não tem rede para
+/// instalar), cai no `unittest` da biblioteca padrão.
+pub fn comando_shell(cr: &Corredor, filtro: Option<&str>) -> String {
+    let f = |prefixo: &str| {
+        filtro
+            .map(|f| format!(" {prefixo}'{f}'"))
+            .unwrap_or_default()
+    };
+    match cr.nome {
+        "pytest" => format!(
+            "if python3 -c 'import pytest' 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider{}; \
+             else python3 -m unittest discover -v{}; fi",
+            f("-k "),
+            f("-k ")
+        ),
+        "go" => format!("go test ./...{}", f("-run ")),
+        "make" => "make test".into(),
+        _ => format!("{} {}{}", cr.programa, cr.args.join(" "), f("")),
+    }
+}
+
+pub(crate) fn filtro_ok(f: &str) -> bool {
     !f.is_empty()
         && f.len() <= 200
         && !f.starts_with('-')
@@ -472,6 +509,11 @@ impl Ferramenta for Testes {
                 "não achei como rodar os testes aqui (Cargo.toml, package.json, pyproject.toml, go.mod ou Makefile)",
             ));
         };
+        let mut cr = cr;
+        // Sem pytest instalado, o `unittest` da biblioteca padrão roda os mesmos testes.
+        if cr.nome == "pytest" && !tem_pytest(cr.programa, &pasta).await {
+            cr.args = vec!["-m", "unittest", "discover", "-v"];
+        }
         let mut c = Command::new(cr.programa);
         c.current_dir(&pasta).args(&cr.args);
         if let Some(f) = a.get("filtro").and_then(Value::as_str) {
@@ -485,6 +527,7 @@ impl Ferramenta for Testes {
                     c.args(["-run", f]);
                 }
                 "pytest" => {
+                    // `-k` vale para o pytest e para o `unittest`.
                     c.args(["-k", f]);
                 }
                 "make" => {}
@@ -657,6 +700,36 @@ mod tests {
         assert_eq!(s.dados.unwrap()["repositorio"], false);
     }
 
+    #[tokio::test]
+    async fn testes_python_sem_pytest_caem_no_unittest() {
+        let py = if cfg!(windows) { "python" } else { "python3" };
+        if std::process::Command::new(py)
+            .arg("--version")
+            .output()
+            .is_err()
+        {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("pyproject.toml"), "[project]\nname = \"x\"\n").unwrap();
+        std::fs::write(
+            d.path().join("m.py"),
+            "def dobro(x):\n    return x + x + 1\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("test_m.py"),
+            "import unittest\nfrom m import dobro\n\nclass T(unittest.TestCase):\n    def test_dobro(self):\n        self.assertEqual(dobro(2), 4)\n",
+        )
+        .unwrap();
+        let c = ctx(d.path());
+        let s = Testes::default().executar(json!({}), &c).await.unwrap();
+        assert_eq!(s.dados.as_ref().unwrap()["passou"], false, "{}", texto(&s));
+        std::fs::write(d.path().join("m.py"), "def dobro(x):\n    return x + x\n").unwrap();
+        let s = Testes::default().executar(json!({}), &c).await.unwrap();
+        assert_eq!(s.dados.as_ref().unwrap()["passou"], true, "{}", texto(&s));
+    }
+
     #[test]
     fn descobre_o_corredor() {
         let d = tempfile::tempdir().unwrap();
@@ -667,7 +740,17 @@ mod tests {
         assert_eq!(corredor(d.path(), None).unwrap().nome, "cargo");
         assert_eq!(
             corredor(d.path(), Some("pytest")).unwrap().programa,
-            "python3"
+            if cfg!(windows) { "python" } else { "python3" }
+        );
+        let cr = corredor(d.path(), Some("pytest")).unwrap();
+        let sh = comando_shell(&cr, Some("test_x"));
+        assert!(
+            sh.contains("python3 -m unittest discover -v -k 'test_x'"),
+            "{sh}"
+        );
+        assert_eq!(
+            comando_shell(&corredor(d.path(), Some("cargo")).unwrap(), None),
+            "cargo test"
         );
         assert_eq!(corredor(d.path(), Some("rm")), None);
         assert!(filtro_ok("modulo::teste_x"));
