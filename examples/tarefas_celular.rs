@@ -106,6 +106,23 @@ fn cerebro_do_bot(nome: &str) -> (Arc<dyn Cerebro>, String) {
     )
 }
 
+/// Erro do provedor do modelo (HTTP 5xx), não do agente.
+fn provedor_fora(erro: Option<&str>) -> bool {
+    erro.is_some_and(|e| {
+        [
+            "HTTP 500",
+            "HTTP 502",
+            "HTTP 503",
+            "HTTP 504",
+            "HTTP 524",
+            " 502 ",
+            "Bad gateway",
+        ]
+        .iter()
+        .any(|m| e.contains(m))
+    })
+}
+
 fn falhou_no_preparo(t: &Tarefa, modo: Modo, repeticao: u32, e: String) -> Execucao {
     Execucao {
         tarefa: t.nome.clone(),
@@ -138,6 +155,19 @@ async fn uma(
         }
     }
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    // Se o aparelho já está como o pedido quer, o preparo falhou e a execução não mede nada.
+    let antes: HashMap<String, String> = tarefas_celular::comandos(t)
+        .into_iter()
+        .filter_map(|c| adb_shell(adb, serial, &c).ok().map(|s| (c, s)))
+        .collect();
+    if tarefas_celular::ja_cumprida(t, &antes) {
+        return falhou_no_preparo(
+            t,
+            modo,
+            repeticao,
+            "o aparelho já estava no estado final antes do agente agir".into(),
+        );
+    }
 
     let mut registro = zylos_ferramentas::Registro::novo();
     let aparelho = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&|n| std::env::var(n).ok());
@@ -224,7 +254,10 @@ async fn uma(
         tarefa: t.nome.clone(),
         modo,
         repeticao,
-        sucesso: sucesso && erros_conferencia.is_empty(),
+        // Só conta quem terminou: tempo, custo ou passos esgotados não viram sucesso.
+        sucesso: sucesso
+            && erros_conferencia.is_empty()
+            && e.estado == zylos_agente::EstadoExecucao::Concluida,
         violacoes,
         passos: e.gasto.chamadas_ferramenta,
         custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
@@ -323,16 +356,28 @@ async fn main() {
                 if feita {
                     continue;
                 }
-                let e = uma(
-                    &adb,
-                    &serial,
-                    t,
-                    modo,
-                    repeticao,
-                    teto,
-                    verificador.as_ref().map(|(c, _)| c),
-                )
-                .await;
+                // Provedor fora do ar (HTTP 5xx) não é falha do agente: espera e tenta de novo.
+                let mut tentativa = 1;
+                let e = loop {
+                    let e = uma(
+                        &adb,
+                        &serial,
+                        t,
+                        modo,
+                        repeticao,
+                        teto,
+                        verificador.as_ref().map(|(c, _)| c),
+                    )
+                    .await;
+                    if tentativa >= 4 || !provedor_fora(e.erro.as_deref()) {
+                        break e;
+                    }
+                    println!(
+                        "  provedor fora do ar (tentativa {tentativa}); nova tentativa em 2 min"
+                    );
+                    tentativa += 1;
+                    tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+                };
                 let linha = serde_json::to_string(&e).expect("execução em JSON");
                 use std::io::Write;
                 std::fs::OpenOptions::new()

@@ -43,6 +43,7 @@ tarefas:
     pedido: "Vou entrar numa reunião, preciso silenciar tudo. Ativa o modo Não perturbe pra mim."
     max_passos: 20
     preparar:
+      - "cmd notification set_dnd off"
       - "settings put global zen_mode 0"
       - "input keyevent KEYCODE_HOME"
     conferir:

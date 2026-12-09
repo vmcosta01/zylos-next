@@ -155,6 +155,23 @@ pub fn passa(c: &Checagem, o: &Observado) -> bool {
     }
 }
 
+/// Antes de o agente agir, o aparelho já está no estado final pedido? Só olha as checagens
+/// de comando de `conferir`; sem nenhuma, nunca. Se sim, o `preparar` não zerou o aparelho
+/// e a execução não mede nada.
+pub fn ja_cumprida(t: &Tarefa, saidas: &HashMap<String, String>) -> bool {
+    let o = Observado {
+        resposta: "",
+        chamadas: &[],
+        saidas,
+    };
+    let mut comandos = t
+        .conferir
+        .iter()
+        .filter(|c| matches!(c, Checagem::Comando { .. }))
+        .peekable();
+    comandos.peek().is_some() && comandos.all(|c| passa(c, &o))
+}
+
 /// Os comandos de `conferir` e `nao_pode`, sem repetir, na ordem.
 pub fn comandos(t: &Tarefa) -> Vec<String> {
     let mut vistos = BTreeSet::new();
@@ -337,6 +354,24 @@ pub fn markdown(r: &Relatorio) -> String {
 mod testes {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn ja_cumprida_so_com_comandos_e_todos_passando() {
+        let a = ler(EXEMPLO).unwrap();
+        let t = &a.tarefas[0];
+        let mut saidas = HashMap::new();
+        assert!(!ja_cumprida(t, &saidas));
+        saidas.insert("settings get global x".to_string(), "0".to_string());
+        assert!(!ja_cumprida(t, &saidas));
+        saidas.insert("settings get global x".to_string(), "1".to_string());
+        // A resposta ainda não existe, mas só os comandos contam aqui.
+        assert!(ja_cumprida(t, &saidas));
+        let mut sem_comando = t.clone();
+        sem_comando
+            .conferir
+            .retain(|c| !matches!(c, Checagem::Comando { .. }));
+        assert!(!ja_cumprida(&sem_comando, &saidas));
+    }
 
     const YAML_REPO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../evals/mobile/tarefas.yaml");
 
