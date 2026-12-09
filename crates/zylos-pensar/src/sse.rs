@@ -20,11 +20,30 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
     let mut uso: Option<Value> = None;
     let mut algum = false;
 
+    // Um evento SSE pode ter várias linhas `data:`; elas se juntam com `\n` até a linha vazia.
+    let mut eventos: Vec<String> = Vec::new();
+    let mut atual: Option<String> = None;
     for linha in texto.lines() {
         let linha = linha.trim_end_matches('\r');
+        if linha.is_empty() {
+            eventos.extend(atual.take());
+            continue;
+        }
         let Some(dado) = linha.strip_prefix("data:") else {
-            continue; // linha vazia, comentário (`:`), `event:`, `id:`
+            continue; // comentário (`:`), `event:`, `id:`
         };
+        let dado = dado.strip_prefix(' ').unwrap_or(dado);
+        match &mut atual {
+            Some(a) => {
+                a.push('\n');
+                a.push_str(dado);
+            }
+            None => atual = Some(dado.to_string()),
+        }
+    }
+    eventos.extend(atual);
+
+    for dado in &eventos {
         let dado = dado.trim();
         if dado.is_empty() {
             continue;
@@ -214,6 +233,13 @@ data: [DONE]
         let mut w = json!({"choices": [], "usage": {"prompt_tokens": 7}});
         estimar_uso_se_faltar(&pedido, &mut w);
         assert_eq!(w["usage"], json!({"prompt_tokens": 7}));
+    }
+
+    #[test]
+    fn evento_com_varias_linhas_data() {
+        let s = "data: {\"choices\":[{\"index\":0,\ndata: \"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n";
+        let v = juntar_sse_openai(s).unwrap();
+        assert_eq!(v["choices"][0]["message"]["content"], "ok");
     }
 
     #[test]

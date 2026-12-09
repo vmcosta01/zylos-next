@@ -169,12 +169,19 @@ jobs:
             echo "RAIZ=$raiz"
             echo "CARGO_TARGET_DIR=$ws/target-noturno"
           } >> "$GITHUB_ENV"
+          # Os segredos já saem mascarados; a versão limpa (sem BOM/CRLF) não, então mascara
+          # todas, não só a escolhida.
+          for k in "$CHAVE_2" "$CHAVE_3" "$CHAVE_4"; do
+            k="${k#$'\xEF\xBB\xBF'}"; k="${k//[$'\r\n']/}"
+            if [ -n "$k" ]; then echo "::add-mask::$k"; fi
+          done
           PROPRIA=""
           case "${RUNNER_NAME:-}" in
             *-2) PROPRIA="$CHAVE_2" ;;
             *-3) PROPRIA="$CHAVE_3" ;;
             # Sem chave _4, o runner 4 divide a _2 (runners 1 e 3 ficam na principal).
             *-4) PROPRIA="${CHAVE_4:-$CHAVE_2}" ;;
+            *) echo "::notice::runner sem sufixo -2/-3/-4: usa a chave principal" ;;
           esac
           if [ -n "$PROPRIA" ]; then CHAVE="$PROPRIA"; echo "usando a chave própria deste runner"; fi
           CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
