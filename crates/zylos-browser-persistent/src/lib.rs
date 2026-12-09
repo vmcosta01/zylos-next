@@ -505,7 +505,8 @@ impl BrowserSessionManager {
             sets.join(", ")
         );
 
-        let mut q = sqlx::query(&query);
+        // Só nomes fixos de coluna entram no texto; os valores vão por `bind`.
+        let mut q = sqlx::query(sqlx::AssertSqlSafe(query));
         if let Some(w) = viewport_width {
             q = q.bind(w as i32);
         }

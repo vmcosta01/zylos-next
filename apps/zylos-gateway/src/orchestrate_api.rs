@@ -178,6 +178,10 @@ async fn dispatch_verification(
                 .filter(|v| !v.is_empty())
                 .ok_or("panel_deliberate precisa de \"verdicts\": uma lista não vazia")?;
             let mut juizes = std::collections::HashSet::new();
+            // F24.2a: o `zylos-panel` tira o voto de quem julga o próprio trabalho
+            // (`gerador_id` igual ao `judge_id`) e acusa falso sucesso (aprovação sem
+            // nenhum vestígio). Com `exigir_vestigios: true`, falso sucesso veta.
+            let mut votos: Vec<(zylos_panel::JudgeVote, Verdict)> = Vec::new();
             for (i, v) in verdicts.iter().enumerate() {
                 let (valid, ground) = match v.get("ground").and_then(|g| g.as_str()) {
                         Some("observed") => (true, Ground::Observado),
@@ -206,20 +210,64 @@ async fn dispatch_verification(
                     .get("rationale")
                     .and_then(|r| r.as_str())
                     .unwrap_or("auto");
-                panel.add_verdict(Verdict {
-                    judge_id,
-                    valid,
-                    ground,
-                    rationale: rationale.to_string(),
-                    duration_us: 100,
-                });
+                let vestigios: Vec<String> = v
+                    .get("vestigios")
+                    .and_then(|x| x.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|s| s.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .map(str::to_string)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let voto = zylos_panel::JudgeVote {
+                    judge_id: judge_id.clone(),
+                    gerador_id: v
+                        .get("gerador_id")
+                        .and_then(|g| g.as_str())
+                        .map(str::to_string),
+                    aprovado: valid,
+                    refutacao_aterrada: (!valid).then(|| rationale.to_string()),
+                    lente: zylos_panel::LenteCanonica::Funcionalidade,
+                    vestigios,
+                };
+                votos.push((
+                    voto,
+                    Verdict {
+                        judge_id,
+                        valid,
+                        ground,
+                        rationale: rationale.to_string(),
+                        duration_us: 100,
+                    },
+                ));
+            }
+
+            let todos: Vec<zylos_panel::JudgeVote> = votos.iter().map(|(j, _)| j.clone()).collect();
+            let (validos, auto_julgados) = zylos_panel::filtrar_auto_julgamento(&todos);
+            if validos.is_empty() {
+                return Err(
+                    "nenhum voto sobrou: todo juiz julgou o próprio trabalho (gerador_id = judge_id)"
+                        .into(),
+                );
+            }
+            let falso_sucesso = zylos_panel::detector_falso_sucesso(&validos, 1);
+            let exigir_vestigios =
+                payload.get("exigir_vestigios") == Some(&serde_json::json!(true));
+            for (j, verdict) in votos {
+                if validos.iter().any(|x| x.judge_id == j.judge_id) {
+                    panel.add_verdict(verdict);
+                }
             }
 
             let result = panel.deliberate();
             Ok(serde_json::json!({
-                "agreed": result.agreed,
+                "agreed": result.agreed && !(exigir_vestigios && falso_sucesso),
                 "consensus_ground": format!("{:?}", result.consensus_ground),
                 "valid_count": result.valid_count,
+                "filtrados_auto_julgamento": auto_julgados,
+                "falso_sucesso_detectado": falso_sucesso,
             }))
         }
         _ => Err(format!("unknown verification action: {}", action)),
@@ -1550,6 +1598,55 @@ mod tests {
         .await
         .unwrap_err();
         assert!(erro.contains("já votou"), "{erro}");
+    }
+
+    /// F24.2a: quem gerou o trabalho não vota nele, e aprovação sem vestígio é falso
+    /// sucesso (veta quando o pedido exige vestígios).
+    #[tokio::test]
+    async fn painel_tira_auto_julgamento_e_acusa_falso_sucesso() {
+        // j1 julga o próprio trabalho: sai, e sobra um voto só, que não basta.
+        let r = deliberar(json!([
+            {"judge_id": "j1", "gerador_id": "j1", "ground": "confirmed"},
+            {"judge_id": "j2", "gerador_id": "j1", "ground": "confirmed"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["filtrados_auto_julgamento"], 1, "{r}");
+        assert_eq!(r["valid_count"], 1, "{r}");
+        assert_eq!(r["agreed"], false, "{r}");
+
+        let erro = deliberar(json!([
+            {"judge_id": "j1", "gerador_id": "j1", "ground": "confirmed"}
+        ]))
+        .await
+        .unwrap_err();
+        assert!(erro.contains("próprio trabalho"), "{erro}");
+
+        // Sem vestígios: avisa; com `exigir_vestigios`, veta.
+        let sem = json!([{"ground": "confirmed"}, {"ground": "observed"}]);
+        let r = deliberar(sem.clone()).await.unwrap();
+        assert_eq!(r["falso_sucesso_detectado"], true, "{r}");
+        assert_eq!(r["agreed"], true, "{r}");
+        let r = dispatch_verification(
+            "panel_deliberate",
+            &json!({"verdicts": sem, "exigir_vestigios": true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], false, "{r}");
+
+        let com = json!([
+            {"ground": "confirmed", "vestigios": ["teste passou: cargo test -p x"]},
+            {"ground": "observed"}
+        ]);
+        let r = dispatch_verification(
+            "panel_deliberate",
+            &json!({"verdicts": com, "exigir_vestigios": true}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r["falso_sucesso_detectado"], false, "{r}");
+        assert_eq!(r["agreed"], true, "{r}");
     }
 
     /// Refutação conta como voto inválido: duas refutações não aprovam, e uma

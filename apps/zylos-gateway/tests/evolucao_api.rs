@@ -173,3 +173,106 @@ async fn resumo_do_dia_grava_o_arquivo_de_ontem() {
     // Não repete.
     assert!(evolucao_api::resumo_do_dia(&evo, hoje).await.is_none());
 }
+
+#[tokio::test]
+async fn minerador_roda_uma_vez_por_dia_e_saude_sem_casos() {
+    use chrono::NaiveDate;
+    use zylos_gateway::execucoes_api::ExecucoesState;
+    use zylos_pensar::Config;
+    let casa = tempfile::tempdir().unwrap();
+    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let st = ExecucoesState::novo(
+        Config {
+            pasta_bots: casa.path().join("bots"),
+            arquivo_chaves: casa.path().join(".env"),
+            provedores_extra: None,
+            tempo_limite: std::time::Duration::from_secs(5),
+        },
+        zylos_gateway::precos::Precos::de_json("{\"modelos\":{}}").unwrap(),
+        zylos_ferramentas::Registro::novo(),
+    );
+    let hoje = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
+    let m = evolucao_api::minerar_do_dia(&evo, &st, hoje).await.unwrap();
+    assert_eq!((m.execucoes, m.novos.len()), (0, 0));
+    assert!(evolucao_api::minerar_do_dia(&evo, &st, hoje)
+        .await
+        .is_none());
+
+    // Sem as execuções do gateway o minerador não roda; com elas, roda na hora.
+    let (s, _) = pedir(
+        &app(Some(evo.clone())),
+        Method::POST,
+        "/api/v1/evolucao/minerar",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::SERVICE_UNAVAILABLE);
+    let com = Router::new().nest(
+        "/api/v1",
+        evolucao_api::router(Some(evo.clone()))
+            .layer(axum::Extension(st.clone()))
+            .layer(axum::middleware::from_fn(
+                zylos_gateway::identidade::modo_local,
+            )),
+    );
+    let (s, v) = pedir(&com, Method::POST, "/api/v1/evolucao/minerar", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["mineracao"]["execucoes"], 0);
+
+    let (s, v) = pedir(
+        &app(Some(evo)),
+        Method::GET,
+        "/api/v1/evolucao/saude?k=1",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["saude"]["conhecidos"], 0);
+    assert_eq!(v["saude"]["falhando"], serde_json::json!([]));
+}
+
+#[tokio::test]
+async fn lacos_pausados_listados_e_descartados() {
+    use zylos_evolucao::portao::Laco;
+    use zylos_evolucao::retomada::{salvar, Checkpoint};
+    let casa = tempfile::tempdir().unwrap();
+    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let cp = Checkpoint {
+        id: "skill-relatorio".into(),
+        laco: Laco {
+            rodada: 4,
+            sem_ganho: 1,
+            recusados: ["x".to_string()].into(),
+            auditoria: vec![],
+        },
+        heldout_hash: "h".into(),
+        semente_hex: None,
+        placar_base: None,
+        atualizado: chrono::Utc::now(),
+    };
+    salvar(&evo.ev.pastas().lacos(), &cp).unwrap();
+    let a = app(Some(evo.clone()));
+    let (st, v) = pedir(&a, Method::GET, "/api/v1/evolucao/lacos", None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["lacos"][0]["id"], "skill-relatorio");
+    assert_eq!(v["lacos"][0]["rodada"], 4);
+    let (st, _) = pedir(
+        &a,
+        Method::POST,
+        "/api/v1/evolucao/lacos/skill-relatorio/descartar",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, v) = pedir(&a, Method::GET, "/api/v1/evolucao/lacos", None).await;
+    assert_eq!(v["lacos"].as_array().unwrap().len(), 0);
+    // id fora de [A-Za-z0-9_-] é recusado já na rota.
+    let (st, _) = pedir(
+        &a,
+        Method::POST,
+        "/api/v1/evolucao/lacos/a.b/descartar",
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+}

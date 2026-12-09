@@ -19,10 +19,17 @@ input-injection = ["dep:enigo"]
 
 [dependencies]
 zylos-migracoes = { workspace = true, features = ["sqlx"] }
+# F29: certificado próprio da porta do celular (TLS 1.3 fixado pelo QR).
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "service"] }
 enigo = { version = "0.3", optional = true }
 zylos-memory-system = { workspace = true }
 zylos-live-comm = { workspace = true }
 zylos-verification = { workspace = true }
+zylos-panel = { workspace = true }
 zylos-skills = { workspace = true }
 # F33 trilha B: assimilador (34.4, 33.10) e skills a partir do --help (34.8).
 zylos-assimilator = { path = "../../crates/zylos-assimilator", features = ["wasm"] }
@@ -45,9 +52,12 @@ zylos-rag = { workspace = true }
 zylos-grafo = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-empresa = { workspace = true }
+zylos-mcp-servidor = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-sandbox = { workspace = true }
+zylos-a2a = { workspace = true }
 zylos-ganchos = { workspace = true }
+zylos-mods = { workspace = true }
 zylos-evolucao = { workspace = true }
 zylos-vault = { workspace = true }
 zylos-audit-log = { path = "../../crates/zylos-audit-log" }
@@ -65,6 +75,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 tokio-util = "0.7"
+url = "2"
 async-stream = { workspace = true }
 toml = "0.8"
 
@@ -76,7 +87,7 @@ zylos-auth = { path = "../../crates/zylos-auth" }
 zylos-analytics = { path = "../../crates/zylos-analytics" }
 zylos-computer-view = { version = "0.1.0", path = "../../crates/zylos-computer-view" }
 zylos-approval = { path = "../../crates/zylos-approval" }
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
 sentry = { version = "0.46.2", features = ["backtrace", "contexts", "panic", "log"] }
 zylos-sentinel = { path = "../../crates/zylos-sentinel" }
 zylos-integrations = { path = "../../crates/zylos-integrations" }
@@ -96,5 +107,7 @@ base64 = "0.22"
 
 [dev-dependencies]
 zylos-browser = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.24"
+zylos-modelo-falso = { path = "../../crates/zylos-modelo-falso" }

@@ -7,15 +7,25 @@ O Zylos testa apps Android de dois jeitos, com o mesmo motor:
 - **O fluxo repete**: um arquivo YAML com os passos (`tocar: Entrar`, `esperar: Bem-vindo`)
   roda sem modelo nenhum, rápido e igual toda vez. Serve para a CI.
 
-Tudo passa pelo `adb`, então funciona com o emulador do Android Studio e com um celular
-ligado no USB com a depuração ativada. iOS ainda não é suportado (o plano deixa o
-`xcrun simctl` para depois, num Mac).
+Tudo passa pelo `adb`, então funciona com o emulador do Android Studio, com um celular
+ligado no USB com a depuração ativada e com um celular na mesma rede Wi-Fi (Android 11+).
+iOS ainda não é suportado.
 
 ## Preparar
 
 1. Instale o Android platform-tools (`adb`) e confira com `adb devices`.
 2. Se o `adb` não estiver no `PATH`, aponte `ZYLOS_ADB=/caminho/adb`.
-3. Com mais de um aparelho ligado, escolha um com `ZYLOS_ADB_SERIAL=emulator-5554`.
+3. Com mais de um aparelho ligado, escolha um com `ZYLOS_ADB_SERIAL=emulator-5554`, ou
+   passe `aparelho` (o serial) em cada ferramenta.
+
+### Celular por Wi-Fi
+
+No celular: Opções do desenvolvedor > Depuração por Wi-Fi. A tela mostra o `ip:porta` de
+conexão; em "Parear com código" aparecem outro `ip:porta` e um código de 6 dígitos. Peça ao
+bot (ou chame `mobile.parear_wifi`) com `endereco`, `endereco_pareamento` e `codigo`; nas
+vezes seguintes basta `endereco`. Só endereços da rede local são aceitos, e parear sempre
+pede aprovação. Depois disso o celular aparece em `mobile.dispositivos` com `conexao: wifi`
+e o serial `ip:porta`.
 
 ## Ferramentas
 
@@ -24,9 +34,10 @@ Ative a família `mobile.*` no `[ferramentas]` do bot. Há um exemplo pronto em
 
 | Ferramenta | O que faz |
 | --- | --- |
-| `mobile.dispositivos` | Lista os aparelhos ligados. |
+| `mobile.dispositivos` | Lista os aparelhos ligados, com `conexao` (`emulador`, `usb`, `wifi`) e `real`. |
+| `mobile.parear_wifi` | Pareia (`endereco_pareamento` + `codigo`) e conecta (`endereco`) um celular por Wi-Fi. |
 | `mobile.tela` | A tela como texto: `[3] Button "Entrar" id=entrar (540,1050) clicável`. `{contendo}` filtra. |
-| `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer. |
+| `mobile.tocar` | Toca pelo `texto`, `id`, `elemento` (o número da tela) ou `x` e `y`. Espera até 3 s o elemento aparecer; sem ele na árvore, procura pelo OCR. `esperar_ver` confere o que devia aparecer. |
 | `mobile.digitar` | `{valor}` no campo em foco, ou toca antes no campo indicado. `enter: true` confirma. Só ASCII. |
 | `mobile.deslizar` | `cima` (o dedo sobe e a lista desce), `baixo`, `esquerda`, `direita`. |
 | `mobile.tecla` | `voltar`, `inicio`, `enter`, `apagar`, `tab`, `menu`, `recentes` ou `KEYCODE_*`. |
@@ -38,9 +49,72 @@ O texto é achado sem diferenciar maiúsculas: o igual ganha do que só contém,
 iguais ganha o que é clicável. O texto vale também para a descrição de acessibilidade
 (`content-desc`), que é como os ícones costumam ser nomeados.
 
-As ações (`tocar`, `digitar`, `abrir`...) agem só no aparelho e não pedem aprovação. Num
-celular de verdade, onde um toque pode mandar uma mensagem, ponha-as em
-`[aprovacao] sempre`.
+Todas, menos `dispositivos` e `parear_wifi`, aceitam `aparelho` (o serial) para escolher
+o aparelho da chamada.
+
+No emulador, as ações (`tocar`, `digitar`, `abrir`, `fluxo`...) seguem a regra do bot e,
+por padrão, não pedem aprovação. Num celular de verdade (USB ou Wi-Fi), onde um toque pode
+mandar uma mensagem ou pagar algo, **cada ação pede aprovação**, com o motivo
+"ação num celular de verdade". `[aprovacao] nunca = ["*"]` não dispensa isso; só um padrão
+escrito para elas, como `mobile.*`, dispensa. Ler a tela (`tela`, `captura`) não pede. Sem
+serial, o Zylos olha o `adb devices`: só um emulador ligado conta como emulador; qualquer
+outra situação conta como celular de verdade.
+
+## Quando o alvo não está na árvore
+
+`mobile.tocar` e `mobile.digitar` acham o alvo em três passos, e o resultado diz qual
+deles achou (`fonte`: `arvore`, `ocr` ou `coordenada`):
+
+1. **Árvore de acessibilidade** (o que `mobile.tela` mostra), como antes. Se o texto não
+   casar, tenta de novo sem acento ("Configurações" acha "configuracoes").
+2. **OCR**: se o alvo é um texto e a árvore não tem, o Zylos tira uma captura e lê o texto
+   desenhado nela. Isso acha botões dentro de WebView, jogos e ícones com o texto pintado.
+   A comparação ignora acentos e aceita uma letra trocada pelo OCR em palavras de 4 letras
+   ou mais ("Contlnuar" acha "Continuar"). Entre várias, ganha a igual, depois a de tamanho
+   mais perto, depois a mais de cima.
+3. **Coordenada**: `x` e `y` tocam direto.
+
+O OCR roda no próprio computador (biblioteca `ocrs`, sem mandar a tela para fora). Ele
+vem no build com a feature `ocr` e precisa dos dois modelos, `text-detection.onnx` e
+`text-recognition.onnx` (de `https://ocrs-models.s3-accelerate.amazonaws.com/`), numa pasta
+apontada por `ZYLOS_OCR_MODELOS`. Sem a variável, o OCR fica desligado e só a árvore vale.
+
+Medida nas 20 telas rotuladas de `evals/mobile/telas/` (desenhadas imitando telas reais,
+6 delas com o alvo só na imagem): só a árvore acha 14 de 20; árvore + OCR acha 20 de 20.
+O resultado fica em `evals/mobile/medidas.json`, e a CI roda a mesma medida no job "OCR do celular". Para medir de novo:
+
+```bash
+cargo xtask telas-mobile                 # regera os .xml e .png a partir do telas.yaml
+ZYLOS_OCR_MODELOS=/pasta/modelos ZYLOS_ATUALIZAR_MEDIDAS=1 \
+  cargo test --release -p zylos-ferramentas --features ocr --test localizacao_telas
+```
+
+## Conferir depois da ação
+
+Depois de tocar ou digitar, o Zylos olha a tela de novo e devolve `verificacao`:
+
+- `tela_mudou`: se a árvore (ou, quando ela é igual, a captura) mudou;
+- `alvo_esperado_visto`: só com o argumento `esperar_ver` (o texto ou `{id}` que devia
+  aparecer), diz se apareceu, também pelo OCR.
+
+Se a tela não mudou, o texto do resultado avisa para conferir com `mobile.tela` antes de
+repetir.
+
+### Modo cuidadoso
+
+```toml
+[mobile]
+modo = "cuidadoso"   # "rapido" (padrão) ou "cuidadoso"
+```
+
+No modo cuidadoso, depois de cada `mobile.tocar`, `digitar`, `deslizar`, `tecla`, `abrir`
+ou `fluxo` que deu certo, um verificador (uma segunda chamada ao modelo) recebe a tarefa,
+a ação, o resultado e a tela antes (o último `mobile.tela`) e depois (um `mobile.tela`
+novo), e responde **OK**, **REPETIR** (não teve efeito e repetir é seguro) ou **DESFAZER**
+(fez algo errado; volte antes de seguir). O veredito entra no resultado da ferramenta, que
+o agente lê na hora, e fica no detalhe do passo (`verificador_acao`). Custa uma chamada a
+mais por ação; o modo rápido não chama o verificador. Se o verificador falhar ou responder
+algo ilegível, a ação segue sem veredito.
 
 ## Fluxos
 

@@ -297,6 +297,7 @@ mod tests {
                 return Err(ErroProvedor::Recusou {
                     status: 503,
                     trecho: "fora".into(),
+                    espera_s: None,
                 });
             }
             Ok(RespostaConversa {

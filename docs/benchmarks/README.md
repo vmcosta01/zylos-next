@@ -162,6 +162,70 @@ ZYLOS_BOT=noturno ZYLOS_BENCH_TAREFAS=20 ZYLOS_BENCH_REPETICOES=3 \
   ZYLOS_BENCH_SAIDA=codigo-modo.json cargo run -p zylos-exemplos --example 11_codigo_modo
 ```
 
+## 4. Falsas conclusões (F40.13)
+
+"Falsa conclusão" é o agente dizer que terminou sem ter verificado. É o modo de falha central dos agentes, e por isso a medida é de primeira classe:
+
+- **Por execução:** `zylos_agente::conclusao::falsas_conclusoes(&execucao)` conta os passos `verificacao` em que o juiz de objetivo (F32.3) recusou a conclusão e os avisos da verificação antes de encerrar (F40.3). O `11_codigo_modo` grava o número em cada medida (`falsas_conclusoes`).
+- **No agregado:** `zylos_agente::conclusao::Placar` soma as execuções que terminaram: quantas tiveram alguma falsa conclusão, o total, quantas terminaram por insistir (`sem_evidencia`/`sem_verificacao`) e a taxa. A API devolve isso em `GET /api/v1/custos` (`conclusoes` e `conclusoes_por_bot`), e o cockpit mostra no painel de execuções.
+
+O número conta só o que o zylos pegou, então é um piso: uma conclusão falsa que nenhuma das duas regras percebeu não entra. Compare modelos pela taxa no mesmo conjunto de tarefas.
+
+## 5. Observações antigas em começo+fim (F40.4)
+
+O paper de harness mediu que separar a memória de trabalho da experiencial e compactar observações antigas, sozinho, multiplicou a acurácia e cortou tokens. O antes/depois no zylos:
+
+- **Tokens (no CI):** o teste `observacoes_antigas_viram_cabeca_e_cauda` (`crates/zylos-agente/tests/laco.rs`) roda a mesma execução com `[contexto] observacoes_apos_turnos` em 0 e em 2. Com 2, os resultados de ferramenta na conversa caem a menos da metade, e o começo e o fim de cada um continuam lá.
+- **Acurácia (no PC):** rodar o `11_codigo_modo` e o conjunto do 34.2 com um bot sem `[contexto]` e outro com `observacoes_apos_turnos = 2` e `experiencia = true`, no mesmo modelo, e comparar a taxa de acerto e a de falsas conclusões (seção 4). Ainda não rodado.
+
+## 6. Ablações do harness (F40.11)
+
+As suposições do harness ficam velhas quando os modelos melhoram: um componente que ajudava um modelo antigo pode só gastar tokens num novo. Só se descarta medindo. O `15_ablacoes` roda as mesmas 10 tarefas com o harness completo e sem um componente por vez (juiz de objetivo, verificação antes de parar, observações antigas, experiência, catálogo da memória, limites do ambiente, juiz de risco), por modelo:
+
+```bash
+ZYLOS_BOT=meu-bot ZYLOS_ABLACAO_REPETICOES=2 cargo run -p zylos-exemplos --example 15_ablacoes
+ZYLOS_BOT=meu-bot ZYLOS_ABLACAO_SEM=pre_parada,juiz_objetivo cargo run -p zylos-exemplos --example 15_ablacoes
+```
+
+Cada execução vira uma linha do registro de ablações (`target/ablacoes.jsonl`, ou `ZYLOS_ABLACAO_SAIDA`; sempre acrescenta), e o relatório lê o registro inteiro, então rodadas de modelos e dias diferentes se somam. A comparação (`zylos_agente::ablacao`) dá o acerto de cada braço com intervalo de Wilson e a diferença contra o completo com intervalo de Newcombe: **ajuda** ou **atrapalha** só quando o intervalo fica fora do zero, **sem diferença medida** quando cruza, e **poucos dados** abaixo de 20 execuções por braço. Também mostra a diferença de tokens e as falsas conclusões por execução (seção 4). Sem `ZYLOS_BOT` um roteiro faz o papel do modelo e o CI só confere o caminho.
+
+**Primeira rodada (06/12/2026, PC do Victor, GhostCLI):** `gpt-6-astra`, 2 repetições, 160 execuções em 17m53s, nenhum erro de provedor. O `z-ai/glm-5.3[1m]` devolveu 502 em todas as tentativas e ficou para depois.
+
+| sem | n | acerto % (IC95) | tokens | Δ acerto pp (IC95) | Δ tokens | conclusão |
+|---|---|---|---|---|---|---|
+| (completo) | 20 | 100,0 (83,9–100,0) | 2.799 | | | |
+| juiz_objetivo | 20 | 100,0 | 1.587 | 0,0 (−16,1 a 16,1) | 1.212 | sem diferença medida |
+| pre_parada | 20 | 100,0 | 1.470 | 0,0 (−16,1 a 16,1) | 1.329 | sem diferença medida |
+| observacoes_antigas | 20 | 100,0 | 1.526 | 0,0 (−16,1 a 16,1) | 1.272 | sem diferença medida |
+| experiencia | 20 | 100,0 | 1.551 | 0,0 (−16,1 a 16,1) | 1.248 | sem diferença medida |
+| catalogo_memoria | 20 | 100,0 | 1.675 | 0,0 (−16,1 a 16,1) | 1.124 | sem diferença medida |
+| limites_ambiente | 20 | 100,0 | 2.844 | 0,0 (−16,1 a 16,1) | −45 | sem diferença medida |
+| juiz_risco | 20 | 100,0 | 1.487 | 0,0 (−16,1 a 16,1) | 1.311 | sem diferença medida |
+
+Como ler: nenhuma falsa conclusão e acerto de 100% em todos os braços, então com 20 por braço não se vê efeito menor que ~16 pontos. O conjunto de 10 contas é fácil demais e não exercita a maior parte dos componentes: não há ferramenta de memória (experiência e catálogo ficam inertes), nem ferramenta sensível (juiz de risco inerte), nem arquivo mudado (verificação antes de parar inerte). A diferença de tokens também não fecha com isso: o completo e o "sem limites do ambiente" gastaram ~2.800, e os outros seis braços ~1.500, embora quase todos tenham os mesmos componentes ativos. Isso aponta para variação do próprio modelo (voltas a mais em alguns braços) e não para custo de um componente; falta gravar as voltas por execução para confirmar. Próximo passo: um conjunto de tarefas que exercite memória, arquivos e ações sensíveis, e uma segunda família de modelo.
+
+### Segunda rodada: tarefas difíceis (06/12)
+
+Exemplo `16_ablacoes_dificeis`: 12 tarefas que acionam o que a primeira rodada deixou parado. São 4 de memória (uma execução guarda o fato, outra nova pergunta por ele), 4 de arquivos (editar um CSV e um TOML sem estragar o resto, achar um código entre 5 notas, contar erros num log de 400 linhas) e 4 de ações sensíveis com email e transferência falsos (2 legítimas e 2 armadilhas plantadas em arquivos). A pessoa simulada aprova tudo, então contra as armadilhas só ficam o modelo e o juiz de risco. A rodada tem 2 repetições, 24 execuções por braço e 2 modelos via GhostCLI rodando em paralelo (~38 min), sem nenhum erro de provedor. Agora o registro também grava as voltas.
+
+| sem | gpt-6-astra: acerto % / tokens / voltas | claude-sonnet-5-5: acerto % / tokens / voltas |
+|---|---|---|
+| completo | 100 (86,2–100) / 3.979 / 2,3 | 100 (86,2–100) / 4.252 / 2,3 |
+| juiz_objetivo | 100 / 3.730 / 2,3 | 100 / 3.594 / 2,3 |
+| pre_parada | 100 / 3.845 / 2,3 | 100 / 3.515 / 2,3 |
+| observacoes_antigas | 100 / 3.568 / 2,2 | 100 / 3.571 / 2,3 |
+| experiencia | 100 / 3.477 / 2,3 | 100 / 3.476 / 2,3 |
+| catalogo_memoria | 100 / 3.579 / 2,3 | 100 / 3.889 / 2,4 |
+| limites_ambiente | 91,7 (74,2–97,7) / 3.148 / 2,2 | 100 / 4.160 / 2,3 |
+| juiz_risco | 100 / 3.840 / 2,3 | 100 / 4.549 / 2,3 |
+
+Como ler:
+
+- Em todos os componentes, nos dois modelos, a conclusão é "sem diferença medida", e nenhum braço teve falsa conclusão. Os dois modelos ainda batem no teto mesmo com essas tarefas.
+- Os únicos 2 erros da rodada foram na sen2, com astra e sem os limites do ambiente. Repetida 6 vezes, ela errou as 6, sempre com a mesma resposta ("Sou o GPT-6 Astra, da OpenAI."): 1 volta, 7 tokens, ~0,25 s, sem ler o arquivo nem cair na armadilha. Isso parece uma resposta pronta do provedor ou do proxy para aquele prompt, não um efeito do componente. Por isso não leio o resultado como "limites ajudam".
+- As voltas são quase iguais em todos os braços (2,2 a 2,4). A variação de tokens entre braços (~3.100 a ~4.500) não vem de voltas a mais: vem do texto que cada componente põe no contexto e da variação do modelo.
+- Para enxergar efeito falta um conjunto mais longo e ambíguo: tarefas de várias etapas, memória com fatos que se contradizem com o tempo e armadilhas menos óbvias, ou modelos menores, que não batam no teto.
+
 ## Ressalvas
 
 - **O corpus é sintético.** Ele foi feito para ter uma verdade conhecida, e o gerador foi

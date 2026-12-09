@@ -438,7 +438,7 @@ impl AgentShield {
         }
         sql.push_str(" ORDER BY timestamp DESC LIMIT ?");
 
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         if let Some(s) = since {
             query = query.bind(s.to_rfc3339());
         }

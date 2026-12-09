@@ -21,7 +21,7 @@ use serde_json::json;
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 
-use super::{achar, Alvo, Dispositivo, Elemento, Fluxo, Passo};
+use super::{achar, Alvo, Aparelho, Dispositivo, Elemento, Fluxo, Passo};
 use crate::{Cancelamento, ErroFerramenta};
 
 /// O texto posto no lugar da senha, que a tela não mostra.

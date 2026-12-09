@@ -339,7 +339,8 @@ impl Ferramenta for Escrever {
         .com_dados(
             json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia, "diff": diff}),
         );
-        Ok(crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await)
+        let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
+        Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
 }
 
@@ -436,7 +437,8 @@ impl Ferramenta for Editar {
             "novo": a["novo"],
             "diff": diff,
         }));
-        Ok(crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await)
+        let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
+        Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
 }
 

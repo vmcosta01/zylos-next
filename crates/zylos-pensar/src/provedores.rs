@@ -23,6 +23,32 @@ pub enum Lingua {
     OpenaiChat,
     /// `POST {endereco}/messages`, chave em `x-api-key`.
     AnthropicMessages,
+    /// "Assinatura como cérebro" (F27 27.13): o bot pensa por uma CLI de agente de código já
+    /// logada na assinatura da pessoa (`endereco = "claude"` ou `"codex"`), sem chave de API.
+    /// Desligado por padrão: só vale com `ZYLOS_ASSINATURA_COMO_CEREBRO=1`.
+    AgenteCli,
+    /// O bot pensa por um agente ACP (F27 27.26): `endereco` é o nome da ficha em
+    /// `~/.zylos/agentes_acp.toml` (`claude`, `codex`, `gemini`...). Também desligado por padrão.
+    AgenteAcp,
+}
+
+impl Lingua {
+    /// Fala com um agente externo em vez de um servidor HTTP.
+    pub fn e_agente(self) -> bool {
+        matches!(self, Lingua::AgenteCli | Lingua::AgenteAcp)
+    }
+}
+
+/// Variável que liga os cérebros por agente externo (desligados por padrão: os termos de uso
+/// de cada assinatura precisam permitir esse uso automatizado).
+pub const LIGAR_AGENTE_COMO_CEREBRO: &str = "ZYLOS_ASSINATURA_COMO_CEREBRO";
+
+/// O nome de agente de uma ficha `agente_cli`/`agente_acp` (letras minúsculas, dígitos, - e _).
+pub fn nome_de_agente_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 40
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
 /// Se o modelo entende chamada de ferramentas nativa (`tools` no pedido).
@@ -431,6 +457,15 @@ impl Catalogo {
                     "ficha \"{}\": janela_contexto precisa ser maior que zero",
                     p.nome
                 ));
+            }
+            if p.lingua.e_agente() {
+                if !nome_de_agente_ok(&p.endereco) {
+                    return Err(format!(
+                        "ficha \"{}\": com lingua agente_cli/agente_acp, endereco é o nome do agente (ex.: \"claude\")",
+                        p.nome
+                    ));
+                }
+                continue;
             }
             let end = p.endereco.trim_end_matches('/').to_string();
             conferir_endereco(&end, p.rede_interna)

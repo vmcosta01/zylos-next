@@ -1,10 +1,12 @@
 //! zylos-gateway library — exposes AppState and build_router for integration tests.
 
+pub mod a2a_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
 pub mod analytics_api;
 pub mod api_auth;
+pub mod apis_api;
 pub mod approvals_api;
 pub mod assimilador_api;
 pub mod auditoria;
@@ -16,18 +18,24 @@ pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod canais_nativos;
+pub mod celular;
 pub mod channels_api;
+pub mod ci_api;
+pub mod ci_repair;
 pub mod cockpit_servido;
 pub mod cofre_tenant;
 pub mod comandos_api;
+pub mod composio_api;
 pub mod computer_view_api;
 pub mod config;
 pub mod coordenador;
+pub mod correcao_api;
 pub mod cotas;
 pub mod crawl_api;
 pub mod crawl_perfis;
 pub mod crdt_sync;
 pub mod dados;
+pub mod desempenho_api;
 pub mod documentos_api;
 pub mod empresas_api;
 pub mod encerramento;
@@ -44,6 +52,7 @@ pub mod files_api;
 pub mod fluxos_api;
 pub mod fundo_api;
 pub mod ganchos_api;
+pub mod gatilhos_api;
 pub mod goals_api;
 pub mod grafos_api;
 pub mod hermes_api;
@@ -59,20 +68,28 @@ pub mod link_assinado;
 pub mod livro;
 pub mod local_guard;
 pub mod manifesto_api;
+pub mod mcp_perguntas;
+pub mod mcp_projetos;
 pub mod mcp_prompts;
 pub mod mcp_servidor_api;
 pub mod memory_api;
+pub mod modelo_local_api;
 pub mod modelos_api;
+pub mod mods_api;
 pub mod notification_router;
+pub mod oauth_mcp;
+pub mod operacoes;
 pub mod orchestrate_api;
 pub mod otimizacoes_api;
 pub mod password_masking;
 pub mod personalities_api;
 pub mod phase2_integration;
+pub mod planos_api;
 pub mod precos;
 pub mod projetos_api;
 pub mod prs_api;
 pub mod quadros_api;
+pub mod prs_investigador;
 pub mod rastro_api;
 pub mod rate_limit;
 pub mod reactions_api;
@@ -80,6 +97,7 @@ pub mod relay_api;
 pub mod remote_input;
 pub mod revisao;
 pub mod sandboxes_api;
+pub mod rotas_abas;
 pub mod saude;
 pub mod security_headers;
 pub mod segredos_operador;
@@ -198,8 +216,27 @@ pub fn camada_de_log() -> CamadaDeLog {
         .make_span_with(span_sem_query::<axum::body::Body> as FazSpan)
 }
 
+/// O estado das execuções montado pelo último [`build_router`] deste processo.
+pub static ESTADO_EXECUCOES: std::sync::OnceLock<execucoes_api::ExecucoesState> =
+    std::sync::OnceLock::new();
+
 /// Build the consolidated API gateway router
 pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
+    build_roteadores(state, handles).principal
+}
+
+/// Os dois roteadores do gateway, com os mesmos estados por dentro (F29).
+pub struct Roteadores {
+    /// Porta principal: por fora, `local_guard::so_desta_maquina`.
+    pub principal: Router,
+    /// Porta do celular: as mesmas rotas, com `celular::acesso::so_celular` por fora.
+    pub celular: Router,
+    /// Pareamento compartilhado (o `main` põe os dados do QR quando liga a porta).
+    pub relay: relay_api::RelayState,
+}
+
+/// Monta a porta principal e a do celular sobre o mesmo roteador.
+pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // Sub-routers that consume their own state internally return Router<()>
     let cockpit = create_cockpit_router(state.event_bus.clone());
     // Separate SQLite-backed approval store for the REST API (list/resolve)
@@ -356,7 +393,8 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     if let Some(evo) = &estado_execucoes.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
     }
-    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json).
+    // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json). O segredo da
+    // janela de aprovação já foi lido e apagado do ambiente na primeira linha do main.
     let fila_prs = prs_api::do_ambiente();
     if let Some(g) = &fila_prs {
         prs_api::ligar_laco(g.clone());
@@ -364,10 +402,19 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
+    correcao_api::ligar_livro(&estado_execucoes);
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos
     // testes de caos, F13.8).
+    // F37.16: perguntas dos servidores MCP vão para a pessoa (antes de conectar, para eles
+    // saberem que o zylos pergunta).
+    mcp_perguntas::ligar();
+    // F28.8: APIs importadas por OpenAPI voltam como ferramentas `api.*`.
+    let apis = apis_api::carregar(&estado_execucoes);
+    if apis > 0 {
+        tracing::info!(apis, "APIs importadas ligadas");
+    }
     if let Ok(h) = tokio::runtime::Handle::try_current() {
         let e = estado_execucoes.clone();
         h.spawn(async move {
@@ -387,6 +434,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     // F6: o orquestrador de DAG roda nós `agente` e `ferramenta` no mesmo motor.
     let orchestrate = orchestrate.layer(axum::Extension(estado_execucoes.clone()));
     let hermes = hermes.layer(axum::Extension(estado_execucoes.clone()));
+    // F33 33.5: o minerador de erros lê as execuções terminadas.
+    let evolucao_rotas =
+        evolucao_api::router(evolucao).layer(axum::Extension(estado_execucoes.clone()));
     // F7: rastreamentos que pararam no meio continuam.
     if tokio::runtime::Handle::try_current().is_ok() {
         let n = crawl_api::retomar(&estado_execucoes);
@@ -395,6 +445,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         }
         // F8: fluxos com agenda (cron) disparam sozinhos.
         fluxos_api::agendar(estado_execucoes.clone());
+        // F34.12: gatilhos do projeto (.zylos/gatilhos.toml nas pastas aprovadas).
+        gatilhos_api::ligar(estado_execucoes.clone());
+        desempenho_api::ligar();
         // F9: cargos com pulso acordam sozinhos.
         empresas_api::agendar(estado_execucoes.clone());
         // F11: bots respondendo no Telegram.
@@ -402,8 +455,12 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         // F25.1f: sandboxes vencidos e sobras de antes são apagados.
         sandboxes_api::ligar(&estado_execucoes);
     }
+    // `zylos-gateway --mcp-stdio` (F27.2) usa o mesmo estado sem servir HTTP.
+    let _ = ESTADO_EXECUCOES.set(estado_execucoes.clone());
     let tokens_pessoais = estado_execucoes.tokens.clone();
     let auditoria = estado_execucoes.auditoria.clone();
+    let a2a = a2a_api::create_a2a_router(estado_execucoes.clone());
+    let a2a_raiz = a2a_api::create_a2a_raiz(estado_execucoes.clone());
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
     // Dedicated API routers with Send+Sync handles
@@ -577,7 +634,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
         auth_state
             .clone()
             .com_auditoria(auditoria.clone())
-            .com_tokens(tokens_pessoais),
+            .com_tokens(tokens_pessoais.clone()),
     );
     let integrations = integrations_api::create_integrations_router(
         integrations_api::IntegrationsState::from_env(),
@@ -591,11 +648,22 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
     crdt_sync::spawn_gc_task(&crdt_state);
     let crdt = crdt_sync::create_crdt_sync_router(crdt_state);
 
-    Router::new()
+    // F27.6: OAuth 2.1 dos clientes MCP remotos (fora de /api/v1: sem o middleware de token).
+    let oauth = oauth_mcp::rotas(oauth_mcp::OAuth::do_ambiente(
+        tokens_pessoais.clone(),
+        auth_state.token_service(),
+    ));
+
+    let abas_que_faltam = rotas_abas::Faltam::default();
+    let relay = relay_api::RelayState::from_env();
+    let rotas = Router::new()
         .merge(root_health)
+        .merge(oauth)
+        .merge(a2a_raiz)
         .nest(
             "/api/v1",
             api_health
+                .merge(rotas_abas::rotas(abas_que_faltam.clone()))
                 .merge(cockpit)
                 .merge(sse)
                 .merge(orchestrate)
@@ -606,6 +674,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(hermes_employee)
                 .merge(bots)
                 .merge(execucoes)
+                .merge(a2a)
                 .merge(goals)
                 .merge(memory)
                 .merge(personalities)
@@ -623,7 +692,7 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(approvals)
                 .merge(spaces)
                 .merge(failures)
-                .merge(evolucao_api::router(evolucao))
+                .merge(evolucao_rotas)
                 .merge(prs_api::router(fila_prs))
                 .merge(skills_registry)
                 .merge(federation)
@@ -633,16 +702,27 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 .merge(threads_api::create_threads_router(
                     threads_api::ThreadsStore::from_env().expect("threads store"),
                 ))
-                .merge(relay_api::create_relay_router(
-                    relay_api::RelayState::from_env(),
-                ))
+                .merge(relay_api::create_relay_router(relay.clone()))
                 .merge(reactions_api::create_reactions_router(
                     reactions_api::ReactionsState::from_env(),
                 ))
                 .merge(saude_detalhada)
                 // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
                 .merge(encerramento::rotas()),
-        )
+        );
+    // F39.76: quais abas do cockpit este gateway não atende (OPTIONS ao roteador interno, sem
+    // rodar handler; o cockpit pergunta em GET /api/v1/rotas/abas).
+    let faltam = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(rotas_abas::faltam(&rotas))
+    });
+    if !faltam.is_empty() {
+        tracing::warn!(
+            ?faltam,
+            "abas do cockpit sem rota neste gateway: ficam escondidas"
+        );
+    }
+    let _ = abas_que_faltam.set(faltam);
+    let base = rotas
         // F18.5: o cockpit na própria origem, quando há uma pasta com ele (reserva: só o que
         // nenhuma rota acima atende).
         .merge(
@@ -692,6 +772,9 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                     axum::http::header::AUTHORIZATION,
                     axum::http::header::CONTENT_TYPE,
                     HeaderName::from_static("x-requested-with"),
+                    // F39.77: o cockpit manda a chave de operação em todo envio do chat;
+                    // sem ela aqui, o preflight do app desktop (outra origem) barra o fetch.
+                    HeaderName::from_static(operacoes::CABECALHO_CHAVE),
                 ]);
             if let Ok(origins_env) = std::env::var("ZYLOS_CORS_ORIGINS") {
                 let origins: Vec<_> = origins_env
@@ -716,9 +799,20 @@ pub fn build_router(state: AppState, handles: ApiHandles) -> Router {
                 ));
             }
             cors
-        })
+        });
+    Roteadores {
         // Camada mais externa: roda antes de tudo, inclusive da resposta de CORS ao preflight.
-        .layer(axum::middleware::from_fn(local_guard::so_desta_maquina))
+        principal: base
+            .clone()
+            .layer(axum::middleware::from_fn(local_guard::so_desta_maquina)),
+        // A do celular troca o `local_guard` pela própria trava (token de aparelho, lista de
+        // rotas, sem `Origin`).
+        celular: base.layer(axum::middleware::from_fn_with_state(
+            relay.clone(),
+            celular::acesso::so_celular,
+        )),
+        relay,
+    }
 }
 
 #[cfg(test)]

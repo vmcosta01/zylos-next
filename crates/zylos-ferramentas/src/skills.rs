@@ -337,6 +337,33 @@ fn arquivos_da(pasta: &Path) -> Vec<String> {
     v
 }
 
+/// Versão da skill (F40.9): os 12 primeiros dígitos hex do SHA-256 dos arquivos da pasta, na
+/// ordem de `arquivos_da`; para cada um entram o caminho relativo, um byte 0, o conteúdo e
+/// outro byte 0. Lê no máximo `MAX_COPIA` bytes no total; arquivo ilegível entra só pelo
+/// caminho. Qualquer mudança de conteúdo ou de nome de arquivo muda a versão.
+pub fn versao(pasta: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut h = Sha256::new();
+    let mut lidos = 0u64;
+    for rel in arquivos_da(pasta) {
+        h.update(rel.as_bytes());
+        h.update([0u8]);
+        let restante = MAX_COPIA.saturating_sub(lidos);
+        if restante > 0 {
+            if let Ok(f) = std::fs::File::open(pasta.join(&rel)) {
+                if let Ok(n) = std::io::copy(&mut f.take(restante), &mut h) {
+                    lidos += n;
+                }
+            }
+        }
+        h.update([0u8]);
+    }
+    let mut v = hex::encode(h.finalize());
+    v.truncate(12);
+    v
+}
+
 fn copiar(de: &Path, para: &Path) -> Result<usize, String> {
     let mut total = 0u64;
     let mut n = 0;
@@ -428,6 +455,7 @@ impl Ferramenta for FerramentaSkill {
                 ))
                 .com_dados(json!({
                     "nome": s.nome,
+                    "versao": versao(&s.pasta),
                     "arquivos": arquivos,
                     "ferramentas": s.extra.ferramentas,
                     "modelo": s.extra.modelo,
@@ -438,16 +466,18 @@ impl Ferramenta for FerramentaSkill {
             Acao::Copiar => {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
                 let destino = raiz(ctx)?.join("skills").join(&nome);
-                let r = tokio::task::spawn_blocking(move || {
+                let (r, v) = tokio::task::spawn_blocking(move || {
                     let s = cat.achar(&nome, espaco.as_deref())?;
-                    copiar(&s.pasta, &destino).map_err(ErroFerramenta::falhou)
+                    let n = copiar(&s.pasta, &destino).map_err(ErroFerramenta::falhou)?;
+                    Ok::<_, ErroFerramenta>((n, versao(&s.pasta)))
                 })
                 .await
                 .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
                 let nome = a["nome"].as_str().unwrap_or_default();
                 Ok(Saida::texto(format!(
                     "Copiados {r} arquivos para skills/{nome}/ no espaço de trabalho (em /work/skills/{nome} dentro de codigo.executar)."
-                )))
+                ))
+                .com_dados(json!({"nome": nome, "versao": v})))
             }
         }
     }
@@ -629,5 +659,27 @@ mod tests {
         assert!(x.subagente);
         assert_eq!(corpo_de("---\nname: x\n---\n\nFaça y.\n"), "Faça y.");
         assert_eq!(corpo_de("Só corpo"), "Só corpo");
+    }
+
+    #[test]
+    fn versao_muda_com_o_conteudo() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        let vazia = versao(p);
+        assert_eq!(vazia.len(), 12);
+        assert!(vazia.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(versao(p), vazia);
+        std::fs::write(p.join("SKILL.md"), "original").unwrap();
+        std::fs::write(p.join("aux.py"), "print(1)").unwrap();
+        let v1 = versao(p);
+        assert_eq!(versao(p), v1);
+        std::fs::write(p.join("SKILL.md"), "originaL").unwrap();
+        let v2 = versao(p);
+        assert_ne!(v1, v2);
+        std::fs::rename(p.join("aux.py"), p.join("aux2.py")).unwrap();
+        let v3 = versao(p);
+        assert_ne!(v2, v3);
+        std::fs::write(p.join("novo.txt"), "x").unwrap();
+        assert_ne!(versao(p), v3);
     }
 }

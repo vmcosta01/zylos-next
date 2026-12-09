@@ -1,0 +1,15 @@
+{
+  "hash-512": {
+    "acerto_5": 0.535,
+    "mrr_10": 0.382,
+    "mrr_doc": 0.57
+  },
+  "linha_de_base_palavras": {
+    "mrr_doc": 0.48
+  },
+  "multilingual-e5-large-q8 + jina-reranker-v2-base-multilingual-q8": {
+    "acerto_5": 0.85,
+    "mrr_10": 0.7
+  },
+  "tolerancia": 0.01
+}

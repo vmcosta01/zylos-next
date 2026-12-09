@@ -22,19 +22,14 @@ const RESERVADOS: &[(&str, &str, &str)] = &[
         "escolha de modelo por tarefa e canais Discord/WhatsApp (AnyModelBot/grok-bot)",
     ),
     (
-        "zylos-panel",
-        "25.1e",
-        "juiz de segunda opinião como critério de avaliação e checagem antes de efeito externo",
-    ),
-    (
-        "zylos-hermes-adapter",
-        "27.7",
-        "perfil Hermes do servidor MCP real (ou fundir no servidor MCP e apagar)",
-    ),
-    (
         "zylos-mobile",
         "25.3",
         "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
+    ),
+    (
+        "zylos-visual-qa",
+        "F39.102",
+        "comparar original e clone: ligar ao `zylos_rastreador::clonar` (relatório de diferenças visuais)",
     ),
 ];
 
@@ -231,6 +226,8 @@ fn toda_pasta_de_crate_e_membro() {
         // Plugins de skill são guests WebAssembly com workspace próprio: `cargo xtask plugins`
         // compila cada um para wasm32 e o componente fica versionado em zylos-sandbox/tests.
         .filter(|rel| !rel.starts_with("crates/zylos-sandbox/plugins/"))
+        // Mods de exemplo (F41): mesma coisa, componente em zylos-mods/tests/mods.
+        .filter(|rel| !rel.starts_with("crates/zylos-mods/exemplos/"))
         .collect();
     assert!(
         soltos.is_empty(),

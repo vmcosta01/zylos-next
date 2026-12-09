@@ -525,6 +525,8 @@ mod tests {
 
     /// Iguais nas duas línguas: nomes próprios, siglas, exemplos e nomes de variáveis.
     const IGUAIS: &[&str] = &[
+        "Zylos",
+        "beta",
         ".env",
         "SKILL.md",
         "ffmpeg",

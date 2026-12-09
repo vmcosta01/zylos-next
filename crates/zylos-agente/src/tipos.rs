@@ -22,6 +22,8 @@ pub struct Limites {
     pub max_chamadas_paralelas: u8,
     /// Resultado de ferramenta maior que isto é cortado.
     pub max_caracteres_resultado: usize,
+    /// Sem juiz de objetivo (F32.3): só quando quem chama pede (`LimitesPedidos`).
+    pub sem_juiz_objetivo: bool,
     /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
     pub max_subagentes: u32,
 }
@@ -39,6 +41,7 @@ impl Default for Limites {
             max_tokens_contexto: 100_000,
             max_chamadas_paralelas: 4,
             max_caracteres_resultado: 20_000,
+            sem_juiz_objetivo: false,
             max_subagentes: MAX_SUBAGENTES_PADRAO,
         }
     }
@@ -73,6 +76,7 @@ impl Limites {
         if let Some(c) = pedido.max_custo_usd {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
+        self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
         self
     }
 }
@@ -84,6 +88,11 @@ pub struct LimitesPedidos {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Pula o juiz de objetivo (F32.3) nesta execução. Para fluxos que já têm a própria
+    /// conferência e cuja resposta é texto, não ação: o plano forte/barato (F34.22) manda o
+    /// bot forte revisar contra o "pronto quando".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sem_juiz_objetivo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +151,12 @@ pub enum MotivoFim {
     ObjetivoImpossivel,
     /// A condição do `/objetivo` (F37.8) não foi cumprida no número máximo de voltas.
     ObjetivoNaoCumprido,
+    /// A resposta foi cortada no limite de tokens de saída, mesmo depois de o modelo ser
+    /// avisado (F39.3).
+    Truncada,
+    /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
+    /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
+    SemVerificacao,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -191,6 +206,9 @@ pub struct Gasto {
     pub chamadas_ferramenta: u32,
     /// Tempo ativo acumulado (sem a espera por aprovação).
     pub segundos_ativos: f64,
+    /// Parte do `custo_usd` que veio de ferramentas pagas (F35.2).
+    #[serde(default)]
+    pub custo_ferramentas_usd: f64,
     /// Tempo que esta execução passou esperando subagentes parados à espera de uma pessoa
     /// (aprovação ou resposta). Não conta no limite de tempo: a mãe não morre de prazo
     /// enquanto a filha espera alguém (B7).
@@ -254,7 +272,7 @@ impl Gasto {
 }
 
 /// Decisão humana sobre as chamadas pendentes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Decisao {
     pub aprovar: bool,
@@ -265,6 +283,10 @@ pub struct Decisao {
     /// Resposta a `humano.perguntar` (com `aprovar: true`).
     #[serde(default)]
     pub resposta: Option<String>,
+    /// Pedido de gasto (F35.2): quanto a pessoa aprovou, em dólares. Sem valor, vale a
+    /// estimativa do pedido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valor_usd: Option<f64>,
 }
 
 /// O que pedir ao agente.
@@ -349,6 +371,18 @@ pub struct Execucao {
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
+    /// F40.3: o que mudou e o que foi testado (verificação antes de encerrar).
+    #[serde(default, skip_serializing_if = "crate::pre_parada::Estado::vazio")]
+    pub pre_parada: crate::pre_parada::Estado,
+    /// F40.5: quantas vezes o verificador separado reprovou a conclusão (não zera).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub reprovacoes_verificador: u32,
+    /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub erros_seguidos: u32,
+    /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub catalogo_memoria: u32,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -421,11 +455,23 @@ pub struct Execucao {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ganchos: Vec<zylos_pensar::bots::Gancho>,
     /// Quantas vezes um gancho `ao_concluir` devolveu a resposta ao modelo.
-    #[serde(default, skip_serializing_if = "is_zero")]
+    #[serde(default, skip_serializing_if = "contador_zero")]
     pub rodadas_ganchos: u32,
     /// Arquivos de regras do repositório já lidos nesta execução (F25.1i), relativos ao espaço.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub regras_lidas: Vec<String>,
+    /// O que a execução espera de uma pessoa agora (F35.3). Só existe em `aguardando_*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedido: Option<crate::pedidos::PedidoHumano>,
+    /// Gasto com ferramentas pagas: quanto foi aprovado e quanto já foi usado (F35.2).
+    #[serde(default)]
+    pub gasto_aprovado: crate::gasto_aprovado::GastoAprovado,
+    /// Recibo HMAC de cada resultado de ferramenta, por `id` da chamada (F35.1).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub recibos: std::collections::BTreeMap<String, crate::recibos::Recibo>,
+    /// Conferência dos recibos feita ao terminar (F35.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verificacao_recibos: Option<crate::recibos::Relatorio>,
     /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
     #[serde(default)]
     pub continuacoes_gancho: u32,
@@ -433,6 +479,10 @@ pub struct Execucao {
     /// rodam nem com aprovação; ficam no checkpoint.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// F40.7: chamadas sensíveis negadas pela declaração de risco (faltou ou veio inválida) ou
+    /// pelo juiz limpo (id → texto para o modelo). Não rodam nem com aprovação.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub negadas_risco: std::collections::BTreeMap<String, String>,
     /// Modelo e raciocínio escolhidos no chat para esta execução (F37.23 e F37.24), em vez dos
     /// do bot. Fica guardado para a execução voltar igual depois de reiniciar o gateway.
     #[serde(default, skip_serializing_if = "EscolhaModelo::vazia")]
@@ -468,11 +518,17 @@ pub struct EscolhaModelo {
     /// Modo rápido/prioridade (F37.25): `Some(true)` liga, `Some(false)` desliga o do bot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rapido: Option<bool>,
+    /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub temporaria: bool,
 }
 
 impl EscolhaModelo {
     pub fn vazia(&self) -> bool {
-        self.modelo.is_none() && self.raciocinio.is_none() && self.rapido.is_none()
+        self.modelo.is_none()
+            && self.raciocinio.is_none()
+            && self.rapido.is_none()
+            && !self.temporaria
     }
 }
 
@@ -521,6 +577,14 @@ pub enum EventoAgente {
     Raciocinio {
         texto: String,
     },
+    /// A última resposta mostrada foi recusada e devolvida ao modelo (F39.6): a tela apaga os
+    /// `caracteres` finais do texto (contados em `char`) e espera a próxima tentativa.
+    /// `motivo`: gancho, juiz, objetivo ou formato.
+    TextoDescartado {
+        caracteres: usize,
+        motivo: String,
+    },
+
     ChamadaFerramenta {
         chamada: ChamadaFerramenta,
     },
@@ -569,6 +633,15 @@ pub enum EventoAgente {
     Compactou {
         removidos: usize,
     },
+    /// O provedor recusou por limite ou cota e o zylos está esperando a hora de voltar
+    /// (F34.10). `ate` é a hora local ("HH:MM" ou "DD/MM HH:MM"); o cockpit mostra um cartão
+    /// só, trocado a cada aviso, e some quando o modelo volta a responder.
+    EsperandoProvedor {
+        segundos: u64,
+        ate: String,
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        motivo: String,
+    },
     /// O plano mudou.
     Plano {
         itens: Vec<ItemPlano>,
@@ -576,6 +649,11 @@ pub enum EventoAgente {
     /// O modelo mudou estas chaves do estado compartilhado com o cliente.
     EstadoCliente {
         mudancas: serde_json::Map<String, Value>,
+    },
+    /// Aviso de progresso de uma ferramenta que ainda roda (ex.: passo de um agente A2A).
+    Progresso {
+        id_chamada: String,
+        texto: String,
     },
     /// Um subagente começou (`execucao_id` é a filha).
     Delegou {
@@ -592,6 +670,7 @@ pub enum EventoAgente {
     },
 }
 
-fn is_zero(n: &u32) -> bool {
+/// Para `skip_serializing_if` de contadores.
+fn contador_zero(n: &u32) -> bool {
     *n == 0
 }

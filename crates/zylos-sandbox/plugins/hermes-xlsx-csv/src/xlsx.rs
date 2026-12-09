@@ -6,7 +6,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
 use serde_json::{json, Value};
 
-use crate::zip::Zip;
+pub use crate::zip::Zip;
 
 type Erro = (String, String);
 
@@ -14,7 +14,7 @@ fn erro(tipo: &str, mensagem: impl Into<String>) -> Erro {
     (tipo.to_string(), mensagem.into())
 }
 
-fn arquivo_invalido() -> Erro {
+pub fn arquivo_invalido() -> Erro {
     erro("ArquivoInvalidoError", "não é uma planilha .xlsx")
 }
 
@@ -26,6 +26,11 @@ fn nao_suportado(o_que: &str) -> Erro {
 }
 
 /// Entrada → `{"csv", "aba", "linhas"}`, com os mesmos erros do adaptador da gravação.
+/// Base64 estrito e canônico, como o `validate=True` + re-codificação do adaptador.
+pub fn base64_canonico(s: &str) -> Option<Vec<u8>> {
+    base64(s)
+}
+
 pub fn converter(entrada: &Value) -> Result<Value, Erro> {
     let invalida = |m: &str| erro("EntradaInvalidaError", m);
     let obj = entrada.as_object();
@@ -86,7 +91,7 @@ pub fn converter(entrada: &Value) -> Result<Value, Erro> {
 // ---------------------------------------------------------------------------------------
 // base64 (só aceita a forma canônica, como o adaptador)
 
-fn base64(s: &str) -> Option<Vec<u8>> {
+pub fn base64(s: &str) -> Option<Vec<u8>> {
     const ALFA: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let b = s.as_bytes();
     if !b.len().is_multiple_of(4) {
@@ -120,10 +125,10 @@ fn base64(s: &str) -> Option<Vec<u8>> {
 // ---------------------------------------------------------------------------------------
 // O livro: abas, textos compartilhados e estilos de data
 
-struct Livro<'a> {
-    zip: Zip<'a>,
-    abas: Vec<(String, String)>,
-    ativa: usize,
+pub struct Livro<'a> {
+    pub zip: Zip<'a>,
+    pub abas: Vec<(String, String)>,
+    pub ativa: usize,
     epoca_1904: bool,
     textos: Vec<String>,
     estilos: usize,
@@ -131,7 +136,7 @@ struct Livro<'a> {
     duracoes: HashSet<usize>,
 }
 
-fn atributos(e: &BytesStart) -> HashMap<String, String> {
+pub fn atributos(e: &BytesStart) -> HashMap<String, String> {
     e.attributes()
         .flatten()
         .filter_map(|a| {
@@ -151,18 +156,18 @@ fn atributos(e: &BytesStart) -> HashMap<String, String> {
         .collect()
 }
 
-fn nome_local(e: &BytesStart) -> String {
+pub fn nome_local(e: &BytesStart) -> String {
     String::from_utf8_lossy(e.local_name().as_ref()).to_string()
 }
 
 /// Lê o XML e devolve (início, nome, atributos) / (fim, nome) / (texto) em sequência.
-enum No {
+pub enum No {
     Abre(String, HashMap<String, String>),
     Fecha(String),
     Texto(String),
 }
 
-fn nos(xml: &str) -> Result<Vec<No>, Erro> {
+pub fn nos(xml: &str) -> Result<Vec<No>, Erro> {
     let mut r = Reader::from_str(xml);
     let mut v = Vec::new();
     loop {
@@ -192,7 +197,7 @@ fn nos(xml: &str) -> Result<Vec<No>, Erro> {
     Ok(v)
 }
 
-fn resolver(base: &str, alvo: &str) -> String {
+pub fn resolver(base: &str, alvo: &str) -> String {
     if let Some(abs) = alvo.strip_prefix('/') {
         return abs.to_string();
     }
@@ -211,7 +216,7 @@ fn resolver(base: &str, alvo: &str) -> String {
 }
 
 impl<'a> Livro<'a> {
-    fn abrir(dados: &'a [u8]) -> Result<Self, Erro> {
+    pub fn abrir(dados: &'a [u8]) -> Result<Self, Erro> {
         let zip = Zip::abrir(dados).ok_or_else(arquivo_invalido)?;
         let tipos = zip
             .ler_texto("[Content_Types].xml")
@@ -304,7 +309,7 @@ impl<'a> Livro<'a> {
 }
 
 /// Conteúdo de um `<si>`/`<is>`: o `<t>` direto mais o `<t>` de cada `<r>` (`Text.content`).
-fn ler_textos(xml: &str) -> Result<Vec<String>, Erro> {
+pub fn ler_textos(xml: &str) -> Result<Vec<String>, Erro> {
     let mut out = Vec::new();
     let mut atual: Option<String> = None;
     let mut em_t = false;
@@ -454,7 +459,7 @@ fn e_formato_de_duracao(fmt: &str) -> bool {
 // A aba
 
 #[derive(Debug, Clone, PartialEq)]
-enum Celula {
+pub enum Celula {
     Vazia,
     Texto(String),
     Inteiro(i128),
@@ -466,7 +471,7 @@ enum Celula {
     Duracao { us: i128 },
 }
 
-fn ler_aba(
+pub fn ler_aba(
     xml: &str,
     livro: &Livro,
     so_valores: bool,
@@ -605,7 +610,7 @@ fn coordenada(r: &str) -> Option<(u64, u64)> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn valor_da_celula(
+pub fn valor_da_celula(
     tipo: String,
     estilo: usize,
     v: Option<String>,
@@ -764,7 +769,7 @@ fn de_excel(valor: f64, epoca_1904: bool, duracao: bool) -> Option<Celula> {
     }
 }
 
-fn hora_iso(ms: i64) -> String {
+pub fn hora_iso(ms: i64) -> String {
     let (h, m, s, f) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60, ms % 1000);
     if f == 0 {
         format!("{h:02}:{m:02}:{s:02}")
@@ -773,7 +778,7 @@ fn hora_iso(ms: i64) -> String {
     }
 }
 
-fn data_iso(dias: i64) -> String {
+pub fn data_iso(dias: i64) -> String {
     let (a, m, d) = civil(dias);
     format!("{a:04}-{m:02}-{d:02}")
 }
@@ -801,7 +806,7 @@ fn duracao_str(us: i128) -> String {
 // ---------------------------------------------------------------------------------------
 // Texto de cada célula (`to_text` + `str()` do Python) e o CSV
 
-fn texto(c: &Celula) -> String {
+pub fn texto(c: &Celula) -> String {
     match c {
         Celula::Vazia => String::new(),
         Celula::Texto(s) => s.clone(),
@@ -857,7 +862,7 @@ pub fn repr_float(x: f64) -> String {
 }
 
 /// Uma linha do `csv.writer` do Python (QUOTE_MINIMAL, aspas duplas, fim `\r\n`).
-fn escrever_linha(out: &mut String, campos: &[String], delim: char) {
+pub fn escrever_linha(out: &mut String, campos: &[String], delim: char) {
     if campos.len() == 1 && campos[0].is_empty() {
         out.push_str("\"\"\r\n");
         return;

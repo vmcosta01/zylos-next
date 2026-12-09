@@ -10,9 +10,6 @@ all-features = false
 unmaintained = "workspace"
 ignore = [
     # Cada exceção tem motivo e tarefa no docs/TRACKRECORD.md. O CI roda `cargo deny`.
-    # SQLite embutido < 3.54 (WAL forjado por terceiro). Só abrimos bancos nossos.
-    # Sai com a migração para sqlx 0.9 e rusqlite 0.41+ (tarefa 13.11).
-    { id = "RUSTSEC-2026-0459", reason = "PENDENTE 13.11: migrar sqlx 0.9 / rusqlite 0.41" },
     # chrono sem manutenção e sem versão segura; vem de sqlx, bollard, cron, oauth2.
     { id = "RUSTSEC-2026-0543", reason = "sem alternativa; revisar no F24" },
     # curve25519-dalek 4.1.3: só afeta o backend AVX-512 compilado em nightly. Usamos stable.

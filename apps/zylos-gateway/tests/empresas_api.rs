@@ -57,22 +57,23 @@ async fn montar() -> (tempfile::TempDir, ExecucoesState, Router) {
     let d = tempfile::tempdir().unwrap();
     std::fs::write(
         d.path().join("provedores.toml"),
-        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
+        format!("[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n[[provedor]]\nnome = \"falso2\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n"),
     )
     .unwrap();
     std::fs::write(d.path().join(".env"), "FALSA_KEY=sk-falsa\n").unwrap();
-    for (nome, modelo) in [
-        ("editor", "m"),
-        ("pesquisador", "m"),
-        ("redator", "m"),
-        ("revisor", "m"),
-        ("outro", "m2"),
+    for (nome, modelo, provedor) in [
+        ("editor", "m", "falso"),
+        ("pesquisador", "m", "falso"),
+        ("redator", "m", "falso"),
+        ("revisor", "m", "falso"),
+        ("outro", "m2", "falso"),
+        ("segundo", "m", "falso2"),
     ] {
         let b = d.path().join("bots").join(nome);
         std::fs::create_dir_all(&b).unwrap();
         std::fs::write(
             b.join("bot.toml"),
-            format!("provedor = \"falso\"\nmodelo = \"{modelo}\"\n"),
+            format!("provedor = \"{provedor}\"\nmodelo = \"{modelo}\"\n"),
         )
         .unwrap();
         std::fs::write(b.join("ALMA.md"), format!("Você é {nome}.")).unwrap();
@@ -366,6 +367,55 @@ async fn personas_votacao_e_debate() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["falas"].as_array().unwrap().len(), 4);
     assert!(v["conclusao"].as_str().unwrap().starts_with("Conclusão"));
+}
+
+/// F34.11: conselho com bots de dois provedores, divergência registrada e verificação prévia
+/// de cota.
+#[tokio::test]
+async fn conselho_multiprovedor_com_quorum() {
+    let (_d, _st, app) = montar().await;
+    // Um provedor só não é conselho.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/enxame/conselho",
+        Some(json!({"bots": ["redator", "outro"], "pergunta": "Quanto é 17*23+12?"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/enxame/conselho",
+        Some(json!({"bots": ["redator", "outro", "segundo"], "pergunta": "Quanto é 17*23+12?"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["decisao"], "403");
+    assert_eq!(v["apuracao"]["votos_vencedores"], 2);
+    let minoria = &v["apuracao"]["divergencia"]["minoria"];
+    assert_eq!(minoria[0]["resposta"], "400", "{v}");
+    assert_eq!(
+        v["apuracao"]["divergencia"]["so_um_provedor_na_maioria"],
+        false
+    );
+
+    // Provedor sem cota fica de fora antes de gastar um pedido: sobra um provedor só.
+    zylos_agente::cerebro::marcar_sem_cota(
+        "falso2",
+        std::time::SystemTime::now() + Duration::from_secs(600),
+    );
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/enxame/conselho",
+        Some(json!({"bots": ["redator", "outro", "segundo"], "pergunta": "Quanto?"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert_eq!(v["ausentes"][0]["bot"], "segundo");
+    assert_eq!(v["ausentes"][0]["prontidao"]["estado"], "sem_cota");
 }
 
 /// O roteador visto por alguém de um tenant (por fora do `modo_local`, que então não age).

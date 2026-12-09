@@ -9,7 +9,7 @@ license = "MIT OR Apache-2.0"
 zylos-migracoes = { workspace = true, features = ["sqlx"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
-sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "sqlite"] }
+sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { workspace = true, features = ["serde"] }
 tracing = { workspace = true }

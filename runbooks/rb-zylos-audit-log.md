@@ -10,7 +10,7 @@
 ## Deploy
 
 ### Pré-requisitos
-- Rust 1.82+ instalado
+- Rust 1.95+ instalado
 - SQLite com WAL mode habilitado
 - Crate registrado no workspace (`Cargo.toml` members)
 - Dependências `sha2 = "0.10"` e `hex = "0.4"` disponíveis

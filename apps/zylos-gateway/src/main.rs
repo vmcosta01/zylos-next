@@ -7,28 +7,45 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer};
 
 use zylos_gateway::config::GatewayConfig;
-use zylos_gateway::{build_router, AppState};
+use zylos_gateway::{build_roteadores, AppState};
 use zylos_live_comm::skills_api::SkillsApiState;
 use zylos_live_comm::EventBus;
 use zylos_skills::{EvalFlywheel, SkillRegistry, SkillValidator};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    // F37.1: primeira coisa da subida. O segredo da janela de aprovação do desktop sai do
+    // ambiente antes de qualquer tarefa, agente ou processo filho existir.
+    zylos_gateway::prs_api::ler_segredo_janela();
     // F18.4: `zylos-gateway dados backup|restaurar` roda e sai, sem subir o servidor.
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(codigo) = zylos_gateway::backup::linha_de_comando(&args) {
         std::process::exit(codigo);
     }
 
+    // `--mcp-stdio` (F27.2): servidor MCP por stdin/stdout, sem porta. A saída padrão é só
+    // do protocolo, então o log vai para o stderr.
+    let mcp_stdio = mcp_stdio_dos_args(args.clone());
+    let camada = tracing_subscriber::fmt::layer().json();
+    let camada = if mcp_stdio.is_some() {
+        camada.with_writer(std::io::stderr).boxed()
+    } else {
+        camada.boxed()
+    };
     tracing_subscriber::registry()
         .with(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info,tower_http=debug".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+                if mcp_stdio.is_some() {
+                    "warn".into()
+                } else {
+                    "info,tower_http=debug".into()
+                }
+            }),
         )
-        .with(tracing_subscriber::fmt::layer().json())
+        .with(camada)
         .init();
 
     // F18.1: bancos de versões antigas (`./data/<nome antigo>`) vêm para a pasta de dados.
@@ -105,7 +122,19 @@ async fn main() -> anyhow::Result<()> {
         ready: ready.clone(),
     };
 
-    let app = build_router(state, api_handles);
+    let roteadores = build_roteadores(state, api_handles);
+    let app = roteadores.principal;
+
+    if let Some(opcoes) = mcp_stdio {
+        let st = zylos_gateway::ESTADO_EXECUCOES
+            .get()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("estado das execuções não montado"))?;
+        drop(app);
+        ready.store(true, std::sync::atomic::Ordering::Relaxed);
+        zylos_gateway::mcp_servidor_api::servir_stdio(st, opcoes).await?;
+        return Ok(());
+    }
 
     // --- F18.7: encerramento limpo ---
     // Ctrl+C, SIGTERM ou POST /api/v1/sistema/encerrar disparam o mesmo sinal. O axum para de
@@ -113,6 +142,54 @@ async fn main() -> anyhow::Result<()> {
     // sozinhas, então depois do prazo o processo sai mesmo assim, sempre com o checkpoint
     // dos bancos feito.
     let shutdown_token = zylos_gateway::encerramento::sinal();
+
+    // F29: porta do celular (desligada por padrão). Falhar aqui não derruba o gateway: o
+    // desktop lê o motivo no log e mostra ("A porta 3918 está em uso por outro programa").
+    if zylos_gateway::celular::porta::ligada() {
+        use zylos_gateway::celular::{porta, tls};
+        let endereco = porta::endereco();
+        let nome = tls::nome_do_pc();
+        let pronto = tls::IdentidadeTls::carregar_ou_criar(&tls::pasta_padrao(), &nome)
+            .and_then(|id| Ok((id.config_servidor()?, id.impressao)));
+        let anotar = |msg: String| {
+            tracing::error!("celular: {msg}");
+            *roteadores
+                .relay
+                .erro_porta
+                .write()
+                .unwrap_or_else(|p| p.into_inner()) = Some(msg);
+        };
+        match pronto {
+            Err(e) => anotar(format!("sem certificado ({e}); porta do celular desligada")),
+            Ok((cfg_tls, impressao)) => match TcpListener::bind(endereco).await {
+                Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => anotar(format!(
+                    "a porta {} está em uso por outro programa",
+                    endereco.port()
+                )),
+                Err(e) => anotar(format!("não deu para abrir {endereco}: {e}")),
+                Ok(l) => {
+                    let enderecos = tls::enderecos_para_qr(endereco.port());
+                    info!(%endereco, ?enderecos, %impressao, "porta do celular ligada (TLS)");
+                    *roteadores
+                        .relay
+                        .qr
+                        .write()
+                        .unwrap_or_else(|p| p.into_inner()) =
+                        Some(zylos_gateway::relay_api::DadosQr {
+                            enderecos,
+                            impressao,
+                            nome_pc: nome,
+                        });
+                    tokio::spawn(porta::servir(
+                        l,
+                        cfg_tls,
+                        roteadores.celular,
+                        shutdown_token.clone(),
+                    ));
+                }
+            },
+        }
+    }
     let prazo_encerrar = cfg.server.shutdown_timeout_secs;
     {
         let t = shutdown_token.clone();
@@ -154,6 +231,25 @@ async fn main() -> anyhow::Result<()> {
     // está no disco.
     zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok())
         .preparar_runtimes_em_segundo_plano();
+
+    // Gateway embutido do `zylos-cli mcp` (F27.2): sai quando a entrada padrão fecha, ou seja,
+    // quando a CLI que o subiu morre por qualquer motivo (o sistema fecha o cano). Sem isso,
+    // cada cliente MCP que matasse a CLI deixava um gateway órfão para trás.
+    if std::env::var("ZYLOS_SAIR_COM_ENTRADA").as_deref() == Ok("1") {
+        let t = shutdown_token.clone();
+        tokio::spawn(async move {
+            let mut e = tokio::io::stdin();
+            let mut buf = [0u8; 256];
+            loop {
+                match tokio::io::AsyncReadExt::read(&mut e, &mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {}
+                }
+            }
+            info!("a entrada padrão fechou (quem subiu o gateway saiu)");
+            t.cancel();
+        });
+    }
 
     // F22: sem modelo de embeddings local, baixa em segundo plano (hash fixo) para a
     // próxima subida usar busca por significado de verdade. `ZYLOS_MODELOS_BAIXAR=0` desliga.
@@ -205,4 +301,21 @@ async fn main() -> anyhow::Result<()> {
         .ok();
     info!("zylos-gateway stopped cleanly");
     Ok(())
+}
+
+/// `--mcp-stdio [--bot X] [--ferramentas a,b] [--perfil hermes]`, se veio.
+fn mcp_stdio_dos_args(args: Vec<String>) -> Option<zylos_gateway::mcp_servidor_api::Opcoes> {
+    if !args.iter().any(|a| a == "--mcp-stdio") {
+        return None;
+    }
+    let valor = |nome: &str| {
+        args.iter()
+            .position(|a| a == nome)
+            .and_then(|i| args.get(i + 1).cloned())
+    };
+    Some(zylos_gateway::mcp_servidor_api::Opcoes {
+        bot: valor("--bot"),
+        ferramentas: valor("--ferramentas"),
+        perfil: valor("--perfil"),
+    })
 }

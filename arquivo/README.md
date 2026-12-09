@@ -55,4 +55,5 @@ para a F24.
 ## Ficaram no workspace sem dono, reservados
 
 Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-router` (25.1k), `zylos-panel`
-(25.1e), `zylos-hermes-adapter` (27.7) e `zylos-mobile` (25.3 e F29).
+(25.1e) e `zylos-mobile` (25.3 e F29). O `zylos-hermes-adapter`, que também estava aqui, foi
+apagado na F27.7: o perfil Hermes vive no servidor MCP do gateway.

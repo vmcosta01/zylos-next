@@ -30,10 +30,16 @@ pub trait Cerebro: Send + Sync {
 }
 
 /// Política de repetição para erros passageiros (429, 5xx, rede).
+///
+/// F34.10: quando o provedor diz até quando esperar (`retry-after` ou cabeçalho de reset da
+/// cota), a espera é essa, e não o dobro da anterior. Se passar de `espera_maxima`, o erro sobe
+/// na hora (e o [`CerebroComReserva`] tenta o modelo reserva) em vez de prender o turno. Cota
+/// esgotada sem hora de volta não é repetida: repetir só gastaria pedidos recusados.
 #[derive(Debug, Clone, Copy)]
 pub struct Repeticao {
     pub tentativas: u32,
     pub espera_inicial: Duration,
+    pub espera_maxima: Duration,
 }
 
 impl Default for Repeticao {
@@ -41,8 +47,102 @@ impl Default for Repeticao {
         Repeticao {
             tentativas: 3,
             espera_inicial: Duration::from_millis(500),
+            espera_maxima: Duration::from_secs(120),
         }
     }
+}
+
+tokio::task_local! {
+    /// Para onde vão os avisos de espera do provedor durante um `pensar` (o laço do agente
+    /// liga isto e transforma cada aviso em [`crate::tipos::EventoAgente::EsperandoProvedor`]).
+    pub static AVISOS_ESPERA: tokio::sync::mpsc::UnboundedSender<AvisoEspera>;
+}
+
+/// Um aviso de espera: quanto, até que horas e por quê.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvisoEspera {
+    pub segundos: u64,
+    pub ate: String,
+    pub motivo: String,
+}
+
+/// Provedores que disseram "cota esgotada" e até quando (memória do processo). O conselho
+/// (F34.11) consulta antes de sentar um bot: assento cujo provedor está sem cota fica de fora
+/// em vez de gastar um pedido recusado.
+fn sem_cota() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>
+{
+    static S: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
+    > = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Anota que `provedor` está sem cota até `ate`.
+pub fn marcar_sem_cota(provedor: &str, ate: std::time::SystemTime) {
+    if let Ok(mut m) = sem_cota().lock() {
+        m.insert(provedor.to_string(), ate);
+    }
+}
+
+/// Até quando `provedor` está sem cota, se ainda estiver.
+pub fn sem_cota_ate(provedor: &str) -> Option<std::time::SystemTime> {
+    let mut m = sem_cota().lock().ok()?;
+    match m.get(provedor).copied() {
+        Some(t) if t > std::time::SystemTime::now() => Some(t),
+        Some(_) => {
+            m.remove(provedor);
+            None
+        }
+        None => None,
+    }
+}
+
+fn avisar_espera(espera: Duration, motivo: &str) {
+    let a = AvisoEspera {
+        segundos: espera.as_secs().max(1),
+        ate: zylos_pensar::espera::quando_volta(espera, chrono::Local::now()),
+        motivo: motivo.to_string(),
+    };
+    let _ = AVISOS_ESPERA.try_with(|tx| tx.send(a));
+}
+
+/// O que fazer com um erro na tentativa `tentativa` (já feitas), com a espera do backoff.
+/// `None` = desistir e devolver o erro.
+pub fn proxima_espera(
+    r: &Repeticao,
+    e: &ErroProvedor,
+    tentativa: u32,
+    backoff: Duration,
+) -> Option<(Duration, &'static str)> {
+    use zylos_pensar::espera::{classificar, TipoRecusa};
+    if tentativa >= r.tentativas {
+        return None;
+    }
+    let (dita, tipo) = match e {
+        ErroProvedor::Recusou {
+            status,
+            trecho,
+            espera_s,
+        } => (
+            espera_s.map(Duration::from_secs),
+            classificar(*status, trecho),
+        ),
+        ErroProvedor::Rede { .. } => (None, TipoRecusa::Outra),
+        _ => return None,
+    };
+    let motivo = match (e, tipo) {
+        (ErroProvedor::Rede { .. }, _) => "rede",
+        (_, TipoRecusa::Sobrecarga) => "sobrecarga",
+        (_, TipoRecusa::CotaEsgotada) => "cota_esgotada",
+        (_, TipoRecusa::LimiteDeTaxa) => "limite_de_taxa",
+        (_, TipoRecusa::Outra) if passageiro(e) => "sobrecarga",
+        _ => return None,
+    };
+    if tipo == TipoRecusa::CotaEsgotada && dita.is_none() {
+        return None;
+    }
+    let espera = dita.map_or(backoff, |d| d.max(backoff.min(Duration::from_secs(1))));
+    (espera <= r.espera_maxima).then_some((espera, motivo))
 }
 
 /// Erro que vale tentar de novo.
@@ -70,6 +170,8 @@ pub struct CerebroProvedor {
     raciocinio: Option<NivelRaciocinio>,
     /// Modo rápido/prioridade (F37.25).
     rapido: bool,
+    /// Legendador automático de imagens para provedores sem visão (F39.91).
+    legendas: Option<Arc<crate::legendas::Legendas>>,
 }
 
 /// Pares (endereço, modelo) que recusaram o nível de raciocínio com 400: dali em diante o
@@ -83,7 +185,7 @@ fn sem_raciocinio() -> &'static std::sync::Mutex<std::collections::HashSet<(Stri
 /// 400 que fala do campo de raciocínio (`reasoning_effort`, `thinking`, `output_config`…).
 fn recusa_por_raciocinio(e: &ErroProvedor) -> bool {
     match e {
-        ErroProvedor::Recusou { status, trecho } if *status == 400 || *status == 422 => {
+        ErroProvedor::Recusou { status, trecho, .. } if *status == 400 || *status == 422 => {
             let t = trecho.to_lowercase();
             ["reasoning", "thinking", "effort", "output_config", "budget"]
                 .iter()
@@ -103,7 +205,7 @@ fn sem_rapido() -> &'static std::sync::Mutex<std::collections::HashSet<(String, 
 /// 400 que fala do campo do modo rápido (`speed`, `service_tier`).
 fn recusa_por_rapido(e: &ErroProvedor) -> bool {
     match e {
-        ErroProvedor::Recusou { status, trecho } if *status == 400 || *status == 422 => {
+        ErroProvedor::Recusou { status, trecho, .. } if *status == 400 || *status == 422 => {
             let t = trecho.to_lowercase();
             ["speed", "service_tier", "fast mode", "priority"]
                 .iter()
@@ -156,7 +258,7 @@ fn guardar_sondagem(endereco: &str, modelo: &str, nativo: bool) {
 /// tools"; vLLM sem `--enable-auto-tool-choice`; llama.cpp sem `--jinja`).
 fn recusa_por_ferramentas(e: &ErroProvedor) -> bool {
     match e {
-        ErroProvedor::Recusou { status, trecho }
+        ErroProvedor::Recusou { status, trecho, .. }
             if matches!(*status, 400 | 404 | 422 | 500 | 501) =>
         {
             let t = trecho.to_ascii_lowercase();
@@ -235,12 +337,19 @@ impl CerebroProvedor {
                 .unwrap_or(bot.provedor.suporta_ferramentas),
             raciocinio: None,
             rapido: false,
+            legendas: None,
         }
     }
 
     /// Pede o modo rápido/prioridade (F37.25), onde o provedor oferece.
     pub fn com_rapido(mut self, r: bool) -> Self {
         self.rapido = r;
+        self
+    }
+
+    /// Configura legendas automáticas para imagens quando o provedor não tem visão (F39.91).
+    pub fn com_legendas(mut self, l: Option<Arc<crate::legendas::Legendas>>) -> Self {
+        self.legendas = l;
         self
     }
 
@@ -320,16 +429,43 @@ impl CerebroProvedor {
                     sem_raciocinio().lock().unwrap().insert(chave_sem.clone());
                     raciocinio = None;
                 }
-                Err(e) if passageiro(&e) && tentativa < self.repeticao.tentativas => {
+                Err(e) => {
+                    if let ErroProvedor::Recusou {
+                        status,
+                        trecho,
+                        espera_s,
+                    } = &e
+                    {
+                        if zylos_pensar::espera::classificar(*status, trecho)
+                            == zylos_pensar::espera::TipoRecusa::CotaEsgotada
+                        {
+                            // Sem hora de volta, uma hora de castigo: melhor que martelar.
+                            let s = espera_s.unwrap_or(3600);
+                            marcar_sem_cota(
+                                &self.provedor.nome,
+                                std::time::SystemTime::now() + Duration::from_secs(s),
+                            );
+                        }
+                    }
+                    let Some((agora, motivo)) =
+                        proxima_espera(&self.repeticao, &e, tentativa, espera)
+                    else {
+                        return Err(e);
+                    };
                     tentativa += 1;
                     tracing::warn!(
                         tentativa,
-                        "provedor falhou de forma passageira; tentando de novo"
+                        motivo,
+                        segundos = agora.as_secs_f64(),
+                        "provedor recusou; esperando para tentar de novo"
                     );
-                    tokio::time::sleep(espera).await;
+                    // Espera curta não vira cartão: só a que a pessoa notaria.
+                    if agora >= Duration::from_secs(5) {
+                        avisar_espera(agora, motivo);
+                    }
+                    tokio::time::sleep(agora).await;
                     espera = espera.saturating_mul(2);
                 }
-                Err(e) => return Err(e),
             }
         }
     }
@@ -451,8 +587,13 @@ impl Cerebro for CerebroProvedor {
     ) -> Result<RespostaConversa, ErroProvedor> {
         let limpas;
         let mensagens = if self.provedor.suporta_visao == Some(false) {
-            limpas = sem_imagens(mensagens);
-            &limpas[..]
+            if let Some(ref l) = self.legendas {
+                limpas = l.aplicar(mensagens).await;
+                &limpas[..]
+            } else {
+                limpas = sem_imagens(mensagens);
+                &limpas[..]
+            }
         } else {
             mensagens
         };
@@ -611,6 +752,7 @@ mod tests {
                 Some(status) => Err(ErroProvedor::Recusou {
                     status,
                     trecho: "x".into(),
+                    espera_s: None,
                 }),
                 None => Ok(RespostaConversa {
                     partes: vec![Parte::texto(self.nome)],
@@ -624,6 +766,63 @@ mod tests {
 
     fn f(nome: &'static str, erro: Option<u16>) -> Arc<dyn Cerebro> {
         Arc::new(Falso { nome, erro })
+    }
+
+    fn recusa(status: u16, trecho: &str, espera_s: Option<u64>) -> ErroProvedor {
+        ErroProvedor::Recusou {
+            status,
+            trecho: trecho.into(),
+            espera_s,
+        }
+    }
+
+    #[test]
+    fn proxima_espera_segue_o_provedor() {
+        let r = Repeticao::default();
+        let b = Duration::from_millis(500);
+        // 529 sem cabeçalho: backoff normal.
+        assert_eq!(
+            proxima_espera(&r, &recusa(529, "overloaded", None), 0, b),
+            Some((b, "sobrecarga"))
+        );
+        // O provedor disse 30 s: espera 30 s.
+        assert_eq!(
+            proxima_espera(&r, &recusa(429, "x", Some(30)), 0, b),
+            Some((Duration::from_secs(30), "limite_de_taxa"))
+        );
+        // Cota esgotada sem hora: não repete. Com hora curta: espera até ela.
+        assert_eq!(
+            proxima_espera(&r, &recusa(429, "insufficient_quota", None), 0, b),
+            None
+        );
+        assert_eq!(
+            proxima_espera(&r, &recusa(402, "", Some(60)), 0, b),
+            Some((Duration::from_secs(60), "cota_esgotada"))
+        );
+        // Longe demais ou tentativas esgotadas: sobe o erro.
+        assert_eq!(
+            proxima_espera(&r, &recusa(429, "x", Some(3600)), 0, b),
+            None
+        );
+        assert_eq!(proxima_espera(&r, &recusa(429, "x", None), 3, b), None);
+        // Pedido ruim nunca repete.
+        assert_eq!(proxima_espera(&r, &recusa(400, "x", None), 0, b), None);
+    }
+
+    #[tokio::test]
+    async fn aviso_de_espera_chega_pelo_canal() {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        AVISOS_ESPERA
+            .scope(tx, async {
+                avisar_espera(Duration::from_secs(90), "cota_esgotada")
+            })
+            .await;
+        let a = rx.recv().await.unwrap();
+        assert_eq!(a.segundos, 90);
+        assert_eq!(a.motivo, "cota_esgotada");
+        assert!(a.ate.contains(':'));
+        // Fora de um pensar, o aviso não tem para onde ir e não quebra nada.
+        avisar_espera(Duration::from_secs(1), "rede");
     }
 
     #[tokio::test]

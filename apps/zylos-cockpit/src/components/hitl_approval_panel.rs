@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use wasm_bindgen_futures::spawn_local;
 
+use crate::components::prs_sim::PrsEsperandoSim;
 use crate::spring::{create_spring, SpringConfig};
 
 /// O que o painel lê de `zylos_approval::ApprovalRequest` (o tipo canônico, ADR-014).
@@ -228,6 +229,7 @@ pub fn HitlApprovalPanel() -> impl IntoView {
                     }
                 }
             }}
+            <PrsEsperandoSim />
             <ApprovalRules />
         </div>
     }

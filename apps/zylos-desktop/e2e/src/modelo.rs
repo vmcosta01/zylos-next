@@ -27,9 +27,37 @@ use serde_json::{json, Value};
 
 pub const PORTA: u16 = 1234;
 
-/// Quantos pedidos de conversa chegaram (os testes conferem que o gateway falou com ele).
+/// Quantos pedidos de conversa chegaram (os testes conferem que o gateway falou com ele)
+/// e quantos estão parados numa resposta lenta neste instante.
 #[derive(Clone, Default)]
-pub struct Contagem(pub Arc<AtomicU64>);
+pub struct Contagem {
+    pub pedidos: Arc<AtomicU64>,
+    pub esperando: Arc<AtomicU64>,
+}
+
+impl Contagem {
+    /// Espera até haver pelo menos um pedido lento em andamento no provedor falso.
+    /// Troca a espera fixa por uma confirmação real de que o gateway já mandou o pedido.
+    pub async fn esperar_resposta_lenta(&self, prazo: Duration) -> anyhow::Result<()> {
+        let inicio = tokio::time::Instant::now();
+        while self.esperando.load(Ordering::SeqCst) == 0 {
+            if inicio.elapsed() >= prazo {
+                anyhow::bail!("o provedor falso não recebeu o pedido lento em {prazo:?}");
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Ok(())
+    }
+}
+
+/// Desconta o pedido lento ao terminar, inclusive se o cliente desistir no meio.
+struct EmAndamento(Arc<AtomicU64>);
+
+impl Drop for EmAndamento {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 fn texto(m: &Value) -> String {
     match &m["content"] {
@@ -64,8 +92,15 @@ pub fn demora(pergunta: &str) -> Option<u64> {
     resto.split_whitespace().next()?.parse().ok()
 }
 
-/// O resultado que a ferramenta devolveu, sem o JSON em volta quando dá.
+/// O resultado que a ferramenta devolveu, sem o JSON em volta quando dá e sem a linha
+/// "recibo zylos: r-..." que o agente acrescenta a cada resultado (F35.1).
 pub fn resultado(saida: &str) -> String {
+    let saida = saida
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("recibo zylos: "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let saida = saida.as_str();
     match serde_json::from_str::<Value>(saida) {
         Ok(v) => match v.get("resultado") {
             Some(Value::String(s)) => s.clone(),
@@ -261,7 +296,7 @@ async fn atender(
     if metodo != Method::POST || !uri.path().ends_with("/chat/completions") {
         return StatusCode::NOT_FOUND.into_response();
     }
-    contagem.0.fetch_add(1, Ordering::SeqCst);
+    contagem.pedidos.fetch_add(1, Ordering::SeqCst);
     let pedido: Value = serde_json::from_slice(&corpo).unwrap_or(Value::Null);
     match responder(&pedido) {
         Resposta::Json(v) => Json(v).into_response(),
@@ -271,6 +306,8 @@ async fn atender(
         )
             .into_response(),
         Resposta::Depois(t, v) => {
+            contagem.esperando.fetch_add(1, Ordering::SeqCst);
+            let _em_andamento = EmAndamento(contagem.esperando.clone());
             tokio::time::sleep(t).await;
             Json(v).into_response()
         }
@@ -400,5 +437,9 @@ mod tests {
         assert_eq!(demora("sem pressa"), None);
         assert_eq!(resultado("{\"resultado\":\"5\"}"), "5");
         assert_eq!(resultado("texto"), "texto");
+        assert_eq!(
+            resultado("{\"resultado\":42}\nrecibo zylos: r-231e991b"),
+            "42"
+        );
     }
 }

@@ -563,6 +563,7 @@ pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Val
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     por_chave(&mut cab, p.provedor.lingua, p.chave)?;
     match p.provedor.lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(crate::linguas::nao_http()),
         Lingua::OpenaiChat => Ok((
             format!("{}/chat/completions", p.provedor.endereco),
             cab,
@@ -603,6 +604,7 @@ fn numero(v: &Value) -> u64 {
 /// Lê a resposta de cada língua.
 pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, ErroProvedor> {
     match lingua {
+        Lingua::AgenteCli | Lingua::AgenteAcp => Err(crate::linguas::nao_http()),
         Lingua::OpenaiChat => {
             let escolha = &v["choices"][0];
             let msg = &escolha["message"];
@@ -640,9 +642,11 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                     let argumentos = if bruto.trim().is_empty() {
                         json!({})
                     } else {
-                        // Argumento que não é JSON vai como está: o agente devolve o erro ao modelo.
-                        serde_json::from_str(bruto)
-                            .unwrap_or_else(|_| json!({"_argumentos_invalidos": bruto}))
+                        // F39.13: JSON quebrado (cerca markdown, vírgula sobrando, corte no meio)
+                        // é consertado; o que não tem conserto vai como está e o agente devolve
+                        // o erro ao modelo.
+                        crate::falhas::reparar_json(bruto)
+                            .unwrap_or_else(|| json!({"_argumentos_invalidos": bruto}))
                     };
                     chamadas.push(ChamadaFerramenta {
                         id: id.to_string(),
@@ -761,6 +765,7 @@ pub async fn conversar(
         .await
         .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
     let status = resp.status();
+    let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp
         .text()
         .await
@@ -769,6 +774,7 @@ pub async fn conversar(
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: cortar(&sem_chave(&texto, p.chave)),
+            espera_s,
         });
     }
     // A chave nunca sai: tirada do texto antes de qualquer leitura.

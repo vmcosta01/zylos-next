@@ -510,6 +510,7 @@ mod tests {
             pasta_trabalho: None,
             bot: None,
             tenant: None,
+            ..Default::default()
         };
         let e = f
             .executar(json!({"contexto": "sem pergunta"}), &ctx)
@@ -532,6 +533,7 @@ mod tests {
             pasta_trabalho: None,
             bot: None,
             tenant: None,
+            ..Default::default()
         };
         // A primeira passa e gasta a única consulta.
         let s = f

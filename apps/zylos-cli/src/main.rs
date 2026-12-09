@@ -15,17 +15,23 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
+mod acp;
+mod autoinicio;
 mod avaliar;
 mod canais;
 mod doutor;
 mod evidencias;
 mod evolucao;
+mod execucao;
 mod executar;
 mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
+mod mcp;
+mod mcp_login;
 mod mobile;
+mod mods;
 mod portao;
 mod prs;
 mod rastrear;
@@ -46,7 +52,7 @@ struct Cli {
     /// Gateway URL (overrides ZYLOS_GATEWAY_URL)
     /// Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão
     /// http://localhost:3000.
-    #[arg(long, global = true, env = "ZYLOS_GATEWAY_URL")]
+    #[arg(long, alias = "gateway", global = true, env = "ZYLOS_GATEWAY_URL")]
     gateway_url: Option<String>,
 
     /// Output format: json or table
@@ -204,17 +210,34 @@ enum Commands {
         #[command(subcommand)]
         action: ModelosAcao,
     },
-    /// Diagnóstico desta máquina: quais executores de código existem e o que falta
+    /// Diagnóstico desta máquina: executores de código e agentes de código externos
     Doutor,
+    /// Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains,
+    /// Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
+    Acp {
+        /// O bot que responde no editor
+        #[arg(long, env = "ZYLOS_ACP_BOT", default_value = "assistente")]
+        bot: String,
+    },
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
     Ganchos(ganchos::ArgsGanchos),
+    /// Execuções do agente: descrever ou listar direto do banco local (sem gateway)
+    Execucao {
+        #[command(subcommand)]
+        acao: execucao::ExecucaoAcao,
+    },
+    /// Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
+    Mods(mods::ArgsMods),
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
         action: doutor::SandboxAcao,
     },
+    /// O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed);
+    /// `mcp login|logout <servidor>` faz o login OAuth num servidor MCP remoto (37.16)
+    Mcp(mcp::ArgsMcp),
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
         /// Para depois de N eventos (0 = até Ctrl+C)
@@ -320,18 +343,64 @@ enum ConfigAction {
     Validate { path: String },
 }
 
+/// Verdadeiro quando o comando precisa de um gateway ativo. Comandos locais,
+/// de autenticação ou de diagnóstico não disparam o autoinício.
+fn precisa_gateway(c: &Commands) -> bool {
+    !matches!(
+        c,
+        Commands::Login
+            | Commands::Logout
+            | Commands::Doutor
+            | Commands::Sandbox { .. }
+            | Commands::Ganchos(_)
+            | Commands::Portao(_)
+            | Commands::Servico { .. }
+            | Commands::Crawl(_)
+            | Commands::Mobile(_)
+            | Commands::Execucao { .. }
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Log só no stderr: o stdout é da saída dos comandos e, no `acp`, do protocolo.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,html5ever=error".into()),
         )
+        // Log no stderr: no `mcp` a saída padrão é só do protocolo.
+        .with_writer(std::io::stderr)
         .init();
 
     let mut cli = Cli::parse();
+    let url_explicita = cli.gateway_url.is_some()
+        || std::env::var("ZYLOS_GATEWAY_URL")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
     let gateway_url = servico::resolver_gateway(cli.gateway_url.take());
     http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;
+
+    if let Some(ref cmd) = cli.command {
+        if precisa_gateway(cmd) {
+            match autoinicio::garantir_gateway(&autoinicio::Opcoes::do_ambiente(
+                gateway_url.clone(),
+                url_explicita,
+            ))
+            .await
+            {
+                Ok(autoinicio::Desfecho::JaDePe(_)) => {}
+                Ok(autoinicio::Desfecho::Iniciado(u)) => {
+                    eprintln!("gateway iniciado automaticamente em {u}");
+                }
+                Ok(autoinicio::Desfecho::Desligado(_)) => {}
+                Err(e) => {
+                    eprintln!("autoinício do gateway falhou: {e:#}");
+                }
+            }
+        }
+    }
 
     let Some(command) = cli.command else {
         let Some(pedido) = cli.pedido else {
@@ -359,6 +428,7 @@ async fn main() -> Result<()> {
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
+        Commands::Mods(a) => mods::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
@@ -432,6 +502,19 @@ async fn main() -> Result<()> {
         }
         Commands::Eval { action } => {
             avaliar::eval(&gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Mcp(mcp::ArgsMcp {
+            acao: Some(acao), ..
+        }) => mcp_login::rodar(acao).await?,
+        Commands::Mcp(a) => {
+            let explicito = std::env::var("ZYLOS_GATEWAY_URL").is_ok_and(|v| !v.trim().is_empty())
+                || std::env::args().any(|a| {
+                    a == "--gateway"
+                        || a.starts_with("--gateway=")
+                        || a.starts_with("--gateway-url")
+                });
+            let token = cli.token.clone().or_else(login::token_guardado);
+            mcp::mcp(a, &gateway_url, explicito, token).await?
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
@@ -511,11 +594,52 @@ async fn main() -> Result<()> {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Doutor => doutor::doutor(cli.format == "json").await?,
+        Commands::Acp { bot } => acp::acp(&gateway_url, &bot).await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
+        Commands::Execucao { acao } => execucao::rodar(acao, cli.format == "json")?,
         Commands::Logs { tail } => cmd_logs(&client, &gateway_url, tail).await?,
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod testes_gateway {
+    use super::*;
+
+    #[test]
+    fn comandos_locais_nao_precisam_de_gateway() {
+        assert!(!precisa_gateway(&Commands::Login));
+        assert!(!precisa_gateway(&Commands::Logout));
+        assert!(!precisa_gateway(&Commands::Doutor));
+        assert!(!precisa_gateway(&Commands::Sandbox {
+            action: doutor::SandboxAcao::BaixarRuntimes
+        }));
+        assert!(!precisa_gateway(&Commands::Ganchos(ganchos::ArgsGanchos {
+            acao: None,
+            bot: None,
+            projeto: None,
+            json: false,
+        })));
+        assert!(!precisa_gateway(&Commands::Execucao {
+            acao: execucao::ExecucaoAcao::Listar {
+                limite: 10,
+                banco: None
+            }
+        }));
+    }
+
+    #[test]
+    fn comandos_remotos_precisam_de_gateway() {
+        assert!(precisa_gateway(&Commands::Status));
+        assert!(precisa_gateway(&Commands::Bot {
+            action: BotAction::Perguntar {
+                nome: "x".into(),
+                pergunta: "y".into()
+            }
+        }));
+        assert!(precisa_gateway(&Commands::Logs { tail: 20 }));
+    }
 }
 
 async fn cmd_provedores(base: &str, caminho: &str, formatar: fn(&Value) -> String) -> Result<()> {

@@ -108,12 +108,47 @@ fn recusa(detalhe: &str, instance: &str) -> Response {
         .into_response()
 }
 
+/// Autoridade (`host[:porta]`) de uma URL `http(s)://...`, em minúsculas.
+fn autoridade_da_url(url: &str) -> Option<String> {
+    let u = url.trim();
+    let resto = u
+        .strip_prefix("https://")
+        .or_else(|| u.strip_prefix("http://"))?;
+    let a = resto.split(['/', '?', '#']).next().unwrap_or("");
+    (!a.is_empty() && !a.contains('@')).then(|| a.to_ascii_lowercase())
+}
+
+/// Endereço público do gateway (`ZYLOS_URL_PUBLICA`, F27.6), aceito como `Host` e `Origin`
+/// **só com login ligado** (`ZYLOS_AUTH_SECRET`): é por ele que clientes MCP remotos chegam
+/// ao OAuth e ao `/api/v1/mcp`. Sem login o gateway continua só desta máquina. Quem aponta
+/// outro domínio para este IP continua recusado, porque o `Host` dele é outro.
+fn autoridade_publica(ambiente: &dyn Fn(&str) -> Option<String>) -> Option<String> {
+    ambiente("ZYLOS_AUTH_SECRET").filter(|s| !s.trim().is_empty())?;
+    autoridade_da_url(&ambiente("ZYLOS_URL_PUBLICA")?)
+}
+
+/// `Host` aceito: desta máquina ou o endereço público configurado.
+fn host_aceito(h: &str, publica: Option<&str>) -> bool {
+    autoridade_local(h) || publica.is_some_and(|p| h.trim().eq_ignore_ascii_case(p))
+}
+
+/// `Origin` aceito: desta máquina ou a do endereço público configurado.
+fn origem_aceita(o: &str, publica: Option<&str>) -> bool {
+    origem_local(o) || publica.is_some_and(|p| autoridade_da_url(o).is_some_and(|a| a == p))
+}
+
 /// Middleware: recusa `Origin` de fora e `Host` que não é desta máquina.
 pub async fn so_desta_maquina(req: Request, next: Next) -> Response {
     let instance = req.uri().path().to_string();
+    let publica = autoridade_publica(&|k| std::env::var(k).ok());
+    let publica = publica.as_deref();
 
     if let Some(origem) = req.headers().get(header::ORIGIN) {
-        if !origem.to_str().map(origem_local).unwrap_or(false) {
+        if !origem
+            .to_str()
+            .map(|o| origem_aceita(o, publica))
+            .unwrap_or(false)
+        {
             return recusa("o cabeçalho Origin não é desta máquina", &instance);
         }
     }
@@ -124,11 +159,11 @@ pub async fn so_desta_maquina(req: Request, next: Next) -> Response {
         && req.headers().get(header::ORIGIN).is_none();
     let host_ok = assinado
         || match req.headers().get(header::HOST) {
-            Some(h) => h.to_str().map(autoridade_local).unwrap_or(false),
+            Some(h) => h.to_str().map(|h| host_aceito(h, publica)).unwrap_or(false),
             None => req
                 .uri()
                 .authority()
-                .map(|a| autoridade_local(a.as_str()))
+                .map(|a| host_aceito(a.as_str(), publica))
                 .unwrap_or(true), // sem Host nem autoridade: não é navegador
         };
     if !host_ok {
@@ -141,6 +176,29 @@ pub async fn so_desta_maquina(req: Request, next: Next) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn endereco_publico_so_com_login() {
+        let amb = |segredo: bool| {
+            move |k: &str| match k {
+                "ZYLOS_URL_PUBLICA" => Some("https://Zylos.Exemplo.com/".to_string()),
+                "ZYLOS_AUTH_SECRET" if segredo => Some("s".to_string()),
+                _ => None,
+            }
+        };
+        assert_eq!(autoridade_publica(&amb(false)), None);
+        let p = autoridade_publica(&amb(true));
+        assert_eq!(p.as_deref(), Some("zylos.exemplo.com"));
+        let p = p.as_deref();
+        assert!(host_aceito("zylos.exemplo.com", p));
+        assert!(host_aceito("127.0.0.1:3000", p));
+        assert!(!host_aceito("zylos.exemplo.com.evil.example", p));
+        assert!(!host_aceito("evil.example", p));
+        assert!(origem_aceita("https://zylos.exemplo.com", p));
+        assert!(!origem_aceita("https://evil.example", p));
+        assert!(!origem_aceita("https://zylos.exemplo.com.evil.example", p));
+        assert!(!host_aceito("zylos.exemplo.com", None));
+    }
 
     #[test]
     fn autoridades_locais_passam() {

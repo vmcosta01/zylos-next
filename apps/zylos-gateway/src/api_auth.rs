@@ -95,11 +95,31 @@ fn negar(status: StatusCode, msg: &str) -> Response {
     (status, Json(serde_json::json!({ "error": msg }))).into_response()
 }
 
+/// 401; no servidor MCP com o `WWW-Authenticate` que aponta os metadados do OAuth (F27.6).
+fn sem_token(path: &str, cab: &axum::http::HeaderMap, msg: &str) -> Response {
+    let mut r = negar(StatusCode::UNAUTHORIZED, msg);
+    if path == "/api/v1/mcp" {
+        if let Ok(v) = axum::http::HeaderValue::from_str(&crate::oauth_mcp::www_authenticate(cab)) {
+            r.headers_mut()
+                .insert(axum::http::header::WWW_AUTHENTICATE, v);
+        }
+    }
+    r
+}
+
 /// Rotas sem token (caminho completo).
 pub fn rota_publica(path: &str) -> bool {
     // O link assinado de aprovação (F15 15.8) traz a própria autorização no caminho.
     if let Some(t) = path.strip_prefix("/api/v1/aprovacoes/link/") {
         return !t.is_empty() && !t.contains('/');
+    }
+    // Gatilhos do projeto (F34.12): o segredo no caminho é a autorização (GitHub e serviços
+    // de alerta não mandam token). Segredo errado dá 404, como caminho que não existe.
+    if let Some(t) = path.strip_prefix("/api/v1/gatilhos/github/") {
+        return !t.is_empty() && !t.contains('/');
+    }
+    if let Some(t) = path.strip_prefix("/api/v1/gatilhos/webhook/") {
+        return matches!(t.split_once('/'), Some((id, s)) if !id.is_empty() && !s.is_empty() && !s.contains('/'));
     }
     // O link de eventos (F37.19) também: quem posta é o CI ou um webhook. O token é sempre
     // `corpo.assinatura`; sem o ponto é outra rota (`/eventos/painel` pede login).
@@ -111,6 +131,7 @@ pub fn rota_publica(path: &str) -> bool {
         "/api/v1/health" | "/api/v1/cockpit/health" | "/api/v1/auth/login" | "/api/v1/auth/refresh"
     ) || crate::canais_nativos::CAMINHOS.contains(&path)
         || webhook_do_soar(path)
+        || crate::a2a_api::rota_publica(path)
 }
 
 /// `POST /api/v1/soar/webhook/:origem` (F21): quem chama é o GitHub, um monitor, um SIEM,
@@ -314,6 +335,34 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     }
     let campo_autoria = rota_admin(req.method(), &path);
 
+    // F29: pela porta do celular, `so_celular` já conferiu o token do aparelho. Quem fala é o
+    // aparelho, com a identidade de quem o pareou, nos dois modos (com e sem segredo).
+    if req
+        .extensions()
+        .get::<crate::celular::acesso::PelaPortaDoCelular>()
+        .is_some()
+    {
+        let Some(a) = req
+            .extensions()
+            .get::<crate::relay_api::AparelhoAtivo>()
+            .cloned()
+        else {
+            // Só o pareamento e o `/celular/eu` do pendente chegam aqui sem aparelho ativo.
+            return next.run(req).await;
+        };
+        if let Some(campo) = campo_autoria {
+            if !a.identidade.pode_aprovar() {
+                return negar(StatusCode::FORBIDDEN, "este aparelho não pode decidir");
+            }
+            req = match com_autoria(req, campo, Some(a.identidade.dono.clone())).await {
+                Ok(r) => r,
+                Err(r) => return r,
+            };
+        }
+        req.extensions_mut().insert(a.identidade);
+        return next.run(req).await;
+    }
+
     let Some(svc) = st.svc.as_ref() else {
         // F16 (auditoria): sem segredo, quem chega vira o dono da instalação. Isso só vale para
         // quem está nesta máquina: pedido que chega de outro endereço (gateway em 0.0.0.0, porta
@@ -346,7 +395,7 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
     };
 
     let Some(token) = token_do_pedido(&req) else {
-        return negar(StatusCode::UNAUTHORIZED, "token ausente");
+        return sem_token(&path, req.headers(), "token ausente");
     };
     let mut via_pessoal = None;
     let claims = if token.starts_with(crate::tokens_pessoais::PREFIXO) {
@@ -362,7 +411,7 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
         };
         let Some(ficha) = ficha else {
             tracing::warn!(path = %path, "token pessoal recusado");
-            return negar(StatusCode::UNAUTHORIZED, "token inválido");
+            return sem_token(&path, req.headers(), "token inválido");
         };
         // Um token criado no modo local (sem login) não vale depois que o login é ligado: o
         // "dono da máquina" de antes não vira dono de um tenant só por ter guardado o token.
@@ -382,7 +431,16 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
             && (path.starts_with("/api/v1/ws/computer-view/")
                 || path.starts_with("/api/v1/crdt/sync/"));
         let so_le = matches!(*req.method(), Method::GET | Method::HEAD) && !socket_que_escreve;
-        if !so_le && !ficha.pode_escrever() {
+        // F27.6: os escopos `mcp:*` valem só no servidor MCP, e lá bastam.
+        let rota_mcp = path == "/api/v1/mcp";
+        if rota_mcp && ficha.pode_mcp() {
+            // segue: o servidor MCP confere qual escopo cada chamada pede
+        } else if !ficha.pode_ler_api() {
+            return negar(
+                StatusCode::FORBIDDEN,
+                "este token pessoal só serve ao servidor MCP (escopos `mcp:*`)",
+            );
+        } else if !so_le && !ficha.pode_escrever() {
             return negar(
                 StatusCode::FORBIDDEN,
                 "este token pessoal só lê (escopo `ler`)",
@@ -398,7 +456,7 @@ pub async fn exigir_auth(State(st): State<ApiAuth>, mut req: Request, next: Next
             Ok(c) => c,
             Err(e) => {
                 tracing::warn!(error = %e, path = %path, "JWT recusado");
-                return negar(StatusCode::UNAUTHORIZED, "token inválido");
+                return sem_token(&path, req.headers(), "token inválido");
             }
         }
     };
@@ -492,6 +550,115 @@ mod tests {
     use zylos_auth::TokenConfig;
 
     const SECRET: &str = "api-auth-test-secret-0123456789abcdef";
+
+    /// Roteador com o `exigir_auth` e, por fora, o que `so_celular` põe num pedido de
+    /// aparelho ativo. O handler devolve a identidade vista e a autoria gravada no corpo.
+    fn app_do_celular(
+        svc: Option<TokenService>,
+        aparelho: crate::relay_api::AparelhoAtivo,
+    ) -> axum::Router {
+        async fn eco(
+            quem: crate::identidade::Identidade,
+            axum::Json(c): axum::Json<serde_json::Value>,
+        ) -> axum::Json<serde_json::Value> {
+            axum::Json(serde_json::json!({"tenant": quem.tenant, "dono": quem.dono, "corpo": c}))
+        }
+        axum::Router::new()
+            .route("/api/v1/aprovacoes/:id/decidir", post(eco))
+            .route("/api/v1/bots/:n/executar", post(eco))
+            .layer(axum::middleware::from_fn_with_state(
+                ApiAuth::new(svc),
+                exigir_auth,
+            ))
+            .layer(axum::middleware::from_fn(
+                move |mut req: Request, next: axum::middleware::Next| {
+                    let a = aparelho.clone();
+                    async move {
+                        req.extensions_mut()
+                            .insert(crate::celular::acesso::PelaPortaDoCelular);
+                        req.extensions_mut().insert(a);
+                        next.run(req).await
+                    }
+                },
+            ))
+    }
+
+    fn aparelho(
+        tenant: &str,
+        dono: &str,
+        papeis: &[crate::identidade::Papel],
+    ) -> crate::relay_api::AparelhoAtivo {
+        crate::relay_api::AparelhoAtivo {
+            id: "dev-1".into(),
+            nome: "Pixel".into(),
+            identidade: crate::identidade::Identidade {
+                tenant: tenant.into(),
+                dono: dono.into(),
+                papeis: papeis.to_vec(),
+            },
+        }
+    }
+
+    async fn decidir_pelo_celular(
+        app: &axum::Router,
+        uri: &str,
+    ) -> (StatusCode, serde_json::Value) {
+        let req = axum::http::Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header("content-type", "application/json")
+            // O corpo tenta se passar por outra pessoa; o gateway sobrescreve.
+            .body(Body::from(
+                r#"{"decisao":"aprovar","decidido_por":"outra-pessoa"}"#,
+            ))
+            .unwrap();
+        let r = app.clone().oneshot(req).await.unwrap();
+        let st = r.status();
+        let b = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+        (st, serde_json::from_slice(&b).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn aparelho_decide_com_a_identidade_de_quem_pareou_nos_3_modos() {
+        use crate::identidade::Papel;
+        let uri = "/api/v1/aprovacoes/a1/decidir";
+        // Modo local (sem segredo) e com ZYLOS_AUTH_SECRET: o aparelho do dono local.
+        for svc in [None, Some(svc())] {
+            let com_segredo = svc.is_some();
+            let app = app_do_celular(svc, aparelho("local", "local:dono", &[Papel::DonoTenant]));
+            let (st, v) = decidir_pelo_celular(&app, uri).await;
+            assert_eq!(st, StatusCode::OK, "segredo={com_segredo}: {v}");
+            assert_eq!(v["dono"], "local:dono");
+            assert_eq!(
+                v["corpo"]["decidido_por"], "local:dono",
+                "a autoria não vem do corpo"
+            );
+        }
+        // Multi-tenant: o aparelho de uma aprovadora de outro tenant fica no tenant dela.
+        let app = app_do_celular(
+            Some(svc()),
+            aparelho("acme", "acme:ana", &[Papel::Aprovador]),
+        );
+        let (st, v) = decidir_pelo_celular(&app, uri).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        assert_eq!(
+            (v["tenant"].as_str(), v["corpo"]["decidido_por"].as_str()),
+            (Some("acme"), Some("acme:ana"))
+        );
+    }
+
+    #[tokio::test]
+    async fn aparelho_de_leitor_nao_decide() {
+        use crate::identidade::Papel;
+        for svc in [None, Some(svc())] {
+            let app = app_do_celular(svc, aparelho("acme", "acme:leo", &[Papel::Leitor]));
+            let (st, _) = decidir_pelo_celular(&app, "/api/v1/aprovacoes/a1/decidir").await;
+            assert_eq!(st, StatusCode::FORBIDDEN);
+            // Rota que não é de decisão passa com a identidade do aparelho (o handler decide).
+            let (st, v) = decidir_pelo_celular(&app, "/api/v1/bots/calc/executar").await;
+            assert_eq!((st, v["dono"].as_str()), (StatusCode::OK, Some("acme:leo")));
+        }
+    }
 
     fn svc() -> TokenService {
         TokenService::new(TokenConfig {
@@ -776,6 +943,10 @@ mod tests {
         assert!(rota_publica("/api/v1/aprovacoes/link/abc.def"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/"));
         assert!(!rota_publica("/api/v1/aprovacoes/link/a/b"));
+        assert!(rota_publica("/api/v1/gatilhos/github/segredo"));
+        assert!(rota_publica("/api/v1/gatilhos/webhook/alerta/segredo"));
+        assert!(!rota_publica("/api/v1/gatilhos/webhook/alerta"));
+        assert!(!rota_publica("/api/v1/gatilhos"));
         assert!(!rota_publica("/api/v1/aprovacoes/a1/link"));
         assert!(rota_publica("/api/v1/eventos/abc.def"));
         assert!(!rota_publica("/api/v1/eventos/a/b"));

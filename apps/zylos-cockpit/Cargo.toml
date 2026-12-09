@@ -23,6 +23,8 @@ base64 = "0.22"
 uuid = { version = "1", features = ["v4", "js"] }
 gloo-timers = { version = "0.3", features = ["futures"] }
 yrs = { workspace = true, features = ["sync"] }
+# Respostas do agente em markdown (HTML cru do modelo vira texto, ver `markdown_seguro`).
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 
 # Build WASM (Trunk) usa só `csr`. `ssr`/`hydrate` ficam opt-in: ligar os três
 # juntos inflava o .wasm com código de servidor/hidratação nunca usado no CSR.

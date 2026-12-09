@@ -179,12 +179,9 @@ fn add_to_history(item: &PaletteItem) {
     save_history(&history);
 }
 
-/// O Modo avançado da barra lateral (lido ao montar a paleta).
+/// A barra lateral mostra todas as telas (as experimentais com "beta"), então a paleta também.
 fn modo_avancado() -> bool {
-    web_sys::window()
-        .and_then(|w| w.local_storage().ok().flatten())
-        .and_then(|s| s.get_item(crate::tabs::CHAVE_MODO_AVANCADO).ok().flatten())
-        .is_some_and(|v| v == "true")
+    true
 }
 
 // ─── Index Builder ───────────────────────────────────────────────────────────

@@ -1,0 +1,361 @@
+{
+  "arvore_ocr": {
+    "acertos": 20,
+    "leitor": "ocrs-0.14",
+    "modelos": {
+      "text-detection.onnx": "a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe",
+      "text-recognition.onnx": "86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5"
+    },
+    "por_tela": [
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "01-login",
+        "ponto": [
+          270,
+          740
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "02-configuracoes",
+        "ponto": [
+          270,
+          635
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "03-salvar",
+        "ponto": [
+          270,
+          1090
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "04-icone-busca",
+        "ponto": [
+          480,
+          79
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "ocr",
+        "nome": "05-webview-cookies",
+        "ponto": [
+          131,
+          1088
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "ocr",
+        "nome": "06-jogo-canvas",
+        "ponto": [
+          242,
+          642
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "ocr",
+        "nome": "07-banner-imagem",
+        "ponto": [
+          240,
+          268
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "08-lista-wifi",
+        "ponto": [
+          270,
+          260
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "09-dialogo-permissao",
+        "ponto": [
+          380,
+          582
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "10-texto-cortado",
+        "ponto": [
+          270,
+          180
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "11-calculadora",
+        "ponto": [
+          150,
+          530
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "12-maiusculas",
+        "ponto": [
+          270,
+          740
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "ocr",
+        "nome": "13-flutter",
+        "ponto": [
+          111,
+          738
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "ocr",
+        "nome": "14-mapa",
+        "ponto": [
+          95,
+          1088
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "15-chat",
+        "ponto": [
+          485,
+          1150
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "16-formulario",
+        "ponto": [
+          120,
+          510
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "17-barra-inferior",
+        "ponto": [
+          450,
+          1160
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "ocr",
+        "nome": "18-webview-acento",
+        "ponto": [
+          350,
+          1033
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "19-link-pequeno",
+        "ponto": [
+          170,
+          750
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "20-interruptor",
+        "ponto": [
+          170,
+          325
+        ]
+      }
+    ]
+  },
+  "data": "2026-12-06",
+  "so_arvore": {
+    "acertos": 14,
+    "por_tela": [
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "01-login",
+        "ponto": [
+          270,
+          740
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "02-configuracoes",
+        "ponto": [
+          270,
+          635
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "03-salvar",
+        "ponto": [
+          270,
+          1090
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "04-icone-busca",
+        "ponto": [
+          480,
+          79
+        ]
+      },
+      {
+        "acertou": false,
+        "fonte": null,
+        "nome": "05-webview-cookies",
+        "ponto": null
+      },
+      {
+        "acertou": false,
+        "fonte": null,
+        "nome": "06-jogo-canvas",
+        "ponto": null
+      },
+      {
+        "acertou": false,
+        "fonte": null,
+        "nome": "07-banner-imagem",
+        "ponto": null
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "08-lista-wifi",
+        "ponto": [
+          270,
+          260
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "09-dialogo-permissao",
+        "ponto": [
+          380,
+          582
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "10-texto-cortado",
+        "ponto": [
+          270,
+          180
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "11-calculadora",
+        "ponto": [
+          150,
+          530
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "12-maiusculas",
+        "ponto": [
+          270,
+          740
+        ]
+      },
+      {
+        "acertou": false,
+        "fonte": null,
+        "nome": "13-flutter",
+        "ponto": null
+      },
+      {
+        "acertou": false,
+        "fonte": null,
+        "nome": "14-mapa",
+        "ponto": null
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "15-chat",
+        "ponto": [
+          485,
+          1150
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "16-formulario",
+        "ponto": [
+          120,
+          510
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "17-barra-inferior",
+        "ponto": [
+          450,
+          1160
+        ]
+      },
+      {
+        "acertou": false,
+        "fonte": null,
+        "nome": "18-webview-acento",
+        "ponto": null
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "19-link-pequeno",
+        "ponto": [
+          170,
+          750
+        ]
+      },
+      {
+        "acertou": true,
+        "fonte": "arvore",
+        "nome": "20-interruptor",
+        "ponto": [
+          170,
+          325
+        ]
+      }
+    ]
+  },
+  "telas": 20
+}

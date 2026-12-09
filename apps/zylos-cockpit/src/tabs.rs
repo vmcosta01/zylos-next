@@ -157,6 +157,11 @@ impl Tab {
         }
     }
 
+    /// A aba cuja [`Tab::i18n_key`] é `chave` (pedidos de abrir tela vindos dos comandos).
+    pub fn por_chave(chave: &str) -> Option<Tab> {
+        Tab::ALL.into_iter().find(|t| t.i18n_key() == chave)
+    }
+
     pub fn i18n_key(&self) -> &'static str {
         match self {
             Tab::Agents => "tab.agents",
@@ -336,6 +341,30 @@ impl Tab {
         )
     }
 
+    /// Rota GET principal que a aba chama ao abrir (F39.76), lida de `abas_rotas.txt`, o
+    /// mesmo arquivo que o gateway confere. `None` para aba que não depende do gateway.
+    pub fn rota(self) -> Option<&'static str> {
+        ABAS_ROTAS
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .filter_map(|l| {
+                let mut p = l.split_whitespace();
+                Some((p.next()?, p.next()?))
+            })
+            .find(|(aba, _)| *aba == self.css_class())
+            .map(|(_, r)| r)
+            .filter(|r| *r != "-")
+    }
+
+    /// Como [`Tab::visiveis`], tirando as abas cuja rota o gateway disse que não tem
+    /// (`GET /api/v1/rotas/abas`): o que o servidor não atende não aparece (F39.76).
+    pub fn visiveis_no_gateway(area: Area, avancado: bool, faltam: &[String]) -> Vec<Tab> {
+        Self::visiveis(area, avancado)
+            .into_iter()
+            .filter(|t| !faltam.iter().any(|f| f == t.css_class()))
+            .collect()
+    }
+
     /// Abas visíveis de uma área, conforme o modo avançado.
     pub fn visiveis(area: Area, avancado: bool) -> Vec<Tab> {
         area.tabs()
@@ -345,6 +374,9 @@ impl Tab {
             .collect()
     }
 }
+
+/// Aba → rota principal no gateway; o gateway lê o mesmo arquivo (F39.76).
+pub const ABAS_ROTAS: &str = include_str!("../abas_rotas.txt");
 
 /// Chave do `localStorage` do "Modo avançado".
 pub const CHAVE_MODO_AVANCADO: &str = "zylos-modo-avancado";
@@ -365,6 +397,8 @@ pub enum Shortcut {
     Recarregar,
     /// Ctrl/Cmd+, — preferências.
     Preferencias,
+    /// Ctrl/Cmd+/ — painel com todos os atalhos e comandos.
+    Atalhos,
 }
 
 /// Interpreta um keydown. `in_editable` = foco em input/textarea/contenteditable
@@ -387,6 +421,7 @@ pub fn shortcut_for(
         (true, "a" | "A") => return Some(Shortcut::Aprovacoes),
         (false, "n" | "N") => return Some(Shortcut::NovaConversa),
         (false, ",") => return Some(Shortcut::Preferencias),
+        (_, "/" | "?") => return Some(Shortcut::Atalhos),
         _ => {}
     }
     if shift || in_editable {
@@ -466,6 +501,20 @@ mod shortcut_tests {
     }
 
     #[test]
+    fn ctrl_barra_abre_os_atalhos() {
+        assert_eq!(
+            shortcut_for(true, false, false, "/", true),
+            Some(Shortcut::Atalhos)
+        );
+        // Em teclados onde "/" pede Shift (ABNT2 numérico, US com "?").
+        assert_eq!(
+            shortcut_for(true, false, true, "?", false),
+            Some(Shortcut::Atalhos)
+        );
+        assert_eq!(shortcut_for(false, false, false, "/", false), None);
+    }
+
+    #[test]
     fn ignora_quando_digitando() {
         assert_eq!(shortcut_for(true, false, false, "k", true), None);
         assert_eq!(shortcut_for(true, false, false, "3", true), None);
@@ -477,6 +526,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn toda_aba_esta_na_lista_de_rotas() {
+        for t in Tab::ALL {
+            assert!(
+                ABAS_ROTAS
+                    .lines()
+                    .any(|l| l.split_once(' ').is_some_and(|(a, _)| a == t.css_class())),
+                "{} sem linha em abas_rotas.txt",
+                t.css_class()
+            );
+        }
+        assert_eq!(Tab::Goals.rota(), Some("/api/v1/goals"));
+        // A conferência do gateway pede a rota literal: parâmetro (`:id`) daria 404.
+        for t in Tab::ALL {
+            assert!(!t.rota().unwrap_or("").contains(':'), "{:?}", t);
+        }
+        assert_eq!(Tab::Skins.rota(), None);
+    }
+
+    #[test]
+    fn aba_sem_rota_no_gateway_some() {
+        let faltam = vec!["tab-goals".to_string()];
+        let area = Tab::Goals.area();
+        assert!(Tab::visiveis(area, true).contains(&Tab::Goals));
+        assert!(!Tab::visiveis_no_gateway(area, true, &faltam).contains(&Tab::Goals));
+        assert_eq!(
+            Tab::visiveis_no_gateway(area, true, &[]),
+            Tab::visiveis(area, true)
+        );
+    }
+
+    #[test]
     fn all_tem_todas_as_abas_sem_repeticao() {
         let mut keys: Vec<_> = Tab::ALL.iter().map(|t| t.i18n_key()).collect();
         keys.sort();
@@ -486,6 +566,14 @@ mod tests {
         css.sort();
         css.dedup();
         assert_eq!(css.len(), Tab::ALL.len());
+    }
+
+    #[test]
+    fn por_chave_volta_a_mesma_aba() {
+        for t in Tab::ALL {
+            assert_eq!(Tab::por_chave(t.i18n_key()), Some(t));
+        }
+        assert_eq!(Tab::por_chave("tab.nao_existe"), None);
     }
 
     #[test]

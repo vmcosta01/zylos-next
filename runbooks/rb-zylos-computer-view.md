@@ -10,7 +10,7 @@
 ## Deploy
 
 ### Pré-requisitos
-- Rust 1.82+ instalado
+- Rust 1.95+ instalado
 - Crate registrado no workspace (`Cargo.toml` members)
 - Dependências `dashmap = "6"`, `base64 = "0.22"` disponíveis
 

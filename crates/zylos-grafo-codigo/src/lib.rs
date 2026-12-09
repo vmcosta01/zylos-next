@@ -5,6 +5,7 @@ mod ling_rust;
 mod resolver;
 
 pub mod impacto;
+pub mod manual;
 pub use impacto::*;
 
 use serde::Serialize;

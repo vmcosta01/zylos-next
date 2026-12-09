@@ -304,6 +304,22 @@ impl Governanca for GovernancaComGanchos {
         if matches!(d.veredito, Veredito::Bloquear { .. }) {
             return d;
         }
+        // F39.1: piso fixo de caminhos protegidos (sistema, o que executa depois, ganchos do
+        // git, CI, programas do zylos). Vale em qualquer modo de permissão e com qualquer regra.
+        let amb = crate::piso_caminhos::Ambiente::do_processo(self.pasta.as_deref());
+        if let Some(b) = crate::piso_caminhos::chamada_protegida(
+            &chamada.nome,
+            perfil.efeito.so_le(),
+            &chamada.argumentos,
+            &amb,
+        ) {
+            return Decisao {
+                veredito: Veredito::Bloquear {
+                    motivo: crate::piso_caminhos::mensagem(&b),
+                },
+                ..d
+            };
+        }
         if mexe_nos_ganchos(chamada, perfil) {
             return Decisao {
                 veredito: Veredito::Bloquear {
@@ -417,6 +433,7 @@ impl Avaliadores for AvaliadoresAgente {
                 max_passos: Some(20),
                 max_segundos: Some(g.tempo_limite_s.unwrap_or(60)),
                 max_custo_usd: None,
+                ..Default::default()
             },
             skill: None,
             worktree: None,

@@ -9,6 +9,7 @@ use super::*;
 fn ctx() -> ContextoRisco {
     ContextoRisco {
         rascunho: Some(PathBuf::from("/home/u/.zylos/rascunho")),
+        pasta_atual: None,
         pasta_trabalho: Some(PathBuf::from("/home/u/proj")),
         casa: Some(PathBuf::from("/home/u")),
         pastas_extras: Vec::new(),
@@ -165,6 +166,7 @@ fn missing_home_context_does_not_panic_or_misfire() {
     // On an exotic host HOME may be unset; the system-path tier must still work.
     let ctx = ContextoRisco {
         rascunho: Some(PathBuf::from("/home/u/.zylos/rascunho")),
+        pasta_atual: None,
         pasta_trabalho: Some(PathBuf::from("/srv/app")),
         casa: None,
         pastas_extras: Vec::new(),
@@ -272,6 +274,7 @@ fn known_variables_do_not_bypass_protected_paths() {
     }
     let ctx = ContextoRisco {
         rascunho: Some(PathBuf::from("/etc")),
+        pasta_atual: None,
         ..ctx
     };
     let raw = "$ZYLOS_RASCUNHO/passwd";
@@ -294,6 +297,7 @@ fn caminhos_do_windows_dao_o_mesmo_resultado() {
         pastas_extras: vec![PathBuf::from("/work")],
         casa: Some(PathBuf::from(r"C:\Users\runneradmin")),
         rascunho: None,
+        pasta_atual: None,
     };
     for alvo in [
         "~",
