@@ -121,6 +121,39 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
     Ok(v)
 }
 
+/// Quando o stream não traz `usage` (a GhostCLI ignora `stream_options.include_usage`),
+/// estima os tokens por ~4 caracteres cada, para o teto de custo não ficar zerado.
+/// Marca `"estimado": true` no objeto.
+pub fn estimar_uso_se_faltar(pedido: &Value, resposta: &mut Value) {
+    if resposta.get("usage").is_some_and(Value::is_object) {
+        return;
+    }
+    let tokens = |n: usize| n.div_ceil(4) as u64;
+    let entrada = pedido
+        .get("messages")
+        .map(|m| m.to_string().chars().count())
+        .unwrap_or(0)
+        + pedido
+            .get("tools")
+            .map(|t| t.to_string().chars().count())
+            .unwrap_or(0);
+    let msg = &resposta["choices"][0]["message"];
+    let saida = ["content", "reasoning_content"]
+        .iter()
+        .filter_map(|k| msg[*k].as_str())
+        .map(|t| t.chars().count())
+        .sum::<usize>()
+        + msg
+            .get("tool_calls")
+            .map(|t| t.to_string().chars().count())
+            .unwrap_or(0);
+    resposta["usage"] = json!({
+        "prompt_tokens": tokens(entrada),
+        "completion_tokens": tokens(saida),
+        "estimado": true,
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +197,23 @@ data: [DONE]
             crate::conversa::extrair_conversa(crate::provedores::Lingua::OpenaiChat, &v).unwrap();
         assert_eq!(r.chamadas.len(), 2);
         assert_eq!(r.chamadas[1].argumentos["c"], 1);
+    }
+
+    #[test]
+    fn uso_estimado_so_quando_falta() {
+        let pedido = json!({"messages": [{"role": "user", "content": "x".repeat(400)}]});
+        let mut v = juntar_sse_openai(
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"abcdefgh\"}}]}\n",
+        )
+        .unwrap();
+        estimar_uso_se_faltar(&pedido, &mut v);
+        assert!(v["usage"]["prompt_tokens"].as_u64().unwrap() >= 100);
+        assert_eq!(v["usage"]["completion_tokens"], 2);
+        assert_eq!(v["usage"]["estimado"], true);
+        // Uso dito pelo provedor fica como está.
+        let mut w = json!({"choices": [], "usage": {"prompt_tokens": 7}});
+        estimar_uso_se_faltar(&pedido, &mut w);
+        assert_eq!(w["usage"], json!({"prompt_tokens": 7}));
     }
 
     #[test]

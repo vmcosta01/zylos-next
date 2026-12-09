@@ -765,7 +765,11 @@ pub async fn conversar(
     // Em stream o corpo é SSE; se o provedor ignorar o pedido e mandar JSON, lê como sempre.
     let v: Value = match serde_json::from_str(&limpo) {
         Ok(v) => v,
-        Err(_) if em_stream => crate::sse::juntar_sse_openai(&limpo).map_err(estranha)?,
+        Err(_) if em_stream => {
+            let mut v = crate::sse::juntar_sse_openai(&limpo).map_err(estranha)?;
+            crate::sse::estimar_uso_se_faltar(&corpo, &mut v);
+            v
+        }
         Err(_) => return Err(estranha("a resposta do provedor não é JSON")),
     };
     extrair_conversa(p.provedor.lingua, &v)
