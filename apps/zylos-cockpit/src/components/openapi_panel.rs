@@ -48,6 +48,8 @@ pub struct Previa {
     #[serde(default)]
     pub avisos: Vec<String>,
     #[serde(default)]
+    pub total: usize,
+    #[serde(default)]
     pub max_sem_escolha: usize,
     #[serde(default)]
     pub ja_importadas: Vec<String>,
@@ -169,12 +171,14 @@ pub fn pedido_importar(
     fonte: Value,
     escolhidas: &[String],
     total: usize,
+    max_sem_escolha: usize,
     autenticacao: Option<Value>,
 ) -> Value {
     let mut v = fonte;
     v["nome"] = json!(nome.trim());
-    // Todas escolhidas = deixa o gateway importar tudo (ele recusa se passar do limite).
-    if escolhidas.len() != total {
+    // Todas escolhidas e dentro do limite = deixa o gateway importar tudo. Acima do limite o
+    // gateway recusa pedido sem escolha, então a lista vai mesmo com todas marcadas.
+    if escolhidas.len() != total || total > max_sem_escolha {
         v["operacoes"] = json!(escolhidas);
     }
     if let Some(a) = autenticacao {
@@ -279,7 +283,7 @@ pub fn ApisOpenApiPanel() -> impl IntoView {
                     campo.set(c);
                     segredo.set(s);
                     // Até o limite, tudo vem marcado; acima dele a pessoa escolhe.
-                    let marcadas = if p.operacoes.len() <= p.max_sem_escolha.max(1) {
+                    let marcadas = if p.operacoes.len() <= p.max_sem_escolha {
                         p.operacoes.iter().map(|o| o.id.clone()).collect()
                     } else {
                         Vec::new()
@@ -340,7 +344,8 @@ pub fn ApisOpenApiPanel() -> impl IntoView {
             &campo.get_untracked(),
             &segredo.get_untracked(),
         );
-        let corpo = pedido_importar(&n, f, &esc, p.operacoes.len(), a);
+        let total = p.total.max(p.operacoes.len());
+        let corpo = pedido_importar(&n, f, &esc, total, p.max_sem_escolha, a);
         ocupado.set(true);
         spawn_local(async move {
             let r: Result<Value, String> =
@@ -388,7 +393,10 @@ pub fn ApisOpenApiPanel() -> impl IntoView {
             let r: Result<Value, String> =
                 crate::gateway_http::delete_json(&format!("{BASE}/{n}"), &json!({})).await;
             match r {
-                Ok(_) => recarregar(),
+                Ok(_) => {
+                    testes.update(|v| v.retain(|(x, _, _)| x != &n));
+                    recarregar();
+                }
                 Err(e) => msg.set(Some((e, false))),
             }
         });
@@ -447,7 +455,7 @@ pub fn ApisOpenApiPanel() -> impl IntoView {
                 previa
                     .get()
                     .map(|p| {
-                        let total = p.operacoes.len();
+                        let total = p.total.max(p.operacoes.len());
                         let limite = p.max_sem_escolha;
                         let ops = p.operacoes.clone();
                         view! {
@@ -478,7 +486,10 @@ pub fn ApisOpenApiPanel() -> impl IntoView {
                                 </label>
                                 <fieldset class="openapi-auth">
                                     <legend>{crate::t!("Autenticação", "Authentication")}</legend>
-                                    <select on:change=move |ev| tipo.set(TipoAuth::de(&event_target_value(&ev)))>
+                                    <select
+                                        prop:value=move || tipo.get().chave()
+                                        on:change=move |ev| tipo.set(TipoAuth::de(&event_target_value(&ev)))
+                                    >
                                         {[TipoAuth::Nenhuma, TipoAuth::Bearer, TipoAuth::Cabecalho, TipoAuth::Consulta]
                                             .into_iter()
                                             .map(|t| {
@@ -489,7 +500,7 @@ pub fn ApisOpenApiPanel() -> impl IntoView {
                                                     TipoAuth::Consulta => crate::t!("parâmetro na URL", "query parameter"),
                                                 };
                                                 view! {
-                                                    <option value=t.chave() selected=move || tipo.get() == t>
+                                                    <option value=t.chave()>
                                                         {rotulo}
                                                     </option>
                                                 }
@@ -670,17 +681,23 @@ mod tests {
     #[test]
     fn pedido_so_lista_operacoes_quando_nao_sao_todas() {
         let f = fonte("https://x/openapi.json", "").unwrap();
-        let todas = pedido_importar("loja", f.clone(), &["a".into(), "b".into()], 2, None);
+        let todas = pedido_importar("loja", f.clone(), &["a".into(), "b".into()], 2, 40, None);
         assert_eq!(todas, json!({"url":"https://x/openapi.json","nome":"loja"}));
         let algumas = pedido_importar(
             "loja",
             f,
             &["a".into()],
             2,
+            40,
             Some(json!({"tipo":"bearer","segredo":"K"})),
         );
         assert_eq!(algumas["operacoes"], json!(["a"]));
         assert_eq!(algumas["autenticacao"]["segredo"], "K");
+        // Acima do limite, todas marcadas ainda vão na lista (o gateway recusa sem escolha).
+        let muitas: Vec<String> = (0..41).map(|i| format!("op{i}")).collect();
+        let f = fonte("https://x/openapi.json", "").unwrap();
+        let acima = pedido_importar("loja", f, &muitas, 41, 40, None);
+        assert_eq!(acima["operacoes"].as_array().map(|a| a.len()), Some(41));
     }
 
     #[test]
