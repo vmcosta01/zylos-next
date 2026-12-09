@@ -1,0 +1,162 @@
+# Mods do zylos (F41)
+
+Um mod é um pacote pequeno que muda o comportamento ou a tela do zylos sem
+mexer no código do zylos. O código do mod é um componente wasm que roda
+isolado no gateway: sem WASI, sem disco, sem rede, a não ser o que o dono
+aprovou nas permissões. A tela nunca recebe HTML do mod: o mod devolve uma
+descrição em JSON e o cockpit desenha.
+
+Este guia serve para pessoas e para o próprio agente (item 41.11: "crie um
+mod que...").
+
+## Onde ficam
+
+- Mods do usuário: `<casa>/mods/<nome>/` (a casa é `ZYLOS_DADOS` ou `~/.zylos`).
+- Mods do projeto: `<projeto>/.zylos/mods/<nome>/`.
+- O nome da pasta tem de ser igual ao `nome` do `mod.toml`.
+- Modo seguro (nenhum mod roda): arquivo `<casa>/mods-modo-seguro` ou
+  `ZYLOS_MODS_MODO_SEGURO=1`, ou `zylos-cli mods modo-seguro ligar`.
+- Mods e recursos nativos desligados: `<casa>/mods-desligados.txt`
+  (`zylos-cli mods desligar <nome>` ou `nativo:<memoria|busca-web|...>`).
+
+## Ciclo de vida
+
+```sh
+zylos-cli mods novo clima --comando clima --painel   # projeto Rust pronto
+# edite clima/src/lib.rs
+zylos-cli mods compilar clima                        # gera clima/mod.wasm
+zylos-cli mods assinar clima                         # assina com a chave desta máquina
+zylos-cli mods aprovar clima                         # você lê e aprova as permissões
+zylos-cli mods comando clima "São Paulo"
+```
+
+`compilar` precisa de `rustup target add wasm32-unknown-unknown`. Só a pasta
+com `mod.toml`, `mod.wasm`, a assinatura e os recursos precisa ir para
+`<casa>/mods/<nome>/`; `src/`, `wit/` e `Cargo.toml` podem ficar fora.
+
+Se o mod mudar as permissões, a aprovação antiga deixa de valer (a aprovação
+guarda o hash das permissões em `<casa>/mods-aprovados.json`).
+
+## mod.toml
+
+```toml
+api = 1
+nome = "clima"            # [a-z0-9-], igual ao nome da pasta
+versao = 1
+autor = "fulano"
+descricao = "Mostra o clima"
+wasm = "mod.wasm"
+
+[permissoes]
+rede = ["api.exemplo.com"]   # hosts que o mod pode chamar (só no gateway)
+ler = ["mod:dados"]          # arquivos que pode ler (mod: = pasta do mod)
+estado = true                # guardar chave/valor em <casa>/mods-estado/
+tela = ["status", "painel"]  # status, painel, faixa, pensando
+comandos = ["clima"]         # comandos /clima
+ferramentas = ["clima.agora"]# ferramentas oferecidas aos modelos
+
+[[comando]]
+nome = "clima"
+descricao = "Clima de uma cidade"
+
+[[ferramenta]]
+nome = "clima.agora"
+descricao = "Clima atual de uma cidade"
+esquema = '{"type":"object","properties":{"cidade":{"type":"string"}}}'
+
+[[gancho]]
+nome = "avisar"
+evento = "antes_ferramenta"     # também: enviar_mensagem, inicio_turno, ...
+ferramentas = ["shell.rodar"]
+
+[recursos]
+temas = ["temas/noite.toml"]
+estilos = ["estilos/curto.md"]
+```
+
+Todo comando e toda ferramenta listados em `permissoes` precisam ter a sua
+entrada `[[comando]]`/`[[ferramenta]]` com descrição, e vice-versa.
+
+## O código: um único evento
+
+O mundo WIT é `zylos:mods/zylos-mod` (`crates/zylos-mods/wit/mod.wit`). O mod
+exporta `versao-api() -> u32` e `evento(tipo, entrada) -> result<string, string>`;
+a entrada e a saída são JSON. Funções do host (todas conferidas contra as
+permissões): `http`, `ler-arquivo`, `estado-ler`, `estado-gravar`, `log`.
+
+| tipo         | entrada                         | saída esperada                       |
+|--------------|---------------------------------|--------------------------------------|
+| `gancho`     | dados do gancho                 | decisão do gancho (como em zylos-ganchos) |
+| `comando`    | `{"comando","args"}`            | `{"texto": "..."}`                   |
+| `ferramenta` | `{"ferramenta","argumentos"}`   | JSON com o resultado                 |
+| `status`     | `{}` ou dados do turno          | `{"texto": "..."}` (até 200 caracteres) |
+| `tela`       | `{"lugar","dados"}`             | uma tela (abaixo)                    |
+| `acao`       | `{"lugar","acao"}`              | a tela nova, depois do clique        |
+
+## Telas declarativas (41.5)
+
+```json
+{"titulo": "Clima",
+ "blocos": [
+   {"tipo": "texto", "texto": "Sol, 28 °C", "destaque": true},
+   {"tipo": "lista", "itens": ["manhã: 22", "tarde: 28"]},
+   {"tipo": "tabela", "colunas": ["dia", "máx"], "linhas": [["seg", "28"]]},
+   {"tipo": "progresso", "rotulo": "chuva", "valor": 3, "maximo": 10},
+   {"tipo": "grafico", "rotulo": "semana", "pontos": [22, 25, 28]},
+   {"tipo": "botoes", "botoes": [{"rotulo": "Atualizar", "acao": "atualizar"}]}
+ ]}
+```
+
+Limites: 30 blocos, 2000 caracteres por texto, 100 itens, 10 colunas, 200
+linhas, 500 pontos, 8 botões; `acao` só com `[a-z0-9_-]`, até 40 caracteres.
+Campos desconhecidos são recusados.
+
+Rotas do gateway: `GET /api/v1/mods/telas?lugar=painel`,
+`POST /api/v1/mods/telas/acao` (`{"mod","lugar","acao"}`).
+
+## Temas (41.12)
+
+```toml
+nome = "Noite"
+[cores]   # fundo, superficie, texto, texto_suave, destaque, perigo, sucesso, borda (#rgb ou #rrggbb)
+fundo = "#0b1020"
+[fontes]  # texto, codigo
+texto = "Inter"
+```
+
+## Estilos de resposta (41.13)
+
+Arquivo Markdown com cabeçalho TOML entre `+++`. O cockpit mostra o custo
+estimado em tokens por turno (caracteres ÷ 4, arredondado para cima).
+
+```
++++
+nome = "Curto"
+descricao = "Respostas curtas e diretas"
++++
+Responda em no máximo três frases.
+```
+
+## Comandos nos canais (41.15)
+
+Mods rodam sem tela: no Telegram e nos outros canais, quem administra a
+instalação pode mandar `/clima São Paulo` e o comando do mod responde.
+
+## Catálogo (41.14)
+
+Um catálogo é um arquivo JSON assinado (assinatura ao lado, em
+`<arquivo>.assinatura.json`, nome de assinatura `catalogo-mods`). Só vale com
+uma chave listada em `<casa>/mods-chaves.txt`.
+
+```json
+{"versao": 1,
+ "mods": [{"nome": "clima", "versao": 2, "descricao": "...", "autor": "...",
+           "permissoes": {"rede": ["api.exemplo.com"], "comandos": ["clima"]},
+           "arquivos": [{"caminho": "mod.toml", "url": "https://...", "sha256": "..."},
+                        {"caminho": "mod.wasm", "url": "https://...", "sha256": "..."}]}]}
+```
+
+`zylos-cli mods catalogo <arquivo>` mostra o que há e o que mudou (inclusive
+permissões novas); `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa
+por HTTPS, confere cada sha256 e troca a pasta de uma vez. Depois da
+instalação ou atualização, o mod só roda quando você aprovar as permissões.

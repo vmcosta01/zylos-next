@@ -222,6 +222,13 @@ pub async fn receber(
         *c = Conversa::default();
         return vec![texto("Pronto, esqueci esta conversa.")];
     }
+    // F41.15: comando com barra de um mod responde aqui, sem gastar o modelo. Mods rodam
+    // código instalado pelo dono, então só quem administra a instalação usa pelo canal.
+    if msg.starts_with('/') && c.pendente.is_none() && eu.administra_a_instalacao() {
+        if let Some(r) = crate::mods_api::comando_no_canal(msg).await {
+            return vec![texto(r)];
+        }
+    }
     let entrada = match c.pendente.clone() {
         Some(Pendente::Aprovacao(id)) => {
             let Some(aprovar) = sim(msg) else {

@@ -1,0 +1,9 @@
+nome = "Noite"
+
+[cores]
+fundo = "#0b1020"
+texto = "#e6e9f2"
+destaque = "#5b8cff"
+
+[fontes]
+texto = "Inter"

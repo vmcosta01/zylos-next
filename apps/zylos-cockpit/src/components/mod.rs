@@ -43,6 +43,8 @@ pub mod evolucao_panel;
 pub mod ganchos_painel;
 pub mod lazy_roster;
 pub mod memory_timeline;
+pub mod mods_painel;
+pub mod mods_telas;
 pub mod personalities_panel;
 pub mod security_panel;
 pub mod seletor_modelo;

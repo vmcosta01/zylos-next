@@ -17729,6 +17729,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "wasmtime",
+ "wit-component",
  "zylos-assinatura",
  "zylos-ganchos",
 ]
