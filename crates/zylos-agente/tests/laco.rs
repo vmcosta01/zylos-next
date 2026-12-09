@@ -3965,6 +3965,30 @@ async fn sem_juiz_nada_muda_na_declaracao() {
 
 // ---- F40.12: limites do ambiente ----
 
+/// O gateway cria a execução antes (para ter o id) e chama `executar_existente`: os limites
+/// também têm de entrar por esse caminho (aceite de 2026-12-08: não entravam).
+#[tokio::test]
+async fn limites_do_ambiente_entram_tambem_na_execucao_existente() {
+    let c = Roteiro::com(vec![texto("ok")]);
+    let (mut r, _) = com_anotar();
+    for f in zylos_ferramentas::ambiente::todas() {
+        r.registrar_arc(f).unwrap();
+    }
+    let a = Agente::novo(c.clone(), r).com_limites_ambiente(false, false);
+    let mut e = Execucao::nova(pedido("oi"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let primeira = c.vistos.lock().unwrap()[0].clone();
+    assert!(
+        primeira
+            .iter()
+            .any(|m| matches!(m, Mensagem::Usuario { partes }
+            if partes.iter().any(|p| matches!(p, Parte::Texto { texto }
+                if texto.starts_with(limites_ambiente::MARCA))))),
+        "o bloco dos limites não chegou ao modelo"
+    );
+}
+
 #[tokio::test]
 async fn limites_do_ambiente_vao_no_comeco_so_com_o_que_vale() {
     let c = Roteiro::com(vec![texto("ok")]);

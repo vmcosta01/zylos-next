@@ -62,6 +62,7 @@ pub mod piso_caminhos;
 mod plano;
 pub mod pre_parada;
 pub mod programa;
+pub mod programa_sob_demanda;
 pub mod rastro;
 pub mod recibos;
 pub mod regras;
@@ -400,6 +401,7 @@ impl Execucao {
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
             catalogo_memoria: 0,
+            programa_ligado: false,
         }
     }
 
@@ -504,6 +506,8 @@ pub struct Agente {
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
     programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
+    /// Code mode sob demanda: `programa.*` só aparece quando a execução pede.
+    programa_sob_demanda: Option<programa_sob_demanda::Gatilho>,
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
     revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
@@ -577,6 +581,7 @@ impl Agente {
             compactacoes: Default::default(),
             efeitos: None,
             programas: None,
+            programa_sob_demanda: None,
             juiz: None,
             avaliador_condicao: None,
             conselheiro: None,
@@ -1360,6 +1365,14 @@ impl Agente {
         self.instantaneos.as_deref()
     }
 
+    /// Code mode sob demanda (F30): as ferramentas `programa.*` só aparecem para o modelo
+    /// quando a execução dá o sinal do [`programa_sob_demanda::Gatilho`] (dados grandes ou
+    /// laço longo). Sem isto, com [`Agente::com_programas`], ficam sempre visíveis.
+    pub fn com_programa_sob_demanda(mut self, g: programa_sob_demanda::Gatilho) -> Self {
+        self.programa_sob_demanda = Some(g);
+        self
+    }
+
     /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
     /// conhecidos; o gateway passa o `[egress]` do bot e os segredos do operador.
     /// Assina cada resultado de ferramenta com esta chave e confere tudo ao terminar.
@@ -1614,15 +1627,7 @@ impl Agente {
     /// Roda uma tarefa nova até o fim (ou até parar para aprovação).
     pub async fn executar(&self, pedido: PedidoExecucao, cancelar: CancellationToken) -> Execucao {
         let mut e = Execucao::nova(pedido);
-        self.carregar_instrucoes(&mut e);
-        self.emitir(&EventoAgente::Iniciou, &mut e).await;
-        self.ler_regras(&mut e);
-        if self.ganchos_inicio(&mut e).await {
-            self.lembrar_experiencias(&mut e).await;
-            self.mostrar_catalogo_memoria(&mut e).await;
-            self.mostrar_limites_ambiente(&mut e);
-            self.continuar(&mut e, &cancelar).await;
-        }
+        self.executar_existente(&mut e, cancelar).await;
         e
     }
 
@@ -1644,12 +1649,18 @@ impl Agente {
     }
 
     /// Continua uma execução que está em [`EstadoExecucao::Pendente`] (criada com
-    /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar.
+    /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar. É o caminho
+    /// do gateway: as experiências (F40.4), o catálogo da memória (F40.10) e os limites do
+    /// ambiente (F40.12) entram aqui também (antes só entravam em [`Agente::executar`], e as
+    /// execuções do gateway nunca os viam; aceite de 2026-12-08).
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
         self.ler_regras(e);
         if self.ganchos_inicio(e).await {
+            self.lembrar_experiencias(e).await;
+            self.mostrar_catalogo_memoria(e).await;
+            self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
         }
     }
@@ -2215,6 +2226,37 @@ impl Agente {
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
             definicoes.extend(cliente::definicoes(e));
 
+            // F30: code mode sob demanda. Até a execução pedir, `programa.*` fica de fora.
+            let definicoes_volta: std::borrow::Cow<'_, [_]> = match &self.programa_sob_demanda {
+                Some(g) if self.programas.is_some() => {
+                    if e.programa_ligado
+                        || programa_sob_demanda::ligado(
+                            g,
+                            &e.mensagens,
+                            e.gasto.chamadas_ferramenta,
+                        )
+                    {
+                        if !e.programa_ligado && !programa_sob_demanda::avisado(&e.mensagens) {
+                            e.mensagens
+                                .push(Mensagem::usuario(programa_sob_demanda::aviso()));
+                        }
+                        e.programa_ligado = true;
+                        std::borrow::Cow::Borrowed(&definicoes[..])
+                    } else {
+                        std::borrow::Cow::Owned(
+                            definicoes
+                                .iter()
+                                .filter(|d| {
+                                    !programa_sob_demanda::do_programa(nomes.longo(&d.nome))
+                                })
+                                .cloned()
+                                .collect::<Vec<_>>(),
+                        )
+                    }
+                }
+                _ => std::borrow::Cow::Borrowed(&definicoes[..]),
+            };
+
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
             self.emitir(&EventoAgente::PassoIniciado { numero }, e)
@@ -2230,7 +2272,7 @@ impl Agente {
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        self.cerebro.pensar(&sistema, &historico, &definicoes),
+                        self.cerebro.pensar(&sistema, &historico, &definicoes_volta),
                     ),
                 );
                 tokio::pin!(pensar);

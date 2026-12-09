@@ -10,7 +10,8 @@
 //! - 5 de um passo, 10 de vários passos e 5 com dados grandes (catálogo de 500 produtos);
 //! - `ZYLOS_BENCH_TAREFAS=6` roda só as 2 primeiras de cada grupo (o noturno usa assim);
 //! - `ZYLOS_BENCH_REPETICOES=3` repete cada tarefa;
-//! - `ZYLOS_BENCH_SAIDA=arquivo.json` grava as medidas.
+//! - `ZYLOS_BENCH_SAIDA=arquivo.json` grava as medidas;
+//! - `ZYLOS_BENCH_GRUPO="dados grandes"` mede um grupo só.
 //!
 //! As ferramentas são falsas e determinísticas (`loja.*`, `clima.agora`, `cambio.cotacao`),
 //! então a resposta certa é conhecida.
@@ -343,12 +344,15 @@ fn mediana(mut v: Vec<f64>) -> f64 {
     }
 }
 
+/// Os modos medidos: só as ferramentas, programa sempre visível e programa sob demanda.
+const MODOS: [&str; 3] = ["direto", "programa", "sob_demanda"];
+
 fn relatorio(ms: &[Medida]) {
     println!("\n| Grupo | Modo | Acerto | Tokens de entrada (mediana) | Voltas (mediana) | Tempo s (mediana) |");
     println!("|---|---|---|---|---|---|");
     for g in ["um passo", "vários passos", "dados grandes"] {
         let mut base = None;
-        for modo in ["direto", "programa"] {
+        for modo in MODOS {
             let v: Vec<&Medida> = ms
                 .iter()
                 .filter(|m| m.grupo == g && m.modo == modo)
@@ -361,7 +365,7 @@ fn relatorio(ms: &[Medida]) {
             let vol = mediana(v.iter().map(|m| m.voltas as f64).collect());
             let seg = mediana(v.iter().map(|m| m.segundos).collect());
             let var = match base {
-                Some((bt, bv, bs)) if modo == "programa" => {
+                Some((bt, bv, bs)) if modo != "direto" => {
                     let pct = |a: f64, b: f64| {
                         if b > 0.0 {
                             format!(" ({:+.0}%)", (a / b - 1.0) * 100.0)
@@ -477,10 +481,19 @@ async fn main() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(1)
         .max(1);
-    // Com menos de 20, pega as primeiras de cada grupo, por igual.
-    let por_grupo = n_tarefas.div_ceil(3).max(1);
+    // Com menos de 20, pega as primeiras de cada grupo, por igual. Com 20 (o padrão), todas:
+    // o grupo de vários passos tem 10, e `20.div_ceil(3)` = 7 deixava 3 de fora (aceite de
+    // 2026-12-08: a rodada "completa" mediu 17 tarefas).
+    let por_grupo = if n_tarefas >= todas.len() {
+        todas.len()
+    } else {
+        n_tarefas.div_ceil(3).max(1)
+    };
+    // `ZYLOS_BENCH_GRUPO` mede um grupo só (repetir o que um limite de taxa cortou).
+    let grupo = std::env::var("ZYLOS_BENCH_GRUPO").ok();
     let escolhidas: Vec<(usize, &Tarefa)> = ["um passo", "vários passos", "dados grandes"]
         .iter()
+        .filter(|g| grupo.as_deref().is_none_or(|x| x == **g))
         .flat_map(|g| {
             todas
                 .iter()
@@ -492,10 +505,20 @@ async fn main() {
     let mut ms = Vec::new();
     for (i, t) in escolhidas {
         for _ in 0..reps {
-            for modo in ["direto", "programa"] {
-                let mut a = agente(roteiro(modo), registro());
-                if modo == "programa" {
+            for modo in MODOS {
+                // `sob_demanda` (o padrão do gateway, F30): o programa só aparece quando a
+                // execução pede (dados grandes ou laço longo).
+                let base = if modo == "direto" {
+                    "direto"
+                } else {
+                    "programa"
+                };
+                let mut a = agente(roteiro(base), registro());
+                if modo != "direto" {
                     a = a.com_programas(programas());
+                }
+                if modo == "sob_demanda" {
+                    a = a.com_programa_sob_demanda(Default::default());
                 }
                 let (e, s) = rodar(&a, &t.texto).await;
                 let m = medir(i, t, modo, &e, s);

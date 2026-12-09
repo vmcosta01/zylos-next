@@ -2019,6 +2019,9 @@ async fn montar(
         if let Some(n) = cm.max_chamadas {
             p.limites.max_chamadas = n.clamp(1, 500);
         }
+        // Visível desde a primeira volta. O modo sob demanda (`com_programa_sob_demanda`)
+        // existe na biblioteca e no benchmark, mas o dono escolheu o sempre ligado em
+        // 2026-12-09: nos 10 modelos da GhostCLI ele gastou menos no total das 20 tarefas.
         agente = agente.com_programas(Arc::new(p));
     }
     if let Some(x) = &st.otlp {
@@ -3534,6 +3537,23 @@ async fn post_executar(
                 motivo,
             )
         }
+    };
+    // F37.11: `/nome ...` de um comando do usuário vira o texto do comando (o cockpit já manda
+    // expandido; aqui é para quem chama a API direto, como `zylos -p` e os canais).
+    let tarefa = if tarefa.trim_start().starts_with('/') {
+        let (pasta_bots, bot, tenant) =
+            (st.cfg.pasta_bots.clone(), nome.clone(), quem.tenant.clone());
+        let t = tarefa.clone();
+        tokio::task::spawn_blocking(move || {
+            let cs = crate::comandos_api::do_bot(&pasta_bots, &bot, &tenant);
+            crate::comandos_api::expandir(&t, &cs)
+        })
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(tarefa)
+    } else {
+        tarefa
     };
     // F37.17: `/revisao ...` vira o roteiro da revisão de código; `/simplificar ...` vira o
     // roteiro da simplificação; `/desembaracar ...`, o do desembaraço; `/podar-testes ...`, o da poda. Todos só casam com o comando na primeira palavra, então o

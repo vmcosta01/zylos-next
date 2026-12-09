@@ -4,7 +4,8 @@
 //! `$ARGUMENTS` trocado pelo que vem depois do comando (e `$1`..`$9` por palavra). Um
 //! cabeçalho opcional entre `---` dá `descricao:` (ou `description:`) e `argumentos:`.
 //!
-//! `GET /api/v1/comandos?bot=` lista; quem expande é o cockpit, então nada aqui roda código.
+//! `GET /api/v1/comandos?bot=` lista. O cockpit expande antes de mandar; o `POST .../executar`
+//! expande também (`expandir`), para quem chama a API direto. Nada aqui roda código.
 
 use std::path::Path;
 
@@ -181,6 +182,73 @@ pub fn juntar(usuario: Vec<Comando>, bot: Vec<Comando>) -> Vec<Comando> {
     v
 }
 
+/// `/nome argumentos` de um comando do usuário vira o texto do comando, com `$ARGUMENTS`
+/// trocado pelos argumentos e `$1`..`$9` por palavra (sem nenhum deles, os argumentos vão no
+/// fim). `None` = não é comando do usuário. É a mesma regra do cockpit, aqui para quem chama a
+/// API direto (`zylos -p "/revisar x"`, Telegram, ACP), que antes mandava o `/nome` cru ao modelo.
+pub fn expandir(texto: &str, comandos: &[Comando]) -> Option<String> {
+    let t = texto.trim();
+    let nome = t.strip_prefix('/')?;
+    let (nome, args) = nome.split_once(char::is_whitespace).unwrap_or((nome, ""));
+    let args = args.trim();
+    let c = comandos.iter().find(|c| c.nome == nome)?;
+    let palavras: Vec<&str> = args.split_whitespace().collect();
+    // Passada única sobre o corpo original, da esquerda para a direita: as marcas do corpo são
+    // trocadas e o texto dos argumentos entra pronto, sem ser lido de novo (um `$1` digitado
+    // nos argumentos fica como está). `$10` em diante fica literal.
+    let bytes = c.corpo.as_bytes();
+    let mut corpo = String::with_capacity(c.corpo.len() + args.len());
+    let mut tem_marca = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            if c.corpo[i..].starts_with("$ARGUMENTS") {
+                corpo.push_str(args);
+                tem_marca = true;
+                i += "$ARGUMENTS".len();
+                continue;
+            }
+            let d = bytes.get(i + 1).copied().filter(u8::is_ascii_digit);
+            let outro_digito = bytes.get(i + 2).is_some_and(u8::is_ascii_digit);
+            if let Some(d) = d.filter(|d| *d != b'0' && !outro_digito) {
+                let n = usize::from(d - b'0');
+                corpo.push_str(palavras.get(n - 1).copied().unwrap_or(""));
+                tem_marca = true;
+                i += 2;
+                continue;
+            }
+        }
+        let Some(ch) = c.corpo[i..].chars().next() else {
+            break;
+        };
+        corpo.push(ch);
+        i += ch.len_utf8();
+    }
+    if !tem_marca && !args.is_empty() {
+        corpo.push_str(
+            "
+
+",
+        );
+        corpo.push_str(args);
+    }
+    Some(corpo)
+}
+
+/// Os comandos que valem para este tenant e este bot (os da casa só para o dono da instalação).
+pub fn do_bot(pasta_bots: &Path, bot: &str, tenant: &str) -> Vec<Comando> {
+    let usuario = crate::identidade::eh_tenant_da_instalacao(tenant)
+        .then(|| zylos_pensar::casa_zylos(&crate::bots_api::ambiente))
+        .map(|c| ler_pasta(&c.join("comandos"), "usuario"))
+        .unwrap_or_default();
+    let do_bot = if bot_valido(bot) {
+        ler_pasta(&pasta_bots.join(bot).join("comandos"), "bot")
+    } else {
+        Vec::new()
+    };
+    juntar(usuario, do_bot)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Consulta {
     #[serde(default)]
@@ -228,6 +296,61 @@ pub async fn get_comandos(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expande_como_o_cockpit() {
+        let cs = vec![
+            Comando {
+                nome: "sauda".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Diga oi para $1".into(),
+                origem: "bot",
+            },
+            Comando {
+                nome: "resumir".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Resuma o texto.".into(),
+                origem: "usuario",
+            },
+        ];
+        assert_eq!(
+            expandir("/sauda Ana", &cs).as_deref(),
+            Some("Diga oi para Ana")
+        );
+        assert_eq!(
+            expandir("/resumir isto aqui", &cs).as_deref(),
+            Some("Resuma o texto.\n\nisto aqui")
+        );
+        // Argumento com `$1` não é lido de novo; `$10` no corpo fica literal.
+        let mais = vec![
+            Comando {
+                nome: "traduza".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Traduza: $ARGUMENTS".into(),
+                origem: "bot",
+            },
+            Comando {
+                nome: "preco".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Custa $10 para $1".into(),
+                origem: "bot",
+            },
+        ];
+        assert_eq!(
+            expandir("/traduza o valor de $1 hoje", &mais).as_deref(),
+            Some("Traduza: o valor de $1 hoje")
+        );
+        assert_eq!(
+            expandir("/preco Ana", &mais).as_deref(),
+            Some("Custa $10 para Ana")
+        );
+        assert_eq!(expandir("/desconhecido x", &cs), None);
+        assert_eq!(expandir("sauda Ana", &cs), None);
+    }
 
     #[test]
     fn nomes() {

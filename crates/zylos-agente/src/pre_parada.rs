@@ -268,9 +268,12 @@ pub fn decidir(
          responda. Se não for possível, diga com clareza o que ficou sem verificar."
     };
     Decisao::Continuar(format!(
-        "[verificação antes de encerrar] Ainda não pode terminar: {motivo}. {pedido}"
+        "{NOTA_PRE_PARADA} Ainda não pode terminar: {motivo}. {pedido}"
     ))
 }
+
+/// Começo do aviso que a verificação antes de encerrar manda ao modelo.
+pub const NOTA_PRE_PARADA: &str = "[verificação antes de encerrar]";
 
 #[cfg(test)]
 mod tests {

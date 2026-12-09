@@ -296,6 +296,11 @@ impl NomesCurtos {
         n
     }
 
+    /// O nome inteiro de uma ferramenta pelo nome que o modelo vê nesta volta.
+    pub fn longo<'a>(&'a self, nome: &'a str) -> &'a str {
+        self.curto_para_longo.get(nome).map_or(nome, String::as_str)
+    }
+
     /// O histórico com os nomes das chamadas no formato curto desta volta.
     pub fn no_historico<'a>(&self, m: &'a [Mensagem]) -> std::borrow::Cow<'a, [Mensagem]> {
         if self.longo_para_curto.is_empty() {

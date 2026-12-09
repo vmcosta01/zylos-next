@@ -173,7 +173,10 @@ pub fn comando_dev(pasta: &Path, script: Option<&str>) -> Option<(String, Vec<St
             None if scripts.get("start").is_some() => "start".into(),
             None => return None,
         };
-        return Some(("npm".into(), vec!["run".into(), escolhido]));
+        return Some((
+            crate::programador::NPM.into(),
+            vec!["run".into(), escolhido],
+        ));
     }
     if script.is_none() && tem("Cargo.toml") && (tem("Trunk.toml") || tem("index.html")) {
         return Some(("trunk".into(), vec!["serve".into()]));
@@ -589,7 +592,10 @@ mod tests {
         )]);
         assert_eq!(
             comando_dev(d.path(), None),
-            Some(("npm".into(), vec!["run".into(), "dev".into()]))
+            Some((
+                crate::programador::NPM.into(),
+                vec!["run".into(), "dev".into()]
+            ))
         );
         assert_eq!(
             comando_dev(d.path(), Some("start")).unwrap().1,
