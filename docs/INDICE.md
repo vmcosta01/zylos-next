@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-880 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+899 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -13,9 +13,9 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Operacionais | 203 | runbook 79, runbook YAML 19, playbook 37, playbook SOAR (fluxo) 3, SOP 2, POP 39, POT 7, SOAR 17 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
-| Plano e prova | 64 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 5, auditoria 37 |
+| Plano e prova | 67 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 6, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 551 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 567 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -25,20 +25,20 @@ Obrigatórios da camada 5: todos presentes.
 - [Produto: o quê e por quê](#produto-o-quê-e-por-quê) (12)
 - [Arquitetura, estrutura e design](#arquitetura-estrutura-e-design) (10)
 - [Segurança e contratos](#segurança-e-contratos) (6)
-- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (9)
+- [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (11)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
-- [Handoffs e auditorias](#handoffs-e-auditorias) (79)
+- [Handoffs e auditorias](#handoffs-e-auditorias) (80)
 - [Operação: runbooks](#operação-runbooks) (85)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (41)
 - [Operação: SOAR](#operação-soar) (15)
-- [Guias por tema](#guias-por-tema) (28)
+- [Guias por tema](#guias-por-tema) (32)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (100)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (308)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (104)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (309)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (45)
-- [Outros documentos](#outros-documentos) (17)
+- [Histórico (arquivado)](#histórico-arquivado) (51)
+- [Outros documentos](#outros-documentos) (18)
 
 ## Manifesto e regras do agente
 
@@ -102,9 +102,11 @@ Checklist de testes, métricas de agentes e resultados medidos.
 - [Zylos-Next Benchmarks](BENCHMARKS.md) · `docs/BENCHMARKS.md`
 - [Benchmark Release Profiles — ADR-011](BENCHMARK_RELEASE_PROFILES.md) · `docs/BENCHMARK_RELEASE_PROFILES.md`
 - [Benchmarks](benchmarks/README.md) · `docs/benchmarks/README.md`
+- [Bugs semeados (F25.1l)](benchmarks/bugs-semeados/README.md) · `docs/benchmarks/bugs-semeados/README.md`
 - [36.8 — paralelo × sequencial (20 skills sintéticas)](benchmarks/zylos-evolucao/modos.md) · `docs/benchmarks/zylos-evolucao/modos.md`
 - [Benchmark Template — Zylos-Next](../evals/benchmarks/TEMPLATE.md) · `evals/benchmarks/TEMPLATE.md`
 - [LLM-as-Judge Template — Zylos-Next](../evals/judges/TEMPLATE.md) · `evals/judges/TEMPLATE.md`
+- [Dataset do otimizador de prompt (F25.1e)](../evals/otimizador/README.md) · `evals/otimizador/README.md`
 - [Avaliação da busca (F22.6)](../evals/rag/RESULTADO.md) · `evals/rag/RESULTADO.md`
 
 ## Planos, tarefas, memória e trackrecord
@@ -199,6 +201,7 @@ Handoff de cada fase e as auditorias (juiz diferente do gerador).
 - [Auditoria: higiene do manifesto (commit 4e472ba)](../evals/audits/higiene-manifesto-audit.md) · `evals/audits/higiene-manifesto-audit.md`
 - [Competitive Analysis: Zylos-Next vs. State-of-the-Art Agent Ecosystems](../evals/competitive-analysis-copilotkit-openmaus.md) · `evals/competitive-analysis-copilotkit-openmaus.md`
 - [Zylos-Next Competitive Analysis & Gap Report](../evals/competitive-analysis-report.md) · `evals/competitive-analysis-report.md`
+- [Exemplos do langflow](../evals/langflow/README.md) · `evals/langflow/README.md`
 - [Auditoria Externa Comparativa — Zylos-Next v6.0 vs Ecossistema Open Source](../reports/EXTERNAL_AUDIT_2026-11-11.md) · `reports/EXTERNAL_AUDIT_2026-11-11.md`
 - [Relatório de Auditoria de Compliance — IMPLEMENTATION_PLAN_FASE8.md](../reports/FASE8_COMPLIANCE_AUDIT.md) · `reports/FASE8_COMPLIANCE_AUDIT.md`
 - [11.11.1 — OWASP Top 10 (revisão estática do gateway)](../reports/fase11-security/11.11.1-owasp-top10.md) · `reports/fase11-security/11.11.1-owasp-top10.md`
@@ -431,21 +434,25 @@ Documentação de referência de cada área do produto.
 - [Documentos e memória por significado (RAG)](documentos.md) · `docs/documentos.md`
 - [Empresa de agentes (F9)](empresa.md) · `docs/empresa.md`
 - [Execução de código (com e sem Docker)](execucao-codigo.md) · `docs/execucao-codigo.md`
+- [F39 grupo A: economia de contexto e tokens](f39-grupo-a.md) · `docs/f39-grupo-a.md`
 - [F39: os 7 itens urgentes (P0)](f39-urgentes.md) · `docs/f39-urgentes.md`
 - [Referência das ferramentas](ferramentas.md) · `docs/ferramentas.md`
 - [Fila de PRs do zylos (37.1)](fila-de-prs.md) · `docs/fila-de-prs.md`
 - [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
 - [Ganchos: regras que rodam sozinhas no laço do agente (F37.3)](ganchos.md) · `docs/ganchos.md`
+- [Grafos (F25.1c)](grafos.md) · `docs/grafos.md`
 - [Integrações abertas: HTTP, OpenAPI e Composio](integracoes-abertas.md) · `docs/integracoes-abertas.md`
 - [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
 - [Testes de Integração Sandbox — Slack / Notion / Linear (T11.8.7)](integrations-sandbox-tests.md) · `docs/integrations-sandbox-tests.md`
 - [O zylos como servidor MCP (F27A)](mcp.md) · `docs/mcp.md`
 - [Testes de app móvel](mobile.md) · `docs/mobile.md`
 - [Modelo e raciocínio no chat (F37.23 e F37.24)](modelo-e-raciocinio.md) · `docs/modelo-e-raciocinio.md`
+- [Mods do zylos (F41)](mods.md) · `docs/mods.md`
 - [Orquestradores: herdr e Orca](orquestradores.md) · `docs/orquestradores.md`
 - [Provedores locais e fichas prontas](provedores-locais.md) · `docs/provedores-locais.md`
 - [Rastreador de sites (F7)](rastreador.md) · `docs/rastreador.md`
 - [Sandbox nativo do sistema (F17.10 a 17.12, item 32.5 do F32)](sandbox-nativo.md) · `docs/sandbox-nativo.md`
+- [API de sandbox](sandbox.md) · `docs/sandbox.md`
 - [Modo sem tela e uso como biblioteca (F37.20)](sem-tela-e-biblioteca.md) · `docs/sem-tela-e-biblioteca.md`
 
 ## Skills documentais
@@ -514,6 +521,7 @@ README de cada pacote do workspace.
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_video2note/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_video2note/original/NOTICE.md`
 - [zylos-audit-log](../crates/zylos-audit-log/README.md) · `crates/zylos-audit-log/README.md`
 - [zylos-auth](../crates/zylos-auth/README.md) · `crates/zylos-auth/README.md`
+- [zylos-browser-persistent](../crates/zylos-browser-persistent/README.md) · `crates/zylos-browser-persistent/README.md`
 - [zylos-browser-takeover](../crates/zylos-browser-takeover/README.md) · `crates/zylos-browser-takeover/README.md`
 - [zylos-browser](../crates/zylos-browser/README.md) · `crates/zylos-browser/README.md`
 - [zylos-channels](../crates/zylos-channels/README.md) · `crates/zylos-channels/README.md`
@@ -568,6 +576,7 @@ README de cada pacote do workspace.
 - [zylos-memory-sync](../crates/zylos-memory-sync/README.md) · `crates/zylos-memory-sync/README.md`
 - [zylos-memory-system](../crates/zylos-memory-system/README.md) · `crates/zylos-memory-system/README.md`
 - [zylos-mobile](../crates/zylos-mobile/README.md) · `crates/zylos-mobile/README.md`
+- [curto.md](../crates/zylos-mods/exemplos/guarda/estilos/curto.md) · `crates/zylos-mods/exemplos/guarda/estilos/curto.md`
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
 - [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
@@ -589,6 +598,8 @@ README de cada pacote do workspace.
 - [zylos-verification](../crates/zylos-verification/README.md) · `crates/zylos-verification/README.md`
 - [zylos-vlm-ocr](../crates/zylos-vlm-ocr/README.md) · `crates/zylos-vlm-ocr/README.md`
 - [Exemplos](../examples/README.md) · `examples/README.md`
+- [@zylos/agui](../sdk/typescript/agui/README.md) · `sdk/typescript/agui/README.md`
+- [@zylos/sandbox](../sdk/typescript/sandbox/README.md) · `sdk/typescript/sandbox/README.md`
 
 ## Pesquisa de concorrentes
 
@@ -807,6 +818,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [dioxus: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/dioxus-report.md) · `docs/reverse-engineering/dioxus-report.md`
 - [Relatório factual — affaan-m/ecc](reverse-engineering/ecc-report.md) · `docs/reverse-engineering/ecc-report.md`
 - [elephant-goldfish-model (EGM): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/elephant-goldfish-model-report.md) · `docs/reverse-engineering/elephant-goldfish-model-report.md`
+- [Encaixe 25.1n: hallmark, smithtune, raven, rerun e os demais](reverse-engineering/encaixe-25-1n-2026-12-02.md) · `docs/reverse-engineering/encaixe-25-1n-2026-12-02.md`
 - [Produtos fechados: notas da pesquisa web (2026-12-01)](reverse-engineering/fechados-web-2026-12-01.md) · `docs/reverse-engineering/fechados-web-2026-12-01.md`
 - [Concorrentes fechados — notas da web (rodada de 2026-12-02)](reverse-engineering/fechados-web-2026-12-02.md) · `docs/reverse-engineering/fechados-web-2026-12-02.md`
 - [Fichas dos concorrentes — rodada do espectro de 2026-12-01](reverse-engineering/fichas-concorrentes-2026-12-01.md) · `docs/reverse-engineering/fichas-concorrentes-2026-12-01.md`
@@ -947,7 +959,6 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-ag-ui](../arquivo/crates/zylos-ag-ui/README.md) · `arquivo/crates/zylos-ag-ui/README.md`
 - [zylos-bot-system](../arquivo/crates/zylos-bot-system/README.md) · `arquivo/crates/zylos-bot-system/README.md`
 - [zylos-brief](../arquivo/crates/zylos-brief/README.md) · `arquivo/crates/zylos-brief/README.md`
-- [zylos-browser-persistent](../crates/zylos-browser-persistent/README.md) · `crates/zylos-browser-persistent/README.md`
 - [zylos-cerebelo](../arquivo/crates/zylos-cerebelo/README.md) · `arquivo/crates/zylos-cerebelo/README.md`
 - [zylos-core](../arquivo/crates/zylos-core/README.md) · `arquivo/crates/zylos-core/README.md`
 - [zylos-docker](../arquivo/crates/zylos-docker/README.md) · `arquivo/crates/zylos-docker/README.md`
@@ -961,8 +972,15 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-templates](../arquivo/crates/zylos-templates/README.md) · `arquivo/crates/zylos-templates/README.md`
 - [zylos-triage](../arquivo/crates/zylos-triage/README.md) · `arquivo/crates/zylos-triage/README.md`
 - [ALMA.md](exemplos/bots/investigador/ALMA.md) · `docs/exemplos/bots/investigador/ALMA.md`
+- [ALMA.md](exemplos/bots/pesquisa-profunda/ALMA.md) · `docs/exemplos/bots/pesquisa-profunda/ALMA.md`
+- [ALMA.md](exemplos/bots/pesquisador-web/ALMA.md) · `docs/exemplos/bots/pesquisador-web/ALMA.md`
 - [ALMA.md](exemplos/bots/programador/ALMA.md) · `docs/exemplos/bots/programador/ALMA.md`
 - [ALMA.md](exemplos/bots/testador-mobile/ALMA.md) · `docs/exemplos/bots/testador-mobile/ALMA.md`
+- [Commit convencional](exemplos/skills/codigo/commit-convencional/SKILL.md) · `docs/exemplos/skills/codigo/commit-convencional/SKILL.md`
+- [Depurar uma falha](exemplos/skills/codigo/depurar-falha/SKILL.md) · `docs/exemplos/skills/codigo/depurar-falha/SKILL.md`
+- [Escrever testes](exemplos/skills/codigo/escrever-testes/SKILL.md) · `docs/exemplos/skills/codigo/escrever-testes/SKILL.md`
+- [Refatorar sem quebrar](exemplos/skills/codigo/refatorar-seguro/SKILL.md) · `docs/exemplos/skills/codigo/refatorar-seguro/SKILL.md`
+- [Revisar o diff](exemplos/skills/codigo/revisar-diff/SKILL.md) · `docs/exemplos/skills/codigo/revisar-diff/SKILL.md`
 - [Analytics — Benchmark de Performance (T11.10.8)](fase11-reports/analytics-benchmark.md) · `docs/fase11-reports/analytics-benchmark.md`
 - [Relatório: Benchmark de sincronização CRDT (T11.9.7 / T11.9.8)](fase11-reports/crdt-sync-benchmark.md) · `docs/fase11-reports/crdt-sync-benchmark.md`
 - [Lighthouse Baseline — Zylos Cockpit (T11.5.1)](fase11-reports/lighthouse-baseline.md) · `docs/fase11-reports/lighthouse-baseline.md`
@@ -1006,6 +1024,7 @@ Arquivos que ainda não têm seção própria.
 - [Segurança — F29 Celular (camada zero)](f29-celular/SEGURANCA.md) · `docs/f29-celular/SEGURANCA.md`
 - [F29 etapa D: lista de tarefas pequenas](f29-celular/TAREFAS-D.md) · `docs/f29-celular/TAREFAS-D.md`
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
+- [Como conferir o livro de evidências sem o zylos (F39.32)](formatos/evidencias-verificacao.md) · `docs/formatos/evidencias-verificacao.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
