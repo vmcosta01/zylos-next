@@ -4319,7 +4319,11 @@ impl Agente {
             .map(|v| v != "0" && !v.eq_ignore_ascii_case("desligado"))
             .unwrap_or(true);
         let ordem: Vec<usize> = if usar_estimador {
+            // A janela das últimas 4 nunca entra (o estimador já respeita; o filtro garante).
             estimador::ordem_de_remocao(&e.mensagens, 4)
+                .into_iter()
+                .filter(|&i| i < preservar)
+                .collect()
         } else {
             (0..preservar).collect()
         };
