@@ -135,6 +135,16 @@ impl Dist {
         self.e_pasta_interno(&norm)
     }
 
+    /// Path(rel).stat().st_size de um arquivo: bytes UTF-8 do texto, sem traduzir newlines.
+    #[allow(dead_code)]
+    pub fn tamanho(&self, rel: &str) -> Option<usize> {
+        let norm = normalizar_rel(rel);
+        if norm.starts_with("../") || norm == ".." {
+            return None;
+        }
+        self.arquivos.get(&norm).map(|s| s.len())
+    }
+
     /// Lê o conteúdo do arquivo aplicando tradução universal de newlines (\r\n e \r → \n).
     pub fn ler(&self, rel: &str) -> Option<String> {
         let norm = normalizar_rel(rel);

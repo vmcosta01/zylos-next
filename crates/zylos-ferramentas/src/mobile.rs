@@ -25,6 +25,10 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::process::Command;
 
+pub mod localizar;
+#[cfg(feature = "ocr")]
+pub mod ocr;
+
 use crate::arquivos::{raiz, resolver};
 use crate::{Cancelamento, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 use zylos_pensar::conversa::Parte;
@@ -327,6 +331,18 @@ pub struct Dispositivo {
     pub serial: Option<String>,
     pub limite: Duration,
     pub intervalo: Duration,
+    /// Quem lê o texto da captura quando o alvo não está na árvore (29.D2).
+    pub leitor: Option<Leitor>,
+}
+
+/// Um leitor de texto (OCR) compartilhado pelo [`Dispositivo`].
+#[derive(Clone)]
+pub struct Leitor(pub Arc<dyn localizar::LeitorTexto>);
+
+impl std::fmt::Debug for Leitor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Leitor({})", self.0.nome())
+    }
 }
 
 /// O [`Aparelho`] pelo `adb` (emulador, USB ou Wi-Fi).
@@ -339,6 +355,7 @@ impl Default for Dispositivo {
             serial: None,
             limite: Duration::from_secs(30),
             intervalo: Duration::from_millis(400),
+            leitor: None,
         }
     }
 }
@@ -362,7 +379,19 @@ impl Dispositivo {
             d.adb = PathBuf::from(a.trim());
         }
         d.serial = ambiente("ZYLOS_ADB_SERIAL").filter(|v| !v.trim().is_empty());
+        #[cfg(feature = "ocr")]
+        match ocr::LeitorOcrs::do_ambiente() {
+            Ok(Some(l)) => d.leitor = Some(Leitor(Arc::new(l))),
+            Ok(None) => {}
+            Err(m) => tracing::warn!("OCR desligado: {m}"),
+        }
         d
+    }
+
+    /// Liga um leitor de texto (OCR) para achar alvos que só aparecem na imagem.
+    pub fn com_leitor(mut self, l: Arc<dyn localizar::LeitorTexto>) -> Self {
+        self.leitor = Some(Leitor(l));
+        self
     }
 
     pub fn novo(adb: impl Into<PathBuf>) -> Self {
@@ -535,6 +564,10 @@ pub fn aparelho_real(serial: &str) -> bool {
 /// As primitivas são o que cada meio faz; esperar, achar e deslizar numa direção vêm prontos.
 #[async_trait]
 pub trait Aparelho: Send + Sync {
+    /// Leitor de texto da captura (OCR), quando há.
+    fn leitor(&self) -> Option<Arc<dyn localizar::LeitorTexto>> {
+        None
+    }
     /// Como aparece nos relatórios: o serial do adb ou `cel:<id>`.
     fn nome(&self) -> String;
     /// Pausa entre leituras da tela enquanto espera.
@@ -591,9 +624,49 @@ pub trait Aparelho: Send + Sync {
         if let Alvo::Ponto(x, y) = alvo {
             return Ok((*x, *y));
         }
-        let tela = self.esperar(alvo, espera, c).await?;
-        let e = achar(&tela, alvo).expect("esperar só volta quando acha");
-        Ok(e.centro())
+        let (loc, _) = self.localizar_alvo(alvo, espera, c).await?;
+        Ok(loc.ponto)
+    }
+
+    /// Acha o alvo pela árvore e, se não der e houver leitor, pelo texto lido na captura,
+    /// esperando-o aparecer. Devolve também a tela lida (para comparar depois da ação).
+    async fn localizar_alvo(
+        &self,
+        alvo: &Alvo,
+        espera: Duration,
+        c: &Cancelamento,
+    ) -> Result<(localizar::Localizacao, Vec<Elemento>), ErroFerramenta> {
+        if let Alvo::Ponto(..) = alvo {
+            let loc =
+                localizar::localizar(&[], alvo, None).ok_or_else(|| falha("ponto inválido"))?;
+            return Ok((loc, self.tela(c).await?));
+        }
+        let fim = Instant::now() + espera;
+        loop {
+            let tela = self.tela(c).await?;
+            if let Some(loc) = localizar::localizar(&tela, alvo, None) {
+                return Ok((loc, tela));
+            }
+            if let Alvo::Texto(_) = alvo {
+                if let Some(linhas) = ler_captura(self, c).await? {
+                    if let Some(loc) = localizar::localizar(&tela, alvo, Some(&linhas)) {
+                        return Ok((loc, tela));
+                    }
+                }
+            }
+            if Instant::now() >= fim {
+                return Err(falha(format!(
+                    "{} não apareceu em {:.0} s. Na tela: {}",
+                    alvo.descrever(),
+                    espera.as_secs_f64(),
+                    resumo_tela(&tela)
+                )));
+            }
+            tokio::select! {
+                _ = tokio::time::sleep(self.intervalo()) => {}
+                _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
+            }
+        }
     }
 
     /// Espera o alvo aparecer na tela e devolve a tela onde apareceu.
@@ -652,8 +725,139 @@ pub trait Aparelho: Send + Sync {
     }
 }
 
+/// Lê o texto da captura com o leitor do aparelho (fora do executor, o OCR usa a CPU).
+/// Sem leitor: `None`. Falha do OCR ou da captura vira aviso e `None` (segue só com a árvore).
+async fn ler_captura<A: Aparelho + ?Sized>(
+    ap: &A,
+    c: &Cancelamento,
+) -> Result<Option<Vec<localizar::LinhaLida>>, ErroFerramenta> {
+    let Some(l) = ap.leitor() else {
+        return Ok(None);
+    };
+    let png = match ap.captura(c).await {
+        Ok(p) => p,
+        Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+        Err(e) => {
+            tracing::warn!("captura para o OCR falhou: {e}");
+            return Ok(None);
+        }
+    };
+    Ok(ler_png(l, png).await)
+}
+
+/// Passa uma captura já tirada pelo OCR (erro do leitor = `None`, com aviso).
+async fn ler_png(
+    l: Arc<dyn localizar::LeitorTexto>,
+    png: Vec<u8>,
+) -> Option<Vec<localizar::LinhaLida>> {
+    match tokio::task::spawn_blocking(move || l.ler(&png)).await {
+        Ok(Ok(v)) => Some(v),
+        Ok(Err(m)) => {
+            tracing::warn!("OCR falhou: {m}");
+            None
+        }
+        Err(e) => {
+            tracing::warn!("OCR falhou: {e}");
+            None
+        }
+    }
+}
+
+/// Resumo da tela para saber se ela mudou: texto, descrição, id, limites e marcado, em ordem.
+fn assinatura(tela: &[Elemento]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    for e in tela {
+        (&e.texto, &e.descricao, &e.id, e.limites, e.marcado).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// O que se conferiu depois de uma ação (29.D3).
+#[derive(Debug, Clone, Serialize)]
+pub struct Verificacao {
+    pub tela_mudou: bool,
+    /// `None` quando não se pediu `esperar_ver`.
+    pub alvo_esperado_visto: Option<bool>,
+}
+
+/// Compara a tela antes e depois da ação e confere se `esperar_ver` apareceu. Quando o alvo
+/// foi achado pelo OCR (`png_antes`), a árvore pode não mudar: compara também as capturas.
+async fn verificar_depois(
+    ap: &dyn Aparelho,
+    antes: &[Elemento],
+    png_antes: Option<&[u8]>,
+    esperar_ver: Option<&Alvo>,
+    c: &Cancelamento,
+) -> Result<Verificacao, ErroFerramenta> {
+    tokio::select! {
+        _ = tokio::time::sleep(ap.intervalo()) => {}
+        _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
+    }
+    let depois = ap.tela(c).await?;
+    // Uma captura só depois da ação: serve para comparar com a de antes e para o OCR.
+    let mut png_depois: Option<Vec<u8>> = None;
+    let mut tela_mudou = assinatura(antes) != assinatura(&depois);
+    if !tela_mudou {
+        if let Some(p) = png_antes {
+            let agora = ap.captura(c).await?;
+            tela_mudou = agora != p;
+            png_depois = Some(agora);
+        }
+    }
+    let alvo_esperado_visto = match esperar_ver {
+        None => None,
+        Some(alvo) => {
+            let mut visto = localizar::localizar(&depois, alvo, None).is_some();
+            if !visto && matches!(alvo, Alvo::Texto(_)) {
+                let linhas = match (ap.leitor(), png_depois) {
+                    (Some(l), Some(png)) => ler_png(l, png).await,
+                    _ => ler_captura(ap, c).await?,
+                };
+                if let Some(linhas) = linhas {
+                    visto = localizar::localizar(&depois, alvo, Some(&linhas)).is_some();
+                }
+            }
+            Some(visto)
+        }
+    };
+    Ok(Verificacao {
+        tela_mudou,
+        alvo_esperado_visto,
+    })
+}
+
+/// Texto curto da verificação para o modelo.
+fn texto_verificacao(v: &Verificacao, esperar_ver: Option<&Alvo>) -> String {
+    let mut t = format!(
+        "Depois: tela {}",
+        if v.tela_mudou { "mudou" } else { "não mudou" }
+    );
+    if let (Some(visto), Some(a)) = (v.alvo_esperado_visto, esperar_ver) {
+        let r = if visto { "apareceu" } else { "não apareceu" };
+        t.push_str(&format!("; {} {r}", a.descrever()));
+    }
+    t.push('.');
+    if !v.tela_mudou {
+        t.push_str(" Confira com mobile.tela antes de repetir.");
+    }
+    t
+}
+
+fn nome_fonte(f: localizar::Fonte) -> &'static str {
+    match f {
+        localizar::Fonte::Arvore => "árvore",
+        localizar::Fonte::Ocr => "leitura da tela (OCR)",
+        localizar::Fonte::Coordenada => "coordenada",
+    }
+}
+
 #[async_trait]
 impl Aparelho for Dispositivo {
+    fn leitor(&self) -> Option<Arc<dyn localizar::LeitorTexto>> {
+        self.leitor.as_ref().map(|l| l.0.clone())
+    }
+
     fn nome(&self) -> String {
         self.serial.clone().unwrap_or_else(|| "adb".into())
     }
@@ -1513,12 +1717,36 @@ impl Ferramenta for Tocar {
             a.get("esperar").and_then(Value::as_f64),
             Duration::from_secs(3),
         );
-        let (x, y) = ap.ponto_de(&alvo, espera, &ctx.cancelar).await?;
-        ap.tocar_em(x, y, &ctx.cancelar).await?;
+        let c = &ctx.cancelar;
+        let (loc, antes) = ap.localizar_alvo(&alvo, espera, c).await?;
+        let png_antes = if loc.fonte == localizar::Fonte::Ocr {
+            Some(ap.captura(c).await?)
+        } else {
+            None
+        };
+        let (x, y) = loc.ponto;
+        ap.tocar_em(x, y, c).await?;
+        let esperar_ver = a.get("esperar_ver").and_then(Alvo::de_json);
+        let v = verificar_depois(
+            ap.as_ref(),
+            &antes,
+            png_antes.as_deref(),
+            esperar_ver.as_ref(),
+            c,
+        )
+        .await?;
         Ok(Saida::texto(format!(
-            "Toquei em {} ({x},{y}).",
-            alvo.descrever()
-        )))
+            "Toquei em {} ({x},{y}) pela {}. {}",
+            alvo.descrever(),
+            nome_fonte(loc.fonte),
+            texto_verificacao(&v, esperar_ver.as_ref())
+        ))
+        .com_dados(json!({
+            "ponto": [x, y],
+            "fonte": loc.fonte,
+            "achado": loc.achado,
+            "verificacao": v,
+        })))
     }
 }
 
@@ -1533,20 +1761,41 @@ impl Ferramenta for Digitar {
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let ap = escolher(&self.d, &a, true, &ctx.cancelar).await?;
         let texto = a["valor"].as_str().unwrap_or_default();
-        if let Some(alvo) = Alvo::de_json(&a) {
-            let (x, y) = ap
-                .ponto_de(&alvo, Duration::from_secs(3), &ctx.cancelar)
-                .await?;
-            ap.tocar_em(x, y, &ctx.cancelar).await?;
-        }
-        ap.digitar(texto, &ctx.cancelar).await?;
+        let c = &ctx.cancelar;
+        let mut dados = json!({});
+        let mut png_antes = None;
+        let antes = match Alvo::de_json(&a) {
+            Some(alvo) => {
+                let (loc, tela) = ap.localizar_alvo(&alvo, Duration::from_secs(3), c).await?;
+                if loc.fonte == localizar::Fonte::Ocr {
+                    png_antes = Some(ap.captura(c).await?);
+                }
+                dados["fonte"] = json!(loc.fonte);
+                ap.tocar_em(loc.ponto.0, loc.ponto.1, c).await?;
+                tela
+            }
+            None => ap.tela(c).await?,
+        };
+        ap.digitar(texto, c).await?;
         if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
-            ap.tecla("66", &ctx.cancelar).await?;
+            ap.tecla("66", c).await?;
         }
-        Ok(Saida::texto(format!(
-            "Digitei {} caracteres.",
-            texto.chars().count()
-        )))
+        let esperar_ver = a.get("esperar_ver").and_then(Alvo::de_json);
+        let v = verificar_depois(
+            ap.as_ref(),
+            &antes,
+            png_antes.as_deref(),
+            esperar_ver.as_ref(),
+            c,
+        )
+        .await?;
+        let t = format!(
+            "Digitei {} caracteres. {}",
+            texto.chars().count(),
+            texto_verificacao(&v, esperar_ver.as_ref())
+        );
+        dados["verificacao"] = json!(v);
+        Ok(Saida::texto(t).com_dados(dados))
     }
 }
 
@@ -1740,7 +1989,10 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
             perfil: p(
                 "mobile.tocar",
                 "Toca num elemento pelo texto, id, número (de mobile.tela) ou em x e y.",
-                esquema(json!({"esperar": {"type": "number", "minimum": 0, "maximum": 60, "description": "segundos esperando o elemento aparecer (padrão 3)"}}), &[]),
+                esquema(json!({
+                    "esperar": {"type": "number", "minimum": 0, "maximum": 60, "description": "segundos esperando o elemento aparecer (padrão 3)"},
+                    "esperar_ver": {"description": "o que deve aparecer depois da ação; a verificação diz se apareceu (texto, ou {texto|id|elemento})", "type": ["string", "object"]}
+                }), &[]),
                 Efeito::EscritaLocal,
             ),
             d: d.clone(),
@@ -1751,7 +2003,8 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
                 "Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII.",
                 esquema(json!({
                     "valor": {"type": "string", "maxLength": 2000, "description": "o que digitar"},
-                    "enter": {"type": "boolean", "description": "aperta enter no fim"}
+                    "enter": {"type": "boolean", "description": "aperta enter no fim"},
+                    "esperar_ver": {"description": "o que deve aparecer depois da ação; a verificação diz se apareceu (texto, ou {texto|id|elemento})", "type": ["string", "object"]}
                 }), &["valor"]),
                 Efeito::EscritaLocal,
             )

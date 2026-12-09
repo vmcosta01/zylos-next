@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][540,1200]">
+<node index="0" text="Meu app" resource-id="app:id/titulo" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,50][200,90]" />
+<node index="1" text="Lista de itens" resource-id="app:id/conteudo" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,150][520,400]" />
+<node index="2" text="Início" resource-id="app:id/aba_inicio" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,1120][180,1200]" />
+<node index="3" text="Busca" resource-id="app:id/aba_busca" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[180,1120][360,1200]" />
+<node index="4" text="Perfil" resource-id="app:id/aba_perfil" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[360,1120][540,1200]" />
+</node>
+</hierarchy>

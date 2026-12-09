@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-875 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+880 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 64 | plano 8, trackrecord 8, testes 1, avaliação 5, benchmark 5, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 546 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 551 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,11 +34,11 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (28)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (98)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (307)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (100)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (308)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (45)
-- [Outros documentos](#outros-documentos) (15)
+- [Outros documentos](#outros-documentos) (17)
 
 ## Manifesto e regras do agente
 
@@ -505,6 +505,7 @@ README de cada pacote do workspace.
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu2/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu2/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu3/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu3/original/NOTICE.md`
+- [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_curves/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_curves/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_render/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_edu_render/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_mhs/original/NOTICE.md`
 - [NOTICE.md](../crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md) · `crates/zylos-assimilator/tests/fixtures/qwen_mm_nifti/original/NOTICE.md`
@@ -559,6 +560,7 @@ README de cada pacote do workspace.
 - [Tutor Personalizado](../crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md) · `crates/zylos-empresa/bots-prontos/tutor-personalizado/ALMA.md`
 - [zylos-evidence-ledger](../crates/zylos-evidence-ledger/README.md) · `crates/zylos-evidence-ledger/README.md`
 - [zylos-evolucao](../crates/zylos-evolucao/README.md) · `crates/zylos-evolucao/README.md`
+- [NOTICE.md](../crates/zylos-ferramentas/src/edu_render/NOTICE.md) · `crates/zylos-ferramentas/src/edu_render/NOTICE.md`
 - [zylos-goals](../crates/zylos-goals/README.md) · `crates/zylos-goals/README.md`
 - [zylos-independent-verifier](../crates/zylos-independent-verifier/README.md) · `crates/zylos-independent-verifier/README.md`
 - [zylos-integrations](../crates/zylos-integrations/README.md) · `crates/zylos-integrations/README.md`
@@ -797,6 +799,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Codex (openai/codex): relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/codex-report.md) · `docs/reverse-engineering/codex-report.md`
 - [Comparação do zylos com a nova leva de concorrentes (2026-12-01)](reverse-engineering/comparacao-zylos-2026-12-01.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`
 - [Comparação do zylos com a rodada de concorrentes de 2026-12-02](reverse-engineering/comparacao-zylos-2026-12-02.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`
+- [Projetos do Claude × zylos (2026-12-08)](reverse-engineering/conversas-claude-2026-12-08.md) · `docs/reverse-engineering/conversas-claude-2026-12-08.md`
 - [crewAI: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/crewai-report.md) · `docs/reverse-engineering/crewai-report.md`
 - [Relatório de engenharia reversa por leitura: joschonarth/crm-system](reverse-engineering/crm-system-report.md) · `docs/reverse-engineering/crm-system-report.md`
 - [Engenharia Reversa: langchain-ai/deepagents](reverse-engineering/deepagents-report.md) · `docs/reverse-engineering/deepagents-report.md`
@@ -999,7 +1002,9 @@ Arquivos que ainda não têm seção própria.
 - [Revisão A — juiz z-ai/glm-5.3 (GhostCLI), rodada 1](f29-celular/REVISAO-A.md) · `docs/f29-celular/REVISAO-A.md`
 - [Revisão B — juiz gpt-6-astra (GhostCLI), lote B (29.B1–B6)](f29-celular/REVISAO-B.md) · `docs/f29-celular/REVISAO-B.md`
 - [Revisão do lote C (juiz ≠ autor)](f29-celular/REVISAO-C.md) · `docs/f29-celular/REVISAO-C.md`
+- [F29 etapa D: revisão independente](f29-celular/REVISAO-D.md) · `docs/f29-celular/REVISAO-D.md`
 - [Segurança — F29 Celular (camada zero)](f29-celular/SEGURANCA.md) · `docs/f29-celular/SEGURANCA.md`
+- [F29 etapa D: lista de tarefas pequenas](f29-celular/TAREFAS-D.md) · `docs/f29-celular/TAREFAS-D.md`
 - [TESTES — F29 Celular](f29-celular/TESTES.md) · `docs/f29-celular/TESTES.md`
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
