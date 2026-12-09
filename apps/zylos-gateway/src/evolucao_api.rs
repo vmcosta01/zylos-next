@@ -1229,6 +1229,9 @@ async fn saude(
 /// PR rascunho por chamada, se a fila de PRs estiver configurada e as travas deixarem.
 /// Devolve o número do PR aberto.
 pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, String> {
+    // Uma abertura por vez: a rota e a caçada da noite podem chamar juntas.
+    static TRAVA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _vez = TRAVA.lock().await;
     let p = evo.ev.pastas();
     let mut b = melhorias::Backlog::ler(p)?;
     b.alimentar_do_cacador(p, Utc::now());
@@ -1245,6 +1248,7 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
         .map(|pr| pr.numero)
         .collect::<Vec<u64>>();
     b.fechar_os_que_sairam(&numeros);
+    b.gravar(p)?;
     let Some(m) = b.escolher(0.0, 0.0).cloned() else {
         b.gravar(p)?;
         return Ok(None);
@@ -1272,10 +1276,16 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
     let ramo2 = ramo.clone();
     let arquivos = m.arquivos.clone();
     let titulo2 = titulo.clone();
-    tokio::task::spawn_blocking(move || git2.publicar_ramo(&ramo2, &arquivos, &titulo2))
-        .await
-        .map_err(|e| format!("{e}"))?
-        .map_err(|e| format!("{e}"))?;
+    // Se uma tentativa anterior publicou o ramo e o PR não abriu, reaproveita o ramo.
+    tokio::task::spawn_blocking(move || {
+        if !git2.ramo_existe(&ramo2)? {
+            git2.publicar_ramo(&ramo2, &arquivos, &titulo2)?;
+        }
+        Ok::<(), zylos_prs::git::ErroGit>(())
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
+    .map_err(|e| format!("{e}"))?;
     let n = forja
         .abrir_pr(&ramo, &titulo, &corpo, true)
         .await

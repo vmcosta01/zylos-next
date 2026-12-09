@@ -447,6 +447,14 @@ impl GitLocal {
         Ok(ramo)
     }
 
+    /// `true` se o ramo existe no remoto (depois de `buscar`).
+    pub fn ramo_existe(&self, ramo: &str) -> Result<bool, ErroGit> {
+        self.buscar()?;
+        Ok(self
+            .git(&["rev-parse", "--verify", "--quiet", &self.ref_remota(ramo)])
+            .is_ok())
+    }
+
     /// Publica um ramo novo a partir do master remoto com os arquivos dados (caminho relativo à
     /// raiz do repositório, conteúdo) num único commit com `mensagem`, e envia (push normal,
     /// nunca forçado). Recusa caminho absoluto, com `..`, vazio, ou dentro de `.git`. Recusa se o
@@ -457,10 +465,13 @@ impl GitLocal {
         arquivos: &[(String, String)],
         mensagem: &str,
     ) -> Result<String, ErroGit> {
-        if ramo.is_empty() || ramo.starts_with('-') {
+        if ramo.is_empty()
+            || ramo.starts_with('-')
+            || self.git(&["check-ref-format", "--branch", ramo]).is_err()
+        {
             return Err(ErroGit::Falhou {
                 args: "publicar_ramo".into(),
-                saida: "nome de ramo inválido: não pode ser vazio nem começar com '-'".into(),
+                saida: format!("nome de ramo inválido: `{ramo}`"),
             });
         }
         if arquivos.is_empty() {
@@ -493,6 +504,24 @@ impl GitLocal {
         let principal = self.ref_remota(&self.principal);
         self.preparar(&principal)?;
         for (caminho, conteudo) in arquivos {
+            let mut prefixo = String::new();
+            for parte in caminho.split('/') {
+                if !prefixo.is_empty() {
+                    prefixo.push('/');
+                }
+                prefixo.push_str(parte);
+                let alvo = self.pasta_trabalho().join(&prefixo);
+                if let Ok(meta) = std::fs::symlink_metadata(&alvo) {
+                    if meta.file_type().is_symlink() {
+                        return Err(ErroGit::Falhou {
+                            args: "publicar_ramo".into(),
+                            saida: format!(
+                                "caminho recusado: `{caminho}` passa por um link simbólico"
+                            ),
+                        });
+                    }
+                }
+            }
             let destino = self.pasta_trabalho().join(caminho);
             if let Some(pai) = destino.parent() {
                 std::fs::create_dir_all(pai)
@@ -1073,6 +1102,39 @@ mod testes_publicar {
             "a\\..\\b",
         ] {
             assert!(!caminho_relativo_seguro(ruim), "{ruim}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_simbolico_no_caminho_e_recusado() {
+        let (_dir, bare, trabalho, clone) = montar();
+        std::os::unix::fs::symlink("/tmp", trabalho.join("atalho")).expect("symlink");
+        assert_eq!(git_t(&trabalho, &["add", "--", "atalho"]).0, 0);
+        assert_eq!(git_t(&trabalho, &["commit", "-q", "-m", "link"]).0, 0);
+        assert_eq!(git_t(&trabalho, &["push", "-q", "origin", "master"]).0, 0);
+        let gl = GitLocal::novo(clone, vec![]);
+        assert!(!gl.ramo_existe("zylos/link").expect("ramo_existe"));
+        let r = gl.publicar_ramo("zylos/link", &[("atalho/x.txt".into(), "x".into())], "m");
+        let erro = r.expect_err("devia recusar o link").to_string();
+        assert!(erro.contains("link simbólico"), "{erro}");
+        let (_, ramos) = g(&bare, &["branch", "--list", "zylos/link"]);
+        assert!(ramos.trim().is_empty(), "{ramos}");
+        gl.publicar_ramo("zylos/link", &[("ok.txt".into(), "ok".into())], "m")
+            .expect("publicação boa");
+        assert!(gl.ramo_existe("zylos/link").expect("ramo_existe"));
+    }
+
+    #[test]
+    fn nome_de_ramo_que_o_git_nao_aceita_e_recusado() {
+        let (_dir, _bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        for ruim in ["a:b", "a b", "a..b", "x.lock", "a~1"] {
+            assert!(
+                gl.publicar_ramo(ruim, &[("a.txt".into(), "a".into())], "m")
+                    .is_err(),
+                "{ruim}"
+            );
         }
     }
 
