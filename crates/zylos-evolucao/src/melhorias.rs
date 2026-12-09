@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 
 use crate::evolucao::Pastas;
 
@@ -222,6 +223,10 @@ impl Backlog {
             if julgado.veredito != Some(crate::cacador::Veredito::Confirma) {
                 continue;
             }
+            // O hash vira nome de pasta e de arquivo: só hexadecimal, como o caçador grava.
+            if julgado.hash.is_empty() || !julgado.hash.chars().all(|c| c.is_ascii_hexdigit()) {
+                continue;
+            }
             let hash = julgado.hash.clone();
             let fim = 8.min(hash.len());
             let nome_teste = format!(
@@ -312,6 +317,11 @@ pub fn ramo_da_melhoria(m: &Melhoria) -> String {
             .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
             .take(12)
             .collect();
+    if limpo.is_empty() {
+        // Id sem nenhum caractere aceito: um resumo dele, para o ramo nunca sair vazio.
+        let resumo = hex::encode(sha2::Sha256::digest(m.id.as_bytes()));
+        return format!("zylos/melhoria-{}", &resumo[..12]);
+    }
     format!("zylos/melhoria-{limpo}")
 }
 
@@ -388,7 +398,8 @@ pub fn pode_abrir(
     if m.tamanho == Tamanho::Grande && abertos.iter().filter(|p| p.grande).count() >= MAX_GRANDES {
         return Err("já há uma função grande aberta".to_string());
     }
-    if gasto_hoje_usd + custo_estimado_usd > TETO_DIA_USD {
+    // Folga de um milionésimo: 1.1 + 0.9 dá 2.0000000000000004 em f64.
+    if gasto_hoje_usd + custo_estimado_usd > TETO_DIA_USD + 1e-6 {
         return Err(format!("passaria do teto de US$ {} do dia", TETO_DIA_USD));
     }
     Ok(())
@@ -1290,5 +1301,67 @@ mod testes_t7 {
         assert!(t.chars().count() <= 72);
         assert!(t.starts_with("trilha D: "));
         assert!(t.ends_with('…'));
+    }
+}
+
+#[cfg(test)]
+mod testes_revisao_ra {
+    use super::*;
+
+    fn pequena() -> Melhoria {
+        Melhoria {
+            id: "学习".into(),
+            fonte: Fonte::Pessoa,
+            titulo: "t".into(),
+            descricao: "d".into(),
+            dor: 1,
+            tamanho: Tamanho::Pequena,
+            ideia: None,
+            situacao: Situacao::Aberta,
+            criada: Utc::now(),
+            arquivos: vec![],
+        }
+    }
+
+    #[test]
+    fn soma_que_da_o_teto_por_arredondamento_passa() {
+        assert_eq!(pode_abrir(&pequena(), &[], 1.1, 0.9), Ok(()));
+        assert!(pode_abrir(&pequena(), &[], 1.1, 0.91).is_err());
+    }
+
+    #[test]
+    fn id_sem_caractere_aceito_vira_resumo() {
+        let r = ramo_da_melhoria(&pequena());
+        assert_eq!(r.len(), "zylos/melhoria-".len() + 12, "{r}");
+        assert!(r["zylos/melhoria-".len()..]
+            .chars()
+            .all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn hash_que_nao_e_hexadecimal_fica_de_fora() -> Result<(), String> {
+        let casa = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let p = Pastas::na_casa(casa.path());
+        let d = crate::cacador::pasta_do_cacador(&p)
+            .join("propostas")
+            .join("x");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        let j = crate::cacador::AchadoJulgado {
+            hash: "éé/../x".into(),
+            achado: crate::cacador::Achado {
+                crate_: "crates/zylos-x".into(),
+                arquivo: "src/lib.rs".into(),
+                linha: 1,
+                descricao: "d".into(),
+                teste: "fn t() {}".into(),
+                afirmacoes: vec![],
+            },
+            veredito: Some(crate::cacador::Veredito::Confirma),
+        };
+        let texto = serde_json::to_string(&j).map_err(|e| e.to_string())?;
+        std::fs::write(d.join("achado.json"), texto).map_err(|e| e.to_string())?;
+        let mut b = Backlog::default();
+        assert_eq!(b.alimentar_do_cacador(&p, Utc::now()), 0);
+        Ok(())
     }
 }
