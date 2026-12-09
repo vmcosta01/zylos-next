@@ -10,9 +10,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- |
 | [`agente`](#agente) | 2 |
 | [`arquivos`](#arquivos) | 6 |
-| [`codigo`](#codigo) | 13 |
+| [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
-| [`contexto`](#contexto) | 1 |
+| [`contexto`](#contexto) | 2 |
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
@@ -64,6 +64,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.delegar_claude` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Claude Code instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
 | `codigo.delegar_codex` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Codex CLI instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
 | `codigo.diagnosticos` | leitura | `caminho`*, `espera_s` | Obtém erros e avisos do servidor de linguagem para um arquivo. |
+| `codigo.empacotar_contexto` | leitura | `arquivos_recentes`, `caminho`, `orcamento_tokens`, `pergunta`* | Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência quando não cabem; cada omissão traz um marcador para arquivos.ler. |
 | `codigo.executar` | escrita local | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
 | `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `linguagem`*, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
@@ -88,6 +89,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `contexto.recuperar` | leitura | `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar. |
+| `contexto.recuperar_faixa` | leitura | `ate`, `chave`*, `de`, `termo` | Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo. |
 
 ## design
 

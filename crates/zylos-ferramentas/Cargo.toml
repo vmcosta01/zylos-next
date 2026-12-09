@@ -27,6 +27,7 @@ tokio-util = "0.7"
 walkdir = "2.5"
 regex = "1"
 base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde_yaml = "0.9"
 zylos-search-mcp = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
@@ -34,7 +35,6 @@ dom_smoothie = "0.12"
 htmd = "0.6"
 texting_robots = "0.2"
 url = "2"
-image = { version = "0.25", default-features = false, features = ["png"] }
 rand = { workspace = true }
 toml = "0.8"
 tracing = { workspace = true }
