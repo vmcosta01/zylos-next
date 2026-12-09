@@ -212,11 +212,13 @@ jobs:
     name: Test Suite
     runs-on: ubuntu-latest
     env:
-      # Sem depuração completa nem incremental: um build do zero do workspace inteiro (a
-      # versão do workspace muda o hash de todo crate) passava do disco do runner.
+      # Sem depuração nem incremental: um build do zero do workspace inteiro (a versão do
+      # workspace muda o hash de todo crate) passava do disco do runner, e com as tabelas de
+      # linha os ~60 binários de teste do gateway voltaram a encher os 106 GB livres. O
+      # pânico continua dizendo arquivo e linha (vem do `panic!`, não da depuração).
       CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
-      CARGO_PROFILE_TEST_DEBUG: "line-tables-only"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - name: Liberar disco do runner
         run: |
