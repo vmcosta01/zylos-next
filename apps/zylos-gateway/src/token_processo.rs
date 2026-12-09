@@ -49,14 +49,6 @@ impl TokenProcesso {
     }
 }
 
-/// Compara sem sair cedo no primeiro byte diferente.
-fn iguais(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 /// Rotas que respondem sem token: só a saúde (o desktop e o supervisor perguntam por ela).
 fn livre(path: &str) -> bool {
     matches!(
@@ -84,7 +76,9 @@ pub async fn exigir_token_processo(
         return next.run(req).await;
     }
     match crate::api_auth::token_do_pedido(&req) {
-        Some(t) if iguais(t.as_bytes(), esperado.as_bytes()) => next.run(req).await,
+        Some(t) if crate::tempo_constante::iguais(t.as_bytes(), esperado.as_bytes()) => {
+            next.run(req).await
+        }
         _ => (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
@@ -161,12 +155,5 @@ mod testes {
             let r = app(t);
             assert_eq!(status(&r, "/api/v1/execucoes", None).await, StatusCode::OK);
         }
-    }
-
-    #[test]
-    fn compara_tamanho_e_conteudo() {
-        assert!(iguais(b"abc", b"abc"));
-        assert!(!iguais(b"abc", b"abd"));
-        assert!(!iguais(b"abc", b"abcd"));
     }
 }

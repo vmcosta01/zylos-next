@@ -103,6 +103,7 @@ pub mod skills_api;
 pub mod soar_api;
 pub mod spaces_api;
 pub mod subagents_api;
+pub mod tempo_constante;
 pub mod threads_api;
 pub mod token_processo;
 pub mod tokens_pessoais;

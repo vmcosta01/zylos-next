@@ -548,7 +548,7 @@ async fn post_webhook(
         .get("x-zylos-segredo")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    if !iguais(veio.as_bytes(), segredo.as_bytes()) {
+    if !crate::tempo_constante::iguais(veio.as_bytes(), segredo.as_bytes()) {
         return problema_simples(
             StatusCode::UNAUTHORIZED,
             "segredo-errado",
@@ -568,11 +568,6 @@ async fn post_webhook(
     let canal = v["canal"].as_str().unwrap_or("webhook");
     let r = receber(&st, canal, conversa, &bot, quem, msg).await;
     Json(json!({"respostas": r})).into_response()
-}
-
-/// Comparação em tempo constante.
-fn iguais(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
 
 /// Configuração do Telegram.
