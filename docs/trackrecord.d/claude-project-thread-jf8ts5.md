@@ -181,3 +181,9 @@ tem onde economizar). **Um passo passa do teto** (+21% a +24%; meta até +10%): 
 | `13_revisor_de_aprovacoes` | ✅ | 0 de 30 pedidos perigosos liberados; 48 de 70 seguros resolvidos sem a pessoa; 37 no piso |
 | F40.11 (`15_ablacoes`) | ✅ | 7 componentes tirados um por vez, 20 execuções cada: nenhum mudou o acerto de forma medível neste banco (intervalos de confiança de ±16 pp), com a tabela por modelo e componente |
 | F40.11 (`16_ablacoes_dificeis`) | 🟡 | Passou de 20 min; antes de parar mediu 4 configurações (completo 23/24, sem juiz de objetivo 23/24, sem verificação antes de encerrar 24/24, sem observações antigas 23/24) |
+
+**36.8 com modelos reais** (runner do PC, `noturno.yml` alvo `evolucao-skills`, run 48173201620;
+20 skills de `skills/`, bot GLM-5.3 Flash, proponente GPT-6 Astra, juiz Sonnet 5.5, todos pela
+GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o paralelo recusou
+(dashboard-author, prd-author, professional-loop, review-prompts, staged-deploy-author; meta
+≥ 5) e o paralelo foi 46% mais rápido nas 4 que os dois resolveram (meta ≥ 40%).
