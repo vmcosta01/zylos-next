@@ -85,12 +85,30 @@ pub struct Ideia {
 impl Ideia {
     /// Cada campo não vazio, de uma linha só (sem `\n`), com no máximo 200 caracteres.
     pub fn validar(&self) -> Result<(), String> {
-        todo!("T2")
+        for (nome, valor) in [
+            ("o quê", &self.o_que),
+            ("por quê", &self.por_que),
+            ("custo", &self.custo),
+        ] {
+            if valor.is_empty() {
+                return Err(format!("{nome}: vazio"));
+            }
+            if valor.contains('\n') {
+                return Err(format!("{nome}: mais de uma linha"));
+            }
+            if valor.chars().count() > 200 {
+                return Err(format!("{nome}: mais de 200 caracteres"));
+            }
+        }
+        Ok(())
     }
 
     /// As 3 linhas, como vão para o Victor: "O quê: ...\nPor quê: ...\nCusto: ...".
     pub fn texto(&self) -> String {
-        todo!("T2")
+        format!(
+            "O quê: {}\nPor quê: {}\nCusto: {}",
+            self.o_que, self.por_que, self.custo
+        )
     }
 }
 
@@ -573,5 +591,99 @@ mod testes_t5 {
                 .unwrap_or(false),
             "termina com Melhoria: id"
         );
+    }
+}
+
+#[cfg(test)]
+mod testes_t2 {
+    use super::*;
+
+    fn ideia_valida() -> Ideia {
+        Ideia {
+            o_que: "Nova função de busca".into(),
+            por_que: "Facilita achar melhorias".into(),
+            custo: "Cerca de dois dólares".into(),
+            aprovada: false,
+        }
+    }
+
+    #[test]
+    fn ideia_valida_passa() -> Result<(), String> {
+        ideia_valida().validar()
+    }
+
+    #[test]
+    fn campo_vazio_falha() -> Result<(), String> {
+        let casos = [
+            (
+                "o quê",
+                Ideia {
+                    o_que: String::new(),
+                    ..ideia_valida()
+                },
+            ),
+            (
+                "por quê",
+                Ideia {
+                    por_que: String::new(),
+                    ..ideia_valida()
+                },
+            ),
+            (
+                "custo",
+                Ideia {
+                    custo: String::new(),
+                    ..ideia_valida()
+                },
+            ),
+        ];
+        for (campo, i) in casos {
+            let e = i.validar().err().expect("campo vazio devia falhar");
+            assert!(e.contains(campo) && e.contains("vazio"), "{}", e);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn com_quebra_de_linha_falha() -> Result<(), String> {
+        let mut i = ideia_valida();
+        i.o_que = "duas\nlinhas".into();
+        let e = i.validar().err().expect("quebra de linha devia falhar");
+        assert!(
+            e.contains("o quê") && e.contains("mais de uma linha"),
+            "{}",
+            e
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn com_201_caracteres_falha() -> Result<(), String> {
+        let mut i = ideia_valida();
+        i.custo = "a".repeat(201);
+        let e = i.validar().err().expect("201 caracteres devia falhar");
+        assert!(
+            e.contains("custo") && e.contains("mais de 200 caracteres"),
+            "{}",
+            e
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn com_200_caracteres_passa() -> Result<(), String> {
+        let mut i = ideia_valida();
+        i.custo = "a".repeat(200);
+        i.validar()
+    }
+
+    #[test]
+    fn texto_tem_as_tres_linhas_na_ordem() {
+        let t = ideia_valida().texto();
+        let linhas: Vec<&str> = t.split('\n').collect();
+        assert_eq!(linhas.len(), 3);
+        assert_eq!(linhas[0], "O quê: Nova função de busca");
+        assert_eq!(linhas[1], "Por quê: Facilita achar melhorias");
+        assert_eq!(linhas[2], "Custo: Cerca de dois dólares");
     }
 }
