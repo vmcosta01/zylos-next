@@ -198,7 +198,7 @@ impl Backlog {
     /// Lê as propostas do caçador (`estado/cacador/propostas/<hash>/achado.json`, um
     /// `AchadoJulgado`) e acrescenta cada uma como melhoria pequena da fonte `Cacador`, com
     /// dor 60, o teste como arquivo novo em `<crate>/tests/cacador_<8 primeiros do hash>.rs` e
-    /// título "Falha em <arquivo>:<linha>". Devolve quantas entraram. Proposta ilegível é
+    /// título `Falha em <arquivo>:<linha>`. Devolve quantas entraram. Proposta ilegível é
     /// pulada.
     pub fn alimentar_do_cacador(&mut self, p: &Pastas, agora: DateTime<Utc>) -> usize {
         let propostas = crate::cacador::pasta_do_cacador(p).join("propostas");
