@@ -307,8 +307,8 @@ mod tests {
             },
         ];
         assert_eq!(
-            expandir("/sauda Victor", &cs).as_deref(),
-            Some("Diga oi para Victor")
+            expandir("/sauda Ana", &cs).as_deref(),
+            Some("Diga oi para Ana")
         );
         assert_eq!(
             expandir("/resumir isto aqui", &cs).as_deref(),
@@ -340,7 +340,7 @@ mod tests {
             Some("Custa $10 para Ana")
         );
         assert_eq!(expandir("/desconhecido x", &cs), None);
-        assert_eq!(expandir("sauda Victor", &cs), None);
+        assert_eq!(expandir("sauda Ana", &cs), None);
     }
 
     #[test]
