@@ -5,6 +5,7 @@
 //! parsing de mensagens inbound e envio de mensagens outbound.
 
 pub mod feishu;
+mod limite;
 pub mod wechat;
 
 use async_trait::async_trait;

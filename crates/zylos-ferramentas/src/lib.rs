@@ -17,6 +17,7 @@ pub mod codigo;
 pub mod computador;
 pub mod design;
 pub mod diff;
+pub(crate) mod corte;
 pub mod embutidas;
 pub mod fundo;
 pub mod grafo;

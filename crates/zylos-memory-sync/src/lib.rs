@@ -167,6 +167,9 @@ pub enum MemorySyncError {
     /// JSON serialization/deserialization error.
     #[error("Serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+    /// A stored row has a value that does not parse (operation type or date).
+    #[error("Invalid stored row: {0}")]
+    InvalidRow(String),
     /// Requested entry does not exist.
     #[error("Entry not found: {0}")]
     NotFound(String),
@@ -317,7 +320,7 @@ impl MemoryStore {
             .await?;
 
         match row {
-            Some(r) => Ok(Some(row_to_entry(&r))),
+            Some(r) => Ok(Some(row_to_entry(&r)?)),
             None => Ok(None),
         }
     }
@@ -379,7 +382,7 @@ impl MemoryStore {
         }
 
         let rows = query.fetch_all(&self.pool).await?;
-        Ok(rows.iter().map(row_to_entry).collect())
+        rows.iter().map(row_to_entry).collect()
     }
 
     /// Deletes a memory entry by namespace and key.
@@ -458,28 +461,28 @@ impl MemoryStore {
         query = query.bind(limit as i64);
 
         let rows = query.fetch_all(&self.pool).await?;
-        let ops = rows
-            .iter()
+        rows.iter()
             .map(|r| {
                 let op_type_str: String = r.get("op_type");
+                // Uma operação desconhecida não pode virar "upsert": aplicar isso no outro lado
+                // ressuscitaria uma memória apagada.
                 let op_type = match op_type_str.as_str() {
                     "upsert" => SyncOpType::Upsert,
                     "delete" => SyncOpType::Delete,
                     "touch" => SyncOpType::Touch,
-                    _ => SyncOpType::Upsert,
+                    outro => {
+                        return Err(MemorySyncError::InvalidRow(format!("op_type = {outro:?}")))
+                    }
                 };
-                SyncOp {
+                Ok(SyncOp {
                     op_id: r.get("op_id"),
                     entry_id: r.get("entry_id"),
                     op_type,
-                    timestamp: DateTime::parse_from_rfc3339(&r.get::<String, _>("timestamp"))
-                        .unwrap_or_else(|_| Utc::now().into())
-                        .with_timezone(&Utc),
+                    timestamp: data(r, "timestamp")?,
                     source_harness: r.get("source_harness"),
-                }
+                })
             })
-            .collect();
-        Ok(ops)
+            .collect()
     }
 
     /// Marks sync operations as applied up to the given op_id.
@@ -570,24 +573,30 @@ pub struct MemoryStats {
 // Helpers
 // ---------------------------------------------------------------------------
 
-fn row_to_entry(row: &SqliteRow) -> MemoryEntry {
+/// Required RFC 3339 column; an unreadable date is an error, not "now".
+fn data(row: &SqliteRow, col: &str) -> Result<DateTime<Utc>, MemorySyncError> {
+    let v: String = row.get(col);
+    DateTime::parse_from_rfc3339(&v)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|e| MemorySyncError::InvalidRow(format!("{col} = {v:?}: {e}")))
+}
+
+fn row_to_entry(row: &SqliteRow) -> Result<MemoryEntry, MemorySyncError> {
     let tags_str: String = row.get("tags");
-    let tags: Vec<String> = serde_json::from_str(&tags_str).unwrap_or_default();
+    let tags: Vec<String> = serde_json::from_str(&tags_str)?;
     let ttl: Option<i64> = row.get("ttl_seconds");
-    MemoryEntry {
+    Ok(MemoryEntry {
         id: row.get("id"),
         namespace: row.get("namespace"),
         key: row.get("key"),
         content: row.get("content"),
         content_type: row.get("content_type"),
         version: row.get::<i64, _>("version") as u64,
-        updated_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("updated_at"))
-            .unwrap_or_else(|_| Utc::now().into())
-            .with_timezone(&Utc),
+        updated_at: data(row, "updated_at")?,
         source_harness: row.get("source_harness"),
         tags,
         ttl_seconds: ttl.map(|t| t as u64),
-    }
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -639,6 +648,26 @@ mod tests {
         let retrieved = store.get("test-ns", "test-key").await.unwrap().unwrap();
         assert_eq!(retrieved.content, "test-content");
         assert_eq!(retrieved.version, 1);
+    }
+
+    #[tokio::test]
+    async fn operacao_desconhecida_nao_vira_upsert() {
+        let store = MemoryStore::open(":memory:").await.unwrap();
+        let entry = MemoryEntry::new("ns", "k", "c", "unit-test");
+        store
+            .record_sync_op(&entry.id, SyncOpType::Delete, "unit-test")
+            .await
+            .unwrap();
+        assert_eq!(
+            store.get_pending_ops(None, None, 10).await.unwrap().len(),
+            1
+        );
+        sqlx::query("UPDATE sync_ops SET op_type = 'xyz'")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let erro = store.get_pending_ops(None, None, 10).await.unwrap_err();
+        assert!(erro.to_string().contains("xyz"), "{erro}");
     }
 
     #[tokio::test]
