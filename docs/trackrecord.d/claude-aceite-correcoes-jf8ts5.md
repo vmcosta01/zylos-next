@@ -69,3 +69,76 @@ programa_sob_demanda_so_aparece_quando_a_execucao_pede` (mordida: sem o filtro, 
 de que a compactação podia esconder o programa de novo foi aceito e corrigido (estado
 `programa_ligado` na execução); os demais não se aplicavam (limiares não são configuráveis
 pelo operador).
+
+#### Benchmark do code mode com os 10 modelos da GhostCLI (2026-12-09)
+
+`11_codigo_modo`, 20 tarefas, 1 repetição, 3 modos (direto, programa sempre visível, sob demanda),
+cada modelo da lista atual da GhostCLI. Total de tokens de entrada das 20 tarefas:
+
+| Modelo | Direto (mil tokens) | Sempre | Sob demanda |
+|---|---|---|---|
+| claude-opus-5-5 | 604 | 273 (-55%) | 487 (-19%) |
+| claude-sonnet-5 | 1065 | 250 (-77%) | 356 (-67%) |
+| claude-sonnet-5-5 | 673 | 270 (-60%) | 381 (-43%) |
+| claude-fable-5.2 | 597 | 261 (-56%) | 423 (-29%) |
+| z-ai/glm-5.3 | 610 | 250 (-59%) | 319 (-48%) |
+| z-ai/glm-5.3-flash | 432 | 285 (-34%) | 449 (4%) |
+| tencent/Hy4-preview | 864 | 297 (-66%) | 522 (-40%) |
+| deepseek-ai/DeepSeek-V4.1-Flash-1017 | 640 | 264 (-59%) | 467 (-27%) |
+| XiaomiMiMo/MiMo-V2.6-Pro | 626 | 308 (-51%) | 424 (-32%) |
+| gpt-6-astra | 496 | 277 (-44%) | 379 (-24%) |
+
+Por grupo (variação contra o direto, mediana):
+
+| Modelo | Grupo | Acerto direto / sempre / sob demanda | Tokens sempre | Tokens sob demanda | Tempo sob demanda |
+|---|---|---|---|---|---|
+| claude-opus-5-5 | um passo | 5/5 / 5/5 / 5/5 | +15% | 0% | -15% |
+| claude-opus-5-5 | vários passos | 8/10 / 8/10 / 9/10 | +16% | +1% | +19% |
+| claude-opus-5-5 | dados grandes | 3/5 / 5/5 / 5/5 | -83% | -50% | -14% |
+| claude-sonnet-5 | um passo | 5/5 / 5/5 / 5/5 | +16% | +0% | -21% |
+| claude-sonnet-5 | vários passos | 7/10 / 10/10 / 10/10 | -16% | +0% | -4% |
+| claude-sonnet-5 | dados grandes | 4/5 / 5/5 / 5/5 | -83% | -56% | -34% |
+| claude-sonnet-5-5 | um passo | 5/5 / 5/5 / 5/5 | +15% | 0% | -2% |
+| claude-sonnet-5-5 | vários passos | 9/10 / 9/10 / 10/10 | +15% | -1% | +11% |
+| claude-sonnet-5-5 | dados grandes | 5/5 / 5/5 / 5/5 | -83% | -52% | +21% |
+| claude-fable-5.2 | um passo | 5/5 / 5/5 / 5/5 | +16% | +0% | -41% |
+| claude-fable-5.2 | vários passos | 9/10 / 9/10 / 10/10 | +13% | -1% | +2% |
+| claude-fable-5.2 | dados grandes | 4/5 / 5/5 / 4/5 | -83% | -62% | -39% |
+| z-ai/glm-5.3 | um passo | 5/5 / 5/5 / 5/5 | +17% | +0% | -52% |
+| z-ai/glm-5.3 | vários passos | 9/10 / 9/10 / 8/10 | -14% | -25% | -22% |
+| z-ai/glm-5.3 | dados grandes | 5/5 / 5/5 / 5/5 | -86% | -75% | -35% |
+| z-ai/glm-5.3-flash | um passo | 5/5 / 5/5 / 5/5 | +17% | +0% | +120% |
+| z-ai/glm-5.3-flash | vários passos | 8/10 / 10/10 / 9/10 | +18% | 0% | -6% |
+| z-ai/glm-5.3-flash | dados grandes | 4/5 / 5/5 / 5/5 | -54% | -24% | -49% |
+| tencent/Hy4-preview | um passo | 5/5 / 5/5 / 5/5 | +15% | 0% | -78% |
+| tencent/Hy4-preview | vários passos | 8/10 / 8/10 / 8/10 | +17% | +1% | +25% |
+| tencent/Hy4-preview | dados grandes | 4/5 / 5/5 / 5/5 | -69% | +2% | -11% |
+| deepseek-ai/DeepSeek-V4.1-Flash-1017 | um passo | 5/5 / 5/5 / 5/5 | +16% | +0% | +78% |
+| deepseek-ai/DeepSeek-V4.1-Flash-1017 | vários passos | 9/10 / 9/10 / 9/10 | +16% | +0% | -7% |
+| deepseek-ai/DeepSeek-V4.1-Flash-1017 | dados grandes | 5/5 / 5/5 / 5/5 | -89% | -20% | -71% |
+| XiaomiMiMo/MiMo-V2.6-Pro | um passo | 5/5 / 5/5 / 5/5 | +16% | +0% | -10% |
+| XiaomiMiMo/MiMo-V2.6-Pro | vários passos | 7/10 / 9/10 / 9/10 | +55% | +36% | +2% |
+| XiaomiMiMo/MiMo-V2.6-Pro | dados grandes | 4/5 / 5/5 / 5/5 | -83% | -64% | -34% |
+| gpt-6-astra | um passo | 5/5 / 5/5 / 5/5 | +16% | 0% | +108% |
+| gpt-6-astra | vários passos | 8/10 / 8/10 / 9/10 | -20% | +0% | +104% |
+| gpt-6-astra | dados grandes | 5/5 / 5/5 / 5/5 | -82% | -48% | -8% |
+
+claude-opus-5-5: acerto direto 16/20, sempre 18/20, sob demanda 19/20
+claude-sonnet-5: acerto direto 16/20, sempre 20/20, sob demanda 20/20
+claude-sonnet-5-5: acerto direto 19/20, sempre 19/20, sob demanda 20/20
+claude-fable-5.2: acerto direto 18/20, sempre 19/20, sob demanda 19/20
+z-ai/glm-5.3: acerto direto 19/20, sempre 19/20, sob demanda 18/20
+z-ai/glm-5.3-flash: acerto direto 17/20, sempre 20/20, sob demanda 19/20
+tencent/Hy4-preview: acerto direto 17/20, sempre 18/20, sob demanda 18/20
+deepseek-ai/DeepSeek-V4.1-Flash-1017: acerto direto 19/20, sempre 19/20, sob demanda 19/20
+XiaomiMiMo/MiMo-V2.6-Pro: acerto direto 16/20, sempre 19/20, sob demanda 19/20
+gpt-6-astra: acerto direto 18/20, sempre 18/20, sob demanda 19/20
+
+**Leitura:** o sob demanda cumpre o que prometeu nas tarefas de um passo (0% contra +15% do
+sempre, em todos os modelos) e empata nas de vários passos, mas **nas de dados grandes deixa
+muito na mesa**: o sempre economiza de 54% a 89%, o sob demanda de 20% a 75% (o Hy4 até gasta
++2%), porque só liga depois de ler a primeira página grande, que continua no contexto nas voltas
+seguintes. Somando as 20 tarefas, o sempre gastou menos que o sob demanda em todos os 10 modelos
+(−34% a −77% contra +4% a −67%). Com esta mistura de tarefas, o ganho de ~1.000 tokens por
+tarefa simples não paga os 20 a 60 mil a mais de cada tarefa de dados grandes. Decisão aberta
+para o dono (ver o PR).
