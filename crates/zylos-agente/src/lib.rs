@@ -2189,15 +2189,15 @@ impl Agente {
             self.compactar_observacoes(e);
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
-            // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
-            economia::encurtar_resultados_antigos(&mut e.mensagens);
-            let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
-            let nomes = economia::NomesCurtos::aplicar(&mut definicoes);
-            // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
-            definicoes.extend(cliente::definicoes(e));
             // F41: `inicio_turno` (só contexto, não barra).
             self.ganchos_contexto(e, zylos_ganchos::Evento::InicioTurno)
                 .await;
+            // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
+            economia::encurtar_resultados_antigos(&mut e.mensagens);
+            let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
+            let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
+            // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
+            definicoes.extend(cliente::definicoes(e));
 
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));

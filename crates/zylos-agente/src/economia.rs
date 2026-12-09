@@ -261,17 +261,29 @@ pub struct NomesCurtos {
 impl NomesCurtos {
     /// Encurta, no lugar, os nomes sem ambiguidade e guarda a tradução.
     pub fn aplicar(defs: &mut [DefinicaoFerramenta]) -> Self {
+        let todas = defs.to_vec();
+        Self::aplicar_entre(defs, &todas)
+    }
+
+    /// Como [`aplicar`](Self::aplicar), mas o nome curto precisa ser único entre `todas` (as
+    /// ferramentas do bot, abertas ou não): assim "web.ler" escrito por inteiro nunca cai
+    /// num "ler" que é outra ferramenta.
+    pub fn aplicar_entre(defs: &mut [DefinicaoFerramenta], todas: &[DefinicaoFerramenta]) -> Self {
         let mut n = NomesCurtos::default();
         if !ligada() {
             return n;
         }
         let ultimo = |s: &str| s.rsplit_once('.').map_or(s, |(_, u)| u).to_string();
+        // Todos os nomes conhecidos: os do bot e os desta volta (como `ferramentas.abrir`).
+        let longos: std::collections::HashSet<String> = todas
+            .iter()
+            .chain(defs.iter())
+            .map(|d| d.nome.clone())
+            .collect();
         let mut contagem: std::collections::HashMap<String, usize> = Default::default();
-        for d in defs.iter() {
-            *contagem.entry(ultimo(&d.nome)).or_default() += 1;
+        for nome in &longos {
+            *contagem.entry(ultimo(nome)).or_default() += 1;
         }
-        let longos: std::collections::HashSet<String> =
-            defs.iter().map(|d| d.nome.clone()).collect();
         for d in defs.iter_mut() {
             let curto = ultimo(&d.nome);
             // Único entre os curtos e sem colidir com um nome inteiro de outra ferramenta.
@@ -464,6 +476,19 @@ mod tests {
         }];
         n.devolver(&mut ch);
         assert_eq!(ch[0].nome, "matematica.calcular");
+    }
+
+    #[test]
+    fn nome_curto_conta_as_ferramentas_fechadas() {
+        let todas = vec![
+            def("arquivos.ler"),
+            def("web.ler"),
+            def("matematica.calcular"),
+        ];
+        let mut volta = vec![def("arquivos.ler"), def("matematica.calcular")];
+        NomesCurtos::aplicar_entre(&mut volta, &todas);
+        let nomes: Vec<_> = volta.iter().map(|d| d.nome.as_str()).collect();
+        assert_eq!(nomes, vec!["arquivos.ler", "calcular"]);
     }
 
     #[test]
