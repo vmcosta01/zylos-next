@@ -729,7 +729,15 @@ pub async fn conversar(
     cliente: &reqwest::Client,
     p: PedidoConversa<'_>,
 ) -> Result<RespostaConversa, ErroProvedor> {
-    let (url, cab, corpo) = montar_conversa(&p)?;
+    let (url, cab, mut corpo) = montar_conversa(&p)?;
+    // Stream só onde a ficha diz que aceita: atrás do Cloudflare, resposta sem stream que
+    // passa de ~100 s cai com 502 (ver `crate::sse`).
+    let em_stream =
+        p.provedor.lingua == Lingua::OpenaiChat && p.provedor.suporta_streaming == Some(true);
+    if em_stream {
+        corpo["stream"] = json!(true);
+        corpo["stream_options"] = json!({"include_usage": true});
+    }
     let cliente = cliente_da_ficha(cliente, p.provedor).await?;
     let resp = cliente
         .post(&url)
@@ -754,8 +762,12 @@ pub async fn conversar(
     }
     // A chave nunca sai: tirada do texto antes de qualquer leitura.
     let limpo = sem_chave(&texto, p.chave);
-    let v: Value =
-        serde_json::from_str(&limpo).map_err(|_| estranha("a resposta do provedor não é JSON"))?;
+    // Em stream o corpo é SSE; se o provedor ignorar o pedido e mandar JSON, lê como sempre.
+    let v: Value = match serde_json::from_str(&limpo) {
+        Ok(v) => v,
+        Err(_) if em_stream => crate::sse::juntar_sse_openai(&limpo).map_err(estranha)?,
+        Err(_) => return Err(estranha("a resposta do provedor não é JSON")),
+    };
     extrair_conversa(p.provedor.lingua, &v)
 }
 
