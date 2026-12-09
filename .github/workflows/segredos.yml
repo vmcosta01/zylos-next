@@ -1,0 +1,59 @@
+name: Segredos
+
+# Procura chaves, senhas e tokens vazados com o gitleaks (https://github.com/gitleaks/gitleaks).
+# O repositório é público: a saída usa --redact, então nenhum valor achado aparece no log.
+# Roda só em máquina da nuvem (ubuntu-latest), nunca no runner do PC.
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+  # Varredura do histórico inteiro uma vez por semana (segunda, 06:17 UTC) e sob pedido:
+  # pega o que um force-push ou o primeiro push deixariam de fora.
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: segredos-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSAO: "8.30.1"
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+jobs:
+  gitleaks:
+    name: Varredura de segredos (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Baixar e conferir o gitleaks
+        run: |
+          curl -sSfL -o gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSAO}/gitleaks_${GITLEAKS_VERSAO}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tgz" | sha256sum -c -
+          tar xzf gitleaks.tgz gitleaks
+          rm gitleaks.tgz
+      - name: Arquivos atuais
+        run: ./gitleaks dir . --config .gitleaks.toml --redact --no-banner --exit-code 1
+      - name: Commits novos do PR
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="${BASE_SHA}..${HEAD_SHA}"
+      - name: Commits novos do push
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && !github.event.forced
+        env:
+          ANTES: ${{ github.event.before }}
+          DEPOIS: ${{ github.sha }}
+        run: ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 1 --log-opts="${ANTES}..${DEPOIS}"
+      - name: Histórico inteiro
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.event.before == '0000000000000000000000000000000000000000' || github.event.forced))
+        run: ./gitleaks git . --config .gitleaks.toml --redact --no-banner --exit-code 1
