@@ -8,6 +8,7 @@ Commands:
   logout      Apaga o token guardado pelo login
   sessao      Sessões portáteis: listar, renomear, exportar, importar e link zylos://
   canais      Telegram e links de aprovação: vincular a conta do canal a você
+  aprovacoes  Aprovações assinadas com a chave deste computador (F39.48)
   agent       Manage agents
   task        Manage tasks
   config      Show or validate configuration
