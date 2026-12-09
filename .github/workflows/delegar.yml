@@ -173,7 +173,8 @@ jobs:
           case "${RUNNER_NAME:-}" in
             *-2) PROPRIA="$CHAVE_2" ;;
             *-3) PROPRIA="$CHAVE_3" ;;
-            *-4) PROPRIA="$CHAVE_4" ;;
+            # Sem chave _4, o runner 4 divide a _2 (runners 1 e 3 ficam na principal).
+            *-4) PROPRIA="${CHAVE_4:-$CHAVE_2}" ;;
           esac
           if [ -n "$PROPRIA" ]; then CHAVE="$PROPRIA"; echo "usando a chave própria deste runner"; fi
           CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
