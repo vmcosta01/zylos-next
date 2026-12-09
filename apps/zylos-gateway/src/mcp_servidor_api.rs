@@ -1562,14 +1562,7 @@ fn token_fixo_ok(cab: &HeaderMap) -> bool {
         .or_else(|| cab.get("authorization"))
         .and_then(|v| v.to_str().ok())
         .map(|v| v.strip_prefix("Bearer ").unwrap_or(v));
-    veio.is_some_and(|t| {
-        // Comparação em tempo constante.
-        t.len() == esperado.len()
-            && t.bytes()
-                .zip(esperado.bytes())
-                .fold(0u8, |a, (x, y)| a | (x ^ y))
-                == 0
-    })
+    veio.is_some_and(|t| crate::tempo_constante::iguais(t.as_bytes(), esperado.as_bytes()))
 }
 
 /// Política do operador para o servidor MCP (`ZYLOS_MCP_POLITICA`, arquivo TOML). Lida a

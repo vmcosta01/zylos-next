@@ -93,7 +93,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F40 Papers de harness | 13 | 9 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 🟡 | #205 (plano), #207 |
-| **Total** | **501** | **195** | | |
+| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 0 | ❌ | #222 (plano) |
+| F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 0 | ❌ | #223 (plano) |
+| **Total** | **530** | **195** | | |
 
 ---
 
@@ -906,6 +908,49 @@ Aprovada pelo Victor em 2026-12-08 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 42.15 | Lista de conversas com filtro por estado e concluídas escondidas | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
 | 42.16 | Horários no fuso da pessoa | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
 | 42.17 | Lições da construção para o próprio zylos | 🟡 | #207 | ver log de 2026-12-08 (F42) | revisão por outro modelo via GhostCLI; falta execução real |
+
+### F43 — Pedidos vindos do GitHub e laço noturno de experimentos
+
+Aprovada pelo Victor em 2026-12-09 (17 itens). Plano: `docs/PLANO-100.md`, seção F43 (#222). Análise: `docs/reverse-engineering/dsh-superagent-karpathy-loop-2026-12-09.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 43.1 | Pedidos vindos do GitHub: o gateway consulta issues e comentários do repositóri… | ❌ | — | — | — |
+| 43.2 | Lista de quem pode pedir, por lugar (repositório, chat do Telegram, mensagem di… | ❌ | — | — | — |
+| 43.3 | Texto citado ou encaminhado não vale como pedido; imagem só se veio na própria… | ❌ | — | — | — |
+| 43.4 | Credenciais isoladas para o agente: invólucro de `gh`/`git` preso ao repositóri… | ❌ | — | — | — |
+| 43.5 | Modo desligado / observar / automático para trabalho inferido (proativo), começ… | ❌ | — | — | — |
+| 43.6 | Cada tarefa guarda a regra que a autorizou; quando a regra muda, a permissão é… | ❌ | — | — | — |
+| 43.7 | Uma vaga de agente sempre livre para mensagem de pessoa (limite de paralelos +… | ❌ | — | — | — |
+| 43.8 | Nota "confira o que já foi feito (git, PR) antes de repetir" injetada na retoma… | ❌ | — | — | — |
+| 43.9 | Prazo na triagem de pedidos: travou, volta para a fila até 2 vezes, depois apar… | ❌ | — | — | — |
+| 43.10 | Motivo da parada por tarefa: espera resposta, espera revisão, bloqueada, falhou… | ❌ | — | — | — |
+| 43.11 | Tela única "o que precisa de você": respostas pendentes, PRs para revisar, falh… | ❌ | — | — | — |
+| 43.12 | Avisos agrupados por assunto (o novo substitui o anterior não lido) e "PR abert… | ❌ | — | — | — |
+| 43.13 | Detector de "sem saldo no modelo": o cartão mostra "esperando saldo desde HH:MM… | ❌ | — | — | — |
+| 43.14 | Laço noturno de experimentos sobre código com nota medida (generaliza o laço da… | ❌ | — | — | — |
+| 43.15 | Arquivos que o laço pode mexer declarados (reaproveita 36.7) e comando de mediç… | ❌ | — | — | — |
+| 43.16 | Regra de simplicidade no portão: ganho pesado contra linhas adicionadas; mesma… | ❌ | — | — | — |
+| 43.17 | Laço de fora que percebe quando o de dentro empacou (ideias repetidas, rodadas… | ❌ | — | — | — |
+
+### F44 — Contexto pesquisável, escrita de skills e portão anti-sorte
+
+Aprovada pelo Victor em 2026-12-09 (12 itens). Plano: `docs/PLANO-100.md`, seção F44 (#223). Análise: `docs/reverse-engineering/context-mode-skills-guias-2026-12-09.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 44.1 | `contexto.buscar`: depósitos do CCR, textos podados (F39.18) e páginas lidas in… | ❌ | — | — | — |
+| 44.2 | Trecho literal pela intenção: saída > 16 KB mostra também 1-3 blocos inteiros q… | ❌ | — | — | — |
+| 44.3 | Fatiamento por estrutura (amplia o 22.4): pedaços ≤ 4 KB, Markdown não cruza tí… | ❌ | — | — | — |
+| 44.4 | Resumo de forma para JSON e log grandes (modo do CCR, é como se faz o F39.22):… | ❌ | — | — | — |
+| 44.5 | Estado de 2 KB na compactação, sem modelo (detalha o C10): último pedido, erros… | ❌ | — | — | — |
+| 44.6 | Lembrança empurrada: depois da compactação, cada pedido novo busca (44.1) no hi… | ❌ | — | — | — |
+| 44.7 | Economia por ferramenta e subagente: bytes produzidos, bytes enviados, diferenç… | ❌ | — | — | — |
+| 44.8 | Aposta perdida: se o modelo paginou uma saída compactada, a próxima leitura igu… | ❌ | — | — | — |
+| 44.9 | Lint de escrita de skills no `zylos-skills`: regras invioláveis no topo, autoco… | ❌ | — | — | — |
+| 44.10 | Formato fixo do conselho da 34.11: revisores com papéis fixos e citação exata,… | ❌ | — | — | — |
+| 44.11 | Resumo "o que precisa de mim" em três listas (formato do 31.6 e da tela 43.11):… | ❌ | — | — | — |
+| 44.12 | Portão anti-sorte nos laços de melhoria (F33, 34.18, F36, 43.14): fatia selada… | ❌ | — | — | — |
 
 ---
 
@@ -2712,3 +2757,27 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 ≥ 5) e o paralelo foi 46% mais rápido nas 4 que os dois resolveram (meta ≥ 40%).
 
 - 2026-12-09: CI "Test Suite" caiu em `zylos-ganchos::aprovacoes::copia_mexida_a_mao_nao_vale` (fora deste PR): o teste trocava "um" no arquivo inteiro e, quando a pasta temporária sorteada tinha "um" no nome, mudava também o caminho. Corrigido trocando só o nome dentro do texto guardado.
+
+### 2026-12-09 — Desembaraço, lote 1: código repetido junto e leituras de banco que não escondem erro (PR #221)
+
+| Item | O que foi feito | Status | Evidência |
+|---|---|---|---|
+| C9 tempo constante | 12 cópias da comparação de segredos no gateway viram `tempo_constante::iguais` | ✅ | `cargo test -p zylos-gateway --lib tempo_constante` |
+| C9 limite de canal | `RateLimiter` de Feishu e WeChat vira `channels/limite.rs` (com o nome do provedor) | ✅ | `cargo test -p zylos-router --lib channels` |
+| C8 prazo de aprovação | `is_expired` compara instantes, não texto RFC3339; prazo ilegível = vencido | ✅ | `cargo test -p zylos-approval vencimento_compara_instantes_e_nao_texto` |
+| C8 leituras de banco | goals, swarm, browser-takeover, personalities, memory-sync e agent-shield falham com o valor ruim em vez de um padrão silencioso; mods avisa estado ilegível. Defeitos achados: auditoria do agent-shield lia todo evento como `scan_completed` (CamelCase vs snake_case); memory-sync transformava operação desconhecida em `upsert` | ✅ | `cargo test -p zylos-goals -p zylos-swarm-orchestrator -p zylos-memory-sync -p zylos-agent-shield -p zylos-mods` |
+| C9 cortes UTF-8 | 7 cópias em zylos-ferramentas viram `corte::{inicio, fim, truncar_bytes}` | ✅ | `cargo test -p zylos-ferramentas --lib corte` |
+| Sobras | `SandboxState.fuel_remaining` e `PlanFirstGate.pending_index` (gravados, nunca lidos) | ✅ | `cargo test -p zylos-sandbox -p zylos-personalities --lib` |
+| Fica para depois | `NetworkPolicy` (sandbox wasm), `allowed_patterns` (webmcp), `plan_ttl_secs`: promessas não cumpridas, pedem decisão | 🟡 | — |
+
+### 2026-12-09 — F43 (plano): pedidos vindos do GitHub (dsh-superagent) e laço noturno de experimentos (Karpathy loop) (PR #222)
+
+- ✅ Análise do código de deepseek-ai/dsh-superagent-prototype e karpathy/autoresearch, comparada com o código do zylos no master (800fd47): `docs/reverse-engineering/dsh-superagent-karpathy-loop-2026-12-09.md`. Leitura por GPTAstra e GLM-5.3, revisão por Opus 5.5 (todos via GhostCLI).
+- ✅ F43 aprovada pelo Victor em 2026-12-09 (17 itens). Seção F43 adicionada ao `docs/PLANO-100.md`.
+- Itens 43.1-43.17: ❌ não iniciados.
+
+### 2026-12-09 — F44 (plano): contexto pesquisável (context-mode), escrita de skills e portão anti-sorte (PR #223)
+
+- ✅ Análise do código de mksglu/context-mode, das skills hook-master e follow-up-master, do guia Team Folder e do checklist dos 7 testes, comparada com o master (800fd47) e os PRs #171 e #222: `docs/reverse-engineering/context-mode-skills-guias-2026-12-09.md`. Leitura por GPTAstra e GLM-5.3, revisão por Opus 5.5 e GLM-5.3 (todos via GhostCLI).
+- ✅ F44 aprovada pelo Victor em 2026-12-09 (12 itens). Seção F44 adicionada ao `docs/PLANO-100.md`.
+- Itens 44.1-44.12: ❌ não iniciados.

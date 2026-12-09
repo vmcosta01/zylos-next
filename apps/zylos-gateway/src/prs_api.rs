@@ -54,11 +54,6 @@ fn segredo_janela() -> Option<&'static str> {
     SEGREDO_JANELA.get().and_then(|s| s.as_deref())
 }
 
-/// Compara sem parar no primeiro byte diferente (o tempo não entrega o prefixo certo).
-fn iguais_tempo_constante(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 /// Forja e clone da fila de PRs, para a trilha D abrir PRs. `None` se a fila não está
 /// configurada (`<dados>/prs/config.json`); `Some(Err)` se está mas falta token ou o arquivo é inválido.
 pub fn forja_e_git() -> Option<Result<(zylos_prs::forja::Github, zylos_prs::git::GitLocal), String>>
@@ -356,7 +351,7 @@ async fn rota_sim_janela(
         .get("x-zylos-janela")
         .map(|v| v.as_bytes())
         .unwrap_or_default();
-    if !iguais_tempo_constante(segredo.as_bytes(), recebido) {
+    if !crate::tempo_constante::iguais(segredo.as_bytes(), recebido) {
         return recusa();
     }
     (
@@ -581,15 +576,6 @@ mod tests {
         assert_eq!(titulo_limpo("a\nb\u{1b}[31m"), "ab[31m");
         assert_eq!(titulo_limpo(&"x".repeat(130)).chars().count(), 121);
         assert_eq!(titulo_limpo("  ok "), "ok");
-    }
-
-    #[test]
-    fn tempo_constante() {
-        assert!(iguais_tempo_constante(b"abc", b"abc"));
-        assert!(iguais_tempo_constante(b"", b""));
-        assert!(!iguais_tempo_constante(b"abc", b"abd"));
-        assert!(!iguais_tempo_constante(b"abc", b"ab"));
-        assert!(!iguais_tempo_constante(b"", b"a"));
     }
 
     #[tokio::test]

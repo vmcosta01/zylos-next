@@ -39,23 +39,14 @@ pub(crate) struct Rodou {
 }
 
 fn cortar_inicio(t: &str) -> String {
-    let n = t.chars().count();
-    if n <= MAX_SAIDA {
-        return t.to_string();
-    }
-    let mut s: String = t.chars().take(MAX_SAIDA).collect();
-    s.push_str(&format!("\n[cortado: {n} caracteres]"));
-    s
+    crate::corte::inicio(t, MAX_SAIDA, |n| format!("\n[cortado: {n} caracteres]"))
 }
 
 /// Guarda o fim (onde ficam as falhas dos testes).
 fn cortar_fim(t: &str) -> String {
-    let n = t.chars().count();
-    if n <= MAX_SAIDA {
-        return t.to_string();
-    }
-    let s: String = t.chars().skip(n - MAX_SAIDA).collect();
-    format!("[cortado: {n} caracteres; este é o fim]\n{s}")
+    crate::corte::fim(t, MAX_SAIDA, |n| {
+        format!("[cortado: {n} caracteres; este é o fim]\n")
+    })
 }
 
 pub(crate) async fn rodar(

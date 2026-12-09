@@ -4,6 +4,7 @@
 //! callbacks, and outbound messaging for the Feishu/Lark platform. Supports
 //! HITL approval escalation via native Feishu approval instances.
 
+use super::limite::RateLimiter;
 use super::{ChannelAdapter, ChannelError, InboundMessage, MessageContent, OutboundMessage};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -22,39 +23,6 @@ pub struct FeishuConfig {
     pub encrypt_key: Option<String>,
     /// Max messages per second
     pub max_rps: u32,
-}
-
-/// Rate limiter shared across requests
-struct RateLimiter {
-    max_rps: u32,
-    sent_in_window: u32,
-    window_start: i64,
-}
-
-impl RateLimiter {
-    fn new(max_rps: u32) -> Self {
-        Self {
-            max_rps,
-            sent_in_window: 0,
-            window_start: chrono::Utc::now().timestamp(),
-        }
-    }
-
-    fn check(&mut self) -> Result<(), ChannelError> {
-        let now = chrono::Utc::now().timestamp();
-        if now - self.window_start >= 1 {
-            self.sent_in_window = 0;
-            self.window_start = now;
-        }
-        if self.sent_in_window >= self.max_rps {
-            return Err(ChannelError::RateLimited {
-                provider: "feishu".to_string(),
-                retry_after: 1,
-            });
-        }
-        self.sent_in_window += 1;
-        Ok(())
-    }
 }
 
 /// Feishu event subscription v2.0 schema
@@ -114,7 +82,7 @@ impl FeishuAdapter {
         Self {
             config,
             client: reqwest::Client::new(),
-            rate_limiter: Arc::new(Mutex::new(RateLimiter::new(max_rps))),
+            rate_limiter: Arc::new(Mutex::new(RateLimiter::new("feishu", max_rps))),
             access_token: Arc::new(Mutex::new(None)),
         }
     }

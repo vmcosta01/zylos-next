@@ -366,6 +366,9 @@ pub enum SwarmError {
     /// Wraps a serde_json serialization/deserialization error.
     #[error("Serialization error: {0}")]
     Serialization(#[from] serde_json::Error),
+    /// A stored row has a value that does not parse (state, priority or date).
+    #[error("Invalid stored row: {0}")]
+    InvalidRow(String),
     /// A referenced task does not exist in the store.
     #[error("Task not found: {0}")]
     TaskNotFound(String),
@@ -517,7 +520,7 @@ impl SwarmOrchestrator {
             .fetch_optional(&self.pool)
             .await?;
         match row {
-            Some(r) => Ok(Some(row_to_task(&r))),
+            Some(r) => Ok(Some(row_to_task(&r)?)),
             None => Ok(None),
         }
     }
@@ -617,7 +620,7 @@ impl SwarmOrchestrator {
         }
 
         let rows = query.fetch_all(&self.pool).await?;
-        Ok(rows.iter().map(row_to_task).collect())
+        rows.iter().map(row_to_task).collect()
     }
 
     // -- State Transitions --
@@ -855,7 +858,7 @@ impl SwarmOrchestrator {
             .fetch_optional(&self.pool)
             .await?;
         match row {
-            Some(r) => Ok(Some(row_to_agent(&r))),
+            Some(r) => Ok(Some(row_to_agent(&r)?)),
             None => Ok(None),
         }
     }
@@ -865,7 +868,7 @@ impl SwarmOrchestrator {
         let rows = sqlx::query("SELECT * FROM swarm_agents ORDER BY name")
             .fetch_all(&self.pool)
             .await?;
-        Ok(rows.iter().map(row_to_agent).collect())
+        rows.iter().map(row_to_agent).collect()
     }
 
     /// Updates agent heartbeat timestamp.
@@ -1022,7 +1025,7 @@ impl SwarmOrchestrator {
         )
         .fetch_all(&self.pool)
         .await?;
-        Ok(rows.iter().map(row_to_task).collect())
+        rows.iter().map(row_to_task).collect()
     }
 
     // -- Stats --
@@ -1146,7 +1149,26 @@ fn build_dependency_graph(tasks: &[Task]) -> DiGraph<TaskId, ()> {
     graph
 }
 
-fn row_to_task(row: &sqlx::sqlite::SqliteRow) -> Task {
+/// Required RFC 3339 column; an unreadable date is an error, not "now".
+fn data(row: &sqlx::sqlite::SqliteRow, col: &str) -> Result<DateTime<Utc>, SwarmError> {
+    let v: String = row.get(col);
+    DateTime::parse_from_rfc3339(&v)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|e| SwarmError::InvalidRow(format!("{col} = {v:?}: {e}")))
+}
+
+/// Optional RFC 3339 column.
+fn data_opcional(
+    row: &sqlx::sqlite::SqliteRow,
+    col: &str,
+) -> Result<Option<DateTime<Utc>>, SwarmError> {
+    match row.get::<Option<String>, _>(col) {
+        Some(_) => data(row, col).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn row_to_task(row: &sqlx::sqlite::SqliteRow) -> Result<Task, SwarmError> {
     let deps_str: String = row.get("dependencies");
     let caps_str: String = row.get("required_capabilities");
     let payload_str: String = row.get("payload");
@@ -1155,63 +1177,52 @@ fn row_to_task(row: &sqlx::sqlite::SqliteRow) -> Task {
     let state_str: String = row.get("state");
     let priority_int: i32 = row.get("priority");
 
-    Task {
+    Ok(Task {
         id: row.get("id"),
         name: row.get("name"),
         description: row.get("description"),
-        state: TaskState::from_str(&state_str).unwrap_or(TaskState::Pending),
+        state: TaskState::from_str(&state_str).map_err(SwarmError::InvalidRow)?,
         priority: match priority_int {
             0 => Priority::Low,
+            1 => Priority::Normal,
             2 => Priority::High,
             3 => Priority::Critical,
-            _ => Priority::Normal,
+            p => return Err(SwarmError::InvalidRow(format!("priority = {p}"))),
         },
-        dependencies: serde_json::from_str(&deps_str).unwrap_or_default(),
+        dependencies: serde_json::from_str(&deps_str)?,
         assigned_agent: row.get("assigned_agent"),
-        required_capabilities: serde_json::from_str(&caps_str).unwrap_or_default(),
+        required_capabilities: serde_json::from_str(&caps_str)?,
         max_retries: row.get::<i32, _>("max_retries") as u32,
         retry_count: row.get::<i32, _>("retry_count") as u32,
         timeout_seconds: row
             .get::<Option<i64>, _>("timeout_seconds")
             .map(|t| t as u64),
-        payload: serde_json::from_str(&payload_str).unwrap_or(serde_json::Value::Null),
-        result: result_str.and_then(|s| serde_json::from_str(&s).ok()),
+        payload: serde_json::from_str(&payload_str)?,
+        result: result_str.map(|s| serde_json::from_str(&s)).transpose()?,
         error: row.get("error"),
-        created_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("created_at"))
-            .unwrap_or_else(|_| Utc::now().into())
-            .with_timezone(&Utc),
-        updated_at: DateTime::parse_from_rfc3339(&row.get::<String, _>("updated_at"))
-            .unwrap_or_else(|_| Utc::now().into())
-            .with_timezone(&Utc),
-        started_at: row
-            .get::<Option<String>, _>("started_at")
-            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
-            .map(|dt| dt.with_timezone(&Utc)),
-        completed_at: row
-            .get::<Option<String>, _>("completed_at")
-            .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
-            .map(|dt| dt.with_timezone(&Utc)),
+        created_at: data(row, "created_at")?,
+        updated_at: data(row, "updated_at")?,
+        started_at: data_opcional(row, "started_at")?,
+        completed_at: data_opcional(row, "completed_at")?,
         parent_id: row.get("parent_id"),
-        tags: serde_json::from_str(&tags_str).unwrap_or_default(),
-    }
+        tags: serde_json::from_str(&tags_str)?,
+    })
 }
 
-fn row_to_agent(row: &sqlx::sqlite::SqliteRow) -> SwarmAgent {
+fn row_to_agent(row: &sqlx::sqlite::SqliteRow) -> Result<SwarmAgent, SwarmError> {
     let caps_str: String = row.get("capabilities");
     let meta_str: String = row.get("metadata");
 
-    SwarmAgent {
+    Ok(SwarmAgent {
         id: row.get("id"),
         name: row.get("name"),
-        capabilities: serde_json::from_str(&caps_str).unwrap_or_default(),
+        capabilities: serde_json::from_str(&caps_str)?,
         max_concurrent_tasks: row.get::<i32, _>("max_concurrent_tasks") as usize,
         current_load: row.get::<i32, _>("current_load") as usize,
         active: row.get::<i32, _>("active") != 0,
-        last_heartbeat: DateTime::parse_from_rfc3339(&row.get::<String, _>("last_heartbeat"))
-            .unwrap_or_else(|_| Utc::now().into())
-            .with_timezone(&Utc),
-        metadata: serde_json::from_str(&meta_str).unwrap_or_default(),
-    }
+        last_heartbeat: data(row, "last_heartbeat")?,
+        metadata: serde_json::from_str(&meta_str)?,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -1238,6 +1249,20 @@ mod tests {
         let retrieved = orch.get_task(&task.id).await.unwrap().unwrap();
         assert_eq!(retrieved.name, "Build frontend");
         assert_eq!(retrieved.state, TaskState::Pending);
+    }
+
+    #[tokio::test]
+    async fn linha_com_estado_invalido_vira_erro() {
+        let orch = test_orchestrator().await;
+        let task = Task::new("t", "d");
+        orch.add_task(&task).await.unwrap();
+        sqlx::query("UPDATE swarm_tasks SET state = 'xyz' WHERE id = ?")
+            .bind(&task.id)
+            .execute(&orch.pool)
+            .await
+            .unwrap();
+        let erro = orch.get_task(&task.id).await.unwrap_err().to_string();
+        assert!(erro.contains("xyz"), "{erro}");
     }
 
     #[tokio::test]

@@ -843,9 +843,20 @@ pub struct DashboardSummary {
 // Row mapping helpers
 // ---------------------------------------------------------------------------
 
+/// Valor da coluna `i` que não se deixa ler vira erro da linha, em vez de um padrão silencioso
+/// (um status inválido no banco não pode virar "rascunho" sem ninguém saber).
+fn campo<T, E>(i: usize, r: Result<T, E>) -> Result<T, rusqlite::Error>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    r.map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
 fn row_to_goal(row: &rusqlite::Row) -> Result<Goal, rusqlite::Error> {
     let tags_raw: String = row.get(10)?;
-    let tags: Vec<String> = serde_json::from_str(&tags_raw).unwrap_or_default();
+    let tags: Vec<String> = campo(10, serde_json::from_str(&tags_raw))?;
     let due_raw: Option<String> = row.get(8)?;
     let due_date = due_raw
         .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
@@ -855,13 +866,11 @@ fn row_to_goal(row: &rusqlite::Row) -> Result<Goal, rusqlite::Error> {
         title: row.get(1)?,
         description: row.get(2)?,
         owner: row.get(3)?,
-        status: GoalStatus::from_str(&row.get::<_, String>(4)?).unwrap_or(GoalStatus::Draft),
-        priority: Priority::from_str(&row.get::<_, String>(5)?).unwrap_or(Priority::Medium),
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(6)?)
-            .unwrap_or_default()
+        status: campo(4, GoalStatus::from_str(&row.get::<_, String>(4)?))?,
+        priority: campo(5, Priority::from_str(&row.get::<_, String>(5)?))?,
+        created_at: campo(6, DateTime::parse_from_rfc3339(&row.get::<_, String>(6)?))?
             .with_timezone(&Utc),
-        updated_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?)
-            .unwrap_or_default()
+        updated_at: campo(7, DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?))?
             .with_timezone(&Utc),
         due_date,
         parent_goal_id: row.get(9)?,
@@ -874,16 +883,14 @@ fn row_to_kr(row: &rusqlite::Row) -> Result<KeyResult, rusqlite::Error> {
         id: row.get(0)?,
         goal_id: row.get(1)?,
         title: row.get(2)?,
-        metric_type: MetricType::from_str(&row.get::<_, String>(3)?).unwrap_or(MetricType::Custom),
+        metric_type: campo(3, MetricType::from_str(&row.get::<_, String>(3)?))?,
         target_value: row.get(4)?,
         current_value: row.get(5)?,
         unit: row.get(6)?,
-        status: KrStatus::from_str(&row.get::<_, String>(7)?).unwrap_or(KrStatus::NotStarted),
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(8)?)
-            .unwrap_or_default()
+        status: campo(7, KrStatus::from_str(&row.get::<_, String>(7)?))?,
+        created_at: campo(8, DateTime::parse_from_rfc3339(&row.get::<_, String>(8)?))?
             .with_timezone(&Utc),
-        updated_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?)
-            .unwrap_or_default()
+        updated_at: campo(9, DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?))?
             .with_timezone(&Utc),
     })
 }
@@ -898,21 +905,18 @@ fn row_to_milestone(row: &rusqlite::Row) -> Result<Milestone, rusqlite::Error> {
         goal_id: row.get(1)?,
         title: row.get(2)?,
         description: row.get(3)?,
-        due_date: DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?)
-            .unwrap_or_default()
+        due_date: campo(4, DateTime::parse_from_rfc3339(&row.get::<_, String>(4)?))?
             .with_timezone(&Utc),
         completed_at,
-        status: MilestoneStatus::from_str(&row.get::<_, String>(6)?)
-            .unwrap_or(MilestoneStatus::Pending),
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?)
-            .unwrap_or_default()
+        status: campo(6, MilestoneStatus::from_str(&row.get::<_, String>(6)?))?,
+        created_at: campo(7, DateTime::parse_from_rfc3339(&row.get::<_, String>(7)?))?
             .with_timezone(&Utc),
     })
 }
 
 fn row_to_watcher(row: &rusqlite::Row) -> Result<ProgressWatcher, rusqlite::Error> {
     let config_raw: String = row.get(4)?;
-    let source_config: serde_json::Value = serde_json::from_str(&config_raw).unwrap_or_default();
+    let source_config: serde_json::Value = campo(4, serde_json::from_str(&config_raw))?;
     let last_run_raw: Option<String> = row.get(6)?;
     let last_run_at = last_run_raw
         .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
@@ -921,15 +925,13 @@ fn row_to_watcher(row: &rusqlite::Row) -> Result<ProgressWatcher, rusqlite::Erro
         id: row.get(0)?,
         key_result_id: row.get(1)?,
         cron_expr: row.get(2)?,
-        source_type: WatcherSourceType::from_str(&row.get::<_, String>(3)?)
-            .unwrap_or(WatcherSourceType::Manual),
+        source_type: campo(3, WatcherSourceType::from_str(&row.get::<_, String>(3)?))?,
         source_config,
         enabled: row.get::<_, i32>(5)? != 0,
         last_run_at,
         last_result: row.get(7)?,
         last_error: row.get(8)?,
-        created_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?)
-            .unwrap_or_default()
+        created_at: campo(9, DateTime::parse_from_rfc3339(&row.get::<_, String>(9)?))?
             .with_timezone(&Utc),
     })
 }
@@ -964,6 +966,34 @@ mod tests {
         assert_eq!(fetched.title, "Launch MVP");
         assert_eq!(fetched.priority, Priority::High);
         assert_eq!(fetched.tags, vec!["product"]);
+    }
+
+    #[tokio::test]
+    async fn status_invalido_no_banco_vira_erro_e_nao_rascunho() {
+        let store = GoalStore::in_memory().unwrap();
+        let now = Utc::now();
+        let goal = Goal {
+            id: "g1".into(),
+            title: "t".into(),
+            description: None,
+            owner: None,
+            status: GoalStatus::Active,
+            priority: Priority::High,
+            created_at: now,
+            updated_at: now,
+            due_date: None,
+            parent_goal_id: None,
+            tags: vec![],
+        };
+        store.create_goal(&goal).await.unwrap();
+        store
+            .conn
+            .write()
+            .await
+            .execute("UPDATE goals SET status = 'xyz' WHERE id = 'g1'", [])
+            .unwrap();
+        let erro = store.get_goal("g1").await.unwrap_err().to_string();
+        assert!(erro.contains("xyz"), "{erro}");
     }
 
     #[tokio::test]

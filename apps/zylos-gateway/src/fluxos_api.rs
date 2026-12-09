@@ -97,15 +97,6 @@ fn agora() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-/// Comparação que não para no primeiro byte diferente.
-fn iguais(a: &str, b: &str) -> bool {
-    a.len() == b.len()
-        && a.bytes()
-            .zip(b.bytes())
-            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
-            == 0
-}
-
 impl Fluxos {
     pub fn novo(dir: impl Into<PathBuf>) -> Self {
         Fluxos {
@@ -1076,7 +1067,7 @@ async fn post_gatilho(
     let (Some(f), Some(certo)) = (f, certo) else {
         return nao_achou(&id);
     };
-    if !iguais(&certo, &segredo) {
+    if !crate::tempo_constante::iguais(certo.as_bytes(), segredo.as_bytes()) {
         return nao_achou(&id);
     }
     let p = PedidoExecutar {

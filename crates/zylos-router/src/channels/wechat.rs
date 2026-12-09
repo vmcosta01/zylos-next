@@ -4,6 +4,7 @@
 //! for the WeChat Work API. Handles AES-CBC message decryption, signature
 //! verification, rate limit enforcement, and template message quotas.
 
+use super::limite::RateLimiter;
 use super::{ChannelAdapter, ChannelError, InboundMessage, MessageContent, OutboundMessage};
 use aes::cipher::{BlockDecryptMut, KeyIvInit};
 use async_trait::async_trait;
@@ -24,39 +25,6 @@ pub struct WechatConfig {
     pub max_rps: u32,
 }
 
-/// Tracks rate limit state
-struct RateLimiter {
-    max_rps: u32,
-    sent_in_window: u32,
-    window_start: i64,
-}
-
-impl RateLimiter {
-    fn new(max_rps: u32) -> Self {
-        Self {
-            max_rps,
-            sent_in_window: 0,
-            window_start: chrono::Utc::now().timestamp(),
-        }
-    }
-
-    fn check(&mut self) -> Result<(), ChannelError> {
-        let now = chrono::Utc::now().timestamp();
-        if now - self.window_start >= 1 {
-            self.sent_in_window = 0;
-            self.window_start = now;
-        }
-        if self.sent_in_window >= self.max_rps {
-            return Err(ChannelError::RateLimited {
-                provider: "wechat".to_string(),
-                retry_after: 1,
-            });
-        }
-        self.sent_in_window += 1;
-        Ok(())
-    }
-}
-
 pub struct WechatAdapter {
     config: WechatConfig,
     client: reqwest::Client,
@@ -69,7 +37,7 @@ impl WechatAdapter {
         Self {
             config,
             client: reqwest::Client::new(),
-            rate_limiter: Arc::new(Mutex::new(RateLimiter::new(max_rps))),
+            rate_limiter: Arc::new(Mutex::new(RateLimiter::new("wechat", max_rps))),
         }
     }
 
@@ -369,13 +337,5 @@ mod tests {
         } else {
             panic!("expected text message");
         }
-    }
-
-    #[test]
-    fn test_rate_limiter() {
-        let mut limiter = RateLimiter::new(2);
-        assert!(limiter.check().is_ok());
-        assert!(limiter.check().is_ok());
-        assert!(limiter.check().is_err());
     }
 }
