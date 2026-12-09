@@ -8,8 +8,11 @@
 pub mod bots;
 pub mod cache;
 pub mod chaves;
+pub mod ciclo_local;
 pub mod conversa;
 pub mod descoberta;
+pub mod espera;
+pub mod falhas;
 pub mod linguas;
 pub mod permissoes;
 pub mod provedores;
@@ -206,8 +209,33 @@ fn resolver<'a>(
     };
     let modelo = modelo
         .or_else(|| provedor.modelo_padrao.clone())
+        // Agente externo sem modelo: vale o padrão do próprio agente.
+        .or_else(|| provedor.lingua.e_agente().then(|| "padrao".to_string()))
         .ok_or_else(|| ErroPensar::SemModelo(provedor.nome.clone()))?;
     Ok((provedor, modelo))
+}
+
+/// Fichas `agente_cli`/`agente_acp` só valem com `ZYLOS_ASSINATURA_COMO_CEREBRO=1` (F27 27.13).
+fn conferir_agente_ligado(
+    bot: &str,
+    provedor: &Provedor,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Result<(), ErroPensar> {
+    if !provedor.lingua.e_agente()
+        || ambiente(provedores::LIGAR_AGENTE_COMO_CEREBRO).as_deref() == Some("1")
+    {
+        return Ok(());
+    }
+    Err(ErroPensar::BotMalFeito {
+        bot: bot.to_string(),
+        motivo: format!(
+            "o provedor \"{}\" usa um agente externo como cérebro (assinatura), que vem \
+             desligado: confira se os termos da sua assinatura permitem uso automatizado e \
+             ligue com {}=1",
+            provedor.nome,
+            provedores::LIGAR_AGENTE_COMO_CEREBRO
+        ),
+    })
 }
 
 /// O modelo padrão global (`"provedor/modelo"`), se escolhido.
@@ -383,7 +411,9 @@ pub async fn listar_modelos(
 pub fn erro_do_provedor(e: ErroProvedor) -> ErroPensar {
     match e {
         ErroProvedor::TempoEsgotado { segundos } => ErroPensar::TempoEsgotado(segundos),
-        ErroProvedor::Recusou { status, trecho } => ErroPensar::ProvedorRecusou { status, trecho },
+        ErroProvedor::Recusou { status, trecho, .. } => {
+            ErroPensar::ProvedorRecusou { status, trecho }
+        }
         ErroProvedor::Rede { motivo } => ErroPensar::Rede(motivo),
         ErroProvedor::RespostaEstranha { motivo } => ErroPensar::RespostaEstranha(motivo),
     }
@@ -487,6 +517,7 @@ pub fn preparar_com_cofre(
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &bot.provedor, bot.modelo.as_deref())?;
     let provedor = provedor.clone();
+    conferir_agente_ligado(&bot.nome, &provedor, ambiente)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
     Ok(BotPronto {
         bot,
@@ -523,6 +554,7 @@ pub fn preparar_alvo_com_cofre(
     let catalogo = carregar_catalogo(cfg)?;
     let (provedor, modelo) = resolver(&catalogo, &nome, modelo.as_deref())?;
     let provedor = provedor.clone();
+    conferir_agente_ligado(&base.bot.nome, &provedor, ambiente)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
     Ok(BotPronto {
         bot: base.bot.clone(),

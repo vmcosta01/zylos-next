@@ -79,6 +79,14 @@ fn como_python(v: &Value) -> String {
     String::from_utf8(saida).expect("serde_json escreve UTF-8")
 }
 
+/// O resultado sem a linha "recibo zylos: r-..." que o agente acrescenta (F35.1).
+fn sem_recibo(t: &str) -> String {
+    t.lines()
+        .filter(|l| !l.trim_start().starts_with("recibo zylos: "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Texto de uma mensagem: `content` em texto ou a junção das partes `{"text": ...}`.
 fn texto(m: &Value) -> String {
     match &m["content"] {
@@ -119,7 +127,7 @@ fn responder(pedido: &Value, agora: u64) -> (Value, usize) {
     let ultima = msgs.last().cloned().unwrap_or(Value::Null);
     let (msg, fim) = if ultima["role"] == "tool" {
         (
-            json!({"role": "assistant", "content": format!("Dá {}.", texto(&ultima).trim())}),
+            json!({"role": "assistant", "content": format!("Dá {}.", sem_recibo(&texto(&ultima)).trim())}),
             "stop",
         )
     } else {

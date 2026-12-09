@@ -89,17 +89,21 @@ impl Cerebro for CerebroRoteiro {
     }
 }
 
-/// Texto do último resultado de ferramenta, se houver.
+/// Texto do último resultado de ferramenta, se houver, sem a parte do recibo (F35.1).
 pub fn ultimo_resultado(mensagens: &[Mensagem]) -> Option<String> {
     mensagens.iter().rev().find_map(|m| match m {
         Mensagem::ResultadoFerramenta { partes, .. } => Some(
             partes
                 .iter()
                 .filter_map(|p| match p {
-                    Parte::Texto { texto } => Some(texto.as_str()),
+                    Parte::Texto { texto } if !texto.starts_with("recibo zylos: ") => {
+                        Some(texto.as_str())
+                    }
                     _ => None,
                 })
-                .collect::<String>(),
+                .collect::<String>()
+                .trim_end()
+                .to_string(),
         ),
         _ => None,
     })
@@ -187,4 +191,37 @@ pub fn limites() -> zylos_agente::Limites {
         l.max_custo_usd = Some(numero("ZYLOS_TETO_CUSTO_USD", 0.10));
     }
     l
+}
+
+/// F39.8: com `ZYLOS_NOTURNO_EXECUCOES=<pasta>`, grava a execução em JSON para o portão do
+/// noturno (`zylos-portao <pasta>`) dar o motivo com nome quando a qualidade cair. Sem a
+/// variável, não faz nada. Erro de gravação só avisa: o exemplo não falha por isso.
+pub fn gravar_para_portao(e: &zylos_agente::Execucao) {
+    let Some(pasta) = std::env::var_os("ZYLOS_NOTURNO_EXECUCOES") else {
+        return;
+    };
+    let pasta = std::path::PathBuf::from(pasta);
+    let nome: String =
+        e.id.chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+            .collect();
+    let nome = if nome.is_empty() {
+        "sem-id".to_string()
+    } else {
+        nome
+    };
+    let r = std::fs::create_dir_all(&pasta).and_then(|()| {
+        let json = serde_json::to_vec_pretty(e).map_err(std::io::Error::other)?;
+        // Ids que viram o mesmo nome não se sobrescrevem: o portão vê todas as execuções.
+        let mut destino = pasta.join(format!("{nome}.json"));
+        let mut n = 2;
+        while destino.exists() {
+            destino = pasta.join(format!("{nome}-{n}.json"));
+            n += 1;
+        }
+        std::fs::write(destino, json)
+    });
+    if let Err(err) = r {
+        eprintln!("aviso: não gravei a execução para o portão do noturno: {err}");
+    }
 }

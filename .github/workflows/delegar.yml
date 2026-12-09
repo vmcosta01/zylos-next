@@ -1,4 +1,7 @@
 name: Delegar (GhostCLI)
+# O rótulo (aleatório, escolhido por quem dispara) vai no nome da execução: com várias frentes
+# disparando juntas, é assim que o scripts/delegar.sh acha a SUA execução, e não a de outra.
+run-name: Delegar (GhostCLI) ${{ inputs.rotulo || github.run_id }}
 
 # Manda pedidos de texto para um modelo da GhostCLI e devolve as respostas CIFRADAS.
 # Pedido do Victor (2026-12-01): rascunhos, leitura em massa e revisões vão para a GhostCLI
@@ -46,6 +49,10 @@ on:
         description: "Pedidos ao mesmo tempo"
         required: false
         default: "4"
+      rotulo:
+        description: "Rótulo aleatório para achar esta execução (só letras e números)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -63,7 +70,10 @@ jobs:
       run:
         # Mesmo motivo do noturno.yml: `bash` no PC cai no WSL; Git Bash pelo nome 8.3.
         shell: 'C:\PROGRA~1\Git\bin\bash.exe --noprofile --norc -e -o pipefail {0}'
-    timeout-minutes: 60
+    # O PC tem um runner só e os pedidos rodam um por vez: um pedido pendurado na GhostCLI
+    # segurava a fila inteira por até 1 h. Nos últimos 40 pedidos o mais longo que deu certo
+    # levou 8 min (e o tempo por chamada ao modelo é 10 min, abaixo).
+    timeout-minutes: 15
     # Nada de pedidos aqui: o GitHub imprime este bloco no cabeçalho de cada passo.
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}

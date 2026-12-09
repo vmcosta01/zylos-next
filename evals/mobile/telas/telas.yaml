@@ -1,0 +1,247 @@
+# F29 29.D1: 20 telas sintéticas que imitam telas reais do Android. `cargo xtask telas-mobile`
+# gera <nome>.xml (árvore do uiautomator) e <nome>.png (imagem). `caixa` = onde o alvo está de
+# verdade; acerto = o ponto escolhido cai dentro dela. Rascunho: claude-sonnet-5-5 via GhostCLI.
+largura: 540
+altura: 1200
+telas:
+  - nome: "01-login"
+    descricao: "Tela de login com botão Entrar"
+    alvo: "Entrar"
+    caixa: [40, 700, 500, 780]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: Fazer login, limites: [40, 100, 400, 150], tamanho: 30}
+      - {classe: android.widget.EditText, id: "app:id/email", limites: [40, 220, 500, 280], desenho: E-mail, preenchimento: "#f1f3f4"}
+      - {classe: android.widget.EditText, id: "app:id/senha", limites: [40, 300, 500, 360], desenho: Senha, preenchimento: "#f1f3f4"}
+      - {classe: android.widget.TextView, texto: "Esqueceu a senha?", id: "app:id/esqueceu", limites: [40, 400, 500, 440], cor: "#1a73e8", tamanho: 24}
+      - {classe: android.widget.Button, texto: Entrar, id: "app:id/entrar", limites: [40, 700, 500, 780], clicavel: true, preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 28}
+      - {classe: android.widget.TextView, texto: Entrar com Google, id: "app:id/google", limites: [40, 820, 500, 870], cor: "#1a73e8", tamanho: 24}
+  - nome: "02-configuracoes"
+    descricao: "Lista de ajustes com item avançado; o pedido vem sem acento"
+    alvo: "configuracoes avancadas"
+    caixa: [0, 590, 540, 680]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: Configurações, limites: [0, 48, 540, 110], tamanho: 30}
+      - {classe: android.widget.TextView, texto: Rede e internet, limites: [0, 140, 540, 230]}
+      - {classe: android.widget.TextView, texto: Bluetooth, limites: [0, 230, 540, 320]}
+      - {classe: android.widget.TextView, texto: Aplicativos, limites: [0, 320, 540, 410]}
+      - {classe: android.widget.TextView, texto: Bateria, limites: [0, 410, 540, 500]}
+      - {classe: android.widget.TextView, texto: Som e vibração, limites: [0, 500, 540, 590]}
+      - {classe: android.widget.TextView, texto: Configurações avançadas, id: "app:id/avancadas", limites: [0, 590, 540, 680], clicavel: true}
+  - nome: "03-salvar"
+    descricao: "Editor com Salvar rascunho em cima e Salvar embaixo"
+    alvo: "Salvar"
+    caixa: [40, 1050, 500, 1130]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: Editor de notas, limites: [0, 48, 540, 110], tamanho: 30}
+      - {classe: android.widget.Button, texto: Salvar rascunho, id: "app:id/rascunho", limites: [40, 130, 300, 190], clicavel: true, preenchimento: "#e8eaed", tamanho: 26}
+      - {classe: android.widget.EditText, id: "app:id/conteudo", limites: [40, 240, 500, 900], desenho: Nota de teste do editor, preenchimento: "#f1f3f4"}
+      - {classe: android.widget.Button, texto: Salvar, id: "app:id/salvar", limites: [40, 1050, 500, 1130], clicavel: true, preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 28}
+  - nome: "04-icone-busca"
+    descricao: "Barra com ícone de busca sem texto, só content-desc"
+    alvo: "Pesquisar"
+    caixa: [440, 48, 520, 110]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: Arquivos, limites: [20, 48, 300, 110], tamanho: 30}
+      - {classe: android.widget.ImageButton, descricao: Pesquisar, id: "app:id/buscar", limites: [440, 48, 520, 110], clicavel: true, desenho: ""}
+      - {classe: android.widget.TextView, texto: Documentos, limites: [0, 140, 540, 210]}
+      - {classe: android.widget.TextView, texto: Downloads, limites: [0, 210, 540, 280]}
+      - {classe: android.widget.TextView, texto: Imagens, limites: [0, 280, 540, 350]}
+  - nome: "05-webview-cookies"
+    descricao: "WebView com banner de cookies fora da árvore"
+    alvo: "Aceitar todos"
+    caixa: [40, 1060, 500, 1120]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.webkit.WebView, id: "app:id/web", limites: [0, 48, 540, 1200]}
+      - {na_arvore: false, limites: [20, 980, 520, 1150], preenchimento: "#e8eaed"}
+      - {na_arvore: false, limites: [40, 1000, 500, 1040], desenho: "Este site usa cookies", tamanho: 24}
+      - {na_arvore: false, limites: [40, 1060, 500, 1120], desenho: Aceitar todos, preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 28}
+  - nome: "06-jogo-canvas"
+    descricao: "Jogo com SurfaceView e botão desenhado fora da árvore"
+    alvo: "Jogar"
+    caixa: [200, 600, 340, 680]
+    fundo: "#101418"
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24, cor: "#e8eaed"}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.view.SurfaceView, id: "app:id/canvas", limites: [0, 48, 540, 1200]}
+      - {na_arvore: false, limites: [150, 500, 390, 540], desenho: "Recorde: 1240", cor: "#e8eaed", tamanho: 24}
+      - {na_arvore: false, limites: [200, 600, 340, 680], desenho: Jogar, preenchimento: "#2e7d32", cor: "#ffffff", tamanho: 28}
+  - nome: "07-banner-imagem"
+    descricao: "ImageView com texto promocional desenhado por cima"
+    alvo: "Ver oferta"
+    caixa: [170, 240, 370, 300]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: Loja, limites: [0, 48, 540, 110], tamanho: 30}
+      - {classe: android.widget.ImageView, id: "app:id/banner", limites: [0, 120, 540, 420], preenchimento: "#d93025"}
+      - {na_arvore: false, limites: [170, 240, 370, 300], desenho: "Ver oferta", cor: "#ffffff", tamanho: 28}
+      - {classe: android.widget.TextView, texto: Produtos em destaque, limites: [0, 450, 540, 500], tamanho: 24}
+      - {classe: android.widget.TextView, texto: Fone bluetooth, limites: [0, 520, 540, 600]}
+  - nome: "08-lista-wifi"
+    descricao: "Lista longa de ajustes com item Wi-Fi"
+    alvo: "Wi-Fi"
+    caixa: [0, 220, 540, 300]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: Configurações, limites: [0, 48, 540, 110], tamanho: 30}
+      - {classe: android.widget.TextView, texto: Rede e internet, limites: [0, 140, 540, 220]}
+      - {classe: android.widget.TextView, texto: Wi-Fi, id: "app:id/wifi", limites: [0, 220, 540, 300], clicavel: true}
+      - {classe: android.widget.TextView, texto: Bluetooth, limites: [0, 300, 540, 380]}
+      - {classe: android.widget.TextView, texto: Uso de dados, limites: [0, 380, 540, 460]}
+      - {classe: android.widget.TextView, texto: Bateria, limites: [0, 460, 540, 540]}
+      - {classe: android.widget.TextView, texto: Tela, limites: [0, 540, 540, 620]}
+      - {classe: android.widget.TextView, texto: Som e vibração, limites: [0, 620, 540, 700]}
+      - {classe: android.widget.TextView, texto: Aplicativos, limites: [0, 700, 540, 780]}
+  - nome: "09-dialogo-permissao"
+    descricao: "Diálogo de permissão de câmera por cima da tela"
+    alvo: "Permitir"
+    caixa: [290, 550, 470, 615]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: App de fotos, limites: [0, 48, 540, 110], tamanho: 30}
+      - {classe: android.widget.TextView, texto: Suas fotos aparecem aqui, limites: [20, 200, 500, 380], tamanho: 24}
+      - {descricao: "Diálogo de permissão", limites: [60, 380, 480, 700], preenchimento: "#f1f3f4"}
+      - {classe: android.widget.TextView, texto: "Permitir acesso à câmera?", limites: [60, 415, 480, 465], tamanho: 26}
+      - {classe: android.widget.Button, texto: Não permitir, id: "app:id/negar", limites: [70, 550, 270, 615], clicavel: true, tamanho: 26}
+      - {classe: android.widget.Button, texto: Permitir, id: "app:id/permitir", limites: [290, 550, 470, 615], clicavel: true, preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 26}
+  - nome: "10-texto-cortado"
+    descricao: "Item com texto na árvore completo mas desenhado cortado"
+    alvo: "Notificações"
+    caixa: [0, 140, 540, 220]
+    elementos:
+      - {classe: android.widget.TextView, id: "app:id/status_bar", limites: [0, 0, 540, 48], desenho: "9:41", tamanho: 24}
+      - {descricao: "Sinal Wi-Fi", limites: [430, 10, 460, 38]}
+      - {descricao: "Bateria", limites: [480, 10, 512, 38]}
+      - {classe: android.widget.TextView, texto: Configurações, limites: [0, 48, 540, 110], tamanho: 30}
+      - {classe: android.widget.TextView, texto: "Notificações e alertas do sistema", id: "app:id/notificacoes", limites: [0, 140, 540, 220], clicavel: true, desenho: "Notificações e alertas...", tamanho: 26}
+      - {classe: android.widget.TextView, texto: Apps, limites: [0, 220, 540, 300]}
+      - {classe: android.widget.TextView, texto: Bateria, limites: [0, 300, 540, 380]}
+      - {classe: android.widget.TextView, texto: Armazenamento, limites: [0, 380, 540, 460]}
+      - {classe: android.widget.TextView, texto: Som e vibração, limites: [0, 460, 540, 540]}
+  - nome: "11-calculadora"
+    descricao: "Teclado de calculadora com botão Limpar"
+    alvo: "Limpar"
+    caixa: [30, 500, 270, 560]
+    elementos:
+      - {classe: android.widget.TextView, texto: Calculadora, id: "app:id/titulo", limites: [20, 50, 300, 90], tamanho: 28}
+      - {classe: android.widget.TextView, texto: "123+456", id: "app:id/visor", limites: [20, 120, 520, 200], tamanho: 30}
+      - {classe: android.widget.Button, texto: "1", id: "app:id/bt1", limites: [30, 300, 185, 380], clicavel: true}
+      - {classe: android.widget.Button, texto: "2", id: "app:id/bt2", limites: [195, 300, 350, 380], clicavel: true}
+      - {classe: android.widget.Button, texto: "3", id: "app:id/bt3", limites: [360, 300, 510, 380], clicavel: true}
+      - {classe: android.widget.Button, texto: "4", id: "app:id/bt4", limites: [30, 400, 185, 480], clicavel: true}
+      - {classe: android.widget.Button, texto: "5", id: "app:id/bt5", limites: [195, 400, 350, 480], clicavel: true}
+      - {classe: android.widget.Button, texto: "6", id: "app:id/bt6", limites: [360, 400, 510, 480], clicavel: true}
+      - {classe: android.widget.Button, texto: Limpar, id: "app:id/limpar", limites: [30, 500, 270, 560], clicavel: true, preenchimento: "#f28b82", tamanho: 28}
+      - {classe: android.widget.Button, texto: "0", id: "app:id/bt0", limites: [280, 500, 395, 560], clicavel: true}
+      - {classe: android.widget.Button, texto: "=", id: "app:id/igual", limites: [405, 500, 510, 560], clicavel: true, preenchimento: "#1a73e8", cor: "#ffffff"}
+  - nome: "12-maiusculas"
+    descricao: "Botão com árvore 'Continuar' e desenho 'CONTINUAR'"
+    alvo: "continuar"
+    caixa: [40, 700, 500, 780]
+    elementos:
+      - {classe: android.widget.TextView, descricao: "Sinal de wi-fi", limites: [480, 10, 530, 40]}
+      - {classe: android.widget.TextView, texto: Verificação, id: "app:id/titulo", limites: [40, 60, 300, 100], tamanho: 28}
+      - {classe: android.widget.EditText, texto: "Código enviado por SMS", id: "app:id/campo", limites: [40, 300, 500, 380]}
+      - {classe: android.widget.Button, texto: Continuar, id: "app:id/continuar", limites: [40, 700, 500, 780], clicavel: true, desenho: CONTINUAR, preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 28}
+      - {classe: android.widget.TextView, texto: "Não recebeu? Reenviar", limites: [40, 830, 340, 870]}
+  - nome: "13-flutter"
+    descricao: "App Flutter: árvore com um View grande, tudo desenhado"
+    alvo: "Continuar"
+    caixa: [40, 700, 500, 780]
+    elementos:
+      - {id: "app:id/flutter_raiz", limites: [0, 0, 540, 1200]}
+      - {na_arvore: false, desenho: Cadastro, limites: [40, 150, 500, 200], tamanho: 30}
+      - {na_arvore: false, desenho: "Seu e-mail", limites: [40, 300, 500, 380], preenchimento: "#f1f3f4", cor: "#5f6368"}
+      - {na_arvore: false, desenho: Continuar, limites: [40, 700, 500, 780], preenchimento: "#6200ee", cor: "#ffffff", tamanho: 28}
+  - nome: "14-mapa"
+    descricao: "Mapa com cartão e botão Iniciar rota desenhados fora da árvore"
+    alvo: "Iniciar rota"
+    caixa: [20, 1050, 520, 1130]
+    elementos:
+      - {classe: android.widget.TextView, texto: Mapa, id: "app:id/titulo", limites: [20, 30, 200, 70], tamanho: 28}
+      - {id: "app:id/mapa", limites: [0, 80, 540, 1000], preenchimento: "#cfe8cf"}
+      - {na_arvore: false, desenho: "Você está aqui", limites: [20, 820, 520, 940], preenchimento: "#ffffff"}
+      - {na_arvore: false, desenho: "Iniciar rota", limites: [20, 1050, 520, 1130], preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 28}
+  - nome: "15-chat"
+    descricao: "Conversa com campo de texto e botão de envio ImageButton"
+    alvo: "Enviar"
+    caixa: [450, 1120, 520, 1180]
+    elementos:
+      - {classe: android.widget.TextView, texto: Conversa, id: "app:id/titulo", limites: [20, 50, 250, 90], tamanho: 28}
+      - {classe: android.widget.TextView, texto: "Olá, tudo bem?", limites: [20, 150, 400, 230], preenchimento: "#e8f0fe"}
+      - {classe: android.widget.TextView, texto: "Tudo ótimo!", limites: [140, 260, 520, 340], preenchimento: "#e6f4ea"}
+      - {classe: android.widget.EditText, id: "app:id/mensagem", limites: [20, 1120, 440, 1180]}
+      - {classe: android.widget.ImageButton, descricao: Enviar, id: "app:id/enviar", limites: [450, 1120, 520, 1180], clicavel: true, preenchimento: "#1a73e8"}
+  - nome: "16-formulario"
+    descricao: "Formulário com rótulos e campos EditText vazios"
+    alvo: "Telefone"
+    caixa: [40, 490, 200, 530]
+    elementos:
+      - {classe: android.widget.TextView, texto: Cadastro, id: "app:id/titulo", limites: [40, 50, 300, 90], tamanho: 28}
+      - {classe: android.widget.TextView, texto: Nome, limites: [40, 150, 160, 190]}
+      - {classe: android.widget.EditText, id: "app:id/campo_nome", limites: [40, 200, 500, 280]}
+      - {classe: android.widget.TextView, texto: E-mail, limites: [40, 320, 180, 360]}
+      - {classe: android.widget.EditText, id: "app:id/campo_email", limites: [40, 370, 500, 450]}
+      - {classe: android.widget.TextView, texto: Telefone, limites: [40, 490, 200, 530]}
+      - {classe: android.widget.EditText, id: "app:id/campo_telefone", limites: [40, 540, 500, 620]}
+  - nome: "17-barra-inferior"
+    descricao: "Tela com barra inferior de navegação de três abas"
+    alvo: "Perfil"
+    caixa: [360, 1120, 540, 1200]
+    elementos:
+      - {classe: android.widget.TextView, texto: "Meu app", id: "app:id/titulo", limites: [20, 50, 200, 90], tamanho: 28}
+      - {classe: android.widget.TextView, texto: "Lista de itens", id: "app:id/conteudo", limites: [20, 150, 520, 400], tamanho: 26}
+      - {classe: android.widget.TextView, texto: Início, id: "app:id/aba_inicio", limites: [0, 1120, 180, 1200]}
+      - {classe: android.widget.TextView, texto: Busca, id: "app:id/aba_busca", limites: [180, 1120, 360, 1200]}
+      - {classe: android.widget.TextView, texto: Perfil, id: "app:id/aba_perfil", limites: [360, 1120, 540, 1200], clicavel: true, preenchimento: "#e8f0fe"}
+  - nome: "18-webview-acento"
+    descricao: "WebView com assistente de cadastro e botões desenhados"
+    alvo: "Próximo"
+    caixa: [290, 1000, 510, 1070]
+    elementos:
+      - {classe: android.widget.TextView, texto: Assistente, id: "app:id/titulo", limites: [20, 30, 260, 70], tamanho: 28}
+      - {classe: android.webkit.WebView, id: "app:id/web", limites: [0, 80, 540, 1200]}
+      - {na_arvore: false, desenho: "Passo 2 de 3: endereço", limites: [0, 100, 540, 960], cor: "#5f6368", tamanho: 30}
+      - {na_arvore: false, desenho: Voltar, limites: [30, 1000, 250, 1070], preenchimento: "#f1f3f4", tamanho: 28}
+      - {na_arvore: false, desenho: Próximo, limites: [290, 1000, 510, 1070], preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 28}
+  - nome: "19-link-pequeno"
+    descricao: "Login com botão Entrar e link Esqueci a senha"
+    alvo: "Esqueci a senha"
+    caixa: [40, 730, 300, 770]
+    elementos:
+      - {classe: android.widget.TextView, texto: "Entrar na conta", id: "app:id/titulo", limites: [40, 80, 380, 120], tamanho: 28}
+      - {classe: android.widget.EditText, texto: "E-mail", id: "app:id/campo_email", limites: [40, 300, 500, 380]}
+      - {classe: android.widget.Button, texto: Entrar, id: "app:id/entrar", limites: [40, 600, 500, 680], clicavel: true, preenchimento: "#1a73e8", cor: "#ffffff", tamanho: 28}
+      - {classe: android.widget.TextView, texto: "Esqueci a senha", id: "app:id/link_senha", limites: [40, 730, 300, 770], clicavel: true, cor: "#1a73e8", tamanho: 24}
+  - nome: "20-interruptor"
+    descricao: "Configurações com linha Modo escuro e Switch"
+    alvo: "Modo escuro"
+    caixa: [40, 300, 300, 350]
+    elementos:
+      - {classe: android.widget.TextView, texto: "Configurações", id: "app:id/titulo", limites: [40, 50, 320, 90], tamanho: 28}
+      - {classe: android.widget.TextView, texto: "Modo escuro", id: "app:id/rotulo_modo", limites: [40, 300, 300, 350], tamanho: 26}
+      - {classe: android.widget.Switch, id: "app:id/switch_modo", limites: [400, 300, 500, 350], clicavel: true}
+      - {classe: android.widget.TextView, texto: "Notificações", limites: [40, 450, 340, 500], tamanho: 26}
+      - {classe: android.widget.Switch, id: "app:id/switch_notif", limites: [400, 450, 500, 500], clicavel: true}

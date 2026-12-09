@@ -1,0 +1,516 @@
+//! Gatilhos do projeto (F34.12): `.zylos/gatilhos.toml` em cada pasta aprovada
+//! (`ZYLOS_PASTAS_APROVADAS`) diz que bot roda, com que pedido, quando algo acontece.
+//!
+//! - arquivo mudou: varredura das datas de modificação a cada [`INTERVALO`];
+//! - horário: cron de 5 campos, uma vez por minuto;
+//! - bot terminou: as execuções do tenant local avisam ao terminar ([`ParaGatilhos`]);
+//! - `POST /api/v1/gatilhos/webhook/:id/:segredo`: o corpo vira `{corpo}`;
+//! - `POST /api/v1/gatilhos/github/:segredo`: evento do GitHub (cabeçalho `X-GitHub-Event`).
+//!
+//! O segredo fica fora do repositório, em `<dados>/gatilhos/segredo` (criado na primeira vez),
+//! e aparece em `GET /api/v1/gatilhos`. Tudo que vem de fora entra no pedido embrulhado em
+//! `<dado>` ([`zylos_fluxos::gatilhos::embrulhar`]), para não virar instrução.
+//!
+//! Cada gatilho dispara no máximo uma vez a cada [`PAUSA_MINIMA`]: uma rajada de gravações
+//! vira um disparo só, e uma corrente de bots que se chamam não vira laço sem fim.
+
+use std::collections::HashMap;
+use std::path::{Path as Caminho, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use zylos_agente::tipos::{EventoAgente, Execucao};
+use zylos_fluxos::gatilhos::{self, ArquivoGatilhos, Disparo, Evento};
+
+use crate::execucoes_api::ExecucoesState;
+use crate::identidade::{Identidade, Papel};
+
+/// De quanto em quanto tempo a pasta é olhada.
+pub const INTERVALO: Duration = Duration::from_secs(5);
+/// Um gatilho não dispara de novo antes disto.
+pub const PAUSA_MINIMA: Duration = Duration::from_secs(30);
+/// Mais arquivos que isto numa pasta: a varredura para (projeto enorme não trava o gateway).
+const MAX_ARQUIVOS: usize = 20_000;
+/// Pastas que nunca são olhadas.
+const IGNORAR: [&str; 6] = [".git", "target", "node_modules", ".zylos", "dist", ".venv"];
+
+/// Um projeto com gatilhos.
+#[derive(Default)]
+struct Projeto {
+    pasta: PathBuf,
+    arquivo: Option<ArquivoGatilhos>,
+    problemas: Vec<String>,
+    lido_em: Option<SystemTime>,
+    datas: HashMap<String, SystemTime>,
+}
+
+/// O estado dos gatilhos (um por gateway).
+#[derive(Default)]
+pub struct Gatilhos {
+    projetos: Mutex<Vec<Projeto>>,
+    ultimos: Mutex<HashMap<String, Instant>>,
+    minuto: Mutex<String>,
+    segredo: Mutex<Option<String>>,
+}
+
+static CANAL: OnceLock<tokio::sync::mpsc::UnboundedSender<(String, String)>> = OnceLock::new();
+
+/// Observador das execuções: avisa "bot terminou" aos gatilhos (só o tenant local, que é o da
+/// pasta do computador).
+pub struct ParaGatilhos;
+
+#[async_trait::async_trait]
+impl zylos_agente::Observador for ParaGatilhos {
+    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
+        if !matches!(ev, EventoAgente::Terminou { .. }) || e.tenant != zylos_agente::TENANT_LOCAL {
+            return;
+        }
+        if let Some(tx) = CANAL.get() {
+            let resultado = e
+                .resposta
+                .clone()
+                .or_else(|| e.erro.clone().map(|m| format!("erro: {m}")))
+                .unwrap_or_default();
+            let _ = tx.send((e.bot.clone(), resultado));
+        }
+    }
+}
+
+impl Gatilhos {
+    fn pasta_dados() -> PathBuf {
+        crate::bots_api::ambiente("ZYLOS_GATILHOS_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                crate::bots_api::ambiente("HOME")
+                    .or_else(|| crate::bots_api::ambiente("USERPROFILE"))
+                    .map(|h| PathBuf::from(h).join(".zylos").join("gatilhos"))
+            })
+            .unwrap_or_else(|| PathBuf::from(".zylos-gatilhos"))
+    }
+
+    /// O segredo dos webhooks (criado na primeira vez).
+    pub fn segredo(&self) -> Option<String> {
+        let mut s = self.segredo.lock().ok()?;
+        if s.is_none() {
+            let pasta = Self::pasta_dados();
+            let arq = pasta.join("segredo");
+            let lido = std::fs::read_to_string(&arq)
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| t.len() >= 32);
+            *s = Some(match lido {
+                Some(t) => t,
+                None => {
+                    use rand::Rng;
+                    let novo: String = rand::thread_rng()
+                        .sample_iter(&rand::distributions::Alphanumeric)
+                        .take(40)
+                        .map(char::from)
+                        .collect();
+                    std::fs::create_dir_all(&pasta).ok()?;
+                    std::fs::write(&arq, &novo).ok()?;
+                    novo
+                }
+            });
+        }
+        s.clone()
+    }
+
+    /// Relê os `gatilhos.toml` que mudaram e acerta a lista de pastas.
+    fn recarregar(&self, pastas: &[PathBuf]) {
+        let Ok(mut ps) = self.projetos.lock() else {
+            return;
+        };
+        ps.retain(|p| pastas.contains(&p.pasta));
+        for pasta in pastas {
+            if !ps.iter().any(|p| &p.pasta == pasta) {
+                ps.push(Projeto {
+                    pasta: pasta.clone(),
+                    ..Default::default()
+                });
+            }
+        }
+        for p in ps.iter_mut() {
+            let arq = p.pasta.join(gatilhos::CAMINHO);
+            let data = std::fs::metadata(&arq).and_then(|m| m.modified()).ok();
+            if data == p.lido_em {
+                continue;
+            }
+            p.lido_em = data;
+            match std::fs::read_to_string(&arq) {
+                Err(_) => {
+                    p.arquivo = None;
+                    p.problemas.clear();
+                }
+                Ok(t) => match gatilhos::ler(&t) {
+                    Ok(a) => {
+                        p.arquivo = Some(a);
+                        p.problemas.clear();
+                    }
+                    Err(v) => {
+                        tracing::warn!(pasta = %p.pasta.display(), "gatilhos.toml com problema: {v:?}");
+                        p.arquivo = None;
+                        p.problemas = v;
+                    }
+                },
+            }
+        }
+    }
+
+    /// Os disparos de um evento em todas as pastas.
+    fn casar(&self, ev: &Evento) -> Vec<(PathBuf, Disparo)> {
+        let Ok(ps) = self.projetos.lock() else {
+            return Vec::new();
+        };
+        ps.iter()
+            .filter_map(|p| p.arquivo.as_ref().map(|a| (p, a)))
+            .flat_map(|(p, a)| {
+                gatilhos::disparos(a, ev)
+                    .into_iter()
+                    .map(|d| (p.pasta.clone(), d))
+            })
+            .collect()
+    }
+
+    /// Filtra os que dispararam há menos de [`PAUSA_MINIMA`] e marca os que passam.
+    fn filtrar(&self, ds: Vec<(PathBuf, Disparo)>, agora: Instant) -> Vec<(PathBuf, Disparo)> {
+        let Ok(mut u) = self.ultimos.lock() else {
+            return Vec::new();
+        };
+        let mut saem = Vec::new();
+        for (pasta, d) in ds {
+            let chave = format!("{}#{}", pasta.display(), d.gatilho);
+            if u.get(&chave)
+                .is_some_and(|t| agora.duration_since(*t) < PAUSA_MINIMA)
+            {
+                continue;
+            }
+            u.insert(chave, agora);
+            saem.push((pasta, d));
+        }
+        saem
+    }
+
+    /// Arquivos que mudaram desde a última varredura (a primeira só anota as datas).
+    fn mudancas(&self) -> Vec<String> {
+        let Ok(mut ps) = self.projetos.lock() else {
+            return Vec::new();
+        };
+        let mut mudou = Vec::new();
+        for p in ps.iter_mut() {
+            let olha_arquivo = p.arquivo.as_ref().is_some_and(|a| {
+                a.gatilhos
+                    .iter()
+                    .any(|g| matches!(g.quando, gatilhos::Quando::Arquivo(_)))
+            });
+            if !olha_arquivo {
+                p.datas.clear();
+                continue;
+            }
+            let novas = datas_da_pasta(&p.pasta);
+            if !p.datas.is_empty() {
+                for (c, t) in &novas {
+                    if p.datas.get(c) != Some(t) {
+                        mudou.push(c.clone());
+                    }
+                }
+            }
+            p.datas = novas;
+        }
+        mudou
+    }
+}
+
+/// Caminho relativo (com `/`) → data de modificação, sem as pastas de [`IGNORAR`].
+fn datas_da_pasta(raiz: &Caminho) -> HashMap<String, SystemTime> {
+    let mut m = HashMap::new();
+    let mut pilha = vec![raiz.to_path_buf()];
+    while let Some(d) = pilha.pop() {
+        let Ok(es) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in es.flatten() {
+            if m.len() >= MAX_ARQUIVOS {
+                return m;
+            }
+            let nome = e.file_name().to_string_lossy().into_owned();
+            let Ok(tipo) = e.file_type() else { continue };
+            if tipo.is_symlink() {
+                continue;
+            }
+            if tipo.is_dir() {
+                if !IGNORAR.contains(&nome.as_str()) {
+                    pilha.push(e.path());
+                }
+            } else if let Ok(t) = e.metadata().and_then(|x| x.modified()) {
+                if let Ok(rel) = e.path().strip_prefix(raiz) {
+                    m.insert(rel.to_string_lossy().replace('\\', "/"), t);
+                }
+            }
+        }
+    }
+    m
+}
+
+fn dono_local() -> Identidade {
+    Identidade {
+        tenant: zylos_agente::TENANT_LOCAL.to_string(),
+        dono: zylos_agente::DONO_LOCAL.to_string(),
+        papeis: vec![Papel::Operador],
+    }
+}
+
+/// Roda o bot de cada disparo, sem esperar (cada um vira uma execução normal, com aprovação
+/// pela caixa quando a ferramenta pede).
+fn rodar(st: &ExecucoesState, ds: Vec<(PathBuf, Disparo)>) -> Vec<Value> {
+    let mut v = Vec::new();
+    for (pasta, d) in ds {
+        tracing::info!(gatilho = %d.gatilho, bot = %d.bot, "gatilho disparou");
+        v.push(json!({"gatilho": d.gatilho, "bot": d.bot}));
+        let st = st.clone();
+        let _ = pasta;
+        tokio::spawn(async move {
+            let quem = dono_local();
+            let carga = json!({"tarefa": d.prompt});
+            if let Err((m, _)) =
+                crate::orchestrate_api::rodar_agente(&st, &quem, &d.bot, &carga).await
+            {
+                tracing::warn!(gatilho = %d.gatilho, "o bot do gatilho falhou: {m}");
+            }
+        });
+    }
+    v
+}
+
+fn estado() -> &'static Arc<Gatilhos> {
+    static G: OnceLock<Arc<Gatilhos>> = OnceLock::new();
+    G.get_or_init(Default::default)
+}
+
+/// Liga o laço dos gatilhos (arquivo, horário e bot terminou).
+pub fn ligar(st: ExecucoesState) {
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    if CANAL.set(tx).is_err() {
+        return;
+    }
+    let g = estado().clone();
+    tokio::spawn(async move {
+        let mut t = tokio::time::interval(INTERVALO);
+        loop {
+            tokio::select! {
+                _ = t.tick() => {
+                    let pastas = crate::execucoes_api::aprovadas_do_ambiente();
+                    let g2 = g.clone();
+                    let mudou = tokio::task::spawn_blocking(move || {
+                        g2.recarregar(&pastas);
+                        g2.mudancas()
+                    })
+                    .await
+                    .unwrap_or_default();
+                    let mut ds = Vec::new();
+                    for c in &mudou {
+                        ds.extend(g.casar(&Evento::ArquivoMudou { caminho: c }));
+                    }
+                    let agora = chrono::Local::now().naive_local();
+                    let m = agora.format("%Y%m%d%H%M").to_string();
+                    let novo_minuto = g.minuto.lock().map(|mut x| {
+                        let n = *x != m;
+                        *x = m;
+                        n
+                    }).unwrap_or(false);
+                    if novo_minuto {
+                        ds.extend(g.casar(&Evento::Minuto(agora)));
+                    }
+                    let ds = g.filtrar(ds, Instant::now());
+                    rodar(&st, ds);
+                }
+                Some((bot, resultado)) = rx.recv() => {
+                    let ds = g.casar(&Evento::BotTerminou { bot: &bot, resultado: &resultado });
+                    let ds = g.filtrar(ds, Instant::now());
+                    rodar(&st, ds);
+                }
+            }
+        }
+    });
+}
+
+pub fn router() -> Router<ExecucoesState> {
+    Router::new()
+        .route("/gatilhos", get(get_gatilhos))
+        .route("/gatilhos/webhook/:id/:segredo", post(post_webhook))
+        .route("/gatilhos/github/:segredo", post(post_github))
+}
+
+fn sem_permissao() -> Response {
+    (
+        StatusCode::FORBIDDEN,
+        Json(json!({"erro": "só quem administra a instalação vê os gatilhos"})),
+    )
+        .into_response()
+}
+
+async fn get_gatilhos(quem: Identidade) -> Response {
+    if !quem.administra_a_instalacao() {
+        return sem_permissao();
+    }
+    let g = estado();
+    g.recarregar(&crate::execucoes_api::aprovadas_do_ambiente());
+    let segredo = g.segredo().unwrap_or_default();
+    let ps = g.projetos.lock().map(|ps| {
+        ps.iter()
+            .map(|p| {
+                json!({
+                    "pasta": p.pasta.display().to_string(),
+                    "gatilhos": p.arquivo.as_ref().map(|a| &a.gatilhos),
+                    "problemas": p.problemas,
+                })
+            })
+            .collect::<Vec<_>>()
+    });
+    Json(json!({
+        "projetos": ps.unwrap_or_default(),
+        "webhook": format!("/api/v1/gatilhos/webhook/<id>/{segredo}"),
+        "github": format!("/api/v1/gatilhos/github/{segredo}"),
+    }))
+    .into_response()
+}
+
+fn confere(segredo: &str) -> bool {
+    estado()
+        .segredo()
+        .is_some_and(|s| gatilhos::segredo_confere(&s, segredo))
+}
+
+async fn post_webhook(
+    State(st): State<ExecucoesState>,
+    Path((id, segredo)): Path<(String, String)>,
+    corpo: String,
+) -> Response {
+    if !confere(&segredo) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let g = estado();
+    g.recarregar(&crate::execucoes_api::aprovadas_do_ambiente());
+    let ds = g.casar(&Evento::Webhook {
+        id: &id,
+        corpo: &corpo,
+    });
+    if ds.is_empty() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let ds = g.filtrar(ds, Instant::now());
+    let v = rodar(&st, ds);
+    (StatusCode::ACCEPTED, Json(json!({"disparos": v}))).into_response()
+}
+
+async fn post_github(
+    State(st): State<ExecucoesState>,
+    Path(segredo): Path<String>,
+    cab: HeaderMap,
+    Json(carga): Json<Value>,
+) -> Response {
+    if !confere(&segredo) {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let evento = cab
+        .get("x-github-event")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    if evento.is_empty() {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"erro": "falta o cabeçalho X-GitHub-Event"})),
+        )
+            .into_response();
+    }
+    let acao = carga["action"].as_str().map(str::to_string);
+    let g = estado();
+    g.recarregar(&crate::execucoes_api::aprovadas_do_ambiente());
+    let ds = g.casar(&Evento::Github {
+        evento: &evento,
+        acao: acao.as_deref(),
+        carga: &carga,
+    });
+    let ds = g.filtrar(ds, Instant::now());
+    let v = rodar(&st, ds);
+    (StatusCode::ACCEPTED, Json(json!({"disparos": v}))).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pausa_minima_segura_a_rajada() {
+        let g = Gatilhos::default();
+        let d = || {
+            (
+                PathBuf::from("/p"),
+                Disparo {
+                    gatilho: "g".into(),
+                    bot: "b".into(),
+                    prompt: "x".into(),
+                },
+            )
+        };
+        let t = Instant::now();
+        assert_eq!(g.filtrar(vec![d(), d()], t).len(), 1);
+        assert!(g.filtrar(vec![d()], t + Duration::from_secs(5)).is_empty());
+        assert_eq!(g.filtrar(vec![d()], t + PAUSA_MINIMA).len(), 1);
+    }
+
+    #[test]
+    fn varredura_ve_mudanca_e_ignora_target() {
+        let t = tempfile::tempdir().unwrap();
+        let raiz = t.path().to_path_buf();
+        std::fs::create_dir_all(raiz.join(".zylos")).unwrap();
+        std::fs::create_dir_all(raiz.join("src")).unwrap();
+        std::fs::create_dir_all(raiz.join("target")).unwrap();
+        std::fs::write(
+            raiz.join(gatilhos::CAMINHO),
+            "[[gatilho]]\nid = \"rs\"\nquando = { arquivo = \"src/**/*.rs\" }\nbot = \"revisor\"\nprompt = \"mudou {arquivo}\"\n",
+        )
+        .unwrap();
+        std::fs::write(raiz.join("src/a.rs"), "fn a() {}").unwrap();
+        let g = Gatilhos::default();
+        g.recarregar(std::slice::from_ref(&raiz));
+        assert!(g.mudancas().is_empty(), "a primeira varredura só anota");
+        // Data diferente sem depender do relógio do sistema de arquivos.
+        let f = std::fs::File::options()
+            .write(true)
+            .open(raiz.join("src/a.rs"))
+            .unwrap();
+        f.set_modified(SystemTime::now() + Duration::from_secs(60))
+            .unwrap();
+        std::fs::write(raiz.join("target/b.rs"), "x").unwrap();
+        let m = g.mudancas();
+        assert_eq!(m, vec!["src/a.rs".to_string()]);
+        let ds = g.casar(&Evento::ArquivoMudou { caminho: &m[0] });
+        assert_eq!(ds.len(), 1);
+        assert_eq!(ds[0].1.bot, "revisor");
+        assert!(ds[0].1.prompt.contains("src/a.rs"));
+    }
+
+    #[test]
+    fn arquivo_com_problema_nao_dispara_e_aparece() {
+        let t = tempfile::tempdir().unwrap();
+        let raiz = t.path().to_path_buf();
+        std::fs::create_dir_all(raiz.join(".zylos")).unwrap();
+        std::fs::write(raiz.join(gatilhos::CAMINHO), "[[gatilho]]\nid = \"\"\n").unwrap();
+        let g = Gatilhos::default();
+        g.recarregar(std::slice::from_ref(&raiz));
+        let ps = g.projetos.lock().unwrap();
+        assert!(ps[0].arquivo.is_none());
+        assert!(!ps[0].problemas.is_empty());
+    }
+}

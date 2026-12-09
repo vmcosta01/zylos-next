@@ -136,11 +136,47 @@ fn locais(v: &Value) -> Vec<(PathBuf, u32, u32)> {
     saida
 }
 
-/// Formata uma posição `{local}:{linha}:{col} | {texto da linha}`.
-async fn formatar_local(espaco: &Path, caminho: &Path, linha: u32, col: u32) -> String {
+/// Maior arquivo que as ferramentas do LSP leem (4 MiB): um caminho que aponta para um
+/// binário ou um arquivo enorme não pode encher a memória do agente.
+const LIMITE_LEITURA: u64 = 4 * 1024 * 1024;
+
+/// Lê o arquivo como texto, recusando o que passa de [`LIMITE_LEITURA`].
+async fn ler_limitado(caminho: &Path) -> std::io::Result<String> {
+    let tamanho = tokio::fs::metadata(caminho).await?.len();
+    if tamanho > LIMITE_LEITURA {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("arquivo grande demais ({tamanho} bytes; o limite é {LIMITE_LEITURA})"),
+        ));
+    }
+    // Lê com teto também: o arquivo pode crescer entre o metadata e a leitura.
+    use tokio::io::AsyncReadExt;
+    let mut bytes = Vec::new();
+    tokio::fs::File::open(caminho)
+        .await?
+        .take(LIMITE_LEITURA + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() as u64 > LIMITE_LEITURA {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("arquivo grande demais (o limite é {LIMITE_LEITURA} bytes)"),
+        ));
+    }
+    String::from_utf8(bytes).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+}
+
+/// Formata uma posição `{local}:{linha}:{col} | {texto da linha}` com o texto já lido.
+fn formatar_local_com_texto(
+    espaco: &Path,
+    caminho: &Path,
+    texto: Option<&str>,
+    linha: u32,
+    col: u32,
+) -> String {
     let local = local_rel(espaco, caminho);
-    let texto_linha = tokio::fs::read_to_string(caminho).await.ok().map(|t| {
-        let linha_txt = posicao::linha_de(&t, linha);
+    let texto_linha = texto.map(|t| {
+        let linha_txt = posicao::linha_de(t, linha);
         let col_char = posicao::utf16_para_char(linha_txt, col) as usize;
         let trecho: String = linha_txt
             .chars()
@@ -153,6 +189,12 @@ async fn formatar_local(espaco: &Path, caminho: &Path, linha: u32, col: u32) -> 
         Some(t) if !t.is_empty() => format!("{}:{}:{} | {}", local, linha + 1, col + 1, t),
         _ => format!("{}:{}:{}", local, linha + 1, col + 1),
     }
+}
+
+/// [`formatar_local_com_texto`] lendo o arquivo (com limite).
+async fn formatar_local(espaco: &Path, caminho: &Path, linha: u32, col: u32) -> String {
+    let texto = ler_limitado(caminho).await.ok();
+    formatar_local_com_texto(espaco, caminho, texto.as_deref(), linha, col)
 }
 
 fn caminho_do_argumento(raiz_proj: &Path, a: &Value) -> Result<PathBuf, ErroFerramenta> {
@@ -220,7 +262,7 @@ impl Ferramenta for Diagnosticos {
             .and_then(|v| v.as_u64())
             .unwrap_or(30)
             .clamp(1, 120);
-        let texto = tokio::fs::read_to_string(&caminho).await.map_err(|e| {
+        let texto = ler_limitado(&caminho).await.map_err(|e| {
             ErroFerramenta::falhou(format!("falha ao ler {}: {e}", caminho.display()))
         })?;
         let (cliente, _servidor) = servidores::cliente_para(&raiz_proj, &caminho)
@@ -332,7 +374,7 @@ impl Ferramenta for Definicao {
         let caminho = caminho_do_argumento(&raiz_proj, &a)?;
         let linha = inteiro(&a, "linha", 1)?;
         let coluna = inteiro(&a, "coluna", 1)?;
-        let texto = tokio::fs::read_to_string(&caminho).await.map_err(|e| {
+        let texto = ler_limitado(&caminho).await.map_err(|e| {
             ErroFerramenta::falhou(format!("falha ao ler {}: {e}", caminho.display()))
         })?;
         let (cliente, servidor) = servidores::cliente_para(&raiz_proj, &caminho)
@@ -407,7 +449,7 @@ impl Ferramenta for Referencias {
             .get("incluir_declaracao")
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
-        let texto = tokio::fs::read_to_string(&caminho).await.map_err(|e| {
+        let texto = ler_limitado(&caminho).await.map_err(|e| {
             ErroFerramenta::falhou(format!("falha ao ler {}: {e}", caminho.display()))
         })?;
         let (cliente, servidor) = servidores::cliente_para(&raiz_proj, &caminho)
@@ -431,8 +473,16 @@ impl Ferramenta for Referencias {
         achados.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
         let total = achados.len();
         let mut linhas = Vec::new();
+        // Cada arquivo é lido uma vez só, mesmo com muitas referências nele.
+        let mut lidos: std::collections::HashMap<PathBuf, Option<String>> =
+            std::collections::HashMap::new();
         for (destino, l, c) in achados.iter().take(MAX_REFERENCIAS) {
-            linhas.push(formatar_local(&raiz_proj, destino, *l, *c).await);
+            if !lidos.contains_key(destino) {
+                let texto = ler_limitado(destino).await.ok();
+                lidos.insert(destino.clone(), texto);
+            }
+            let texto = lidos.get(destino).and_then(|t| t.as_deref());
+            linhas.push(formatar_local_com_texto(&raiz_proj, destino, texto, *l, *c));
         }
         if total > MAX_REFERENCIAS {
             linhas.push(format!("... e mais {}", total - MAX_REFERENCIAS));
@@ -478,7 +528,7 @@ pub async fn nota_pos_edicao(espaco: &Path, arquivos: &[PathBuf]) -> Option<Stri
             .ok()
             .map(|(c, _)| c);
         let Some(cliente) = cliente else { continue };
-        if let Ok(texto) = tokio::fs::read_to_string(arquivo).await {
+        if let Ok(texto) = ler_limitado(arquivo).await {
             if let Ok(lista) = cliente
                 .diagnosticos(
                     arquivo,
@@ -555,6 +605,21 @@ pub async fn anexar_nota(mut saida: Saida, espaco: &Path, arquivos: &[PathBuf]) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn ler_limitado_recusa_arquivo_grande() {
+        let pasta = std::env::temp_dir().join(format!("zylos-lsp-ler-{}", std::process::id()));
+        std::fs::create_dir_all(&pasta).expect("pasta");
+        let pequeno = pasta.join("p.txt");
+        std::fs::write(&pequeno, "oi").expect("pequeno");
+        assert_eq!(ler_limitado(&pequeno).await.expect("lê"), "oi");
+        let grande = pasta.join("g.bin");
+        let f = std::fs::File::create(&grande).expect("grande");
+        f.set_len(LIMITE_LEITURA + 1).expect("tamanho");
+        let erro = ler_limitado(&grande).await.expect_err("recusa");
+        assert_eq!(erro.kind(), std::io::ErrorKind::InvalidData);
+        let _ = std::fs::remove_dir_all(&pasta);
+    }
     use std::ops::Not;
 
     fn diag(sev: Severidade, msg: &str, codigo: Option<&str>, fonte: Option<&str>) -> Diagnostico {

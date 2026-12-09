@@ -221,6 +221,8 @@ fn test_workflow_phone_relay_session() {
         platform: "android".to_string(),
         paired_at: 1_700_000_000,
         last_seen: 1_700_000_120,
+        estado: "ativo".to_string(),
+        conferencia: None,
     };
     let json = serde_json::to_string(&device).unwrap();
     let back: PairedDevice = serde_json::from_str(&json).unwrap();

@@ -465,7 +465,8 @@ impl Ferramenta for EditarVarios {
         ))
         .com_dados(json!({"arquivos": trocas, "criados": novos}));
         let gravados: Vec<std::path::PathBuf> = arquivos.keys().cloned().collect();
-        Ok(crate::lsp::anexar_nota(saida, &raiz, &gravados).await)
+        let saida = crate::lsp::anexar_nota(saida, &raiz, &gravados).await;
+        Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
 }
 

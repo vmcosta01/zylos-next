@@ -27,6 +27,20 @@ pub struct MergeFeito {
     pub conferido: bool,
 }
 
+/// PR verde esperando o sim do Victor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pedido {
+    pub numero: u64,
+    /// Commit que estava verde quando o pedido foi feito.
+    pub sha: String,
+    /// Título do PR na hora do pedido.
+    pub titulo: String,
+    /// Por que precisa do sim (motivos das regras).
+    pub motivos: Vec<String>,
+    /// Rodada em que o pedido foi visto pela última vez (ISO 8601).
+    pub quando: String,
+}
+
 /// Tudo o que persiste.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Estado {
@@ -43,6 +57,12 @@ pub struct Estado {
     /// Avisos já mandados (`numero:sha:tipo`), para não repetir a cada rodada.
     #[serde(default)]
     pub avisados: BTreeSet<String>,
+    /// Revisões duplas (autor + auditor) por `numero:sha` (F39.9).
+    #[serde(default)]
+    pub revisoes: BTreeMap<String, crate::revisao::RegistroRevisao>,
+    /// PRs verdes esperando o sim, refeito a cada rodada (o cockpit lista daqui).
+    #[serde(default)]
+    pub pedidos: BTreeMap<u64, Pedido>,
 }
 
 impl Estado {
@@ -61,7 +81,14 @@ impl Estado {
         if let Some(p) = caminho.parent() {
             std::fs::create_dir_all(p)?;
         }
-        let tmp: PathBuf = caminho.with_extension("json.tmp");
+        // Nome único: a CLI e o gateway podem gravar ao mesmo tempo sem um renomear o arquivo
+        // pela metade do outro.
+        let unico = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp: PathBuf =
+            caminho.with_extension(format!("json.{}.{unico}.tmp", std::process::id()));
         let t = serde_json::to_string_pretty(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         std::fs::write(&tmp, t)?;

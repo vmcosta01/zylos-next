@@ -355,7 +355,7 @@ impl MemoryStore {
             sql.push_str(" OFFSET ?");
         }
 
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         if let Some(ref ns) = q.namespace {
             query = query.bind(ns);
         }
@@ -448,7 +448,7 @@ impl MemoryStore {
         }
         sql.push_str(" ORDER BY timestamp ASC LIMIT ?");
 
-        let mut query = sqlx::query(&sql);
+        let mut query = sqlx::query(sqlx::AssertSqlSafe(sql));
         if let Some(s) = since {
             query = query.bind(s);
         }

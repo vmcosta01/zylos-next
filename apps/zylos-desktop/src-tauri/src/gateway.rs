@@ -156,10 +156,17 @@ pub struct GatewayControle {
     /// Token do processo (19.D3): novo a cada partida do app, só no gateway embutido. O
     /// gateway recusa qualquer pedido sem ele, menos a saúde.
     token: Option<String>,
+    /// Segredo da janela de aprovação de PR (F37.1): novo a cada partida do app, só no
+    /// embutido. Vai ao gateway em [`VAR_SEGREDO_JANELA`], que o lê e apaga do próprio
+    /// ambiente. Nunca vai para log.
+    segredo_janela: Option<String>,
 }
 
 /// Variável que leva o token do processo ao gateway embutido.
 pub const VAR_TOKEN: &str = "ZYLOS_TOKEN_PROCESSO";
+
+/// Variável que leva o segredo da janela de aprovação de PR ao gateway embutido.
+pub const VAR_SEGREDO_JANELA: &str = "ZYLOS_PRS_SEGREDO_JANELA";
 
 /// 32 bytes aleatórios em hexadecimal (64 caracteres).
 pub fn novo_token() -> String {
@@ -210,6 +217,7 @@ impl GatewayControle {
             avisos,
             ambiente: RwLock::new(ambiente),
             token: embutido.then(novo_token),
+            segredo_janela: embutido.then(novo_token),
         });
         let c = controle.clone();
         tauri::async_runtime::spawn(async move {
@@ -225,6 +233,11 @@ impl GatewayControle {
     /// Token que o cockpit e o próprio desktop mandam ao gateway embutido. `None` no externo.
     pub fn token(&self) -> Option<&str> {
         self.token.as_deref()
+    }
+
+    /// Segredo que a janela de aprovação de PR manda ao gateway embutido. `None` no externo.
+    pub fn segredo_janela(&self) -> Option<&str> {
+        self.segredo_janela.as_deref()
     }
 
     /// Troca as variáveis extras (valem na próxima partida; chame [`Self::reiniciar`]).
@@ -577,6 +590,9 @@ impl GatewayControle {
             // O token do processo é a autenticação do embutido; um JWT herdado do ambiente
             // da pessoa faria o gateway recusar o próprio cockpit.
             cmd.env(VAR_TOKEN, t).env_remove("ZYLOS_AUTH_SECRET");
+        }
+        if let Some(s) = &self.segredo_janela {
+            cmd.env(VAR_SEGREDO_JANELA, s);
         }
         sistema::preparar(&mut cmd);
 

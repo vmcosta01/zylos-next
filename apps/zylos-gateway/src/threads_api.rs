@@ -330,6 +330,31 @@ impl ThreadsStore {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    /// Apaga as mensagens da thread além das `manter` primeiras (ordem cronológica).
+    /// Devolve quantas mensagens foram apagadas (F37.26: refazer resposta do chat).
+    pub fn cortar(
+        &self,
+        quem: &Identidade,
+        thread_id: &str,
+        manter: usize,
+    ) -> Result<usize, ThreadsError> {
+        let conn = self.lock();
+        Self::checar_alteracao(&conn, quem, thread_id)?;
+        // Mesma ordem cronológica usada em `messages`.
+        let apagadas = conn.execute(
+            // Conta e apaga só as do usuário e do assistente, que são as que o chat mostra e
+            // conta (`guardadas_antes` no cockpit); as de sistema ficam.
+            "DELETE FROM chat_messages WHERE thread_id = ?1 AND role IN ('user', 'assistant')
+             AND rowid NOT IN (
+                 SELECT rowid FROM chat_messages
+                 WHERE thread_id = ?1 AND role IN ('user', 'assistant')
+                 ORDER BY created_at ASC, rowid ASC LIMIT ?2
+             )",
+            params![thread_id, manter as i64],
+        )?;
+        Ok(apagadas)
+    }
+
     /// Adiciona uma mensagem à thread.
     pub fn add_message(
         &self,
@@ -693,6 +718,25 @@ async fn add_message(
     }
 }
 
+/// Corpo de `POST /threads/:id/messages/cortar` (F37.26).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CortarRequest {
+    manter: usize,
+}
+
+async fn cortar_messages(
+    State(s): State<ThreadsStore>,
+    quem: Identidade,
+    UrlPath(id): UrlPath<String>,
+    Json(req): Json<CortarRequest>,
+) -> Response {
+    match run(move || s.cortar(&quem, &id, req.manter)).await {
+        Ok(apagadas) => Json(serde_json::json!({ "apagadas": apagadas })).into_response(),
+        Err(e) => err_response(e),
+    }
+}
+
 async fn exportar_thread(
     State(s): State<ThreadsStore>,
     quem: Identidade,
@@ -725,6 +769,10 @@ pub fn create_threads_router(store: ThreadsStore) -> Router {
         .route(
             "/threads/:id/messages",
             get(list_messages).post(add_message),
+        )
+        .route(
+            "/threads/:id/messages/cortar",
+            axum::routing::post(cortar_messages),
         )
         .with_state(store)
 }
@@ -1064,5 +1112,39 @@ mod tests {
         ));
         s.delete(&ana, &t.id).unwrap();
         assert!(s.list(&ana).unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cortar_mensagens_da_thread() {
+        let app = app();
+        let (_, t) = call(&app, "POST", "/threads", Some(r#"{"name":"Corta"}"#)).await;
+        let id = t["id"].as_str().unwrap().to_string();
+        let uri = format!("/threads/{id}/messages");
+        for i in 1..=4 {
+            let corpo = format!(r#"{{"role":"user","content":"m{i}"}}"#);
+            let (st, _) = call(&app, "POST", &uri, Some(&corpo)).await;
+            assert_eq!(st, StatusCode::CREATED);
+        }
+        let corta_uri = format!("/threads/{id}/messages/cortar");
+        let (st, r) = call(&app, "POST", &corta_uri, Some(r#"{"manter":2}"#)).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(r["apagadas"], 2);
+        let (_, m) = call(&app, "GET", &uri, None).await;
+        let msgs: Vec<&str> = m["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["content"].as_str().unwrap())
+            .collect();
+        assert_eq!(msgs, vec!["m1", "m2"]);
+        // Thread de outro tenant (ou inexistente) dá 404.
+        let (st, _) = call(
+            &app,
+            "POST",
+            "/threads/nao-existe/messages/cortar",
+            Some(r#"{"manter":1}"#),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
     }
 }

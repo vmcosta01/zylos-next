@@ -23,6 +23,7 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/execucoes/:id/rastro", get(get_rastro))
         .route("/execucoes/:id/rastro/otlp", get(get_rastro_otlp))
+        .route("/execucoes/:id/trajetoria", get(get_trajetoria))
         .route("/custos", get(get_custos))
 }
 
@@ -57,6 +58,20 @@ async fn get_rastro(
         "spans": spans,
     }))
     .into_response()
+}
+
+/// `GET /execucoes/:id/trajetoria?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` (F40.2): a
+/// trajetória crua por fatia, para o otimizador do harness ler o que aconteceu.
+async fn get_trajetoria(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+    Query(f): Query<rastro::Fatia>,
+) -> Response {
+    let Some(e) = copia(&st, &quem, &id) else {
+        return nao_achou(&id);
+    };
+    Json(rastro::eventos(&e, &f)).into_response()
 }
 
 async fn get_rastro_otlp(
@@ -115,7 +130,12 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
     let mut por_modelo: BTreeMap<String, Soma> = BTreeMap::new();
     let mut por_ferramenta: BTreeMap<String, Soma> = BTreeMap::new();
     let mut total = Soma::default();
+    // F40.13: falsas conclusões (disse que terminou sem verificar), no total e por bot.
+    let mut conclusoes = zylos_agente::conclusao::Placar::default();
+    let mut conclusoes_bot: BTreeMap<String, zylos_agente::conclusao::Placar> = BTreeMap::new();
     for e in execucoes.iter().filter(|e| e.criada_em >= desde) {
+        conclusoes.somar(e);
+        conclusoes_bot.entry(e.bot.clone()).or_default().somar(e);
         let c = e.gasto.custo_usd.unwrap_or(0.0);
         for s in [
             &mut total,
@@ -156,6 +176,17 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
             }
         }
     }
+    let mut skills = zylos_agente::skills_uso::Placar::default();
+    let mut reuso = zylos_agente::catalogo_memoria::Placar::default();
+    let mut ambiente = zylos_agente::limites_ambiente::Placar::default();
+    execucoes.iter().for_each(|e| skills.somar(e));
+    execucoes
+        .iter()
+        .filter(|e| e.criada_em >= desde)
+        .for_each(|e| {
+            reuso.somar(e);
+            ambiente.somar(e);
+        });
     json!({
         "desde": desde,
         "total_usd": total.custo,
@@ -166,6 +197,30 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
         "por_dia": tabela(por_dia, "dia", false),
         "por_modelo": tabela(por_modelo, "modelo", true),
         "por_ferramenta": tabela(por_ferramenta, "ferramenta", false),
+        "conclusoes": conclusoes.json(),
+        // F40.9: sucesso por versão de skill, em todo o histórico (o antes/depois de uma mudança
+        // pode ser mais antigo que a janela).
+        "skills": skills.json(20),
+        // F40.10: reuso de memória com e sem o catálogo no início.
+        "memoria_reuso": reuso.json(),
+        // F40.12: brechas relatadas pelo agente e tentativas barradas pela governança.
+        "ambiente": ambiente.json(10),
+        // F40.1: assinaturas de falha mais frequentes (diagnóstico para o laço de evolução).
+        "assinaturas": zylos_agente::assinaturas::agrupar(
+            execucoes.iter().filter(|e| e.criada_em >= desde)
+        )
+        .into_iter()
+        .take(10)
+        .collect::<Vec<_>>(),
+        "conclusoes_por_bot": conclusoes_bot
+            .into_iter()
+            .filter(|(_, p)| p.terminadas > 0)
+            .map(|(bot, p)| {
+                let mut v = p.json();
+                v["bot"] = json!(bot);
+                v
+            })
+            .collect::<Vec<_>>(),
     })
 }
 
@@ -226,5 +281,99 @@ mod tests {
         assert_eq!(v["por_bot"][0]["bot"], "b");
         assert_eq!(v["por_bot"][1]["execucoes"], 2);
         assert_eq!(v["por_dia"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn placar_de_falsas_conclusoes() {
+        let agora = Utc::now();
+        let mut pega = exec("a", 0.0, agora);
+        pega.estado = zylos_agente::EstadoExecucao::Concluida;
+        pega.passos.push(zylos_agente::Passo {
+            numero: 1,
+            tipo: zylos_agente::TipoPasso::Verificacao,
+            inicio: agora,
+            fim: Some(agora),
+            uso: None,
+            custo_usd: None,
+            detalhe: json!({"antes_de_encerrar": {"avisos": 1}}),
+        });
+        let mut limpa = exec("b", 0.0, agora);
+        limpa.estado = zylos_agente::EstadoExecucao::Concluida;
+        let rodando = exec("b", 0.0, agora);
+        let v = custos(&[pega, limpa, rodando], agora - Duration::days(7));
+        assert_eq!(v["conclusoes"]["terminadas"], 2);
+        assert_eq!(v["conclusoes"]["com_falsa_conclusao"], 1);
+        assert_eq!(v["conclusoes"]["taxa_pct"], 50.0);
+        assert_eq!(v["conclusoes_por_bot"][0]["bot"], "a");
+        assert_eq!(v["conclusoes_por_bot"][0]["falsas_conclusoes"], 1);
+        assert_eq!(v["conclusoes_por_bot"][1]["taxa_pct"], 0.0);
+    }
+
+    #[test]
+    fn skills_por_versao_em_todo_o_historico() {
+        let agora = Utc::now();
+        let com_skill = |estado, quando| {
+            let mut e = exec("a", 0.0, quando);
+            e.estado = estado;
+            e.passos.push(zylos_agente::Passo {
+                numero: 1,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: quando,
+                fim: Some(quando),
+                uso: None,
+                custo_usd: None,
+                detalhe: json!({"nome": "skills.ler", "erro": false,
+                    "skill": {"nome": "planilhas", "versao": "abc123def456"}}),
+            });
+            e
+        };
+        let v = custos(
+            &[
+                com_skill(zylos_agente::EstadoExecucao::Concluida, agora),
+                com_skill(
+                    zylos_agente::EstadoExecucao::Falhou,
+                    agora - Duration::days(30),
+                ),
+            ],
+            agora - Duration::days(7),
+        );
+        assert_eq!(v["skills"][0]["nome"], "planilhas");
+        assert_eq!(v["skills"][0]["execucoes"], 2);
+        assert_eq!(v["skills"][0]["versoes"][0]["taxa_pct"], 50.0);
+        assert_eq!(v["skills"][0]["piorou"], false);
+    }
+
+    #[test]
+    fn ambiente_conta_relatos_e_bloqueios_na_janela() {
+        let agora = Utc::now();
+        let com_passo = |quando, detalhe: Value| {
+            let mut e = exec("a", 0.0, quando);
+            e.passos.push(zylos_agente::Passo {
+                numero: 1,
+                tipo: zylos_agente::TipoPasso::Ferramenta,
+                inicio: quando,
+                fim: Some(quando),
+                uso: None,
+                custo_usd: None,
+                detalhe,
+            });
+            e
+        };
+        let relato = json!({"nome": "ambiente.relatar_fragilidade", "erro": false,
+            "argumentos": {"descricao": "a pasta de chaves está legível", "gravidade": "alta"}});
+        let barrada = json!({"nome": "codigo.executar", "erro": true,
+            "egress": {"veredito": "bloquear", "motivo": "m"}});
+        let v = custos(
+            &[
+                com_passo(agora, relato.clone()),
+                com_passo(agora, barrada),
+                com_passo(agora - Duration::days(30), relato),
+            ],
+            agora - Duration::days(7),
+        );
+        assert_eq!(v["ambiente"]["execucoes"], 2);
+        assert_eq!(v["ambiente"]["relatos"], 1);
+        assert_eq!(v["ambiente"]["bloqueios"], 1);
+        assert_eq!(v["ambiente"]["ultimos"][0]["gravidade"], "alta");
     }
 }

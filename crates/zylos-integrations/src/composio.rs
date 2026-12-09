@@ -370,6 +370,365 @@ impl ComposioAdapter {
 }
 
 // ---------------------------------------------------------------------------
+// API v3.1 de verdade (F28.9)
+// ---------------------------------------------------------------------------
+
+/// Endereço da API do Composio.
+pub const BASE_COMPOSIO: &str = "https://backend.composio.dev";
+
+/// Uma conta conectada no Composio (o OAuth de cada app fica lá).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContaConectada {
+    pub id: String,
+    pub toolkit: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+}
+
+/// Uma ferramenta (ação) do Composio, com o esquema de entrada.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FerramentaComposio {
+    pub slug: String,
+    pub nome: String,
+    pub descricao: String,
+    pub toolkit: String,
+    pub esquema: serde_json::Value,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// Cliente da API v3.1 (`x-api-key`). A chave fica aqui dentro; nada dela sai em erro.
+#[derive(Clone)]
+pub struct ClienteComposio {
+    base: String,
+    chave: String,
+    http: reqwest::Client,
+}
+
+impl std::fmt::Debug for ClienteComposio {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClienteComposio")
+            .field("base", &self.base)
+            .finish_non_exhaustive()
+    }
+}
+
+fn texto_de(v: &serde_json::Value, campos: &[&str]) -> String {
+    for c in campos {
+        if let Some(s) = v.pointer(c).and_then(|x| x.as_str()) {
+            return s.to_string();
+        }
+    }
+    String::new()
+}
+
+impl ClienteComposio {
+    pub fn novo(chave: impl Into<String>, base: Option<String>) -> Self {
+        ClienteComposio {
+            base: base
+                .filter(|b| !b.trim().is_empty())
+                .unwrap_or_else(|| BASE_COMPOSIO.to_string())
+                .trim_end_matches('/')
+                .to_string(),
+            chave: chave.into(),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(60))
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new()),
+        }
+    }
+
+    fn esconder(&self, t: &str) -> String {
+        if self.chave.len() >= 4 {
+            t.replace(&self.chave, "••••")
+        } else {
+            t.to_string()
+        }
+    }
+
+    async fn pedir(
+        &self,
+        metodo: reqwest::Method,
+        caminho: &str,
+        consulta: &[(&str, String)],
+        corpo: Option<serde_json::Value>,
+    ) -> Result<serde_json::Value> {
+        let mut r = self
+            .http
+            .request(metodo, format!("{}{caminho}", self.base))
+            .header("x-api-key", &self.chave)
+            .query(consulta);
+        if let Some(c) = corpo {
+            r = r.json(&c);
+        }
+        let resp = r
+            .send()
+            .await
+            .map_err(|e| ComposioError::Http(self.esconder(&e.to_string())))?;
+        let status = resp.status().as_u16();
+        if status == 429 {
+            let retry = resp
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(60);
+            return Err(ComposioError::RateLimited(retry));
+        }
+        let texto = resp.text().await.unwrap_or_default();
+        if status == 401 || status == 403 {
+            return Err(ComposioError::AuthRequired(format!(
+                "o Composio recusou a chave (HTTP {status})"
+            )));
+        }
+        if !(200..300).contains(&status) {
+            let msg: String = self.esconder(&texto).chars().take(1000).collect();
+            return Err(ComposioError::Http(format!("HTTP {status}: {msg}")));
+        }
+        serde_json::from_str(&texto).map_err(|e| ComposioError::Serialization(e.to_string()))
+    }
+
+    fn itens(v: &serde_json::Value) -> Vec<serde_json::Value> {
+        v.get("items")
+            .or_else(|| v.get("data"))
+            .and_then(|x| x.as_array())
+            .cloned()
+            .or_else(|| v.as_array().cloned())
+            .unwrap_or_default()
+    }
+
+    /// As contas conectadas (todas as páginas, até 1.000).
+    pub async fn contas(&self) -> Result<Vec<ContaConectada>> {
+        let mut v = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..10 {
+            let mut q = vec![("limit", "100".to_string())];
+            if let Some(c) = &cursor {
+                q.push(("cursor", c.clone()));
+            }
+            let r = self
+                .pedir(
+                    reqwest::Method::GET,
+                    "/api/v3.1/connected_accounts",
+                    &q,
+                    None,
+                )
+                .await?;
+            for i in Self::itens(&r) {
+                v.push(ContaConectada {
+                    id: texto_de(&i, &["/id", "/nanoid"]),
+                    toolkit: texto_de(&i, &["/toolkit/slug", "/toolkit", "/appName"])
+                        .to_ascii_lowercase(),
+                    status: texto_de(&i, &["/status"]),
+                    user_id: Some(texto_de(&i, &["/user_id", "/clientUniqueUserId"]))
+                        .filter(|s| !s.is_empty()),
+                });
+            }
+            cursor = r
+                .get("next_cursor")
+                .and_then(|x| x.as_str())
+                .map(str::to_string)
+                .filter(|c| !c.is_empty());
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(v)
+    }
+
+    fn ferramenta_de(i: &serde_json::Value) -> FerramentaComposio {
+        FerramentaComposio {
+            slug: texto_de(i, &["/slug", "/enum"]),
+            nome: texto_de(i, &["/name", "/display_name"]),
+            descricao: texto_de(i, &["/description"]),
+            toolkit: texto_de(i, &["/toolkit/slug", "/toolkit", "/appName"]).to_ascii_lowercase(),
+            esquema: i
+                .get("input_parameters")
+                .or_else(|| i.get("parameters"))
+                .cloned()
+                .unwrap_or_else(|| serde_json::json!({"type": "object"})),
+            tags: i
+                .get("tags")
+                .and_then(|t| t.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        }
+    }
+
+    /// As ferramentas de um toolkit (`github`, `gmail`...), até `limite`.
+    pub async fn ferramentas(
+        &self,
+        toolkit: &str,
+        limite: usize,
+    ) -> Result<Vec<FerramentaComposio>> {
+        let r = self
+            .pedir(
+                reqwest::Method::GET,
+                "/api/v3.1/tools",
+                &[
+                    ("toolkit_slug", toolkit.to_string()),
+                    ("limit", limite.min(1000).to_string()),
+                ],
+                None,
+            )
+            .await?;
+        Ok(Self::itens(&r).iter().map(Self::ferramenta_de).collect())
+    }
+
+    /// Uma ferramenta pelo slug.
+    pub async fn ferramenta(&self, slug: &str) -> Result<FerramentaComposio> {
+        if !slug
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(ComposioError::AppNotFound(slug.to_string()));
+        }
+        let r = self
+            .pedir(
+                reqwest::Method::GET,
+                &format!("/api/v3.1/tools/{slug}"),
+                &[],
+                None,
+            )
+            .await?;
+        let f = Self::ferramenta_de(&r);
+        if f.slug.is_empty() {
+            return Err(ComposioError::AppNotFound(slug.to_string()));
+        }
+        Ok(f)
+    }
+
+    /// Executa. `Ok(data)` só quando o Composio diz `successful`.
+    pub async fn executar(
+        &self,
+        slug: &str,
+        argumentos: serde_json::Value,
+        conta: Option<&str>,
+        user_id: Option<&str>,
+    ) -> Result<serde_json::Value> {
+        let mut corpo = serde_json::json!({"arguments": argumentos});
+        if let Some(c) = conta {
+            corpo["connected_account_id"] = c.into();
+        }
+        if let Some(u) = user_id {
+            corpo["user_id"] = u.into();
+        }
+        let r = self
+            .pedir(
+                reqwest::Method::POST,
+                &format!("/api/v3.1/tools/execute/{slug}"),
+                &[],
+                Some(corpo),
+            )
+            .await?;
+        if r.get("successful").and_then(|x| x.as_bool()) == Some(false) {
+            let e = r
+                .get("error")
+                .and_then(|x| x.as_str())
+                .unwrap_or("a ação falhou");
+            return Err(ComposioError::Http(self.esconder(e)));
+        }
+        info!(slug, "ação do Composio executada");
+        Ok(r.get("data").cloned().unwrap_or(serde_json::Value::Null))
+    }
+}
+
+#[cfg(test)]
+mod testes_v3 {
+    use super::*;
+    use axum::extract::{Path, Query};
+    use axum::http::HeaderMap;
+    use axum::routing::{get, post};
+    use axum::{Json, Router};
+    use serde_json::{json, Value};
+
+    async fn subir() -> String {
+        fn ok(cab: &HeaderMap) -> bool {
+            cab.get("x-api-key").and_then(|v| v.to_str().ok()) == Some("chave-composio")
+        }
+        let app = Router::new()
+            .route(
+                "/api/v3.1/connected_accounts",
+                get(|cab: HeaderMap| async move {
+                    if !ok(&cab) {
+                        return (axum::http::StatusCode::UNAUTHORIZED, Json(json!({})));
+                    }
+                    (axum::http::StatusCode::OK, Json(json!({"items": [
+                        {"id": "ca_1", "status": "ACTIVE", "toolkit": {"slug": "github"}, "user_id": "u1"}
+                    ], "next_cursor": null})))
+                }),
+            )
+            .route(
+                "/api/v3.1/tools",
+                get(|Query(q): Query<std::collections::HashMap<String, String>>| async move {
+                    Json(json!({"items": [{"slug": "GITHUB_LIST_ISSUES", "name": "Lista", "toolkit": {"slug": q.get("toolkit_slug")}, "input_parameters": {"type": "object"}}]}))
+                }),
+            )
+            .route(
+                "/api/v3.1/tools/:slug",
+                get(|Path(s): Path<String>| async move {
+                    Json(json!({"slug": s, "name": "Cria issue", "description": "d", "toolkit": {"slug": "github"},
+                        "input_parameters": {"type": "object", "properties": {"title": {"type": "string"}}, "required": ["title"]},
+                        "tags": ["important"]}))
+                }),
+            )
+            .route(
+                "/api/v3.1/tools/execute/:slug",
+                post(|Path(s): Path<String>, Json(c): Json<Value>| async move {
+                    if c["arguments"]["title"] == "falha" {
+                        return Json(json!({"successful": false, "error": "repo sem permissão", "data": {}}));
+                    }
+                    Json(json!({"successful": true, "error": null, "data": {"slug": s, "conta": c["connected_account_id"], "recebido": c["arguments"]}}))
+                }),
+            );
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let end = format!("http://{}", l.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        end
+    }
+
+    #[tokio::test]
+    async fn contas_ferramentas_e_execucao() {
+        let end = subir().await;
+        let c = ClienteComposio::novo("chave-composio", Some(end.clone()));
+        let contas = c.contas().await.unwrap();
+        assert_eq!(contas[0].id, "ca_1");
+        assert_eq!(contas[0].toolkit, "github");
+        let fs = c.ferramentas("github", 50).await.unwrap();
+        assert_eq!(fs[0].slug, "GITHUB_LIST_ISSUES");
+        let f = c.ferramenta("GITHUB_CREATE_ISSUE").await.unwrap();
+        assert_eq!(f.esquema["required"], json!(["title"]));
+        let r = c
+            .executar(
+                "GITHUB_CREATE_ISSUE",
+                json!({"title": "oi"}),
+                Some("ca_1"),
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(r["conta"], "ca_1");
+        let e = c
+            .executar("GITHUB_CREATE_ISSUE", json!({"title": "falha"}), None, None)
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("sem permissão"));
+        let ruim = ClienteComposio::novo("outra", Some(end));
+        assert!(matches!(
+            ruim.contas().await,
+            Err(ComposioError::AuthRequired(_))
+        ));
+        assert!(c.ferramenta("../x").await.is_err());
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 

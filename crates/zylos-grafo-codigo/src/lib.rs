@@ -6,6 +6,7 @@ mod resolver;
 
 pub mod empacotar;
 pub mod impacto;
+pub mod manual;
 pub mod ranking;
 pub use impacto::*;
 

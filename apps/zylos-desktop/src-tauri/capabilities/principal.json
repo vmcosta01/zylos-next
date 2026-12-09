@@ -36,6 +36,8 @@
     "allow-aplicar-atualizacao",
     "allow-escolher-pasta-dados",
     "allow-mover-dados",
-    "allow-definir-controle-computador"
+    "allow-definir-controle-computador",
+    "allow-definir-celular",
+    "allow-aprovar-pr"
   ]
 }

@@ -7,6 +7,9 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
+pub mod a2a;
+pub mod agentes_externos;
+pub mod ambiente;
 pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
@@ -14,26 +17,38 @@ pub mod computador;
 pub mod embutidas;
 pub mod fundo;
 pub mod grafo;
+pub mod http;
 pub mod idempotencia;
 pub mod lsp;
 pub mod orcamento_imagem;
+pub mod orquestradores;
+#[cfg(feature = "codigo")]
+pub mod plugins_wasm;
+pub mod retomada;
+pub mod video;
 pub use embutidas::{
-    interna, CONTEXTO_RECUPERAR_FAIXA, DELEGAR, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR,
-    PLANO_ESCREVER,
+    interna, pedido_humano, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA, CONTROLE, DELEGAR, LOGIN,
+    PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER, SEGREDO,
 };
 #[cfg(feature = "memoria")]
 pub mod documentos;
 pub mod interface;
 pub mod mcp;
+pub mod mcp_oauth;
+pub mod mcp_projeto;
 #[cfg(feature = "memoria")]
 pub mod memoria;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
+#[cfg(all(feature = "codigo", feature = "navegador"))]
+pub mod edu_render;
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
+pub mod openapi;
 pub mod pontos;
+pub mod previa;
 pub mod programa;
 pub mod programa_api;
 pub mod programador;
@@ -113,6 +128,11 @@ pub struct Perfil {
     /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aprovacao_por_padrao: Option<bool>,
+    /// Ferramenta paga (F35.2): quanto custa cada chamada, em dólares (estimativa). Com
+    /// valor, a chamada só roda com gasto aprovado por uma pessoa e o custo entra na conta.
+    /// A ferramenta pode informar o custo real em `dados.custo_usd` do resultado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_por_chamada_usd: Option<f64>,
     /// Repetir a chamada com a mesma chave de idempotência não repete o efeito (F32.4): a
     /// ferramenta passa a chave de [`idempotencia::chave_atual`] para o destino, que deduplica
     /// (ex.: MCP com `idempotentHint`). Depois de uma queda no meio da chamada, o laço repete
@@ -142,8 +162,21 @@ impl Perfil {
             envia_para_fora: !matches!(efeito, Efeito::Leitura | Efeito::EscritaLocal),
             campos_sensiveis: Vec::new(),
             aprovacao_por_padrao: None,
+            custo_por_chamada_usd: None,
             idempotente: false,
         }
+    }
+
+    /// Marca a ferramenta como paga, com o custo estimado de cada chamada (F35.2).
+    pub fn com_custo(mut self, usd: f64) -> Self {
+        self.custo_por_chamada_usd = (usd.is_finite() && usd > 0.0).then_some(usd);
+        self
+    }
+
+    /// Custo estimado de uma chamada, se a ferramenta for paga.
+    pub fn custo(&self) -> Option<f64> {
+        self.custo_por_chamada_usd
+            .filter(|c| c.is_finite() && *c > 0.0)
     }
 
     /// Declara que repetir com a mesma chave de idempotência não repete o efeito (F32.4).
@@ -234,8 +267,29 @@ pub struct Contexto {
     pub pasta_trabalho: Option<PathBuf>,
     /// Nome do bot que chama (a memória é por bot).
     pub bot: Option<String>,
+    /// Segredos que `{{cofre:NOME}}` pode usar nesta execução (cofre do tenant e, no
+    /// tenant local, os da instalação). Vazio fora de uma execução de bot.
+    pub segredos: http::Segredos,
+    /// `[http]` do `bot.toml`: hosts que `http.*` alcança e segredos que pode mandar.
+    pub http: http::PoliticaHttp,
     /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
     pub tenant: Option<String>,
+    /// Avisos de progresso de uma chamada longa (ex.: os passos de um agente remoto), que o
+    /// laço mostra ao vivo no chat. `None` fora do laço.
+    pub progresso: Option<Progresso>,
+}
+
+/// Canal de progresso de uma chamada (texto curto por aviso).
+#[derive(Debug, Clone)]
+pub struct Progresso(pub tokio::sync::mpsc::UnboundedSender<String>);
+
+impl Contexto {
+    /// Manda um aviso de progresso (some sem erro quando ninguém escuta).
+    pub fn avisar(&self, texto: impl Into<String>) {
+        if let Some(p) = &self.progresso {
+            let _ = p.0.send(texto.into());
+        }
+    }
 }
 
 /// O que a ferramenta devolve ao modelo.
@@ -304,6 +358,18 @@ impl ErroFerramenta {
 pub trait Ferramenta: Send + Sync {
     fn perfil(&self) -> &Perfil;
     async fn executar(&self, argumentos: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta>;
+
+    /// Aprovação que depende do alvo da chamada, não só da ferramenta: uma ação num celular
+    /// de verdade pede aprovação, a mesma ação no emulador não (29.C3). `Some(motivo)` pede
+    /// aprovação mesmo com `[aprovacao] nunca` genérico; só um padrão `nunca` explícito para a
+    /// ferramenta (não `*`) a dispensa.
+    async fn aprovacao_pelo_alvo(
+        &self,
+        _argumentos: &Value,
+        _cancelar: &Cancelamento,
+    ) -> Option<String> {
+        None
+    }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -379,8 +445,18 @@ impl Registro {
         for f in web::todas_do_ambiente(ambiente) {
             r.registrar_arc(f).expect("web é válida");
         }
+        for f in http::ferramentas(http::OpcoesHttp::do_ambiente(ambiente)) {
+            r.registrar_arc(f).expect("http é válida");
+        }
         for f in programador::todas() {
             r.registrar_arc(f).expect("programador é válida");
+        }
+        for f in previa::todas() {
+            r.registrar_arc(f).expect("previa é válida");
+        }
+        // F39.93: video.info / video.quadros (precisam de ffprobe/ffmpeg; sem eles, erro claro).
+        for f in video::todas() {
+            r.registrar_arc(f).expect("video é válida");
         }
         for f in mobile::ferramentas(mobile::Dispositivo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("mobile é válida");
@@ -397,9 +473,25 @@ impl Registro {
         for f in codigo::ferramentas(codigo::OpcoesCodigo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("codigo é válida");
         }
+        // F39.109: plugins portados do Qwen-MM-Plugins (wasm no sandbox, sem rede).
+        #[cfg(feature = "codigo")]
+        for f in plugins_wasm::ferramentas() {
+            r.registrar_arc(f).expect("plugins wasm são válidos");
+        }
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("navegador é válida");
+        }
+        for f in a2a::ferramentas(ambiente, Arc::new(|k: &str| std::env::var(k).ok())) {
+            r.registrar_arc(f).expect("agentes A2A são válidos");
+        }
+        for f in
+            agentes_externos::ferramentas(&agentes_externos::OpcoesAgentes::do_ambiente(ambiente))
+        {
+            r.registrar_arc(f).expect("agentes externos são válidos");
+        }
+        for f in orquestradores::ferramentas(ambiente) {
+            r.registrar_arc(f).expect("orquestradores são válidos");
         }
         for f in computador::ferramentas(computador::Canal::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("computador é válida");
@@ -494,6 +586,17 @@ impl Registro {
 
     pub fn perfil(&self, nome: &str) -> Option<&Perfil> {
         self.entradas.get(nome).map(|e| e.ferramenta.perfil())
+    }
+
+    /// Veja [`Ferramenta::aprovacao_pelo_alvo`].
+    pub async fn aprovacao_pelo_alvo(
+        &self,
+        nome: &str,
+        argumentos: &Value,
+        cancelar: &Cancelamento,
+    ) -> Option<String> {
+        let f = self.entradas.get(nome)?.ferramenta.clone();
+        f.aprovacao_pelo_alvo(argumentos, cancelar).await
     }
 
     /// Só as ferramentas que `permite` aceita.

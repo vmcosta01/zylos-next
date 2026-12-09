@@ -114,3 +114,40 @@ fn cada_janela_so_alcanca_o_que_a_capability_lista() {
     let r = chamar(&app, "outra", "estado_gateway");
     assert!(r.is_err(), "janela sem capability: {r:?}");
 }
+
+/// Todo comando registrado no `generate_handler!` do app precisa estar no manifesto do
+/// `build.rs` e em alguma capability; senão o Tauri recusa o pedido em silêncio (foi o que
+/// aconteceu com `definir_celular`: a chave do celular não fazia nada).
+#[test]
+fn todo_comando_registrado_esta_no_manifesto_e_numa_capability() {
+    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let lib = std::fs::read_to_string(raiz.join("src/lib.rs")).expect("lib.rs");
+    let build = std::fs::read_to_string(raiz.join("build.rs")).expect("build.rs");
+    let mut caps = String::new();
+    for e in std::fs::read_dir(raiz.join("capabilities")).expect("capabilities") {
+        caps += &std::fs::read_to_string(e.expect("entrada").path()).expect("capability");
+    }
+    let registrados: Vec<&str> = lib
+        .split("comandos::")
+        .skip(1)
+        .filter_map(|r| r.split(|c: char| !(c.is_alphanumeric() || c == '_')).next())
+        .filter(|n| !n.is_empty())
+        .collect();
+    assert!(
+        registrados.len() > 10,
+        "achou poucos comandos: {registrados:?}"
+    );
+    let mut faltam = Vec::new();
+    for n in registrados {
+        if !build.contains(&format!("\"{n}\"")) {
+            faltam.push(format!("{n}: fora do COMANDOS do build.rs"));
+        }
+        let permissao = format!("\"allow-{}\"", n.replace('_', "-"));
+        // De propósito sem janela: só o próprio app (bandeja, atalhos) usa.
+        let sem_janela = ["status", "mostrar_janela"];
+        if !sem_janela.contains(&n) && !caps.contains(&permissao) {
+            faltam.push(format!("{n}: nenhuma capability lista {permissao}"));
+        }
+    }
+    assert!(faltam.is_empty(), "{}", faltam.join("\n"));
+}

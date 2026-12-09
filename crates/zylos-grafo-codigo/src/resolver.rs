@@ -931,15 +931,15 @@ mod testes {
             &origem,
             &uso("f", Some("m"), false, TipoAresta::Chama),
         );
-        // Função não bate porque `f` é chamada de método qualificado? Não: sem ponto,
-        // Função também passa. Este teste usa metodo == true.
+        // As chamadas com qualificador `m` (com e sem ponto) não ligam à função `f` solta,
+        // pois o qualificador `m` não é dono de `f` nem módulo dela.
         let (ids2, _) = resolver(
             &simbolos,
             &origem,
             &uso("f", Some("m"), true, TipoAresta::Chama),
         );
-        assert!(ids.is_empty(), "{ids:?}");
-        assert!(ids2.is_empty());
+        assert!(ids.is_empty(), "esperava vazio, mas obteve: {ids:?}");
+        assert!(ids2.is_empty(), "esperava vazio, mas obteve: {ids2:?}");
     }
 
     #[test]

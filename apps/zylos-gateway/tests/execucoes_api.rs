@@ -14,6 +14,11 @@ use zylos_agente::duravel::Banco;
 use zylos_ferramentas::Registro;
 use zylos_gateway::execucoes_api::{restaurar, ExecucoesState};
 
+/// O resultado da ferramenta sem a linha do recibo (F35.1), como o modelo falso o repete.
+fn sem_recibo(t: &str) -> &str {
+    t.split("\nrecibo zylos: ").next().unwrap_or(t)
+}
+
 /// O roteador de execuções com a identidade do modo local (sem o middleware de login).
 fn create_execucoes_router(st: ExecucoesState) -> Router {
     zylos_gateway::execucoes_api::create_execucoes_router(st).layer(axum::middleware::from_fn(
@@ -37,7 +42,7 @@ async fn subir_falso() -> String {
                     let ultima = c["messages"].as_array().unwrap().last().unwrap().clone();
                     if ultima["role"] == "tool" {
                         return Json(json!({
-                            "choices": [{"message": {"content": format!("Dá {}.", ultima["content"].as_str().unwrap())}, "finish_reason": "stop"}],
+                            "choices": [{"message": {"content": format!("Dá {}.", sem_recibo(ultima["content"].as_str().unwrap()))}, "finish_reason": "stop"}],
                             "usage": {"prompt_tokens": 100, "completion_tokens": 10}
                         }));
                     }
@@ -58,7 +63,7 @@ async fn subir_falso() -> String {
                 let msgs = c["messages"].as_array().unwrap();
                 let ultima = msgs.last().unwrap().clone();
                 if ultima["role"] == "tool" {
-                    let t = ultima["content"].as_str().unwrap_or_default().to_string();
+                    let t = sem_recibo(ultima["content"].as_str().unwrap_or_default()).to_string();
                     return Json(json!({
                         "choices": [{"message": {"content": format!("Relatório: {t}")}, "finish_reason": "stop"}],
                         "usage": {"prompt_tokens": 50, "completion_tokens": 5}
@@ -93,6 +98,26 @@ async fn subir_falso() -> String {
                     == Some("Bearer sk-do-cofre-acme-123");
                 Json(json!({
                     "choices": [{"message": {"content": format!("chave do cofre: {}", if ok { "sim" } else { "nao" })}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                }))
+            }),
+        )
+        .route(
+            "/segredo/chat/completions",
+            post(|Json(c): Json<Value>| async move {
+                let ultima = c["messages"].as_array().unwrap().last().unwrap().clone();
+                if ultima["role"] == "tool" {
+                    let t = sem_recibo(ultima["content"].as_str().unwrap_or_default()).to_string();
+                    return Json(json!({
+                        "choices": [{"message": {"content": format!("Visto: {t}")}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+                    }));
+                }
+                Json(json!({
+                    "choices": [{"message": {"content": null, "tool_calls": [{
+                        "id": "s1", "type": "function",
+                        "function": {"name": "humano__pedir_segredo", "arguments": "{\"nome\":\"GITHUB_TOKEN\",\"motivo\":\"abrir o PR\"}"}
+                    }]}, "finish_reason": "tool_calls"}],
                     "usage": {"prompt_tokens": 1, "completion_tokens": 1}
                 }))
             }),
@@ -151,6 +176,7 @@ async fn pasta() -> tempfile::TempDir {
         format!(
             "[[provedor]]\nnome = \"falso\"\nlingua = \"openai_chat\"\nendereco = \"{end}/v1\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"chefe\"\nlingua = \"openai_chat\"\nendereco = \"{end}/chefe\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
+             [[provedor]]\nnome = \"segredo\"\nlingua = \"openai_chat\"\nendereco = \"{end}/segredo\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"fora\"\nlingua = \"openai_chat\"\nendereco = \"{end}/fora\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"do-tenant\"\nlingua = \"openai_chat\"\nendereco = \"{end}/cofre\"\nnome_chave = \"TENANT_KEY\"\nsuporta_ferramentas = true\n\n\
              [[provedor]]\nnome = \"pensa\"\nlingua = \"openai_chat\"\nendereco = \"{end}/pensa\"\nnome_chave = \"FALSA_KEY\"\nsuporta_ferramentas = true\n\n\
@@ -179,6 +205,10 @@ async fn pasta() -> tempfile::TempDir {
             "provedor = \"chefe\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"plano.*\", \"agente.delegar\"]\n",
         ),
         ("inquilino", "provedor = \"do-tenant\"\nmodelo = \"m\"\n"),
+        (
+            "guardiao",
+            "provedor = \"segredo\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"humano.*\"]\n",
+        ),
         (
             "rigido",
             "provedor = \"falso\"\nmodelo = \"m\"\n\n[ferramentas]\npermitidas = [\"matematica.*\"]\n\n[aprovacao]\nmodo = \"manual\"\n",
@@ -275,6 +305,18 @@ async fn executa_com_ferramenta_ate_o_fim() {
     let tudo = v.to_string();
     assert!(!tudo.contains("SEGREDO-DA-ALMA"), "a ALMA vazou");
     assert!(!tudo.contains(CHAVE), "a chave vazou");
+    // F35.1: o resultado da calculadora tem recibo, e a conferência não marca nada.
+    assert_eq!(v["verificacao_recibos"]["validos"], 1, "{v}");
+    let (s, r) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/recibos"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(r["marcado"], false, "{r}");
+    assert_eq!(r["recibos"][0]["ferramenta"], "matematica.calcular");
 
     let (s, lista) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=calc", None).await;
     assert_eq!(s, StatusCode::OK);
@@ -345,6 +387,53 @@ async fn aprovacao_pela_api() {
     )
     .await;
     assert_eq!(s, StatusCode::CONFLICT);
+}
+
+/// F35.3: o pedido de segredo aparece em `/pedidos`, o valor vai para o cofre do tenant e
+/// nunca para a execução.
+#[tokio::test]
+async fn segredo_pedido_vai_para_o_cofre_e_nao_para_a_execucao() {
+    const VALOR: &str = "ghp_valor_que_nao_pode_vazar_42";
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "guardiao", "abra o PR").await;
+    let v = esperar(&app, &id, |e| e == "aguardando_resposta").await;
+    assert_eq!(v["pedido"]["tipo"], "segredo", "{v}");
+    let (s, lista) = pedir(&app, Method::GET, "/api/v1/pedidos", None).await;
+    assert_eq!(s, StatusCode::OK);
+    let item = &lista["pedidos"][0];
+    assert_eq!(item["execucao_id"], id.as_str());
+    assert_eq!(item["pedido"]["dados"]["nome"], "GITHUB_TOKEN");
+    assert_eq!(item["rotulo"], "Segredo");
+    assert_eq!(
+        item["acao"],
+        format!("/api/v1/execucoes/{id}/responder").as_str()
+    );
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/responder"),
+        Some(json!({"resposta": VALOR, "quem": "victor"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let v = esperar(&app, &id, |e| e == "concluida").await;
+    assert!(
+        v["resposta"]
+            .as_str()
+            .unwrap()
+            .contains("guardou o segredo GITHUB_TOKEN"),
+        "{v}"
+    );
+    assert!(
+        !v.to_string().contains(VALOR),
+        "o segredo vazou na execução"
+    );
+    let (_, cofre) = pedir(&app, Method::GET, "/api/v1/cofre", None).await;
+    assert!(cofre.to_string().contains("GITHUB_TOKEN"), "{cofre}");
+    assert!(!cofre.to_string().contains(VALOR));
+    let (_, lista) = pedir(&app, Method::GET, "/api/v1/pedidos", None).await;
+    assert_eq!(lista["pedidos"], json!([]));
 }
 
 #[tokio::test]
@@ -2703,4 +2792,59 @@ async fn interruptores_da_conversa() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// F39.77/F39.106: duplo clique em "enviar" (mesma `Idempotency-Key`) não cria duas execuções.
+#[tokio::test]
+async fn mesma_chave_de_operacao_nao_cria_duas_execucoes() {
+    let (_d, app) = roteador().await;
+    let pedir_com_chave = |chave: &'static str| {
+        let app = app.clone();
+        async move {
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/api/v1/bots/calc/executar")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("idempotency-key", chave)
+                .body(Body::from(json!({"tarefa": "Quanto é 2+2?"}).to_string()))
+                .unwrap();
+            let r = app.oneshot(req).await.unwrap();
+            let s = r.status();
+            let repetida = r.headers().contains_key("idempotent-replayed");
+            let bytes = axum::body::to_bytes(r.into_body(), 1 << 20).await.unwrap();
+            let v: Value = serde_json::from_slice(&bytes).unwrap();
+            (s, repetida, v)
+        }
+    };
+    let (s1, rep1, v1) = pedir_com_chave("clique-1").await;
+    let (s2, rep2, v2) = pedir_com_chave("clique-1").await;
+    assert_eq!(
+        (s1, s2),
+        (StatusCode::ACCEPTED, StatusCode::ACCEPTED),
+        "{v1} {v2}"
+    );
+    assert!(!rep1 && rep2);
+    assert_eq!(v1["execucao_id"], v2["execucao_id"]);
+    assert_eq!(v2["deduplicado"], true);
+    let (_, lista) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=calc", None).await;
+    assert_eq!(lista["execucoes"].as_array().unwrap().len(), 1, "{lista}");
+    // Outra chave = outro envio.
+    let (_, _, v3) = pedir_com_chave("clique-2").await;
+    assert_ne!(v3["execucao_id"], v1["execucao_id"]);
+}
+
+#[tokio::test]
+async fn previas_do_app_listam_e_recusam_chave_alheia() {
+    let (_d, app) = roteador().await;
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/previas", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["previas"].is_array(), "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/previas",
+        Some(json!({"chave": "nao-existe", "acao": "conferir"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }

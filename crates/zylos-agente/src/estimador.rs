@@ -436,7 +436,7 @@ mod testes {
                     msgs.push(Mensagem::ResultadoFerramenta {
                         id_chamada: id,
                         partes: vec![Parte::texto("resultado ferramenta lcg teste")],
-                        erro: (estado % 4) == 0,
+                        erro: estado.is_multiple_of(4),
                     });
                 }
             }

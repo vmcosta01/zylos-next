@@ -4,19 +4,24 @@
 
 pub use crate::aviso::Aviso;
 use crate::ci::{self, Acao};
-use crate::estado::{Estado, MergeFeito};
+use crate::estado::{Estado, MergeFeito, Pedido};
 use crate::fila::{self, Bancada};
 use crate::forja::{ErroForja, Forja};
 use crate::git::{Atualizacao, ErroGit, GitLocal};
 use crate::modelo::{situacao, EstadoCheck, Origem, Pr, SituacaoCi};
 use crate::regras::{self, Decisao, RegraAutoMerge};
+use crate::revisao::{self, PedidoRevisao};
+use crate::revisor::{RevisorConflito, SemRevisor, SEM_REVISOR};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Operações de git que o ciclo usa além do teste do lote.
 pub trait Repositorio: Bancada {
     fn atualizar_ramo(&self, pr: &Pr) -> Result<Atualizacao, ErroGit>;
     fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit>;
+    /// Trechos em conflito entre o master e o PR (vazio se não conflitam).
+    fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit>;
 }
 
 impl Repositorio for GitLocal {
@@ -25,6 +30,9 @@ impl Repositorio for GitLocal {
     }
     fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit> {
         GitLocal::reverter(self, sha, numero)
+    }
+    fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
+        GitLocal::trechos_conflito(self, pr)
     }
 }
 
@@ -111,6 +119,9 @@ pub struct Config {
     /// Só olha e conta o que faria: não faz merge, push, comentário nem rerun.
     #[serde(default)]
     pub simular: bool,
+    /// Revisor de conflito de lógica (só explica; sem ele, o comentário sai sem explicação).
+    #[serde(default)]
+    pub revisor: Option<crate::revisor::ConfigRevisor>,
 }
 
 fn padrao_principal() -> String {
@@ -173,6 +184,8 @@ pub fn pode_abrir(abertos: &[Pr], autor: &str, max: usize) -> bool {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Relatorio {
     pub mesclados: Vec<u64>,
+    pub bloqueados_na_revisao: Vec<u64>,
+    pub revisoes_puladas: Vec<u64>,
     pub esperando_ci: Vec<u64>,
     pub esperando_sim: Vec<(u64, Vec<String>)>,
     pub rodados_de_novo: Vec<(u64, String)>,
@@ -252,12 +265,63 @@ fn primeira_linha(t: &str) -> String {
     t.lines().next().unwrap_or("").chars().take(200).collect()
 }
 
+/// Pede ao revisor a explicação de um conflito de lógica, dentro do teto de gasto do dia.
+///
+/// Devolve o texto a anexar ao comentário: a explicação (o custo entra no gasto do dia) ou,
+/// sem orçamento, uma frase dizendo que o teto acabou. Sem trechos, sem revisor ou com erro
+/// devolve `None` (o erro vai para o relatório, sem segredos). Só explica: nada é resolvido.
+async fn explicar_conflito(
+    repo: &dyn Repositorio,
+    revisor: &dyn RevisorConflito,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    hoje: &str,
+    r: &mut Relatorio,
+) -> Option<String> {
+    if estado.gasto_do_dia(hoje) + revisor.custo_estimado() > cfg.teto_dia_usd {
+        return Some("\n\n(Sem explicação do revisor hoje: o teto de gasto do dia acabou.)".into());
+    }
+    let trechos = match repo.trechos_conflito(pr) {
+        Ok(t) if !t.trim().is_empty() => t,
+        Ok(_) => return None,
+        Err(e) => {
+            r.erros.push(crate::seguranca::mascarar(
+                &format!("#{}: não li os trechos do conflito: {e}", pr.numero),
+                &[],
+            ));
+            return None;
+        }
+    };
+    match revisor.revisar(pr, &trechos).await {
+        Ok((texto, custo)) => {
+            estado.gastar(hoje, custo);
+            Some(format!(
+                "\n\n**Explicação do revisor ({}) — sugestão, nada foi aplicado; a decisão é sua:**\n\n{texto}",
+                revisor.nome()
+            ))
+        }
+        Err(e) if e == SEM_REVISOR => None,
+        Err(e) => {
+            r.erros.push(crate::seguranca::mascarar(
+                &format!("#{}: o revisor de conflito falhou: {e}", pr.numero),
+                &[],
+            ));
+            None
+        }
+    }
+}
+
 /// Ferramentas que a rodada usa.
 pub struct Ambiente<'a> {
     pub forja: &'a dyn Forja,
     pub repo: &'a mut dyn Repositorio,
     pub avisos: &'a dyn Avisos,
     pub investigador: &'a dyn Investigador,
+    /// Explica conflitos de lógica nos comentários. Nunca resolve nem envia nada.
+    pub revisor: &'a dyn RevisorConflito,
+    /// Revisão de código antes do lote (F39.9/39.10); sem revisor, nada muda.
+    pub revisao: Option<&'a dyn crate::revisao::Revisor>,
 }
 
 fn dia(agora: &str) -> String {
@@ -273,6 +337,7 @@ pub async fn rodar(amb: Ambiente<'_>, estado: &mut Estado, cfg: &Config, agora: 
         let mut copia = estado.clone();
         let amb = Ambiente {
             avisos: &SemAvisos,
+            revisor: &SemRevisor,
             ..amb
         };
         return rodar_dentro(amb, &mut copia, cfg, agora).await;
@@ -292,6 +357,8 @@ async fn rodar_dentro(
         repo,
         avisos,
         investigador,
+        revisor,
+        revisao: revisor_codigo,
     } = amb;
 
     conferir_master(forja, &mut *repo, estado, cfg, &mut r).await;
@@ -307,12 +374,18 @@ async fn rodar_dentro(
 
     let autores = cfg.autores();
     let mut candidatos: Vec<Pr> = vec![];
+    // PRs que pediram sim nesta rodada: os outros saem de `estado.pedidos`.
+    let mut pedindo: BTreeSet<u64> = BTreeSet::new();
+    // PRs pulados por um erro passageiro (GitHub fora do ar): o pedido continua de pé se o
+    // commit for o mesmo, para o cockpit não piscar.
+    let mut com_erro: BTreeMap<u64, String> = BTreeMap::new();
     for pr in &prs {
         let commits = match forja.autores_commits(pr.numero).await {
             Ok(c) => c,
             Err(e) => {
                 r.erros
                     .push(format!("#{}: não li os commits: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -324,6 +397,7 @@ async fn rodar_dentro(
             Ok(c) => c,
             Err(e) => {
                 r.erros.push(format!("#{}: não li o CI: {e}", pr.numero));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
@@ -435,12 +509,81 @@ async fn rodar_dentro(
             Err(e) => {
                 r.esperando_sim
                     .push((pr.numero, vec![format!("não consegui ler o diff ({e})")]));
+                com_erro.insert(pr.numero, pr.sha.clone());
                 continue;
             }
         };
+        // 42.17: lições da fila manual (registro compartilhado editado direto, por exemplo).
+        for txt in crate::licoes::conferir(pr.numero, &arquivos) {
+            if estado.avisar_uma_vez(format!("{}:{}:licao:{txt}", pr.numero, pr.sha)) {
+                avisos.avisar(&Aviso::texto(txt.clone())).await;
+                r.avisos.push(txt);
+            }
+        }
         match regras::avaliar(&cfg.origem(pr), &arquivos, &cfg.regras) {
-            Decisao::PorRegra { .. } => candidatos.push(pr.clone()),
+            Decisao::PorRegra { .. } => {
+                if let Some(rev) = revisor_codigo {
+                    let pedido = PedidoRevisao {
+                        numero: pr.numero,
+                        titulo: pr.titulo.clone(),
+                        sha: pr.sha.clone(),
+                        arquivos: arquivos.clone(),
+                    };
+                    let hoje = dia(agora);
+                    let (decisao, reg) = revisao::revisar(
+                        Some(rev),
+                        &pedido,
+                        estado,
+                        cfg.teto_dia_usd,
+                        &hoje,
+                        agora,
+                    )
+                    .await;
+                    if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
+                        let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
+                        if estado.avisar_uma_vez(chave_pulo) {
+                            avisos.avisar(&Aviso::texto(txt.clone())).await;
+                            r.avisos.push(txt);
+                            r.revisoes_puladas.push(pr.numero);
+                        }
+                    }
+                    match decisao {
+                        revisao::DecisaoRevisao::Liberado => {
+                            candidatos.push(pr.clone());
+                        }
+                        revisao::DecisaoRevisao::Bloqueado { motivos } => {
+                            let chave_bloq = format!("{}:{}:bloqueado", pr.numero, pr.sha);
+                            if estado.avisar_uma_vez(chave_bloq) {
+                                let texto = format!(
+                                    "O PR #{} \"{}\" foi bloqueado na revisão dupla: {}.",
+                                    pr.numero,
+                                    pr.titulo,
+                                    motivos.join("; ")
+                                );
+                                avisos
+                                    .avisar(&Aviso::sim(texto.clone(), pr.numero, pr.sha.clone()))
+                                    .await;
+                                r.avisos.push(texto);
+                            }
+                            r.bloqueados_na_revisao.push(pr.numero);
+                        }
+                    }
+                } else {
+                    candidatos.push(pr.clone());
+                }
+            }
             Decisao::PedirSim { motivos } => {
+                estado.pedidos.insert(
+                    pr.numero,
+                    Pedido {
+                        numero: pr.numero,
+                        sha: pr.sha.clone(),
+                        titulo: pr.titulo.clone(),
+                        motivos: motivos.clone(),
+                        quando: agora.to_string(),
+                    },
+                );
+                pedindo.insert(pr.numero);
                 let chave = format!("{}:{}:sim", pr.numero, pr.sha);
                 if estado.avisar_uma_vez(chave) {
                     let linhas: u32 = arquivos.iter().map(|a| a.adicionadas + a.removidas).sum();
@@ -462,6 +605,10 @@ async fn rodar_dentro(
             }
         }
     }
+
+    estado
+        .pedidos
+        .retain(|n, p| pedindo.contains(n) || com_erro.get(n).is_some_and(|sha| *sha == p.sha));
 
     if candidatos.is_empty() {
         return r;
@@ -504,15 +651,17 @@ async fn rodar_dentro(
     for (pr, arquivos) in &saida.conflitos {
         r.conflitos.push((pr.numero, arquivos.clone()));
         if estado.avisar_uma_vez(format!("{}:{}:conflito", pr.numero, pr.sha)) && !cfg.simular {
-            let _ = forja
-                .comentar(
-                    pr.numero,
-                    &format!(
-                        "Conflito de lógica com o master ou com PRs do mesmo lote em: {}. O zylos só resolve sozinho conflitos de lista (CHANGELOG, trackrecord); este precisa de revisão.",
-                        arquivos.join(", ")
-                    ),
-                )
-                .await;
+            let mut texto = format!(
+                "Conflito de lógica com o master ou com PRs do mesmo lote em: {}. O zylos só resolve sozinho conflitos de lista (CHANGELOG, trackrecord); este precisa de revisão.",
+                arquivos.join(", ")
+            );
+            let hoje = dia(agora);
+            if let Some(extra) =
+                explicar_conflito(&*repo, revisor, estado, cfg, pr, &hoje, &mut r).await
+            {
+                texto.push_str(&extra);
+            }
+            let _ = forja.comentar(pr.numero, &texto).await;
         }
     }
 
@@ -554,10 +703,16 @@ async fn rodar_dentro(
                 Ok(Atualizacao::JaEstava) => {}
                 Ok(Atualizacao::Conflito { arquivos }) => {
                     if estado.avisar_uma_vez(format!("{}:{}:conflito", pr.numero, pr.sha)) {
-                        let texto = format!(
+                        let mut texto = format!(
                             "Este PR passou no teste do lote, mas na hora do merge conflita com o master em: {}. Não é um conflito de lista que eu resolva sozinho; precisa de revisão.",
                             arquivos.join(", ")
                         );
+                        let hoje = dia(agora);
+                        if let Some(extra) =
+                            explicar_conflito(&*repo, revisor, estado, cfg, pr, &hoje, &mut r).await
+                        {
+                            texto.push_str(&extra);
+                        }
                         if let Err(e) = forja.comentar(pr.numero, &texto).await {
                             r.erros
                                 .push(format!("#{}: não comentei o conflito: {e}", pr.numero));
@@ -577,6 +732,7 @@ async fn rodar_dentro(
             Ok(sha_merge) => {
                 r.mesclados.push(pr.numero);
                 estado.sims.remove(&pr.numero);
+                estado.pedidos.remove(&pr.numero);
                 estado.merges.push(MergeFeito {
                     numero: pr.numero,
                     sha: sha_merge,
@@ -738,6 +894,7 @@ mod tests {
             max_prs_por_autor: 3,
             teto_dia_usd: 2.0,
             simular: false,
+            revisor: None,
         }
     }
 
@@ -774,5 +931,131 @@ mod tests {
         assert!(t.contains("Entraram no master: #3, #4."));
         assert!(t.contains("#5 espera o seu sim"));
         assert_eq!(Relatorio::default().texto(), "Nada a fazer na fila agora.");
+    }
+
+    // --- Revisor de conflito na rodada (tarefa 4) ---
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct RepoFalso {
+        trechos: String,
+    }
+
+    impl Bancada for RepoFalso {
+        fn testar(&mut self, _prefixo: &[Pr], _lote: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+
+    impl Repositorio for RepoFalso {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _sha: &str, _numero: u64) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(self.trechos.clone())
+        }
+    }
+
+    struct RevisorFalso {
+        chamadas: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl RevisorConflito for RevisorFalso {
+        fn custo_estimado(&self) -> f64 {
+            0.05
+        }
+        fn nome(&self) -> String {
+            "falso".into()
+        }
+        async fn revisar(&self, _pr: &Pr, _trechos: &str) -> Result<(String, f64), String> {
+            self.chamadas.fetch_add(1, Ordering::SeqCst);
+            Ok(("EXPLICAÇÃO".into(), 0.05))
+        }
+    }
+
+    fn revisor_falso() -> RevisorFalso {
+        RevisorFalso {
+            chamadas: AtomicUsize::new(0),
+        }
+    }
+
+    #[tokio::test]
+    async fn conflito_ganha_explicacao_e_soma_o_gasto() {
+        let repo = RepoFalso {
+            trechos: "### a.rs\n<<<<<<< x\n>>>>>>> y".into(),
+        };
+        let rev = revisor_falso();
+        let mut estado = Estado::default();
+        let mut r = Relatorio::default();
+        let extra = explicar_conflito(
+            &repo,
+            &rev,
+            &mut estado,
+            &cfg(),
+            &pr("dono", "x"),
+            "2026-12-05",
+            &mut r,
+        )
+        .await
+        .expect("explicação");
+        assert!(extra.contains("EXPLICAÇÃO"));
+        assert!(extra.contains("nada foi aplicado"));
+        assert!((estado.gasto_do_dia("2026-12-05") - 0.05).abs() < 1e-9);
+        assert_eq!(rev.chamadas.load(Ordering::SeqCst), 1);
+        assert!(r.erros.is_empty());
+    }
+
+    #[tokio::test]
+    async fn teto_gasto_nao_chama_o_revisor() {
+        let repo = RepoFalso {
+            trechos: "### a.rs\n<<<<<<< x".into(),
+        };
+        let rev = revisor_falso();
+        let mut estado = Estado::default();
+        estado.gastar("2026-12-05", 1.99);
+        let mut r = Relatorio::default();
+        let extra = explicar_conflito(
+            &repo,
+            &rev,
+            &mut estado,
+            &cfg(),
+            &pr("dono", "x"),
+            "2026-12-05",
+            &mut r,
+        )
+        .await
+        .expect("frase do teto");
+        assert!(extra.contains("teto de gasto do dia acabou"));
+        assert_eq!(rev.chamadas.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn sem_trechos_ou_sem_revisor_nao_anexa_nada() {
+        let vazio = RepoFalso {
+            trechos: "  ".into(),
+        };
+        let rev = revisor_falso();
+        let mut estado = Estado::default();
+        let mut r = Relatorio::default();
+        let p = pr("dono", "x");
+        assert!(
+            explicar_conflito(&vazio, &rev, &mut estado, &cfg(), &p, "d", &mut r)
+                .await
+                .is_none()
+        );
+        assert_eq!(rev.chamadas.load(Ordering::SeqCst), 0);
+        let cheio = RepoFalso {
+            trechos: "<<<<<<<".into(),
+        };
+        assert!(
+            explicar_conflito(&cheio, &SemRevisor, &mut estado, &cfg(), &p, "d", &mut r)
+                .await
+                .is_none()
+        );
+        assert!(r.erros.is_empty(), "SemRevisor não é erro");
     }
 }

@@ -73,20 +73,25 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 arquivo::montar(&c, &pasta(), &token).map_err(anyhow::Error::msg)?;
             let mut estado = Estado::ler(&estado_arq)?;
             let agora = chrono::Utc::now().to_rfc3339();
+            let (revisor, falha_revisor) =
+                zylos_prs::revisor::montar(c.fila.revisor.clone(), &|k| std::env::var(k).ok());
             // O teste do lote é síncrono e longo: fora das threads do tokio.
-            let r = tokio::task::block_in_place(|| {
+            let mut r = tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(zylos_prs::rodar(
                     Ambiente {
                         forja: &f,
                         repo: &mut repo,
                         avisos: &SemAvisos,
                         investigador: &InvestigadorBasico,
+                        revisor: revisor.as_ref(),
+                        revisao: None,
                     },
                     &mut estado,
                     &c.fila,
                     &agora,
                 ))
             });
+            r.erros.extend(falha_revisor);
             estado.gravar(&estado_arq)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r)?);

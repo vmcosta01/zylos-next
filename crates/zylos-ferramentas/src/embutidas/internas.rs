@@ -14,6 +14,8 @@ pub const PLANO_ATUALIZAR: &str = "plano.atualizar";
 pub const DELEGAR: &str = "agente.delegar";
 /// Modo plano (37.4): o agente mostra o plano e espera a pessoa aprovar antes de mexer.
 pub const PLANO_APRESENTAR: &str = "plano.apresentar";
+/// F39.21: trechos exatos de uma saída grande que o laço guardou sem perda (`<<ccr:...>>`).
+pub const CONTEXTO_RECUPERAR: &str = "contexto.recuperar";
 /// F39.18: lê de volta uma faixa do conteúdo que a compactação tirou da conversa.
 pub const CONTEXTO_RECUPERAR_FAIXA: &str = "contexto.recuperar_faixa";
 
@@ -21,7 +23,12 @@ pub const CONTEXTO_RECUPERAR_FAIXA: &str = "contexto.recuperar_faixa";
 pub fn interna(nome: &str) -> bool {
     matches!(
         nome,
-        PLANO_ESCREVER | PLANO_ATUALIZAR | PLANO_APRESENTAR | DELEGAR | CONTEXTO_RECUPERAR_FAIXA
+        PLANO_ESCREVER
+            | PLANO_ATUALIZAR
+            | PLANO_APRESENTAR
+            | DELEGAR
+            | CONTEXTO_RECUPERAR
+            | CONTEXTO_RECUPERAR_FAIXA
     )
 }
 
@@ -100,6 +107,28 @@ impl Interna {
         }
     }
 
+    pub fn contexto_recuperar() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                CONTEXTO_RECUPERAR,
+                "Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "chave": {"type": "string", "pattern": "^[0-9a-f]{24}$"},
+                        "de": {"type": "integer", "minimum": 1},
+                        "ate": {"type": "integer", "minimum": 1},
+                        "busca": {"type": "string", "minLength": 1, "maxLength": 500},
+                        "max_linhas": {"type": "integer", "minimum": 1, "maximum": 2000}
+                    },
+                    "required": ["chave"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
+    }
+
     pub fn delegar() -> Self {
         Self::delegar_para(&[])
     }
@@ -130,8 +159,9 @@ impl Interna {
     /// nomes em `perfil` e a descrição os lista, para o modelo não inventar um (B14). Lista
     /// vazia = qualquer nome (o registro de referência e quem não sabe os bots).
     pub fn delegar_para(bots: &[String]) -> Self {
-        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge.".to_string();
+        let mut descricao = "Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge.".to_string();
         let mut perfil = json!({"type": "string", "maxLength": 64});
+        descricao.push_str(" `destino = \"acp:<agente>\"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina.");
         if !bots.is_empty() {
             descricao.push_str(&format!(
                 " Perfis que existem (use um destes nomes, exato): {}.",
@@ -150,7 +180,9 @@ impl Interna {
                         "perfil": perfil,
                         "skill": {"type": "string", "maxLength": 64},
                         "max_passos": {"type": "integer", "minimum": 1, "maximum": 100},
-                        "isolar": {"type": "boolean"}
+                        "isolar": {"type": "boolean"},
+                        "herdar": {"type": "boolean"},
+                        "destino": {"type": "string", "maxLength": 64, "pattern": "^acp:[A-Za-z0-9_.-]+$"}
                     },
                     "required": ["tarefa"],
                     "additionalProperties": false

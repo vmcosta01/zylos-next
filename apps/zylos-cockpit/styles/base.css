@@ -441,6 +441,15 @@ body {
   align-items: center;
 }
 
+/* F34.10: um cartão só de "esperando o provedor até HH:MM". */
+.status-card {
+  border: 1px solid var(--color-status-warning);
+  border-left-width: 4px;
+  border-radius: var(--radius-md);
+  padding: var(--space-3);
+  background: var(--color-bg-secondary);
+}
+
 .error-banner {
   border: 1px solid var(--color-status-error);
   border-left-width: 4px;
@@ -1184,13 +1193,14 @@ body {
 }
 
 /* ── Fase 7: Toast Notification System ── */
+/* Em cima à direita: embaixo os avisos cobriam a caixa da conversa e o botão de enviar. */
 .toast-container {
   position: fixed;
-  bottom: var(--space-4);
+  top: 3.75rem; /* abaixo da barra de cima */
   right: var(--space-4);
   z-index: 1100;
   display: flex;
-  flex-direction: column-reverse;
+  flex-direction: column;
   gap: var(--space-2);
   max-width: 380px;
   width: 100%;
@@ -1257,6 +1267,11 @@ body {
   .toast-close { min-width: 44px; min-height: 44px; }
 }
 .toast-close:hover { color: var(--color-text-primary); }
+
+@media (max-width: 767px) {
+  /* No celular a barra de cima é fixa: o aviso aparece logo abaixo dela. */
+  .toast-container { top: 4rem; left: var(--space-4); width: auto; }
+}
 
 @keyframes toast-enter {
   from { transform: translateX(100%); opacity: 0; }
@@ -2114,6 +2129,8 @@ body {
 .runs-panel .muted { color: var(--color-text-secondary); font-size: .85rem; }
 .run-costs { padding: .5rem; border: 1px dashed var(--border, #3335); border-radius: 8px; }
 .run-costs ul { margin: .25rem 0 0; padding-left: 1rem; }
+.run-false-done { margin-left: .4rem; color: var(--color-status-warning, #b7791f); font-weight: 600; }
+.run-false-done-rate { margin: .35rem 0 0; }
 .eval-table { width: 100%; border-collapse: collapse; margin: .5rem 0; }
 .eval-table th, .eval-table td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid var(--border, #3333); }
 .eval-table tr.best td { font-weight: 600; }
@@ -2290,6 +2307,12 @@ body {
 .projeto-msg p { margin: .15rem 0 0; white-space: pre-wrap; }
 .projeto-msg-pessoa { border-left-color: var(--accent, #7aa2f7); }
 .projeto-msg-autor { font-weight: 600; margin-right: .5rem; }
+.projeto-reacoes { display: flex; gap: .25rem; margin-top: .25rem; }
+.projeto-reacao { border: 1px solid var(--border, #ccc); border-radius: 999px; padding: 0 .4rem; background: transparent; font-size: .85rem; cursor: pointer; }
+.projeto-reacao-minha { border-color: var(--accent, #4a7); }
+.projeto-reacao-nova { opacity: .4; }
+.projeto-reacao-nova:hover { opacity: 1; }
+.projeto-msg-editada { margin-left: .5rem; font-size: .8rem; }
 .projeto-resumo pre { white-space: pre-wrap; margin: .5rem 0; }
 .projetos-empresas { padding: 0 1rem 1rem; }
 
@@ -2326,3 +2349,21 @@ body {
 .chat-diff-comentar textarea { width: 100%; }
 .chat-ditado-erro:empty { display: none; }
 .chat-ditado-erro { font-size: var(--text-sm, .85rem); color: var(--danger, #c0392b); align-self: center; }
+
+/* F37.22 prévia do app */
+.previa-app .previa-ok { color: var(--success, #2e7d32); margin: .25rem 0; }
+.previa-app .previa-erros { margin: .25rem 0 .5rem 1.25rem; font-size: .9em; }
+.previa-app .previa-frame { width: 100%; height: 60vh; border: 1px solid var(--border, #ccc); border-radius: 6px; background: #fff; margin-top: .5rem; }
+/* F37.26: editar e refazer, versões e conversa temporária. */
+.cockpit-layout .message-actions { display: flex; gap: var(--space-1); opacity: .7; }
+.cockpit-layout .message:hover .message-actions, .cockpit-layout .message-actions:focus-within { opacity: 1; }
+.cockpit-layout .message-edit { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
+.cockpit-layout .versao-nav { display: inline-flex; align-items: center; gap: 2px; margin-left: var(--space-2); font-size: var(--text-xs, .75rem); color: var(--ink-2); }
+.cockpit-layout .temporaria-aviso { margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border: 1px dashed var(--border); border-radius: var(--radius-md); font-size: var(--text-sm); color: var(--ink-2); }
+
+.projeto-anexos { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0; }
+.projeto-anexos:empty { display: none; }
+.projeto-anexo { font-size: 0.85em; }
+.projeto-filtro { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
+.projeto-artefatos ul { margin: 4px 0; padding-left: 18px; }
+.projeto-artefatos li { margin: 2px 0; }

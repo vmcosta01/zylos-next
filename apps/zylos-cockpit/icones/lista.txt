@@ -77,3 +77,14 @@ squares-four
 download-simple
 trash
 paperclip
+sidebar-simple
+sparkle
+gear-six
+users
+arrow-up
+chat-circle-dots
+key
+sign-in
+hand-pointing
+currency-dollar
+desktop

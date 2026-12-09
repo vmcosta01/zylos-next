@@ -9,9 +9,11 @@
 //!   trecho de memória que entra no começo da próxima.
 //! - [`pesquisador`]: pauta do que o bot não soube e pesquisa na web quando ocioso (33.6).
 //! - [`portao`]: portão 33.4 = laço da 34.18 (um módulo por vez, zero regressão no conhecido e no separado).
+//! - [`minerador`]: falha real repetida vira caso hermético (34.2), conhecido ou separado (33.5).
 //! - F36 (lições do harness2): [`seletor`] (36.1), [`isolamento`] (36.3), [`contabilidade`]
 //!   (36.6); juiz que falha não pune o candidato (36.2, em [`portao`]); teto por laço (36.5,
 //!   [`OrcamentoLaco`]).
+//! - [`trilha_d`]: selo do conjunto separado (O6) e revisão isolada de teste editado (O2).
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
 //!
@@ -43,23 +45,30 @@
 
 mod arquivo;
 pub mod autonomia;
+pub mod casos_auto;
 pub mod conhecimento;
 pub mod contabilidade;
 pub mod curador;
 mod erro;
 pub mod evolucao;
+pub mod falhas;
 pub mod isolamento;
+pub mod laco;
 pub mod memoria;
+pub mod minerador;
 pub mod modos;
 pub mod orcamento;
+pub mod orquestrador;
 pub mod pesquisador;
 pub mod portao;
+pub mod proponente;
 pub mod refletor;
 pub mod resumo;
 pub mod retomada;
 pub mod revisor;
 pub mod seletor;
 pub mod superficie;
+pub mod trilha_d;
 pub mod vetos;
 
 pub use autonomia::{Acao, Decisao, Exigencia, Nivel, Politica};
