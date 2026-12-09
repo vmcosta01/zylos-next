@@ -87,7 +87,6 @@ graph TB
         Proof["zylos-proof<br/>5-Level Ground Proofs"]
         Resolver["zylos-resolver<br/>Claim Resolution"]
         Panel["zylos-panel<br/>Adversarial Panels"]
-        Router["zylos-router<br/>Request Routing"]
         Cerebelo["zylos-cerebelo<br/>DAG Executor"]
         Verification["zylos-verification<br/>Pipeline Orchestrator"]
     end
@@ -131,7 +130,6 @@ graph TB
     Proof --> Core
     Resolver --> Proof
     Panel --> Verification
-    Router --> Verification
     Cerebelo --> TaskDur
     Verification --> Proof
     Verification --> Resolver
@@ -162,7 +160,7 @@ graph TB
 | **Core** | `zylos-core`, `zylos-bot-system` | Tipos compartilhados, traits, erros fundamentais |
 | **Communication** | `zylos-live-comm` | Hub central: AG-UI, EventBus, SSE, approval, triage, sentinel |
 | **Memory** | `zylos-memory-system`, `zylos-learn` | Persistência SQLite, consolidação, decay, aprendizado |
-| **Verification** | `zylos-proof`, `zylos-resolver`, `zylos-panel`, `zylos-router`, `zylos-cerebelo`, `zylos-verification` | Pipeline de provas 5 níveis, painéis adversariais |
+| **Verification** | `zylos-proof`, `zylos-resolver`, `zylos-panel`, `zylos-cerebelo`, `zylos-verification` | Pipeline de provas 5 níveis, painéis adversariais |
 | **Sandbox** | `zylos-sandbox`, `zylos-docker`, `zylos-browser`, `zylos-search-mcp` | Isolamento WASM/Docker, browser anti-detect, busca paralela |
 | **Integration** | `zylos-soar`, `zylos-approval`, `zylos-triage`, `zylos-sentinel`, `zylos-skills`, `zylos-task-durability` | Playbooks, HITL, triagem, AIOps, registry, durabilidade |
 | **Apps** | `zylos-cockpit`, `zylos-cli`, `zylos-daemon`, `zylos-mobile`, `zylos-vlm-ocr` | Interfaces usuário, background services, mobile, visão |
@@ -414,7 +412,6 @@ zylos-next/
 │   ├── zylos-proof/        # 5-level ground proofs
 │   ├── zylos-resolver/     # Claim resolution
 │   ├── zylos-panel/        # Adversarial panels
-│   ├── zylos-router/       # Request routing
 │   ├── zylos-cerebelo/     # DAG executor with recovery
 │   ├── zylos-learn/        # Session learning
 │   ├── zylos-sandbox/      # WASM wasmtime runtime

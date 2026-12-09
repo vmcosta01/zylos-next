@@ -35,6 +35,7 @@ workspace dependia deles.
 | `zylos-task-durability` | Lease SQL com heartbeat, circuit breaker | Execução durável: `zylos-agente::duravel`. O lease para várias réplicas é a 26.5: trazer daqui quando ela começar |
 | `zylos-templates` | Modelos de bot compartilháveis | Personas: `zylos-personalities` (F9); assistente inicial do desktop (F19.C1) |
 | `zylos-triage` | Triagem em dois estágios (regras e modelo) | Triagem de mensagens do SOAR: `zylos-soar::triage_message` (também arquivado). Aba Triagem do cockpit lê APIs reais |
+| `zylos-router` | Roteamento "grounded" com limites e canais Feishu/WeChat (fase 2). Arquivado em 2026-12-09 | A 25.1k fez o roteamento de modelos em `zylos-agente::roteador` (`CerebroRoteado`) e os canais Discord/WhatsApp em `zylos-gateway::canais_nativos` |
 | `zylos-soar` | Motor de playbooks SOAR próprio e `webhook.rs` (sem autenticação, nunca montado). Arquivado no F20 (20.5, 2026-12-02) | O SOAR real são fluxos com gatilho de incidente (F21, ADR-063, `zylos-gateway::soar_api` + `zylos-fluxos`) |
 
 ## Módulos (`arquivo/modulos/`)
@@ -54,6 +55,6 @@ para a F24.
 
 ## Ficaram no workspace sem dono, reservados
 
-Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-router` (25.1k), `zylos-panel`
-(25.1e) e `zylos-mobile` (25.3 e F29). O `zylos-hermes-adapter`, que também estava aqui, foi
+Ver `RESERVADOS` em `examples/tests/arquitetura.rs`: `zylos-mobile` (25.3 e F29) e
+`zylos-visual-qa` (F39.102). O `zylos-hermes-adapter`, que também estava aqui, foi
 apagado na F27.7: o perfil Hermes vive no servidor MCP do gateway.

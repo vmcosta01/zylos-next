@@ -17,11 +17,6 @@ use std::process::Command;
 /// (crate, tarefa dona, motivo). A meta é esta lista vazia.
 const RESERVADOS: &[(&str, &str, &str)] = &[
     (
-        "zylos-router",
-        "25.1k",
-        "escolha de modelo por tarefa e canais Discord/WhatsApp (AnyModelBot/grok-bot)",
-    ),
-    (
         "zylos-mobile",
         "25.3",
         "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
