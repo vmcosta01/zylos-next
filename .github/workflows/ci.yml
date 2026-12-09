@@ -670,12 +670,15 @@ jobs:
         with:
           chrome-version: stable
       # O chromedriver "stable" pode sair antes do Chrome "stable" (09/12: Chrome 159
-      # com chromedriver 160 = "session not created"). Baixar o chromedriver da
-      # versão exata do Chrome instalado (Chrome for Testing) evita a diferença.
-      - name: chromedriver da versão exata do Chrome
+      # com chromedriver 160 = "session not created"). O chromedriver só precisa da
+      # mesma versão principal: baixa o último do Chrome for Testing para a versão
+      # principal do Chrome instalado (a versão exata do Chrome nem sempre existe lá).
+      - name: chromedriver da mesma versão principal do Chrome
         id: driver
         run: |
-          versao=$("${{ steps.chrome.outputs.chrome-path }}" --version | grep -oE '[0-9]+(\.[0-9]+){3}')
+          principal=$("${{ steps.chrome.outputs.chrome-path }}" --version | grep -oE '[0-9]+\.[0-9]+' | head -1 | cut -d. -f1)
+          versao=$(curl -sSfL "https://googlechromelabs.github.io/chrome-for-testing/LATEST_RELEASE_${principal}")
+          echo "Chrome ${principal} -> chromedriver ${versao}"
           curl -sSfL -o /tmp/chromedriver.zip "https://storage.googleapis.com/chrome-for-testing-public/${versao}/linux64/chromedriver-linux64.zip"
           unzip -q -o /tmp/chromedriver.zip -d /tmp
           /tmp/chromedriver-linux64/chromedriver --version
