@@ -71,6 +71,11 @@ impl PoliticaMcp {
                         r.ferramenta
                     ));
                 }
+                if n.starts_with("bot.") {
+                    return Err(format!(
+                        "nome reescrito '{n}': o prefixo 'bot.' é dos bots expostos pelo MCP"
+                    ));
+                }
                 if !nomes.insert(n.clone()) {
                     return Err(format!("nome reescrito '{n}' aparece em mais de uma regra"));
                 }
@@ -448,5 +453,7 @@ campo_inventado = true
         assert!(PoliticaMcp::de_toml(coringa_com_nome).is_err());
         let coringa_no_meio = "[[regra]]\nferramenta = \"a.*.b\"\nacao = \"negar\"\n";
         assert!(PoliticaMcp::de_toml(coringa_no_meio).is_err());
+        let finge_bot = "[[regra]]\nferramenta = \"a.x\"\nnome = \"bot.y\"\n";
+        assert!(PoliticaMcp::de_toml(finge_bot).is_err());
     }
 }
