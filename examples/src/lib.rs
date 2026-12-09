@@ -8,6 +8,8 @@
 //! `~/.zylos/bots/<nome>/bot.toml` (e a chave no `.env` do Hermes): [`cerebro`] passa a
 //! devolver o provedor real desse bot.
 
+pub mod tarefas_celular;
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
