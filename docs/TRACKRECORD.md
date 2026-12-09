@@ -2711,3 +2711,4 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 (dashboard-author, prd-author, professional-loop, review-prompts, staged-deploy-author; meta
 ≥ 5) e o paralelo foi 46% mais rápido nas 4 que os dois resolveram (meta ≥ 40%).
 
+- 2026-12-09: CI "Test Suite" caiu em `zylos-ganchos::aprovacoes::copia_mexida_a_mao_nao_vale` (fora deste PR): o teste trocava "um" no arquivo inteiro e, quando a pasta temporária sorteada tinha "um" no nome, mudava também o caminho. Corrigido trocando só o nome dentro do texto guardado.
