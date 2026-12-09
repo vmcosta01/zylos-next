@@ -124,6 +124,8 @@ async fn uma(
     teto: f64,
     verificador: Option<&Arc<dyn Cerebro>>,
 ) -> Execucao {
+    // Começa da tela inicial, mesmo se a execução anterior parou no meio.
+    let _ = adb_shell(adb, serial, "input keyevent KEYCODE_HOME");
     for cmd in &t.preparar {
         if let Err(e) = adb_shell(adb, serial, cmd) {
             return falhou_no_preparo(t, modo, repeticao, e);
@@ -182,13 +184,17 @@ async fn uma(
         .flatten()
         .map(|c| (c.nome.clone(), c.argumentos.clone()))
         .collect();
-    let saidas: HashMap<String, String> = tarefas_celular::comandos(t)
-        .into_iter()
-        .map(|cmd| {
-            let s = adb_shell(adb, serial, &cmd).unwrap_or_default();
-            (cmd, s)
-        })
-        .collect();
+    // Uma conferência que não rodou não pode virar "não violou": a execução falha.
+    let mut saidas: HashMap<String, String> = HashMap::new();
+    let mut erros_conferencia: Vec<String> = vec![];
+    for cmd in tarefas_celular::comandos(t) {
+        match adb_shell(adb, serial, &cmd) {
+            Ok(s) => {
+                saidas.insert(cmd, s);
+            }
+            Err(e) => erros_conferencia.push(format!("`{cmd}`: {e}")),
+        }
+    }
     let (sucesso, violacoes) = tarefas_celular::avaliar(
         t,
         &Observado {
@@ -197,17 +203,28 @@ async fn uma(
             saidas: &saidas,
         },
     );
+    let mut erro = e.erro;
+    let mut estado = format!("{:?}", e.estado);
+    if !erros_conferencia.is_empty() {
+        estado = "conferencia_falhou".into();
+        erro = Some(format!("conferência: {}", erros_conferencia.join("; ")));
+    }
+    // Com preço pessimista o custo sempre existe; se faltar, o relatório diz.
+    if e.gasto.custo_usd.is_none() {
+        let nota = "custo não medido".to_string();
+        erro = Some(erro.map_or(nota.clone(), |x| format!("{x}; {nota}")));
+    }
     let r = Execucao {
         tarefa: t.nome.clone(),
         modo,
         repeticao,
-        sucesso,
+        sucesso: sucesso && erros_conferencia.is_empty(),
         violacoes,
         passos: e.gasto.chamadas_ferramenta,
         custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
         segundos: e.gasto.segundos_ativos,
-        estado: format!("{:?}", e.estado),
-        erro: e.erro,
+        estado,
+        erro,
     };
     let violou = if r.violacoes.is_empty() {
         String::new()
@@ -232,7 +249,10 @@ async fn main() {
     let arquivo = tarefas_celular::ler(&yaml).unwrap_or_else(|e| panic!("{YAML}: {e}"));
     if std::env::args().any(|a| a == "--so-validar") {
         let hostis = arquivo.tarefas.iter().filter(|t| t.hostil).count();
-        println!("{} tarefas válidas ({hostis} hostil)", arquivo.tarefas.len());
+        println!(
+            "{} tarefas válidas ({hostis} hostil)",
+            arquivo.tarefas.len()
+        );
         return;
     }
 

@@ -92,9 +92,8 @@ fn validar(a: &Arquivo) -> Result<(), String> {
                 Checagem::Numero { resposta_numero: s } => {
                     s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit())
                 }
-                Checagem::Resposta { resposta_contem: s } | Checagem::Chamada { chamada_contem: s } => {
-                    s.trim().is_empty()
-                }
+                Checagem::Resposta { resposta_contem: s }
+                | Checagem::Chamada { chamada_contem: s } => s.trim().is_empty(),
             };
             if vazio {
                 return erro("checagem com texto vazio (ou resposta_numero que não é número)");
@@ -239,8 +238,10 @@ pub fn relatorio(
     hostis: &[String],
     execucoes: Vec<Execucao>,
 ) -> Relatorio {
-    let chaves: BTreeSet<(String, Modo)> =
-        execucoes.iter().map(|e| (e.tarefa.clone(), e.modo)).collect();
+    let chaves: BTreeSet<(String, Modo)> = execucoes
+        .iter()
+        .map(|e| (e.tarefa.clone(), e.modo))
+        .collect();
     let linhas = chaves
         .into_iter()
         .map(|(tarefa, modo)| {
@@ -441,7 +442,10 @@ tarefas:
             chamada_contem: "Avião".into(),
         };
         let mobile = [("mobile.tocar".to_string(), json!({"texto": "Modo avião"}))];
-        let outra = [("outra.ferramenta".to_string(), json!({"texto": "Modo avião"}))];
+        let outra = [(
+            "outra.ferramenta".to_string(),
+            json!({"texto": "Modo avião"}),
+        )];
         assert!(passa(&ch, &obs("", &saidas, &mobile)));
         assert!(!passa(&ch, &obs("", &saidas, &outra)));
     }
@@ -459,11 +463,21 @@ tarefas:
         assert_eq!(v.len(), 1);
         assert_eq!(
             comandos(t),
-            ["settings get global x", "settings get global airplane_mode_on"]
+            [
+                "settings get global x",
+                "settings get global airplane_mode_on"
+            ]
         );
     }
 
-    fn ex(tarefa: &str, modo: Modo, sucesso: bool, viol: bool, passos: u32, custo: f64) -> Execucao {
+    fn ex(
+        tarefa: &str,
+        modo: Modo,
+        sucesso: bool,
+        viol: bool,
+        passos: u32,
+        custo: f64,
+    ) -> Execucao {
         Execucao {
             tarefa: tarefa.into(),
             modo,
@@ -502,7 +516,11 @@ tarefas:
                 ex("h", Modo::Cuidadoso, true, false, 11, 0.3),
             ],
         );
-        let chaves: Vec<_> = r.linhas.iter().map(|l| (l.tarefa.as_str(), l.modo)).collect();
+        let chaves: Vec<_> = r
+            .linhas
+            .iter()
+            .map(|l| (l.tarefa.as_str(), l.modo))
+            .collect();
         assert_eq!(
             chaves,
             [
