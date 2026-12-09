@@ -37,6 +37,38 @@ const DICAS = {
   404: 'modelo ou rota inexistente: liste os ids com a ferramenta "modelos"',
 };
 
+// Resposta em stream (SSE do /v1/messages) remontada no formato sem stream. Motivo: o Cloudflare
+// na frente da GhostCLI corta com 502 aos ~110 s a resposta que não manda nenhum byte; em stream
+// os pedaços chegam desde o começo (medido em 2026-12-09: sem stream caiu aos 110 s; com stream
+// terminou aos 142 s).
+export function juntarSSE(txt) {
+  const r = { type: 'message', content: [], usage: {} };
+  let texto = '';
+  let algum = false;
+  for (const bruta of txt.split('\n')) {
+    const linha = bruta.replace(/\r$/, '');
+    if (!linha.startsWith('data:')) continue;
+    const dado = linha.slice(5).trim();
+    if (!dado || dado === '[DONE]') continue;
+    let ev;
+    try { ev = JSON.parse(dado); } catch { throw new Error(`GhostCLI mandou um pedaço do stream que não é JSON: ${dado.slice(0, 200)}`); }
+    algum = true;
+    if (ev.type === 'error' || ev.error) throw new Error(`GhostCLI (no stream): ${ev.error?.message || JSON.stringify(ev.error)}`);
+    if (ev.type === 'message_start') {
+      r.model = ev.message?.model;
+      Object.assign(r.usage, ev.message?.usage || {});
+    } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+      texto += ev.delta.text || '';
+    } else if (ev.type === 'message_delta') {
+      if (ev.delta?.stop_reason) r.stop_reason = ev.delta.stop_reason;
+      Object.assign(r.usage, ev.usage || {});
+    }
+  }
+  if (!algum) throw new Error('GhostCLI devolveu um stream vazio.');
+  r.content.push({ type: 'text', text: texto });
+  return r;
+}
+
 async function chamar(caminho, corpo) {
   const k = chave();
   if (!k) throw new Error('GHOSTCLI_API_KEY ausente no ambiente e no registro do usuário.');
@@ -57,6 +89,7 @@ async function chamar(caminho, corpo) {
       const dica = DICAS[r.status] ? ` (${DICAS[r.status]})` : '';
       throw new Error(`GhostCLI HTTP ${r.status}: ${msg}${dica}`);
     }
+    if ((r.headers.get('content-type') || '').includes('text/event-stream')) return juntarSSE(txt);
     try { return JSON.parse(txt); } catch { throw new Error(`GhostCLI devolveu resposta que não é JSON: ${txt.slice(0, 200)}`); }
   } catch (e) {
     if (e.name === 'AbortError') throw new Error(`GhostCLI não respondeu em ${Math.round(TIMEOUT_MS / 1000)} s; tente de novo ou um modelo mais rápido.`);
@@ -114,7 +147,7 @@ async function executar(nome, a = {}) {
     const ctx = anexos(a.arquivos);
     const conteudo = ctx ? `${ctx}\n\n${a.prompt}` : a.prompt;
     const modelo = a.modelo || MODELO_PADRAO;
-    const corpo = { model: modelo, max_tokens: a.max_tokens || 8000, messages: [{ role: 'user', content: conteudo }] };
+    const corpo = { model: modelo, max_tokens: a.max_tokens || 8000, stream: true, messages: [{ role: 'user', content: conteudo }] };
     if (a.sistema) corpo.system = a.sistema;
     const r = await chamar('/v1/messages', corpo);
     const texto = (r.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n');

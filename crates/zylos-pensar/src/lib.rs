@@ -17,6 +17,7 @@ pub mod linguas;
 pub mod permissoes;
 pub mod provedores;
 pub mod raciocinio;
+pub mod sse;
 pub mod texto;
 
 use std::path::PathBuf;
