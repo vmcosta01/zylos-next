@@ -1,7 +1,7 @@
 # RB-zylos-model-config: Runbook Operacional
 
 **Version:** 1.0.0
-**Crate:** [zylos-model-config](../crates/zylos-model-config/)
+**Crate:** [zylos-model-config](../arquivo/crates/zylos-model-config/)
 **Last Updated:** 2026-11-11
 **Related Playbook:** [pb-model-tier-strategy.md](../playbooks/pb-model-tier-strategy.md)
 **Related POP:** [pop-model-fallback.md](../playbooks/pop-model-fallback.md)
@@ -9,7 +9,7 @@
 ## Deploy
 
 ### Pré-requisitos
-- Rust 1.82+ instalado
+- Rust 1.95+ instalado
 - SQLite com WAL mode habilitado
 - Crate registrado no workspace (`Cargo.toml` members)
 

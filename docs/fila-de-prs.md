@@ -1,0 +1,157 @@
+# Fila de PRs do zylos (37.1)
+
+O zylos cuida dos próprios pull requests: tira do rascunho quando o CI fica verde, junta os
+prontos em lotes, testa cada lote em cima do master, faz o merge na ordem e avisa o que ficou
+para trás. **Nada entra no master sem o sim do Victor ou sem uma regra que ele aprovou antes.**
+
+Código: `crates/zylos-prs`. Comando: `zylos prs`.
+
+## O que acontece numa rodada
+
+1. **Confere o master.** Para cada merge feito pela fila, olha o CI do commit no master. Falha
+   passageira é rodada de novo uma vez; falha real faz o zylos abrir um PR de **reversão**
+   (que também só entra com o sim).
+2. **Quem pode entrar.** Só PRs abertos pelo login do zylos ou pelo Victor, com commits só
+   deles, no mesmo repositório (nunca fork) e apontando para o master.
+3. **Vigia de CI.** CI rodando: espera. Vermelho por motivo passageiro (rede, fila cancelada,
+   runner perdido, tempo esgotado): roda de novo uma vez. Vermelho de verdade (compilação,
+   teste, clippy, formatação): o investigador comenta no PR com o motivo e o fim do log, sem
+   segredos. O teto de gasto do dia (US$ 2, o mesmo da trilha D) vale para investigações que
+   usam modelo. No gateway, o investigador é o do F34.5 (`ci_repair`): diz se é erro de
+   código ou instabilidade, onde está (`arquivo:linha`) e o que fazer, sem modelo e sem custo.
+   A CLI continua com o investigador básico.
+4. **Rascunho.** PR do zylos com CI verde sai do rascunho sozinho. PR do Victor em rascunho
+   fica como está.
+5. **Sim ou regra.** O PR entra no lote se tem o sim do Victor **para o commit atual** (um commit
+   novo de outra pessoa anula o sim) ou se passa numa regra aprovada. Sem nenhum dos dois, o
+   zylos avisa uma vez por commit, em português, o que o PR muda e por que precisa do sim.
+6. **Lotes.** Até 5 PRs por lote, do mais antigo para o mais novo. O lote é montado em cima do
+   master numa pasta separada e o teste roda sem as chaves no ambiente. Verde: todos entram.
+   Vermelho: divide ao meio e testa cada metade (sempre em cima do que já foi aprovado) até
+   achar o PR que quebra; ele recebe um comentário com o motivo e não é testado de novo até
+   chegar um commit novo. Os outros seguem.
+7. **Conflitos.** Conflito em arquivo de lista (CHANGELOG, `docs/trackrecord.d/`, índices de
+   docs, `.gitignore`) é resolvido juntando as linhas dos dois lados. Qualquer outro conflito
+   (código, ou um lado que mudou linha existente) tira o PR do lote e pede revisão.
+8. **Merge.** Squash, na ordem testada, só se o master não mudou durante o teste. Se um PR não
+   junta direto porque outro do lote mexeu no mesmo arquivo de lista, o zylos faz merge do
+   master no ramo do PR (nunca rebase nem push forçado), o sim passa para esse commit e o merge
+   é refeito. Depois apaga o ramo.
+
+## Regras de merge sem perguntar
+
+Ficam em `regras` na configuração. Exemplo "só documentação, até 50 linhas":
+
+```json
+{ "nome": "só documentação", "caminhos": ["docs/**"], "max_linhas": 50, "origens": [],
+  "aprovada_em": "2026-12-03" }
+```
+
+A regra confere cada arquivo do diff (e o nome antigo dos renomeados). Um arquivo fora dos
+caminhos tira o PR da regra. Nunca entram sem o sim, mesmo com uma regra `**`:
+`.github/**`, ``Cargo.toml`, `Cargo.lock`, `deny.toml` e `rust-toolchain.toml` (em qualquer pasta), `.cargo/`, `scripts/**`,
+`*.sh`, `*.ps1`, `*.bat`, `*.cmd`, `build.rs`, o próprio `crates/zylos-prs/**`, e qualquer
+caminho com cofre, vault, aprovação, permissão, orçamento, limites, segredo ou secret.
+
+## Configuração
+
+`<pasta de dados>/prs/config.json` (pasta de dados = `ZYLOS_DADOS` ou `~/.zylos`):
+
+```json
+{
+  "repositorio": "dono/nome",
+  "comando_teste": ["cargo", "test", "--workspace"],
+  "tempo_limite_min": 60,
+  "principal": "master",
+  "login_zylos": "login-do-zylos",
+  "logins_victor": ["login-do-victor"],
+  "regras": [],
+  "tamanho_lote": 5,
+  "max_testes": 24,
+  "max_prs_por_autor": 3,
+  "teto_dia_usd": 2.0
+}
+```
+
+O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai para arquivo.
+
+## Comandos
+
+| Comando | O que faz |
+|---|---|
+| `zylos prs preparar <url>` | Clona o repositório na pasta da fila (uma vez). |
+| `zylos prs rodar --simular` | Mostra o que faria, sem merge, push, comentário nem rerun. |
+| `zylos prs rodar` | Uma rodada de verdade. |
+| `zylos prs sim <n>` | Dá o sim para o PR no commit atual dele. |
+| `zylos prs nao <n>` | Retira o sim. |
+| `zylos prs estado` | Sims, merges conferidos e gasto do dia. |
+
+## Prova de pronto
+
+`crates/zylos-prs/tests/prova_pronto.rs`: 10 PRs num repositório de exemplo, 2 com conflito de
+lista e 1 que quebra o teste. A fila entrega 9 no master (8 na primeira rodada e o último
+depois do sim), isola o quebrado em 6 testes pela divisão ao meio, resolve os 2 conflitos
+atualizando os ramos e não faz nenhum merge sem aprovação.
+
+## Rodada automática e botões (gateway)
+
+Com `<pasta de dados>/prs/config.json` presente, o gateway liga a fila:
+
+- `ZYLOS_PRS_INTERVALO_MIN=30` (mínimo 5) faz uma rodada a cada 30 minutos. Sem a variável,
+  a fila só roda quando alguém pede.
+- O pedido de sim chega no Telegram com os botões **Pode entrar** e **Agora não**. Só vai
+  para os chats listados em `ZYLOS_TELEGRAM_CHATS` (com `*` não vai, porque não há lista de
+  quem pode aprovar). O botão leva o commit: se o PR recebeu um commit novo depois do pedido,
+  o sim não vale e chega um pedido novo.
+- Rotas: `GET /prs/estado` (inclui `pedidos`, os PRs verdes esperando o sim),
+  `POST /prs/rodar` (`{"simular": true}` só mostra), `POST /prs/<n>/nao` e
+  `POST /prs/<n>/pedir` (manda de novo o pedido com os botões no Telegram; não aprova).
+- O único sim por HTTP é `POST /prs/<n>/sim-janela`, que exige o segredo do cabeçalho
+  `x-zylos-janela`. Sem ele, um agente com acesso ao gateway poderia aprovar o próprio PR.
+  No app de desktop, o botão Aprovar abre uma janela de confirmação do sistema; só o app tem
+  o segredo que a rota sim-janela exige (novo a cada partida, passado ao gateway embutido e
+  apagado do ambiente dele). Fora isso, o sim vem da CLI ou do botão no Telegram.
+- Simular não muda nada: nem o estado, nem avisos, nem comentários.
+- A janela mostra título e commit lidos do gateway (nunca da página), abre uma por vez e
+  espera 5 s entre uma e outra. "Pedir no Telegram" aceita um pedido por PR a cada minuto.
+
+### Limite da janela do desktop
+
+O segredo da janela fica na memória do app de desktop e do gateway. Um processo que rode
+com o mesmo usuário do Windows poderia lê-lo de lá e aprovar sem a janela. Apagar a variável
+do ambiente impede só a herança pelos processos filhos. A proteção completa vem com os
+agentes isolados do PC (17.10). O botão do Telegram não depende disso: ele roda em outro
+aparelho.
+
+## Revisor de conflito
+
+Quando um PR tem conflito de lógica (no teste do lote ou na hora do merge), a fila lê os trechos
+em conflito sem mexer na pasta da fila (`git merge-tree --write-tree`, git 2.38 ou mais novo) e
+pede a um modelo, diferente do que escreveu o PR, uma explicação: o que o master mudou, o que o
+PR mudou e uma sugestão de junção. A explicação vai no comentário do conflito. O revisor **nunca
+resolve nem envia nada**; a decisão é sempre humana.
+
+- Opcional: sem `"revisor"` na configuração, o comentário sai sem explicação.
+- Cada explicação entra no gasto do dia; com o teto (`teto_dia_usd`) gasto, o comentário diz
+  que a explicação fica para outro dia.
+- O mesmo conflito no mesmo commit é explicado uma vez só. Ao simular, o revisor não é chamado.
+- A chave vem da variável de ambiente indicada, nunca do arquivo, e é mascarada na resposta e
+  nos erros. Se a variável faltar, o revisor fica desligado e o motivo aparece no relatório.
+
+No `config.json` (API compatível com OpenAI, terminando em `/v1`):
+
+```json
+"revisor": {
+  "api": "https://provedor.exemplo/v1",
+  "modelo": "nome-do-modelo-revisor",
+  "variavel_chave": "ZYLOS_REVISOR_CHAVE",
+  "custo_por_revisao_usd": 0.05
+}
+```
+
+## Ainda não ligado (próximos lotes)
+
+- Botão de sim no cockpit (precisa de confirmação de que é o Victor, não um agente).
+- Investigador com modelo (34.5, PR #123) no lugar do investigador básico, e correção proposta
+  no próprio PR.
+- Teste do lote dentro do sandbox (17.10 a 17.12) em vez de só sem segredos no ambiente.

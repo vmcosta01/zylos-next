@@ -8,7 +8,7 @@ A Fase 0 estabelece a fundação do Zylos-Next v6: workspace Cargo funcional, ti
 
 ## Pré-requisitos
 
-- Rust 1.82+ (definido em `rust-toolchain.toml`)
+- Rust 1.95+ (definido em `rust-toolchain.toml`)
 - Cargo workspace virtual configurado em `Cargo.toml` raiz
 - Dependências base: `tokio 1.40`, `serde`, `thiserror`, `anyhow`, `tracing`
 - Ferramentas: `cargo-clippy`, `cargo-fmt`, `cargo-audit`, `cargo-tarpaulin`
@@ -19,7 +19,7 @@ A Fase 0 estabelece a fundação do Zylos-Next v6: workspace Cargo funcional, ti
 
 ```bash
 # Verificar toolchain
-rustup show active-toolchain  # Deve mostrar 1.82+
+rustup show active-toolchain  # Deve mostrar 1.95+
 
 # Build completo
 cargo build --workspace
@@ -205,9 +205,9 @@ Todo task segue: `READ → UNDERSTAND → PLAN → IMPLEMENT → TEST → REVIEW
 
 ## Referências
 
-- **Master Plan**: `C:/Users/Paulo/AppData/Local/hermes/cache/scratch/zylos-next-master-plan.md` (linhas 1-358: Fase 0 detalhada)
+- **Master Plan**: `C:/Users/<usuario>/AppData/Local/hermes/cache/scratch/zylos-next-master-plan.md` (linhas 1-358: Fase 0 detalhada)
 - **zylos-core source**: `crates/zylos-core/src/lib.rs`
-- **Manifesto**: `C:\Users\Paulo\.claude\CONCEITOS-DESENVOLVIMENTO-IA.md`
+- **Manifesto**: `../docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
 - **Workspace root**: `Cargo.toml`
 - **CI config**: `.github/workflows/ci.yml`
 - **ADRs**: `DECISIONS.md`

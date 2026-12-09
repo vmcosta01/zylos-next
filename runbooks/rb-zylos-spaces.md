@@ -1,7 +1,7 @@
 # RB-zylos-spaces: Runbook Operacional
 
 **Version:** 1.0.0
-**Crate:** [zylos-spaces](../crates/zylos-spaces/)
+**Crate:** [zylos-spaces](../arquivo/crates/zylos-spaces/)
 **Last Updated:** 2026-11-11
 **Related Playbook:** [pb-spaces-onboarding.md](../playbooks/pb-spaces-onboarding.md)
 **Related POP:** [pop-space-page-recovery.md](../playbooks/pop-space-page-recovery.md)
@@ -9,7 +9,7 @@
 ## Deploy
 
 ### Pré-requisitos
-- Rust 1.82+ instalado
+- Rust 1.95+ instalado
 - SQLite com WAL mode habilitado
 - Crate registrado no workspace (`Cargo.toml` members)
 

@@ -22,7 +22,15 @@ pub struct Limites {
     pub max_chamadas_paralelas: u8,
     /// Resultado de ferramenta maior que isto é cortado.
     pub max_caracteres_resultado: usize,
+    /// Sem juiz de objetivo (F32.3): só quando quem chama pede (`LimitesPedidos`).
+    pub sem_juiz_objetivo: bool,
+    /// Subagentes (`agente.delegar`) que a execução pode criar ao todo.
+    pub max_subagentes: u32,
 }
+
+/// Padrão de `max_subagentes`: folga para dividir uma tarefa grande sem deixar o modelo
+/// abrir dezenas de filhas.
+pub const MAX_SUBAGENTES_PADRAO: u32 = 10;
 
 impl Default for Limites {
     fn default() -> Self {
@@ -33,6 +41,8 @@ impl Default for Limites {
             max_tokens_contexto: 100_000,
             max_chamadas_paralelas: 4,
             max_caracteres_resultado: 20_000,
+            sem_juiz_objetivo: false,
+            max_subagentes: MAX_SUBAGENTES_PADRAO,
         }
     }
 }
@@ -49,6 +59,9 @@ impl Limites {
         if s.max_custo_usd.is_some() {
             self.max_custo_usd = s.max_custo_usd;
         }
+        if let Some(n) = s.max_subagentes {
+            self.max_subagentes = n;
+        }
         self
     }
 
@@ -63,6 +76,7 @@ impl Limites {
         if let Some(c) = pedido.max_custo_usd {
             self.max_custo_usd = Some(self.max_custo_usd.map_or(c, |a| a.min(c)));
         }
+        self.sem_juiz_objetivo |= pedido.sem_juiz_objetivo;
         self
     }
 }
@@ -74,6 +88,11 @@ pub struct LimitesPedidos {
     pub max_passos: Option<u32>,
     pub max_segundos: Option<u64>,
     pub max_custo_usd: Option<f64>,
+    /// Pula o juiz de objetivo (F32.3) nesta execução. Para fluxos que já têm a própria
+    /// conferência e cuja resposta é texto, não ação: o plano forte/barato (F34.22) manda o
+    /// bot forte revisar contra o "pronto quando".
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sem_juiz_objetivo: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,9 +140,23 @@ pub enum MotivoFim {
     ErroProvedor,
     /// O modelo recusou a tarefa.
     Recusa,
+    /// O modelo terminou sem escrever resposta, mesmo depois de lembrado.
+    RespostaVazia,
     /// O juiz de objetivo (F32.3) não achou evidência para a conclusão, depois de devolver a
     /// resposta ao modelo.
     SemEvidencia,
+    /// A resposta final não saiu no formato pedido (F37.10), mesmo depois de devolvida.
+    FormatoInvalido,
+    /// O avaliador do `/objetivo` (F37.8) concluiu que a condição não pode ser cumprida.
+    ObjetivoImpossivel,
+    /// A condição do `/objetivo` (F37.8) não foi cumprida no número máximo de voltas.
+    ObjetivoNaoCumprido,
+    /// A resposta foi cortada no limite de tokens de saída, mesmo depois de o modelo ser
+    /// avisado (F39.3).
+    Truncada,
+    /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
+    /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
+    SemVerificacao,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,8 +166,15 @@ pub enum TipoPasso {
     Ferramenta,
     Aprovacao,
     Compactacao,
+    /// Avisos de outros agentes da mesma pasta entregues ao modelo (F34.3).
+    Coordenacao,
     /// O juiz de objetivo conferiu a resposta final contra as evidências (F32.3).
     Verificacao,
+    /// Ganchos do dono rodaram fora de uma ferramenta (F37.3): fim de turno, compactação,
+    /// início e fim, pedido de aprovação.
+    Gancho,
+    /// O modo de permissão mudou (37.4): `{de, para, quem}`.
+    Modo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,23 +203,72 @@ pub struct Gasto {
     pub chamadas_ferramenta: u32,
     /// Tempo ativo acumulado (sem a espera por aprovação).
     pub segundos_ativos: f64,
+    /// Parte do `custo_usd` que veio de ferramentas pagas (F35.2).
+    #[serde(default)]
+    pub custo_ferramentas_usd: f64,
+    /// Tempo que esta execução passou esperando subagentes parados à espera de uma pessoa
+    /// (aprovação ou resposta). Não conta no limite de tempo: a mãe não morre de prazo
+    /// enquanto a filha espera alguém (B7).
+    #[serde(default, skip_serializing_if = "e_zero")]
+    pub segundos_esperando_subagentes: f64,
+    /// Subagentes que esta execução já criou (conta para `max_subagentes`).
+    #[serde(default, skip_serializing_if = "zero_u32")]
+    pub subagentes: u32,
+    /// Chamadas ao modelo que saíram no modo rápido (F37.25), que custa mais.
+    #[serde(default, skip_serializing_if = "e_zero_u32")]
+    pub chamadas_rapidas: u32,
+}
+
+fn e_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+fn e_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+fn zero_u32(v: &u32) -> bool {
+    *v == 0
 }
 
 impl Gasto {
     pub fn somar_uso(&mut self, u: &UsoConversa) {
         self.tokens_entrada += u.entrada;
         self.tokens_saida += u.saida;
+        if u.rapido {
+            self.chamadas_rapidas += 1;
+        }
         self.tokens_cache_lido += u.cache_lido;
         self.tokens_cache_escrito += u.cache_escrito;
+    }
+
+    /// Fração da entrada que veio do cache de prompt (F37.7); `None` sem entrada.
+    pub fn taxa_cache(&self) -> Option<f64> {
+        zylos_pensar::cache::taxa_acerto(
+            self.tokens_entrada,
+            self.tokens_cache_lido,
+            self.tokens_cache_escrito,
+        )
     }
 
     pub fn somar_custo(&mut self, c: f64) {
         self.custo_usd = Some(self.custo_usd.unwrap_or(0.0) + c);
     }
+
+    /// Ponto de partida do relógio de uma volta do laço (ver [`Gasto::ativos_desde`]).
+    pub fn base_relogio(&self) -> f64 {
+        self.segundos_ativos + self.segundos_esperando_subagentes
+    }
+
+    /// Segundos ativos desde `base` (de [`Gasto::base_relogio`]) e `inicio`, sem o tempo que
+    /// subagentes passaram esperando uma pessoa nesta volta.
+    pub fn ativos_desde(&self, base: f64, inicio: std::time::Instant) -> f64 {
+        (base + inicio.elapsed().as_secs_f64() - self.segundos_esperando_subagentes).max(0.0)
+    }
 }
 
 /// Decisão humana sobre as chamadas pendentes.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Decisao {
     pub aprovar: bool,
@@ -190,6 +279,10 @@ pub struct Decisao {
     /// Resposta a `humano.perguntar` (com `aprovar: true`).
     #[serde(default)]
     pub resposta: Option<String>,
+    /// Pedido de gasto (F35.2): quanto a pessoa aprovou, em dólares. Sem valor, vale a
+    /// estimativa do pedido.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub valor_usd: Option<f64>,
 }
 
 /// O que pedir ao agente.
@@ -274,6 +367,31 @@ pub struct Execucao {
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
+    /// F40.3: o que mudou e o que foi testado (verificação antes de encerrar).
+    #[serde(default, skip_serializing_if = "crate::pre_parada::Estado::vazio")]
+    pub pre_parada: crate::pre_parada::Estado,
+    /// F40.5: quantas vezes o verificador separado reprovou a conclusão (não zera).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub reprovacoes_verificador: u32,
+    /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub erros_seguidos: u32,
+    /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub catalogo_memoria: u32,
+    /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
+    /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrucoes_carregadas: Vec<String>,
+    /// F37.2: as instruções do começo (usuário e raiz) já foram para a mensagem de sistema.
+    /// Uma bifurcação herda isto e não as põe de novo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub instrucoes_iniciais: bool,
+    /// F37.2: as que entraram junto de um resultado de ferramenta (subpasta, regra por
+    /// caminho). Somem daqui quando a compactação apaga esses resultados, e voltam no próximo
+    /// toque.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrucoes_tocadas: Vec<String>,
     /// Assinaturas de chamadas já aprovadas nesta execução (ver `Perfil::assinatura`).
     #[serde(default)]
     pub aprovadas: Vec<String>,
@@ -288,6 +406,9 @@ pub struct Execucao {
     /// Execução que delegou esta (subagente).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pai_id: Option<String>,
+    /// Worktree própria do subagente (F37.15, `isolar`): a pasta onde ele trabalha.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree: Option<crate::worktree::Worktree>,
     /// O plano que o agente escreveu com `plano.escrever`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plano: Vec<ItemPlano>,
@@ -295,6 +416,76 @@ pub struct Execucao {
     /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
+    /// O que a execução espera de uma pessoa agora (F35.3). Só existe em `aguardando_*`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedido: Option<crate::pedidos::PedidoHumano>,
+    /// Gasto com ferramentas pagas: quanto foi aprovado e quanto já foi usado (F35.2).
+    #[serde(default)]
+    pub gasto_aprovado: crate::gasto_aprovado::GastoAprovado,
+    /// Recibo HMAC de cada resultado de ferramenta, por `id` da chamada (F35.1).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub recibos: std::collections::BTreeMap<String, crate::recibos::Recibo>,
+    /// Conferência dos recibos feita ao terminar (F35.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verificacao_recibos: Option<crate::recibos::Relatorio>,
+    /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).
+    #[serde(default)]
+    pub continuacoes_gancho: u32,
+    /// Chamadas que um gancho de `pedido_aprovacao` negou sem perguntar (id → motivo). Não
+    /// rodam nem com aprovação; ficam no checkpoint.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub negadas_gancho: std::collections::BTreeMap<String, String>,
+    /// F40.7: chamadas sensíveis negadas pela declaração de risco (faltou ou veio inválida) ou
+    /// pelo juiz limpo (id → texto para o modelo). Não rodam nem com aprovação.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub negadas_risco: std::collections::BTreeMap<String, String>,
+    /// Modelo e raciocínio escolhidos no chat para esta execução (F37.23 e F37.24), em vez dos
+    /// do bot. Fica guardado para a execução voltar igual depois de reiniciar o gateway.
+    #[serde(default, skip_serializing_if = "EscolhaModelo::vazia")]
+    pub escolha: EscolhaModelo,
+    /// Esquema JSON pedido para a resposta final (F37.10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub formato: Option<serde_json::Value>,
+    /// A resposta final já conferida contra o `formato` (F37.10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resposta_estruturada: Option<serde_json::Value>,
+    /// Quantas vezes a resposta voltou por estar fora do formato.
+    #[serde(default)]
+    pub tentativas_formato: u32,
+    /// Condição de término do `/objetivo` (F37.8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condicao_termino: Option<String>,
+    /// Quantas vezes o avaliador mandou continuar.
+    #[serde(default)]
+    pub voltas_condicao: u32,
+    /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ultima_chamada_modelo: Option<DateTime<Utc>>,
+}
+
+/// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de
+/// raciocínio. Vazio = o do bot.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EscolhaModelo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modelo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raciocinio: Option<zylos_pensar::raciocinio::NivelRaciocinio>,
+    /// Modo rápido/prioridade (F37.25): `Some(true)` liga, `Some(false)` desliga o do bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rapido: Option<bool>,
+    /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub temporaria: bool,
+}
+
+impl EscolhaModelo {
+    pub fn vazia(&self) -> bool {
+        self.modelo.is_none()
+            && self.raciocinio.is_none()
+            && self.rapido.is_none()
+            && !self.temporaria
+    }
 }
 
 /// Um passo do plano da execução.
@@ -317,6 +508,18 @@ pub enum EventoAgente {
     Texto {
         texto: String,
     },
+    /// O raciocínio que o modelo mostrou antes da resposta (F37.24).
+    Raciocinio {
+        texto: String,
+    },
+    /// A última resposta mostrada foi recusada e devolvida ao modelo (F39.6): a tela apaga os
+    /// `caracteres` finais do texto (contados em `char`) e espera a próxima tentativa.
+    /// `motivo`: gancho, juiz, objetivo ou formato.
+    TextoDescartado {
+        caracteres: usize,
+        motivo: String,
+    },
+
     ChamadaFerramenta {
         chamada: ChamadaFerramenta,
     },
@@ -337,6 +540,17 @@ pub enum EventoAgente {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         campos: Vec<serde_json::Value>,
     },
+    /// `humano.perguntar` com recomendação (F31 31.5): a pergunta virou cartão e o agente
+    /// segue na recomendada sem esperar. A escolha da pessoa chega depois como orientação.
+    Cartao {
+        id_chamada: String,
+        pergunta: String,
+        /// `{rotulo, consequencia}`.
+        opcoes: Vec<serde_json::Value>,
+        recomendada: usize,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        motivo: String,
+    },
     /// Uma ferramenta devolveu um componente para a tela desenhar (tabela, gráfico).
     Interface {
         id_chamada: String,
@@ -354,9 +568,23 @@ pub enum EventoAgente {
     Compactou {
         removidos: usize,
     },
+    /// O provedor recusou por limite ou cota e o zylos está esperando a hora de voltar
+    /// (F34.10). `ate` é a hora local ("HH:MM" ou "DD/MM HH:MM"); o cockpit mostra um cartão
+    /// só, trocado a cada aviso, e some quando o modelo volta a responder.
+    EsperandoProvedor {
+        segundos: u64,
+        ate: String,
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        motivo: String,
+    },
     /// O plano mudou.
     Plano {
         itens: Vec<ItemPlano>,
+    },
+    /// Aviso de progresso de uma ferramenta que ainda roda (ex.: passo de um agente A2A).
+    Progresso {
+        id_chamada: String,
+        texto: String,
     },
     /// Um subagente começou (`execucao_id` é a filha).
     Delegou {
@@ -371,4 +599,9 @@ pub enum EventoAgente {
         estado: EstadoExecucao,
         motivo: Option<MotivoFim>,
     },
+}
+
+/// Para `skip_serializing_if` de contadores.
+fn contador_zero(n: &u32) -> bool {
+    *n == 0
 }

@@ -29,6 +29,22 @@ pub struct Pendencia {
     pub pergunta: Option<String>,
 }
 
+/// Um projeto com algo esperando a pessoa (F31).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ProjetoEsperando {
+    pub nome: String,
+    #[serde(default)]
+    pub precisa_de_voce: usize,
+    #[serde(default)]
+    pub cartoes: usize,
+}
+
+impl ProjetoEsperando {
+    pub fn total(&self) -> usize {
+        self.precisa_de_voce + self.cartoes
+    }
+}
+
 /// O que o desktop sabe agora.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Painel {
@@ -36,6 +52,8 @@ pub struct Painel {
     pub pendencias: Vec<Pendencia>,
     pub trabalhando: usize,
     pub conectado: bool,
+    /// Projetos com conversas que precisam da pessoa ou cartões abertos.
+    pub projetos: Vec<ProjetoEsperando>,
 }
 
 /// Estado do ícone da bandeja.
@@ -48,7 +66,7 @@ pub enum Icone {
 
 impl Painel {
     pub fn icone(&self) -> Icone {
-        if !self.pendencias.is_empty() {
+        if !self.pendencias.is_empty() || !self.projetos.is_empty() {
             Icone::PrecisaDeVoce
         } else if self.trabalhando > 0 {
             Icone::Trabalhando
@@ -61,6 +79,13 @@ impl Painel {
     pub fn dica(&self) -> String {
         if !self.conectado {
             return "Zylos: sem conexão com o gateway".into();
+        }
+        let projetos: usize = self.projetos.iter().map(ProjetoEsperando::total).sum();
+        if self.pendencias.is_empty() && projetos > 0 {
+            return match projetos {
+                1 => "Zylos: 1 decisão de projeto esperando você".into(),
+                n => format!("Zylos: {n} decisões de projeto esperando você"),
+            };
         }
         match self.pendencias.len() {
             0 if self.trabalhando > 0 => format!(
@@ -90,7 +115,25 @@ impl Painel {
                 self.pendencias =
                     serde_json::from_value(v["pendencias"].clone()).unwrap_or_default();
                 self.trabalhando = v["trabalhando"].as_u64().unwrap_or(0) as usize;
+                self.projetos = serde_json::from_value(v["projetos"].clone()).unwrap_or_default();
                 None
+            }
+            "projetos" => {
+                let novos: Vec<ProjetoEsperando> =
+                    serde_json::from_value(v["projetos"].clone()).unwrap_or_default();
+                // Avisa do primeiro projeto que passou a esperar mais do que antes.
+                let cresceu = novos.iter().find(|n| {
+                    self.projetos
+                        .iter()
+                        .find(|a| a.nome == n.nome)
+                        .is_none_or(|a| n.total() > a.total())
+                });
+                let m = cresceu.map(|p| Mudanca::ProjetoPrecisa {
+                    nome: p.nome.clone(),
+                    total: p.total(),
+                });
+                self.projetos = novos;
+                m
             }
             "pendencia_criada" => {
                 let p: Pendencia = serde_json::from_value(v["pendencia"].clone()).ok()?;
@@ -128,6 +171,11 @@ impl Painel {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Mudanca {
     NovaPendencia(Pendencia),
+    /// Um projeto passou a esperar mais decisões da pessoa.
+    ProjetoPrecisa {
+        nome: String,
+        total: usize,
+    },
     Concluida {
         execucao_id: String,
         bot: String,
@@ -331,6 +379,42 @@ mod tests {
         // Um resumo novo (reconexão) substitui tudo.
         p.aplicar(&json!({"tipo": "resumo", "pendencias": [pend("z", false)], "trabalhando": 0}));
         assert_eq!(p.pendencias.len(), 1);
+    }
+
+    #[test]
+    fn projetos_esperando_acendem_o_icone_e_avisam_quando_crescem() {
+        let mut p = Painel {
+            conectado: true,
+            ..Default::default()
+        };
+        p.aplicar(
+            &json!({"tipo": "resumo", "pendencias": [], "trabalhando": 0,
+            "projetos": [{"nome": "site", "precisa_de_voce": 1, "cartoes": 0}]}),
+        );
+        assert_eq!(p.icone(), Icone::PrecisaDeVoce);
+        assert_eq!(p.dica(), "Zylos: 1 decisão de projeto esperando você");
+        // Mesmo total: sem aviso novo.
+        assert_eq!(
+            p.aplicar(&json!({"tipo": "projetos",
+                "projetos": [{"nome": "site", "precisa_de_voce": 1, "cartoes": 0}]})),
+            None
+        );
+        let m = p.aplicar(&json!({"tipo": "projetos",
+            "projetos": [{"nome": "site", "precisa_de_voce": 1, "cartoes": 2}]}));
+        assert_eq!(
+            m,
+            Some(Mudanca::ProjetoPrecisa {
+                nome: "site".into(),
+                total: 3
+            })
+        );
+        assert_eq!(p.dica(), "Zylos: 3 decisões de projeto esperando você");
+        // Diminuiu ou sumiu: nada a avisar.
+        assert_eq!(
+            p.aplicar(&json!({"tipo": "projetos", "projetos": []})),
+            None
+        );
+        assert_eq!(p.icone(), Icone::Ok);
     }
 
     #[test]

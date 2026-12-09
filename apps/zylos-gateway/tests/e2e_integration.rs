@@ -1196,3 +1196,43 @@ async fn e2e_39_orchestrate_sem_nada_executavel_tambem_recusa() {
     assert!(json["executaveis"].as_array().unwrap().is_empty());
     assert_eq!(ids(&json["fora"]), ["x"]);
 }
+
+// ============================================================
+// F39.76: toda aba do cockpit tem a rota que chama ao abrir
+// ============================================================
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn toda_aba_tem_rota_no_gateway() {
+    let state = e2e_state().await;
+    let handles = e2e_api_handles().await;
+    let app = zylos_gateway::build_router(state, handles);
+    let mut faltam = Vec::new();
+    for (aba, rota) in zylos_gateway::rotas_abas::abas() {
+        let Some(rota) = rota else { continue };
+        let req = Request::builder().uri(rota).body(Body::empty()).unwrap();
+        let s = app.clone().oneshot(req).await.unwrap().status();
+        if matches!(s, StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED) {
+            faltam.push(format!("{aba} {rota} ({s})"));
+        }
+    }
+    assert!(faltam.is_empty(), "abas sem rota no gateway: {faltam:#?}");
+
+    // A conferência que o cockpit usa (OPTIONS, sem rodar handler) concorda.
+    let req = Request::builder()
+        .uri("/api/v1/rotas/abas")
+        .body(Body::empty())
+        .unwrap();
+    let r = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let v: serde_json::Value =
+        serde_json::from_slice(&axum::body::to_bytes(r.into_body(), 1 << 16).await.unwrap())
+            .unwrap();
+    assert_eq!(v["faltam"], serde_json::json!([]), "{v}");
+    // E acha a que não existe.
+    let so_saude = axum::Router::new().route("/api/v1/agents", axum::routing::get(|| async { "" }));
+    let f = zylos_gateway::rotas_abas::faltam(&so_saude).await;
+    assert!(
+        !f.contains(&"tab-agents") && f.contains(&"tab-goals"),
+        "{f:?}"
+    );
+}

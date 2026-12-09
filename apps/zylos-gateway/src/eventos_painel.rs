@@ -6,7 +6,9 @@
 //! - `pendencia_criada`: uma execução parou esperando aprovação ou resposta de uma pessoa;
 //! - `pendencia_resolvida`: saiu da espera (decidida, respondida, cancelada);
 //! - `execucao_concluida` e `execucao_falhou`;
-//! - `atividade`: mudou o número de execuções rodando (`trabalhando`).
+//! - `atividade`: mudou o número de execuções rodando (`trabalhando`);
+//! - `projetos`: mudou a lista de projetos com algo esperando a pessoa (`projetos`: nome,
+//!   conversas que precisam dela e cartões abertos), conferida a cada 5 s.
 //!
 //! O estado vem da mesma tabela de execuções que `/execucoes` lê: a cada segundo uma foto
 //! nova é comparada com a anterior. Reconectar devolve um `resumo` atual, então o cliente nunca
@@ -28,6 +30,8 @@ use crate::execucoes_api::ExecucoesState;
 
 /// Intervalo entre fotos.
 const INTERVALO: Duration = Duration::from_secs(1);
+/// De quantas em quantas fotos os projetos são conferidos (eles leem arquivos).
+const FOTOS_POR_PROJETOS: u64 = 5;
 /// Tamanho do resumo dos argumentos mostrado na notificação.
 const RESUMO_ARGS: usize = 160;
 
@@ -44,6 +48,10 @@ pub struct Pendencia {
     pub alto_risco: bool,
     pub resumo: String,
     pub pergunta: Option<String>,
+    /// Tipo do pedido (F35.3): `perguntar`, `aprovar`, `segredo`, `login_mcp`,
+    /// `tomar_controle`, `gasto` ou `acesso_computador`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pedido: Option<&'static str>,
 }
 
 /// O que importa de uma execução.
@@ -78,6 +86,7 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
         if !quem.pode_ver(&e.tenant) {
             continue;
         }
+        let pedido = e.pedido.as_ref().map(|p| (p.tipo, p.titulo.clone()));
         let pendencias = if e.estado.aguardando() {
             e.pendentes
                 .iter()
@@ -85,7 +94,31 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
                     let efeito = ferramentas
                         .as_ref()
                         .and_then(|r| r.perfil(&c.nome).map(|p| p.efeito));
-                    let pergunta = c.argumentos["pergunta"].as_str().map(str::to_string);
+                    // Só a chamada do pedido leva o tipo; as outras da mesma volta são o que
+                    // já se mostrava antes.
+                    let do_pedido = pedido.as_ref().filter(|_| {
+                        e.pedido
+                            .as_ref()
+                            .and_then(|p| p.id_chamada.as_deref())
+                            .is_none_or(|i| i == c.id)
+                    });
+                    let pergunta = c.argumentos["pergunta"]
+                        .as_str()
+                        .map(str::to_string)
+                        .or_else(|| {
+                            do_pedido
+                                .filter(|(t, _)| t.e_resposta())
+                                .map(|(_, t)| t.clone())
+                        });
+                    // Segredo, login, controle e gasto pedem o cartão aberto: a notificação
+                    // não oferece "Aprovar" para eles.
+                    let pede_cartao = do_pedido.is_some_and(|(t, _)| {
+                        !matches!(
+                            t,
+                            zylos_agente::pedidos::TipoPedido::Perguntar
+                                | zylos_agente::pedidos::TipoPedido::Aprovar
+                        )
+                    });
                     Pendencia {
                         execucao_id: e.id.clone(),
                         bot: e.bot.clone(),
@@ -96,12 +129,14 @@ pub fn foto(st: &ExecucoesState, quem: &crate::identidade::Identidade) -> Foto {
                             "aprovacao"
                         },
                         // Ferramenta desconhecida conta como arriscada.
-                        alto_risco: !matches!(
-                            efeito,
-                            Some(Efeito::Leitura | Efeito::Rede | Efeito::EscritaLocal)
-                        ),
+                        alto_risco: pede_cartao
+                            || !matches!(
+                                efeito,
+                                Some(Efeito::Leitura | Efeito::Rede | Efeito::EscritaLocal)
+                            ),
                         resumo: cortar(&c.argumentos.to_string(), RESUMO_ARGS),
                         pergunta,
+                        pedido: do_pedido.map(|(t, _)| t.chave()),
                     }
                 })
                 .collect()
@@ -190,8 +225,12 @@ pub async fn get_painel(
     let fluxo = async_stream::stream! {
         let mut seq = 0u64;
         let mut anterior = foto(&st, &quem);
+        let mut projetos = projetos_fora_do_laco(&st, &quem).await;
         seq += 1;
-        yield Ok(evento(seq, &resumo(&anterior)));
+        let mut r = resumo(&anterior);
+        r["projetos"] = json!(projetos);
+        yield Ok(evento(seq, &r));
+        let mut volta = 0u64;
         loop {
             tokio::time::sleep(INTERVALO).await;
             let atual = foto(&st, &quem);
@@ -200,9 +239,30 @@ pub async fn get_painel(
                 yield Ok(evento(seq, &v));
             }
             anterior = atual;
+            volta += 1;
+            if volta.is_multiple_of(FOTOS_POR_PROJETOS) {
+                let agora = projetos_fora_do_laco(&st, &quem).await;
+                if agora != projetos {
+                    projetos = agora;
+                    seq += 1;
+                    yield Ok(evento(seq, &json!({"tipo": "projetos", "projetos": projetos})));
+                }
+            }
         }
     };
     Sse::new(fluxo).keep_alive(KeepAlive::default())
+}
+
+/// `projetos_esperando` lê os quadros no disco: roda fora do laço do runtime para não segurar
+/// as outras tarefas a cada painel aberto.
+async fn projetos_fora_do_laco(
+    st: &ExecucoesState,
+    quem: &crate::identidade::Identidade,
+) -> Vec<Value> {
+    let (st, quem) = (st.clone(), quem.clone());
+    tokio::task::spawn_blocking(move || crate::coordenador::projetos_esperando(&st, &quem))
+        .await
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -218,6 +278,7 @@ mod tests {
             alto_risco: true,
             resumo: "{}".into(),
             pergunta: None,
+            pedido: None,
         }
     }
 

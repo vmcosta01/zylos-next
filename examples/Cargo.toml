@@ -14,6 +14,8 @@ zylos-pensar = { workspace = true }
 zylos-ferramentas = { workspace = true }
 zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
+zylos-evolucao = { workspace = true }
+serde = { workspace = true }
 zylos-gateway = { path = "../apps/zylos-gateway" }
 tokio = { workspace = true, features = ["full"] }
 tokio-util = "0.7"
@@ -84,3 +86,19 @@ path = "12_juiz_de_objetivo.rs"
 [[example]]
 name = "13_revisor_de_aprovacoes"
 path = "13_revisor_de_aprovacoes.rs"
+
+[[example]]
+name = "14_coordenador_de_projeto"
+path = "14_coordenador_de_projeto.rs"
+
+[[example]]
+name = "15_ablacoes"
+path = "15_ablacoes.rs"
+
+[[example]]
+name = "16_ablacoes_dificeis"
+path = "16_ablacoes_dificeis.rs"
+
+[[example]]
+name = "17_melhorar_skills"
+path = "17_melhorar_skills.rs"

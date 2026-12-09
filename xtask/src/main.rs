@@ -4,9 +4,13 @@
 //! JavaScript; `cargo xtask ajuda` lista todos.
 
 mod capturas;
+mod deriva;
+mod docs;
 mod icones;
+mod plugins;
 mod quarentena;
 mod skills;
+mod telas_mobile;
 mod wasm_peso;
 
 use std::path::PathBuf;
@@ -15,6 +19,10 @@ use anyhow::{bail, Context, Result};
 
 const AJUDA: &str = "\
 cargo xtask <comando>
+
+  telas-mobile [--fonte ARQ.ttf] [--conferir]
+      Gera evals/mobile/telas/<nome>.xml e .png a partir de telas.yaml (F29, 29.D1). Com
+      --conferir, falha se os arquivos estiverem desatualizados.
 
   migrar-skills [--saida skills/index.json] <pasta>...
       Varre SKILL.md nas pastas, lê o frontmatter YAML e grava o index.json do zylos-skills.
@@ -32,6 +40,22 @@ cargo xtask <comando>
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+
+  plugins [--conferir]
+      Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
+      wasm32-unknown-unknown e grava o componente em crates/zylos-sandbox/tests/plugins/.
+
+  links
+      Procura links relativos quebrados em todos os .md (também roda em `cargo test -p xtask`).
+
+  indice [--conferir]
+      Gera docs/INDICE.md com todos os documentos do repositório, por seção. Com --conferir,
+      falha se o índice estiver desatualizado.
+
+  deriva [--base] [--relatorio ARQ.md] [--json ARQ.json]
+      Auditor de deriva entre documento e código (F33, 33.16): caminhos, linhas, pacotes,
+      binários, comandos do xtask, rotas do gateway e referências dos runbooks YAML. Falha se
+      aparecer erro que não está em docs/deriva/base.txt; --base regrava a linha de base.
 
   quarentena --base <Cargo.lock antigo> [--lock Cargo.lock]
       Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
@@ -84,7 +108,12 @@ fn main() -> Result<()> {
         "migrar-skills" => skills::rodar(args),
         "icones" => icones::rodar(args),
         "wasm-peso" => wasm_peso::rodar(args),
+        "plugins" => plugins::rodar(args),
+        "links" => docs::rodar_links(args),
+        "indice" => docs::rodar_indice(args),
+        "deriva" => deriva::rodar(args),
         "quarentena" => quarentena::rodar(args),
+        "telas-mobile" => telas_mobile::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),

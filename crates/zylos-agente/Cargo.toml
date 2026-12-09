@@ -11,6 +11,7 @@ zylos-pensar = { workspace = true }
 zylos-ferramentas = { workspace = true }
 zylos-egress = { workspace = true }
 zylos-risco-comando = { workspace = true }
+zylos-ganchos = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -25,13 +26,17 @@ tracing = { workspace = true }
 rusqlite = { workspace = true }
 regex = "1"
 sha2 = { workspace = true }
+hmac = "0.12"
+hex = { workspace = true }
+rand = { workspace = true }
 jsonschema = { workspace = true }
+glob = "0.3"
 
 [dev-dependencies]
 axum = { workspace = true }
 tempfile = "3"
-# code mode de verdade (WASM) nos testes do F30
-zylos-ferramentas = { workspace = true, features = ["codigo"] }
+# code mode de verdade (WASM) nos testes do F30; memória de verdade nos do F40.4
+zylos-ferramentas = { workspace = true, features = ["codigo", "memoria"] }
 zylos-sandbox = { workspace = true }
 
 [lints]

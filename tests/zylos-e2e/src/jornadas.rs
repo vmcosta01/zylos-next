@@ -29,6 +29,14 @@ async fn servir(app: Router) -> String {
     end
 }
 
+/// O resultado sem a linha "recibo zylos: r-..." que o agente acrescenta (F35.1).
+fn sem_recibo(t: &str) -> String {
+    t.lines()
+        .filter(|l| !l.trim_start().starts_with("recibo zylos: "))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn texto(t: impl Into<String>) -> Json<Value> {
     Json(json!({
         "choices": [{"message": {"content": t.into()}, "finish_reason": "stop"}],
@@ -75,6 +83,7 @@ async fn modelo(Json(c): Json<Value>) -> Json<Value> {
         .iter()
         .filter(|m| m["role"] == "tool")
         .map(conteudo)
+        .map(|t| sem_recibo(&t))
         .collect();
     let ultimo = resultados.last().cloned();
     let cenario = ["pesquisa", "grafico", "chefe", "lento"]

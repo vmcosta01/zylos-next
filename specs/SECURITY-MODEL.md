@@ -183,4 +183,4 @@ Audit logs are structured JSON, written to `~/.zylos/audit.jsonl`, rotated at 10
 - [COMMUNICATION-CONTRACT.md](./COMMUNICATION-CONTRACT.md) — Envelope & transport security
 - [DESIGN.md](./DESIGN.md) — Typed schemas for capabilities and audit events
 - [ARCHITECTURE.md](../ARCHITECTURE.md) — Trust boundary diagram
-- [Master Plan §1.6](../IMPLEMENTATION_PLAN.md) — Security-first design principles
+- [Master Plan §1.6](../docs/IMPLEMENTATION_PLAN.md) — Security-first design principles

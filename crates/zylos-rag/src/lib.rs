@@ -12,6 +12,7 @@
 pub mod embeddings_onnx;
 pub mod formatos;
 mod indice;
+pub mod multimodal;
 
 pub use indice::{Achado, Colecao, DocumentoInfo, Indice, OpcoesBusca};
 

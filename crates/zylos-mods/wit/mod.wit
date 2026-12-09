@@ -1,0 +1,37 @@
+// Contrato dos mods do zylos (F41).
+//
+// Um mod é um componente WebAssembly que roda no gateway/daemon, nunca no navegador. Ele só
+// fala com o mundo pelas funções de `host`, e cada uma confere a permissão que o `mod.toml`
+// declarou e que o dono aprovou: sem permissão, a função devolve erro e nada acontece.
+package zylos:mods@0.1.0;
+
+interface host {
+    record resposta-http {
+        status: u16,
+        corpo: string,
+    }
+
+    /// Pedido HTTP(S) para um site da lista `permissoes.rede`.
+    http: func(metodo: string, url: string, corpo: string) -> result<resposta-http, string>;
+
+    /// Lê um arquivo de texto dentro das pastas de `permissoes.ler`.
+    ler-arquivo: func(caminho: string) -> result<string, string>;
+
+    /// Estado do mod que dura entre um evento e outro (precisa de `permissoes.estado`).
+    estado-ler: func(chave: string) -> option<string>;
+    estado-gravar: func(chave: string, valor: string) -> result<_, string>;
+
+    /// Linha de diagnóstico (vai para o log do zylos).
+    log: func(mensagem: string);
+}
+
+world zylos-mod {
+    import host;
+
+    /// Versão da interface de mods para a qual o mod foi feito (hoje: 1).
+    export versao-api: func() -> u32;
+
+    /// Um evento para o mod, com dados em JSON. `tipo` é, por exemplo, `gancho`, `comando`,
+    /// `ferramenta` ou `status`. A resposta também é JSON.
+    export evento: func(tipo: string, entrada: string) -> result<string, string>;
+}

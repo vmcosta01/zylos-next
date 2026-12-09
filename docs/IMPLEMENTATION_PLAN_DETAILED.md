@@ -3,7 +3,7 @@
 **Versão:** 2.0.0
 **Data:** 2026-11-11
 **Base:** Análise profunda de 12 dashboards open-source (OpenBot, OpenDots, OpenMuse, Paperclip, Rerun, Ruflo, ECC, AnyModelBot, OpenDuet, OpenMausBot, agency-agents, awesome-grok-bot)
-**Repositórios de referência:** `C:/Users/Paulo/dashboard-analysis/` (mantidos para consulta contínua)
+**Repositórios de referência:** `C:/Users/<usuario>/dashboard-analysis/` (mantidos para consulta contínua)
 
 ---
 
@@ -1838,7 +1838,7 @@ Ver seções individuais acima para detalhes de testes por task.
 
 ## Apêndice A: Referência de Código dos Dashboards
 
-Todos os repositórios analisados permanecem em `C:/Users/Paulo/dashboard-analysis/`:
+Todos os repositórios analisados permanecem em `C:/Users/<usuario>/dashboard-analysis/`:
 
 ```
 dashboard-analysis/

@@ -51,6 +51,9 @@ pub struct ConfigDesktop {
     pub canal_atualizacao: CanalAtualizacao,
     /// Controle do computador pelo agente (19.G), desligado de fábrica.
     pub controle_computador: crate::computador::regras::ControleComputador,
+    /// "Permitir acesso do celular" (F29): liga a porta do celular no gateway embutido
+    /// (`ZYLOS_CELULAR=1`, porta 3918). Desligado de fábrica.
+    pub celular: bool,
 }
 
 /// Canal das atualizações: o estável recebe só as versões finais; o beta recebe também as
@@ -78,6 +81,7 @@ impl Default for ConfigDesktop {
             procurar_atualizacoes: true,
             canal_atualizacao: CanalAtualizacao::Estavel,
             controle_computador: Default::default(),
+            celular: false,
         }
     }
 }
@@ -217,6 +221,7 @@ mod tests {
                 apps_por_bot: [("escritor".to_string(), vec!["notepad".to_string()])].into(),
                 titulos_bloqueados: vec!["senha".into()],
             },
+            celular: true,
         };
         cfg.salvar(&arq).unwrap();
         assert_eq!(ConfigDesktop::carregar(&arq), cfg);
@@ -242,5 +247,20 @@ mod tests {
         let fora: GatewayAnunciado =
             serde_json::from_str(r#"{"porta": 3001, "host": "evil.example"}"#).unwrap();
         assert_eq!(fora.url(), None);
+    }
+
+    #[test]
+    fn le_o_gateway_json_que_o_servico_escreve() {
+        // Formato exato do zylos-daemon (F20.1): campos a mais são ignorados.
+        let dir = tempfile::tempdir().unwrap();
+        let arq = dir.path().join("gateway.json");
+        std::fs::write(
+            &arq,
+            r#"{"porta":3917,"pid":4242,"host":"127.0.0.1","versao":"1.0.0","iniciado_em":"2026-12-02T18:00:00Z","dono":"zylos-daemon"}"#,
+        )
+        .unwrap();
+        let g = GatewayAnunciado::ler(&arq).unwrap();
+        assert_eq!(g.pid, Some(4242));
+        assert_eq!(g.url().as_deref(), Some("http://127.0.0.1:3917"));
     }
 }

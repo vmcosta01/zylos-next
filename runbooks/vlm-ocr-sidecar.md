@@ -65,7 +65,7 @@ assert!(proof.verify()?);
 
 #### S-VLM.4: Benchmark de Throughput
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo bench -p zylos-vlm-ocr -- svg_parse_100kb
 ```
 **Critério Senior:** Parse de SVG <100KB em <50ms. Parse de SVG >1MB em <500ms. Memory peak <2x tamanho do input.
@@ -94,7 +94,7 @@ cargo bench -p zylos-vlm-ocr -- svg_parse_100kb
 
 #### P-VLM.1: Rodar Suite Completa de Testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-vlm-ocr --lib
 ```
 **Esperado:** 17/17 testes passando. Verificar contagem contra spec da Task 4.3.1.
@@ -166,7 +166,7 @@ cargo flamegraph --bench vlm_ocr --output flame-vlm.svg
 rustc --version  # deve ser >= 1.75
 
 # Crate compila
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-vlm-ocr
 ```
 ✅ Ambos OK → prossiga

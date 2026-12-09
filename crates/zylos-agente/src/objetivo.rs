@@ -74,6 +74,16 @@ pub trait JuizObjetivo: Send + Sync {
     /// Nome para o passo de verificação (`heuristico`, `modelo:<provedor>/<modelo>`).
     fn nome(&self) -> String;
     async fn julgar(&self, tarefa: &str, resposta: &str, evidencias: &[Evidencia]) -> Veredito;
+    /// Como [`JuizObjetivo::julgar`], dizendo também se o juiz FALHOU (caiu ou respondeu fora
+    /// do formato) e o veredito veio do piso heurístico. Conta para o disjuntor (F39.89).
+    async fn julgar_com_falha(
+        &self,
+        tarefa: &str,
+        resposta: &str,
+        evidencias: &[Evidencia],
+    ) -> (Veredito, bool) {
+        (self.julgar(tarefa, resposta, evidencias).await, false)
+    }
 }
 
 /// As chamadas de ferramenta da execução, em ordem, com o resultado de cada uma.
@@ -566,9 +576,18 @@ impl JuizObjetivo for JuizModelo {
     }
 
     async fn julgar(&self, tarefa: &str, resposta: &str, ev: &[Evidencia]) -> Veredito {
+        self.julgar_com_falha(tarefa, resposta, ev).await.0
+    }
+
+    async fn julgar_com_falha(
+        &self,
+        tarefa: &str,
+        resposta: &str,
+        ev: &[Evidencia],
+    ) -> (Veredito, bool) {
         let h = JuizHeuristico::avaliar(tarefa, resposta, ev);
         if !h.comprovado() {
-            return h;
+            return (h, false);
         }
         let pedido = json!({
             "tarefa": tarefa,
@@ -581,11 +600,14 @@ impl JuizObjetivo for JuizModelo {
             .pensar(SISTEMA_JUIZ, &[Mensagem::usuario(pedido)], &[])
             .await
         {
-            Ok(r) => ler_veredito(&r.texto()).unwrap_or(h),
+            Ok(r) => match ler_veredito(&r.texto()) {
+                Some(v) => (v, false),
+                None => (h, true),
+            },
             // Juiz fora do ar não trava a execução: vale o heurístico.
             Err(err) => {
                 tracing::warn!(erro = ?err, "juiz de objetivo indisponível; vale o heurístico");
-                h
+                (h, true)
             }
         }
     }

@@ -144,6 +144,7 @@ Para uma chamada só, chame a ferramenta direto. \
 JavaScript: `const r = await zylos.web.buscar({consulta: \"...\"}); return r.itens.length;` (chamadas no mesmo `Promise.all` rodam em paralelo). \
 Python: `r = zylos.web.buscar(consulta=\"...\")`, paralelo com `zylos.paralelo([zylos.web.ler.pedido(url=u) for u in urls])`, e o resultado em `resultado = ...`. \
 O nome da função é o nome da ferramenta (`mcp.github.create_issue` vira `zylos.mcp.github.create_issue`) e os argumentos são os mesmos. \
+Se o namespace `agente` aparece, o programa divide um trabalho grande entre subagentes: `await Promise.all(partes.map(p => zylos.agente.delegar({tarefa: p})))` (até 4 ao mesmo tempo, 50 por programa; salve com programa.salvar para repetir). \
 Erro de ferramenta vira exceção `ErroFerramenta`. Ferramentas que pedem aprovação humana não funcionam dentro do programa: chame-as direto. \
 Sem rede e sem pacotes de fora; a pasta de trabalho é /work. `console.log`/`print` também voltam, cortados.";
 

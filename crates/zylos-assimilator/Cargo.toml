@@ -1,0 +1,30 @@
+[package]
+name = "zylos-assimilator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "F33 trilha B: assimilador. Grava o comportamento de uma skill de fora, compara com o porte em Rust e só aprova o que bate 100% (item 34.4)"
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tempfile = { workspace = true }
+# F33.10: porte como plugin wasm32-wasip2 rodado pelo wasmtime do zylos-sandbox.
+zylos-sandbox = { path = "../zylos-sandbox", optional = true }
+
+[features]
+wasm = ["dep:zylos-sandbox"]
+
+[dev-dependencies]
+
+[lints]
+workspace = true
+
+[[example]]
+name = "portao_json"
+required-features = ["wasm"]

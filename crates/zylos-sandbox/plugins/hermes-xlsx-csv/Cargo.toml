@@ -1,0 +1,37 @@
+# Porte em Rust da skill `xlsx_to_csv.py` do Hermes Agent (F33.17, primeiro lote do
+# assimilador), como plugin do mundo zylos:skill/skill. A gravação do original fica em
+# crates/zylos-assimilator/tests/fixtures/hermes_xlsx_to_csv/. Fora do workspace: `cargo xtask
+# plugins` compila para wasm32-unknown-unknown e grava o componente em
+# crates/zylos-sandbox/tests/plugins/hermes-xlsx-csv.wasm.
+[package]
+name = "zylos-plugin-hermes-xlsx-csv"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+quick-xml = "0.37"
+miniz_oxide = "0.8"
+
+[features]
+# `plugin` exporta `chamar` (o componente). Quem só reaproveita o leitor, como o
+# hermes-xlsx-read, desliga com `default-features = false` para não exportar duas vezes.
+default = ["plugin"]
+plugin = []
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]

@@ -1,0 +1,11 @@
+Quanto as execuções do agente gastaram
+
+Usage: zylos-cli custo [OPTIONS]
+
+Options:
+      --desde <DESDE>              Janela, em dias (7d, 30d) [default: 7d]
+      --gateway-url <GATEWAY_URL>  Gateway URL (overrides ZYLOS_GATEWAY_URL) Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão http://localhost:3000 [env: ZYLOS_GATEWAY_URL=]
+      --bot <BOT>
+      --format <FORMAT>            Output format: json or table [default: table]
+      --token <TOKEN>              Token do gateway (o access_token de /api/v1/auth/login), quando ele tem ZYLOS_AUTH_SECRET [env: ZYLOS_TOKEN]
+  -h, --help                       Print help

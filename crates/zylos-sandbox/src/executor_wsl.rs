@@ -48,7 +48,9 @@ pub fn ler_lista_wsl(bytes: &[u8]) -> Vec<String> {
         || (bytes.len() >= 2 && bytes.iter().skip(1).step_by(2).take(8).all(|b| *b == 0));
     let texto = if utf16 {
         let u: Vec<u16> = bytes
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         String::from_utf16_lossy(&u)
@@ -378,7 +380,7 @@ mod tests {
     #[test]
     fn script_sem_rede_so_work_e_sem_privilegio() {
         let s = script_execucao(
-            r"C:\Users\Paulo\.zylos\espaco\x",
+            r"C:\Users\usuario\.zylos\espaco\x",
             Linguagem::Python,
             ".zylos/run-a.py",
             9,
@@ -386,7 +388,7 @@ mod tests {
         )
         .unwrap();
         assert!(s.starts_with("exec unshare --mount --net"), "{s}");
-        assert!(s.contains(r"mount -t drvfs 'C:\Users\Paulo\.zylos\espaco\x' /work"));
+        assert!(s.contains(r"mount -t drvfs 'C:\Users\usuario\.zylos\espaco\x' /work"));
         assert!(s.contains("setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs"));
         assert!(
             s.contains("prlimit --as=268435456 -- timeout -s KILL 9 python3 /work/.zylos/run-a.py")

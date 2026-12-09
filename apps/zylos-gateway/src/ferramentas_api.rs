@@ -53,6 +53,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/mcp/servidores", get(get_servidores).post(post_servidor))
         .route("/mcp/servidores/:nome", delete(delete_servidor))
         .route("/mcp/recarregar", post(post_recarregar))
+        .route("/mcp/prompts", get(crate::mcp_prompts::get_prompts))
         .route("/sistema/executores", get(get_executores))
         .route("/sistema/busca", get(get_busca))
 }
@@ -231,9 +232,15 @@ async fn get_servidores(State(st): State<ExecucoesState>, _quem: IdentidadeAdmin
 /// Lê o `mcp.toml`, desconecta tudo e conecta de novo. Devolve o estado.
 pub async fn recarregar(st: &ExecucoesState) -> Result<BTreeMap<String, StatusServidor>, String> {
     let arq = caminho(st);
-    let arquivo = tokio::task::spawn_blocking(move || ArquivoMcp::ler(&arq))
-        .await
-        .map_err(|e| e.to_string())??;
+    // F37.16: mais os servidores dos repositórios aprovados (e não mudados desde então).
+    let arquivo = tokio::task::spawn_blocking(move || {
+        ArquivoMcp::ler(&arq).map(|mut a| {
+            crate::mcp_projetos::juntar_aprovados(&mut a);
+            a
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     let carga = mcp::carregar(&arquivo).await;
     let mut status = BTreeMap::new();
     for s in arquivo.servidores.iter().filter(|s| s.ligado) {

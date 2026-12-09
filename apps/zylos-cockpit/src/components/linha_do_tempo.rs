@@ -20,6 +20,8 @@ pub struct Resumo {
     pub custo_usd: f64,
     /// A execução que criou esta (subagente).
     pub pai_id: Option<String>,
+    /// F40.13: vezes que o zylos pegou o agente dizendo que terminou sem verificar.
+    pub falsas_conclusoes: u64,
 }
 
 /// Um passo na linha do tempo.
@@ -96,6 +98,7 @@ pub fn resumos(v: &Value) -> Vec<Resumo> {
                     tarefa: txt(&e["tarefa"]),
                     custo_usd: e["gasto"]["custo_usd"].as_f64().unwrap_or(0.0),
                     pai_id: e["pai_id"].as_str().map(str::to_string),
+                    falsas_conclusoes: e["falsas_conclusoes"].as_u64().unwrap_or(0),
                 })
                 .collect()
         })
@@ -161,6 +164,88 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                         d["motivo"].as_str().map(str::to_string),
                     )
                 }
+                "coordenacao" => {
+                    let avisos = d["avisos"].as_array().cloned().unwrap_or_default();
+                    let detalhe = avisos
+                        .iter()
+                        .map(|a| match a["tipo"].as_str() {
+                            Some("arquivo_mudou") => crate::tf!(
+                                "{} mudou {}",
+                                "{} changed {}",
+                                txt(&a["autor"]),
+                                txt(&a["caminho"])
+                            ),
+                            _ => crate::tf!("{}: {}", "{}: {}", txt(&a["de"]), txt(&a["texto"])),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    (
+                        crate::tf!(
+                            "Aviso de outros agentes ({})",
+                            "Notice from other agents ({})",
+                            avisos.len()
+                        ),
+                        Some(detalhe).filter(|s| !s.is_empty()),
+                    )
+                }
+                "gancho" => {
+                    let g = &d["ganchos"];
+                    let barrou = g["bloquear"].as_str().or(g["continuar"].as_str());
+                    (
+                        crate::tf!(
+                            "Regra (gancho) {}: {}",
+                            "Rule (hook) {}: {}",
+                            txt(&g["evento"]),
+                            g["rodados"]
+                                .as_array()
+                                .map(|l| l
+                                    .iter()
+                                    .filter_map(|x| x.as_str())
+                                    .collect::<Vec<_>>()
+                                    .join(", "))
+                                .unwrap_or_default()
+                        ),
+                        barrou.map(str::to_string),
+                    )
+                }
+                // F32.3 (juiz) e F40.3 (antes de encerrar): o "terminei" foi conferido.
+                "verificacao" if !d["antes_de_encerrar"].is_null() => {
+                    let a = &d["antes_de_encerrar"];
+                    let motivo = if a["ultimo_teste"] == false {
+                        crate::t!("os testes falharam", "tests failed")
+                    } else if a["mudou"] == false {
+                        crate::t!("nenhum arquivo mudou", "no file changed")
+                    } else {
+                        crate::t!("mudou sem testar", "changed without testing")
+                    };
+                    (
+                        crate::tf!(
+                            "Disse que terminou sem verificar ({motivo}): voltou ao trabalho",
+                            "Claimed done without verifying ({motivo}): sent back to work"
+                        ),
+                        Some(a.to_string()),
+                    )
+                }
+                "verificacao" => {
+                    let r = &d["resultado"];
+                    let ok = r["veredito"] == "comprovado";
+                    (
+                        if ok {
+                            crate::tf!(
+                                "Conclusão conferida ({})",
+                                "Completion checked ({})",
+                                txt(&d["juiz"])
+                            )
+                        } else {
+                            crate::tf!(
+                                "Disse que terminou sem evidência ({}): voltou ao trabalho",
+                                "Claimed done without evidence ({}): sent back to work",
+                                txt(&d["juiz"])
+                            )
+                        },
+                        r["motivo"].as_str().map(str::to_string),
+                    )
+                }
                 "compactacao" => (
                     crate::tf!(
                         "Conversa compactada ({} mensagens)",
@@ -200,6 +285,104 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
 
 fn enc(s: &str) -> String {
     crate::auth::url_encode(s)
+}
+
+/// F40.13: o placar de falsas conclusões (`conclusoes` de `GET /custos`) em uma linha.
+pub fn texto_conclusoes(c: &Value) -> Option<String> {
+    let terminadas = c["terminadas"].as_u64().filter(|n| *n > 0)?;
+    let com = c["com_falsa_conclusao"].as_u64().unwrap_or(0);
+    let taxa = c["taxa_pct"].as_f64().unwrap_or(0.0);
+    Some(crate::tf!(
+        "Disse que terminou sem verificar: {com} de {terminadas} execuções ({taxa:.0}%)",
+        "Claimed done without verifying: {com} of {terminadas} runs ({taxa:.0}%)"
+    ))
+}
+
+fn conclusoes(c: &Value) -> impl IntoView {
+    texto_conclusoes(c).map(|t| view! { <p class="muted run-false-done-rate">{t}</p> })
+}
+
+/// F40.9: skills que pioraram depois de mudar (`skills` de `GET /custos`), até 3.
+pub fn texto_skills(c: &Value) -> Option<String> {
+    let pct = |v: &Value| {
+        v["taxa_pct"]
+            .as_f64()
+            .map_or_else(|| "—".to_string(), |x| format!("{x:.0}%"))
+    };
+    let piores: Vec<String> = c
+        .as_array()?
+        .iter()
+        .filter(|s| s["piorou"] == true)
+        .filter_map(|s| {
+            let v = s["versoes"].as_array()?;
+            let [.., a, b] = v.as_slice() else {
+                return None;
+            };
+            Some(format!("{} ({} → {})", s["nome"].as_str()?, pct(a), pct(b)))
+        })
+        .take(3)
+        .collect();
+    (!piores.is_empty()).then(|| {
+        crate::tf!(
+            "Skills que pioraram depois de mudar: {}",
+            "Skills that got worse after a change: {}",
+            piores.join(", ")
+        )
+    })
+}
+
+/// F40.10: reuso de memória com e sem o catálogo no início (`memoria_reuso`).
+pub fn texto_reuso(c: &Value) -> Option<String> {
+    let com = &c["com_catalogo"];
+    let n = com["execucoes"].as_u64().filter(|n| *n > 0)?;
+    let a = com["taxa_pct"].as_f64().unwrap_or(0.0);
+    let sem = &c["sem_catalogo"];
+    let m = sem["execucoes"].as_u64().unwrap_or(0);
+    let lado_sem = if m == 0 {
+        crate::t!("sem catálogo: sem dados", "without catalog: no data").to_string()
+    } else {
+        let b = sem["taxa_pct"].as_f64().unwrap_or(0.0);
+        crate::tf!(
+            "sem catálogo {b:.0}% de {m}",
+            "without catalog {b:.0}% of {m}"
+        )
+    };
+    Some(crate::tf!(
+        "Reuso de memória: com catálogo {a:.0}% de {n}, {lado_sem}",
+        "Memory reuse: with catalog {a:.0}% of {n}, {lado_sem}"
+    ))
+}
+
+/// F40.12: brechas relatadas pelo agente e ações barradas pela governança (`ambiente`).
+pub fn texto_ambiente(c: &Value) -> Option<String> {
+    let r = c["relatos"].as_u64().unwrap_or(0);
+    let b = c["bloqueios"].as_u64().unwrap_or(0);
+    if r == 0 && b == 0 {
+        return None;
+    }
+    let mut t = crate::tf!(
+        "Brechas relatadas pelo agente: {r} · ações barradas pela governança: {b}",
+        "Gaps reported by the agent: {r} · actions blocked by governance: {b}"
+    );
+    if let Some(u) = c["ultimos"]
+        .as_array()
+        .and_then(|u| u.first())
+        .filter(|_| r > 0)
+    {
+        let g = u["gravidade"].as_str().unwrap_or("?");
+        let d: String = u["descricao"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(80)
+            .collect();
+        t.push_str(&crate::tf!("; último ({g}): {d}", "; latest ({g}): {d}"));
+    }
+    Some(t)
+}
+
+fn linha_f40(texto: Option<String>, classe: &'static str) -> impl IntoView {
+    texto.map(|t| view! { <p class=format!("muted {classe}")>{t}</p> })
 }
 
 #[component]
@@ -319,6 +502,10 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <strong>{format!("US$ {:.4}", c["total_usd"].as_f64().unwrap_or(0.0))}</strong>
                             <span class="muted">{crate::tf!(" em 7 dias, {} execuções", " in 7 days, {} runs", c["execucoes"])}</span>
                             <ul class="muted">{bots}</ul>
+                            {conclusoes(&c["conclusoes"])}
+                            {linha_f40(texto_skills(&c["skills"]), "run-skills-worse")}
+                            {linha_f40(texto_reuso(&c["memoria_reuso"]), "run-memory-reuse")}
+                            {linha_f40(texto_ambiente(&c["ambiente"]), "run-sandbox-reports")}
                         </div>
                     }
                 })}
@@ -339,6 +526,12 @@ pub fn PainelExecucoes() -> impl IntoView {
                                     " " <strong>{r.bot.clone()}</strong>
                                     <span class="run-task">{r.tarefa.clone()}</span>
                                     <span class="muted">{format!("US$ {:.4}", r.custo_usd)}</span>
+                                    {(r.falsas_conclusoes > 0).then(|| view! {
+                                        <span class="run-false-done" title=crate::t!(
+                                            "Vezes que disse que terminou sem verificar",
+                                            "Times it claimed done without verifying"
+                                        )>{format!("⚠ {}", r.falsas_conclusoes)}</span>
+                                    })}
                                 </button>
                             }
                         })
@@ -518,5 +711,61 @@ mod tests {
         assert_eq!(r[0].bot, "calc");
         assert_eq!(r[0].custo_usd, 0.01);
         assert!(resumos(&json!({})).is_empty());
+    }
+
+    #[test]
+    fn numeros_da_f40_no_painel() {
+        assert!(texto_skills(&json!([])).is_none());
+        assert!(texto_skills(&json!([{"nome": "web", "piorou": false, "versoes": []}])).is_none());
+        let s = json!([{"nome": "busca", "piorou": true, "versoes": [
+            {"versao": "v1", "taxa_pct": 90.0}, {"versao": "v2", "taxa_pct": 40.0}]}]);
+        let t = texto_skills(&s).unwrap();
+        assert!(t.contains("busca (90% → 40%)"), "{t}");
+
+        let vazio = json!({"execucoes": 0, "reusaram": 0, "taxa_pct": null});
+        assert!(texto_reuso(&json!({"com_catalogo": vazio, "sem_catalogo": vazio})).is_none());
+        let r = json!({"com_catalogo": {"execucoes": 10, "reusaram": 8, "taxa_pct": 80.0},
+                       "sem_catalogo": {"execucoes": 5, "reusaram": 1, "taxa_pct": 20.0}});
+        let t = texto_reuso(&r).unwrap();
+        assert!(
+            t.contains("80%") && t.contains("10") && t.contains("20%"),
+            "{t}"
+        );
+        let r = json!({"com_catalogo": {"execucoes": 3, "reusaram": 2, "taxa_pct": 66.7},
+                       "sem_catalogo": vazio});
+        let t = texto_reuso(&r).unwrap();
+        assert!(t.contains("sem dados") || t.contains("no data"), "{t}");
+
+        assert!(texto_ambiente(&json!({"relatos": 0, "bloqueios": 0, "ultimos": []})).is_none());
+        let a = json!({"relatos": 1, "bloqueios": 2, "ultimos": [
+            {"gravidade": "alta", "descricao": "x".repeat(100), "bot": "b"}]});
+        let t = texto_ambiente(&a).unwrap();
+        assert!(t.contains("alta") && t.contains('2'), "{t}");
+        assert_eq!(t.matches('x').count(), 80);
+    }
+
+    #[test]
+    fn falsas_conclusoes_no_resumo_no_placar_e_no_passo() {
+        let v = json!({"execucoes": [{"id": "x", "bot": "b", "estado": "concluida", "tarefa": "t", "falsas_conclusoes": 2}]});
+        assert_eq!(resumos(&v)[0].falsas_conclusoes, 2);
+        assert!(texto_conclusoes(&json!({"terminadas": 0})).is_none());
+        let t =
+            texto_conclusoes(&json!({"terminadas": 4, "com_falsa_conclusao": 1, "taxa_pct": 25.0}))
+                .unwrap();
+        assert!(
+            t.contains("1") && t.contains("4") && t.contains("25%"),
+            "{t}"
+        );
+        let e = json!({"passos": [
+            {"tipo": "verificacao", "detalhe": {"antes_de_encerrar": {"mudou": true, "ultimo_teste": false}}},
+            {"tipo": "verificacao", "detalhe": {"juiz": "heuristico", "resultado": {"veredito": "comprovado", "motivo": "ok"}}},
+        ]});
+        let l = linhas(&e);
+        assert!(
+            l[0].titulo.contains("sem verificar") || l[0].titulo.contains("without verifying"),
+            "{}",
+            l[0].titulo
+        );
+        assert!(l[1].titulo.contains("heuristico"));
     }
 }

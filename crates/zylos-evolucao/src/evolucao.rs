@@ -14,6 +14,7 @@ use crate::autonomia::{Acao, Decisao, Politica};
 use crate::conhecimento::{Commit, Conhecimento, Mudanca, Origem};
 use crate::erro::{ErroEvolucao, Resultado};
 use crate::orcamento::{OrcamentoDiario, TETO_PADRAO_USD};
+use crate::vetos::{assinatura, parecida, Veto};
 
 /// Onde as coisas moram.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +53,21 @@ impl Pastas {
 
     pub fn heldout(&self) -> PathBuf {
         self.estado.join("heldout")
+    }
+
+    /// Onde ficam os vetos feitos na conversa (38.7).
+    pub fn vetos(&self) -> PathBuf {
+        self.estado.join("vetos")
+    }
+
+    /// Falhas por skill em que a pessoa corrigiu o bot (insumo do orquestrador).
+    pub fn falhas(&self) -> PathBuf {
+        self.estado.join("falhas")
+    }
+
+    /// Checkpoints dos laços de melhoria em andamento (36.9).
+    pub fn lacos(&self) -> PathBuf {
+        self.estado.join("laco")
     }
 }
 
@@ -181,9 +197,17 @@ impl Evolucao {
         self.politica
     }
 
-    /// Pede uma mudança. A autonomia decide se aplica, guarda como proposta ou recusa.
+    /// Pede uma mudança. Antes de qualquer decisão da política, uma proposta automática
+    /// consulta os vetos: recusas de propostas e vetos feitos na conversa (38.7, parte H).
+    /// Mudança com origem `Pessoa` nunca é barrada: a pessoa manda.
     pub async fn propor(&self, acao: Acao, mut mudanca: Mudanca) -> Resultado<Desfecho> {
         mudanca.acao = Some(acao.nome().to_string());
+        if matches!(mudanca.origem, Origem::Automatica { .. }) {
+            if let Some(motivo) = self.vetada_por(&mudanca)? {
+                tracing::info!(acao = acao.nome(), %motivo, "evolução repropôs ideia vetada");
+                return Ok(Desfecho::Recusada { motivo });
+            }
+        }
         match self.politica.decidir(acao) {
             Decisao::Recusar { motivo } => {
                 tracing::info!(acao = acao.nome(), %motivo, "evolução recusou");
@@ -315,4 +339,96 @@ impl Evolucao {
     fn salvar_proposta(&self, p: &Proposta) -> Resultado<()> {
         gravar_json(&self.pastas.propostas().join(format!("{}.json", p.id)), p)
     }
+}
+
+impl Evolucao {
+    /// A pessoa veta uma ideia na conversa (fora do fluxo de propostas). Fica guardado e
+    /// passa a ser consultado antes de qualquer proposta automática.
+    pub fn vetar_ideia(&self, texto: &str, quem: &str) -> Resultado<String> {
+        let v = Veto {
+            id: uuid::Uuid::new_v4().to_string(),
+            texto: texto.to_string(),
+            quem: quem.to_string(),
+            quando: Utc::now(),
+        };
+        gravar_json(&self.pastas.vetos().join(format!("{}.json", v.id)), &v)?;
+        Ok(v.id)
+    }
+
+    /// Todos os vetos da conversa, das mais novas para as mais velhas.
+    pub fn vetos(&self) -> Resultado<Vec<Veto>> {
+        let dir = self.pastas.vetos();
+        let mut v = Vec::new();
+        let ler = match std::fs::read_dir(&dir) {
+            Ok(l) => l,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(v),
+            Err(e) => return Err(ErroEvolucao::io(&dir, e)),
+        };
+        for item in ler {
+            let item = item.map_err(|e| ErroEvolucao::io(&dir, e))?;
+            let p = item.path();
+            if p.extension().is_some_and(|x| x == "json") {
+                if let Some(veto) = ler_json::<Veto>(&p)? {
+                    v.push(veto);
+                }
+            }
+        }
+        v.sort_by_key(|x| std::cmp::Reverse(x.quando));
+        Ok(v)
+    }
+
+    /// Retira um veto da conversa. Veto de proposta rejeitada não tem volta: ela fica
+    /// no histórico.
+    pub fn retirar_veto(&self, id: &str) -> Resultado<()> {
+        if uuid::Uuid::parse_str(id).is_err() {
+            return Err(ErroEvolucao::PropostaDesconhecida(id.to_string()));
+        }
+        let caminho = self.pastas.vetos().join(format!("{id}.json"));
+        match std::fs::remove_file(&caminho) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                Err(ErroEvolucao::PropostaDesconhecida(id.to_string()))
+            }
+            Err(e) => Err(ErroEvolucao::io(&caminho, e)),
+        }
+    }
+
+    /// Consulta os vetos para uma mudança automática. Devolve o motivo em português se
+    /// a ideia já foi recusada: ou uma proposta `Rejeitada` parecida (pela assinatura), ou
+    /// um veto dito na conversa parecido com o motivo.
+    fn vetada_por(&self, m: &Mudanca) -> Resultado<Option<String>> {
+        let alvo = assinatura(m);
+        // Recusas de propostas.
+        for p in self.propostas()? {
+            if p.estado != EstadoProposta::Rejeitada {
+                continue;
+            }
+            let mesma_forma = p.mudanca.acao == m.acao && caminhos(&p.mudanca) == caminhos(m);
+            if mesma_forma || parecida(&assinatura(&p.mudanca), &alvo) {
+                return Ok(Some(motivo_veto(p.criada_em, &p.mudanca.motivo)));
+            }
+        }
+        // Vetos ditos na conversa.
+        for v in self.vetos()? {
+            if parecida(&v.texto, &m.motivo) {
+                return Ok(Some(motivo_veto(v.quando, &v.texto)));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Os caminhos das escritas de uma mudança.
+fn caminhos(m: &Mudanca) -> Vec<String> {
+    m.escritas.iter().map(|e| e.caminho.clone()).collect()
+}
+
+/// Motivo da recusa: data e um trecho do que já foi recusado.
+fn motivo_veto(quando: DateTime<Utc>, texto: &str) -> String {
+    let trecho: String = texto.chars().take(80).collect();
+    format!(
+        "ideia parecida já foi vetada em {} (\"{}\")",
+        quando.format("%d/%m/%Y"),
+        trecho
+    )
 }

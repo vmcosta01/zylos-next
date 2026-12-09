@@ -61,6 +61,8 @@ fn test_paired_device_serialization_roundtrip() {
         platform: "android".to_string(),
         paired_at: 1_700_000_000,
         last_seen: 1_700_000_060,
+        estado: "pendente".to_string(),
+        conferencia: Some("4821".to_string()),
     };
     let json = serde_json::to_string(&dev).unwrap();
     let deserialized: PairedDevice = serde_json::from_str(&json).unwrap();

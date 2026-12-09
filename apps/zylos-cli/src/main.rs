@@ -15,18 +15,30 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
+mod acp;
+mod autoinicio;
 mod avaliar;
 mod canais;
 mod doutor;
 mod evidencias;
 mod evolucao;
+mod execucao;
 mod executar;
+mod ganchos;
 mod http;
+mod instrucoes;
 mod login;
+mod mcp;
+mod mcp_login;
 mod mobile;
+mod mods;
 mod portao;
+mod prs;
 mod rastrear;
 mod rotina;
+mod sem_tela;
+mod servico;
+mod sessao;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -38,13 +50,10 @@ use tracing_subscriber::EnvFilter;
 #[command(name = "zylos", version, about = "Zylos-Next CLI")]
 struct Cli {
     /// Gateway URL (overrides ZYLOS_GATEWAY_URL)
-    #[arg(
-        long,
-        global = true,
-        env = "ZYLOS_GATEWAY_URL",
-        default_value = "http://localhost:3000"
-    )]
-    gateway_url: String,
+    /// Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão
+    /// http://localhost:3000.
+    #[arg(long, alias = "gateway", global = true, env = "ZYLOS_GATEWAY_URL")]
+    gateway_url: Option<String>,
 
     /// Output format: json or table
     #[arg(long, global = true, default_value = "table")]
@@ -54,8 +63,45 @@ struct Cli {
     #[arg(long, global = true, env = "ZYLOS_TOKEN", hide_env_values = true)]
     token: Option<String>,
 
+    /// Modo sem tela (F37.20): dá este pedido ao bot e imprime o resultado, sem perguntar
+    /// nada. `-` lê o pedido da entrada padrão. Códigos de saída: 0 concluiu, 1 falhou,
+    /// 2 espera uma pessoa, 3 bateu num limite, 4 cancelada, 5 erro de uso ou de conexão.
+    #[arg(short = 'p', long = "pedido")]
+    pedido: Option<String>,
+    /// Bot do modo sem tela (ou ZYLOS_BOT)
+    #[arg(long)]
+    bot: Option<String>,
+    /// Saída do modo sem tela: texto (só a resposta), json ou fluxo (uma linha JSON por evento)
+    #[arg(long, value_enum, default_value = "texto")]
+    saida: sem_tela::Saida,
+    /// Arquivo com o esquema JSON da resposta final (vem em `resposta_estruturada`)
+    #[arg(long)]
+    esquema: Option<std::path::PathBuf>,
+    /// Teto de gasto em dólares
+    #[arg(long)]
+    max_usd: Option<f64>,
+    /// Teto de passos (chamadas ao modelo)
+    #[arg(long)]
+    max_passos: Option<u32>,
+    /// Teto de tempo, em segundos
+    #[arg(long)]
+    max_segundos: Option<u64>,
+    /// Modo de permissão (manual, aceitar_edicoes, plano, automatico, sem_perguntar)
+    #[arg(long)]
+    modo: Option<String>,
+    /// Modelo só para este pedido (`provedor/modelo`)
+    #[arg(long)]
+    modelo: Option<String>,
+    /// Condição de término (como `/objetivo`)
+    #[arg(long)]
+    objetivo: Option<String>,
+    /// Modo rápido/prioridade do provedor (Anthropic e OpenAI): custa mais por token.
+    /// `--rapido false` desliga o padrão do bot
+    #[arg(long, num_args = 0..=1, default_missing_value = "true")]
+    rapido: Option<bool>,
+
     #[command(subcommand)]
-    command: Commands,
+    command: Option<Commands>,
 }
 
 #[derive(Subcommand)]
@@ -66,6 +112,11 @@ enum Commands {
     Login,
     /// Apaga o token guardado pelo login
     Logout,
+    /// Sessões portáteis: listar, renomear, exportar, importar e link zylos://
+    Sessao {
+        #[command(subcommand)]
+        action: sessao::SessaoAcao,
+    },
     /// Telegram e links de aprovação: vincular a conta do canal a você
     Canais {
         #[command(subcommand)]
@@ -86,10 +137,20 @@ enum Commands {
         #[command(subcommand)]
         action: ConfigAction,
     },
+    /// O zylos como serviço do sistema: instalar, remover, iniciar, parar, estado
+    Servico {
+        #[command(subcommand)]
+        action: servico::ServicoAcao,
+    },
     /// Manage SOAR playbooks and events
     Soar {
         #[command(subcommand)]
         action: SoarAction,
+    },
+    /// Instruções de projeto (ZYLOS.md, AGENTS.md, CLAUDE.md e .zylos/regras)
+    Instrucoes {
+        #[command(subcommand)]
+        action: instrucoes::InstrucoesAcao,
     },
     /// Perguntar a um bot (o zylos pensa sozinho)
     Bot {
@@ -134,6 +195,11 @@ enum Commands {
         #[command(subcommand)]
         action: evolucao::EvolucaoAcao,
     },
+    /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
+    Prs {
+        #[command(subcommand)]
+        action: prs::PrsAcao,
+    },
     /// Rastros das execuções do agente
     Rastros {
         #[command(subcommand)]
@@ -144,15 +210,34 @@ enum Commands {
         #[command(subcommand)]
         action: ModelosAcao,
     },
-    /// Diagnóstico desta máquina: quais executores de código existem e o que falta
+    /// Diagnóstico desta máquina: executores de código e agentes de código externos
     Doutor,
+    /// Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains,
+    /// Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
+    Acp {
+        /// O bot que responde no editor
+        #[arg(long, env = "ZYLOS_ACP_BOT", default_value = "assistente")]
+        bot: String,
+    },
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
+    /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
+    Ganchos(ganchos::ArgsGanchos),
+    /// Execuções do agente: descrever ou listar direto do banco local (sem gateway)
+    Execucao {
+        #[command(subcommand)]
+        acao: execucao::ExecucaoAcao,
+    },
+    /// Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
+    Mods(mods::ArgsMods),
     /// Prepara executores de código (runtimes WASM, distro WSL)
     Sandbox {
         #[command(subcommand)]
         action: doutor::SandboxAcao,
     },
+    /// O zylos como servidor MCP por stdio (Claude Code, Cursor, VS Code, Codex, Zed);
+    /// `mcp login|logout <servidor>` faz o login OAuth num servidor MCP remoto (37.16)
+    Mcp(mcp::ArgsMcp),
     /// Acompanha os eventos do gateway ao vivo (o mesmo fluxo do cockpit)
     Logs {
         /// Para depois de N eventos (0 = até Ctrl+C)
@@ -208,7 +293,13 @@ enum BotAction {
         /// Só inicia e imprime o id, sem acompanhar
         #[arg(long)]
         sem_esperar: bool,
+        /// Modo de permissão: manual, aceitar_edicoes, plano, automatico ou sem_perguntar
+        /// (para testes automáticos). Sem ele, vale o do bot.toml.
+        #[arg(long)]
+        modo: Option<String>,
     },
+    /// Troca o modo de permissão de uma execução parada esperando aprovação ou resposta
+    Modo { execucao: String, modo: String },
     /// Aprova ou recusa o que uma execução está esperando
     Decidir {
         execucao: String,
@@ -252,72 +343,149 @@ enum ConfigAction {
     Validate { path: String },
 }
 
+/// Verdadeiro quando o comando precisa de um gateway ativo. Comandos locais,
+/// de autenticação ou de diagnóstico não disparam o autoinício.
+fn precisa_gateway(c: &Commands) -> bool {
+    !matches!(
+        c,
+        Commands::Login
+            | Commands::Logout
+            | Commands::Doutor
+            | Commands::Sandbox { .. }
+            | Commands::Ganchos(_)
+            | Commands::Portao(_)
+            | Commands::Servico { .. }
+            | Commands::Crawl(_)
+            | Commands::Mobile(_)
+            | Commands::Execucao { .. }
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
+    // Log só no stderr: o stdout é da saída dos comandos e, no `acp`, do protocolo.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn,html5ever=error".into()),
         )
+        // Log no stderr: no `mcp` a saída padrão é só do protocolo.
+        .with_writer(std::io::stderr)
         .init();
 
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
+    let url_explicita = cli.gateway_url.is_some()
+        || std::env::var("ZYLOS_GATEWAY_URL")
+            .map(|v| !v.trim().is_empty())
+            .unwrap_or(false);
+    let gateway_url = servico::resolver_gateway(cli.gateway_url.take());
     http::definir_token(cli.token.clone().or_else(login::token_guardado));
     let client = http::cliente(std::time::Duration::from_secs(30))?;
 
-    match cli.command {
-        Commands::Status => cmd_status(&client, &cli.gateway_url).await?,
-        Commands::Portao(a) => portao::rodar(a, &cli.gateway_url, cli.format == "json").await?,
-        Commands::Login => login::login(&cli.gateway_url).await?,
-        Commands::Logout => login::logout()?,
-        Commands::Canais { action } => canais::rodar(&client, &cli.gateway_url, action).await?,
-        Commands::Agent { action } => match action {
-            AgentAction::List => cmd_agent_list(&client, &cli.gateway_url).await?,
-            AgentAction::Inspect { id } => {
-                cmd_agent_inspect(&client, &cli.gateway_url, &id).await?
+    if let Some(ref cmd) = cli.command {
+        if precisa_gateway(cmd) {
+            match autoinicio::garantir_gateway(&autoinicio::Opcoes::do_ambiente(
+                gateway_url.clone(),
+                url_explicita,
+            ))
+            .await
+            {
+                Ok(autoinicio::Desfecho::JaDePe(_)) => {}
+                Ok(autoinicio::Desfecho::Iniciado(u)) => {
+                    eprintln!("gateway iniciado automaticamente em {u}");
+                }
+                Ok(autoinicio::Desfecho::Desligado(_)) => {}
+                Err(e) => {
+                    eprintln!("autoinício do gateway falhou: {e:#}");
+                }
             }
+        }
+    }
+
+    let Some(command) = cli.command else {
+        let Some(pedido) = cli.pedido else {
+            use clap::CommandFactory;
+            Cli::command().print_help()?;
+            std::process::exit(sem_tela::ERRO_USO);
+        };
+        let o = sem_tela::Opcoes {
+            pedido,
+            bot: cli.bot,
+            esquema: cli.esquema,
+            max_usd: cli.max_usd,
+            max_passos: cli.max_passos,
+            max_segundos: cli.max_segundos,
+            modo: cli.modo,
+            modelo: cli.modelo,
+            objetivo: cli.objetivo,
+            rapido: cli.rapido,
+        };
+        std::process::exit(sem_tela::rodar(&gateway_url, o, cli.saida).await);
+    };
+    match command {
+        Commands::Servico { action } => servico::rodar(&action)?,
+        Commands::Status => cmd_status(&client, &gateway_url).await?,
+        Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
+        Commands::Login => login::login(&gateway_url).await?,
+        Commands::Ganchos(a) => ganchos::rodar(a)?,
+        Commands::Mods(a) => mods::rodar(a)?,
+        Commands::Logout => login::logout()?,
+        Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
+        Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
+        Commands::Agent { action } => match action {
+            AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,
+            AgentAction::Inspect { id } => cmd_agent_inspect(&client, &gateway_url, &id).await?,
         },
         Commands::Task { action } => match action {
             TaskAction::Submit { spec_path } => {
-                cmd_task_submit(&client, &cli.gateway_url, &spec_path).await?
+                cmd_task_submit(&client, &gateway_url, &spec_path).await?
             }
-            TaskAction::Status { id } => cmd_task_status(&client, &cli.gateway_url, &id).await?,
-            TaskAction::Cancel { id } => cmd_task_cancel(&client, &cli.gateway_url, &id).await?,
+            TaskAction::Status { id } => cmd_task_status(&client, &gateway_url, &id).await?,
+            TaskAction::Cancel { id } => cmd_task_cancel(&client, &gateway_url, &id).await?,
         },
         Commands::Config { action } => match action {
-            ConfigAction::Show => cmd_config_show(&client, &cli.gateway_url).await?,
+            ConfigAction::Show => cmd_config_show(&client, &gateway_url).await?,
             ConfigAction::Validate { path } => cmd_config_validate(&path)?,
         },
         Commands::Soar { action } => match action {
-            SoarAction::ListPlaybooks => cmd_soar_list_playbooks(&client, &cli.gateway_url).await?,
+            SoarAction::ListPlaybooks => cmd_soar_list_playbooks(&client, &gateway_url).await?,
             SoarAction::SubmitEvent { event_path } => {
-                cmd_soar_submit_event(&client, &cli.gateway_url, &event_path).await?
+                cmd_soar_submit_event(&client, &gateway_url, &event_path).await?
             }
         },
+        Commands::Instrucoes { action } => {
+            instrucoes::rodar(&gateway_url, action, cli.format == "json").await?
+        }
         Commands::Bot { action } => match action {
             BotAction::Perguntar { nome, pergunta } => {
-                cmd_bot_perguntar(&cli.gateway_url, &nome, &pergunta).await?
+                cmd_bot_perguntar(&gateway_url, &nome, &pergunta).await?
             }
             BotAction::Executar {
                 nome,
                 tarefa,
                 sem_esperar,
+                modo,
             } => {
                 executar::executar(
-                    &cli.gateway_url,
+                    &gateway_url,
                     &nome,
                     &tarefa,
                     sem_esperar,
                     cli.format == "json",
+                    modo.as_deref(),
                 )
                 .await?
+            }
+            BotAction::Modo { execucao, modo } => {
+                executar::trocar_modo(&gateway_url, &execucao, &modo).await?
             }
             BotAction::Decidir {
                 execucao,
                 recusar,
                 motivo,
-            } => executar::decidir(&cli.gateway_url, &execucao, !recusar, motivo).await?,
+            } => executar::decidir(&gateway_url, &execucao, !recusar, motivo).await?,
             BotAction::Responder { execucao, resposta } => {
-                executar::responder(&cli.gateway_url, &execucao, &resposta).await?
+                executar::responder(&gateway_url, &execucao, &resposta).await?
             }
         },
         Commands::Provedores { action } => {
@@ -327,13 +495,26 @@ async fn main() -> Result<()> {
                     (format!("provedores/{nome}/modelos"), texto_dos_modelos)
                 }
                 ProvedoresAction::Descobrir { rede, adicionar } => {
-                    return cmd_descobrir(&cli.gateway_url, rede, adicionar).await;
+                    return cmd_descobrir(&gateway_url, rede, adicionar).await;
                 }
             };
-            cmd_provedores(&cli.gateway_url, &caminho, formatar).await?
+            cmd_provedores(&gateway_url, &caminho, formatar).await?
         }
         Commands::Eval { action } => {
-            avaliar::eval(&cli.gateway_url, cli.format == "json", action).await?
+            avaliar::eval(&gateway_url, cli.format == "json", action).await?
+        }
+        Commands::Mcp(mcp::ArgsMcp {
+            acao: Some(acao), ..
+        }) => mcp_login::rodar(acao).await?,
+        Commands::Mcp(a) => {
+            let explicito = std::env::var("ZYLOS_GATEWAY_URL").is_ok_and(|v| !v.trim().is_empty())
+                || std::env::args().any(|a| {
+                    a == "--gateway"
+                        || a.starts_with("--gateway=")
+                        || a.starts_with("--gateway-url")
+                });
+            let token = cli.token.clone().or_else(login::token_guardado);
+            mcp::mcp(a, &gateway_url, explicito, token).await?
         }
         Commands::Crawl(a) => rastrear::crawl(cli.format == "json", a).await?,
         Commands::Mobile(a) => mobile::mobile(cli.format == "json", a).await?,
@@ -400,23 +581,65 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Custo { desde, bot } => {
-            avaliar::custo(&cli.gateway_url, cli.format == "json", &desde, bot).await?
+            avaliar::custo(&gateway_url, cli.format == "json", &desde, bot).await?
         }
         Commands::Evidencias { action } => {
-            evidencias::evidencias(&cli.gateway_url, cli.format == "json", action).await?
+            evidencias::evidencias(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Evolucao { action } => {
-            evolucao::evolucao(&cli.gateway_url, cli.format == "json", action).await?
+            evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
+        Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Rastros { action } => {
-            avaliar::rastros(&cli.gateway_url, cli.format == "json", action).await?
+            avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Doutor => doutor::doutor(cli.format == "json").await?,
+        Commands::Acp { bot } => acp::acp(&gateway_url, &bot).await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
-        Commands::Logs { tail } => cmd_logs(&client, &cli.gateway_url, tail).await?,
+        Commands::Execucao { acao } => execucao::rodar(acao, cli.format == "json")?,
+        Commands::Logs { tail } => cmd_logs(&client, &gateway_url, tail).await?,
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod testes_gateway {
+    use super::*;
+
+    #[test]
+    fn comandos_locais_nao_precisam_de_gateway() {
+        assert!(!precisa_gateway(&Commands::Login));
+        assert!(!precisa_gateway(&Commands::Logout));
+        assert!(!precisa_gateway(&Commands::Doutor));
+        assert!(!precisa_gateway(&Commands::Sandbox {
+            action: doutor::SandboxAcao::BaixarRuntimes
+        }));
+        assert!(!precisa_gateway(&Commands::Ganchos(ganchos::ArgsGanchos {
+            acao: None,
+            bot: None,
+            projeto: None,
+            json: false,
+        })));
+        assert!(!precisa_gateway(&Commands::Execucao {
+            acao: execucao::ExecucaoAcao::Listar {
+                limite: 10,
+                banco: None
+            }
+        }));
+    }
+
+    #[test]
+    fn comandos_remotos_precisam_de_gateway() {
+        assert!(precisa_gateway(&Commands::Status));
+        assert!(precisa_gateway(&Commands::Bot {
+            action: BotAction::Perguntar {
+                nome: "x".into(),
+                pergunta: "y".into()
+            }
+        }));
+        assert!(precisa_gateway(&Commands::Logs { tail: 20 }));
+    }
 }
 
 async fn cmd_provedores(base: &str, caminho: &str, formatar: fn(&Value) -> String) -> Result<()> {
@@ -1034,7 +1257,37 @@ mod tests {
     #[test]
     fn cli_parses_status() {
         let cli = Cli::try_parse_from(["zylos", "status"]).unwrap();
-        assert!(matches!(cli.command, Commands::Status));
+        assert!(matches!(cli.command.unwrap(), Commands::Status));
+    }
+
+    #[test]
+    fn cli_sem_tela() {
+        let cli = Cli::try_parse_from([
+            "zylos",
+            "-p",
+            "rode os testes",
+            "--bot",
+            "dev",
+            "--saida",
+            "json",
+            "--max-usd",
+            "0.5",
+        ])
+        .unwrap();
+        assert!(cli.command.is_none());
+        assert_eq!(cli.pedido.as_deref(), Some("rode os testes"));
+        assert_eq!(cli.saida, sem_tela::Saida::Json);
+        assert_eq!(cli.max_usd, Some(0.5));
+        // As opções do modo sem tela não pegam as de mesmo nome dos subcomandos.
+        let cli = Cli::try_parse_from([
+            "zylos", "bot", "executar", "dev", "tarefa", "--modo", "plano",
+        ])
+        .unwrap();
+        assert!(cli.modo.is_none());
+        assert!(matches!(
+            cli.command.unwrap(),
+            Commands::Bot { action: BotAction::Executar { modo: Some(m), .. } } if m == "plano"
+        ));
     }
 
     #[test]
@@ -1042,7 +1295,7 @@ mod tests {
         let cli = Cli::try_parse_from(["zylos", "bot", "perguntar", "vigia", "tudo bem?"]).unwrap();
         if let Commands::Bot {
             action: BotAction::Perguntar { nome, pergunta },
-        } = cli.command
+        } = cli.command.unwrap()
         {
             assert_eq!(nome, "vigia");
             assert_eq!(pergunta, "tudo bem?");
@@ -1055,14 +1308,14 @@ mod tests {
     fn cli_parses_provedores() {
         let cli = Cli::try_parse_from(["zylos", "provedores", "listar"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Provedores {
                 action: ProvedoresAction::Listar
             }
         ));
         let cli = Cli::try_parse_from(["zylos", "provedores", "modelos", "nvidia"]).unwrap();
         assert!(
-            matches!(cli.command, Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "nvidia")
+            matches!(cli.command.unwrap(), Commands::Provedores { action: ProvedoresAction::Modelos { nome } } if nome == "nvidia")
         );
     }
 
@@ -1112,7 +1365,7 @@ mod tests {
             Cli::try_parse_from(["zylos", "provedores", "descobrir", "--rede", "--adicionar"])
                 .unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Provedores {
                 action: ProvedoresAction::Descobrir {
                     rede: true,
@@ -1154,7 +1407,7 @@ mod tests {
     fn cli_parses_agent_list() {
         let cli = Cli::try_parse_from(["zylos", "agent", "list"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Agent {
                 action: AgentAction::List
             }
@@ -1166,7 +1419,7 @@ mod tests {
         let cli = Cli::try_parse_from(["zylos", "task", "submit", "spec.yaml"]).unwrap();
         if let Commands::Task {
             action: TaskAction::Submit { spec_path },
-        } = cli.command
+        } = cli.command.unwrap()
         {
             assert_eq!(spec_path, "spec.yaml");
         } else {
@@ -1189,7 +1442,7 @@ mod tests {
         .unwrap();
         assert_eq!(cli.token.as_deref(), Some("t1"));
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Bot {
                 action: BotAction::Executar {
                     sem_esperar: true,
@@ -1208,14 +1461,14 @@ mod tests {
         ])
         .unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Bot {
                 action: BotAction::Decidir { recusar: true, .. }
             }
         ));
         let cli = Cli::try_parse_from(["zylos", "bot", "responder", "e1", "azul"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Bot {
                 action: BotAction::Responder { .. }
             }
@@ -1237,7 +1490,7 @@ mod tests {
     #[test]
     fn cli_parses_logs_tail() {
         let cli = Cli::try_parse_from(["zylos", "logs", "--tail", "100"]).unwrap();
-        if let Commands::Logs { tail } = cli.command {
+        if let Commands::Logs { tail } = cli.command.unwrap() {
             assert_eq!(tail, 100);
         } else {
             panic!("wrong variant");
@@ -1246,15 +1499,30 @@ mod tests {
 
     #[test]
     fn cli_default_gateway() {
-        let cli = Cli::try_parse_from(["zylos", "status"]).unwrap();
-        assert_eq!(cli.gateway_url, "http://localhost:3000");
+        // Sem --gateway-url fica vazio e o endereço vem do gateway.json do serviço (F20.7),
+        // senão de http://localhost:3000 (ver servico::resolver_gateway).
+        if std::env::var_os("ZYLOS_GATEWAY_URL").is_none() {
+            let cli = Cli::try_parse_from(["zylos", "status"]).unwrap();
+            assert_eq!(cli.gateway_url, None);
+        }
+    }
+
+    #[test]
+    fn cli_servico_estado_json() {
+        let cli = Cli::try_parse_from(["zylos", "servico", "estado", "--json"]).unwrap();
+        assert!(matches!(
+            cli.command.unwrap(),
+            Commands::Servico {
+                action: servico::ServicoAcao::Estado { json: true }
+            }
+        ));
     }
 
     #[test]
     fn cli_custom_gateway() {
         let cli =
             Cli::try_parse_from(["zylos", "--gateway-url", "http://gw:8080", "status"]).unwrap();
-        assert_eq!(cli.gateway_url, "http://gw:8080");
+        assert_eq!(cli.gateway_url.as_deref(), Some("http://gw:8080"));
     }
 
     #[test]
@@ -1269,7 +1537,7 @@ mod tests {
     fn cli_parses_soar_list() {
         let cli = Cli::try_parse_from(["zylos", "soar", "list-playbooks"]).unwrap();
         assert!(matches!(
-            cli.command,
+            cli.command.unwrap(),
             Commands::Soar {
                 action: SoarAction::ListPlaybooks
             }
@@ -1281,7 +1549,7 @@ mod tests {
         let cli = Cli::try_parse_from(["zylos", "soar", "submit-event", "event.json"]).unwrap();
         if let Commands::Soar {
             action: SoarAction::SubmitEvent { event_path },
-        } = cli.command
+        } = cli.command.unwrap()
         {
             assert_eq!(event_path, "event.json");
         } else {

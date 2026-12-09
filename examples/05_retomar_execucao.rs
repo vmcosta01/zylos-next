@@ -80,6 +80,7 @@ async fn main() {
                 motivo: None,
                 quem: Some("bruno".into()),
                 resposta: None,
+                valor_usd: None,
             },
             CancellationToken::new(),
         )

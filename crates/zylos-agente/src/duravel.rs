@@ -449,7 +449,9 @@ impl Observador for Gravador {
         // Texto e início de passo não mudam nada que precise voltar depois.
         if matches!(
             ev,
-            EventoAgente::Texto { .. } | EventoAgente::PassoIniciado { .. }
+            EventoAgente::Texto { .. }
+                | EventoAgente::Raciocinio { .. }
+                | EventoAgente::PassoIniciado { .. }
         ) {
             return;
         }

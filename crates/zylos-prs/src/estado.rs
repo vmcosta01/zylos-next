@@ -1,0 +1,187 @@
+//! Estado que a fila guarda entre uma rodada e outra (arquivo JSON na pasta de dados):
+//! os "sim" do Victor, os checks já rodados de novo, o gasto do dia e o último merge.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// Um "sim" do Victor para um PR. Vale só para o commit que ele viu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sim {
+    pub numero: u64,
+    /// Commit aprovado. Push novo de outra pessoa invalida o sim.
+    pub sha: String,
+    /// De onde veio: "cockpit", "telegram", "cli".
+    pub canal: String,
+    pub quando: String,
+}
+
+/// Merge feito pela fila, para conferir se o master continuou verde.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MergeFeito {
+    pub numero: u64,
+    /// Commit do merge no master.
+    pub sha: String,
+    pub quando: String,
+    /// Já foi conferido (verde) ou já teve reversão aberta.
+    pub conferido: bool,
+}
+
+/// PR verde esperando o sim do Victor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pedido {
+    pub numero: u64,
+    /// Commit que estava verde quando o pedido foi feito.
+    pub sha: String,
+    /// Título do PR na hora do pedido.
+    pub titulo: String,
+    /// Por que precisa do sim (motivos das regras).
+    pub motivos: Vec<String>,
+    /// Rodada em que o pedido foi visto pela última vez (ISO 8601).
+    pub quando: String,
+}
+
+/// Tudo o que persiste.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Estado {
+    #[serde(default)]
+    pub sims: BTreeMap<u64, Sim>,
+    /// Chaves `sha:nome do check` já rodadas de novo.
+    #[serde(default)]
+    pub reruns: BTreeSet<String>,
+    /// Dia (AAAA-MM-DD) → gasto em dólares com modelos (investigador, revisor de conflito).
+    #[serde(default)]
+    pub gasto: BTreeMap<String, f64>,
+    #[serde(default)]
+    pub merges: Vec<MergeFeito>,
+    /// Avisos já mandados (`numero:sha:tipo`), para não repetir a cada rodada.
+    #[serde(default)]
+    pub avisados: BTreeSet<String>,
+    /// Revisões duplas (autor + auditor) por `numero:sha` (F39.9).
+    #[serde(default)]
+    pub revisoes: BTreeMap<String, crate::revisao::RegistroRevisao>,
+    /// PRs verdes esperando o sim, refeito a cada rodada (o cockpit lista daqui).
+    #[serde(default)]
+    pub pedidos: BTreeMap<u64, Pedido>,
+}
+
+impl Estado {
+    /// Lê o estado; arquivo ausente vira estado vazio.
+    pub fn ler(caminho: &Path) -> std::io::Result<Self> {
+        match std::fs::read_to_string(caminho) {
+            Ok(t) => serde_json::from_str(&t)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Estado::default()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Grava de forma atômica (arquivo temporário + rename).
+    pub fn gravar(&self, caminho: &Path) -> std::io::Result<()> {
+        if let Some(p) = caminho.parent() {
+            std::fs::create_dir_all(p)?;
+        }
+        // Nome único: a CLI e o gateway podem gravar ao mesmo tempo sem um renomear o arquivo
+        // pela metade do outro.
+        let unico = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let tmp: PathBuf =
+            caminho.with_extension(format!("json.{}.{unico}.tmp", std::process::id()));
+        let t = serde_json::to_string_pretty(self)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        std::fs::write(&tmp, t)?;
+        std::fs::rename(tmp, caminho)
+    }
+
+    /// Registra o sim do Victor para o commit atual do PR.
+    pub fn dar_sim(&mut self, numero: u64, sha: &str, canal: &str, quando: &str) {
+        self.sims.insert(
+            numero,
+            Sim {
+                numero,
+                sha: sha.to_string(),
+                canal: canal.to_string(),
+                quando: quando.to_string(),
+            },
+        );
+    }
+
+    /// O PR tem sim para exatamente este commit?
+    pub fn tem_sim(&self, numero: u64, sha: &str) -> bool {
+        self.sims.get(&numero).is_some_and(|s| s.sha == sha)
+    }
+
+    /// O próprio zylos atualizou o ramo com o master (só merge do master e conflito simples):
+    /// o sim passa para o commit novo. Só passa se o sim era do commit anterior.
+    pub fn transferir_sim(&mut self, numero: u64, de: &str, para: &str) {
+        if let Some(s) = self.sims.get_mut(&numero) {
+            if s.sha == de {
+                s.sha = para.to_string();
+            }
+        }
+    }
+
+    /// Gasto de hoje.
+    pub fn gasto_do_dia(&self, dia: &str) -> f64 {
+        self.gasto.get(dia).copied().unwrap_or(0.0)
+    }
+
+    /// Soma um gasto no dia e apaga dias com mais de 30 entradas antigas.
+    pub fn gastar(&mut self, dia: &str, usd: f64) {
+        *self.gasto.entry(dia.to_string()).or_default() += usd.max(0.0);
+        while self.gasto.len() > 30 {
+            let primeiro = self.gasto.keys().next().cloned();
+            if let Some(k) = primeiro {
+                self.gasto.remove(&k);
+            }
+        }
+    }
+
+    /// Marca um aviso como mandado. Devolve `true` se é a primeira vez.
+    pub fn avisar_uma_vez(&mut self, chave: String) -> bool {
+        self.avisados.insert(chave)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sim_vale_so_para_o_commit_aprovado() {
+        let mut e = Estado::default();
+        e.dar_sim(7, "aaa", "cli", "2026-12-03T10:00:00Z");
+        assert!(e.tem_sim(7, "aaa"));
+        assert!(!e.tem_sim(7, "bbb"));
+        e.transferir_sim(7, "zzz", "bbb");
+        assert!(
+            !e.tem_sim(7, "bbb"),
+            "não transfere de commit que não era o aprovado"
+        );
+        e.transferir_sim(7, "aaa", "bbb");
+        assert!(e.tem_sim(7, "bbb"));
+    }
+
+    #[test]
+    fn grava_e_le_de_volta() {
+        let d = tempfile::tempdir().unwrap();
+        let c = d.path().join("prs/estado.json");
+        assert_eq!(Estado::ler(&c).unwrap(), Estado::default());
+        let mut e = Estado::default();
+        e.gastar("2026-12-03", 0.25);
+        e.reruns.insert("abc:Testes".into());
+        e.gravar(&c).unwrap();
+        assert_eq!(Estado::ler(&c).unwrap(), e);
+    }
+
+    #[test]
+    fn gasto_guarda_so_30_dias() {
+        let mut e = Estado::default();
+        for d in 1..=40 {
+            e.gastar(&format!("2026-11-{d:02}"), 1.0);
+        }
+        assert_eq!(e.gasto.len(), 30);
+    }
+}

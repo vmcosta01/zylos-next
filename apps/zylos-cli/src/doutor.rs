@@ -3,6 +3,7 @@
 
 use clap::Subcommand;
 use serde_json::Value;
+use zylos_ferramentas::agentes_externos;
 use zylos_ferramentas::codigo::{self, OpcoesCodigo};
 use zylos_sandbox::executor_wasm::ExecutorWasm;
 use zylos_sandbox::executor_wsl::ExecutorWsl;
@@ -76,17 +77,119 @@ pub fn formatar(v: &Value) -> String {
         "\n  {}\n",
         v["recomendacao"].as_str().unwrap_or("")
     ));
+    if let Some(ags) = v["agentes_externos"].as_array() {
+        s.push_str("\nAgentes de código (codigo.delegar_*)\n");
+        for a in ags {
+            let ok = a["instalado"].as_bool().unwrap_or(false);
+            s.push_str(&format!(
+                "  {} {}{}: {}\n",
+                if ok { "[ok]" } else { "[--]" },
+                a["nome"].as_str().unwrap_or("?"),
+                a["versao"]
+                    .as_str()
+                    .map(|v| format!(" {v}"))
+                    .unwrap_or_default(),
+                a["detalhe"].as_str().unwrap_or("")
+            ));
+            if let Some(r) = a["como_resolver"].as_str() {
+                s.push_str(&format!("       como ligar: {r}\n"));
+            }
+        }
+    }
     s
 }
 
 pub async fn doutor(json: bool) -> anyhow::Result<()> {
-    let v = codigo::diagnostico(&opcoes()).await;
+    let mut v = codigo::diagnostico(&opcoes()).await;
+    let ambiente = |n: &str| std::env::var(n).ok();
+    let agentes =
+        agentes_externos::diagnostico(&agentes_externos::OpcoesAgentes::do_ambiente(&ambiente))
+            .await;
+    v["agentes_externos"] = serde_json::to_value(agentes)?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&v)?);
+        let mut mapa = match v {
+            Value::Object(m) => m,
+            outra => serde_json::Map::from_iter([("diagnostico".into(), outra)]),
+        };
+        let ffmpeg = verificar_programa("ffmpeg");
+        let ffprobe = verificar_programa("ffprobe");
+        mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
+        println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
+        let ffmpeg = verificar_programa("ffmpeg");
+        let ffprobe = verificar_programa("ffprobe");
         print!("{}", formatar(&v));
+        print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
     }
     Ok(())
+}
+
+fn video_status_com(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> Value {
+    serde_json::json!({
+        "ffmpeg": ffmpeg,
+        "ffprobe": ffprobe,
+        "ok": ffmpeg.presente && ffprobe.presente,
+        "mensagem": mensagem_video(ffmpeg, ffprobe),
+    })
+}
+
+fn formatar_video_com(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> String {
+    let mut s = String::from("\nVídeo\n");
+    s.push_str(&format!(
+        "  {} ffmpeg: {}\n",
+        if ffmpeg.presente { "[ok]" } else { "[--]" },
+        ffmpeg.detalhe
+    ));
+    s.push_str(&format!(
+        "  {} ffprobe: {}\n",
+        if ffprobe.presente { "[ok]" } else { "[--]" },
+        ffprobe.detalhe
+    ));
+    let msg = mensagem_video(ffmpeg, ffprobe);
+    if !msg.is_empty() {
+        s.push_str(&format!("  → {msg}\n"));
+    }
+    s
+}
+
+#[derive(serde::Serialize)]
+struct Verificacao {
+    presente: bool,
+    detalhe: String,
+}
+
+fn verificar_programa(nome: &str) -> Verificacao {
+    let saida = std::process::Command::new(nome)
+        .arg("-version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    match saida {
+        Ok(status) if status.success() => Verificacao {
+            presente: true,
+            detalhe: format!("respondendo ({})", status),
+        },
+        Ok(status) => Verificacao {
+            presente: false,
+            detalhe: format!("executável existe mas falhou ({})", status),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Verificacao {
+            presente: false,
+            detalhe: "não encontrado no PATH".into(),
+        },
+        Err(e) => Verificacao {
+            presente: false,
+            detalhe: format!("erro ao executar: {e}"),
+        },
+    }
+}
+
+fn mensagem_video(ffmpeg: &Verificacao, ffprobe: &Verificacao) -> &'static str {
+    if ffmpeg.presente && ffprobe.presente {
+        ""
+    } else {
+        "instale o ffmpeg para usar video.info e video.quadros"
+    }
 }
 
 pub async fn sandbox(acao: SandboxAcao) -> anyhow::Result<()> {
@@ -127,7 +230,12 @@ mod tests {
                  "capacidades": {"linguagens": ["python", "javascript"], "isolamento": "forte", "observacao": "z"}}
             ],
             "escolhido_por_linguagem": {"python": "wasm", "javascript": "wasm", "bash": null},
-            "recomendacao": "Só o modo leve"
+            "recomendacao": "Só o modo leve",
+            "agentes_externos": [
+                {"nome": "claude", "instalado": true, "versao": "2.1.0", "detalhe": "pronto"},
+                {"nome": "codex", "instalado": false, "detalhe": "não encontrado",
+                 "como_resolver": "rode codex login"}
+            ]
         });
         let t = formatar(&v);
         assert!(
@@ -138,6 +246,9 @@ mod tests {
         assert!(t.contains("como ligar: abra o Docker Desktop"), "{t}");
         assert!(t.contains("[--] wsl (fora da escada)"), "{t}");
         assert!(t.contains("[ok] wasm: pronto"), "{t}");
+        assert!(t.contains("[ok] claude 2.1.0: pronto"), "{t}");
+        assert!(t.contains("[--] codex: não encontrado"), "{t}");
+        assert!(t.contains("como ligar: rode codex login"), "{t}");
         assert!(t.contains("bash: nenhum"), "{t}");
     }
 }

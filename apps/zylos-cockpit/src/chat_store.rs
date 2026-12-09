@@ -70,6 +70,19 @@ pub async fn create_thread(space: &str, bot: &str, name: &str) -> Result<Thread,
     .await
 }
 
+/// F37.21: link `zylos://sessao/<id>`: põe a sessão no topo (a que o chat mostra para o bot
+/// dela) e devolve a thread; `None` se não existe (ou é de outra pessoa).
+pub async fn abrir_sessao(id: &str) -> Result<Option<Thread>, String> {
+    let r: ThreadsResp = crate::gateway_http::get_json("/api/v1/threads").await?;
+    let Some(t) = r.threads.into_iter().find(|t| t.id == id) else {
+        return Ok(None);
+    };
+    let path = format!("/api/v1/threads/{}", crate::auth::url_encode(&t.id));
+    let t: Thread =
+        crate::gateway_http::patch_json(&path, &serde_json::json!({"position": 0})).await?;
+    Ok(Some(t))
+}
+
 /// Mensagens da thread, da mais antiga para a mais nova.
 pub async fn load_messages(thread_id: &str) -> Result<Vec<StoredMessage>, String> {
     let path = format!(
@@ -88,6 +101,24 @@ pub async fn save_message(thread_id: &str, role: &str, content: &str) -> Result<
     );
     let _: serde_json::Value =
         crate::gateway_http::post_json(&path, &NewMessage { role, content }).await?;
+    Ok(())
+}
+
+/// Corpo do pedido de corte de mensagens.
+#[derive(Debug, Clone, Serialize)]
+struct CortarMensagens {
+    manter: usize,
+}
+
+/// Apaga da thread tudo depois das `manter` primeiras mensagens (F37.26: edição
+/// de mensagem enviada e refazer de resposta). Não persiste nada novo.
+pub async fn cortar_mensagens(thread_id: &str, manter: usize) -> Result<(), String> {
+    let path = format!(
+        "/api/v1/threads/{}/messages/cortar",
+        crate::auth::url_encode(thread_id)
+    );
+    let _: serde_json::Value =
+        crate::gateway_http::post_json(&path, &CortarMensagens { manter }).await?;
     Ok(())
 }
 

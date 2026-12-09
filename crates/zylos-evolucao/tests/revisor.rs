@@ -45,6 +45,7 @@ impl Cerebro for Roteiro {
                 saida: 100,
                 cache_lido: 0,
                 cache_escrito: 0,
+                rapido: false,
             }),
         })
     }

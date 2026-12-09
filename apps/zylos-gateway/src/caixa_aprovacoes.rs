@@ -25,6 +25,9 @@ pub struct DecisaoDaCaixa {
     pub parar: bool,
 }
 
+/// Decisão (aprovar, motivo) que chegou enquanto o pedido era aberto.
+type DecisaoCedo = (bool, Option<String>);
+
 /// O que aconteceu ao abrir o pedido.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Aberto {
@@ -44,6 +47,49 @@ pub struct Ponte {
     rx: Mutex<Option<mpsc::UnboundedReceiver<DecisaoDaCaixa>>>,
     /// pedido → o que fazer quando o prazo vencer (F15.6)
     ao_expirar: DashMap<String, zylos_pensar::bots::AoExpirar>,
+    /// Pedidos avulsos (sem execução), como os do servidor MCP (F27.3): pedido → quem espera.
+    avulsos: DashMap<String, tokio::sync::oneshot::Sender<DecisaoAvulsa>>,
+    /// Execuções com o pedido sendo aberto agora → decisão que chegou nesse meio tempo.
+    /// O pedido já aparece na caixa antes de ser ligado à execução; sem isto, decidir pela
+    /// execução nessa janela deixava o pedido aberto para sempre.
+    em_curso: Mutex<std::collections::HashMap<String, Option<DecisaoCedo>>>,
+    cartoes_tx: mpsc::UnboundedSender<CartaoDaCaixa>,
+    cartoes_rx: Mutex<Option<mpsc::UnboundedReceiver<CartaoDaCaixa>>>,
+}
+
+/// O nome de ferramenta dos pedidos que são cartões de projeto (F31 31.5).
+pub const FERRAMENTA_CARTAO: &str = "projeto.cartao";
+
+/// Um cartão de projeto respondido na caixa, que precisa chegar ao projeto.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CartaoDaCaixa {
+    pub tenant: String,
+    pub dono: String,
+    pub projeto: String,
+    pub cartao: u64,
+    /// `Some(i)`: a opção escolhida; `None`: o cartão foi retirado (negado na caixa).
+    pub opcao: Option<usize>,
+    pub por: Option<String>,
+}
+
+/// De que cartão é este pedido (os argumentos que [`Ponte::abrir_cartao`] grava).
+pub fn cartao_do_pedido(p: &zylos_approval::ApprovalRequest) -> Option<(String, String, u64)> {
+    if p.tool_name != FERRAMENTA_CARTAO {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(&p.arguments_json).ok()?;
+    Some((
+        v["projeto"].as_str()?.to_string(),
+        v["dono"].as_str().unwrap_or_default().to_string(),
+        v["cartao"].as_u64()?,
+    ))
+}
+
+/// A decisão de um pedido avulso.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DecisaoAvulsa {
+    pub aprovar: bool,
+    pub motivo: Option<String>,
 }
 
 /// Categoria do `zylos-approval` para um efeito de ferramenta.
@@ -77,6 +123,7 @@ fn resumo_args(c: &ChamadaFerramenta) -> String {
 impl Ponte {
     pub fn nova(store: Arc<ApprovalStore>) -> Arc<Ponte> {
         let (tx, rx) = mpsc::unbounded_channel();
+        let (cartoes_tx, cartoes_rx) = mpsc::unbounded_channel();
         Arc::new(Ponte {
             store,
             pedidos: DashMap::new(),
@@ -84,7 +131,120 @@ impl Ponte {
             tx,
             rx: Mutex::new(Some(rx)),
             ao_expirar: DashMap::new(),
+            avulsos: DashMap::new(),
+            em_curso: Mutex::new(Default::default()),
+            cartoes_tx,
+            cartoes_rx: Mutex::new(Some(cartoes_rx)),
         })
+    }
+
+    /// Entrega (uma vez) o canal dos cartões de projeto respondidos na caixa.
+    pub fn receber_cartoes(&self) -> Option<mpsc::UnboundedReceiver<CartaoDaCaixa>> {
+        self.cartoes_rx.lock().ok().and_then(|mut r| r.take())
+    }
+
+    /// Põe um cartão de projeto na caixa única (31.5): aprovar escolhe a opção (a
+    /// recomendada, se não vier outra) e negar retira o cartão. Os dados do cartão ficam
+    /// nos argumentos do pedido, então a ligação sobrevive a reiniciar o gateway.
+    pub async fn abrir_cartao(
+        &self,
+        tenant: &str,
+        dono: &str,
+        projeto: &str,
+        bot: &str,
+        c: &zylos_empresa::projeto::Cartao,
+    ) -> Result<String, String> {
+        let opcoes: Vec<String> = c.opcoes.iter().map(|o| o.rotulo.clone()).collect();
+        let recomendada = opcoes.get(c.recomendada).cloned().unwrap_or_default();
+        let mut resumo = format!("Projeto {projeto}: {}", c.pergunta);
+        if !opcoes.is_empty() {
+            resumo.push_str(&format!(
+                " (opções: {}; recomendada: {recomendada})",
+                opcoes.join(", ")
+            ));
+        }
+        let args = json!({
+            "projeto": projeto,
+            "dono": dono,
+            "cartao": c.id,
+            "tarefa": c.tarefa,
+            "pergunta": c.pergunta,
+            "opcoes": c.opcoes,
+            "recomendada": c.recomendada,
+            "motivo": c.motivo,
+            "sem_volta": c.sem_volta,
+        });
+        self.store
+            .do_tenant(tenant)
+            .create(CreateApprovalRequest {
+                bot_id: bot.to_string(),
+                tool_name: FERRAMENTA_CARTAO.into(),
+                action_category: if c.sem_volta {
+                    "delete_resource"
+                } else {
+                    "low_risk"
+                }
+                .into(),
+                summary: resumo,
+                arguments_json: args.to_string(),
+                tenant: Some(tenant.to_string()),
+                dono: Some(dono.to_string()),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    /// A caixa decidiu `p`. Se ele é um cartão de projeto, avisa o projeto e devolve `true`.
+    pub fn cartao_decidido_na_caixa(
+        &self,
+        p: &zylos_approval::ApprovalRequest,
+        decisao: ApprovalDecision,
+        opcao: Option<usize>,
+        por: Option<&str>,
+    ) -> bool {
+        let Some((projeto, dono, cartao)) = cartao_do_pedido(p) else {
+            return false;
+        };
+        let recomendada = serde_json::from_str::<serde_json::Value>(&p.arguments_json)
+            .ok()
+            .and_then(|v| v["recomendada"].as_u64())
+            .unwrap_or(0) as usize;
+        let _ = self.cartoes_tx.send(CartaoDaCaixa {
+            tenant: p.tenant.clone().unwrap_or_default(),
+            dono,
+            projeto,
+            cartao,
+            opcao: (decisao != ApprovalDecision::Refuse).then(|| opcao.unwrap_or(recomendada)),
+            por: por.map(str::to_string),
+        });
+        true
+    }
+
+    /// O cartão foi respondido no projeto (ou no Telegram): fecha o pedido dele na caixa.
+    pub async fn cartao_respondido(
+        &self,
+        tenant: &str,
+        projeto: &str,
+        cartao: u64,
+        escolhido: bool,
+    ) {
+        let store = self.store.do_tenant(tenant);
+        let Ok(lista) = store.list_pending().await else {
+            return;
+        };
+        for r in lista {
+            if cartao_do_pedido(&r).is_some_and(|(p, _, c)| p == projeto && c == cartao) {
+                let d = if escolhido {
+                    ApprovalDecision::AllowOnce
+                } else {
+                    ApprovalDecision::Refuse
+                };
+                let _ = store
+                    .decide(&r.id, d, Some("respondido no projeto".into()))
+                    .await;
+            }
+        }
     }
 
     /// Entrega (uma vez) o canal das decisões tomadas na caixa.
@@ -105,14 +265,39 @@ impl Ponte {
         chamadas: &[ChamadaFerramenta],
         efeito: impl Fn(&str) -> Option<Efeito>,
     ) -> Result<Aberto, String> {
+        if let Ok(mut g) = self.em_curso.lock() {
+            g.insert(e.id.clone(), None);
+        }
+        let r = self.abrir_dentro(e, chamadas, efeito).await;
+        if let Ok(mut g) = self.em_curso.lock() {
+            g.remove(&e.id);
+        }
+        r
+    }
+
+    async fn abrir_dentro(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+        efeito: impl Fn(&str) -> Option<Efeito>,
+    ) -> Result<Aberto, String> {
         if chamadas.is_empty() {
             return Err("nenhuma chamada pendente".into());
         }
-        let cat = chamadas
-            .iter()
-            .map(|c| categoria(efeito(&c.nome).unwrap_or(Efeito::Irreversivel)))
-            .max_by_key(|c| risco(c))
-            .unwrap_or("low_risk");
+        // F35.2: pedido de gasto é pagamento: nunca sai por regra "sempre permitir".
+        let gasto = e
+            .pedido
+            .as_ref()
+            .is_some_and(|p| p.tipo == zylos_agente::pedidos::TipoPedido::Gasto);
+        let cat = if gasto {
+            "payment"
+        } else {
+            chamadas
+                .iter()
+                .map(|c| categoria(efeito(&c.nome).unwrap_or(Efeito::Irreversivel)))
+                .max_by_key(|c| risco(c))
+                .unwrap_or("low_risk")
+        };
         let nomes: Vec<&str> = chamadas.iter().map(|c| c.nome.as_str()).collect();
         let ferramenta = if nomes.len() == 1 {
             nomes[0].to_string()
@@ -125,10 +310,15 @@ impl Ponte {
             .map(|c| format!("{} {}", c.nome, resumo_args(c)))
             .collect();
         resumo.push_str(&partes.join("; "));
+        // F35.3: com pedido tipado, o cartão mostra o título e o porquê em linguagem simples.
+        if let Some(p) = &e.pedido {
+            resumo = format!("{}. {}", p.titulo, p.detalhe);
+        }
         let args = json!({
             "execucao_id": e.id,
             "tarefa": e.tarefa,
             "chamadas": chamadas,
+            "pedido": e.pedido,
         });
         // F16: o pedido e a regra que o cobre são do tenant da execução.
         let store = self.store.do_tenant(&e.tenant);
@@ -159,7 +349,7 @@ impl Ponte {
             })
             .await
             .map_err(|err| err.to_string())?;
-        if nomes.len() == 1 {
+        if nomes.len() == 1 && !gasto {
             if let Ok(Some(regra)) = store
                 .regra_que_cobre(
                     &e.bot,
@@ -174,13 +364,37 @@ impl Ponte {
                 }
             }
         }
-        // Um pedido antigo da mesma execução (não deveria haver) sai da frente.
-        if let Some((_, velho)) = self.por_execucao.remove(&e.id) {
-            self.pedidos.remove(&velho);
+        // Liga o pedido à execução sob a mesma trava de `decidido_na_execucao`: ou a
+        // decisão acha o pedido ligado, ou deixa o recado em `em_curso` e fechamos aqui.
+        let cedo = {
+            let mut g = self
+                .em_curso
+                .lock()
+                .map_err(|_| "trava envenenada".to_string())?;
+            match g.remove(&e.id).flatten() {
+                Some(d) => Some(d),
+                None => {
+                    // Um pedido antigo da mesma execução (não deveria haver) sai da frente.
+                    if let Some((_, velho)) = self.por_execucao.remove(&e.id) {
+                        self.pedidos.remove(&velho);
+                    }
+                    self.ao_expirar.insert(id.clone(), e.aprovacao.ao_expirar);
+                    self.pedidos.insert(id.clone(), e.id.clone());
+                    self.por_execucao.insert(e.id.clone(), id.clone());
+                    None
+                }
+            }
+        };
+        if let Some((aprovar, motivo)) = cedo {
+            let d = if aprovar {
+                ApprovalDecision::AllowOnce
+            } else {
+                ApprovalDecision::Refuse
+            };
+            if let Err(err) = store.decide(&id, d, motivo).await {
+                tracing::debug!(erro = %err, pedido = %id, "pedido da caixa já estava fechado");
+            }
         }
-        self.ao_expirar.insert(id.clone(), e.aprovacao.ao_expirar);
-        self.pedidos.insert(id.clone(), e.id.clone());
-        self.por_execucao.insert(e.id.clone(), id.clone());
         Ok(Aberto::Pendente(id))
     }
 
@@ -203,13 +417,80 @@ impl Ponte {
         false
     }
 
-    /// A caixa decidiu `pedido`. Se ele é de uma execução, avisa a execução.
+    /// Abre um pedido que não é de execução (o `bot_id` diz de onde vem) e devolve por onde a
+    /// decisão chega. Uma regra "sempre permitir" que o cobre aprova na hora.
+    pub async fn abrir_avulso(
+        &self,
+        pedido: CreateApprovalRequest,
+    ) -> Result<(String, tokio::sync::oneshot::Receiver<DecisaoAvulsa>), String> {
+        let tenant = pedido
+            .tenant
+            .clone()
+            .unwrap_or_else(|| zylos_agente::TENANT_LOCAL.to_string());
+        let store = self.store.do_tenant(&tenant);
+        let (bot, ferramenta, cat) = (
+            pedido.bot_id.clone(),
+            pedido.tool_name.clone(),
+            pedido.action_category.clone(),
+        );
+        let args = pedido.arguments_json.clone();
+        let id = store.create(pedido).await.map_err(|e| e.to_string())?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if let Ok(Some(regra)) = store.regra_que_cobre(&bot, &ferramenta, &cat, &args).await {
+            if store.auto_resolve(&id, &regra.id).await.is_ok() {
+                let _ = tx.send(DecisaoAvulsa {
+                    aprovar: true,
+                    motivo: Some("regra \"sempre permitir\" da caixa".into()),
+                });
+                return Ok((id, rx));
+            }
+        }
+        self.avulsos.insert(id.clone(), tx);
+        // Uma decisão que chegou entre o `create` e o `insert` não achou quem avisar: confere
+        // o estado de novo e avisa daqui.
+        if let Ok(p) = store.get(&id).await {
+            if p.status != "pending" {
+                if let Some((_, tx)) = self.avulsos.remove(&id) {
+                    let _ = tx.send(DecisaoAvulsa {
+                        aprovar: p.status == "approved",
+                        motivo: p.refuse_reason.clone(),
+                    });
+                }
+            }
+        }
+        Ok((id, rx))
+    }
+
+    /// Quem esperava o pedido avulso desistiu (cancelou ou o prazo venceu): fecha o pedido
+    /// como recusado, com `motivo`, se ainda estiver aberto.
+    pub async fn desistir_avulso(&self, pedido: &str, tenant: &str, motivo: &str) {
+        if self.avulsos.remove(pedido).is_none() {
+            return;
+        }
+        let store = self.store.do_tenant(tenant);
+        if let Err(err) = store
+            .decide(pedido, ApprovalDecision::Refuse, Some(motivo.to_string()))
+            .await
+        {
+            tracing::debug!(erro = %err, pedido, "pedido avulso já estava fechado");
+        }
+    }
+
+    /// A caixa decidiu `pedido`. Se ele é de uma execução, avisa a execução; se é avulso,
+    /// avisa quem espera.
     pub fn decidido_na_caixa(
         &self,
         pedido: &str,
         decisao: ApprovalDecision,
         motivo: Option<String>,
     ) {
+        if let Some((_, tx)) = self.avulsos.remove(pedido) {
+            let _ = tx.send(DecisaoAvulsa {
+                aprovar: decisao != ApprovalDecision::Refuse,
+                motivo,
+            });
+            return;
+        }
         let Some((_, execucao_id)) = self.pedidos.remove(pedido) else {
             return;
         };
@@ -226,6 +507,13 @@ impl Ponte {
     /// O prazo de `pedido` venceu (F15.6). A execução recebe "negado por tempo" ou,
     /// com `ao_expirar = "parar"`, é cancelada. Devolve a execução avisada.
     pub fn expirou(&self, pedido: &str) -> Option<String> {
+        if let Some((_, tx)) = self.avulsos.remove(pedido) {
+            let _ = tx.send(DecisaoAvulsa {
+                aprovar: false,
+                motivo: Some("negado por tempo".into()),
+            });
+            return None;
+        }
         let (_, execucao_id) = self.pedidos.remove(pedido)?;
         self.por_execucao.remove(&execucao_id);
         let politica = self
@@ -249,8 +537,20 @@ impl Ponte {
         aprovar: bool,
         motivo: Option<String>,
     ) {
-        let Some((_, pedido)) = self.por_execucao.remove(execucao_id) else {
-            return;
+        let pedido = {
+            let Ok(mut g) = self.em_curso.lock() else {
+                return;
+            };
+            match self.por_execucao.remove(execucao_id) {
+                Some((_, p)) => p,
+                None => {
+                    // O pedido ainda está sendo aberto: quem abre fecha com esta decisão.
+                    if let Some(slot) = g.get_mut(execucao_id) {
+                        *slot = Some((aprovar, motivo));
+                    }
+                    return;
+                }
+            }
         };
         self.pedidos.remove(&pedido);
         let d = if aprovar {

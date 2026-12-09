@@ -10,9 +10,19 @@
 //! - `GET /api/v1/projetos/:nome/cartoes?abertos=true`; `POST .../cartoes` (abre);
 //!   `POST .../cartoes/:id/escolher` `{opcao}`; `POST .../cartoes/:id/fechar` `{opcao?}`.
 //! - `POST /api/v1/projetos/:nome/conversas/:id/parar` `{lembrar_em?}` e `.../retomar`.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/voltar` `{passo, mensagem?}`: a conversa
+//!   volta a um passo da execução dela (checkpoint) e continua dali.
+//! - `POST /api/v1/projetos/:nome/conversas/:id/ajustar` `{modelo?, esforco?}`: modelo e
+//!   esforço da próxima execução da conversa (texto vazio volta ao do bot).
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
+//! - `GET /api/v1/projetos/:nome/eventos`: SSE com o que muda no projeto (`mensagem`,
+//!   `cartao`, `conversa`, `aviso`, `memoria`).
+//!
+//! O coordenador ([`crate::coordenador`]) acorda quando a pessoa escreve no chat principal
+//! e quando ela responde um cartão. Mensagem da pessoa numa conversa que já parou faz a
+//! conversa voltar a trabalhar.
 //!
 //! Permissões (F16): ler pede só a identidade; escrever no chat, abrir e fechar cartão,
 //! parar e retomar conversa e gravar memória pedem papel que executa; escolher num cartão
@@ -20,6 +30,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -31,6 +42,7 @@ use zylos_empresa::projeto::{
 };
 use zylos_empresa::{Loja, Situacao, Tarefa};
 
+use crate::coordenador::{self, Projeto};
 use crate::empresas_api::{erro, mes, nao_achou, resposta_erro, sem_permissao, Erro};
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::Identidade;
@@ -43,6 +55,19 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos", get(get_lista))
         .route("/projetos/:nome", get(get_projeto))
         .route("/projetos/:nome/chat", get(get_chat).post(post_chat))
+        .route("/projetos/:nome/biblioteca", get(get_biblioteca))
+        .route("/projetos/:nome/artefatos", get(get_artefatos))
+        .route("/projetos/:nome/artefatos/:slug", get(get_artefato))
+        .route(
+            "/projetos/:nome/artefatos/:slug/comentarios",
+            post(post_comentario),
+        )
+        .route(
+            "/projetos/:nome/biblioteca/*caminho",
+            get(get_arquivo_biblioteca),
+        )
+        .route("/projetos/:nome/chat/:id/reagir", post(post_reagir))
+        .route("/projetos/:nome/chat/:id/editar", post(post_editar))
         .route(
             "/projetos/:nome/cartoes",
             get(get_cartoes).post(post_cartao),
@@ -51,12 +76,25 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos/:nome/cartoes/:id/fechar", post(post_fechar))
         .route("/projetos/:nome/conversas/:id/parar", post(post_parar))
         .route("/projetos/:nome/conversas/:id/retomar", post(post_retomar))
+        .route("/projetos/:nome/conversas/:id/exportar", get(get_exportar))
+        .route("/projetos/:nome/conversas/importar", post(post_importar))
+        .route(
+            "/projetos/:nome/conversas/:id/renomear",
+            post(post_renomear),
+        )
+        .route("/projetos/:nome/conversas/:id/voltar", post(post_voltar))
+        .route("/projetos/:nome/conversas/:id/ajustar", post(post_ajustar))
+        .route(
+            "/projetos/:nome/conversas/:id/concluir",
+            post(post_concluir),
+        )
         .route("/projetos/:nome/memoria", get(get_memoria))
         .route(
             "/projetos/:nome/memoria/:assunto",
             get(get_assunto).put(put_assunto).delete(delete_assunto),
         )
         .route("/projetos/:nome/presenca", post(post_presenca))
+        .route("/projetos/:nome/eventos", get(get_eventos))
 }
 
 fn ok(v: Value) -> Response {
@@ -84,7 +122,8 @@ fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, Option<Vec<ItemCheckli
     let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
         return (false, None);
     };
-    let Ok(e) = entrada.execucao.lock() else {
+    // A vista da árvore: um subagente esperando alguém conta como esperando (B7).
+    let Some(e) = crate::execucoes_api::vista_da_arvore(st, &entrada) else {
         return (false, None);
     };
     let checklist = (!e.plano.is_empty()).then(|| {
@@ -119,6 +158,12 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
         "erro": t.erro,
         "custo_usd": t.custo_usd,
         "lembrar_em": t.lembrar_em,
+        "pr": t.pr,
+        "worktree": t.worktree.as_ref().map(|w| json!({"ramo": w.ramo, "pasta": w.pasta})),
+        "aparelho": t.aparelho,
+        "revisa": t.revisa,
+        "modelo": t.modelo,
+        "esforco": t.esforco,
         "atualizada_em": t.atualizada_em,
     })
 }
@@ -191,10 +236,38 @@ async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Respon
     ok(json!({"projetos": v}))
 }
 
+/// Filtro da lista de conversas (42.15). Sem nada vêm todas; `concluidas=false` esconde as
+/// concluídas e `estado` (vários separados por vírgula) fica só com esses estados.
+#[derive(Deserialize, Default)]
+struct FiltroConversas {
+    estado: Option<String>,
+    concluidas: Option<bool>,
+}
+
+fn filtrar_conversas(cs: &[Value], f: &FiltroConversas) -> Vec<Value> {
+    let estados: Vec<&str> = f
+        .estado
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        .collect();
+    cs.iter()
+        .filter(|c| {
+            let e = c["estado"].as_str().unwrap_or_default();
+            (f.concluidas != Some(false) || e != "concluida")
+                && (estados.is_empty() || estados.contains(&e))
+        })
+        .cloned()
+        .collect()
+}
+
 async fn get_projeto(
     State(st): State<ExecucoesState>,
     quem: Identidade,
     Path(nome): Path<String>,
+    Query(f): Query<FiltroConversas>,
 ) -> Response {
     let loja = st.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
@@ -205,7 +278,11 @@ async fn get_projeto(
     ok(json!({
         "projeto": e,
         "coordenador": e.chefe_geral().map(|c| c.bot.clone()),
-        "conversas": cs,
+        "conversas": filtrar_conversas(&cs, &f),
+        "deslocamento_min": zylos_empresa::projeto::deslocamento_min(
+            e.fuso.as_deref(),
+            chrono::Utc::now()
+        ),
         "contagem": contagem(&cs),
         "cartoes_abertos": cartoes.abertos(None),
         "memoria": loja.memoria(&nome),
@@ -257,6 +334,65 @@ struct NovaMensagem {
     conversa: Option<u64>,
 }
 
+#[derive(Deserialize)]
+struct NovaReacao {
+    emoji: String,
+    #[serde(default)]
+    tirar: bool,
+}
+
+#[derive(Deserialize)]
+struct Correcao {
+    texto: String,
+    nota: String,
+}
+
+async fn post_reagir(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(p): Json<NovaReacao>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("reagir no chat dos projetos");
+    }
+    let _g = st.empresas.trava.lock().await;
+    let r = loja_com(&st, &quem, &nome).and_then(|_| {
+        let autor = Autor::Pessoa {
+            nome: quem.dono.clone(),
+        };
+        coordenador::reagir(&st, &quem.tenant, &nome, id, &p.emoji, autor, p.tirar)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "reacao-invalida", m))
+    });
+    match r {
+        Ok(m) => ok(json!(m)),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+async fn post_editar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(p): Json<Correcao>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("corrigir mensagens dos projetos");
+    }
+    let _g = st.empresas.trava.lock().await;
+    let r = loja_com(&st, &quem, &nome).and_then(|_| {
+        let autor = Autor::Pessoa {
+            nome: quem.dono.clone(),
+        };
+        coordenador::editar(&st, &quem.tenant, &nome, id, &autor, &p.texto, &p.nota)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "correcao-invalida", m))
+    });
+    match r {
+        Ok(m) => ok(json!(m)),
+        Err(e) => resposta_erro(e),
+    }
+}
+
 async fn post_chat(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -266,6 +402,9 @@ async fn post_chat(
     if !quem.pode_executar() {
         return sem_permissao("escrever no chat dos projetos");
     }
+    // O número da mensagem sai da última linha do chat: sem a trava, duas mensagens ao mesmo
+    // tempo (ou uma mensagem e um cartão) ganhavam o mesmo número.
+    let _g = st.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         if let Some(t) = p.conversa {
             if loja.quadro(&nome).tarefa(t).is_none() {
@@ -279,12 +418,71 @@ async fn post_chat(
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
         };
-        loja.postar(&nome, autor, &p.texto, p.conversa, None)
-            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "mensagem-invalida", m))
+        let m = coordenador::postar(&st, &quem.tenant, &nome, autor, &p.texto, p.conversa, None)
+            .map_err(|m| erro(StatusCode::UNPROCESSABLE_ENTITY, "mensagem-invalida", m))?;
+        // F42 42.4: no chat principal o coordenador marca "recebi" (👀) até a volta dele
+        // terminar. A resposta já leva a reação.
+        if p.conversa.is_none() {
+            if let Ok(com) = coordenador::reagir(
+                &st,
+                &quem.tenant,
+                &nome,
+                m.id,
+                zylos_empresa::projeto::RECEBI,
+                Autor::Coordenador,
+                false,
+            ) {
+                return Ok(com);
+            }
+        }
+        Ok(m)
     });
-    match r {
-        Ok(m) => (StatusCode::CREATED, Json(json!(m))).into_response(),
-        Err(e) => resposta_erro(e),
+    let m = match r {
+        Ok(m) => m,
+        Err(e) => return resposta_erro(e),
+    };
+    // Daqui em diante (zerar a contagem de testes, retomar a conversa) a trava é pega de novo.
+    drop(_g);
+    match p.conversa {
+        // No chat principal: o coordenador acorda com o que a pessoa disse.
+        None => coordenador::acordar(
+            &st,
+            &quem,
+            &nome,
+            format!("{} escreveu no chat: {}", quem.dono, p.texto),
+        ),
+        // Numa conversa trabalhando: entra no próximo passo dela, sem parar (F32 32.11).
+        // Numa conversa que já parou: ela volta a trabalhar com a mensagem.
+        Some(t) => acordar_conversa(&st, &quem, &nome, t, &p.texto).await,
+    }
+    (StatusCode::CREATED, Json(json!(m))).into_response()
+}
+
+/// A pessoa escreveu numa conversa (no chat dela ou num artefato que ela publicou): se ela
+/// está trabalhando, a mensagem entra no próximo passo; se parou, volta a trabalhar com ela.
+async fn acordar_conversa(st: &ExecucoesState, quem: &Identidade, nome: &str, t: u64, texto: &str) {
+    let proj = Projeto::novo(st, quem, nome);
+    if let Err(e) = coordenador::zerar_testes(&proj, t).await {
+        tracing::warn!(conversa = t, erro = %e, "contagem de testes não zerada");
+    }
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let tarefa = loja.quadro(nome).tarefa(t).cloned();
+    if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(st, x)) {
+        coordenador::orientar_conversa(st, x, &format!("{}: {}", quem.dono, texto));
+    }
+    // Uma conversa importada (42.10) ainda não rodou aqui, mas tem o histórico trazido.
+    let parada = tarefa.as_ref().is_some_and(|x| {
+        (x.execucao_id.is_some() || loja.historico_importado(nome, t).is_some())
+            && !coordenador::rodando(st, x)
+    });
+    if parada && tokio::runtime::Handle::try_current().is_ok() {
+        let proj = Projeto::novo(st, quem, nome);
+        let texto = texto.to_string();
+        tokio::spawn(async move {
+            if let Err(e) = coordenador::retomar_com_mensagem(&proj, t, &texto).await {
+                tracing::warn!(conversa = t, erro = %e, "conversa não retomada");
+            }
+        });
     }
 }
 
@@ -338,8 +536,6 @@ async fn post_cartao(
         }
     }
     let mut cs = loja.cartoes(&nome);
-    let pergunta = c.pergunta.clone();
-    let tarefa = c.tarefa;
     let id = match cs.abrir(c) {
         Ok(id) => id,
         Err(m) => {
@@ -349,8 +545,10 @@ async fn post_cartao(
     if let Err(m) = loja.gravar_cartoes(&nome, &cs) {
         return resposta_erro(gravacao(m));
     }
-    // O cartão aparece no chat (principal ou da conversa) para a pessoa responder.
-    let _ = loja.postar(&nome, Autor::Sistema, &pergunta, tarefa, Some(id));
+    drop(_g);
+    if let Some(c) = cs.cartao(id) {
+        coordenador::cartao_aberto(&st, &quem, &nome, c);
+    }
     (StatusCode::CREATED, Json(json!(cs.cartao(id)))).into_response()
 }
 
@@ -365,29 +563,155 @@ async fn post_escolher(
     Path((nome, id)): Path<(String, u64)>,
     Json(p): Json<Escolha>,
 ) -> Response {
-    let loja = match loja_com(&st, &quem, &nome) {
-        Ok(l) => l,
-        Err(e) => return resposta_erro(e),
-    };
+    if let Err(e) = loja_com(&st, &quem, &nome) {
+        return resposta_erro(e);
+    }
     if !quem.pode_aprovar() {
         return sem_permissao("escolher nos cartões");
     }
-    let _g = st.empresas.trava.lock().await;
-    let mut cs = loja.cartoes(&nome);
-    let pessoa = Autor::Pessoa {
-        nome: quem.dono.clone(),
+    match responder_cartao(&st, &quem, &nome, id, RespostaCartao::Escolher(p.opcao)).await {
+        Ok(c) => ok(json!(c)),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// Como a pessoa respondeu um cartão.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum RespostaCartao {
+    /// A pessoa escolheu a opção (no cockpit, na caixa ou no Telegram).
+    Escolher(usize),
+    /// O coordenador fechou: com a opção que a pessoa deu em palavras, ou retirado.
+    Fechar(Option<usize>),
+}
+
+/// Responde o cartão `id`, grava, avisa o SSE, acorda o coordenador, leva a escolha à
+/// conversa e fecha o pedido na caixa única. É o caminho de toda resposta (31.5).
+pub(crate) async fn responder_cartao(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    id: u64,
+    r: RespostaCartao,
+) -> Result<zylos_empresa::projeto::Cartao, Erro> {
+    let loja = loja_com(st, quem, nome)?;
+    let g = st.empresas.trava.lock().await;
+    let mut cs = loja.cartoes(nome);
+    let feito = match r {
+        RespostaCartao::Escolher(o) => cs.escolher(
+            id,
+            o,
+            &Autor::Pessoa {
+                nome: quem.dono.clone(),
+            },
+        ),
+        RespostaCartao::Fechar(o) => cs.fechar(id, o, &quem.dono),
     };
-    if let Err(m) = cs.escolher(id, p.opcao, &pessoa) {
+    if let Err(m) = feito {
         let s = if cs.cartao(id).is_none() {
             StatusCode::NOT_FOUND
         } else {
             StatusCode::CONFLICT
         };
-        return resposta_erro(erro(s, "cartao-nao-escolhido", m));
+        let codigo = match r {
+            RespostaCartao::Escolher(_) => "cartao-nao-escolhido",
+            RespostaCartao::Fechar(_) => "cartao-nao-fechado",
+        };
+        return Err(erro(s, codigo, m));
     }
-    match loja.gravar_cartoes(&nome, &cs) {
-        Ok(()) => ok(json!(cs.cartao(id))),
-        Err(m) => resposta_erro(gravacao(m)),
+    loja.gravar_cartoes(nome, &cs).map_err(gravacao)?;
+    drop(g);
+    let c = cs.cartao(id).cloned().ok_or_else(|| {
+        erro(
+            StatusCode::NOT_FOUND,
+            "cartao-inexistente",
+            format!("não há o cartão {id}"),
+        )
+    })?;
+    respondido(st, quem, nome, Some(&c));
+    Ok(c)
+}
+
+/// Um cartão foi respondido (ou retirado): avisa o SSE e acorda o coordenador.
+fn respondido(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    c: Option<&zylos_empresa::projeto::Cartao>,
+) {
+    let Some(c) = c else {
+        return;
+    };
+    coordenador::publicar(st, &quem.tenant, nome, "cartao", json!(c));
+    aplicar_proposta_de_memoria(st, quem, nome, c);
+    let motivo = match c.opcao_em_vigor().and_then(|i| c.opcoes.get(i)) {
+        Some(o) => format!(
+            "{} escolheu \"{}\" no cartão #{} ({})",
+            quem.dono, o.rotulo, c.id, c.pergunta
+        ),
+        None => format!("O cartão #{} ({}) foi retirado", c.id, c.pergunta),
+    };
+    coordenador::acordar(st, quem, nome, motivo);
+    if tokio::runtime::Handle::try_current().is_err() {
+        return;
+    }
+    if let Some(p) = st.caixa.clone() {
+        let (tenant, nome, id, escolhido) = (
+            quem.tenant.clone(),
+            nome.to_string(),
+            c.id,
+            c.opcao_em_vigor().is_some(),
+        );
+        tokio::spawn(async move { p.cartao_respondido(&tenant, &nome, id, escolhido).await });
+    }
+    if c.tarefa.is_some() {
+        let (st, quem, nome, c) = (st.clone(), quem.clone(), nome.to_string(), c.clone());
+        tokio::spawn(async move {
+            coordenador::escolha_para_a_conversa(&st, &quem, &nome, &c).await;
+        });
+    }
+}
+
+/// O cartão era uma proposta do curador de memória (32.6): "Aplicar" grava o texto novo
+/// (guardando o anterior); qualquer resposta tira a proposta da fila.
+fn aplicar_proposta_de_memoria(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    nome: &str,
+    c: &zylos_empresa::projeto::Cartao,
+) {
+    let loja = st.empresas.do_tenant(&quem.tenant);
+    let mut v = loja.propostas_memoria(nome);
+    let Some(i) = v.iter().position(|p| p.cartao == c.id) else {
+        return;
+    };
+    let proposta = v.remove(i);
+    let _ = loja.gravar_propostas_memoria(nome, &v);
+    if c.opcao_em_vigor() == Some(0) {
+        match loja.aplicar_memoria(nome, &proposta.assunto, &proposta.conteudo) {
+            Ok(()) => coordenador::publicar(
+                st,
+                &quem.tenant,
+                nome,
+                "memoria",
+                json!({"assunto": proposta.assunto}),
+            ),
+            Err(m) => {
+                tracing::warn!(erro = %m, "proposta de memória não aplicada");
+                // A proposta já saiu da fila com o cartão: a pessoa precisa ver que não entrou.
+                let _ = coordenador::postar(
+                    st,
+                    &quem.tenant,
+                    nome,
+                    Autor::Sistema,
+                    &format!(
+                        "A memória \"{}\" não foi gravada ({m}); peça ao coordenador para propor de novo.",
+                        proposta.assunto
+                    ),
+                    None,
+                    None,
+                );
+            }
+        }
     }
 }
 
@@ -407,24 +731,10 @@ async fn post_fechar(
     if !quem.pode_executar() {
         return sem_permissao("fechar cartões");
     }
-    let loja = match loja_com(&st, &quem, &nome) {
-        Ok(l) => l,
-        Err(e) => return resposta_erro(e),
-    };
     let opcao = corpo.and_then(|c| c.0.opcao);
-    let _g = st.empresas.trava.lock().await;
-    let mut cs = loja.cartoes(&nome);
-    if let Err(m) = cs.fechar(id, opcao, &quem.dono) {
-        let s = if cs.cartao(id).is_none() {
-            StatusCode::NOT_FOUND
-        } else {
-            StatusCode::CONFLICT
-        };
-        return resposta_erro(erro(s, "cartao-nao-fechado", m));
-    }
-    match loja.gravar_cartoes(&nome, &cs) {
-        Ok(()) => ok(json!(cs.cartao(id))),
-        Err(m) => resposta_erro(gravacao(m)),
+    match responder_cartao(&st, &quem, &nome, id, RespostaCartao::Fechar(opcao)).await {
+        Ok(c) => ok(json!(c)),
+        Err(e) => resposta_erro(e),
     }
 }
 
@@ -497,7 +807,9 @@ async fn mudar_conversa(
         .filter_map(|c| c.tarefa)
         .collect();
     let t = q.tarefa(id).cloned().unwrap_or(t);
-    Ok(conversa_json(st, &t, &abertos))
+    let v = conversa_json(st, &t, &abertos);
+    coordenador::publicar(st, &quem.tenant, nome, "conversa", v.clone());
+    Ok(v)
 }
 
 async fn post_parar(
@@ -528,6 +840,412 @@ async fn post_retomar(
         Ok(v) => ok(v),
         Err(e) => resposta_erro(e),
     }
+}
+
+/// F42 42.10: a conversa inteira (tarefa, chat e histórico da última execução) para levar a
+/// outra máquina.
+async fn get_exportar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("exportar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let Some(t) = loja.quadro(&nome).tarefa(id).cloned() else {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    };
+    let executada = coordenador::historico_da_execucao(&st, &t);
+    let historico = if executada.is_empty() {
+        loja.historico_importado(&nome, id).unwrap_or(Value::Null)
+    } else {
+        serde_json::to_value(executada).unwrap_or(Value::Null)
+    };
+    match loja.exportar_conversa(&nome, id, historico) {
+        Ok(x) => ok(json!(x)),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "exportacao-invalida",
+            m,
+        )),
+    }
+}
+
+/// F42 42.10: traz uma conversa exportada; ela fica parada e continua do mesmo ponto quando
+/// receber uma mensagem.
+async fn post_importar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+    Json(x): Json<zylos_empresa::projeto::ConversaExportada>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("importar conversas");
+    }
+    let _g = st.empresas.trava.lock().await;
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    match loja.importar_conversa(&nome, &x) {
+        Ok(novo) => (StatusCode::CREATED, Json(json!({"id": novo}))).into_response(),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "importacao-invalida",
+            m,
+        )),
+    }
+}
+
+/// F42 42.14: os artefatos publicados no projeto, com os comentários.
+async fn get_artefatos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(loja) => ok(json!({"artefatos": loja.artefatos(&nome)})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// A política da página de um artefato: roda isolada (origem opaca, sem cookies nem acesso ao
+/// gateway), sem buscar nada fora da própria página.
+const CSP_ARTEFATO: &str = "sandbox allow-scripts allow-popups; default-src 'none'; \
+     script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; \
+     media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'";
+
+async fn get_artefato(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, slug)): Path<(String, String)>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let Some(html) = loja.html_do_artefato(&nome, &slug) else {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "artefato-inexistente",
+            format!("não há o artefato {slug}"),
+        ));
+    };
+    (
+        [
+            (axum::http::header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (axum::http::header::CONTENT_SECURITY_POLICY, CSP_ARTEFATO),
+            (axum::http::header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (axum::http::header::REFERRER_POLICY, "no-referrer"),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct NovoComentario {
+    texto: String,
+}
+
+/// Comentário da pessoa num artefato: fica guardado e acorda quem publicou (a conversa ou o
+/// coordenador).
+async fn post_comentario(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, slug)): Path<(String, String)>,
+    Json(c): Json<NovoComentario>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("comentar artefatos");
+    }
+    let g = st.empresas.trava.lock().await;
+    let r = loja_com(&st, &quem, &nome).and_then(|loja| {
+        let autor = Autor::Pessoa {
+            nome: quem.dono.clone(),
+        };
+        let (artefato, comentario) = loja
+            .comentar_artefato(&nome, &slug, autor.clone(), &c.texto)
+            .map_err(|m| {
+                if loja.artefato(&nome, &slug).is_none() {
+                    erro(StatusCode::NOT_FOUND, "artefato-inexistente", m)
+                } else {
+                    erro(StatusCode::UNPROCESSABLE_ENTITY, "comentario-invalido", m)
+                }
+            })?;
+        // Aparece no chat de quem publicou, para a conversa ver e a pessoa achar depois.
+        let texto = format!(
+            "Comentário no artefato \"{}\" (versão {}): {}",
+            artefato.titulo, comentario.versao, comentario.texto
+        );
+        let tarefa = artefato
+            .tarefa
+            .filter(|t| loja.quadro(&nome).tarefa(*t).is_some());
+        // O comentário já está guardado: se o chat falhar, ele continua valendo e quem
+        // publicou é acordado do mesmo jeito.
+        if let Err(m) = coordenador::postar(&st, &quem.tenant, &nome, autor, &texto, tarefa, None) {
+            tracing::warn!(projeto = %nome, artefato = %slug, erro = %m, "comentário fora do chat");
+        }
+        Ok((comentario, tarefa, texto))
+    });
+    drop(g);
+    let (com, tarefa, texto) = match r {
+        Ok(x) => x,
+        Err(e) => return resposta_erro(e),
+    };
+    match tarefa {
+        Some(t) => acordar_conversa(&st, &quem, &nome, t, &texto).await,
+        None => coordenador::acordar(
+            &st,
+            &quem,
+            &nome,
+            format!("{} escreveu: {texto}", quem.dono),
+        ),
+    }
+    (StatusCode::CREATED, Json(json!(com))).into_response()
+}
+
+/// F42 42.7: os arquivos da biblioteca do projeto.
+async fn get_biblioteca(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    match loja_com(&st, &quem, &nome) {
+        Ok(loja) => ok(json!({"arquivos": loja.biblioteca(&nome)})),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// O tipo com que um anexo é servido. HTML e SVG nunca vão como página (texto puro e imagem
+/// com `nosniff`), para um anexo não rodar script no cockpit.
+fn tipo_do_anexo(caminho: &str) -> &'static str {
+    let ext = caminho
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "md" | "txt" | "csv" | "json" | "log" | "html" | "htm" | "svg" | "rs" | "toml" => {
+            "text/plain; charset=utf-8"
+        }
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+async fn get_arquivo_biblioteca(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, caminho)): Path<(String, String)>,
+) -> Response {
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let nao_ha = || {
+        resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "anexo-inexistente",
+            format!("não há o anexo {caminho}"),
+        ))
+    };
+    let Some(arquivo) = loja.arquivo_da_biblioteca(&nome, &caminho) else {
+        return nao_ha();
+    };
+    let Ok(bytes) = tokio::fs::read(&arquivo).await else {
+        return nao_ha();
+    };
+    let nome_arquivo = caminho.rsplit('/').next().unwrap_or("anexo");
+    let disposition = format!(
+        "inline; filename=\"{}\"",
+        nome_arquivo.replace(['"', '\\', '\r', '\n'], "_")
+    );
+    (
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                tipo_do_anexo(&caminho).to_string(),
+            ),
+            (
+                axum::http::header::X_CONTENT_TYPE_OPTIONS,
+                "nosniff".to_string(),
+            ),
+            (axum::http::header::CONTENT_DISPOSITION, disposition),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct Renomear {
+    titulo: String,
+}
+
+async fn post_renomear(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(r): Json<Renomear>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("renomear conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    if loja.quadro(&nome).tarefa(id).is_none() {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::renomear_conversa(&p, id, &r.titulo).await {
+        Ok(t) => ok(json!({"id": t.id, "titulo": t.titulo})),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "titulo-invalido", m)),
+    }
+}
+
+/// Troca o modelo ou o esforço da conversa (vale na próxima execução dela).
+async fn post_ajustar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(v): Json<Value>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("ajustar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    if loja.quadro(&nome).tarefa(id).is_none() {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::ajustar_conversa(&p, id, coordenador::AjusteConversa::dos_argumentos(&v))
+        .await
+    {
+        Ok(t) => ok(json!({"id": t.id, "modelo": t.modelo, "esforco": t.esforco})),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "ajuste-invalido", m)),
+    }
+}
+
+#[derive(Deserialize)]
+struct Voltar {
+    passo: u32,
+    #[serde(default)]
+    mensagem: Option<String>,
+}
+
+/// Volta a conversa a um checkpoint (um passo da execução dela) e continua dali.
+async fn post_voltar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+    Json(v): Json<Voltar>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("voltar conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let Some(t) = loja.quadro(&nome).tarefa(id).cloned() else {
+        return resposta_erro(erro(
+            StatusCode::NOT_FOUND,
+            "conversa-inexistente",
+            format!("não há a conversa {id}"),
+        ));
+    };
+    if coordenador::rodando(&st, &t) {
+        return resposta_erro(erro(
+            StatusCode::CONFLICT,
+            "conversa-trabalhando",
+            format!("a conversa {id} ainda está trabalhando; pare antes"),
+        ));
+    }
+    let p = coordenador::Projeto::novo(&st, &quem, &nome);
+    match coordenador::voltar_conversa(&p, id, v.passo, v.mensagem).await {
+        Ok(t) => (
+            StatusCode::ACCEPTED,
+            Json(json!({"id": t.id, "execucao_id": t.execucao_id})),
+        )
+            .into_response(),
+        Err(m) => resposta_erro(erro(StatusCode::UNPROCESSABLE_ENTITY, "nao-voltou", m)),
+    }
+}
+
+/// Resolve a conversa: o trabalho dela acabou (a pessoa aprovou o resultado).
+async fn post_concluir(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, id)): Path<(String, u64)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("concluir conversas");
+    }
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let v = {
+        let _g = st.empresas.trava.lock().await;
+        let mut q = loja.quadro(&nome);
+        let Some(t) = q.tarefa(id).cloned() else {
+            return resposta_erro(erro(
+                StatusCode::NOT_FOUND,
+                "conversa-inexistente",
+                format!("não há a conversa {id}"),
+            ));
+        };
+        if coordenador::rodando(&st, &t) {
+            return resposta_erro(erro(
+                StatusCode::CONFLICT,
+                "conversa-trabalhando",
+                format!("a conversa {id} ainda está trabalhando"),
+            ));
+        }
+        q.mudar(id, Situacao::Feita);
+        if let Some(x) = q.tarefa_mut(id) {
+            x.lembrar_em = None;
+        }
+        if let Err(m) = loja.gravar_quadro(&nome, &q) {
+            return resposta_erro(gravacao(m));
+        }
+        let abertos: Vec<u64> = loja
+            .cartoes(&nome)
+            .abertos(None)
+            .iter()
+            .filter_map(|c| c.tarefa)
+            .collect();
+        conversa_json(&st, &q.tarefa(id).cloned().unwrap_or(t), &abertos)
+    };
+    coordenador::limpar_copia(&st, &quem.tenant, &nome, id).await;
+    coordenador::publicar(&st, &quem.tenant, &nome, "conversa", v.clone());
+    ok(v)
 }
 
 async fn get_memoria(
@@ -646,4 +1364,33 @@ pub fn pessoa_presente(st: &ExecucoesState, quem: &Identidade, nome: &str) -> bo
         .get(&chave_presenca(quem, nome))
         .map(|v| *v.value());
     !esta_fora(u, chrono::Utc::now(), MINUTOS_FORA)
+}
+
+async fn get_eventos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    if let Err(e) = loja_com(&st, &quem, &nome) {
+        return resposta_erro(e);
+    }
+    let mut rx = coordenador::assinar(&st, &quem.tenant, &nome);
+    let fluxo = async_stream::stream! {
+        loop {
+            match rx.recv().await {
+                Ok(v) => {
+                    let tipo = v["tipo"].as_str().unwrap_or("evento").to_string();
+                    yield Ok::<_, std::convert::Infallible>(
+                        Event::default().event(tipo).data(v["dados"].to_string()),
+                    );
+                }
+                // Quem ficou para trás perde os mais velhos e segue (o GET dá o estado).
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+    Sse::new(fluxo)
+        .keep_alive(KeepAlive::default())
+        .into_response()
 }

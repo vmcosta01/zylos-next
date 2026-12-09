@@ -131,12 +131,19 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
     let frio = medir_interativo(s, "document.querySelector('.shell-layout')")
         .await
         .context("o cockpit não montou")?;
-    // Com o modo avançado, as abas experimentais também aparecem na barra (F23.3).
+    // Com todas as áreas da lateral abertas, cada tela fica a um clique (as experimentais
+    // também, com a marca "beta").
+    let areas: Vec<Value> = zylos_cockpit::tabs::Area::ALL
+        .iter()
+        .map(|a| json!(zylos_cockpit::components::collapsible_sidebar::chave_area_aberta(*a)))
+        .collect();
     s.script(
-        "localStorage.setItem(arguments[0], '1'); localStorage.setItem(arguments[1], 'true');",
+        "localStorage.setItem(arguments[0], '1'); localStorage.setItem(arguments[1], 'true');
+         for (const k of arguments[2]) localStorage.setItem(k, 'true');",
         vec![
             json!(zylos_cockpit::components::assistente_inicial::CHAVE_FEITO),
             json!(zylos_cockpit::tabs::CHAVE_MODO_AVANCADO),
+            json!(areas),
         ],
     )
     .await?;
@@ -296,6 +303,11 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
 /// Quanto tempo o cockpit fica parado no Chat no fim, procurando consultas que vazaram.
 const TEMPO_PARADO: Duration = Duration::from_secs(12);
 
+/// Consultas do próprio app, não de uma aba: valem em qualquer tela.
+/// `GET /api/v1/bots` é a reconciliação da lista de bots a cada 30 s (`provide_chat`); cair ou
+/// não dentro da janela parada depende só de quanto tempo levou a volta pelas abas.
+const GLOBAIS: &[&str] = &["GET /api/v1/bots"];
+
 /// Depois de passar por todas as abas, volta ao Chat e fica parado: só podem aparecer as
 /// rotas que o próprio Chat consulta. Outra rota é um painel fechado que continuou
 /// consultando o gateway (laço sem limpeza, F23.5).
@@ -315,7 +327,9 @@ async fn parado(s: &Sessao, gateway: &str) -> Result<Aba> {
     let mut vazadas: Vec<String> = depois
         .iter()
         .map(rota_sem_query)
-        .filter(|r| !r.contains("/api/v1/events") && !do_chat.contains(r))
+        .filter(|r| {
+            !r.contains("/api/v1/events") && !GLOBAIS.contains(&r.as_str()) && !do_chat.contains(r)
+        })
         .collect();
     vazadas.sort();
     vazadas.dedup();
@@ -597,6 +611,43 @@ async fn jornadas(
         erros.push(format!("rastro: {e}"));
     }
 
+    // F14.8: o livro de evidências com dados de verdade. A execução do `rastro` chamou a
+    // calculadora, e cada chamada de ferramenta vira uma entrada assinada. A tela mostra a
+    // entrada, "Verificar cadeia" diz que está íntegra e "Exportar JSONL" oferece o download.
+    let livro = async {
+        abrir_aba(s, "tab-evidence-ledger").await?;
+        s.esperar(
+            ".evidence-ledger-panel .timeline-step",
+            Duration::from_secs(15),
+        )
+        .await?;
+        esperar_texto(s, "matematica", Duration::from_secs(5)).await?;
+        clicar_botao(s, "Verificar cadeia").await?;
+        s.esperar(
+            ".evidence-ledger-panel .success-banner",
+            Duration::from_secs(10),
+        )
+        .await?;
+        esperar_texto(s, "Cadeia íntegra", Duration::from_secs(5)).await?;
+        clicar_botao(s, "Exportar JSONL").await?;
+        s.esperar(
+            ".evidence-ledger-panel a[download='evidencias.jsonl']",
+            Duration::from_secs(10),
+        )
+        .await?;
+        let _ = std::fs::write(saida.join("livro.png"), s.tela().await.unwrap_or_default());
+        if let Some(axe) = axe {
+            let v = acessibilidade(s, axe).await?;
+            if !v.is_empty() {
+                bail!("{}", v.join("; "));
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    };
+    if let Err(e) = livro.await {
+        erros.push(format!("livro: {e}"));
+    }
+
     // F23.8: trocar para inglês em Preferências recarrega a tela em inglês (módulo principal
     // e o `extras`), e voltar deixa tudo em português de novo.
     let idioma = async {
@@ -606,6 +657,7 @@ async fn jornadas(
                 .script(
                     "const sel = [...document.querySelectorAll('select')].find(x => x.querySelector('option[value=\"en-US\"]'));
                      if (!sel) return false;
+                     window.__zylosAntesDaTroca = true;
                      sel.value = arguments[0];
                      sel.dispatchEvent(new Event('change', {bubbles: true}));
                      return true;",
@@ -615,10 +667,24 @@ async fn jornadas(
             if ok != json!(true) {
                 bail!("não achei a escolha de idioma");
             }
-            // A troca recarrega a página.
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            s.esperar(".sidebar-groups", Duration::from_secs(30))
-                .await?;
+            // A troca recarrega a página: a marca some quando a página nova carrega, sem espera fixa.
+            let fim = std::time::Instant::now() + Duration::from_secs(30);
+            loop {
+                let pronto = s
+                    .script(
+                        "return !window.__zylosAntesDaTroca && !!document.querySelector('.sidebar-groups');",
+                        vec![],
+                    )
+                    .await
+                    .unwrap_or(json!(false));
+                if pronto == json!(true) {
+                    break;
+                }
+                if std::time::Instant::now() >= fim {
+                    bail!("a página não recarregou depois da troca de idioma");
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
             Ok::<(), anyhow::Error>(())
         };
         trocar("en-US").await?;

@@ -24,6 +24,7 @@
 //!     [--versao-nova <x.y.z>] [--driver-nativo <msedgedriver>] [--pasta <dir>] [--relatorio <md>]
 //! ```
 
+mod celular;
 mod driver;
 mod janela;
 mod modelo;
@@ -104,6 +105,20 @@ impl Pastas {
             (
                 "WEBVIEW2_USER_DATA_FOLDER".to_string(),
                 texto(&self.raiz.join("webview2")),
+            ),
+            // 29.B6: a porta do celular (desligada até a chave) só no loopback e com o
+            // certificado na pasta do teste.
+            (
+                "ZYLOS_CELULAR_ENDERECO".to_string(),
+                PORTA_CELULAR.to_string(),
+            ),
+            (
+                "ZYLOS_CELULAR_ENDERECOS".to_string(),
+                "127.0.0.1".to_string(),
+            ),
+            (
+                "ZYLOS_CELULAR_DIR".to_string(),
+                texto(&self.raiz.join("celular")),
             ),
         ];
         v.extend(extra.iter().map(|(k, x)| (k.to_string(), x.clone())));
@@ -282,10 +297,9 @@ async fn primeira_vez(
     exigir_aprovacao(&pastas.bots.join(pastas.bot()?).join("bot.toml"))?;
     perguntar(c, "Agora quanto é 2 + 3?").await?;
     esperar(c, ".approval-card", Duration::from_secs(60)).await?;
-    esperar(c, ".approval-card .btn-primary", Duration::from_secs(5))
-        .await?
-        .click()
-        .await?;
+    // Pela página: a barra fixa do chat (com o seletor de modelo do F37.23) pode ficar por
+    // cima do cartão, e aí o clique do WebDriver é recusado.
+    clicar(c, ".approval-card .btn-primary", Duration::from_secs(5)).await?;
     esperar_texto(c, ".chat-messages", "Dá 5.", Duration::from_secs(60)).await?;
 
     // O X esconde na bandeja e o gateway continua.
@@ -296,10 +310,13 @@ async fn primeira_vez(
     }
     let bandeja = if janela::SUPORTADO {
         janela::fechar(app_pid)?;
-        tokio::time::sleep(Duration::from_secs(3)).await;
-        if janela::visivel(app_pid) != Some(false) {
-            bail!("a janela continuou na tela depois do X");
-        }
+        esperar_ate(
+            "a janela continuou na tela depois do X",
+            Duration::from_secs(10),
+            Duration::from_millis(100),
+            || janela::visivel(app_pid) == Some(false),
+        )
+        .await?;
         if !processos::vivo(app_pid) || !gateways.iter().all(|p| processos::vivo(*p)) {
             bail!("fechar a janela derrubou o app ou o gateway");
         }
@@ -338,7 +355,29 @@ fn exigir_aprovacao(arquivo: &Path) -> Result<()> {
     Ok(())
 }
 
-async fn queda(c: &Client, medidas: &mut Medidas, t0: Instant) -> Result<String> {
+/// Espera `cond()` virar verdade (consulta a cada `passo`); `Err` com `o_que` depois do prazo.
+async fn esperar_ate(
+    o_que: &str,
+    prazo: Duration,
+    passo: Duration,
+    mut cond: impl FnMut() -> bool,
+) -> Result<()> {
+    let inicio = Instant::now();
+    while !cond() {
+        if inicio.elapsed() >= prazo {
+            bail!("{o_que}");
+        }
+        tokio::time::sleep(passo).await;
+    }
+    Ok(())
+}
+
+async fn queda(
+    c: &Client,
+    medidas: &mut Medidas,
+    modelo: &modelo::Contagem,
+    t0: Instant,
+) -> Result<String> {
     esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
     medidas.partida_ate_chat = Some(t0.elapsed());
     if existe(c, "[data-teste=assistente]").await {
@@ -346,7 +385,10 @@ async fn queda(c: &Client, medidas: &mut Medidas, t0: Instant) -> Result<String>
     }
     let antes = processos::esperar_novo(processos::GATEWAY, &[], Duration::from_secs(30)).await?;
     perguntar(c, "Por favor demore 12 e responda").await?;
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    // Só derruba o gateway quando o pedido lento já chegou ao provedor (antes: espera fixa de 4 s).
+    modelo
+        .esperar_resposta_lenta(Duration::from_secs(30))
+        .await?;
     if !processos::matar(antes) {
         bail!("não deu para matar o gateway {antes}");
     }
@@ -1054,21 +1096,54 @@ async fn clicar(c: &Client, css: &str, tempo: Duration) -> Result<()> {
     Ok(())
 }
 
-/// Centro do campo do chat na tela, em pixels de verdade.
+/// Ponto da tela, em pixels de verdade, onde soltar o arquivo no chat.
+///
+/// A conversa aceita o arquivo em qualquer ponto da janela; o preferido é o centro do campo.
+/// Mas uma notificação do Windows (a do 19.B4, por exemplo) pode estar por cima desse ponto
+/// no canto de baixo da tela do runner, e aí quem recusa o arrasto é ela. Então confere com o
+/// `WindowFromPoint` que o ponto é mesmo da janela do app e, se não for, tenta outros pontos
+/// da conversa, mais para cima e para a esquerda.
 async fn ponto_do_campo(c: &Client, janela: usize) -> Result<(i32, i32)> {
     let v = js(
         c,
-        "const r = document.querySelector('.chat-textarea').getBoundingClientRect(); \
-         return [r.left + r.width / 2, r.top + r.height / 2, window.devicePixelRatio];",
+        "const t = document.querySelector('.chat-textarea').getBoundingClientRect(); \
+         const a = (document.querySelector('.chat2') || document.body).getBoundingClientRect(); \
+         const p = [[t.left + t.width / 2, t.top + t.height / 2], \
+                    [t.left + t.width * 0.2, t.top + t.height / 2], \
+                    [a.left + a.width / 2, a.top + a.height * 0.25], \
+                    [a.left + a.width * 0.2, a.top + a.height * 0.4], \
+                    [a.left + a.width * 0.2, a.top + a.height * 0.15]]; \
+         return { p, dpr: window.devicePixelRatio };",
     )
     .await?;
-    let n = |i: usize| v[i].as_f64().context("a página não deu a posição do campo");
-    let (cx, cy, dpr) = (n(0)?, n(1)?, n(2)?);
+    let dpr = v["dpr"]
+        .as_f64()
+        .context("a página não deu o devicePixelRatio")?;
     let (ox, oy) = nativo::origem(janela).context("sem a posição da janela do app")?;
-    Ok((
-        ox + (cx * dpr).round() as i32,
-        oy + (cy * dpr).round() as i32,
-    ))
+    let pontos: Vec<(i32, i32)> = v["p"]
+        .as_array()
+        .context("a página não deu a posição do campo")?
+        .iter()
+        .filter_map(|p| Some((p[0].as_f64()?, p[1].as_f64()?)))
+        .map(|(x, y)| (ox + (x * dpr).round() as i32, oy + (y * dpr).round() as i32))
+        .collect();
+    let primeiro = *pontos
+        .first()
+        .context("a página não deu a posição do campo")?;
+    if !janela::SUPORTADO {
+        return Ok(primeiro);
+    }
+    for &(x, y) in &pontos {
+        match janela::no_ponto(x, y) {
+            Some((raiz, _, _)) if raiz == janela => return Ok((x, y)),
+            Some((_, dono, titulo)) => {
+                let nome = processos::nome(dono).unwrap_or_default();
+                eprintln!("(em ({x}, {y}) está {nome} \"{titulo}\", não o app; outro ponto)");
+            }
+            None => eprintln!("(nenhuma janela em ({x}, {y}))"),
+        }
+    }
+    Ok(primeiro)
 }
 
 /// Arrasta `caminho` para o campo do chat e solta (numa linha à parte: o OLE bloqueia).
@@ -1233,6 +1308,120 @@ async fn pasta_pelo_dialogo(c: &Client, pastas: &Pastas, app: &Path) -> Result<S
     }
     Ok(format!(
         "o diálogo nativo escolheu {escolhido}; \"Ligar\" escreveu o [espaco] no bot.toml de {bot} e \"Desligar\" tirou"
+    ))
+}
+
+/// Onde a porta do celular escuta no E2E.
+const PORTA_CELULAR: &str = "127.0.0.1:39181";
+
+/// 29.B6: liga "Permitir acesso do celular", gera o QR, um cliente de teste pareia pela porta
+/// do celular com a impressão fixada, o PC confirma pelo número e o aparelho fica ligado.
+async fn celular_pareia(c: &Client, pastas: &Pastas) -> Result<String> {
+    esperar(c, ".chat-textarea", Duration::from_secs(90)).await?;
+    esperar(c, "body", Duration::from_secs(5))
+        .await?
+        .send_keys("\u{E009},\u{E000}")
+        .await?;
+    clicar(c, "[data-teste=chave-celular]", Duration::from_secs(30)).await?;
+    // A chave reinicia o gateway com a porta; o Parear habilita quando ela ligou.
+    let fim = Instant::now() + Duration::from_secs(120);
+    loop {
+        let v = js(
+            c,
+            "const b = document.querySelector('[data-teste=parear]'); return !!b && !b.disabled;",
+        )
+        .await?;
+        if v.as_bool() == Some(true) {
+            break;
+        }
+        if Instant::now() >= fim {
+            bail!("o botão Parear não habilitou depois de ligar a chave do celular");
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    clicar(c, "[data-teste=parear]", Duration::from_secs(5)).await?;
+    esperar(c, ".qr-svg svg", Duration::from_secs(15)).await?;
+    let codigo = esperar(c, ".qr-code", Duration::from_secs(5))
+        .await?
+        .text()
+        .await?;
+
+    let der = std::fs::read(pastas.raiz.join("celular").join("certificado.der"))
+        .context("o gateway não gravou o certificado do celular")?;
+    let impressao = celular::impressao(&der);
+    let addr: std::net::SocketAddr = PORTA_CELULAR.parse()?;
+    let (st, v) = celular::pedir(
+        addr,
+        &impressao,
+        "POST",
+        "/api/v1/celular/parear",
+        None,
+        Some(&serde_json::json!({"codigo": codigo, "nome": "Celular de teste", "plataforma": "android"})),
+    )
+    .await?;
+    if st != 201 {
+        bail!("parear deu {st}: {v}");
+    }
+    let token = v["token"].as_str().context("sem token")?.to_string();
+    let conferencia = v["conferencia"].as_str().context("sem número")?.to_string();
+    let (st, _) = celular::pedir(
+        addr,
+        &impressao,
+        "GET",
+        "/api/v1/execucoes",
+        Some(&token),
+        None,
+    )
+    .await?;
+    if st != 401 {
+        bail!("pendente acessou /execucoes ({st})");
+    }
+
+    esperar_texto(
+        c,
+        "[data-teste=aparelho-pendente]",
+        &conferencia,
+        Duration::from_secs(30),
+    )
+    .await?;
+    clicar(c, "[data-teste=confirmar]", Duration::from_secs(5)).await?;
+    esperar_texto(
+        c,
+        ".device-list",
+        "Celular de teste",
+        Duration::from_secs(30),
+    )
+    .await?;
+    esperar_texto(c, ".device-list", "Ligado", Duration::from_secs(30)).await?;
+    let (st, v) = celular::pedir(
+        addr,
+        &impressao,
+        "GET",
+        "/api/v1/celular/eu",
+        Some(&token),
+        None,
+    )
+    .await?;
+    if st != 200 || v["estado"] != "ativo" {
+        bail!("depois de confirmar, /celular/eu deu {st}: {v}");
+    }
+    let outra = "0".repeat(64);
+    if celular::pedir(
+        addr,
+        &outra,
+        "GET",
+        "/api/v1/celular/eu",
+        Some(&token),
+        None,
+    )
+    .await
+    .is_ok()
+    {
+        bail!("o cliente aceitou um certificado com outra impressão");
+    }
+    Ok(format!(
+        "chave ligada, QR na tela, o cliente fixado em {}… pareou, o PC confirmou o número {conferencia} e o aparelho ficou ligado",
+        &impressao[..12]
     ))
 }
 
@@ -1431,7 +1620,7 @@ async fn main() -> Result<()> {
         ok
     };
 
-    let _modelo = modelo::subir(modelo::PORTA).await?;
+    let modelo_falso = modelo::subir(modelo::PORTA).await?;
 
     let app = match (&o.instalador, &o.app) {
         (Some(i), _) => {
@@ -1465,13 +1654,14 @@ async fn main() -> Result<()> {
 
         if seguir {
             let m = &mut medidas;
+            let mf = modelo_falso.clone();
             let r = com_sessao(
                 &ev,
                 nativo.as_deref(),
                 &amb,
                 &app,
                 move |c, t0| async move {
-                    let r = queda(&c, m, t0).await;
+                    let r = queda(&c, m, &mf, t0).await;
                     (c, r)
                 },
             )
@@ -1517,6 +1707,14 @@ async fn main() -> Result<()> {
                 })
                 .await;
                 anotar("pasta de trabalho pelo diálogo nativo (19.B8)", r);
+
+                let p = &pastas;
+                let r = com_sessao(&ev, nativo.as_deref(), &amb, &app, move |c, _| async move {
+                    let r = com_prazo(celular_pareia(&c, p)).await;
+                    (c, r)
+                })
+                .await;
+                anotar("celular: chave, QR, pareia e confirma (29.B6)", r);
 
                 let r = pastas.bot().and_then(|bot| {
                     ligar_controle(&pastas.dados, &bot)?;

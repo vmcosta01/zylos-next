@@ -34,6 +34,7 @@ async fn main() {
             CancellationToken::new(),
         )
         .await;
+    zylos_exemplos::gravar_para_portao(&e);
 
     for p in &e.passos {
         println!("passo {} {:?}: {}", p.numero, p.tipo, p.detalhe);

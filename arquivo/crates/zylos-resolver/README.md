@@ -64,7 +64,7 @@ let checkpoint = ResolverCheckpoint {
 
 ## Runbook SOAR
 
-[`dag-execution.runbook.yaml`](../../docs/soar/runbooks/dag-execution.runbook.yaml)
+[`dag-execution.runbook.yaml`](../../../docs/soar/runbooks/dag-execution.runbook.yaml)
 
 ## Dependências
 

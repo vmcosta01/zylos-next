@@ -31,7 +31,7 @@ em benchmarks.
 ### Persona 1: Victor Costa — operador único, no Windows
 - **Dor:** precisa delegar tarefas a bots sem perder o controle do que sai da máquina, sem
   instalar Docker/Python/Node, e com prova do que cada bot fez.
-- **Comportamento atual:** usa o Zylos no próprio PC (`C:\Users\Paulo\zylos-next`), pelo app
+- **Comportamento atual:** usa o Zylos no próprio PC (`zylos-next`), pelo app
   desktop e pela CLI, com provedores remotos e locais; usa Claude Code e Hermes em paralelo.
 - **Consequência para o produto:** Windows é plataforma de primeira classe (job de CI Windows
   desde o F13.1); o aviso do SmartScreen é aceito porque o sistema é, por enquanto, só para uso
@@ -141,8 +141,7 @@ motivo) e tag `v2.0.0` criada pelo Victor. Em 2026-12-01 não está pronta.
 - **F28B** `http.requisitar`, importação de OpenAPI, Composio.
 - Pendências das auditorias isoladas: F17 sem prova do aceite no desktop ([f17-audit](evals/audits/f17-audit.md));
   F22 com a vigia de pasta da 22.8 ausente e o reordenador com licença não comercial (mantido para uso pessoal por decisão do Victor, ADR-058; trocar antes de uso comercial) ([f22-audit](evals/audits/f22-audit.md)).
-- Pendências abertas de fases em andamento: 13.11 (migrar `sqlx` 0.9 /
-  `rusqlite` 0.41, hoje exceção RUSTSEC-2026-0459 no `deny.toml`), 14.8 🟡, 15.8 ⬜, e no F19:
+- Pendências abertas de fases em andamento: 14.8 🟡, 15.8 ⬜, e no F19:
   19.A3, 19.A4, 19.B7, 19.B8, 19.D5 (macOS sem conta Apple Developer) 🟡.
 
 ## 7. Métricas de Sucesso
@@ -159,7 +158,7 @@ Só entram métricas com medida registrada (baseline) e meta do plano. As metas 
 | Memória privada do desktop parado (Windows) | 162 a 164 MB | < 250 MB | 19.F5 |
 | Parar o controle do computador com `Esc` | 0,9 s | "parada imediata" (o PLANO-100 19.G2 não fixa número) | 19.G2 |
 | Tarefas do plano auditadas | ver TRACKRECORD (tabela por fase) | 198 de 198 (✅ ou ➖) | TRACKRECORD |
-| Vulnerabilidades em dependências | `cargo deny` bloqueante no CI, 3 exceções com motivo em `deny.toml` | 0 exceções sem tarefa | 13.9, 13.11 |
+| Vulnerabilidades em dependências | `cargo deny` bloqueante no CI, 2 exceções com motivo em `deny.toml` | 0 exceções sem tarefa | 13.9, 13.11 |
 
 ## 8. Requisitos Funcionais, de UX e de Performance
 

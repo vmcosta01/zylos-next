@@ -5,11 +5,13 @@
 //! | `Iniciou` | `RUN_STARTED` + `STATE_SNAPSHOT` |
 //! | `PassoIniciado` | `STEP_FINISHED` do anterior + `STEP_STARTED` |
 //! | `Texto` | `TEXT_MESSAGE_START` / `_CONTENT` / `_END` |
+//! | `TextoDescartado` | `CUSTOM zylos.texto_descartado` (a tela apaga a resposta recusada) |
 //! | `ChamadaFerramenta` | `TOOL_CALL_START` / `_ARGS` / `_END` |
 //! | `ResultadoFerramenta` | `TOOL_CALL_RESULT` |
-//! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` |
-//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário) |
+//! | `AguardandoAprovacao` | `CUSTOM zylos.aprovacao_pendente` (com o `pedido` tipado, F35.3) |
+//! | `AguardandoResposta` | `CUSTOM zylos.pergunta` (com `campos` quando é formulário e o `pedido` tipado) |
 //! | `Interface` | `CUSTOM zylos.interface` (tabela ou gráfico Vega-Lite para desenhar) |
+//! | `Progresso` | `CUSTOM zylos.progresso` (passo de uma ferramenta longa, ex. agente A2A) |
 //! | `Fontes` | `CUSTOM zylos.fontes` (trechos de documento para citar na resposta) |
 //! | `Decidido`, `Compactou` | `CUSTOM zylos.decidido`, `zylos.compactou` |
 //! | `Gasto` | `STATE_DELTA` (JSON Patch em `/gasto`) |
@@ -26,6 +28,7 @@ use crate::{EstadoExecucao, EventoAgente, Execucao, MotivoFim};
 #[derive(Debug, Clone, Default)]
 pub struct Tradutor {
     textos: u32,
+    raciocinios: u32,
     passo: Option<u32>,
 }
 
@@ -52,6 +55,7 @@ pub fn estado_publico(e: &Execucao) -> Value {
         "pendentes": e.pendentes,
         "plano": e.plano,
         "pai_id": e.pai_id,
+        "pedido": e.pedido,
     })
 }
 
@@ -63,6 +67,7 @@ impl Tradutor {
         for ev in eventos {
             match ev["type"].as_str() {
                 Some("TEXT_MESSAGE_START") => t.textos += 1,
+                Some("REASONING_START") => t.raciocinios += 1,
                 Some("STEP_STARTED") => {
                     t.passo = ev["stepName"]
                         .as_str()
@@ -98,6 +103,26 @@ impl Tradutor {
                     json!({"type": "TEXT_MESSAGE_START", "messageId": id, "role": "assistant"}),
                     json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
                     json!({"type": "TEXT_MESSAGE_END", "messageId": id}),
+                ]
+            }
+            EventoAgente::TextoDescartado { caracteres, motivo } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.texto_descartado",
+                "value": {
+                    "messageId": format!("{run}-m{}", self.textos),
+                    "caracteres": caracteres,
+                    "motivo": motivo,
+                },
+            })],
+            EventoAgente::Raciocinio { texto } => {
+                self.raciocinios += 1;
+                let id = format!("{run}-r{}", self.raciocinios);
+                vec![
+                    json!({"type": "REASONING_START", "messageId": id}),
+                    json!({"type": "REASONING_MESSAGE_START", "messageId": id, "role": "assistant"}),
+                    json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
+                    json!({"type": "REASONING_MESSAGE_END", "messageId": id}),
+                    json!({"type": "REASONING_END", "messageId": id}),
                 ]
             }
             EventoAgente::ChamadaFerramenta { chamada } => {
@@ -142,6 +167,7 @@ impl Tradutor {
                 "value": {
                     "execucaoId": run,
                     "chamadas": chamadas,
+                    "pedido": e.pedido,
                     "decidir": format!("/api/v1/execucoes/{run}/decidir"),
                 },
             })],
@@ -157,7 +183,27 @@ impl Tradutor {
                     "pergunta": pergunta,
                     "opcoes": opcoes,
                     "campos": campos,
+                    "pedido": e.pedido,
                     "responder": format!("/api/v1/execucoes/{run}/responder"),
+                },
+            })],
+            EventoAgente::Cartao {
+                id_chamada,
+                pergunta,
+                opcoes,
+                recomendada,
+                motivo,
+            } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.cartao",
+                "value": {
+                    "execucaoId": run,
+                    "idChamada": id_chamada,
+                    "pergunta": pergunta,
+                    "opcoes": opcoes,
+                    "recomendada": recomendada,
+                    "motivo": motivo,
+                    "orientar": format!("/api/v1/execucoes/{run}/orientar"),
                 },
             })],
             EventoAgente::Interface {
@@ -183,9 +229,23 @@ impl Tradutor {
                 "name": "zylos.compactou",
                 "value": {"removidos": removidos},
             })],
+            EventoAgente::EsperandoProvedor {
+                segundos,
+                ate,
+                motivo,
+            } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.esperando_provedor",
+                "value": {"segundos": segundos, "ate": ate, "motivo": motivo},
+            })],
             EventoAgente::Plano { itens } => vec![json!({
                 "type": "STATE_DELTA",
                 "delta": [{"op": "replace", "path": "/plano", "value": itens}],
+            })],
+            EventoAgente::Progresso { id_chamada, texto } => vec![json!({
+                "type": "CUSTOM",
+                "name": "zylos.progresso",
+                "value": {"toolCallId": id_chamada, "texto": texto},
             })],
             EventoAgente::Delegou {
                 id_chamada,
@@ -215,7 +275,7 @@ impl Tradutor {
                         "type": "RUN_FINISHED",
                         "threadId": thread(e),
                         "runId": run,
-                        "result": {"resposta": e.resposta, "motivo": motivo},
+                        "result": {"resposta": e.resposta, "motivo": motivo, "resposta_estruturada": e.resposta_estruturada},
                     }));
                 } else {
                     let code = match motivo {
@@ -226,7 +286,13 @@ impl Tradutor {
                         Some(MotivoFim::Repeticao) => "repeticao",
                         Some(MotivoFim::ErroProvedor) => "erro_provedor",
                         Some(MotivoFim::Recusa) => "recusa",
+                        Some(MotivoFim::RespostaVazia) => "resposta_vazia",
                         Some(MotivoFim::SemEvidencia) => "sem_evidencia",
+                        Some(MotivoFim::FormatoInvalido) => "formato_invalido",
+                        Some(MotivoFim::ObjetivoImpossivel) => "objetivo_impossivel",
+                        Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
+                        Some(MotivoFim::Truncada) => "truncada",
+                        Some(MotivoFim::SemVerificacao) => "sem_verificacao",
                         _ => "falhou",
                     };
                     v.push(json!({
@@ -267,6 +333,30 @@ mod tests {
 
     fn tipos(v: &[Value]) -> Vec<&str> {
         v.iter().map(|e| e["type"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn texto_descartado_usa_o_mesmo_message_id() {
+        let e = execucao();
+        let mut t = Tradutor::default();
+        let texto = t.traduzir(
+            &EventoAgente::Texto {
+                texto: "resposta".into(),
+            },
+            &e,
+        );
+        let descarte = t.traduzir(
+            &EventoAgente::TextoDescartado {
+                caracteres: 8,
+                motivo: "juiz".into(),
+            },
+            &e,
+        );
+        assert_eq!(descarte.len(), 1);
+        assert_eq!(descarte[0]["name"], "zylos.texto_descartado");
+        assert_eq!(descarte[0]["value"]["messageId"], texto[1]["messageId"]);
+        assert_eq!(descarte[0]["value"]["caracteres"], 8);
+        assert_eq!(descarte[0]["value"]["motivo"], "juiz");
     }
 
     #[test]
@@ -344,6 +434,39 @@ mod tests {
         assert_eq!(todos[7]["delta"], r#"{"expressao":"1+1"}"#);
         assert!(todos.iter().all(|v| v["timestamp"].is_i64()));
         assert!(e_fim(todos.last().unwrap()));
+    }
+
+    /// F37.24: o raciocínio vira os eventos REASONING_* do AG-UI, numerados à parte.
+    #[test]
+    fn raciocinio_vira_eventos_reasoning() {
+        let e = execucao();
+        let mut t = Tradutor::default();
+        let v = t.traduzir(
+            &EventoAgente::Raciocinio {
+                texto: "penso".into(),
+            },
+            &e,
+        );
+        assert_eq!(
+            tipos(&v),
+            [
+                "REASONING_START",
+                "REASONING_MESSAGE_START",
+                "REASONING_MESSAGE_CONTENT",
+                "REASONING_MESSAGE_END",
+                "REASONING_END"
+            ]
+        );
+        assert_eq!(v[2]["delta"], "penso");
+        assert!(v[0]["messageId"].as_str().unwrap().ends_with("-r1"));
+        let retomado = Tradutor::retomado(&v);
+        let v2 = retomado.clone().traduzir(
+            &EventoAgente::Raciocinio {
+                texto: "de novo".into(),
+            },
+            &e,
+        );
+        assert!(v2[0]["messageId"].as_str().unwrap().ends_with("-r2"));
     }
 
     #[test]

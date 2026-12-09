@@ -23,6 +23,7 @@ use zylos_pensar::conversa::{ChamadaFerramenta, Parte};
 
 use crate::governanca::{self, Governanca};
 use crate::{precisa_aprovacao, Execucao};
+use zylos_ferramentas::DELEGAR;
 
 /// Uma chamada feita de dentro do programa, guardada para virar passo filho.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,39 +34,117 @@ pub struct Filho {
     pub erro: bool,
     pub duracao_s: f64,
     pub efeito: Option<Efeito>,
-    /// `dados` do resultado, só de `modelo.perguntar` (tokens e custo).
+    /// `dados` do resultado, só de `modelo.perguntar` (tokens e custo) e de `agente.delegar`
+    /// (execução filha e custo, F37.15).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dados: Option<Value>,
 }
 
-/// O que o programa não pode chamar: o que o laço trata por dentro.
+/// O que o programa não pode chamar: o que o laço trata por dentro. `agente.delegar` é a
+/// exceção (F37.15): o programa abre subagentes em paralelo pela `PonteAgente`.
 pub fn proibida_no_programa(nome: &str) -> bool {
     nome == PROGRAMA
         || nome == PROGRAMA_API
         || nome == PROGRAMA_SALVAR
         || nome == zylos_ferramentas::PERGUNTA
-        || zylos_ferramentas::interna(nome)
+        || (zylos_ferramentas::interna(nome) && nome != zylos_ferramentas::DELEGAR)
+}
+
+/// Quantos subagentes um programa abre ao mesmo tempo; os outros esperam a vez.
+pub const PARALELAS_NO_PROGRAMA: usize = 4;
+/// Quantos subagentes um programa abre no total.
+pub const MAX_SUBAGENTES_NO_PROGRAMA: u32 = 50;
+
+/// Subagentes de dentro de um programa (F37.15): a mesma delegação do laço, com vagas, teto
+/// e o orçamento que sobrava no pai repartido entre as filhas.
+pub(crate) struct DelegacaoPrograma {
+    d: crate::subagentes::Delegacao,
+    pai: Execucao,
+    /// O que sobrava no pai quando o programa começou.
+    orcamento: crate::LimitesPedidos,
+    vagas: tokio::sync::Semaphore,
+    abertas: AtomicU32,
+    /// Custo das filhas que já terminaram e o teto reservado às que ainda rodam.
+    contas: Mutex<Contas>,
+}
+
+#[derive(Default)]
+struct Contas {
+    gasto: f64,
+    reservado: f64,
+}
+
+impl DelegacaoPrograma {
+    pub fn nova(
+        d: crate::subagentes::Delegacao,
+        pai: Execucao,
+        orcamento: crate::LimitesPedidos,
+    ) -> Self {
+        DelegacaoPrograma {
+            d,
+            pai,
+            orcamento,
+            vagas: tokio::sync::Semaphore::new(PARALELAS_NO_PROGRAMA),
+            abertas: AtomicU32::new(0),
+            contas: Mutex::new(Contas::default()),
+        }
+    }
+
+    fn contas(&self) -> std::sync::MutexGuard<'_, Contas> {
+        self.contas.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    /// Limites de uma filha que já tem vaga: os do pai, com o custo livre (o que sobra menos
+    /// o reservado às filhas que ainda rodam) dividido por ela e pelas vagas ainda livres.
+    /// A fatia fica reservada até a filha terminar, então as filhas somadas nunca passam do
+    /// que o pai tinha. `None` quando não sobra orçamento.
+    fn reservar(&self) -> Option<(crate::LimitesPedidos, f64)> {
+        let mut l = self.orcamento.clone();
+        let Some(m) = l.max_custo_usd else {
+            return Some((l, 0.0));
+        };
+        let mut c = self.contas();
+        let livre = m - c.gasto - c.reservado;
+        // No máximo um quarto do que sobra, como antes; e nunca mais que o livre.
+        let fatia = (livre / (self.vagas.available_permits() + 1) as f64)
+            .min((m - c.gasto) / PARALELAS_NO_PROGRAMA as f64);
+        if fatia <= 0.0 {
+            return None;
+        }
+        c.reservado += fatia;
+        l.max_custo_usd = Some(fatia);
+        Some((l, fatia))
+    }
+
+    fn devolver(&self, fatia: f64, custo: f64) {
+        let mut c = self.contas();
+        c.reservado = (c.reservado - fatia).max(0.0);
+        c.gasto += custo;
+    }
 }
 
 /// As ferramentas que um programa pode chamar: não internas e sem aprovação humana (pela
-/// seção `[aprovacao]` do bot; sem ela, pelo padrão do efeito).
+/// seção `[aprovacao]` do bot; sem ela, pelo padrão do efeito). `agente.delegar` só entra
+/// quando o agente `delega` (tem quem crie subagentes e ainda não está no fundo).
 pub fn perfis_do_programa<'a>(
     r: &'a Registro,
     aprovacao: Option<&SecaoAprovacao>,
+    delega: bool,
 ) -> Vec<&'a Perfil> {
     let padrao = SecaoAprovacao::default();
     let cfg = aprovacao.unwrap_or(&padrao);
     r.nomes()
         .filter(|n| !proibida_no_programa(n))
+        .filter(|n| delega || *n != DELEGAR)
         .filter_map(|n| r.perfil(n))
         .filter(|p| !precisa_aprovacao(p, cfg))
         .collect()
 }
 
 /// `programa.api` (30.5): sem `namespace`, a lista; com, as declarações tipadas.
-pub fn api(r: &Registro, e: &Execucao, a: &Value) -> Result<Saida, ErroFerramenta> {
+pub fn api(r: &Registro, e: &Execucao, a: &Value, delega: bool) -> Result<Saida, ErroFerramenta> {
     r.validar(PROGRAMA_API, a)?;
-    let perfis = perfis_do_programa(r, Some(&e.aprovacao));
+    let perfis = perfis_do_programa(r, Some(&e.aprovacao), delega);
     let linguagem = a["linguagem"].as_str().unwrap_or("javascript");
     let ns = a["namespace"].as_str().unwrap_or("").trim();
     if ns.is_empty() {
@@ -98,12 +177,119 @@ pub(crate) struct PonteAgente {
     pub pai: String,
     pub seq: AtomicU32,
     pub filhos: Mutex<Vec<Filho>>,
+    /// `None` quando o bot não delega.
+    pub delegacao: Option<DelegacaoPrograma>,
 }
 
 impl PonteAgente {
     fn guardar(&self, f: Filho) {
         if let Ok(mut g) = self.filhos.lock() {
             g.push(f);
+        }
+    }
+
+    /// `agente.delegar` de dentro do programa: espera uma vaga e delega como o laço.
+    async fn delegar(
+        &self,
+        chamada: ChamadaFerramenta,
+        efeito: Option<Efeito>,
+    ) -> Result<Value, String> {
+        let t = Instant::now();
+        let r = match &self.delegacao {
+            None => Err(ErroFerramenta::falhou(
+                "este agente não pode criar subagentes",
+            )),
+            Some(dp) if dp.abertas.load(Ordering::Relaxed) >= MAX_SUBAGENTES_NO_PROGRAMA => {
+                Err(ErroFerramenta::falhou(format!(
+                    "um programa abre no máximo {MAX_SUBAGENTES_NO_PROGRAMA} subagentes"
+                )))
+            }
+            Some(dp) => {
+                let vaga = tokio::select! {
+                    biased;
+                    _ = self.ctx.cancelar.cancelled() => Err(ErroFerramenta::Cancelada),
+                    v = dp.vagas.acquire() => v.map_err(|_| ErroFerramenta::Cancelada),
+                };
+                match vaga {
+                    Err(e) => Err(e),
+                    // Conta só quem de fato pega vaga; quem espera na fila não gasta o teto.
+                    Ok(_)
+                        if dp.abertas.fetch_add(1, Ordering::Relaxed)
+                            >= MAX_SUBAGENTES_NO_PROGRAMA =>
+                    {
+                        Err(ErroFerramenta::falhou(format!(
+                            "um programa abre no máximo {MAX_SUBAGENTES_NO_PROGRAMA} subagentes"
+                        )))
+                    }
+                    Ok(_vaga) => match dp.reservar() {
+                        None => Err(ErroFerramenta::falhou(
+                            "o orçamento que sobrou no pai acabou; nenhum subagente novo",
+                        )),
+                        Some((limites, fatia)) => {
+                            let r =
+                                dp.d.delegar(
+                                    &chamada.id,
+                                    &chamada.nome,
+                                    &chamada.argumentos,
+                                    &dp.pai,
+                                    &limites,
+                                    &self.registro,
+                                    self.ctx.cancelar.clone(),
+                                )
+                                .await;
+                            let custo = r
+                                .as_ref()
+                                .ok()
+                                .and_then(|s| s.dados.as_ref())
+                                .and_then(|d| d["custo_usd"].as_f64())
+                                .unwrap_or(0.0);
+                            dp.devolver(fatia, custo);
+                            r
+                        }
+                    },
+                }
+            }
+        };
+        let duracao_s = t.elapsed().as_secs_f64();
+        match r {
+            Ok(s) => {
+                let falhou = s
+                    .dados
+                    .as_ref()
+                    .and_then(|d| d["falhou"].as_bool())
+                    .unwrap_or(false);
+                let valor = valor_para_programa(&s);
+                self.guardar(Filho {
+                    chamada,
+                    decisao: governanca::Decisao::liberar(),
+                    partes: s.partes,
+                    erro: falhou,
+                    duracao_s,
+                    efeito,
+                    dados: s.dados,
+                });
+                match (falhou, valor) {
+                    (false, v) => Ok(v),
+                    (true, Value::String(t)) => Err(t),
+                    (true, v) => Err(v.to_string()),
+                }
+            }
+            Err(e) => {
+                let m = match &e {
+                    ErroFerramenta::Cancelada => "a execução foi cancelada".to_string(),
+                    _ => e.to_string(),
+                };
+                self.guardar(Filho {
+                    chamada,
+                    decisao: governanca::Decisao::liberar(),
+                    partes: vec![Parte::texto(m.clone())],
+                    erro: true,
+                    duracao_s,
+                    efeito,
+                    dados: None,
+                });
+                Err(m)
+            }
         }
     }
 
@@ -118,7 +304,7 @@ impl PonteAgente {
 #[async_trait]
 impl Atendente for PonteAgente {
     async fn chamar(&self, nome: &str, argumentos: Value) -> Result<Value, String> {
-        if proibida_no_programa(nome) {
+        if proibida_no_programa(nome) || (nome == DELEGAR && self.delegacao.is_none()) {
             return Err(format!(
                 "{nome} não funciona dentro de um programa; chame direto"
             ));
@@ -139,6 +325,10 @@ impl Atendente for PonteAgente {
             argumentos,
         };
         let efeito = Some(perfil.efeito);
+        if nome == DELEGAR {
+            // Como no laço: delegar não passa pela governança (a filha passa, em cada chamada).
+            return self.delegar(chamada, efeito).await;
+        }
         let t = Instant::now();
         // Esquema antes da governança, como no laço.
         if let Err(e) = self.registro.validar(nome, &chamada.argumentos) {

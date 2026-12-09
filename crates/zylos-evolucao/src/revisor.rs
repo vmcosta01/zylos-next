@@ -107,7 +107,8 @@ fn texto_das(partes: &[zylos_pensar::conversa::Parte]) -> String {
         .iter()
         .filter_map(|p| match p {
             zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.as_str()),
-            zylos_pensar::conversa::Parte::Imagem { .. } => None,
+            zylos_pensar::conversa::Parte::Imagem { .. }
+            | zylos_pensar::conversa::Parte::Raciocinio { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -130,7 +131,7 @@ pub enum Sinal {
 /// Mínimo de chamadas bem-sucedidas para pensar numa skill.
 pub const CHAMADAS_PARA_SKILL: usize = 3;
 
-const MARCAS_CORRECAO: &[&str] = &[
+pub(crate) const MARCAS_CORRECAO: &[&str] = &[
     "não é isso",
     "nao é isso",
     "não era isso",

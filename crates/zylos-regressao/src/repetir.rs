@@ -131,6 +131,7 @@ fn delegado_gravado(
         resposta,
         erro,
         gasto: Default::default(),
+        segundos_parado: 0.0,
     }
 }
 
@@ -276,6 +277,7 @@ pub async fn repetir(caso: &Caso) -> Execucao {
             motivo: d.motivo,
             quem: d.quem,
             resposta: d.resposta,
+            ..Default::default()
         };
         if agente.retomar(&mut e, d, cancelar.clone()).await.is_err() {
             break;

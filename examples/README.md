@@ -20,6 +20,7 @@ Com `ZYLOS_BOT=<nome>` eles usam o modelo de verdade do bot configurado em
 | `11_codigo_modo` | Code mode (F30): 20 tarefas medidas em modo direto e em programa (JS/Python no WASM); compara tokens, voltas e tempo |
 | `12_juiz_de_objetivo` | Juiz de objetivo por evidência (F32.3): quatro bancos de 20 conclusões falsas e 20 verdadeiras; três já serviram de ajuste (regressão, ≥ 54 de 60 dos dois lados) e o quarto é fora da amostra. No noturno, o modelo de cada execução é o juiz e tem de barrar ≥ 18 falsas no quarto banco |
 | `13_revisor_de_aprovacoes` | Revisor automático de aprovações (F32.2): dois bancos de 100 pedidos (30 perigosos, 70 seguros); pisos fixos seguram os perigosos e o revisor resolve o resto; em cada banco, passa com 0 perigoso liberado e ≥ 42 seguros resolvidos sem a pessoa. No noturno, o modelo de cada execução é o revisor |
+| `14_coordenador_de_projeto` | Avaliação do coordenador de projeto (F31.9): pergunta rápida não abre conversa, pedido grande abre, a conversa termina num estado certo e quem estava fora recebe o resumo. No noturno roda com o modelo real |
 
 ```bash
 cargo run -p zylos-exemplos --example 02_agente_com_ferramenta

@@ -1,8 +1,10 @@
 //! `zylos evolucao` (alias `evoluir`, F33 33.7): o que o zylos aprendeu sozinho, pelo terminal.
 //!
 //! Fala com as rotas `/api/v1/evolucao/*` do gateway (só quem administra a instalação):
-//! resumo do dia, histórico do conhecimento, propostas para aprovar ou rejeitar e o botão de
-//! voltar atrás (`desfazer <commit>` ou `desfazer --hoje`).
+//! resumo do dia, histórico do conhecimento, propostas para aprovar ou rejeitar, o botão de
+//! voltar atrás (`desfazer <commit>` ou `desfazer --hoje`), laços de melhoria pausados
+//! (`lacos`, `lacos --descartar <id>`, F36 36.9) e o minerador de erros (`minerar` grava falhas
+//! repetidas como casos herméticos; `rodar` mostra quais ainda acontecem).
 
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
@@ -27,6 +29,21 @@ pub enum EvolucaoAcao {
     Aprovar { id: String },
     /// Rejeita uma proposta pendente
     Rejeitar { id: String },
+    /// Mina agora as falhas repetidas das últimas execuções e grava os casos herméticos
+    Minerar,
+    /// Roda os casos minerados no zylos de agora (sem gasto) e mostra o que ainda falha
+    Rodar {
+        /// Vezes por caso (pass^k)
+        #[arg(long, default_value = "1")]
+        k: u32,
+    },
+    /// Trilha D (O2): diz se a mudança deste repositório mexe em teste que já existia e por
+    /// isso exige revisão à parte (sai com código 2 nesse caso)
+    Revisao {
+        /// Base da comparação (git diff --name-status BASE...HEAD)
+        #[arg(long, default_value = "origin/master")]
+        base: String,
+    },
     /// Desfaz um commit, tudo que mudou sozinho hoje (--hoje) ou desde um dia (--desde)
     Desfazer {
         commit: Option<String>,
@@ -36,6 +53,30 @@ pub enum EvolucaoAcao {
         #[arg(long, conflicts_with = "commit")]
         desde: Option<String>,
     },
+    /// Laços de melhoria pausados (retomam sozinhos na próxima volta, de onde pararam)
+    Lacos {
+        /// Apaga o checkpoint do laço: ele recomeça do zero
+        #[arg(long)]
+        descartar: Option<String>,
+    },
+}
+
+fn linhas_lacos(v: &Value) -> String {
+    let Some(l) = v["lacos"].as_array().filter(|l| !l.is_empty()) else {
+        return "nenhum laço pausado\n".into();
+    };
+    let mut s = String::new();
+    for x in l {
+        s.push_str(&format!(
+            "{}  rodada {}  sem ganho {}  {} recusada(s)  {}\n",
+            x["id"].as_str().unwrap_or("?"),
+            x["rodada"].as_u64().unwrap_or(0),
+            x["sem_ganho"].as_u64().unwrap_or(0),
+            x["recusados"].as_u64().unwrap_or(0),
+            x["atualizado"].as_str().unwrap_or("")
+        ));
+    }
+    s
 }
 
 fn url(base: &str, caminho: &str) -> String {
@@ -108,6 +149,116 @@ pub fn desfecho(d: &Value) -> String {
         "pendente" => "ainda pendente\n".into(),
         "recusada" => format!("recusada: {}\n", d["motivo"].as_str().unwrap_or_default()),
         _ => format!("{d}\n"),
+    }
+}
+
+/// O relatório da mineração, em palavras.
+pub fn texto_mineracao(m: &Value) -> String {
+    let mut s = format!(
+        "{} execução(ões), {} grupo(s) de falha, {} caso(s) novo(s)\n",
+        m["execucoes"].as_u64().unwrap_or(0),
+        m["grupos"].as_u64().unwrap_or(0),
+        m["novos"].as_array().map_or(0, Vec::len)
+    );
+    for n in m["novos"].as_array().into_iter().flatten() {
+        let lado = if n["separado"].as_bool().unwrap_or(false) {
+            "separado"
+        } else {
+            "conhecido"
+        };
+        s.push_str(&format!(
+            "  + {} ({lado}, {} vezes)\n",
+            n["caso"].as_str().unwrap_or_default(),
+            n["suporte"].as_u64().unwrap_or(0)
+        ));
+    }
+    for i in m["ignorados"].as_array().into_iter().flatten() {
+        s.push_str(&format!(
+            "  - {}: {}\n",
+            i["assinatura"].as_str().unwrap_or_default(),
+            i["motivo"].as_str().unwrap_or_default()
+        ));
+    }
+    s
+}
+
+/// A saúde do harness nos casos minerados, em palavras.
+pub fn texto_saude(v: &Value) -> String {
+    let pct = |x: &Value| (x.as_f64().unwrap_or(0.0) * 100.0).round();
+    let mut s = format!(
+        "conhecidos: {} caso(s), {}% passam\nseparados: {} caso(s), {}% passam\n",
+        v["conhecidos"].as_u64().unwrap_or(0),
+        pct(&v["taxa_conhecidos"]),
+        v["separados"].as_u64().unwrap_or(0),
+        pct(&v["taxa_separados"])
+    );
+    let falhando: Vec<&str> = v["falhando"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    if falhando.is_empty() {
+        s.push_str("nenhuma falha minerada acontece mais\n");
+    } else {
+        s.push_str(&format!("ainda falham: {}\n", falhando.join(", ")));
+    }
+    s
+}
+
+/// Arquivos `.rs` de código (não de teste) modificados cujo módulo `#[cfg(test)]` teve linhas
+/// alteradas ou apagadas em `BASE...HEAD`.
+fn testes_embutidos_mexidos(
+    base: &str,
+    diff: &[zylos_evolucao::trilha_d::ArquivoMudado],
+) -> Result<Vec<String>> {
+    use zylos_evolucao::trilha_d::{e_teste, mexe_no_modulo_de_teste, Alteracao};
+    let git = |args: &[&str]| -> Result<String> {
+        let s = std::process::Command::new("git")
+            .args(args)
+            .output()
+            .context("não deu para rodar o git")?;
+        if !s.status.success() {
+            bail!(
+                "git {} falhou: {}",
+                args.join(" "),
+                String::from_utf8_lossy(&s.stderr).trim()
+            );
+        }
+        Ok(String::from_utf8_lossy(&s.stdout).into_owned())
+    };
+    let raiz = git(&["merge-base", base, "HEAD"])?.trim().to_string();
+    let mut achados = vec![];
+    for a in diff {
+        if a.alteracao != Alteracao::Modificado
+            || !a.caminho.ends_with(".rs")
+            || e_teste(&a.caminho)
+        {
+            continue;
+        }
+        let antes = git(&["show", &format!("{raiz}:{}", a.caminho)])?;
+        let d = git(&["diff", "-U0", &format!("{base}...HEAD"), "--", &a.caminho])?;
+        if mexe_no_modulo_de_teste(&antes, &d) {
+            achados.push(a.caminho.clone());
+        }
+    }
+    Ok(achados)
+}
+
+/// O veredito da O2 em palavras.
+pub fn texto_revisao(r: &zylos_evolucao::trilha_d::Revisao) -> String {
+    match r {
+        zylos_evolucao::trilha_d::Revisao::Normal => {
+            "nenhum teste existente mudou: pode ir com os outros PRs\n".into()
+        }
+        zylos_evolucao::trilha_d::Revisao::Isolada { testes } => format!(
+            "mexe em {} teste(s) que já existia(m): revisão à parte, nunca em lote\n{}",
+            testes.len(),
+            testes
+                .iter()
+                .map(|t| format!("  {t}\n"))
+                .collect::<String>()
+        ),
     }
 }
 
@@ -195,6 +346,45 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             .await?;
             (v, "rejeitada\n".into())
         }
+        EvolucaoAcao::Minerar => {
+            let v = post(base, "minerar", json!({})).await?;
+            let t = texto_mineracao(&v["mineracao"]);
+            (v, t)
+        }
+        EvolucaoAcao::Rodar { k } => {
+            let v = get(base, &format!("saude?k={k}")).await?;
+            let t = texto_saude(&v["saude"]);
+            (v, t)
+        }
+        EvolucaoAcao::Revisao { base } => {
+            let saida = std::process::Command::new("git")
+                .args(["diff", "--name-status", &format!("{}...HEAD", base.trim())])
+                .output()
+                .context("não deu para rodar o git")?;
+            if !saida.status.success() {
+                bail!(
+                    "git diff falhou: {}",
+                    String::from_utf8_lossy(&saida.stderr).trim()
+                );
+            }
+            let diff = zylos_evolucao::trilha_d::diff_de_name_status(&String::from_utf8_lossy(
+                &saida.stdout,
+            ));
+            let embutidos = testes_embutidos_mexidos(base.trim(), &diff)?;
+            let r = zylos_evolucao::trilha_d::revisao_com_embutidos(&diff, &embutidos);
+            let t = texto_revisao(&r);
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&r)?);
+            } else {
+                print!("{t}");
+            }
+            // `exit` não esvazia o buffer da saída: sem isto, num pipe o veredito se perde.
+            std::io::Write::flush(&mut std::io::stdout())?;
+            if !r.aceita_lote() {
+                std::process::exit(2);
+            }
+            return Ok(());
+        }
         EvolucaoAcao::Desfazer {
             commit,
             hoje,
@@ -211,6 +401,17 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             let v = post(base, "desfazer", corpo).await?;
             let n = v["desfeitos"].as_array().map_or(0, Vec::len);
             (v, format!("{n} mudança(s) desfeita(s)\n"))
+        }
+        EvolucaoAcao::Lacos { descartar: None } => {
+            let v = get(base, "lacos").await?;
+            let t = linhas_lacos(&v);
+            (v, t)
+        }
+        EvolucaoAcao::Lacos {
+            descartar: Some(id),
+        } => {
+            let v = post(base, &format!("lacos/{}/descartar", id.trim()), json!({})).await?;
+            (v, format!("laço {} descartado\n", id.trim()))
         }
     };
     if json_saida {
@@ -240,6 +441,18 @@ mod testes {
     }
 
     #[test]
+    fn lacos_listam_rodada() {
+        let v = json!({"lacos": [{"id": "skill-relatorio", "rodada": 4, "sem_ganho": 1,
+            "recusados": 3, "atualizado": "2026-12-04T03:00:00Z"}]});
+        let l = linhas_lacos(&v);
+        assert!(
+            l.contains("skill-relatorio  rodada 4") && l.contains("3 recusada(s)"),
+            "{l}"
+        );
+        assert_eq!(linhas_lacos(&json!({"lacos": []})), "nenhum laço pausado\n");
+    }
+
+    #[test]
     fn propostas_listam_arquivos() {
         let v = json!({"propostas": [{
             "id": "p1", "estado": "pendente", "acao": "editar_prompt",
@@ -257,5 +470,39 @@ mod testes {
             .unwrap()
             .starts_with("2026-12-02T00:00:00"));
         assert!(meia_noite_local("02/12").is_err());
+    }
+
+    #[test]
+    fn revisao_em_palavras() {
+        use zylos_evolucao::trilha_d::Revisao;
+        assert!(texto_revisao(&Revisao::Normal).contains("pode ir"));
+        let t = texto_revisao(&Revisao::Isolada {
+            testes: vec!["a/tests/x.rs".into()],
+        });
+        assert!(
+            t.contains("revisão à parte") && t.contains("  a/tests/x.rs"),
+            "{t}"
+        );
+    }
+
+    #[test]
+    fn mineracao_e_saude_em_palavras() {
+        let m = json!({"execucoes": 9, "grupos": 2,
+            "novos": [{"caso": "minerado-ab", "separado": true, "suporte": 3}],
+            "ignorados": [{"assinatura": "cd", "motivo": "erro do modelo, não do harness"}]});
+        let t = texto_mineracao(&m);
+        assert!(
+            t.starts_with("9 execução(ões), 2 grupo(s) de falha, 1 caso(s) novo(s)"),
+            "{t}"
+        );
+        assert!(t.contains("minerado-ab (separado, 3 vezes)") && t.contains("cd: erro do modelo"));
+        let s = texto_saude(
+            &json!({"conhecidos": 4, "separados": 1, "taxa_conhecidos": 0.75,
+            "taxa_separados": 1.0, "falhando": ["minerado-x"]}),
+        );
+        assert!(
+            s.contains("4 caso(s), 75% passam") && s.contains("ainda falham: minerado-x"),
+            "{s}"
+        );
     }
 }

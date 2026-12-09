@@ -152,6 +152,24 @@ impl FilesState {
     }
 }
 
+impl FilesState {
+    /// Grava `bytes` em `pasta/nome` (cria a pasta) e devolve o arquivo guardado. Serve a quem
+    /// recebe conteúdo sem passar pelo upload, como o `bot.<nome>` do servidor MCP.
+    pub fn guardar(&self, pasta: &str, nome: &str, bytes: &[u8]) -> Result<Guardado, String> {
+        let destino = caminho(&self.dir, pasta, nome)
+            .ok_or_else(|| format!("nome de arquivo inválido: {nome:?}"))?;
+        if let Some(p) = destino.parent() {
+            std::fs::create_dir_all(p).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&destino, bytes).map_err(|e| e.to_string())?;
+        Ok(Guardado {
+            nome: nome.to_string(),
+            caminho: destino,
+            bytes: bytes.len() as u64,
+        })
+    }
+}
+
 fn problema(status: StatusCode, titulo: &str) -> Response {
     (status, Json(serde_json::json!({ "error": titulo }))).into_response()
 }

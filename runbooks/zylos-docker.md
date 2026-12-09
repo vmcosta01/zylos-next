@@ -65,7 +65,7 @@ Isso previne criação acidental de containers por agentes comprometidos ou prom
 
 ### 3.1 Build e testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-docker
 # Testes unitários não requerem Docker daemon rodando
 # Testes de integração requerem: docker info
@@ -116,7 +116,7 @@ manager.stop(&container_id).await?;
 
 ### 4.1 Verificar se compila
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-docker
 ```
 **Esperado:** `Finished` sem erros.

@@ -423,6 +423,12 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Resul
         }),
     )
     .await;
+    // F33 (33.15): o documento operacional certo para o incidente, antes do playbook rodar.
+    let para_busca = inc.clone();
+    inc["documentos"] =
+        tokio::task::spawn_blocking(move || crate::manifesto_api::sugestoes_para(&para_busca, 3))
+            .await
+            .unwrap_or_else(|_| json!([]));
     let fl = st.fluxos.do_tenant(tenant);
     let todos = fl.listar();
     // Um filtro inválido (arquivo mexido à mão: a API valida ao salvar) nunca dispara;
@@ -456,6 +462,8 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Resul
     if let Err(e) = st.soar.gravar(tenant, &inc) {
         tracing::warn!(erro = %e, "SOAR: incidente não gravado");
     }
+    // F33 (33.15): com `ZYLOS_CORRECAO=auto`, o ciclo de correção pelos documentos.
+    crate::correcao_api::em_segundo_plano(st, tenant, &inc);
     // O fim de cada execução vai para o incidente e para o livro.
     for (fid, eid, fim) in fins {
         let st = st.clone();
@@ -978,6 +986,8 @@ fn resposta(inc: &Value) -> Value {
         "repetido": inc["repetido"] == true,
         "execucoes": inc["execucoes"],
         "evidencia": inc["evidencia"],
+        // F33 (33.15): os documentos operacionais que combinam com o incidente.
+        "documentos": inc.get("documentos").cloned().unwrap_or_else(|| json!([])),
     })
 }
 

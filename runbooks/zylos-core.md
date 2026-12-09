@@ -82,7 +82,7 @@ Core é usado por TODOS os crates. Breaking changes requerem:
 
 ### 3.3 Build e testes
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo test -p zylos-core --all-features
 # Testes devem passar com E sem features opcionais
 cargo test -p zylos-core --no-default-features
@@ -101,7 +101,7 @@ cargo test -p zylos-core --no-default-features
 
 ### 4.1 Verificar se compila
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check -p zylos-core --all-features
 ```
 **Esperado:** `Finished` sem erros.

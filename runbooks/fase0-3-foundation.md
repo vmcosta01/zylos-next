@@ -13,7 +13,7 @@ Este runbook cobre a operação dos módulos fundamentais do Zylos-Next (Fases 0
 
 ### Verificar saúde do workspace
 ```bash
-cd C:/Users/Paulo/zylos-next
+cd zylos-next
 cargo check --workspace          # Compilação
 cargo test --workspace           # Todos os testes
 cargo clippy --workspace -- -D warnings  # Lint estrito
@@ -144,6 +144,6 @@ assert!(gate.check(&proof).is_ok());
 ---
 
 ## Referências
-- Master plan: `C:\Users\Paulo\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md`
-- CORTEX architecture: `C:/Users/Paulo/Documents/manter/CORTEX-ARQUITETURA.md`
+- Master plan: `C:\Users\<usuario>\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md`
+- CORTEX architecture: `C:/Users/<usuario>/Documents/manter/CORTEX-ARQUITETURA.md`
 - Audits: `evals/audits/fase{0,1,2,3}-audit-{adversarial,isolated}.md`

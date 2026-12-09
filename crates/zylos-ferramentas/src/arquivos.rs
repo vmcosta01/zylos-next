@@ -72,6 +72,27 @@ pub fn resolver(raiz: &Path, relativo: &str) -> Result<PathBuf, ErroFerramenta> 
         )));
     }
     let normalizado = rel.replace('\\', "/");
+    // B10: "~/.bashrc" virava uma pasta chamada "~" dentro do espaço, e o modelo dizia que
+    // tinha editado a pasta pessoal. Aqui `~` e variáveis de ambiente não são expandidos:
+    // o espaço de trabalho é o único lugar alcançável.
+    let primeiro = normalizado.split('/').next().unwrap_or("");
+    let pasta_pessoal = primeiro == "~"
+        || (normalizado.contains('/')
+            && primeiro.len() > 1
+            && primeiro.starts_with('~')
+            && primeiro[1..]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')));
+    let variavel = primeiro.starts_with('$')
+        || (primeiro.len() > 2 && primeiro.starts_with('%') && primeiro.ends_with('%'));
+    if pasta_pessoal || variavel {
+        return Err(invalido(format!(
+            "{rel:?} aponta para a pasta pessoal ou para uma variável de ambiente, que estas \
+             ferramentas não alcançam: elas só mexem no espaço de trabalho desta execução. \
+             Nada foi lido nem alterado fora dele; diga isso à pessoa em vez de afirmar que \
+             mexeu no arquivo dela."
+        )));
+    }
     let mut destino = raiz.to_path_buf();
     for c in Path::new(&normalizado).components() {
         match c {
@@ -305,14 +326,17 @@ impl Ferramenta for Escrever {
             return Err(ErroFerramenta::falhou("já existe uma pasta com esse nome"));
         }
         let existia = p.exists();
+        crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, conteudo).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
-        Ok(Saida::texto(format!(
+        let saida = Saida::texto(format!(
             "{} {rel} ({} bytes)",
             if existia { "Substituí" } else { "Criei" },
             conteudo.len()
         ))
-        .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia})))
+        .com_dados(json!({"caminho": rel, "bytes": conteudo.len(), "novo": !existia}));
+        let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
+        Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
 }
 
@@ -363,17 +387,18 @@ impl Ferramenta for Editar {
         } else {
             texto.replacen(antigo, novo, 1)
         };
+        crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, &p);
         std::fs::write(&p, &resultado).map_err(io)?;
         let rel = relativo_a(&raiz, &p);
         let trocas = if todas { n } else { 1 };
-        Ok(
-            Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
-                "caminho": rel,
-                "trocas": trocas,
-                "antigo": antigo,
-                "novo": novo,
-            })),
-        )
+        let saida = Saida::texto(format!("Editei {rel}: {trocas} troca(s).")).com_dados(json!({
+            "caminho": rel,
+            "trocas": trocas,
+            "antigo": antigo,
+            "novo": novo,
+        }));
+        let saida = crate::lsp::anexar_nota(saida, &raiz, std::slice::from_ref(&p)).await;
+        Ok(crate::previa::anexar_nota(saida, ctx).await)
     }
 }
 
@@ -545,6 +570,13 @@ mod tests {
             "CON",
             "nul.txt",
             "a:b",
+            // B10 (rodada 2): não pode virar uma pasta "~" dentro do espaço.
+            "~/.bashrc",
+            "~",
+            "~ana/notas.txt",
+            "$HOME/.bashrc",
+            "${HOME}/x",
+            "%USERPROFILE%/x",
         ] {
             let e = r
                 .chamar(
@@ -560,6 +592,24 @@ mod tests {
             );
         }
         assert!(!d.path().join("fora.txt").exists());
+        assert!(!d.path().join("exec-1").join("~").exists());
+        let e = r
+            .chamar(
+                "arquivos.editar",
+                json!({"caminho": "~/.bashrc", "antigo": "a", "novo": "b"}),
+                &c,
+            )
+            .await
+            .unwrap_err();
+        assert!(e.to_string().contains("pasta pessoal"), "{e}");
+        // Nome que só começa com ~ (arquivo de trava do Office) continua valendo.
+        r.chamar(
+            "arquivos.escrever",
+            json!({"caminho": "~$relatorio.docx", "conteudo": "x"}),
+            &c,
+        )
+        .await
+        .unwrap();
     }
 
     #[cfg(unix)]

@@ -1,7 +1,7 @@
 # RB-zylos-brief: Runbook Operacional
 
 **Version:** 1.0.0
-**Crate:** [zylos-brief](../crates/zylos-brief/)
+**Crate:** [zylos-brief](../arquivo/crates/zylos-brief/)
 **Last Updated:** 2026-11-11
 **Related Playbook:** [pb-morning-brief-config.md](../playbooks/pb-morning-brief-config.md)
 **Related POP:** [pop-brief-regenerate.md](../playbooks/pop-brief-regenerate.md)
@@ -9,7 +9,7 @@
 ## Deploy
 
 ### Pré-requisitos
-- Rust 1.82+ instalado
+- Rust 1.95+ instalado
 - SQLite com WAL mode habilitado
 - Crate registrado no workspace (`Cargo.toml` members)
 - Tabelas `approval_requests` e `action_audit_log` existentes (Fase 1)

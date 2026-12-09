@@ -8,8 +8,12 @@ description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de 
 
 [dependencies]
 zylos-pensar = { workspace = true }
+zylos-acp = { workspace = true }
+zylos-a2a = { workspace = true }
+uuid = { workspace = true }
+zylos-egress = { workspace = true }
+zylos-grafo-codigo = { workspace = true }
 zylos-assinatura = { workspace = true }
-zylos-egress = { path = "../zylos-egress" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -19,6 +23,8 @@ async-trait = "0.1"
 tokio = { workspace = true }
 tokio-util = "0.7"
 walkdir = "2.5"
+sha2 = { workspace = true }
+hex = { workspace = true }
 regex = "1"
 base64 = "0.22"
 serde_yaml = "0.9"
@@ -28,25 +34,42 @@ dom_smoothie = "0.12"
 htmd = "0.6"
 texting_robots = "0.2"
 url = "2"
+rand = { workspace = true }
 toml = "0.8"
 tracing = { workspace = true }
 zylos-vlm-ocr = { path = "../zylos-vlm-ocr" }
 zylos-sandbox = { workspace = true, optional = true }
 zylos-risco-comando = { workspace = true, optional = true }
+png = { version = "0.18", optional = true }
 zylos-memory-system = { workspace = true, optional = true }
 zylos-rag = { workspace = true, optional = true }
 zylos-browser = { workspace = true, optional = true }
+# F29 29.D2: OCR local (feature `ocr`); versões fixas porque a medida grava a versão.
+ocrs = { version = "=0.14.0", optional = true }
+rten = { version = "=0.28.0", optional = true }
+image = { version = "0.25", default-features = false, features = ["png"], optional = true }
 
 [features]
 # codigo.executar (Docker, Podman, WASM, WSL), codigo.executar_wasm. Puxa o zylos-sandbox.
-codigo = ["dep:zylos-sandbox", "dep:zylos-risco-comando"]
+codigo = ["dep:zylos-sandbox", "dep:zylos-risco-comando", "dep:png"]
 memoria = ["dep:zylos-memory-system", "dep:zylos-rag"]
 navegador = ["dep:zylos-browser"]
+# mobile.*: lê o texto da captura quando o alvo não está na árvore (modelos em ZYLOS_OCR_MODELOS).
+ocr = ["dep:ocrs", "dep:rten", "dep:image"]
 
 [dev-dependencies]
 tokio = { workspace = true }
 tempfile = { workspace = true }
 axum = { workspace = true }
+futures = { workspace = true }
+
+[[test]]
+name = "plugins_wasm"
+required-features = ["codigo"]
+
+[[test]]
+name = "edu_render_chrome"
+required-features = ["codigo", "navegador"]
 
 [lints]
 workspace = true
