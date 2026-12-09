@@ -127,10 +127,9 @@ impl Regras {
             };
             let limite = match limite {
                 None => LIMITE_PADRAO,
-                Some(txt) => match txt.parse::<usize>() {
-                    Ok(n) => n,
-                    Err(_) => return Err(format!("limite não numérico: '{}'", txt)),
-                },
+                Some(txt) => txt
+                    .parse::<usize>()
+                    .map_err(|_| format!("limite não numérico: '{}'", txt))?,
             };
             regras.inserir(nome.to_string(), Politica { modo, limite });
         }
