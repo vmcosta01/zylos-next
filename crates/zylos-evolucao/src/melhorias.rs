@@ -165,14 +165,33 @@ impl Backlog {
     /// Acrescenta se o `id` ainda não está na lista (em qualquer situação). Melhoria grande
     /// entra como `EsperaIdeia`, a não ser que a ideia já venha aprovada. Devolve `true` se
     /// entrou.
-    pub fn adicionar(&mut self, m: Melhoria) -> bool {
-        todo!("T1: {m:?} {:?}", self.itens)
+    pub fn adicionar(&mut self, mut m: Melhoria) -> bool {
+        if self.itens.iter().any(|j| j.id == m.id) {
+            return false;
+        }
+        let aprovada = m.ideia.as_ref().is_some_and(|i| i.aprovada);
+        if m.tamanho == Tamanho::Grande && !aprovada && m.situacao == Situacao::Aberta {
+            m.situacao = Situacao::EsperaIdeia;
+        }
+        self.itens.push(m);
+        true
     }
 
     /// As abertas (prontas para virar PR), da maior dor para a menor; empate: a mais antiga
     /// primeiro, depois o `id`.
     pub fn proximas(&self) -> Vec<&Melhoria> {
-        todo!("T1")
+        let mut v: Vec<&Melhoria> = self
+            .itens
+            .iter()
+            .filter(|m| m.situacao == Situacao::Aberta)
+            .collect();
+        v.sort_by(|a, b| {
+            b.dor
+                .cmp(&a.dor)
+                .then(a.criada.cmp(&b.criada))
+                .then(a.id.cmp(&b.id))
+        });
+        v
     }
 
     /// Lê as propostas do caçador (`estado/cacador/propostas/<hash>/achado.json`, um
@@ -181,7 +200,55 @@ impl Backlog {
     /// título "Falha em <arquivo>:<linha>". Devolve quantas entraram. Proposta ilegível é
     /// pulada.
     pub fn alimentar_do_cacador(&mut self, p: &Pastas, agora: DateTime<Utc>) -> usize {
-        todo!("T1: {} {agora}", p.estado.display())
+        let propostas = crate::cacador::pasta_do_cacador(p).join("propostas");
+        let entradas = match std::fs::read_dir(&propostas) {
+            Ok(e) => e,
+            Err(_) => return 0,
+        };
+        let mut entraram = 0;
+        for entrada in entradas.flatten() {
+            if !entrada.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                continue;
+            }
+            let caminho = entrada.path().join("achado.json");
+            let texto = match std::fs::read_to_string(&caminho) {
+                Ok(t) => t,
+                Err(_) => continue,
+            };
+            let julgado: crate::cacador::AchadoJulgado = match serde_json::from_str(&texto) {
+                Ok(j) => j,
+                Err(_) => continue,
+            };
+            if julgado.veredito != Some(crate::cacador::Veredito::Confirma) {
+                continue;
+            }
+            let hash = julgado.hash.clone();
+            let fim = 8.min(hash.len());
+            let nome_teste = format!(
+                "{}/tests/cacador_{}.rs",
+                julgado.achado.crate_,
+                &hash[..fim]
+            );
+            let m = Melhoria {
+                id: hash,
+                fonte: Fonte::Cacador,
+                titulo: format!(
+                    "Falha em {}:{}",
+                    julgado.achado.arquivo, julgado.achado.linha
+                ),
+                descricao: julgado.achado.descricao,
+                dor: 60,
+                tamanho: Tamanho::Pequena,
+                ideia: None,
+                situacao: Situacao::Aberta,
+                criada: agora,
+                arquivos: vec![(nome_teste, julgado.achado.teste)],
+            };
+            if self.adicionar(m) {
+                entraram += 1;
+            }
+        }
+        entraram
     }
 
     /// Muda a situação da melhoria `id`. `false` se não existe.
@@ -196,12 +263,95 @@ impl Backlog {
     }
 }
 
+impl Backlog {
+    /// Os PRs da trilha que o backlog acha que estão abertos (`Situacao::EmPr`), com `grande`
+    /// = tamanho Grande.
+    pub fn prs_abertos(&self) -> Vec<PrAberto> {
+        self.itens
+            .iter()
+            .filter_map(|m| match &m.situacao {
+                Situacao::EmPr { numero } => Some(PrAberto {
+                    numero: *numero,
+                    grande: m.tamanho == Tamanho::Grande,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Marca como `Feita` cada item `EmPr { numero }` cujo número não está em `abertos_na_forja`
+    /// (o PR foi fechado ou entrou). Devolve quantos mudaram.
+    pub fn fechar_os_que_sairam(&mut self, abertos_na_forja: &[u64]) -> usize {
+        let mut n = 0;
+        for m in &mut self.itens {
+            if let Situacao::EmPr { numero } = m.situacao {
+                if !abertos_na_forja.contains(&numero) {
+                    m.situacao = Situacao::Feita;
+                    n += 1;
+                }
+            }
+        }
+        n
+    }
+
+    /// A primeira de `proximas()` para a qual `pode_abrir(m, &self.prs_abertos(), gasto_hoje_usd,
+    /// custo_estimado_usd)` é Ok. `None` se nenhuma.
+    pub fn escolher(&self, gasto_hoje_usd: f64, custo_estimado_usd: f64) -> Option<&Melhoria> {
+        let abertos = self.prs_abertos();
+        self.proximas()
+            .into_iter()
+            .find(|m| pode_abrir(m, &abertos, gasto_hoje_usd, custo_estimado_usd).is_ok())
+    }
+}
+
+/// Nome do ramo do PR: `zylos/melhoria-<até 12 primeiros caracteres do id, só [a-z0-9-]>`.
+pub fn ramo_da_melhoria(m: &Melhoria) -> String {
+    let limpo: String =
+        m.id.to_lowercase()
+            .chars()
+            .filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
+            .take(12)
+            .collect();
+    format!("zylos/melhoria-{limpo}")
+}
+
+/// Título do PR: `trilha D: <titulo>` com no máximo 72 caracteres (corta em limite de char e
+/// põe `…` no fim quando corta).
+pub fn titulo_do_pr(m: &Melhoria) -> String {
+    const PREFIXO: &str = "trilha D: ";
+    let limite = 72 - PREFIXO.chars().count();
+    if m.titulo.chars().count() <= limite {
+        format!("{PREFIXO}{}", m.titulo)
+    } else {
+        let cortado: String = m.titulo.chars().take(limite - 1).collect();
+        format!("{PREFIXO}{cortado}…")
+    }
+}
+
 /// `Some(motivo)` se o caminho é de algo que a trilha D nunca toca: cofre (`zylos-vault`),
 /// permissões e aprovações (`zylos-approval`, `zylos-auth`, `permiss`, `aprovac`), tetos de
 /// gasto (`orcamento`, `teto`, `limite_gasto`), workflows do CI (`.github/`) e o selo do
 /// separado (`heldout`). Compara em minúsculas e com `/`.
 pub fn caminho_proibido(caminho: &str) -> Option<String> {
-    todo!("T3: {caminho}")
+    let normalizado = caminho.replace('\\', "/").to_lowercase();
+    let proibidos: [(&str, &str); 10] = [
+        ("zylos-vault", "mexe no cofre"),
+        ("zylos-approval", "mexe em permissões e aprovações"),
+        ("zylos-auth", "mexe em permissões e aprovações"),
+        ("permiss", "mexe em permissões e aprovações"),
+        ("aprovac", "mexe em permissões e aprovações"),
+        ("orcamento", "mexe no teto de gasto"),
+        ("teto", "mexe no teto de gasto"),
+        ("limite_gasto", "mexe no teto de gasto"),
+        (".github/", "mexe nos workflows do CI"),
+        ("heldout", "mexe no selo do separado"),
+    ];
+    for (marca, motivo) in proibidos {
+        if normalizado.contains(marca) {
+            return Some(motivo.to_string());
+        }
+    }
+    None
 }
 
 /// Um PR da trilha D que está aberto.
@@ -221,7 +371,27 @@ pub fn pode_abrir(
     gasto_hoje_usd: f64,
     custo_estimado_usd: f64,
 ) -> Result<(), String> {
-    todo!("T3: {m:?} {abertos:?} {gasto_hoje_usd} {custo_estimado_usd}")
+    if m.situacao != Situacao::Aberta {
+        return Err("a melhoria não está aberta".to_string());
+    }
+    if m.tamanho == Tamanho::Grande && !m.ideia.as_ref().map(|i| i.aprovada).unwrap_or(false) {
+        return Err("função grande sem a ideia aprovada pelo Victor".to_string());
+    }
+    for (caminho, _) in &m.arquivos {
+        if let Some(motivo) = caminho_proibido(caminho) {
+            return Err(format!("mexe em {}: {}", caminho, motivo));
+        }
+    }
+    if abertos.len() >= MAX_PRS_ABERTOS {
+        return Err(format!("já há {} PRs da trilha abertos", MAX_PRS_ABERTOS));
+    }
+    if m.tamanho == Tamanho::Grande && abertos.iter().filter(|p| p.grande).count() >= MAX_GRANDES {
+        return Err("já há uma função grande aberta".to_string());
+    }
+    if gasto_hoje_usd + custo_estimado_usd > TETO_DIA_USD {
+        return Err(format!("passaria do teto de US$ {} do dia", TETO_DIA_USD));
+    }
+    Ok(())
 }
 
 /// `true` se o caminho é de tela: `apps/zylos-cockpit/`, `apps/zylos-desktop/` (menos
@@ -638,7 +808,7 @@ mod testes_t2 {
             ),
         ];
         for (campo, i) in casos {
-            let e = i.validar().err().expect("campo vazio devia falhar");
+            let e = i.validar().expect_err("campo vazio devia falhar");
             assert!(e.contains(campo) && e.contains("vazio"), "{}", e);
         }
         Ok(())
@@ -648,7 +818,7 @@ mod testes_t2 {
     fn com_quebra_de_linha_falha() -> Result<(), String> {
         let mut i = ideia_valida();
         i.o_que = "duas\nlinhas".into();
-        let e = i.validar().err().expect("quebra de linha devia falhar");
+        let e = i.validar().expect_err("quebra de linha devia falhar");
         assert!(
             e.contains("o quê") && e.contains("mais de uma linha"),
             "{}",
@@ -661,7 +831,7 @@ mod testes_t2 {
     fn com_201_caracteres_falha() -> Result<(), String> {
         let mut i = ideia_valida();
         i.custo = "a".repeat(201);
-        let e = i.validar().err().expect("201 caracteres devia falhar");
+        let e = i.validar().expect_err("201 caracteres devia falhar");
         assert!(
             e.contains("custo") && e.contains("mais de 200 caracteres"),
             "{}",
@@ -685,5 +855,440 @@ mod testes_t2 {
         assert_eq!(linhas[0], "O quê: Nova função de busca");
         assert_eq!(linhas[1], "Por quê: Facilita achar melhorias");
         assert_eq!(linhas[2], "Custo: Cerca de dois dólares");
+    }
+}
+
+#[cfg(test)]
+mod testes_t1 {
+    use super::*;
+    use crate::cacador::{Achado, AchadoJulgado, Veredito};
+
+    fn pastas() -> (tempfile::TempDir, Pastas) {
+        let casa = tempfile::tempdir().expect("tempdir");
+        let p = Pastas::na_casa(casa.path());
+        (casa, p)
+    }
+
+    fn melhoria(id: &str, dor: u32, tamanho: Tamanho, aprovada: bool) -> Melhoria {
+        Melhoria {
+            id: id.to_string(),
+            fonte: Fonte::Pauta,
+            titulo: format!("título {id}"),
+            descricao: "descrição".to_string(),
+            dor,
+            tamanho,
+            ideia: if tamanho == Tamanho::Grande {
+                Some(Ideia {
+                    o_que: "o quê".to_string(),
+                    por_que: "por quê".to_string(),
+                    custo: "custo".to_string(),
+                    aprovada,
+                })
+            } else {
+                None
+            },
+            situacao: Situacao::Aberta,
+            criada: Utc::now(),
+            arquivos: vec![],
+        }
+    }
+
+    #[test]
+    fn adicionar_repetido_devolve_false() {
+        let mut b = Backlog::default();
+        assert!(b.adicionar(melhoria("a", 10, Tamanho::Pequena, false)));
+        assert!(!b.adicionar(melhoria("a", 20, Tamanho::Pequena, false)));
+        assert_eq!(b.itens.len(), 1);
+    }
+
+    #[test]
+    fn grande_sem_ideia_vira_espera_ideia() {
+        let mut b = Backlog::default();
+        let mut m = melhoria("g1", 50, Tamanho::Grande, false);
+        m.situacao = Situacao::Aberta;
+        assert!(b.adicionar(m));
+        assert_eq!(b.itens[0].situacao, Situacao::EsperaIdeia);
+    }
+
+    #[test]
+    fn grande_com_ideia_aprovada_fica_aberta() {
+        let mut b = Backlog::default();
+        let mut m = melhoria("g2", 50, Tamanho::Grande, true);
+        m.situacao = Situacao::Aberta;
+        assert!(b.adicionar(m));
+        assert_eq!(b.itens[0].situacao, Situacao::Aberta);
+    }
+
+    #[test]
+    fn proximas_ordena_por_dor_e_idade() {
+        let velha = Utc::now() - chrono::Duration::hours(2);
+        let nova = Utc::now();
+        let mut b = Backlog::default();
+        let mut m1 = melhoria("a", 30, Tamanho::Pequena, false);
+        m1.criada = nova;
+        let mut m2 = melhoria("b", 70, Tamanho::Pequena, false);
+        m2.criada = velha;
+        let mut m3 = melhoria("c", 70, Tamanho::Pequena, false);
+        m3.criada = nova;
+        let mut m4 = melhoria("d", 90, Tamanho::Pequena, false);
+        m4.situacao = Situacao::EmPr { numero: 1 };
+        b.adicionar(m1);
+        b.adicionar(m2);
+        b.adicionar(m3);
+        b.adicionar(m4);
+        let ordem: Vec<&str> = b.proximas().iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ordem, vec!["b", "c", "a"]);
+    }
+
+    fn proposta(hash: &str, veredito: Option<Veredito>) -> AchadoJulgado {
+        AchadoJulgado {
+            hash: hash.to_string(),
+            achado: Achado {
+                crate_: "crates/zylos-x".to_string(),
+                arquivo: "src/lib.rs".to_string(),
+                linha: 42,
+                descricao: "coisa errada".to_string(),
+                teste: "fn teste() {}".to_string(),
+                afirmacoes: vec![],
+            },
+            veredito,
+        }
+    }
+
+    #[test]
+    fn alimentar_pega_só_confirmadas_e_nao_repete() -> Result<(), String> {
+        let (_casa, p) = pastas();
+        let base = crate::cacador::pasta_do_cacador(&p).join("propostas");
+        for (nome, j) in [
+            ("aaaaaaaa", Some(Veredito::Confirma)),
+            ("bbbbbbbb", Some(Veredito::Confirma)),
+            ("cccccccc", Some(Veredito::Refuta)),
+            ("dddddddd", None),
+        ] {
+            let d = base.join(nome);
+            std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+            std::fs::write(
+                d.join("achado.json"),
+                serde_json::to_string(&proposta(nome, j)).map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        let d = base.join("eeeeeeee");
+        std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+        std::fs::write(d.join("achado.json"), "isto não é json").map_err(|e| e.to_string())?;
+
+        let mut b = Backlog::default();
+        let agora = Utc::now();
+        assert_eq!(b.alimentar_do_cacador(&p, agora), 2);
+        assert_eq!(b.alimentar_do_cacador(&p, agora), 0);
+        for m in &b.itens {
+            assert_eq!(m.fonte, Fonte::Cacador);
+            assert_eq!(m.dor, 60);
+            assert_eq!(m.tamanho, Tamanho::Pequena);
+            assert_eq!(m.situacao, Situacao::Aberta);
+            assert_eq!(m.titulo, "Falha em src/lib.rs:42");
+            let esperado = format!(
+                "crates/zylos-x/tests/cacador_{}.rs",
+                &m.id[..8.min(m.id.len())]
+            );
+            assert_eq!(m.arquivos.len(), 1);
+            assert_eq!(m.arquivos[0].0, esperado);
+            assert_eq!(m.arquivos[0].1, "fn teste() {}");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_t3 {
+    use super::*;
+
+    fn melhoria(tamanho: Tamanho, aprovada: bool, arquivos: Vec<(String, String)>) -> Melhoria {
+        Melhoria {
+            id: "t3-teste".to_string(),
+            fonte: Fonte::Pessoa,
+            titulo: "teste".to_string(),
+            descricao: "teste".to_string(),
+            dor: 10,
+            tamanho,
+            ideia: Some(Ideia {
+                o_que: "algo".to_string(),
+                por_que: "porque sim".to_string(),
+                custo: "US$ 0,10".to_string(),
+                aprovada,
+            }),
+            situacao: Situacao::Aberta,
+            criada: Utc::now(),
+            arquivos,
+        }
+    }
+
+    #[test]
+    fn cada_motivo_proibido() -> Result<(), String> {
+        assert_eq!(
+            caminho_proibido("crates/zylos-vault/src/lib.rs"),
+            Some("mexe no cofre".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("crates/zylos-approval/src/lib.rs"),
+            Some("mexe em permissões e aprovações".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("crates/zylos-auth/src/lib.rs"),
+            Some("mexe em permissões e aprovações".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("crates/zylos-permissao/src/lib.rs"),
+            Some("mexe em permissões e aprovações".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("crates/zylos-aprovacao/src/lib.rs"),
+            Some("mexe em permissões e aprovações".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("crates/zylos-orcamento/src/lib.rs"),
+            Some("mexe no teto de gasto".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("crates/zylos-teto/src/lib.rs"),
+            Some("mexe no teto de gasto".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("crates/zylos-limite_gasto/src/lib.rs"),
+            Some("mexe no teto de gasto".to_string())
+        );
+        assert_eq!(
+            caminho_proibido(".github/workflows/ci.yml"),
+            Some("mexe nos workflows do CI".to_string())
+        );
+        assert_eq!(
+            caminho_proibido("heldout/selo.txt"),
+            Some("mexe no selo do separado".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn caminho_com_barra_invertida_e_maiusculas_e_proibido() -> Result<(), String> {
+        assert_eq!(
+            caminho_proibido("Crates\\Zylos-Vault\\src\\lib.rs"),
+            Some("mexe no cofre".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn caminho_comum_liberado() -> Result<(), String> {
+        assert_eq!(caminho_proibido("crates/zylos-agente/src/lib.rs"), None);
+        Ok(())
+    }
+
+    #[test]
+    fn motivo_melhoria_nao_aberta() -> Result<(), String> {
+        let mut m = melhoria(Tamanho::Pequena, false, vec![]);
+        m.situacao = Situacao::EsperaIdeia;
+        assert_eq!(
+            pode_abrir(&m, &[], 0.0, 0.10).err(),
+            Some("a melhoria não está aberta".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn motivo_grande_sem_ideia_aprovada() -> Result<(), String> {
+        let m = melhoria(Tamanho::Grande, false, vec![]);
+        assert_eq!(
+            pode_abrir(&m, &[], 0.0, 0.10).err(),
+            Some("função grande sem a ideia aprovada pelo Victor".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn motivo_mexe_em_caminho_proibido() -> Result<(), String> {
+        let m = melhoria(
+            Tamanho::Pequena,
+            false,
+            vec![("crates/zylos-vault/src/lib.rs".to_string(), String::new())],
+        );
+        assert_eq!(
+            pode_abrir(&m, &[], 0.0, 0.10).err(),
+            Some("mexe em crates/zylos-vault/src/lib.rs: mexe no cofre".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn motivo_ja_tres_prs_abertos() -> Result<(), String> {
+        let m = melhoria(Tamanho::Pequena, false, vec![]);
+        let abertos = vec![
+            PrAberto {
+                numero: 1,
+                grande: false,
+            },
+            PrAberto {
+                numero: 2,
+                grande: false,
+            },
+            PrAberto {
+                numero: 3,
+                grande: false,
+            },
+        ];
+        assert_eq!(
+            pode_abrir(&m, &abertos, 0.0, 0.10).err(),
+            Some("já há 3 PRs da trilha abertos".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn motivo_ja_ha_grande_aberta() -> Result<(), String> {
+        let m = melhoria(Tamanho::Grande, true, vec![]);
+        let abertos = vec![PrAberto {
+            numero: 1,
+            grande: true,
+        }];
+        assert_eq!(
+            pode_abrir(&m, &abertos, 0.0, 0.10).err(),
+            Some("já há uma função grande aberta".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn motivo_passaria_do_teto() -> Result<(), String> {
+        let m = melhoria(Tamanho::Pequena, false, vec![]);
+        assert_eq!(
+            pode_abrir(&m, &[], 1.99, 0.02).err(),
+            Some("passaria do teto de US$ 2 do dia".to_string())
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn gasto_exatamente_no_teto_passa() -> Result<(), String> {
+        let m = melhoria(Tamanho::Pequena, false, vec![]);
+        assert_eq!(pode_abrir(&m, &[], 1.0, TETO_DIA_USD - 1.0), Ok(()));
+        assert_eq!(pode_abrir(&m, &[], 0.0, TETO_DIA_USD), Ok(()));
+        Ok(())
+    }
+
+    #[test]
+    fn pequena_com_uma_grande_aberta_passa() -> Result<(), String> {
+        let m = melhoria(Tamanho::Pequena, false, vec![]);
+        let abertos = vec![PrAberto {
+            numero: 1,
+            grande: true,
+        }];
+        assert_eq!(pode_abrir(&m, &abertos, 0.0, 0.10), Ok(()));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_t7 {
+    use super::*;
+
+    use chrono::Utc;
+
+    fn melhoria(id: &str, titulo: &str, tamanho: Tamanho, situacao: Situacao) -> Melhoria {
+        Melhoria {
+            id: id.to_string(),
+            fonte: Fonte::Pauta,
+            titulo: titulo.to_string(),
+            descricao: String::new(),
+            dor: 10,
+            tamanho,
+            ideia: None,
+            situacao,
+            criada: Utc::now(),
+            arquivos: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn prs_abertos_lista_so_em_pr_e_marca_grande() {
+        let mut b = Backlog::default();
+        b.itens.push(melhoria(
+            "a",
+            "pequena aberta",
+            Tamanho::Pequena,
+            Situacao::EmPr { numero: 11 },
+        ));
+        b.itens.push(melhoria(
+            "b",
+            "grande aberta",
+            Tamanho::Grande,
+            Situacao::EmPr { numero: 22 },
+        ));
+        b.itens
+            .push(melhoria("c", "na fila", Tamanho::Pequena, Situacao::Aberta));
+        b.itens
+            .push(melhoria("d", "feita", Tamanho::Pequena, Situacao::Feita));
+        let prs = b.prs_abertos();
+        assert_eq!(prs.len(), 2);
+        assert_eq!(
+            prs[0],
+            PrAberto {
+                numero: 11,
+                grande: false
+            }
+        );
+        assert_eq!(
+            prs[1],
+            PrAberto {
+                numero: 22,
+                grande: true
+            }
+        );
+    }
+
+    #[test]
+    fn fechar_os_que_sairam_muda_sos_ausentes() {
+        let mut b = Backlog::default();
+        b.itens.push(melhoria(
+            "a",
+            "um",
+            Tamanho::Pequena,
+            Situacao::EmPr { numero: 1 },
+        ));
+        b.itens.push(melhoria(
+            "b",
+            "dois",
+            Tamanho::Pequena,
+            Situacao::EmPr { numero: 2 },
+        ));
+        b.itens
+            .push(melhoria("c", "tres", Tamanho::Pequena, Situacao::Aberta));
+        let n = b.fechar_os_que_sairam(&[1]);
+        assert_eq!(n, 1);
+        assert_eq!(b.itens[0].situacao, Situacao::EmPr { numero: 1 });
+        assert_eq!(b.itens[1].situacao, Situacao::Feita);
+        assert_eq!(b.itens[2].situacao, Situacao::Aberta);
+    }
+
+    #[test]
+    fn ramo_da_melhoria_limpa_e_limita() {
+        let m = melhoria(
+            "ABC_def/123456789xyz",
+            "t",
+            Tamanho::Pequena,
+            Situacao::Aberta,
+        );
+        let ramo = ramo_da_melhoria(&m);
+        assert_eq!(ramo, "zylos/melhoria-abcdef123456");
+    }
+
+    #[test]
+    fn titulo_longo_corta_com_ellipsis() {
+        let titulo = "correção do cálculo do índice de atenção nas telas de revisão pendente hoje"
+            .to_string();
+        let m = melhoria("x", &titulo, Tamanho::Pequena, Situacao::Aberta);
+        assert!(titulo.chars().count() > 62);
+        let t = titulo_do_pr(&m);
+        assert!(t.chars().count() <= 72);
+        assert!(t.starts_with("trilha D: "));
+        assert!(t.ends_with('…'));
     }
 }
