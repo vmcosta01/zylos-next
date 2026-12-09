@@ -184,15 +184,43 @@ pub fn expandir(texto: &str, comandos: &[Comando]) -> Option<String> {
     let args = args.trim();
     let c = comandos.iter().find(|c| c.nome == nome)?;
     let palavras: Vec<&str> = args.split_whitespace().collect();
-    let mut corpo = c.corpo.replace("$ARGUMENTS", args);
-    for i in (1..=9).rev() {
-        corpo = corpo.replace(&format!("${i}"), palavras.get(i - 1).copied().unwrap_or(""));
+    // Passada única sobre o corpo original, da esquerda para a direita: as marcas do corpo são
+    // trocadas e o texto dos argumentos entra pronto, sem ser lido de novo (um `$1` digitado
+    // nos argumentos fica como está). `$10` em diante fica literal.
+    let bytes = c.corpo.as_bytes();
+    let mut corpo = String::with_capacity(c.corpo.len() + args.len());
+    let mut tem_marca = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            if c.corpo[i..].starts_with("$ARGUMENTS") {
+                corpo.push_str(args);
+                tem_marca = true;
+                i += "$ARGUMENTS".len();
+                continue;
+            }
+            let d = bytes.get(i + 1).copied().filter(u8::is_ascii_digit);
+            let outro_digito = bytes.get(i + 2).is_some_and(u8::is_ascii_digit);
+            if let Some(d) = d.filter(|d| *d != b'0' && !outro_digito) {
+                let n = usize::from(d - b'0');
+                corpo.push_str(palavras.get(n - 1).copied().unwrap_or(""));
+                tem_marca = true;
+                i += 2;
+                continue;
+            }
+        }
+        let Some(ch) = c.corpo[i..].chars().next() else {
+            break;
+        };
+        corpo.push(ch);
+        i += ch.len_utf8();
     }
-    if !c.corpo.contains("$ARGUMENTS")
-        && !(1..=9).any(|i| c.corpo.contains(&format!("${i}")))
-        && !args.is_empty()
-    {
-        corpo.push_str("\n\n");
+    if !tem_marca && !args.is_empty() {
+        corpo.push_str(
+            "
+
+",
+        );
         corpo.push_str(args);
     }
     Some(corpo)
@@ -285,6 +313,31 @@ mod tests {
         assert_eq!(
             expandir("/resumir isto aqui", &cs).as_deref(),
             Some("Resuma o texto.\n\nisto aqui")
+        );
+        // Argumento com `$1` não é lido de novo; `$10` no corpo fica literal.
+        let mais = vec![
+            Comando {
+                nome: "traduza".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Traduza: $ARGUMENTS".into(),
+                origem: "bot",
+            },
+            Comando {
+                nome: "preco".into(),
+                descricao: String::new(),
+                argumentos: None,
+                corpo: "Custa $10 para $1".into(),
+                origem: "bot",
+            },
+        ];
+        assert_eq!(
+            expandir("/traduza o valor de $1 hoje", &mais).as_deref(),
+            Some("Traduza: o valor de $1 hoje")
+        );
+        assert_eq!(
+            expandir("/preco Ana", &mais).as_deref(),
+            Some("Custa $10 para Ana")
         );
         assert_eq!(expandir("/desconhecido x", &cs), None);
         assert_eq!(expandir("sauda Victor", &cs), None);
