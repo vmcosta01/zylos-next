@@ -20,7 +20,7 @@ TRACKRECORD só muda na junção do lote, conforme a regra 2.
 | 37.8 | ❌ → corrigido | `--objetivo "obj.txt existe e contém ACEITE"` em `sem_perguntar`: o arquivo foi criado certo, mas a execução terminou `falhou / sem_evidencia`. Causa: o aviso da verificação antes de encerrar (F40.3) entra como fala da pessoa e o juiz só olhava as chamadas depois dele, então a escrita sumia. Teste novo `aviso_antes_de_encerrar_nao_apaga_a_escrita_feita` (mordida conferida: com a linha antiga ele falha na asserção certa) |
 | 37.5 | ✅ | Execução real criou `p1.txt` e `p2.txt`; `GET /pontos` listou os 3 pontos com passo; `POST /voltar {passo:1, o_que:"codigo"}` apagou `p2.txt` e manteve `p1.txt` com "um" |
 | 37.6 | ✅ | `GET /contexto` deu o relatório por parte (sistema, ferramentas, pessoa, resultados, raciocínio), limite 100000, os maiores resultados e o percentual; `POST /compactar {foco}` aceito |
-| 37.11 | ❌ → corrigido | `GET /comandos?bot=` lista o comando do bot com corpo e argumentos, mas `zylos -p "/sauda Victor"` mandou o `/sauda` cru ao modelo: só o cockpit expandia. O `POST .../executar` passou a expandir (mesma regra do cockpit) |
+| 37.11 | ❌ → corrigido | `GET /comandos?bot=` lista o comando do bot com corpo e argumentos, mas `zylos -p "/sauda Ana"` mandou o `/sauda` cru ao modelo: só o cockpit expandia. O `POST .../executar` passou a expandir (mesma regra do cockpit) |
 | 37.12 | ✅ | Skill `contar-vogais` com `allowed-tools`: o modelo chamou `agente.delegar {skill}`, o subagente respondeu `VOGAIS=8` para "paralelepipedo" |
 | 37.13 | ✅ | Agente declarado `agentes/leitor.md` (só `arquivos.ler`/`listar`): delegado a criar um arquivo, respondeu com o marcador do papel e recusou; nenhum arquivo criado |
 | 37.17 | ✅ | `/revisao calc.py` virou o roteiro; o modelo chamou `git.status`, leu o arquivo, delegou a `revisor-codigo` por lente (correção, segurança) e devolveu a tabela com o defeito `or True` na linha 5 |
@@ -65,7 +65,7 @@ TRACKRECORD só muda na junção do lote, conforme a regra 2.
 |---|---|---|
 | 31.2 | ✅ (parte) | `POST /empresas` criou o projeto; `GET/POST /projetos/:nome/chat` e `GET /projetos/:nome` responderam com conversas, estados e contagem "precisa de você" |
 | 31.3, 31.4 | ✅ | Pedido grande no chat: o coordenador abriu a conversa 1 ("Criar relatorio.txt") sem esperar, com cargo, estado `precisa_de_voce` e aviso no chat de que espera uma aprovação na caixa |
-| 31.9 | ✅ (parte) | Pergunta rápida no chat foi respondida ali, sem abrir conversa. A resposta do modelo veio com um erro de conta no texto ("7 vezes 8 é 72", depois corrigido na mesma frase): é do modelo, não do zylos |
+| 31.9 | ✅ (parte) | Pergunta rápida no chat foi respondida ali, sem abrir conversa. A resposta do modelo trouxe um erro de conta que ele mesmo corrigiu na mesma frase: é do modelo, não do zylos |
 | 31.1, 31.5 a 31.8 | 🟡 | a cota do Gemini acabou no meio do teste (HTTP 429); não rodados |
 
 #### Achados de ambiente e menores (sem correção neste lote)
@@ -87,7 +87,7 @@ TRACKRECORD só muda na junção do lote, conforme a regra 2.
 #### Conferência depois das correções (mesmo PC, binários do PR de correções)
 
 - 37.8: o mesmo pedido com `--objetivo` terminou `concluida` (código 0).
-- 37.11: `zylos -p "/sauda Victor"` respondeu `SAUDACAO-ACEITE para Victor`, o texto do comando.
+- 37.11: `zylos -p "/sauda Ana"` respondeu `SAUDACAO-ACEITE para Ana`, o texto do comando.
 - 37.20: a linha `mensagem` do fluxo traz `"texto":"pronto"`.
 - 27.14: `zylos doutor` mostra `codex codex-cli 0.147.0: pronto`.
 - 27.21: o prompt ACP real mandou `agent_thought_chunk` (raciocínio) e um só `agent_message_chunk` com `144`.
@@ -143,7 +143,7 @@ pendentes são os desta tabela marcados 🟡 e os listados no fim da rodada 2.
 
 ### 2026-12-08 — Aceite com modelo real, rodada 4 (retomada)
 
-**30.10, os 3 modelos** (`11_codigo_modo`, 20 tarefas; Lightning com 3 repetições, Ultra e Super com 1; teto com o preço real de cada modelo):
+**30.10, os 3 modelos** (`11_codigo_modo`; Ultra e Super com as 20 tarefas e 1 repetição; Lightning com 3 repetições, mas ainda com o defeito do benchmark que rodava 17 tarefas (5 + 7 + 5), por isso 15, 21 e 15 execuções por grupo; teto com o preço real de cada modelo):
 
 | Modelo | Grupo | Acerto direto → programa | Tokens de entrada | Voltas | Tempo |
 |---|---|---|---|---|---|
