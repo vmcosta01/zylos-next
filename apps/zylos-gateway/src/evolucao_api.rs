@@ -279,17 +279,22 @@ pub async fn volta_ociosa(
                 Ok(zylos_evolucao::Desfecho::Aplicada { .. }) => {
                     let mut g = evo.contadores.lock().unwrap_or_else(|e| e.into_inner());
                     curador::marcar_arquivadas(&mut g, &rel);
-                    let _ = g.salvar();
+                    if let Err(e) = g.salvar() {
+                        tracing::warn!(erro = %e, "curador: contadores não gravaram");
+                    }
                 }
                 Ok(_) => {}
                 Err(e) => tracing::warn!(erro = %e, "curador falhou"),
             }
         }
         *evo.curador_rodou.lock().unwrap_or_else(|e| e.into_inner()) = Some(agora);
-        let _ = std::fs::write(
+        if let Err(e) = std::fs::write(
             evo.ev.pastas().estado.join("curador.txt"),
             agora.to_rfc3339(),
-        );
+        ) {
+            // Sem a marca o curador roda de novo antes das 24 h.
+            tracing::warn!(erro = %e, "curador: marca de 24 h não gravou");
+        }
         tracing::info!(
             paradas = rel.paradas.len(),
             arquivadas = rel.arquivadas.len(),
@@ -619,7 +624,9 @@ pub async fn laco_ocioso(
     // Manual: marca só com os modelos prontos (bot sem modelo tenta de novo na próxima volta)
     // e antes de rodar (um laço que cai não tenta de novo a cada 10 minutos).
     if let Some(m) = marca {
-        let _ = std::fs::write(&m, agora.to_rfc3339());
+        if let Err(e) = std::fs::write(&m, agora.to_rfc3339()) {
+            tracing::warn!(erro = %e, "evolução: marca da volta não gravou (pode repetir)");
+        }
     }
 
     let texto = Arc::new(Mutex::new(atual.clone()));
