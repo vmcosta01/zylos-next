@@ -30,7 +30,7 @@ async fn subir_modelo() -> String {
             let ultima = c["messages"].as_array().unwrap().last().unwrap().clone();
             if ultima["role"] == "tool" {
                 return Json(json!({
-                    "choices": [{"message": {"content": format!("Dá {}.", ultima["content"].as_str().unwrap())}, "finish_reason": "stop"}],
+                    "choices": [{"message": {"content": format!("Dá {}.", ultima["content"].as_str().unwrap().split("\nrecibo zylos: ").next().unwrap_or_default())}, "finish_reason": "stop"}],
                     "usage": {"prompt_tokens": 10, "completion_tokens": 2}
                 }));
             }

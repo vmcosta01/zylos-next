@@ -776,7 +776,11 @@ async fn texto_pelo_leitor(
         .await
         .map_err(|e| falha(e.to_string()))?
         .map_err(|m| falha(format!("OCR falhou: {m}")))?;
-    Ok(linhas.into_iter().map(|l| l.texto).collect::<Vec<_>>().join("\n"))
+    Ok(linhas
+        .into_iter()
+        .map(|l| l.texto)
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// Lê o texto da captura com o leitor do aparelho (fora do executor, o OCR usa a CPU).

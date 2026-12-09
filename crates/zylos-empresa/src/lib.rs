@@ -20,8 +20,8 @@ pub mod conselho;
 pub mod enxame;
 pub mod personas;
 pub mod projeto;
-pub mod relatorio;
 pub mod registro;
+pub mod relatorio;
 pub mod worktree;
 
 use std::collections::{HashMap, HashSet};

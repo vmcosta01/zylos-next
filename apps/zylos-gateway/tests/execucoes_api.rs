@@ -67,7 +67,11 @@ async fn subir_falso() -> String {
                     // traz também a descrição e o esquema, e a descrição ("marcadas") faria o juiz
                     // de objetivo achar que o relatório alega uma ação.
                     let t = sem_recibo(ultima["content"].as_str().unwrap_or_default());
-                    let t = if t.starts_with("ERRO") { t.lines().next().unwrap_or_default() } else { t }.to_string();
+                    let t = if t.starts_with("ERRO") {
+                        t.lines().next().unwrap_or_default().to_string()
+                    } else {
+                        t.to_string()
+                    };
                     return Json(json!({
                         "choices": [{"message": {"content": format!("Relatório: {t}")}, "finish_reason": "stop"}],
                         "usage": {"prompt_tokens": 50, "completion_tokens": 5}
