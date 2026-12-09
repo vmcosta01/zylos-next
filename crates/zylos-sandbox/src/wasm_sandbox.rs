@@ -216,8 +216,6 @@ impl InputFingerprint {
 struct SandboxState {
     wasi: WasiP1Ctx,
     limits: StoreLimits,
-    #[allow(dead_code)]
-    fuel_remaining: u64,
     start_time: Instant,
     module_hash: String,
     peak_memory_bytes: AtomicU64,
@@ -338,7 +336,6 @@ impl WasmSandbox {
         let state = SandboxState {
             wasi,
             limits,
-            fuel_remaining: config.max_fuel,
             start_time: Instant::now(),
             module_hash: module_hash.clone(),
             peak_memory_bytes: AtomicU64::new(0),
