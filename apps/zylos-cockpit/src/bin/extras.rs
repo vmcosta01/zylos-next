@@ -22,6 +22,11 @@ use zylos_cockpit::i18n::{provide_i18n, Locale};
 
 /// Painel de uma aba secundária (a chave é `Tab::css_class()`).
 fn panel_for(key: &str) -> AnyView {
+    // Quadros de uma execução (F25.1m), montados pela linha do tempo do app principal.
+    if let Some(id) = key.strip_prefix("quadros:") {
+        let id = id.to_string();
+        return view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any();
+    }
     match key {
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
         "chat-cartoes" => view! {
