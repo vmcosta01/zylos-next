@@ -233,7 +233,11 @@ mod tests {
         ap.salvar().unwrap();
         // Alguém troca a cópia aprovada sem passar pela CLI (o hash não bate mais).
         let t = std::fs::read_to_string(&ap_arq).unwrap();
-        std::fs::write(&ap_arq, t.replace("um", "outro")).unwrap();
+        // Troca só o nome dentro do texto guardado (`\"um\"` no JSON): trocar "um" solto
+        // também mexia no caminho da pasta temporária quando o nome sorteado tinha "um".
+        let mexida = t.replace("\\\"um\\\"", "\\\"outro\\\"");
+        assert_ne!(mexida, t, "o texto aprovado devia conter o nome do gancho");
+        std::fs::write(&ap_arq, mexida).unwrap();
         let ap = Aprovacoes::abrir(&ap_arq).unwrap();
         assert!(matches!(ap.aprovado(&fonte), Some(Err(_))));
         let e = estado(std::slice::from_ref(&arq), &ap);
