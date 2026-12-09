@@ -11,17 +11,22 @@ use wasm_bindgen::prelude::*;
 
 use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
 use zylos_cockpit::components::{
-    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ChannelPanel,
-    CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard, FileManager,
-    FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoryTimeline, PersonalitiesPanel,
-    PhoneRelayPanel, SecurityPanel, SentinelPanel, SkillEditorPanel, SkillEvolutionPanel,
-    SkinThemesPanel, SoarDashboard, SubagentStatusCards, SwarmDagPanel, SwarmTopologyPanel,
-    TaskTriagePanel, TasksDag, ThreadManager, ToastContainer, VoicePanel,
+    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
+    ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
+    FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoryTimeline,
+    PersonalitiesPanel, PhoneRelayPanel, SecurityPanel, SentinelPanel, SkillEditorPanel,
+    SkillEvolutionPanel, SkinThemesPanel, SoarDashboard, SubagentStatusCards, SwarmDagPanel,
+    SwarmTopologyPanel, TaskTriagePanel, TasksDag, ThreadManager, ToastContainer, VoicePanel,
 };
 use zylos_cockpit::i18n::{provide_i18n, Locale};
 
 /// Painel de uma aba secundária (a chave é `Tab::css_class()`).
 fn panel_for(key: &str) -> AnyView {
+    // Quadros de uma execução (F25.1m), montados pela linha do tempo do app principal.
+    if let Some(id) = key.strip_prefix("quadros:") {
+        let id = id.to_string();
+        return view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any();
+    }
     match key {
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
         "chat-cartoes" => view! {
@@ -30,6 +35,8 @@ fn panel_for(key: &str) -> AnyView {
             <zylos_cockpit::components::perguntas_mcp::ProjetosMcp />
         }
         .into_any(),
+        // Seção Mods das preferências (F41): fica fora do módulo principal pelo limite de 1 MB.
+        "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
@@ -40,6 +47,12 @@ fn panel_for(key: &str) -> AnyView {
         "tab-fluxos" => view! {
             <div class="tab-panel tab-panel-fluxos">
                 <zylos_cockpit::components::fluxos_panel::PainelFluxos />
+            </div>
+        }
+        .into_any(),
+        "tab-grafos" => view! {
+            <div class="tab-panel tab-panel-grafos">
+                <zylos_cockpit::components::grafos_panel::PainelGrafos />
             </div>
         }
         .into_any(),
@@ -209,6 +222,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-integrations" => view! {
         <div class="tab-panel tab-panel-integrations">
         <IntegrationsPanel />
+        <ApisOpenApiPanel />
         </div>
         }
         .into_any(),

@@ -58,6 +58,10 @@ zylos-desktop/computador/mod::rota  # servidor do app desktop em 127.0.0.1: toke
 # reactions_api
 # subagents_api
 # webrtc_relay
+# F25.1k: webhooks nativos; a assinatura (Ed25519 do Discord, HMAC da Meta) é a autenticação
+canais_nativos::post_discord
+canais_nativos::get_whatsapp
+canais_nativos::post_whatsapp
 gatilhos_api::post_webhook  # F34.12: chamado de fora (webhook do projeto); o segredo na URL autentica, conferido em tempo constante
 gatilhos_api::post_github  # F34.12: webhook do GitHub; o segredo na URL autentica, conferido em tempo constante
 zylos-modelo-falso/lib::rota_chat  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway

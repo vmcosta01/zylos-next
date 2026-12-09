@@ -82,6 +82,7 @@ impl subagentes::Delegador for DelegadorQueEscreve {
             erro: None,
             gasto: Gasto::default(),
             segundos_parado: 0.0,
+            fontes_lidas: Vec::new(),
         }
     }
 }

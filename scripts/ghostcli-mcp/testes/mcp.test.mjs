@@ -90,6 +90,40 @@ test('perguntar: modelo e max_tokens escolhidos chegam à GhostCLI', async () =>
   } finally { c.fechar(); g.fechar(); }
 });
 
+test('perguntar: pede stream e remonta a resposta SSE (texto, modelo, uso, corte)', async () => {
+  const ev = (o) => `event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`;
+  const sse = [
+    ev({ type: 'message_start', message: { model: 'z-ai/glm-5.3', usage: { input_tokens: 40, output_tokens: 1 } } }),
+    ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
+    ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'pedaço 1, ' } }),
+    ': ping\n\n',
+    ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'pedaço 2' } }),
+    ev({ type: 'message_delta', delta: { stop_reason: 'max_tokens' }, usage: { output_tokens: 9 } }),
+    ev({ type: 'message_stop' }),
+  ].join('');
+  const g = await falsa((_q, _c, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(sse); });
+  const c = subir({ GHOSTCLI_BASE_URL: g.base, GHOSTCLI_API_KEY: CHAVE });
+  try {
+    const r = await c.chamar('perguntar', { prompt: 'x' });
+    assert.equal(r.erro, false, r.texto);
+    assert.equal(g.vistos[0].corpo.stream, true);
+    assert.match(r.texto, /pedaço 1, pedaço 2/);
+    assert.match(r.texto, /CORTADA/);
+    assert.match(r.texto, /z-ai\/glm-5\.3 via GhostCLI · entrada 40 \/ saída 9 tokens/);
+  } finally { c.fechar(); g.fechar(); }
+});
+
+test('perguntar: erro no meio do stream vira erro legível', async () => {
+  const sse = `event: error\ndata: ${JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'sobrecarregado' } })}\n\n`;
+  const g = await falsa((_q, _c, res) => { res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' }); res.end(sse); });
+  const c = subir({ GHOSTCLI_BASE_URL: g.base, GHOSTCLI_API_KEY: CHAVE });
+  try {
+    const r = await c.chamar('perguntar', { prompt: 'x' });
+    assert.equal(r.erro, true);
+    assert.match(r.texto, /sobrecarregado/);
+  } finally { c.fechar(); g.fechar(); }
+});
+
 test('modelos: lista os ids de /v1/models', async () => {
   const g = await falsa(responde(200, JSON.stringify({ data: [{ id: 'claude-sonnet-5-5' }, { id: 'z-ai/glm-5.3[1m]' }] })));
   const c = subir({ GHOSTCLI_BASE_URL: g.base, GHOSTCLI_API_KEY: CHAVE });

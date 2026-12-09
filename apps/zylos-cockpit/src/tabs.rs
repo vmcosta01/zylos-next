@@ -48,6 +48,7 @@ pub enum Tab {
     Avaliacoes,
     Rastreios,
     Fluxos,
+    Grafos,
     Empresas,
     Documentos,
     Tokens,
@@ -56,7 +57,7 @@ pub enum Tab {
 
 impl Tab {
     /// Todas as abas, na ordem exibida na barra de navegação.
-    pub const ALL: [Tab; 45] = [
+    pub const ALL: [Tab; 46] = [
         Tab::Agents,
         Tab::Tasks,
         Tab::Memory,
@@ -98,6 +99,7 @@ impl Tab {
         Tab::Avaliacoes,
         Tab::Rastreios,
         Tab::Fluxos,
+        Tab::Grafos,
         Tab::Empresas,
         Tab::Documentos,
         Tab::Tokens,
@@ -147,6 +149,7 @@ impl Tab {
             Tab::Avaliacoes => "tab-avaliacoes",
             Tab::Rastreios => "tab-rastreios",
             Tab::Fluxos => "tab-fluxos",
+            Tab::Grafos => "tab-grafos",
             Tab::Empresas => "tab-empresas",
             Tab::Documentos => "tab-documentos",
             Tab::Tokens => "tab-tokens",
@@ -202,6 +205,7 @@ impl Tab {
             Tab::Avaliacoes => "tab.avaliacoes",
             Tab::Rastreios => "tab.rastreios",
             Tab::Fluxos => "tab.fluxos",
+            Tab::Grafos => "tab.grafos",
             Tab::Empresas => "tab.empresas",
             Tab::Documentos => "tab.documentos",
             Tab::Tokens => "tab.tokens",
@@ -282,6 +286,7 @@ impl Area {
                 Tab::Execucoes,
                 Tab::HitlApproval,
                 Tab::Fluxos,
+                Tab::Grafos,
                 Tab::Tasks,
                 Tab::SwarmDag,
                 Tab::Goals,

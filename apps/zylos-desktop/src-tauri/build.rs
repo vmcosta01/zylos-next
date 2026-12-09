@@ -38,6 +38,8 @@ const COMANDOS: &[&str] = &[
     "definir_controle_computador",
     "definir_celular",
     "aprovar_pr",
+    "assinar_aprovacao",
+    "chave_aprovacao_publica",
 ];
 
 fn main() {

@@ -197,6 +197,9 @@ pub struct Gasto {
     pub tokens_saida: u64,
     pub tokens_cache_lido: u64,
     pub tokens_cache_escrito: u64,
+    /// Toda a entrada lida pelo modelo, com o cache (base da taxa de acerto do cache).
+    #[serde(default)]
+    pub tokens_entrada_total: u64,
     /// `None` enquanto nenhum passo teve preço conhecido.
     pub custo_usd: Option<f64>,
     pub chamadas_modelo: u32,
@@ -240,6 +243,7 @@ impl Gasto {
         }
         self.tokens_cache_lido += u.cache_lido;
         self.tokens_cache_escrito += u.cache_escrito;
+        self.tokens_entrada_total += u.entrada_total();
     }
 
     /// Fração da entrada que veio do cache de prompt (F37.7); `None` sem entrada.
@@ -379,6 +383,10 @@ pub struct Execucao {
     /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub catalogo_memoria: u32,
+    /// F30: o code mode sob demanda já ligou nesta execução. Fica ligado mesmo depois de a
+    /// compactação apagar o resultado grande ou o aviso que o ligaram.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub programa_ligado: bool,
     /// F37.2: arquivos de instrução do projeto (`ZYLOS.md`, `AGENTS.md`, `CLAUDE.md`, regras)
     /// que já entraram no contexto desta execução, pelo caminho canônico. Não repetem.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -416,6 +424,46 @@ pub struct Execucao {
     /// achou um CPF). Chave: `id` da chamada. O cartão de aprovação mostra isto.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub motivos_aprovacao: std::collections::BTreeMap<String, Vec<String>>,
+    /// Categorias de ferramentas que o modelo abriu com `ferramentas.abrir` (F25.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub categorias_abertas: Vec<String>,
+    /// Estado compartilhado com o cliente AG-UI (CopilotKit `useCoAgent`, F25.1j): vem no
+    /// `state` do pedido, o modelo lê e muda com `estado.atualizar`, e cada mudança sai num
+    /// `STATE_DELTA`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub estado_cliente: Option<Value>,
+    /// Ferramentas que o cliente executa (as `tools` do pedido AG-UI). Quando o modelo chama
+    /// uma, a execução termina com a chamada; o resultado volta no próximo pedido.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas_cliente: Vec<zylos_pensar::conversa::DefinicaoFerramenta>,
+    /// `[programador]` do bot (F25.1l): o laço de testes e a revisão das edições.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub programador: Option<zylos_pensar::bots::SecaoProgramador>,
+    /// Onde o laço de testes está.
+    #[serde(default, skip_serializing_if = "LacoTestes::vazio")]
+    pub laco_testes: LacoTestes,
+    /// O diff que cada edição pendente faria (chave: `id` da chamada). O cartão de
+    /// aprovação mostra isto antes de qualquer arquivo mudar.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub previas: std::collections::BTreeMap<String, String>,
+    /// `[pesquisa]` do bot (F25.1d): a conferência das citações do relatório final.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pesquisa: Option<zylos_pensar::bots::SecaoPesquisa>,
+    /// URLs lidas com `web.ler` nesta execução e nos subagentes (normalizadas).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub fontes_lidas: std::collections::BTreeSet<String>,
+    /// A última conferência das citações e quantas vezes o relatório voltou ao modelo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citacoes: Option<crate::pesquisa::Conferencia>,
+    /// `[[ganchos]]` do bot (F25.1h): ações antes/depois de ferramenta e ao concluir.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ganchos: Vec<zylos_pensar::bots::Gancho>,
+    /// Quantas vezes um gancho `ao_concluir` devolveu a resposta ao modelo.
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub rodadas_ganchos: u32,
+    /// Arquivos de regras do repositório já lidos nesta execução (F25.1i), relativos ao espaço.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regras_lidas: Vec<String>,
     /// O que a execução espera de uma pessoa agora (F35.3). Só existe em `aguardando_*`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pedido: Option<crate::pedidos::PedidoHumano>,
@@ -461,6 +509,18 @@ pub struct Execucao {
     /// Quando o modelo respondeu pela última vez (F37.6: compactação ociosa).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ultima_chamada_modelo: Option<DateTime<Utc>>,
+    /// F39.18: conteúdo arquivado pela compactação, recuperável por ferramenta.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::arquivo_contexto::ArquivoContexto::vazio"
+    )]
+    pub arquivo_contexto: crate::arquivo_contexto::ArquivoContexto,
+    /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::cache_prefixo::EstadoCache::vazio"
+    )]
+    pub cache_prompt: crate::cache_prefixo::EstadoCache,
 }
 
 /// O que a pessoa escolheu no chat: outro modelo (`"provedor/modelo"`) e o nível de
@@ -485,6 +545,27 @@ impl EscolhaModelo {
             && self.raciocinio.is_none()
             && self.rapido.is_none()
             && !self.temporaria
+    }
+}
+
+/// Estado do laço "testa, corrige, testa" (F25.1l).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LacoTestes {
+    /// Houve edição de arquivo desde o último teste que passou.
+    #[serde(default)]
+    pub pendente: bool,
+    /// Quantas vezes o laço devolveu o trabalho ao modelo (rodando os testes ou lembrando
+    /// da falha).
+    #[serde(default)]
+    pub rodadas: u32,
+    /// Houve edição desde a última vez que os testes rodaram.
+    #[serde(default)]
+    pub editou: bool,
+}
+
+impl LacoTestes {
+    pub fn vazio(&self) -> bool {
+        !self.pendente && self.rodadas == 0 && !self.editou
     }
 }
 
@@ -580,6 +661,10 @@ pub enum EventoAgente {
     /// O plano mudou.
     Plano {
         itens: Vec<ItemPlano>,
+    },
+    /// O modelo mudou estas chaves do estado compartilhado com o cliente.
+    EstadoCliente {
+        mudancas: serde_json::Map<String, Value>,
     },
     /// Aviso de progresso de uma ferramenta que ainda roda (ex.: passo de um agente A2A).
     Progresso {

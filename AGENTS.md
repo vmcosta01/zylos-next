@@ -25,7 +25,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 
 ## Skills Documentais — Invocação Automática e Obrigatória
 
-**REGRA DE AUTO-INVOCAÇÃO:** As 28 skills abaixo são invocadas **AUTOMATICAMENTE** pelo agente sempre que o gatilho correspondente for detectado. O agente NUNCA deve esperar solicitação explícita do usuário para carregar uma skill. A detecção do gatilho é responsabilidade do agente; a omissão = violação do manifesto.
+**REGRA DE AUTO-INVOCAÇÃO:** As 29 skills abaixo são invocadas **AUTOMATICAMENTE** pelo agente sempre que o gatilho correspondente for detectado. O agente NUNCA deve esperar solicitação explícita do usuário para carregar uma skill. A detecção do gatilho é responsabilidade do agente; a omissão = violação do manifesto.
 
 ### Gatilhos de Auto-Invocação por Tipo de Trabalho
 
@@ -51,6 +51,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 | Criar/editar playbook (`playbooks/*.md`) | `playbook-author` | ANTES de escrever playbook estratégico |
 | Criar/editar SOP (`playbooks/sop-*.md`) | `sop-author` | ANTES de escrever procedimento operacional |
 | Criar/editar POP (`playbooks/pop-*.md`) | `pop-author` | ANTES de escrever procedimento de componente |
+| Criar/editar POT (`playbooks/pot-*.md`, `runbooks/pot-*.md`) | `pot-author` | ANTES de escrever procedimento de tuning/benchmark |
 | Criar/editar workflow SOAR | `soar-orchestration` | ANTES de projetar orquestração SOAR |
 | Configurar AIOps/métricas/alertas | `aiops-observability` | ANTES de configurar observabilidade |
 | Entregar artefato para review/aprovação | `anti-slop-filter` | ANTES de promover qualquer entrega |
@@ -69,7 +70,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 5. **Cross-linking:** Garantir que todos os links cruzados definidos na skill estejam funcionais.
 6. **Penalidade:** Produzir documento sem carregar a skill correspondente = trabalho inválido, artefato descartado.
 
-### Tabela Completa de Skills (28)
+### Tabela Completa de Skills (29)
 
 | Documento / Camada | Skill | Conceito / Camada |
 |--------------------|-------|-------------------|
@@ -93,6 +94,7 @@ Violação de qualquer parte do manifesto = trabalho inválido, independente de 
 | Playbooks (`playbooks/*.md`) | `playbook-author` | #1/#2 Strategy |
 | SOPs (`playbooks/sop-*.md`) | `sop-author` | #5/#19 Procedures |
 | POPs (`playbooks/pop-*.md`) | `pop-author` | #5/#12 Operations |
+| POTs (`playbooks/pot-*.md`, `runbooks/pot-*.md`) | `pot-author` | #5/#22 Tuning e benchmark |
 | SOAR Workflows | `soar-orchestration` | #12/#22 SOAR |
 | AIOps/Métricas | `aiops-observability` | #12/#22 AIOps |
 | Validação anti-slop | `anti-slop-filter` | Camada 2 |

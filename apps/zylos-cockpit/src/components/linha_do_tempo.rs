@@ -32,6 +32,8 @@ pub struct Linha {
     pub tipo: String,
     pub titulo: String,
     pub detalhe: Option<String>,
+    /// Diff da edição de arquivo (F25.1l).
+    pub diff: Option<String>,
     pub custo_usd: Option<f64>,
     /// Selos do passo de ferramenta: egress, injeção suspeita, evidência (F14.8).
     pub selos: Vec<String>,
@@ -78,6 +80,17 @@ pub fn selos(d: &Value) -> Vec<String> {
             )
             .into(),
         );
+    }
+    // F25.1d: o passo guardou um instantâneo do espaço (dá para ver e voltar pela API).
+    let i = &d["instantaneo"];
+    if i.is_object() {
+        let n = |k: &str| i[k].as_array().map_or(0, Vec::len);
+        s.push(format!(
+            "instantâneo: +{} ~{} -{}",
+            n("novos"),
+            n("alterados"),
+            n("removidos")
+        ));
     }
     s
 }
@@ -272,6 +285,10 @@ pub fn linhas(e: &Value) -> Vec<Linha> {
                 tipo,
                 titulo,
                 detalhe,
+                diff: d["diff"]
+                    .as_str()
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_string),
                 custo_usd: p["custo_usd"].as_f64(),
                 selos: if p["tipo"] == "ferramenta" {
                     selos(d)
@@ -568,6 +585,7 @@ pub fn PainelExecucoes() -> impl IntoView {
                         .filter(|r| r.id != id_aberta)
                         .collect();
                     let id_rastro = id_aberta.clone();
+                    let id_quadros = id_aberta.clone();
                     let ao_bifurcar = Callback::new(move |p: u32| bifurcar(p));
                     let passos = linhas(&e)
                         .into_iter()
@@ -583,7 +601,10 @@ pub fn PainelExecucoes() -> impl IntoView {
                                         <button class="btn btn-sm" title={crate::t!("Criar uma execução nova a partir deste passo", "Create a new run from this step")}
                                             on:click=move |_| bifurcar(p)>{crate::t!("Bifurcar daqui", "Fork from here")}</button>
                                     </div>
-                                    {l.detalhe.map(|d| view! { <pre class="tool-args">{d}</pre> })}
+                                    {match l.diff {
+                                        Some(diff) => view! { <crate::components::visao_diff::VisaoDiff diff=diff /> }.into_any(),
+                                        None => l.detalhe.map(|d| view! { <pre class="tool-args">{d}</pre> }).into_any(),
+                                    }}
                                 </li>
                             }
                         })
@@ -595,6 +616,8 @@ pub fn PainelExecucoes() -> impl IntoView {
                             {origem}
                             <h4>{crate::t!("Rastro", "Trace")}</h4>
                             <RastroVisual execucao_id=id_rastro filhos=filhos bifurcar=ao_bifurcar />
+                            // Os quadros (F25.1m) vêm do módulo extras: o principal fica em 1 MB.
+                            <crate::components::extra_host::ExtraPorChave chave=format!("quadros:{id_quadros}") />
                             <div class="timeline-row">
                                 <select class="input" aria-label={crate::t!("Comparar com outra execução", "Compare with another run")}
                                     on:change=move |ev| {
@@ -684,6 +707,12 @@ mod tests {
         assert_eq!(
             selos(&json!({"evidencia": {"erro": "x"}})),
             vec!["sem evidência (erro no livro)"]
+        );
+        assert_eq!(
+            selos(
+                &json!({"instantaneo": {"novos": ["a"], "alterados": ["b", "c"], "removidos": []}})
+            ),
+            vec!["instantâneo: +1 ~2 -0"]
         );
     }
 

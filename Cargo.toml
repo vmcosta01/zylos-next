@@ -33,6 +33,8 @@ members = [
     "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
     "crates/zylos-grafo-codigo",
+    "crates/zylos-grafo",
+    "crates/zylos-browser-persistent",
     "crates/zylos-fluxos",
     "crates/zylos-goals",
     "crates/zylos-independent-verifier",
@@ -154,11 +156,13 @@ zylos-mcp-servidor = { path = "crates/zylos-mcp-servidor" }
 zylos-acp = { path = "crates/zylos-acp" }
 zylos-a2a = { path = "crates/zylos-a2a" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
+zylos-browser-persistent = { path = "crates/zylos-browser-persistent" }
 zylos-regressao = { path = "crates/zylos-regressao" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
 zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-mods = { path = "crates/zylos-mods" }
 zylos-fluxos = { path = "crates/zylos-fluxos" }
+zylos-grafo = { path = "crates/zylos-grafo" }
 zylos-empresa = { path = "crates/zylos-empresa" }
 zylos-rag = { path = "crates/zylos-rag" }
 zylos-agente = { path = "crates/zylos-agente" }

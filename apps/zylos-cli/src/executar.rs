@@ -46,11 +46,13 @@ fn cortar(s: &str) -> String {
     t.replace('\n', " ")
 }
 
-fn texto_das_partes(m: &Value) -> String {
+/// O texto das partes, sem o raciocínio do modelo (partes `raciocinio`).
+pub(crate) fn texto_das_partes(m: &Value) -> String {
     m["partes"]
         .as_array()
         .map(|ps| {
             ps.iter()
+                .filter(|p| p["tipo"] != "raciocinio")
                 .filter_map(|p| p["texto"].as_str())
                 .collect::<Vec<_>>()
                 .join("\n")

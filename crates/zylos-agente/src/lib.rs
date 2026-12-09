@@ -14,16 +14,20 @@ pub mod ablacao;
 pub mod afiar;
 pub mod agui;
 pub mod ajudantes;
+pub mod arquivo_contexto;
 pub mod arriscada;
 pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
 pub mod cache_pedidos;
+pub mod cache_prefixo;
+pub mod capturas;
 pub mod catalogo_memoria;
 pub mod ccr;
 pub mod cerebro;
 pub mod cerebro_agente;
 pub mod circuito;
+pub mod cliente;
 pub mod conclusao;
 pub mod condicao;
 pub mod conselheiro;
@@ -31,38 +35,50 @@ pub mod contexto;
 pub mod coordenacao;
 pub mod cuidadoso;
 pub mod duravel;
+pub mod economia;
 pub mod efeitos;
+pub mod estimador;
 pub mod experiencia;
 pub mod ferramentas_texto;
+pub mod fidelidade;
 pub mod fila;
 pub mod formato;
 pub mod ganchos;
 pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
+pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
 pub mod legendas;
 pub mod leitor_offline;
 pub mod limites_ambiente;
 pub mod mascara_provedor;
+pub mod minerador;
+pub mod minificar;
 pub mod modos;
 pub mod objetivo;
 pub mod observacoes;
 pub mod origem_escolha;
+pub mod otimizador;
 pub mod pedidos;
+pub mod pesquisa;
 pub mod piso_caminhos;
 mod plano;
 pub mod pre_parada;
 pub mod programa;
+pub mod programa_sob_demanda;
 pub mod rastro;
 pub mod recibos;
+pub mod regras;
 mod resumo;
 pub mod revisor;
+pub mod roteador;
 pub mod sessao_longa;
 pub mod skills_uso;
 pub mod subagentes;
 pub mod tipos;
+pub mod trajetorias;
 pub mod verificador;
 pub mod worktree;
 
@@ -86,6 +102,15 @@ use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, U
 pub use cache_pedidos::{CachePedidos, CerebroComCache};
 pub use cerebro::{Cerebro, CerebroComReserva, CerebroProvedor, Repeticao};
 pub use cerebro_agente::CerebroAgente;
+
+/// Rodadas do laço de testes (padrão 3, no máximo 10).
+fn laco_max_rodadas(e: &Execucao) -> u32 {
+    e.programador
+        .as_ref()
+        .and_then(|p| p.max_rodadas)
+        .unwrap_or(3)
+        .min(10)
+}
 pub use tipos::*;
 
 /// Calcula o custo de uma volta do modelo.
@@ -241,6 +266,19 @@ pub fn escolha_da_chamada(
         .iter()
         .find(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
         .map(String::as_str);
+    // F39.2: comando de shell só de leitura (`git status`, `rg x src`) não muda nada e roda
+    // sem aprovação em qualquer modo. A regra `negar`/`sempre` do bot e a governança ainda
+    // vencem.
+    if negada.is_none()
+        && !exige_pessoa
+        && !cfg
+            .sempre
+            .iter()
+            .any(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
+        && governanca::leitura_da_chamada(&perfil.nome, argumentos).is_some()
+    {
+        return modos::Escolha::Rodar;
+    }
     let permitida = cfg
         .nunca
         .iter()
@@ -347,6 +385,18 @@ impl Execucao {
             worktree: None,
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
+            categorias_abertas: Vec::new(),
+            estado_cliente: None,
+            ferramentas_cliente: Vec::new(),
+            programador: None,
+            laco_testes: LacoTestes::default(),
+            previas: Default::default(),
+            pesquisa: None,
+            fontes_lidas: Default::default(),
+            citacoes: None,
+            ganchos: Vec::new(),
+            rodadas_ganchos: 0,
+            regras_lidas: Vec::new(),
             pedido: None,
             gasto_aprovado: Default::default(),
             recibos: Default::default(),
@@ -365,10 +415,13 @@ impl Execucao {
             condicao_termino: None,
             voltas_condicao: 0,
             ultima_chamada_modelo: None,
+            arquivo_contexto: Default::default(),
+            cache_prompt: Default::default(),
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
             catalogo_memoria: 0,
+            programa_ligado: false,
         }
     }
 
@@ -450,6 +503,10 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
+    /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
+    instantaneos: Option<std::path::PathBuf>,
+    /// Onde guardar as imagens que as ferramentas devolvem (F25.1m). `None` = desligado.
+    capturas: Option<std::path::PathBuf>,
     /// Valores de `{{cofre:NOME}}` para as ferramentas (`http.*`, `api.*`).
     segredos: zylos_ferramentas::http::Segredos,
     /// `[http]` do bot.
@@ -469,6 +526,8 @@ pub struct Agente {
     efeitos: Option<Arc<dyn efeitos::LivroEfeitos>>,
     /// Code mode (F30): quem roda `programa.executar`.
     programas: Option<Arc<dyn zylos_ferramentas::programa::Programas>>,
+    /// Code mode sob demanda: `programa.*` só aparece quando a execução pede.
+    programa_sob_demanda: Option<programa_sob_demanda::Gatilho>,
     /// Juiz de objetivo por evidência (F32.3): confere o "terminei" antes de concluir.
     juiz: Option<Arc<dyn objetivo::JuizObjetivo>>,
     revisor: Option<Arc<dyn revisor::RevisorAprovacao>>,
@@ -531,6 +590,8 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
+            instantaneos: None,
+            capturas: None,
             segredos: Default::default(),
             politica_http: Default::default(),
             recibos: None,
@@ -540,6 +601,7 @@ impl Agente {
             compactacoes: Default::default(),
             efeitos: None,
             programas: None,
+            programa_sob_demanda: None,
             juiz: None,
             avaliador_condicao: None,
             conselheiro: None,
@@ -1306,6 +1368,31 @@ impl Agente {
         self
     }
 
+    /// Guarda instantâneos do espaço de trabalho por passo nesta pasta (ver [`instantaneos`]).
+    pub fn com_instantaneos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.instantaneos = Some(raiz.into());
+        self
+    }
+
+    /// Guarda as imagens devolvidas pelas ferramentas nesta pasta (ver [`capturas`]).
+    pub fn com_capturas(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
+        self.capturas = Some(raiz.into());
+        self
+    }
+
+    /// A pasta dos instantâneos, se ligados.
+    pub fn instantaneos(&self) -> Option<&std::path::Path> {
+        self.instantaneos.as_deref()
+    }
+
+    /// Code mode sob demanda (F30): as ferramentas `programa.*` só aparecem para o modelo
+    /// quando a execução dá o sinal do [`programa_sob_demanda::Gatilho`] (dados grandes ou
+    /// laço longo). Sem isto, com [`Agente::com_programas`], ficam sempre visíveis.
+    pub fn com_programa_sob_demanda(mut self, g: programa_sob_demanda::Gatilho) -> Self {
+        self.programa_sob_demanda = Some(g);
+        self
+    }
+
     /// Troca a governança. O padrão é o egress com o `[egress]` padrão e sem segredos
     /// conhecidos; o gateway passa o `[egress]` do bot e os segredos do operador.
     /// Assina cada resultado de ferramenta com esta chave e confere tudo ao terminar.
@@ -1560,23 +1647,40 @@ impl Agente {
     /// Roda uma tarefa nova até o fim (ou até parar para aprovação).
     pub async fn executar(&self, pedido: PedidoExecucao, cancelar: CancellationToken) -> Execucao {
         let mut e = Execucao::nova(pedido);
-        self.carregar_instrucoes(&mut e);
-        self.emitir(&EventoAgente::Iniciou, &mut e).await;
-        if self.ganchos_inicio(&mut e).await {
-            self.lembrar_experiencias(&mut e).await;
-            self.mostrar_catalogo_memoria(&mut e).await;
-            self.mostrar_limites_ambiente(&mut e);
-            self.continuar(&mut e, &cancelar).await;
-        }
+        self.executar_existente(&mut e, cancelar).await;
         e
     }
 
+    /// F25.1i: com `[programador] regras`, o `AGENTS.md`/`CLAUDE.md` da raiz do espaço entra
+    /// no prompt de sistema (uma vez, no começo).
+    fn ler_regras(&self, e: &mut Execucao) {
+        if !e.programador.as_ref().is_some_and(|p| p.regras) || !e.passos.is_empty() {
+            return;
+        }
+        let Some(raiz) = self.pasta_da(e) else {
+            return;
+        };
+        let l = regras::da_pasta(&raiz, "");
+        if l.is_empty() {
+            return;
+        }
+        e.sistema.push_str(&regras::bloco_sistema(&l));
+        e.regras_lidas.extend(l.into_iter().map(|(n, _)| n));
+    }
+
     /// Continua uma execução que está em [`EstadoExecucao::Pendente`] (criada com
-    /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar.
+    /// [`Execucao::nova`]). Útil quando quem chama precisa do id antes de começar. É o caminho
+    /// do gateway: as experiências (F40.4), o catálogo da memória (F40.10) e os limites do
+    /// ambiente (F40.12) entram aqui também (antes só entravam em [`Agente::executar`], e as
+    /// execuções do gateway nunca os viam; aceite de 2026-12-08).
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
+        self.ler_regras(e);
         if self.ganchos_inicio(e).await {
+            self.lembrar_experiencias(e).await;
+            self.mostrar_catalogo_memoria(e).await;
+            self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
         }
     }
@@ -2059,7 +2163,7 @@ impl Agente {
         let base = e.gasto.base_relogio();
         // Ferramenta negada inteira (regra sem argumentos, como as do papel de um subagente
         // declarado, F37.13) nem aparece para o modelo; a regra continua valendo na chamada.
-        let mut definicoes: Vec<_> = self
+        let mut todas: Vec<_> = self
             .ferramentas
             .definicoes()
             .into_iter()
@@ -2070,8 +2174,10 @@ impl Agente {
                     .any(|r| !r.contains('(') && casa_padrao(r, &d.nome))
             })
             .collect();
+        // F39.5: a cópia que vai ao provedor sai minificada; o histórico não muda.
+        let nivel_min = minificar::Nivel::do_ambiente(&|k| std::env::var(k).ok());
         if self.juiz_risco.is_some() {
-            for d in &mut definicoes {
+            for d in &mut todas {
                 if self
                     .ferramentas
                     .perfil(&d.nome)
@@ -2126,6 +2232,8 @@ impl Agente {
             }
             self.aplicar_orientacoes(e).await;
             self.aconselhar_se_travado(e).await;
+            // F39.18: o limite de contexto.recuperar_faixa vale por passo.
+            e.arquivo_contexto.novo_turno();
             self.compactar_pedido(e).await;
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
@@ -2135,6 +2243,43 @@ impl Agente {
             // F41: `inicio_turno` (só contexto, não barra).
             self.ganchos_contexto(e, zylos_ganchos::Evento::InicioTurno)
                 .await;
+            // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
+            economia::encurtar_resultados_antigos(&mut e.mensagens);
+            let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
+            let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
+            // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
+            definicoes.extend(cliente::definicoes(e));
+
+            // F30: code mode sob demanda. Até a execução pedir, `programa.*` fica de fora.
+            let definicoes_volta: std::borrow::Cow<'_, [_]> = match &self.programa_sob_demanda {
+                Some(g) if self.programas.is_some() => {
+                    if e.programa_ligado
+                        || programa_sob_demanda::ligado(
+                            g,
+                            &e.mensagens,
+                            e.gasto.chamadas_ferramenta,
+                        )
+                    {
+                        if !e.programa_ligado && !programa_sob_demanda::avisado(&e.mensagens) {
+                            e.mensagens
+                                .push(Mensagem::usuario(programa_sob_demanda::aviso()));
+                        }
+                        e.programa_ligado = true;
+                        std::borrow::Cow::Borrowed(&definicoes[..])
+                    } else {
+                        std::borrow::Cow::Owned(
+                            definicoes
+                                .iter()
+                                .filter(|d| {
+                                    !programa_sob_demanda::do_programa(nomes.longo(&d.nome))
+                                })
+                                .cloned()
+                                .collect::<Vec<_>>(),
+                        )
+                    }
+                }
+                _ => std::borrow::Cow::Borrowed(&definicoes[..]),
+            };
 
             let numero = e.gasto.chamadas_modelo + 1;
             let i = e.novo_passo(TipoPasso::Pensamento, json!({}));
@@ -2142,7 +2287,19 @@ impl Agente {
                 .await;
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
+            let historico = nomes.no_historico(&e.mensagens);
             let sistema = sistema_do_modo(e);
+            let minificado = (nivel_min != minificar::Nivel::Desligado)
+                .then(|| minificar::minificar_mensagens(&sistema, &historico, nivel_min));
+            let relatorio_min = minificado.as_ref().map(|(_, _, r)| *r);
+            let (sis_uso, msgs_uso): (&str, &[Mensagem]) = match &minificado {
+                Some((s, m, _)) => (s, m),
+                None => (&sistema, &historico),
+            };
+            // F39.19: quanto do prefixo enviado é igual ao da chamada anterior.
+            let comparacao = e.cache_prompt.comparar(sis_uso, msgs_uso);
+            let imp_sis = cache_prefixo::impressao_sistema(sis_uso);
+            let imp_msgs: Vec<String> = msgs_uso.iter().map(cache_prefixo::impressao).collect();
             // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar.
             let resposta = {
                 let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
@@ -2150,7 +2307,7 @@ impl Agente {
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        self.cerebro.pensar(&sistema, &e.mensagens, &definicoes),
+                        self.cerebro.pensar(sis_uso, msgs_uso, &definicoes_volta),
                     ),
                 );
                 tokio::pin!(pensar);
@@ -2210,7 +2367,8 @@ impl Agente {
                         .terminar(e, EstadoExecucao::Falhou, MotivoFim::ErroProvedor)
                         .await;
                 }
-                Some(Ok(Ok(r))) => {
+                Some(Ok(Ok(mut r))) => {
+                    nomes.devolver(&mut r.chamadas);
                     // Contexto que enche de novo mais adiante ganha outra compactação.
                     compactou_por_falha = false;
                     r
@@ -2226,6 +2384,14 @@ impl Agente {
             }
 
             e.gasto.chamadas_modelo += 1;
+            let (u_ent, u_lido, u_escr) = resposta
+                .uso
+                .as_ref()
+                .map(|u| (u.entrada, u.cache_lido, u.cache_escrito))
+                .unwrap_or_default();
+            e.cache_prompt
+                .registrar_impressoes(imp_sis, imp_msgs, u_ent, u_lido, u_escr);
+            let taxa = e.cache_prompt.taxa_acerto();
             let custo = resposta.uso.as_ref().and_then(|u| {
                 e.gasto.somar_uso(u);
                 self.precificador
@@ -2243,6 +2409,18 @@ impl Agente {
                     "chamadas": resposta.chamadas.len(),
                     "provedor": self.cerebro.provedor(),
                     "modelo": self.cerebro.modelo(),
+                    "minificacao": relatorio_min.map(|r| json!({
+                        "nivel": nivel_min,
+                        "caracteres_antes": r.caracteres_antes,
+                        "caracteres_depois": r.caracteres_depois,
+                        "tokens_poupados": r.tokens_poupados(),
+                    })),
+                    "cache": json!({
+                        "prefixo_estavel": comparacao.prefixo_estavel,
+                        "primeira_edicao": comparacao.primeira_edicao,
+                        "sistema_mudou": comparacao.sistema_mudou,
+                        "taxa_acerto": taxa,
+                    }),
                 });
             }
             let pensado = resposta.raciocinio();
@@ -2270,6 +2448,30 @@ impl Agente {
             resposta.chamadas = self
                 .ganchos_reescrever(e, std::mem::take(&mut resposta.chamadas))
                 .await;
+            // F25.1j: o modelo chamou uma ferramenta do cliente. A execução termina com as
+            // chamadas do cliente (as do servidor nesta volta ficam para depois do resultado).
+            let do_cliente: Vec<ChamadaFerramenta> = resposta
+                .chamadas
+                .iter()
+                .filter(|c| cliente::e_do_cliente(e, &c.nome))
+                .cloned()
+                .collect();
+            if !do_cliente.is_empty() {
+                e.mensagens.push(Mensagem::Assistente {
+                    partes: resposta.partes.clone(),
+                    chamadas: do_cliente.clone(),
+                });
+                let gasto = e.gasto.clone();
+                self.emitir(&EventoAgente::Gasto { gasto }, e).await;
+                for c in do_cliente {
+                    self.emitir(&EventoAgente::ChamadaFerramenta { chamada: c }, e)
+                        .await;
+                }
+                e.resposta = Some(texto);
+                return self
+                    .terminar(e, EstadoExecucao::Concluida, MotivoFim::Resposta)
+                    .await;
+            }
             e.mensagens.push(Mensagem::Assistente {
                 partes: resposta.partes.clone(),
                 chamadas: arriscada::com_declaracoes(&resposta.chamadas, &declaracoes),
@@ -2340,6 +2542,133 @@ impl Agente {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::RespostaVazia)
                     .await;
+            }
+            if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
+                // F25.1l: antes de aceitar "terminei", roda os testes se houve edição.
+                // Teste falhou e nada mudou desde então: não adianta rodar de novo, só
+                // lembrar o modelo da falha.
+                if self.teste_antes_de_terminar(e).is_some() && !e.laco_testes.editou {
+                    e.laco_testes.rodadas += 1;
+                    let max = laco_max_rodadas(e);
+                    e.mensagens.push(Mensagem::usuario(format!(
+                        "Os testes ainda falham (último resultado acima, rodada {} de {max}). \
+                         Corrija o código antes de responder.",
+                        e.laco_testes.rodadas
+                    )));
+                    continue;
+                }
+                if let Some(chamada) = self.teste_antes_de_terminar(e) {
+                    if let Some(Mensagem::Assistente { chamadas, .. }) = e.mensagens.last_mut() {
+                        chamadas.push(chamada.clone());
+                    }
+                    e.laco_testes.rodadas += 1;
+                    // A chamada do laço segue as mesmas regras de aprovação (ex.: `testes.rodar`
+                    // roda o código do repositório nesta máquina e pede aprovação).
+                    let pede = self.ferramentas.perfil(&chamada.nome).is_some_and(|p| {
+                        precisa_aprovacao(p, &e.aprovacao)
+                            && !e.aprovadas.contains(&p.assinatura(&chamada.argumentos))
+                    });
+                    if pede {
+                        e.previas.clear();
+                        e.motivos_aprovacao = Default::default();
+                        e.pendentes = vec![chamada];
+                        e.estado = EstadoExecucao::AguardandoAprovacao;
+                        let chamadas = e.pendentes.clone();
+                        return self
+                            .emitir(&EventoAgente::AguardandoAprovacao { chamadas }, e)
+                            .await;
+                    }
+                    let nome = chamada.nome.clone();
+                    if let Fim::Para = self
+                        .executar_chamadas(e, vec![chamada], cancelar, inicio, base)
+                        .await
+                    {
+                        return;
+                    }
+                    if e.laco_testes.pendente {
+                        let max = laco_max_rodadas(e);
+                        e.mensagens.push(Mensagem::usuario(format!(
+                            "Rodei `{nome}` antes de aceitar a resposta e os testes falharam \
+                             (resultado acima, rodada {} de {max}). Corrija o código e rode os \
+                             testes de novo antes de responder.",
+                            e.laco_testes.rodadas
+                        )));
+                        continue;
+                    }
+                }
+            }
+            // F25.1d: o relatório da pesquisa só sai com as citações conferidas.
+            if resposta.chamadas.is_empty() && resposta.motivo_parada != MotivoParada::Recusa {
+                if let Some(min) = e.pesquisa.as_ref().and_then(|p| p.min_fontes) {
+                    let max = e
+                        .pesquisa
+                        .as_ref()
+                        .and_then(|p| p.max_rodadas)
+                        .unwrap_or(pesquisa::RODADAS_PADRAO)
+                        .min(pesquisa::MAX_RODADAS);
+                    let rodadas = e.citacoes.as_ref().map_or(0, |c| c.rodadas);
+                    let mut c = pesquisa::conferir(&texto, &e.fontes_lidas, min);
+                    c.rodadas = rodadas;
+                    if !c.ok && rodadas < max {
+                        c.rodadas += 1;
+                        let pedido = c.pedido(c.rodadas, max);
+                        e.citacoes = Some(c);
+                        e.mensagens.push(Mensagem::usuario(pedido));
+                        continue;
+                    }
+                    e.citacoes = Some(c);
+                }
+            }
+            // F25.1h: ganchos `ao_concluir` com `bloquear` devolvem a resposta ao modelo.
+            if resposta.chamadas.is_empty()
+                && resposta.motivo_parada != MotivoParada::Recusa
+                && e.rodadas_ganchos < zylos_pensar::bots::MAX_RODADAS_GANCHOS
+                && e.ganchos
+                    .iter()
+                    .any(|g| g.quando == zylos_pensar::bots::QuandoGancho::AoConcluir)
+            {
+                let ctx = Contexto {
+                    id_execucao: e.id.clone(),
+                    cancelar: cancelar.clone(),
+                    pasta_trabalho: self.pasta_da(e),
+                    bot: Some(e.bot.clone()),
+                    progresso: None,
+                    segredos: self.segredos.clone(),
+                    http: self.politica_http.clone(),
+                    tenant: Some(e.tenant.clone()),
+                };
+                let ganchos: Vec<_> = e
+                    .ganchos
+                    .iter()
+                    .filter(|g| g.quando == zylos_pensar::bots::QuandoGancho::AoConcluir)
+                    .cloned()
+                    .collect();
+                let mut falhas = Vec::new();
+                let mut registro = Vec::new();
+                for g in &ganchos {
+                    let (falhou, saida, det) = self.rodar_gancho(e, g, "", &texto, &ctx).await;
+                    registro.push(det);
+                    if falhou && g.bloquear {
+                        falhas.push(saida);
+                    }
+                }
+                let i = e.novo_passo(
+                    TipoPasso::Ferramenta,
+                    json!({"nome": "ganchos.ao_concluir", "gancho": "ao_concluir",
+                           "ganchos": registro, "erro": !falhas.is_empty()}),
+                );
+                e.fechar_passo(i);
+                if !falhas.is_empty() {
+                    e.rodadas_ganchos += 1;
+                    let max = zylos_pensar::bots::MAX_RODADAS_GANCHOS;
+                    e.mensagens.push(Mensagem::usuario(format!(
+                        "Antes de entregar, os ganchos de conclusão do bot falharam (rodada {} de \
+                         {max}):\n- {}\nCorrija e entregue a resposta de novo.",
+                        e.rodadas_ganchos,
+                        falhas.join("\n- ")
+                    )));
+                    continue;
+                }
             }
             if resposta.chamadas.is_empty() {
                 let recusa = resposta.motivo_parada == MotivoParada::Recusa;
@@ -2723,6 +3052,7 @@ impl Agente {
                 pedem
             };
             if !pedem.is_empty() {
+                e.previas = self.previas(e, &resposta.chamadas);
                 e.pedido = Some(pedidos::de_aprovacao(&e.bot, &pedem, &motivos));
                 e.motivos_aprovacao = motivos;
                 e.pendentes = resposta.chamadas.clone();
@@ -2740,6 +3070,44 @@ impl Agente {
                 return;
             }
         }
+    }
+
+    /// A chamada de testes que o laço do `[programador]` faz antes de aceitar a resposta, se
+    /// for a hora: há edição sem teste que passou e ainda sobram rodadas.
+    fn teste_antes_de_terminar(&self, e: &Execucao) -> Option<ChamadaFerramenta> {
+        let nome = e.programador.as_ref()?.testar.clone()?;
+        if !e.laco_testes.pendente
+            || e.laco_testes.rodadas >= laco_max_rodadas(e)
+            || self.ferramentas.perfil(&nome).is_none()
+        {
+            return None;
+        }
+        Some(ChamadaFerramenta {
+            id: format!("zylos-teste-{}", e.laco_testes.rodadas + 1),
+            nome,
+            argumentos: json!({}),
+        })
+    }
+
+    /// O diff de cada edição de arquivo pendente, sem gravar nada (F25.1l).
+    fn previas(
+        &self,
+        e: &Execucao,
+        chamadas: &[ChamadaFerramenta],
+    ) -> std::collections::BTreeMap<String, String> {
+        let ctx = Contexto {
+            id_execucao: e.id.clone(),
+            pasta_trabalho: self.pasta_da(e),
+            bot: Some(e.bot.clone()),
+            ..Default::default()
+        };
+        chamadas
+            .iter()
+            .filter_map(|c| {
+                zylos_ferramentas::arquivos::previa(&c.nome, &c.argumentos, &ctx)
+                    .map(|d| (c.id.clone(), d))
+            })
+            .collect()
     }
 
     /// F40.7: tira `arriscada`/`motivo_risco` dos argumentos. Sem juiz, nada muda. Com juiz,
@@ -3077,6 +3445,15 @@ impl Agente {
             self.emitir(&EventoAgente::ChamadaFerramenta { chamada: c.clone() }, e)
                 .await;
         }
+        // F25.1d: o estado do espaço antes da primeira escrita (passo 0), para poder voltar.
+        let escreve = chamadas.iter().any(|c| {
+            self.ferramentas
+                .perfil(&c.nome)
+                .is_some_and(|p| p.efeito == Efeito::EscritaLocal)
+        });
+        if escreve {
+            self.instantaneo(e, 0, true).await;
+        }
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             cancelar: cancelar.clone(),
@@ -3155,6 +3532,48 @@ impl Agente {
             }
             decisoes.insert(c.id.clone(), d);
         }
+        // F25.1h: ganchos antes da ferramenta (um que bloqueia impede a chamada).
+        let mut ganchos_do_passo: std::collections::HashMap<String, Vec<Value>> =
+            std::collections::HashMap::new();
+        let mut notas_dos_ganchos: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
+        let mut barradas_por_gancho = std::collections::HashSet::new();
+        if !e.ganchos.is_empty() {
+            for c in &chamadas {
+                if prontos.contains_key(&c.id) {
+                    continue;
+                }
+                let antes: Vec<_> = e
+                    .ganchos
+                    .iter()
+                    .filter(|g| {
+                        g.quando == zylos_pensar::bots::QuandoGancho::AntesFerramenta
+                            && g.casa(&c.nome)
+                    })
+                    .cloned()
+                    .collect();
+                for g in &antes {
+                    let (falhou, saida, det) = self.rodar_gancho(e, g, &c.nome, "", &ctx).await;
+                    ganchos_do_passo.entry(c.id.clone()).or_default().push(det);
+                    if falhou && g.bloquear {
+                        prontos.insert(
+                            c.id.clone(),
+                            Err(ErroFerramenta::falhou(format!(
+                                "Não executada: o gancho antes_ferramenta do bot barrou a chamada: {saida}"
+                            ))),
+                        );
+                        barradas_por_gancho.insert(c.id.clone());
+                        break;
+                    }
+                    if !saida.is_empty() && (falhou || g.executar.is_none()) {
+                        notas_dos_ganchos
+                            .entry(c.id.clone())
+                            .or_default()
+                            .push(format!("Gancho antes_ferramenta: {saida}"));
+                    }
+                }
+            }
+        }
         // F35.2: chamada paga que passaria do gasto aprovado não roda (vale em todos os
         // caminhos: depois de aprovação, na retomada de uma queda, junto com uma pergunta).
         let mut reservado = 0.0;
@@ -3186,6 +3605,14 @@ impl Agente {
         let mut gravacoes = self.conferir_gravacoes(e, &chamadas, &mut prontos);
         let mut plano_mudou = false;
         for c in &chamadas {
+            if c.nome == economia::ABRIR && self.ferramentas.perfil(&c.nome).is_none() {
+                let todas = self.ferramentas.definicoes();
+                let r = economia::abrir(&todas, &mut e.categorias_abertas, &c.argumentos)
+                    .map(Saida::texto)
+                    .map_err(ErroFerramenta::falhou);
+                prontos.insert(c.id.clone(), r);
+                continue;
+            }
             if c.nome == zylos_ferramentas::PLANO_ESCREVER
                 || c.nome == zylos_ferramentas::PLANO_ATUALIZAR
             {
@@ -3215,6 +3642,16 @@ impl Agente {
                         .map_err(ErroFerramenta::falhou)
                     });
                 prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR_FAIXA
+                && !prontos.contains_key(&c.id)
+            {
+                let r = match self.ferramentas.validar(&c.nome, &c.argumentos) {
+                    Err(err) => Err(err),
+                    Ok(()) => arquivo_contexto::executar(&mut e.arquivo_contexto, &c.argumentos)
+                        .map(Saida::texto)
+                        .map_err(ErroFerramenta::falhou),
+                };
+                prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::PLANO_APRESENTAR && !prontos.contains_key(&c.id)
             {
                 let r = self.ferramentas.validar(&c.nome, &c.argumentos).map(|()| {
@@ -3229,6 +3666,20 @@ impl Agente {
         if plano_mudou {
             let itens = e.plano.clone();
             self.emitir(&EventoAgente::Plano { itens }, e).await;
+        }
+        for c in &chamadas {
+            if c.nome == cliente::ESTADO_ATUALIZAR && e.estado_cliente.is_some() {
+                let r = cliente::atualizar(e, &c.argumentos);
+                if let Ok(mudancas) = &r {
+                    let mudancas = mudancas.clone();
+                    self.emitir(&EventoAgente::EstadoCliente { mudancas }, e)
+                        .await;
+                }
+                let r = r
+                    .map(|_| Saida::texto("estado atualizado"))
+                    .map_err(ErroFerramenta::ArgumentosInvalidos);
+                prontos.insert(c.id.clone(), r);
+            }
         }
         // Teto de subagentes por execução (`[limites] max_subagentes`): as delegações além
         // do que sobra voltam como erro sem criar filha (a rodada 2 viu 10 pedidos virarem 25).
@@ -3354,12 +3805,40 @@ impl Agente {
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
             // `computador.*`, 19.G2).
             let mut extra_rastro = None;
+            let mut passou = None;
+            let mut diff = None;
+            let mut lida = None;
+            let mut lidas_filha: Vec<String> = Vec::new();
             let mut cartao = None;
             // Code mode: as chamadas de dentro do programa viram passos filhos.
             let mut filhos: Vec<programa::Filho> = Vec::new();
             let mut externo_no_programa = false;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
+                    passou = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                    lida = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["url"].as_str())
+                        .map(str::to_string);
+                    if c.nome == zylos_ferramentas::DELEGAR {
+                        lidas_filha = s
+                            .dados
+                            .as_ref()
+                            .and_then(|d| d["fontes_lidas"].as_array())
+                            .map(|l| {
+                                l.iter()
+                                    .filter_map(|u| u.as_str().map(str::to_string))
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                    }
+                    diff = s
+                        .dados
+                        .as_ref()
+                        .and_then(|d| d["diff"].as_str())
+                        .filter(|d| !d.is_empty())
+                        .map(str::to_string);
                     cartao = s
                         .dados
                         .as_ref()
@@ -3452,6 +3931,14 @@ impl Agente {
                         true,
                     )
                 }
+                Err(ErroFerramenta::ArgumentosInvalidos(m)) => {
+                    // F25.2: a descrição curta não bastou; agora vai a ajuda completa.
+                    let mut t = ErroFerramenta::ArgumentosInvalidos(m).to_string();
+                    if let Some(p) = self.ferramentas.perfil(&c.nome) {
+                        t.push_str(&economia::ajuda_completa(&p.definicao()));
+                    }
+                    (vec![Parte::texto(t)], true)
+                }
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
             if !erro {
@@ -3501,6 +3988,55 @@ impl Agente {
                 Vec::new()
             };
             cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
+            // F25.1h: ganchos depois da ferramenta (só se ela rodou).
+            let mut ganchos_registro = ganchos_do_passo.remove(&c.id).unwrap_or_default();
+            let mut notas = notas_dos_ganchos.remove(&c.id).unwrap_or_default();
+            if !barradas_por_gancho.contains(&c.id) && !cancelada {
+                let depois: Vec<_> = e
+                    .ganchos
+                    .iter()
+                    .filter(|g| {
+                        g.quando == zylos_pensar::bots::QuandoGancho::DepoisFerramenta
+                            && g.casa(&c.nome)
+                    })
+                    .cloned()
+                    .collect();
+                for g in &depois {
+                    let (falhou, saida, det) = self.rodar_gancho(e, g, &c.nome, "", &ctx).await;
+                    ganchos_registro.push(det);
+                    if falhou {
+                        notas.push(format!("O gancho depois_ferramenta do bot falhou: {saida}"));
+                        erro |= g.bloquear;
+                    } else if g.executar.is_none() && !saida.is_empty() {
+                        notas.push(format!("Gancho depois_ferramenta: {saida}"));
+                    }
+                }
+            }
+            // F25.1i: entrou numa subpasta com regras próprias? Elas vão junto, uma vez.
+            if !erro
+                && c.nome.starts_with("arquivos.")
+                && e.programador.as_ref().is_some_and(|p| p.regras)
+            {
+                if let Some(raiz) = self.pasta_da(e) {
+                    let mut novas = Vec::new();
+                    for caminho in regras::caminhos(&c.argumentos) {
+                        for rel in regras::pastas_do_caminho(&caminho) {
+                            for (nome, t) in regras::da_pasta(&raiz, &rel) {
+                                if !e.regras_lidas.contains(&nome) {
+                                    e.regras_lidas.push(nome.clone());
+                                    novas.push((nome, t));
+                                }
+                            }
+                        }
+                    }
+                    if !novas.is_empty() {
+                        notas.push(regras::nota_da_pasta(&novas));
+                    }
+                }
+            }
+            for n in notas {
+                partes.push(Parte::texto(n));
+            }
             // F14.7: resultado com cara de injeção vai embrulhado e com aviso.
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
@@ -3573,8 +4109,42 @@ impl Agente {
             if !compactou.is_empty() {
                 detalhe["ccr"] = json!(compactou);
             }
-            if !rastro_ganchos.is_empty() {
-                detalhe["ganchos"] = json!(rastro_ganchos);
+            let mut ganchos_todos: Vec<Value> = ganchos_registro;
+            if let Value::Array(a) = json!(rastro_ganchos) {
+                ganchos_todos.extend(a);
+            }
+            if !ganchos_todos.is_empty() {
+                detalhe["ganchos"] = Value::Array(ganchos_todos);
+            }
+            // F25.1l: o diff da edição vai para a tela; o veredito dos testes, para o laço.
+            if let Some(d) = diff {
+                detalhe["diff"] = Value::String(d);
+                if !erro && e.programador.as_ref().is_some_and(|p| p.testar.is_some()) {
+                    e.laco_testes.pendente = true;
+                    e.laco_testes.editou = true;
+                }
+            }
+            // F25.1d: as URLs lidas valem como fonte do relatório (as dos subagentes também).
+            if !erro {
+                if c.nome == "web.ler" {
+                    for u in [lida.as_deref(), c.argumentos["url"].as_str()]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let Some(k) = pesquisa::normalizar(u) {
+                            e.fontes_lidas.insert(k);
+                        }
+                    }
+                }
+                e.fontes_lidas.extend(lidas_filha.drain(..));
+            }
+            if let Some(p) = passou {
+                detalhe["passou"] = Value::Bool(p);
+                if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
+                {
+                    e.laco_testes.pendente = !p;
+                    e.laco_testes.editou = false;
+                }
             }
             if c.nome == zylos_ferramentas::programa::PROGRAMA {
                 detalhe["chamadas_programa"] = json!(filhos.len());
@@ -3589,6 +4159,12 @@ impl Agente {
             {
                 // F32.4: não rodou de novo; o resultado veio do livro de efeitos.
                 detalhe["idempotencia"] = json!("resultado_gravado");
+            }
+            // F39.2: registra programas e caminhos abertos por comandos só de leitura.
+            if let Some(leitura) = governanca::leitura_da_chamada(&c.nome, &c.argumentos) {
+                if let Ok(valor) = serde_json::to_value(&leitura) {
+                    detalhe["leitura"] = valor;
+                }
             }
             let decisao = decisoes
                 .remove(&c.id)
@@ -3616,6 +4192,13 @@ impl Agente {
                 .flatten();
             let i = e.novo_passo(TipoPasso::Ferramenta, detalhe);
             let numero = e.passos[i].numero;
+            // F25.1m: as imagens viram quadros do visor.
+            if let Some(raiz) = &self.capturas {
+                let nomes = capturas::guardar(raiz, &e.id, numero, &partes);
+                if !nomes.is_empty() {
+                    e.passos[i].detalhe["capturas"] = json!(nomes);
+                }
+            }
             let feito = governanca::Feito {
                 passo: numero,
                 partes: &partes,
@@ -3730,12 +4313,120 @@ impl Agente {
             }
         }
         e.gasto.segundos_ativos = e.gasto.ativos_desde(base, inicio);
+        if escreve {
+            let passo = e.passos.last().map(|p| p.numero).unwrap_or(0);
+            self.instantaneo(e, passo, false).await;
+        }
         if cancelada || cancelar.is_cancelled() {
             self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
                 .await;
             return Fim::Para;
         }
         Fim::Continua
+    }
+
+    /// Roda um gancho do ciclo de vida (F25.1h). Devolve (falhou, saída, registro).
+    ///
+    /// O gancho só chama ferramenta do próprio bot que não peça aprovação e que a governança
+    /// libere; senão conta como falha, com o motivo. Um gancho de só aviso falha quando
+    /// `bloquear` (é assim que se proíbe uma chamada).
+    async fn rodar_gancho(
+        &self,
+        e: &Execucao,
+        g: &zylos_pensar::bots::Gancho,
+        chamada: &str,
+        resposta: &str,
+        ctx: &Contexto,
+    ) -> (bool, String, Value) {
+        let quando = serde_json::to_value(g.quando).unwrap_or(Value::Null);
+        let aviso = g.aviso.clone().unwrap_or_default();
+        let Some(nome) = g.executar.clone() else {
+            let det = json!({"quando": quando, "aviso": aviso, "falhou": g.bloquear});
+            return (g.bloquear, aviso, det);
+        };
+        let resultado: Result<(bool, String), String> = async {
+            let p = self
+                .ferramentas
+                .perfil(&nome)
+                .ok_or_else(|| format!("o gancho chama {nome}, que este bot não tem"))?;
+            if precisa_aprovacao(p, &e.aprovacao) {
+                return Err(format!(
+                    "o gancho chama {nome}, que pede aprovação; ganchos só rodam ferramentas sem aprovação"
+                ));
+            }
+            let args = preencher_gancho(
+                g.argumentos.clone().unwrap_or_else(|| json!({})),
+                chamada,
+                resposta,
+            );
+            let c = ChamadaFerramenta {
+                id: format!("zylos-gancho-{}", e.passos.len() + 1),
+                nome: nome.clone(),
+                argumentos: args.clone(),
+            };
+            if let governanca::Veredito::Bloquear { motivo } = self.governar(e, &c).await.veredito {
+                return Err(format!("o egress barrou o gancho: {motivo}"));
+            }
+            match self.ferramentas.chamar(&nome, args, ctx).await {
+                Ok(s) => {
+                    let d = s.dados.as_ref();
+                    let falhou = d.and_then(|d| d["passou"].as_bool()) == Some(false)
+                        || d.and_then(|d| d["falhou"].as_bool()) == Some(true)
+                        || d.and_then(|d| d["codigo_saida"].as_i64()).is_some_and(|c| c != 0);
+                    Ok((falhou, texto_de(&s.partes)))
+                }
+                Err(err) => Err(err.to_string()),
+            }
+        }
+        .await;
+        let (falhou, mut saida) = match resultado {
+            Ok(x) => x,
+            Err(m) => (true, m),
+        };
+        if saida.chars().count() > 2000 {
+            saida = saida.chars().take(2000).collect::<String>() + "…";
+        }
+        if !aviso.is_empty() {
+            saida = format!("{aviso}\n{saida}");
+        }
+        let det = json!({
+            "quando": quando,
+            "executar": nome,
+            "falhou": falhou,
+            "saida": saida.chars().take(500).collect::<String>(),
+        });
+        (falhou, saida, det)
+    }
+
+    /// Guarda o instantâneo do espaço no `passo` (F25.1d). `so_se_vazio`: só o primeiro (o
+    /// estado inicial). O resumo vai para o detalhe do passo.
+    async fn instantaneo(&self, e: &mut Execucao, passo: u32, so_se_vazio: bool) {
+        let (Some(raiz), Some(pasta)) = (self.instantaneos.clone(), self.pasta_da(e)) else {
+            return;
+        };
+        // Sem pasta ainda, o estado inicial é "vazio" (e voltar a ele apaga o que veio depois).
+        if !so_se_vazio && !pasta.is_dir() {
+            return;
+        }
+        let id = e.id.clone();
+        let r = tokio::task::spawn_blocking(move || {
+            if so_se_vazio && instantaneos::tem(&raiz, &id) {
+                return Ok(None);
+            }
+            instantaneos::tirar(&raiz, &id, passo, &pasta)
+        })
+        .await;
+        match r {
+            Ok(Ok(Some(resumo))) if passo > 0 => {
+                if let Some(p) = e.passos.iter_mut().rev().find(|p| p.numero == passo) {
+                    p.detalhe["instantaneo"] = serde_json::to_value(&resumo).unwrap_or(Value::Null);
+                }
+            }
+            Ok(Err(err)) => {
+                tracing::warn!(erro = %err, execucao = %e.id, "não guardou o instantâneo do espaço");
+            }
+            _ => {}
+        }
     }
 
     /// `agente.delegar`: cria a filha, avisa (para o cockpit desenhar a árvore) e espera.
@@ -3959,7 +4650,7 @@ impl Agente {
                 if let [Parte::Texto { texto }] = partes.as_slice() {
                     if texto.chars().count() > PODA_ACIMA_DE
                         && !texto.contains(PODADO)
-                        && texto != COMPACTADO
+                        && !texto.starts_with(COMPACTADO)
                         && !texto.starts_with(RESUMIDO)
                     {
                         podar.push((i, texto.clone()));
@@ -3973,16 +4664,22 @@ impl Agente {
         let textos: Vec<String> = podar.iter().map(|(_, t)| t.clone()).collect();
         let guardou = self.guardar_na_memoria(e, &textos).await;
         let onde = if guardou {
-            "o conteúdo foi guardado na memória (use memoria.buscar)"
+            "o conteúdo foi guardado na memória (use memoria.buscar); "
         } else {
-            "o conteúdo inteiro está no rastro da execução"
+            ""
         };
         for (i, t) in &podar {
+            let id = match &e.mensagens[*i] {
+                Mensagem::ResultadoFerramenta { id_chamada, .. } => id_chamada.clone(),
+                _ => String::new(),
+            };
+            // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
+            let marcador = arquivar_texto(e, &id, t, "poda");
             let total = t.chars().count();
             let comeco: String = t.chars().take(PODA_MANTEM).collect();
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
                 *partes = vec![Parte::texto(format!(
-                    "{comeco}\n[... {} {PODADO}; {onde}]",
+                    "{comeco}\n[... {} {PODADO}; {onde}{marcador}]",
                     total.saturating_sub(PODA_MANTEM)
                 ))];
             }
@@ -4286,28 +4983,58 @@ impl Agente {
         let mut removidos = 0;
         let mut textos: Vec<String> = Vec::new();
         let mut primeiro: Option<usize> = None;
-        for i in 0..preservar {
+        // F39.17: sai primeiro o que o estimador diz ser menos relevante (`ZYLOS_ESTIMADOR=0`
+        // volta à ordem de posição). Falha do estimador = ordem de posição.
+        let usar_estimador = std::env::var("ZYLOS_ESTIMADOR")
+            .map(|v| v != "0" && !v.eq_ignore_ascii_case("desligado"))
+            .unwrap_or(true);
+        let ordem: Vec<usize> = if usar_estimador {
+            // A janela das últimas 4 nunca entra (o estimador já respeita; o filtro garante).
+            estimador::ordem_de_remocao(&e.mensagens, 4)
+                .into_iter()
+                .filter(|&i| i < preservar)
+                .collect()
+        } else {
+            (0..preservar).collect()
+        };
+        for i in ordem {
             if tokens_estimados(e) <= alvo {
                 break;
             }
-            if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
-                    if texto == COMPACTADO || texto.starts_with(RESUMIDO));
-                if !ja {
+            let (id, inteiro) = match &e.mensagens[i] {
+                Mensagem::ResultadoFerramenta {
+                    partes, id_chamada, ..
+                } => {
+                    let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
+                        if texto.starts_with(COMPACTADO) || texto.starts_with(RESUMIDO));
+                    if ja {
+                        continue;
+                    }
+                    let mut inteiro: Vec<&str> = Vec::new();
                     for p in partes.iter() {
                         if let Parte::Texto { texto } = p {
                             textos.push(texto.chars().take(4_000).collect());
+                            inteiro.push(texto);
                         }
                     }
-                    *partes = vec![Parte::texto(COMPACTADO)];
-                    primeiro.get_or_insert(i);
-                    removidos += 1;
-                    // F37.2: instruções que vinham nesses resultados voltam no próximo toque.
-                    e.instrucoes_tocadas.clear();
+                    (id_chamada.clone(), inteiro.join("\n"))
                 }
+                _ => continue,
+            };
+            // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
+            let marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                *partes = vec![Parte::texto(format!("{COMPACTADO} {marcador}"))];
+                primeiro.get_or_insert(i);
+                removidos += 1;
+                // F37.2: instruções que vinham nesses resultados voltam no próximo toque.
+                e.instrucoes_tocadas.clear();
             }
         }
         let mut resumiu = false;
+        // F39.24/25: quanto o resumo preservou; resumo que perdeu demais não entra.
+        let mut recusado = false;
+        let mut f_opt: Option<fidelidade::Fidelidade> = None;
         // Camada 2: o que ainda não foi para a memória vai agora (podados já foram).
         let novos: Vec<String> = textos
             .iter()
@@ -4327,7 +5054,13 @@ impl Agente {
                         e.gasto.somar_custo(c);
                     }
                 }
-                if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                let f = fidelidade::medir(&textos.join("\n"), &resumo);
+                let (teto, piso) = fidelidade::limites_do_ambiente(&|k| std::env::var(k).ok());
+                f_opt = Some(f);
+                if fidelidade::perdeu_demais(&f, teto, piso) {
+                    // O texto inteiro já está no arquivo da execução e a conversa mostra o marcador.
+                    recusado = true;
+                } else if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
                     *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
                     resumiu = true;
                 }
@@ -4337,7 +5070,11 @@ impl Agente {
             tirar_raciocinio(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
-                json!({ "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco }),
+                json!({
+                    "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco,
+                    "fidelidade": f_opt, "resumo_recusado": recusado,
+                    "ordem": if usar_estimador { "estimador" } else { "posicao" },
+                }),
             );
             e.fechar_passo(i);
             self.emitir(&EventoAgente::Compactou { removidos }, e).await;
@@ -4359,6 +5096,32 @@ fn tirar_raciocinio(e: &mut Execucao) {
 }
 
 const COMPACTADO: &str = "[resultado antigo removido para caber no contexto]";
+
+/// Procura o nome da ferramenta que gerou a chamada com `id_chamada` (F39.18).
+fn nome_da_ferramenta(mensagens: &[Mensagem], id_chamada: &str) -> String {
+    for m in mensagens {
+        if let Mensagem::Assistente { chamadas, .. } = m {
+            if let Some(c) = chamadas.iter().find(|c| c.id == id_chamada) {
+                return c.nome.clone();
+            }
+        }
+    }
+    "?".to_string()
+}
+
+/// Arquiva o texto inteiro na execução e devolve o marcador para pôr na conversa (F39.18).
+fn arquivar_texto(e: &mut Execucao, id_chamada: &str, texto: &str, motivo: &str) -> String {
+    let ferramenta = nome_da_ferramenta(&e.mensagens, id_chamada);
+    let chave = e
+        .arquivo_contexto
+        .arquivar(id_chamada, &ferramenta, texto, motivo);
+    e.arquivo_contexto
+        .itens
+        .iter()
+        .find(|item| item.chave == chave)
+        .map(arquivo_contexto::ArquivoContexto::marcador)
+        .unwrap_or_default()
+}
 /// Marca de um resultado podado (camada 1 do F35.8).
 const PODADO: &str = "caracteres podados do contexto";
 /// Resultado maior que isso (em caracteres), fora das últimas mensagens, é podado.
@@ -4578,6 +5341,27 @@ fn cortar_partes(partes: &mut [Parte], max: usize) {
 }
 
 /// Conteúdo vindo da rede é dado, não instrução.
+/// Troca `{{ferramenta}}` e `{{resposta}}` nos textos dos argumentos de um gancho.
+fn preencher_gancho(v: Value, chamada: &str, resposta: &str) -> Value {
+    match v {
+        Value::String(s) => Value::String(
+            s.replace("{{ferramenta}}", chamada)
+                .replace("{{resposta}}", resposta),
+        ),
+        Value::Array(l) => Value::Array(
+            l.into_iter()
+                .map(|x| preencher_gancho(x, chamada, resposta))
+                .collect(),
+        ),
+        Value::Object(m) => Value::Object(
+            m.into_iter()
+                .map(|(k, x)| (k, preencher_gancho(x, chamada, resposta)))
+                .collect(),
+        ),
+        outro => outro,
+    }
+}
+
 fn texto_de(partes: &[Parte]) -> String {
     let mut s = String::new();
     for p in partes {
@@ -4646,4 +5430,106 @@ fn resumo(partes: &[Parte]) -> String {
         r.push('…');
     }
     r
+}
+
+#[cfg(test)]
+mod testes_leitura {
+    use super::*;
+    use crate::governanca;
+    use serde_json::json;
+
+    fn perfil_terminal() -> Perfil {
+        Perfil::novo("terminal", "roda comandos", json!({}), Efeito::EscritaLocal)
+    }
+
+    fn cfg_base(modo: modos::ModoPermissao) -> SecaoAprovacao {
+        SecaoAprovacao {
+            modo,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn plano_com_git_status_roda() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let cfg = cfg_base(modos::ModoPermissao::Plano);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn plano_com_rm_rf_nega() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "rm -rf build"});
+        let cfg = cfg_base(modos::ModoPermissao::Plano);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert!(matches!(escolha, modos::Escolha::Negar(_)));
+    }
+
+    #[test]
+    fn manual_com_rg_roda() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "rg TODO src"});
+        let cfg = cfg_base(modos::ModoPermissao::Manual);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn regra_negar_vence_leitura() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let mut cfg = cfg_base(modos::ModoPermissao::Manual);
+        cfg.negar.push("terminal".into());
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert!(matches!(escolha, modos::Escolha::Negar(_)));
+    }
+
+    #[test]
+    fn exige_pessoa_bloqueia_leitura_direta() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let cfg = cfg_base(modos::ModoPermissao::Manual);
+        let reg = Registro::default();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, true);
+        assert_ne!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn leitura_da_chamada_bash_sim_python_nao_redirecionamento_nao() {
+        let args_bash = json!({"comando": "cat arquivo.txt"});
+        assert!(governanca::leitura_da_chamada("terminal", &args_bash).is_some());
+
+        let args_py = json!({"codigo": "open('x').read()", "linguagem": "python"});
+        assert!(governanca::leitura_da_chamada("codigo.executar", &args_py).is_none());
+
+        let args_escrita = json!({"comando": "echo x > saida.txt"});
+        assert!(governanca::leitura_da_chamada("terminal", &args_escrita).is_none());
+    }
+
+    #[test]
+    fn leitura_nao_vale_para_segredo_rede_nem_ferramenta_qualquer() {
+        for comando in [
+            "cat .env",
+            "cat ~/.ssh/id_rsa",
+            "curl http://exemplo.com",
+            "env",
+        ] {
+            let args = json!({"comando": comando});
+            assert!(
+                governanca::leitura_da_chamada("terminal", &args).is_none(),
+                "{comando}"
+            );
+        }
+        // Uma ferramenta própria com campo `comando` não ganha o atalho.
+        let args = json!({"comando": "git status"});
+        assert!(governanca::leitura_da_chamada("deploy.rodar", &args).is_none());
+        let args = json!({"codigo": "git status", "linguagem": "bash"});
+        assert!(governanca::leitura_da_chamada("codigo.executar", &args).is_some());
+    }
 }

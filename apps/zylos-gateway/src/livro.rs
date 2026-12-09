@@ -9,13 +9,17 @@
 //! - Troca de chave: a entrada `rotacao_chave` traz a chave anterior, a nova e a assinatura
 //!   da anterior sobre a nova; a verificação aceita as duas.
 
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
 use async_trait::async_trait;
+use chrono::Utc;
 use serde_json::json;
 use zylos_agente::governanca::{Evidencia, Livro, RegistroChamada};
 use zylos_evidence_ledger::{
+    cabeca::{emitir, para_jsonl},
     mensagem_rotacao, AppendRequest, EvidenceLedger, LedgerEntry, LedgerKeys, ROTACAO_CHAVE,
 };
 
@@ -35,6 +39,8 @@ pub struct LivroGateway {
     pub segredos_do_cofre: zylos_egress::varredura::Segredos,
     /// Chamado quando o egress barra uma chamada com segredo (F21.7): vira incidente do SOAR.
     ao_barrar_segredo: std::sync::OnceLock<AoBarrar>,
+    /// Caminho do arquivo de cabeças fora do banco (None em `abrir` e `em_memoria`).
+    cabecas: Option<PathBuf>,
 }
 
 /// O aviso de segredo barrado (ver [`LivroGateway::ao_barrar_segredo`]).
@@ -53,6 +59,7 @@ impl LivroGateway {
             senha: None,
             segredos_do_cofre: Default::default(),
             ao_barrar_segredo: std::sync::OnceLock::new(),
+            cabecas: None,
         })
     }
 
@@ -94,6 +101,14 @@ impl LivroGateway {
         for v in &valores {
             livro.segredos_do_cofre.acrescentar(v);
         }
+        let cabecas = ambiente("ZYLOS_LIVRO_CABECAS")
+            .filter(|v| !v.trim().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| casa.join("evidencias.cabecas.jsonl"));
+        if let Some(p) = cabecas.parent() {
+            std::fs::create_dir_all(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        livro.cabecas = Some(cabecas);
         Ok(livro)
     }
 
@@ -111,10 +126,13 @@ impl LivroGateway {
     pub async fn anexar(&self, pedido: AppendRequest) -> Result<LedgerEntry, String> {
         let _vez = self.trava.lock().await;
         let chaves = self.chaves_atuais();
-        self.ledger
+        let entrada = self
+            .ledger
             .append(&pedido, &chaves)
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+        self.gravar_cabeca(&chaves, &entrada);
+        Ok(entrada)
     }
 
     /// Troca a chave de assinatura: a anterior assina a nova, a rotação entra no livro
@@ -150,8 +168,37 @@ impl LivroGateway {
             .append(&pedido, &nova)
             .await
             .map_err(|e| e.to_string())?;
+        self.gravar_cabeca(&nova, &e);
         *self.chaves.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(nova);
         Ok(e)
+    }
+
+    /// Grava a cabeça no arquivo JSONL, se configurado. Falha vira aviso e não derruba a operação.
+    fn gravar_cabeca(&self, chaves_usadas: &LedgerKeys, entrada: &LedgerEntry) {
+        let Some(ref caminho) = self.cabecas else {
+            return;
+        };
+        let cabeca = emitir(chaves_usadas, entrada, Utc::now());
+        let linha = format!("{}\n", para_jsonl(&cabeca));
+        #[cfg(unix)]
+        let res = {
+            use std::os::unix::fs::OpenOptionsExt;
+            OpenOptions::new()
+                .create(true)
+                .append(true)
+                .mode(0o600)
+                .open(caminho)
+                .and_then(|mut f| f.write_all(linha.as_bytes()))
+        };
+        #[cfg(not(unix))]
+        let res = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(caminho)
+            .and_then(|mut f| f.write_all(linha.as_bytes()));
+        if let Err(e) = res {
+            tracing::error!(erro = %e, "falha ao gravar cabeça de evidência: o livro segue, mas sem recibo externo deste ponto");
+        }
     }
 }
 
@@ -297,6 +344,7 @@ mod testes {
 
         let senha = d.path().join(".zylos/cofre.senha");
         assert!(senha.exists());
+
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -387,5 +435,30 @@ mod testes {
             .iter()
             .any(|c| c.name == "payload_hash" && !c.passed));
         assert!(r[1].valid);
+    }
+
+    /// F39.56: cada anexo grava uma cabeça assinada fora do banco, que confere com o livro.
+    #[tokio::test]
+    async fn cabecas_gravadas_e_conferidas() {
+        use zylos_evidence_ledger::cabeca::{conferir_cabecas, ler_jsonl};
+        let d = tempfile::tempdir().unwrap();
+        let amb = ambiente(d.path());
+        let l = LivroGateway::do_ambiente(&amb).await.unwrap();
+        for passo in 1..=3 {
+            l.registrar(registro(passo)).await.unwrap();
+        }
+        let caminho = d.path().join(".zylos/evidencias.cabecas.jsonl");
+        let cabecas = ler_jsonl(&std::fs::read_to_string(&caminho).unwrap()).unwrap();
+        assert_eq!(cabecas.len(), 3);
+        let todas = l.ledger.list_entries(0, 100).await.unwrap();
+        assert!(conferir_cabecas(&todas, &l.chave_publica(), &cabecas).is_empty());
+        // Livro "cortado" (só as duas primeiras): a última cabeça acusa.
+        assert!(!conferir_cabecas(&todas[..2], &l.chave_publica(), &cabecas).is_empty());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let modo = std::fs::metadata(&caminho).unwrap().permissions().mode() & 0o777;
+            assert_eq!(modo, 0o600);
+        }
     }
 }

@@ -45,6 +45,7 @@
 
 mod arquivo;
 pub mod autonomia;
+pub mod cacador;
 pub mod casos_auto;
 pub mod conhecimento;
 pub mod contabilidade;

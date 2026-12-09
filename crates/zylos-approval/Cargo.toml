@@ -6,6 +6,8 @@ description = "Approval gates HITL para Zylos Cockpit v2"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite"] }
@@ -17,4 +19,5 @@ sha2 = { workspace = true }
 hex = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 tokio = { workspace = true, features = ["full"] }

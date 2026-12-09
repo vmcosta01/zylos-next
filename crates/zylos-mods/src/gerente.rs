@@ -15,10 +15,14 @@ use zylos_assinatura::{Confianca, Vistos};
 use zylos_ganchos::{Entrada, Evento, ExecutorWasm, Gancho, Tipo};
 
 mod acoes;
+mod telas;
+mod temas;
 pub use acoes::{
     desligados, gravar_desligados, nativo_ligado, nativos, ComandoInfo, FerramentaInfo, Nativo,
     StatusMod, ARQUIVO_DESLIGADOS, NATIVOS,
 };
+pub use telas::TelaMod;
+pub use temas::{EstiloMod, TemaMod};
 
 pub struct Opcoes {
     pub casa: PathBuf,

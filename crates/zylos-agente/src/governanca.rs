@@ -76,8 +76,30 @@ impl Decisao {
 /// O código de shell (ou Python/JavaScript) que a chamada vai rodar, e em que linguagem.
 /// `codigo.executar*` e `sandbox.*` com `linguagem` + `codigo`; ferramentas com `comando`.
 pub fn codigo_da_chamada(chamada: &ChamadaFerramenta) -> Option<(String, String)> {
-    let a = &chamada.argumentos;
-    let nome = chamada.nome.as_str();
+    codigo_por_nome_e_args(&chamada.nome, &chamada.argumentos)
+}
+
+/// F39.2: os programas e caminhos de um comando de shell só de leitura (`git status`,
+/// `rg x src`), ou `None`. Python, JavaScript e PowerShell nunca contam como leitura.
+pub fn leitura_da_chamada(
+    nome: &str,
+    argumentos: &serde_json::Value,
+) -> Option<zylos_risco_comando::Leitura> {
+    // Só ferramentas que de fato rodam o texto no shell: uma ferramenta qualquer com um
+    // campo `comando` pode fazer outra coisa com ele (revisão Opus do T3).
+    let roda_shell = nome.starts_with("codigo.executar")
+        || matches!(nome, "sandbox.executar" | "terminal" | "shell" | "bash");
+    if !roda_shell || nome == "codigo.executar_wasm" {
+        return None;
+    }
+    let (linguagem, codigo) = codigo_por_nome_e_args(nome, argumentos)?;
+    match linguagem.as_str() {
+        "bash" | "sh" | "shell" | "zsh" => zylos_risco_comando::somente_leitura(&codigo),
+        _ => None,
+    }
+}
+
+fn codigo_por_nome_e_args(nome: &str, a: &serde_json::Value) -> Option<(String, String)> {
     if nome.starts_with("codigo.executar") || nome.starts_with("sandbox.") {
         if let Some(c) = a.get("codigo").and_then(|v| v.as_str()) {
             let l = a

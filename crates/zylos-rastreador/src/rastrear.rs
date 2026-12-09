@@ -20,11 +20,12 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{broadcast, Mutex};
 use tokio_util::sync::CancellationToken;
 use url::Url;
-use zylos_ferramentas::web::{baixar, baixar_condicional, OpcoesWeb};
+use zylos_ferramentas::roteiro::{AcaoPagina, CookieSimples, Roteiro};
+use zylos_ferramentas::web::{baixar, baixar_com_cookies, OpcoesWeb};
 
-use crate::ajuste::{ajustado, nota_link, palavras};
+use crate::ajuste::{ajustado, cobertura, nota_link, palavras};
 use crate::extrair::{
-    analisar, mesmo_site, normalizar, por_seletores, Documento, EsquemaSeletores,
+    analisar, conferir, mesmo_site, normalizar, por_seletores, Documento, EsquemaSeletores,
 };
 
 /// Mais páginas que isto num rastreamento.
@@ -73,6 +74,66 @@ fn padrao_por_segundo() -> f64 {
 fn padrao_paralelo() -> usize {
     4
 }
+fn padrao_minimo() -> f64 {
+    0.25
+}
+fn padrao_peso() -> f64 {
+    0.5
+}
+
+/// Com que sessão buscar as páginas (sites com login).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sessao {
+    /// Perfil de navegador com login já feito (no gateway: `POST /crawl/perfis`). As páginas
+    /// abrem nele e os cookies dele vão também nas buscas sem navegador.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub perfil: Option<String>,
+    /// Cookies dados na hora (ficam gravados no estado do rastreamento; para segredo, use
+    /// `cofre`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cookies: Vec<CookieSimples>,
+    /// Nome de um valor do cofre com os cookies (lista JSON ou `a=1; b=2`). Lido na hora de
+    /// rodar e nunca gravado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cofre: Option<String>,
+}
+
+/// O que [`Credenciais`] devolve para uma [`Sessao`].
+#[derive(Debug, Clone, Default)]
+pub struct SessaoPronta {
+    pub perfil: Option<PathBuf>,
+    pub cookies: Vec<CookieSimples>,
+}
+
+/// Filtro de relevância: a página que fica abaixo de `minimo` é marcada como irrelevante e
+/// os links dela não são seguidos. A nota junta as palavras da consulta presentes (título
+/// conta mais) com a similaridade por embeddings, quando há um [`Embutidor`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FiltroRelevancia {
+    /// Sem ela, vale a `consulta` do pedido.
+    #[serde(default)]
+    pub consulta: Option<String>,
+    #[serde(default = "padrao_minimo")]
+    pub minimo: f64,
+    /// Peso da parte por embeddings (0 = só palavras).
+    #[serde(default = "padrao_peso")]
+    pub peso_embedding: f64,
+}
+
+/// Orçamento do rastreamento fundo: para no que vier primeiro.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Orcamento {
+    #[serde(default)]
+    pub segundos: Option<u64>,
+    #[serde(default)]
+    pub bytes: Option<u64>,
+    /// Para depois de tantas páginas irrelevantes seguidas (precisa do `filtro`).
+    #[serde(default)]
+    pub irrelevantes_seguidas: Option<u32>,
+}
 
 /// O que rastrear.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,6 +174,20 @@ pub struct Pedido {
     pub renderizar_js: bool,
     #[serde(default)]
     pub extracao: Option<Extracao>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sessao: Option<Sessao>,
+    /// Ações no navegador antes de ler cada página (rolar, clicar em "mais", esperar).
+    /// Com ações, toda página abre no navegador.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub acoes: Vec<AcaoPagina>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filtro: Option<FiltroRelevancia>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orcamento: Option<Orcamento>,
+    /// Links com nota menor que esta (0 a 1, palavras da consulta no link) não entram na
+    /// fila. Só vale com `consulta`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nota_minima_link: Option<f64>,
 }
 
 impl Pedido {
@@ -160,6 +235,17 @@ pub struct Estado {
     pub motivo: Option<String>,
     pub criado_em: DateTime<Utc>,
     pub atualizado_em: DateTime<Utc>,
+    /// Bytes de HTML lidos (para o orçamento).
+    #[serde(default)]
+    pub bytes: u64,
+    /// Segundos rodando, somadas as retomadas (para o orçamento).
+    #[serde(default)]
+    pub segundos: f64,
+    /// Páginas abaixo do filtro de relevância.
+    #[serde(default)]
+    pub irrelevantes: usize,
+    #[serde(default)]
+    pub irrelevantes_seguidas: u32,
 }
 
 impl Estado {
@@ -174,6 +260,9 @@ impl Estado {
             "do_cache": self.do_cache,
             "na_fila": self.fila.len(),
             "erros": self.erros.len(),
+            "irrelevantes": self.irrelevantes,
+            "bytes": self.bytes,
+            "segundos": (self.segundos * 10.0).round() / 10.0,
             "motivo": self.motivo,
             "criado_em": self.criado_em,
             "atualizado_em": self.atualizado_em,
@@ -197,12 +286,38 @@ pub struct ResultadoPagina {
     pub extraido: Option<Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub erro_extracao: Option<String>,
+    /// Nota de relevância (0 a 1), com o filtro ligado.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relevancia: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relevante: Option<bool>,
 }
 
 /// Abre uma página no navegador e devolve o HTML já desenhado.
 #[async_trait]
 pub trait Renderizador: Send + Sync {
     async fn renderizar(&self, url: &str) -> Result<String, String>;
+    /// Abre com sessão (perfil ou cookies) e faz as ações antes de devolver o HTML.
+    async fn renderizar_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, String> {
+        if r.vazio() {
+            self.renderizar(url).await
+        } else {
+            Err("este navegador não faz ações nem abre sessões".into())
+        }
+    }
+}
+
+/// Resolve o perfil e os cookies do cofre de uma [`Sessao`] para o rastreamento `id` (o
+/// gateway sabe de que tenant ele é).
+#[async_trait]
+pub trait Credenciais: Send + Sync {
+    async fn resolver(&self, id: &str, s: &Sessao) -> Result<SessaoPronta, String>;
+}
+
+/// Similaridade por significado entre a consulta e o texto, já na escala de 0 a 1.
+#[async_trait]
+pub trait Embutidor: Send + Sync {
+    async fn similaridade(&self, consulta: &str, texto: &str) -> Result<f64, String>;
 }
 
 /// Um modelo que completa um pedido de texto (para a extração por LLM).
@@ -318,6 +433,8 @@ pub struct Rastreador {
     pub op: OpcoesWeb,
     renderizador: Option<Arc<dyn Renderizador>>,
     extrator: Option<Arc<dyn ExtratorLlm>>,
+    credenciais: Option<Arc<dyn Credenciais>>,
+    embutidor: Option<Arc<dyn Embutidor>>,
     /// Próximo horário livre de cada domínio (limite por domínio).
     agenda: Arc<Mutex<HashMap<String, Instant>>>,
     robots: Arc<Mutex<HashMap<String, Option<Arc<texting_robots::Robot>>>>>,
@@ -330,6 +447,8 @@ impl Rastreador {
             op,
             renderizador: None,
             extrator: None,
+            credenciais: None,
+            embutidor: None,
             agenda: Arc::default(),
             robots: Arc::default(),
         }
@@ -342,6 +461,16 @@ impl Rastreador {
 
     pub fn com_extrator(mut self, e: Arc<dyn ExtratorLlm>) -> Self {
         self.extrator = Some(e);
+        self
+    }
+
+    pub fn com_credenciais(mut self, c: Arc<dyn Credenciais>) -> Self {
+        self.credenciais = Some(c);
+        self
+    }
+
+    pub fn com_embutidor(mut self, e: Arc<dyn Embutidor>) -> Self {
+        self.embutidor = Some(e);
         self
     }
 
@@ -374,7 +503,35 @@ impl Rastreador {
             }
         }
         if let Some(Extracao::Seletores(e)) = &pedido.extracao {
-            por_seletores("<html></html>", &raiz, e)?;
+            conferir(e)?;
+        }
+        if let Some(s) = &pedido.sessao {
+            if (s.perfil.is_some() || s.cofre.is_some()) && self.credenciais.is_none() {
+                return Err("perfis e cookies do cofre não estão disponíveis aqui".into());
+            }
+            if s.perfil.is_some() && self.renderizador.is_none() {
+                return Err("perfil precisa de navegador, e não há um aqui".into());
+            }
+        }
+        if !pedido.acoes.is_empty() && self.renderizador.is_none() {
+            return Err("ações precisam de navegador, e não há um aqui".into());
+        }
+        if pedido.acoes.len() > 50 {
+            return Err("no máximo 50 ações".into());
+        }
+        if let Some(f) = &pedido.filtro {
+            if !(0.0..=1.0).contains(&f.minimo) || !(0.0..=1.0).contains(&f.peso_embedding) {
+                return Err("filtro: minimo e peso_embedding vão de 0 a 1".into());
+            }
+            let c = f.consulta.as_deref().or(pedido.consulta.as_deref());
+            if c.is_none_or(|c| palavras(c).is_empty()) {
+                return Err("o filtro de relevância precisa de uma consulta".into());
+            }
+        }
+        if let Some(n) = pedido.nota_minima_link {
+            if !(0.0..=1.0).contains(&n) {
+                return Err("nota_minima_link vai de 0 a 1".into());
+            }
         }
         pedido.url = raiz.to_string();
         pedido.por_segundo = pedido.por_segundo.clamp(0.1, 50.0);
@@ -401,6 +558,10 @@ impl Rastreador {
             motivo: None,
             criado_em: agora,
             atualizado_em: agora,
+            bytes: 0,
+            segundos: 0.0,
+            irrelevantes: 0,
+            irrelevantes_seguidas: 0,
         };
         std::fs::create_dir_all(self.pasta(&id).join("paginas")).map_err(|e| e.to_string())?;
         self.salvar(&e)?;
@@ -540,8 +701,14 @@ impl Rastreador {
     }
 
     /// Busca uma página: cache condicional, `robots.txt`, limite por domínio e, se a página
-    /// parecer precisar de JavaScript, o navegador.
-    async fn buscar(&self, p: &Pedido, url: &Url) -> Result<(u16, String, bool, bool), String> {
+    /// parecer precisar de JavaScript, o navegador. Com ações ou perfil, abre direto no
+    /// navegador. Com sessão, o cache em disco não é usado (o conteúdo é de quem logou).
+    async fn buscar(
+        &self,
+        p: &Pedido,
+        url: &Url,
+        sessao: &SessaoPronta,
+    ) -> Result<(u16, String, bool, bool), String> {
         let host = url.host_str().unwrap_or("").to_string();
         let robot = if p.respeitar_robots {
             self.robot(url).await
@@ -553,21 +720,40 @@ impl Rastreador {
                 return Err("bloqueada pelo robots.txt".into());
             }
         }
+        self.esperar_vez(&host, p.por_segundo, robot.as_ref().and_then(|r| r.delay))
+            .await;
+        if !p.acoes.is_empty() || sessao.perfil.is_some() {
+            let r = self
+                .renderizador
+                .as_ref()
+                .ok_or("ações e perfil precisam de navegador")?;
+            let roteiro = Roteiro {
+                perfil: sessao.perfil.clone(),
+                cookies: sessao.cookies.clone(),
+                acoes: p.acoes.clone(),
+            };
+            let html = r.renderizar_roteiro(url.as_str(), &roteiro).await?;
+            return Ok((200, html, false, true));
+        }
+        let com_sessao = !sessao.cookies.is_empty();
         let cache_p = self.dir.join("cache").join(format!(
             "{:x}.json",
             Sha256::digest(url.as_str().as_bytes())
         ));
-        let cache: Option<Cache> = std::fs::read(&cache_p)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok());
-        self.esperar_vez(&host, p.por_segundo, robot.as_ref().and_then(|r| r.delay))
-            .await;
-        let pag = baixar_condicional(
+        let cache: Option<Cache> = if com_sessao {
+            None
+        } else {
+            std::fs::read(&cache_p)
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+        };
+        let pag = baixar_com_cookies(
             url.as_str(),
             &self.op,
             MAX_HTML,
             cache.as_ref().and_then(|c| c.etag.as_deref()),
             cache.as_ref().and_then(|c| c.modificado.as_deref()),
+            &sessao.cookies,
         )
         .await
         .map_err(|e| e.to_string())?;
@@ -583,7 +769,7 @@ impl Rastreador {
             return Err(format!("não é página ({})", pag.tipo));
         }
         let html = String::from_utf8_lossy(&pag.corpo).into_owned();
-        if pag.etag.is_some() || pag.modificado.is_some() {
+        if !com_sessao && (pag.etag.is_some() || pag.modificado.is_some()) {
             let _ = std::fs::create_dir_all(self.dir.join("cache"));
             let _ = escrever_atomico(
                 &cache_p,
@@ -596,6 +782,49 @@ impl Rastreador {
             );
         }
         Ok((pag.status, html, false, false))
+    }
+
+    /// Perfil e cookies da sessão do pedido, resolvidos na hora (os do cofre nunca vão ao
+    /// disco).
+    async fn preparar_sessao(&self, e: &Estado) -> Result<SessaoPronta, String> {
+        let Some(s) = &e.pedido.sessao else {
+            return Ok(SessaoPronta::default());
+        };
+        let mut pronta = if s.perfil.is_some() || s.cofre.is_some() {
+            self.credenciais
+                .as_ref()
+                .ok_or("perfis e cookies do cofre não estão disponíveis aqui")?
+                .resolver(&e.id, s)
+                .await?
+        } else {
+            SessaoPronta::default()
+        };
+        pronta.cookies.extend(s.cookies.iter().cloned());
+        Ok(pronta)
+    }
+
+    /// Nota de relevância da página para a consulta (0 a 1).
+    async fn relevancia(&self, f: &FiltroRelevancia, consulta: &str, doc: &Documento) -> f64 {
+        let q = palavras(consulta);
+        let mut texto = palavras(&doc.titulo);
+        texto.extend(texto.clone());
+        texto.extend(texto.clone());
+        texto.extend(palavras(&doc.markdown));
+        let lex = cobertura(&q, &texto);
+        let sem = match (&self.embutidor, f.peso_embedding > 0.0) {
+            (Some(emb), true) => {
+                let trecho: String = format!("{}\n\n{}", doc.titulo, doc.markdown)
+                    .chars()
+                    .take(2000)
+                    .collect();
+                emb.similaridade(consulta, &trecho).await.ok()
+            }
+            _ => None,
+        };
+        match sem {
+            Some(s) => (1.0 - f.peso_embedding) * lex + f.peso_embedding * s.clamp(0.0, 1.0),
+            None => lex,
+        }
     }
 
     async fn extrair_llm(
@@ -671,6 +900,26 @@ impl Rastreador {
         let raiz = Url::parse(&e.pedido.url).map_err(|x| x.to_string())?;
         let filtros = Filtros::de(&e.pedido, &raiz)?;
         let consulta = palavras(e.pedido.consulta.as_deref().unwrap_or(""));
+        let sessao = match self.preparar_sessao(&e).await {
+            Ok(s) => s,
+            Err(m) => {
+                e.situacao = Situacao::Falhou;
+                e.motivo = Some(format!("sessão: {m}"));
+                self.salvar(&e)?;
+                avisar(
+                    json!({"tipo": "fim", "situacao": e.situacao, "paginas": e.paginas, "motivo": e.motivo}),
+                );
+                return Ok(e);
+            }
+        };
+        let consulta_filtro = e.pedido.filtro.as_ref().map(|f| {
+            f.consulta
+                .clone()
+                .or_else(|| e.pedido.consulta.clone())
+                .unwrap_or_default()
+        });
+        let inicio_rodada = Instant::now();
+        let segundos_antes = e.segundos;
         if e.pedido.sitemap && e.paginas == 0 && e.fila.len() == 1 {
             for s in self.sitemaps(&raiz).await {
                 if let Some(u) = normalizar(&raiz, &s) {
@@ -696,6 +945,17 @@ impl Rastreador {
                 e.motivo = Some("cancelado".into());
                 break;
             }
+            e.segundos = segundos_antes + inicio_rodada.elapsed().as_secs_f64();
+            if let Some(m) = e
+                .pedido
+                .orcamento
+                .as_ref()
+                .and_then(|o| motivo_orcamento(o, &e))
+            {
+                e.situacao = Situacao::Concluido;
+                e.motivo = Some(m);
+                break;
+            }
             let vaga = (e.pedido.max_paginas - e.paginas).min(e.pedido.paralelo);
             let lote: Vec<Item> = match e.pedido.modo {
                 Modo::Bfs => e.fila.drain(..vaga.min(e.fila.len())).collect(),
@@ -712,10 +972,11 @@ impl Rastreador {
             let buscas = futures::future::join_all(lote.iter().map(|it| {
                 let pedido = &pedido;
                 let cancelar = &cancelar;
+                let sessao = &sessao;
                 async move {
                     let u = Url::parse(&it.url).map_err(|x| x.to_string())?;
                     tokio::select! {
-                        r = self.buscar(pedido, &u) => r.map(|r| (u, r)),
+                        r = self.buscar(pedido, &u, sessao) => r.map(|r| (u, r)),
                         _ = cancelar.cancelled() => Err("cancelado".to_string()),
                     }
                 }
@@ -723,7 +984,7 @@ impl Rastreador {
             .await;
             let mut novos: Vec<Item> = Vec::new();
             for (it, r) in lote.into_iter().zip(buscas) {
-                let (u, (status, mut html, do_cache, _)) = match r {
+                let (u, (status, mut html, do_cache, ja_renderizada)) = match r {
                     Ok(x) => x,
                     Err(erro) if erro == "cancelado" => {
                         // Volta para a fila: a retomada busca de novo.
@@ -736,16 +997,36 @@ impl Rastreador {
                         continue;
                     }
                 };
+                e.bytes += html.len() as u64;
                 let mut doc = analisar(&html, &u);
-                let mut renderizada = false;
-                if doc.precisa_js && pedido.renderizar_js {
+                let mut renderizada = ja_renderizada;
+                if !renderizada && doc.precisa_js && pedido.renderizar_js {
                     if let Some(r) = &self.renderizador {
-                        if let Ok(h) = r.renderizar(u.as_str()).await {
+                        let roteiro = Roteiro {
+                            perfil: None,
+                            cookies: sessao.cookies.clone(),
+                            acoes: Vec::new(),
+                        };
+                        if let Ok(h) = r.renderizar_roteiro(u.as_str(), &roteiro).await {
                             html = h;
                             doc = analisar(&html, &u);
                             renderizada = true;
                         }
                     }
+                }
+                let relevancia = match (&pedido.filtro, &consulta_filtro) {
+                    (Some(f), Some(c)) => Some(self.relevancia(f, c, &doc).await),
+                    _ => None,
+                };
+                let relevante = match (&pedido.filtro, relevancia) {
+                    (Some(f), Some(n)) => Some(n >= f.minimo),
+                    _ => None,
+                };
+                if relevante == Some(false) {
+                    e.irrelevantes += 1;
+                    e.irrelevantes_seguidas += 1;
+                } else if relevante == Some(true) {
+                    e.irrelevantes_seguidas = 0;
                 }
                 let (extraido, erro_extracao) = match &pedido.extracao {
                     None => (None, None),
@@ -765,29 +1046,32 @@ impl Rastreador {
                         Err(x) => (None, Some(x)),
                     },
                 };
-                if it.profundidade < pedido.profundidade {
+                // Página irrelevante não abre caminho (poda do rastreamento fundo).
+                if it.profundidade < pedido.profundidade && relevante != Some(false) {
                     let textos = textos_de_links(&html, &u);
-                    for l in &doc.links_internos {
-                        let Ok(lu) = Url::parse(l) else { continue };
-                        if filtros.aceita(&lu) && e.vistos.insert(l.clone()) {
-                            let t = textos.get(l).map(String::as_str).unwrap_or("");
-                            novos.push(Item {
-                                url: l.clone(),
-                                profundidade: it.profundidade + 1,
-                                nota: nota_link(l, t, &consulta),
-                            });
+                    let minima = pedido.nota_minima_link.filter(|_| !consulta.is_empty());
+                    let mut ver = |l: &String, t: &str| {
+                        let Ok(lu) = Url::parse(l) else { return };
+                        if !filtros.aceita(&lu) || e.vistos.contains(l) {
+                            return;
                         }
+                        let nota = nota_link(l, t, &consulta);
+                        if minima.is_some_and(|m| nota < m) {
+                            return;
+                        }
+                        e.vistos.insert(l.clone());
+                        novos.push(Item {
+                            url: l.clone(),
+                            profundidade: it.profundidade + 1,
+                            nota,
+                        });
+                    };
+                    for l in &doc.links_internos {
+                        ver(l, textos.get(l).map(String::as_str).unwrap_or(""));
                     }
                     if !pedido.mesmo_dominio {
                         for l in &doc.links_externos {
-                            let Ok(lu) = Url::parse(l) else { continue };
-                            if filtros.aceita(&lu) && e.vistos.insert(l.clone()) {
-                                novos.push(Item {
-                                    url: l.clone(),
-                                    profundidade: it.profundidade + 1,
-                                    nota: nota_link(l, "", &consulta),
-                                });
-                            }
+                            ver(l, "");
                         }
                     }
                 }
@@ -811,6 +1095,8 @@ impl Rastreador {
                     ajustado: ajuste,
                     extraido,
                     erro_extracao,
+                    relevancia: relevancia.map(|n| (n * 1000.0).round() / 1000.0),
+                    relevante,
                 };
                 escrever_atomico(
                     &self
@@ -827,6 +1113,7 @@ impl Rastreador {
                     "do_cache": do_cache,
                     "renderizada": renderizada,
                     "extraido": r.extraido.is_some(),
+                    "relevante": r.relevante,
                 }));
             }
             match pedido.modo {
@@ -837,6 +1124,7 @@ impl Rastreador {
             e.atualizado_em = Utc::now();
             self.salvar(&e)?;
         }
+        e.segundos = segundos_antes + inicio_rodada.elapsed().as_secs_f64();
         if e.situacao == Situacao::Rodando {
             e.situacao = Situacao::Concluido;
             e.motivo = Some(if e.paginas >= e.pedido.max_paginas {
@@ -852,6 +1140,26 @@ impl Rastreador {
         );
         Ok(e)
     }
+}
+
+/// Por que o orçamento acabou, se acabou.
+fn motivo_orcamento(o: &Orcamento, e: &Estado) -> Option<String> {
+    if let Some(s) = o.segundos {
+        if e.segundos >= s as f64 {
+            return Some(format!("orçamento de tempo ({s} s) acabou"));
+        }
+    }
+    if let Some(b) = o.bytes {
+        if e.bytes >= b {
+            return Some(format!("orçamento de bytes ({b}) acabou"));
+        }
+    }
+    if let Some(n) = o.irrelevantes_seguidas {
+        if n > 0 && e.irrelevantes_seguidas >= n {
+            return Some(format!("{n} páginas irrelevantes seguidas"));
+        }
+    }
+    None
 }
 
 /// Texto de cada link (para a nota do modo melhor).

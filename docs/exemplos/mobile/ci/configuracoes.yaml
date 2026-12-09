@@ -1,0 +1,15 @@
+# Roda no emulador padrão do Android (inglês), sem app nosso: abre as Configurações, desce até
+# "About emulated device", confere a versão do Android e volta. Usado pelo
+# .github/workflows/mobile-android.yml (F25.1g).
+nome: configuracoes
+app: com.android.settings
+passos:
+  - abrir
+  - esperar: {texto: Network & internet, segundos: 30}
+  - captura: inicio
+  - deslizar_ate: {texto: About emulated device, direcao: cima, vezes: 10}
+  - tocar: About emulated device
+  - ver: {texto: Android version, segundos: 10}
+  - captura: sobre
+  - tecla: voltar
+  - deslizar_ate: {texto: Network & internet, direcao: baixo, vezes: 10}
