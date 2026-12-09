@@ -479,7 +479,7 @@ pub fn ApisOpenApiPanel() -> impl IntoView {
                                     {crate::t!("Nome curto da API", "Short API name")}
                                     <input
                                         type="text"
-                                        placeholder="loja"
+                                        placeholder=crate::t!("loja", "store")
                                         prop:value=move || nome.get()
                                         on:input=move |ev| nome.set(event_target_value(&ev))
                                     />
