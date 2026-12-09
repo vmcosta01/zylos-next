@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-902 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+903 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 67 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 6, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 570 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 571 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (32)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (104)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (312)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (313)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (51)
 - [Outros documentos](#outros-documentos) (18)
@@ -836,6 +836,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [herdr: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/herdr-report.md) · `docs/reverse-engineering/herdr-report.md`
 - [Hermes Agent: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-agent-report.md) · `docs/reverse-engineering/hermes-agent-report.md`
 - [hermes-mobile: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-mobile-report.md) · `docs/reverse-engineering/hermes-mobile-report.md`
+- [icm-architect (RinDig): o que é e o que o zylos deve aproveitar](reverse-engineering/icm-architect-2026-12-09.md) · `docs/reverse-engineering/icm-architect-2026-12-09.md`
 - [Relatório de engenharia reversa por leitura: 1jehuang/jcode](reverse-engineering/jcode-report.md) · `docs/reverse-engineering/jcode-report.md`
 - [Engenharia Reversa: LangChain Docs (langchain-ai/docs)](reverse-engineering/langchain-docs-report.md) · `docs/reverse-engineering/langchain-docs-report.md`
 - [Engenharia Reversa: LangChainJS](reverse-engineering/langchainjs-report.md) · `docs/reverse-engineering/langchainjs-report.md`

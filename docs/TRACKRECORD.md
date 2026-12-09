@@ -95,7 +95,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 🟡 | #205 (plano), #207 |
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 0 | ❌ | #222 (plano) |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 0 | ❌ | #223 (plano) |
-| **Total** | **530** | **195** | | |
+| F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | ❌ | #227 (plano) |
+| **Total** | **544** | **195** | | |
 
 ---
 
@@ -951,6 +952,27 @@ Aprovada pelo Victor em 2026-12-09 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 44.10 | Formato fixo do conselho da 34.11: revisores com papéis fixos e citação exata,… | ❌ | — | — | — |
 | 44.11 | Resumo "o que precisa de mim" em três listas (formato do 31.6 e da tela 43.11):… | ❌ | — | — | — |
 | 44.12 | Portão anti-sorte nos laços de melhoria (F33, 34.18, F36, 43.14): fatia selada… | ❌ | — | — | — |
+
+### F45 — Ideias do icm-architect: etapas com contrato e checagem que para o fluxo
+
+Aprovada pelo Victor em 2026-12-09 (14 itens). Plano: `docs/PLANO-100.md`, seção F45 (#227). Análise: `docs/reverse-engineering/icm-architect-2026-12-09.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 45.1 | Contrato de etapa `CONTEXT.md` (entradas com caminho exato, processo, saídas, c… | ❌ | — | — | — |
+| 45.2 | "Não carregue isto": exclusões do contrato aplicadas pelo carregador, não só pe… | ❌ | — | — | — |
+| 45.3 | Bloco "portão" em `zylos-fluxos`: a etapa grava `check.md` com primeira linha `… | ❌ | — | — | — |
+| 45.4 | Saída de cada etapa gravada como arquivo editável em `output/`; a etapa seguint… | ❌ | — | — | — |
+| 45.5 | Verificador de links e entradas em markdown (`zylos-documentos/src/links.rs`),… | ❌ | — | — | — |
+| 45.6 | Verificador de citações literais contra a fonte guardada (palavra por palavra,… | ❌ | — | — | — |
+| 45.7 | Lista de termos proibidos (keep-out) conferida em toda saída e no CI | ❌ | — | — | — |
+| 45.8 | Teto de contexto por etapa declarado no contrato (~8 mil tokens); estouro regis… | ❌ | — | — | — |
+| 45.9 | `_index.md` por pasta gerado do frontmatter, nunca editado à mão (extensão do í… | ❌ | — | — | — |
+| 45.10 | Impacto de mudança em documentos e processos (`consumes`/`produces`) e registro… | ❌ | — | — | — |
+| 45.11 | Reorganizar pastas com segurança: inventário, proposta aprovada, cópia, conferê… | ❌ | — | — | — |
+| 45.12 | Teste do "agente frio": orientar-se e saber o status só lendo os arquivos (entr… | ❌ | — | — | — |
+| 45.13 | Uma casa por fato: aponta o mesmo fato copiado em dois documentos e sugere link | ❌ | — | — | — |
+| 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido… | ❌ | — | — | — |
 
 ---
 
@@ -2781,3 +2803,9 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 - ✅ Análise do código de mksglu/context-mode, das skills hook-master e follow-up-master, do guia Team Folder e do checklist dos 7 testes, comparada com o master (800fd47) e os PRs #171 e #222: `docs/reverse-engineering/context-mode-skills-guias-2026-12-09.md`. Leitura por GPTAstra e GLM-5.3, revisão por Opus 5.5 e GLM-5.3 (todos via GhostCLI).
 - ✅ F44 aprovada pelo Victor em 2026-12-09 (12 itens). Seção F44 adicionada ao `docs/PLANO-100.md`.
 - Itens 44.1-44.12: ❌ não iniciados.
+
+### 2026-12-09 — F45 (ideias do icm-architect): plano aprovado (PR #227)
+
+- F45 aprovada pelo Victor em 2026-12-09 (14 itens, 45.1 a 45.14): seção nova em `docs/PLANO-100.md`; análise em `docs/reverse-engineering/icm-architect-2026-12-09.md`.
+- Leitura do código pelo GLM-5.3, proposta pelo GPTAstra e revisão pelo Opus 5.5 (GhostCLI); fatos do zylos conferidos por busca no código do master.
+- Itens 45.1 a 45.14: ❌ não iniciados (só documento neste PR).
