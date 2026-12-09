@@ -1011,17 +1011,65 @@ async fn resolve_approval(
         &base,
         &format!("/api/v1/aprovacoes/{approval_id}/decidir"),
     );
-    let body = corpo_decidir(decision, refuse_reason)?;
-
-    let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
-        .json(&body)
-        .map_err(|e| e.to_string())?
+    let mut body = corpo_decidir(decision, refuse_reason)?;
+    let enviar = |body: serde_json::Value| {
+        let url = url.clone();
+        async move {
+            crate::auth::authed(gloo_net::http::Request::post(&url))
+                .json(&body)
+                .map_err(|e| e.to_string())?
+                .send()
+                .await
+                .map_err(|e| e.to_string())
+        }
+    };
+    let resp = enviar(body.clone()).await?;
+    if resp.ok() {
+        return Ok(());
+    }
+    // F39.48: pedido de alta consequência com a assinatura ligada. No app desktop, assina
+    // com a chave deste computador e tenta de novo uma vez; no navegador não há chave.
+    if resp.status() != 428 || decision == "refuse" {
+        return Err(crate::auth::approval_error(resp.status()));
+    }
+    if !crate::nativo::no_desktop() {
+        return Err(format!(
+            "Esta aprovação exige sua assinatura: aprove pelo app desktop ou rode \
+             zylos-cli aprovacoes assinar {approval_id}"
+        ));
+    }
+    let pedido_url =
+        crate::gateway_config::join_url(&base, &format!("/api/v1/aprovacoes/{approval_id}"));
+    let pedido = crate::auth::authed(gloo_net::http::Request::get(&pedido_url))
         .send()
         .await
         .map_err(|e| e.to_string())?;
-
+    if !pedido.ok() {
+        return Err(crate::auth::approval_error(pedido.status()));
+    }
+    let pedido: serde_json::Value = pedido.json().await.map_err(|e| e.to_string())?;
+    let argumentos = pedido["arguments_json"]
+        .as_str()
+        .ok_or("o pedido veio sem os argumentos")?;
+    let assinada: serde_json::Value = crate::nativo::invocar(
+        "assinar_aprovacao",
+        serde_json::json!({
+            "aprovacaoId": approval_id,
+            "decisao": decision,
+            "argumentsJson": argumentos,
+        }),
+    )
+    .await?;
+    body["assinada"] = assinada;
+    let resp = enviar(body).await?;
     if resp.ok() {
         Ok(())
+    } else if resp.status() == 403 {
+        Err(
+            "A assinatura foi recusada: cadastre a chave deste computador no gateway \
+             (ZYLOS_APROVACAO_CHAVES)."
+                .into(),
+        )
     } else {
         Err(crate::auth::approval_error(resp.status()))
     }

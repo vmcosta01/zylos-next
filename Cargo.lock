@@ -16952,11 +16952,14 @@ name = "zylos-approval"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "ed25519-dalek",
  "hex",
+ "rand 0.8.8",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "sqlx",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -17132,6 +17135,7 @@ dependencies = [
  "tracing-subscriber",
  "zylos-acp",
  "zylos-agente",
+ "zylos-approval",
  "zylos-assinatura",
  "zylos-browser",
  "zylos-evidence-ledger",
@@ -17241,6 +17245,7 @@ version = "1.0.0"
 dependencies = [
  "axum 0.7.9",
  "base64 0.22.1",
+ "chrono",
  "dirs 5.0.1",
  "enigo",
  "futures-util",
@@ -17270,6 +17275,7 @@ dependencies = [
  "windows-sys 0.59.0",
  "xcap",
  "zip",
+ "zylos-approval",
  "zylos-egress",
 ]
 
@@ -17654,6 +17660,7 @@ dependencies = [
 name = "zylos-independent-verifier"
 version = "1.0.0"
 dependencies = [
+ "chrono",
  "serde",
  "serde_json",
  "sha2 0.10.9",

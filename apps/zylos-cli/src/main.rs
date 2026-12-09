@@ -16,6 +16,7 @@
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
 mod acp;
+mod aprovacoes;
 mod autoinicio;
 mod avaliar;
 mod canais;
@@ -121,6 +122,11 @@ enum Commands {
     Canais {
         #[command(subcommand)]
         action: canais::CanaisAcao,
+    },
+    /// Aprovações assinadas com a chave deste computador (F39.48)
+    Aprovacoes {
+        #[command(subcommand)]
+        action: aprovacoes::AprovacoesAcao,
     },
     /// Manage agents
     Agent {
@@ -431,6 +437,7 @@ async fn main() -> Result<()> {
         Commands::Mods(a) => mods::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
+        Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,
         Commands::Sessao { action } => sessao::rodar(&client, &gateway_url, action).await?,
         Commands::Agent { action } => match action {
             AgentAction::List => cmd_agent_list(&client, &gateway_url).await?,

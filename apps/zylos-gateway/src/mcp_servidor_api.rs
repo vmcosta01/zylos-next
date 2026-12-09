@@ -1321,22 +1321,78 @@ impl Backend for Zylos {
     }
 
     async fn ferramentas(&self, _ctx: &Ctx) -> Result<Vec<Ferramenta>, ErroMcp> {
+        // F39.33: a política do operador decide quais ferramentas o cliente MCP vê e com
+        // que nome; política com erro não expõe nada (falha fechada).
+        let politica = politica().map_err(ErroMcp::interno)?;
         if self.opcoes.hermes() {
-            return Ok(self.ferramentas_hermes());
+            // O perfil Hermes (27.7) também obedece à política (revisão GPTAstra da junção).
+            let hermes = self.ferramentas_hermes();
+            let candidatas: Vec<(String, String, bool)> = hermes
+                .iter()
+                .map(|f| (f.nome.clone(), f.descricao.clone(), so_le_hermes(f)))
+                .collect();
+            return Ok(politica
+                .expor(&candidatas)
+                .into_iter()
+                .filter_map(|e| {
+                    let mut f = hermes.iter().find(|f| f.nome == e.nome_real)?.clone();
+                    f.nome = e.nome;
+                    f.descricao = e.descricao;
+                    Some(f)
+                })
+                .collect());
         }
-        let mut v: Vec<Ferramenta> = self.nativas().iter().map(Self::ferramenta_nativa).collect();
+        let nativas = self.nativas();
+        let candidatas: Vec<(String, String, bool)> = nativas
+            .iter()
+            .map(|p| (p.nome.clone(), p.descricao.clone(), p.efeito.so_le()))
+            .collect();
+        let mut v: Vec<Ferramenta> = politica
+            .expor(&candidatas)
+            .into_iter()
+            .filter_map(|e| {
+                let p = nativas.iter().find(|p| p.nome == e.nome_real)?;
+                let mut f = Self::ferramenta_nativa(p);
+                f.nome = e.nome;
+                if e.descricao != p.descricao {
+                    f.descricao = e.descricao;
+                }
+                Some(f)
+            })
+            .collect();
         v.extend(self.bots().iter().map(|b| Self::ferramenta_de_bot(b)));
         Ok(v)
     }
 
     async fn chamar(&self, ctx: &Ctx, nome: &str, args: Value) -> Result<Resultado, ErroMcp> {
+        if !self.opcoes.hermes() {
+            if let Some(bot) = nome.strip_prefix(PREFIXO_BOT) {
+                return self.chamar_bot(ctx, bot, args).await;
+            }
+        }
+        // F39.33: a política troca o nome que o cliente usou pelo real, recusa o que o
+        // operador negou ou deixou só leitura, e põe os argumentos fixos por cima.
+        let politica = politica().map_err(ErroMcp::interno)?;
         if self.opcoes.hermes() {
-            return self.chamar_hermes(ctx, nome, args).await;
+            let hermes = self.ferramentas_hermes();
+            let so_le = |n: &str| hermes.iter().find(|f| f.nome == n).map(so_le_hermes);
+            return match politica.decidir_chamada(nome, args, &so_le) {
+                Ok((nome_real, args)) => self.chamar_hermes(ctx, &nome_real, args).await,
+                Err(motivo) => recusa_da_politica(nome, motivo),
+            };
         }
-        if let Some(bot) = nome.strip_prefix(PREFIXO_BOT) {
-            return self.chamar_bot(ctx, bot, args).await;
-        }
-        self.chamar_ferramenta(ctx, nome, args).await
+        let nativas = self.nativas();
+        let so_le = |n: &str| {
+            nativas
+                .iter()
+                .find(|p| p.nome == n)
+                .map(|p| p.efeito.so_le())
+        };
+        let (nome_real, args) = match politica.decidir_chamada(nome, args, &so_le) {
+            Ok(r) => r,
+            Err(motivo) => return recusa_da_politica(nome, motivo),
+        };
+        self.chamar_ferramenta(ctx, &nome_real, args).await
     }
 
     async fn recursos(&self, _ctx: &Ctx) -> Result<Vec<Recurso>, ErroMcp> {
@@ -1514,6 +1570,31 @@ fn token_fixo_ok(cab: &HeaderMap) -> bool {
                 .fold(0u8, |a, (x, y)| a | (x ^ y))
                 == 0
     })
+}
+
+/// Política do operador para o servidor MCP (`ZYLOS_MCP_POLITICA`, arquivo TOML). Lida a
+/// cada pedido para valer na hora em que o arquivo muda. Arquivo com erro recusa tudo
+/// (falha fechada) em vez de liberar sem política.
+/// Recusa da política para o cliente MCP: nome que não existe (ou o real escondido por uma
+/// reescrita) e argumentos fora de objeto são erro de parâmetro (-32602), como sem política;
+/// o resto (negada, só leitura, fixo trocado) volta como resultado com `isError`.
+fn recusa_da_politica(nome: &str, motivo: String) -> Result<Resultado, ErroMcp> {
+    use zylos_ferramentas::politica_mcp::{ARGS_NAO_OBJETO, DESCONHECIDA};
+    match motivo.as_str() {
+        DESCONHECIDA => Err(ErroMcp::params(format!("ferramenta desconhecida: {nome}"))),
+        ARGS_NAO_OBJETO => Err(ErroMcp::params(motivo)),
+        _ => Ok(Resultado::falha(motivo)),
+    }
+}
+
+/// Só lê, para a política: a dica `read_only_hint` que o perfil Hermes anuncia.
+fn so_le_hermes(f: &Ferramenta) -> bool {
+    f.dicas.as_ref().is_some_and(|d| d.read_only_hint)
+}
+
+fn politica() -> Result<zylos_ferramentas::politica_mcp::PoliticaMcp, String> {
+    zylos_ferramentas::politica_mcp::PoliticaMcp::do_ambiente()
+        .map_err(|e| format!("política MCP (ZYLOS_MCP_POLITICA) com erro, nada liberado: {e}"))
 }
 
 fn erro_http(status: StatusCode, codigo: i64, msg: &str) -> Response {

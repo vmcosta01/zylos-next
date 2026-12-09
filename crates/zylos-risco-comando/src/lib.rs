@@ -31,11 +31,13 @@
 
 mod codigo;
 mod gate;
+mod leitura;
 mod paths;
 mod tokenize;
 
 pub use codigo::{avaliar_codigo, comandos_do_codigo};
 pub use gate::{gate as portao, GateOutcome as DecisaoPortao, Justification as Justificativa};
+pub use leitura::{somente_leitura, Leitura};
 pub use paths::{
     is_catastrophic_target as alvo_catastrofico, ProtectedPaths as CaminhosProtegidos,
 };
@@ -220,7 +222,14 @@ const WRAPPER_COMMANDS: &[&str] = &[
     "start-process",
     "busybox",
     "toybox",
+    "strace",
+    "ltrace",
+    "unshare",
 ];
+
+/// Embrulhos cuja primeira palavra que não é opção é um operando deles, não o programa
+/// (`chroot /novo rm -rf ~`).
+const WRAPPER_COM_OPERANDO: &[&str] = &["chroot"];
 
 /// Shell grammar words that may prefix the actual command in a segment.
 const SHELL_CONTROL_PREFIXES: &[&str] = &[
@@ -233,6 +242,7 @@ fn wrapper_flag_takes_value(wrapper: &str, flag: &str) -> bool {
     match wrapper {
         "sudo" | "doas" => matches!(flag, "-u" | "--user" | "-g" | "--group" | "-C"),
         "env" => matches!(flag, "-u" | "--unset" | "-C" | "--chdir"),
+        "exec" => matches!(flag, "-a"),
         "nice" => matches!(flag, "-n" | "--adjustment"),
         "ionice" => matches!(
             flag,
@@ -244,6 +254,10 @@ fn wrapper_flag_takes_value(wrapper: &str, flag: &str) -> bool {
             "-n" | "--max-args" | "-P" | "--max-procs" | "-s" | "--max-chars"
         ),
         "chroot" => matches!(flag, "--userspec" | "--groups"),
+        "strace" | "ltrace" => matches!(
+            flag,
+            "-o" | "-e" | "-p" | "-s" | "-u" | "-E" | "-a" | "-b" | "-I" | "-P" | "-S" | "-X"
+        ),
         "wsl" => matches!(
             flag,
             "-d" | "--distribution" | "-u" | "--user" | "--cd" | "--shell-type"
@@ -474,6 +488,15 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
     {
         tokens = &tokens[1..];
     }
+    // Uma atribuição `NOME=valor` no começo do segmento não é o programa a rodar; o que vem
+    // dentro de `$(...)` já é avaliado à parte por `embedded_substitutions`. Sem isto,
+    // `t=$(readlink "$f")` dispararia a checagem de `$` no nome do programa.
+    while tokens.first().is_some_and(|t| eh_atribuicao(&t.text)) {
+        tokens = &tokens[1..];
+    }
+    if tokens.is_empty() {
+        return;
+    }
     let mut wrapped_by: Option<String> = None;
     loop {
         let Some(first) = tokens.first() else {
@@ -489,7 +512,7 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
             }
             return;
         };
-        let name = first.basename();
+        let name = programa_limpo(first);
         if !WRAPPER_COMMANDS.contains(&name.as_str()) {
             break;
         }
@@ -524,6 +547,7 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
         // (`nice -n 10`, `timeout 5`) must consume that value too.
         let rest = &tokens[1..];
         let mut idx = 0;
+        let mut operando_pulado = false;
         while idx < rest.len() {
             let token = &rest[idx];
             if name == "env"
@@ -532,24 +556,71 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
                         && !token.text.starts_with("--")
                         && token.text.contains('S')))
             {
-                achados.push(Achado {
-                    nivel: RaioDeExplosao::Confirmar,
-                    motivo: "o comando dentro do `env -S` não dá para identificar antes de rodar"
-                        .into(),
-                    alvo: None,
-                });
+                // `env -S 'rm -rf ~'`, `env -S'...'`, `env --split-string=...`: a string é um
+                // comando novo; avalia o que ela roda. Sem string legível, fica Confirmar.
+                let script = if let Some((_, v)) = token.text.split_once('=') {
+                    Some(v.to_string())
+                } else if token.text == "-S" || token.text == "--split-string" {
+                    rest.get(idx + 1).map(|t| t.text.clone())
+                } else {
+                    // Grupo curto (`-iS`, `-vS'...'`): o que vem depois do `S` no mesmo token é
+                    // a string; sem nada colado, ela é a próxima palavra. Como no GNU env, as
+                    // palavras que sobram viram argumentos do que a string roda.
+                    token.text.split_once('S').map(|(_, v)| {
+                        let (string, depois) = if v.is_empty() {
+                            (
+                                rest.get(idx + 1)
+                                    .map(|t| t.text.clone())
+                                    .unwrap_or_default(),
+                                idx + 2,
+                            )
+                        } else {
+                            (v.to_string(), idx + 1)
+                        };
+                        std::iter::once(string)
+                            .chain(rest.iter().skip(depois).map(|t| t.text.clone()))
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                };
+                match script.filter(|s| !s.trim().is_empty()) {
+                    Some(script) => {
+                        for achado in avaliar(&script, ctx).achados {
+                            if !achados.contains(&achado) {
+                                achados.push(achado);
+                            }
+                        }
+                    }
+                    None => achados.push(Achado {
+                        nivel: RaioDeExplosao::Confirmar,
+                        motivo:
+                            "o comando dentro do `env -S` não dá para identificar antes de rodar"
+                                .into(),
+                        alvo: None,
+                    }),
+                }
                 return;
             }
             if token.is_operator || token.text.contains('=') {
                 idx += 1;
                 continue;
             }
+            // `--` encerra as opções do wrapper; o próximo token é o programa.
+            if token.text == "--" {
+                idx += 1;
+                break;
+            }
             if token.is_flag() {
                 idx += 1;
-                // A short flag known to take an argument consumes the next word.
+                // Uma opção curta ou longa conhecida por consumir argumento pula a próxima palavra.
                 if wrapper_flag_takes_value(&name, &token.text) && idx < rest.len() {
                     idx += 1;
                 }
+                continue;
+            }
+            if WRAPPER_COM_OPERANDO.contains(&name.as_str()) && !operando_pulado {
+                operando_pulado = true;
+                idx += 1;
                 continue;
             }
             // A bare number is an operand of the wrapper itself (`timeout 5`),
@@ -580,6 +651,17 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
         return;
     };
     let program_name = nome_programa(program);
+
+    // Se depois da limpeza o nome contém caracteres de expansão ou substituição,
+    // o programa real só é conhecido na hora de rodar. Exige confirmação sempre.
+    if program_name.contains(['$', '`', '*', '?', '[']) {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: "o nome do programa só é conhecido na hora de rodar".into(),
+            alvo: Some(program.text.clone()),
+        });
+        return;
+    }
 
     // Programa calculado na hora atrás de `sudo`/`eval`/`xargs` (`eval "$CMD"`): não dá para
     // saber o que roda. Sozinho (`$EDITOR x`) é comum demais para parar.
@@ -889,13 +971,49 @@ const WINDOWS_DESTRUCTIVE: &[&str] = &[
     "cipher",
 ];
 
-/// Nome do programa para comparar: sem pasta, minúsculo e sem `.exe`.
-fn nome_programa(t: &Token) -> String {
-    let n = t.basename().to_ascii_lowercase();
-    if n.starts_with("mkfs.") {
+/// `NOME=valor`, com `NOME` no formato de variável do shell.
+fn eh_atribuicao(texto: &str) -> bool {
+    let Some((nome, _)) = texto.split_once('=') else {
+        return false;
+    };
+    let mut c = nome.chars();
+    c.next()
+        .is_some_and(|p| p.is_ascii_alphabetic() || p == '_')
+        && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
+}
+
+/// Normaliza o nome do programa para comparação segura.
+/// Tira aspas residuais, barras invertidas de escape, pega o último componente
+/// do caminho, passa para minúsculas e remove extensões comuns do Windows.
+pub(crate) fn programa_limpo(t: &Token) -> String {
+    let mut s = String::with_capacity(t.text.len());
+    for c in t.text.chars() {
+        match c {
+            '"' | '\'' | '\\' => {} // descarta aspas e escapes
+            _ => s.push(c),
+        }
+    }
+    let base = s
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let base = base
+        .strip_suffix(".exe")
+        .or_else(|| base.strip_suffix(".com"))
+        .or_else(|| base.strip_suffix(".bat"))
+        .or_else(|| base.strip_suffix(".cmd"))
+        .or_else(|| base.strip_suffix(".ps1"))
+        .unwrap_or(&base);
+    if base.starts_with("mkfs.") {
         return "mkfs".into();
     }
-    n.strip_suffix(".exe").map(str::to_string).unwrap_or(n)
+    base.to_string()
+}
+
+/// Nome do programa para comparar: usa a limpeza completa.
+fn nome_programa(t: &Token) -> String {
+    programa_limpo(t)
 }
 
 /// `/s`, `/q`, `/f:x`: opção de comando do `cmd`, não caminho.
@@ -908,7 +1026,7 @@ fn flag_windows(t: &str) -> bool {
 }
 
 /// A linha parece de Windows (disco `C:\`, `cmd`, PowerShell ou um verbo só do Windows)?
-fn parece_windows(command: &str) -> bool {
+pub(crate) fn parece_windows(command: &str) -> bool {
     if !command.contains('\\') {
         return false;
     }
@@ -970,3 +1088,6 @@ fn script_do_windows(
 #[cfg(test)]
 #[path = "assess_tests.rs"]
 mod assess_tests;
+
+#[cfg(test)]
+mod disfarces_tests;

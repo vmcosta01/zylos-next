@@ -498,6 +498,8 @@ pub fn run() {
             comandos::config_desktop,
             comandos::salvar_config_desktop,
             comandos::sair,
+            comandos::assinar_aprovacao,
+            comandos::chave_aprovacao_publica,
             comandos::pedido_pendente,
             comandos::mostrar_janela,
             comandos::abrir_no_principal,

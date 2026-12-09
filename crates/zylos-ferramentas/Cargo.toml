@@ -7,6 +7,8 @@ license.workspace = true
 description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de efeito, registro com curingas e validação de argumentos."
 
 [dependencies]
+sha2 = { workspace = true }
+hex = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-acp = { workspace = true }
 zylos-a2a = { workspace = true }
@@ -23,8 +25,6 @@ async-trait = "0.1"
 tokio = { workspace = true }
 tokio-util = "0.7"
 walkdir = "2.5"
-sha2 = { workspace = true }
-hex = { workspace = true }
 regex = "1"
 base64 = "0.22"
 serde_yaml = "0.9"

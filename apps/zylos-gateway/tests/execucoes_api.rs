@@ -2853,6 +2853,34 @@ async fn interruptores_da_conversa() {
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
+/// F39.48: com a assinatura local ligada e sem caixa para dizer o que é o pedido, aprovar
+/// pela rota da execução é recusado (428); negar segue livre.
+#[tokio::test]
+async fn assinatura_ligada_sem_caixa_recusa_aprovar_pela_execucao() {
+    let d = pasta().await;
+    let mut st = estado(d.path());
+    st.assinatura_ligada = true;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::PRECONDITION_REQUIRED, "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": false, "motivo": "não"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+}
+
 /// F39.77/F39.106: duplo clique em "enviar" (mesma `Idempotency-Key`) não cria duas execuções.
 #[tokio::test]
 async fn mesma_chave_de_operacao_nao_cria_duas_execucoes() {

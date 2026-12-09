@@ -38,6 +38,8 @@
     "allow-mover-dados",
     "allow-definir-controle-computador",
     "allow-definir-celular",
-    "allow-aprovar-pr"
+    "allow-aprovar-pr",
+    "allow-assinar-aprovacao",
+    "allow-chave-aprovacao-publica"
   ]
 }

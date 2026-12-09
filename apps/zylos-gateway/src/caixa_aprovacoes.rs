@@ -257,6 +257,21 @@ impl Ponte {
         self.por_execucao.get(execucao_id).map(|v| v.clone())
     }
 
+    /// F39.48: o pedido aberto desta execução é de alta consequência (exige decisão
+    /// assinada)? Devolve o id do pedido quando exige. Sem pedido na caixa, ou sem
+    /// conseguir lê-lo, conta como exigindo: quem decide pela execução não sabe o que é.
+    pub async fn exige_assinatura(&self, execucao_id: &str) -> Option<String> {
+        let Some(pedido) = self.pedido_de(execucao_id) else {
+            return Some(String::new());
+        };
+        match self.store.get(&pedido).await {
+            Ok(p) if !zylos_approval::assinatura_local::exige_assinatura(&p.action_category) => {
+                None
+            }
+            _ => Some(pedido),
+        }
+    }
+
     /// Cria o pedido na caixa para as chamadas pendentes da execução.
     /// `efeito` diz o efeito de cada ferramenta (as desconhecidas contam como irreversíveis).
     pub async fn abrir(
@@ -650,6 +665,32 @@ mod tests {
         assert!(p.store.list_pending().await.unwrap().is_empty());
         // Um pedido que não é de execução nenhuma é ignorado.
         p.decidido_na_caixa("outro", ApprovalDecision::AllowOnce, None);
+    }
+
+    /// F39.48: quem decide pela execução precisa saber se o pedido exige assinatura.
+    #[tokio::test]
+    async fn exige_assinatura_pelo_pedido_da_execucao() {
+        let p = Ponte::nova(store().await);
+        // Sem pedido na caixa: na dúvida, exige.
+        assert_eq!(p.exige_assinatura("ex-1").await, Some(String::new()));
+        let e = execucao();
+        let id = match p
+            .abrir(&e, &[chamada("email.enviar")], |_| {
+                Some(Efeito::EscritaExterna)
+            })
+            .await
+            .unwrap()
+        {
+            Aberto::Pendente(id) => id,
+            outro => panic!("{outro:?}"),
+        };
+        assert_eq!(p.exige_assinatura("ex-1").await, Some(id));
+
+        let p = Ponte::nova(store().await);
+        p.abrir(&e, &[chamada("notas.ler")], |_| Some(Efeito::Leitura))
+            .await
+            .unwrap();
+        assert_eq!(p.exige_assinatura("ex-1").await, None);
     }
 
     #[tokio::test]

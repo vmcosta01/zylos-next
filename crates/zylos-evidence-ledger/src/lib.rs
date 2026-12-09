@@ -7,6 +7,11 @@
 //! - Chain linking via previous-entry hash for sequential integrity
 //! - SQLite WAL-backed persistence with export/import capability
 
+pub mod cabeca;
+pub mod canonico;
+pub mod fatos;
+pub use canonico::{hash_jcs, jcs};
+
 use chrono::{DateTime, Utc};
 use ed25519_dalek::{Signer, SigningKey, Verifier, VerifyingKey};
 use rand::rngs::OsRng;
@@ -53,12 +58,20 @@ pub struct LedgerEntry {
 }
 
 impl LedgerEntry {
-    /// Computes the canonical payload hash from the evidence payload.
+    /// Hash do conteúdo para entradas novas (F39.32): `jcs1:` + sha256 do JSON canônico da
+    /// RFC 8785, que qualquer linguagem reproduz (ver docs/formatos/evidencias-verificacao.md).
     pub fn compute_payload_hash(payload: &serde_json::Value) -> String {
-        let canonical = serde_json::to_string(payload).unwrap_or_default();
-        let mut hasher = Sha256::new();
-        hasher.update(canonical.as_bytes());
-        hex::encode(hasher.finalize())
+        canonico::hash_jcs(payload)
+    }
+
+    /// Confere o hash gravado aceitando os dois formatos: `jcs1:...` (novo) e o antigo, sem
+    /// prefixo, de livros gravados antes do F39.32.
+    pub fn payload_hash_confere(payload: &serde_json::Value, gravado: &str) -> bool {
+        if gravado.starts_with("jcs1:") {
+            canonico::hash_jcs(payload) == gravado
+        } else {
+            hash_legado(payload) == gravado
+        }
     }
 
     /// Computes the combined entry hash from payload_hash, previous_hash, and sequence.
@@ -71,6 +84,14 @@ impl LedgerEntry {
         hasher.update(sequence.to_le_bytes());
         hex::encode(hasher.finalize())
     }
+}
+
+/// Formato antigo do hash do conteúdo: sha256 do `serde_json::to_string`.
+fn hash_legado(payload: &serde_json::Value) -> String {
+    let texto = serde_json::to_string(payload).unwrap_or_default();
+    let mut hasher = Sha256::new();
+    hasher.update(texto.as_bytes());
+    hex::encode(hasher.finalize())
 }
 
 /// A Merkle proof for verifying an entry's inclusion in a batch.
@@ -447,7 +468,8 @@ impl EvidenceLedger {
 
         // Check 1: payload hash matches
         let expected_payload_hash = LedgerEntry::compute_payload_hash(&entry.payload);
-        let payload_hash_ok = expected_payload_hash == entry.payload_hash;
+        let payload_hash_ok =
+            LedgerEntry::payload_hash_confere(&entry.payload, &entry.payload_hash);
         checks.push(VerificationCheck {
             name: "payload_hash".into(),
             passed: payload_hash_ok,
@@ -730,8 +752,19 @@ pub fn verificar_cadeia(entradas: &[LedgerEntry], chave_atual: &str) -> Vec<Veri
         };
         checar(
             "payload_hash",
-            LedgerEntry::compute_payload_hash(&e.payload) == e.payload_hash,
+            LedgerEntry::payload_hash_confere(&e.payload, &e.payload_hash),
             "o conteúdo não bate com o hash gravado",
+        );
+        // Sem volta ao formato antigo: depois da primeira entrada `jcs1:`, uma entrada com
+        // hash antigo é sinal de remendo (revisão Opus do F39.32).
+        let formato_antigo_depois_do_novo = !e.payload_hash.starts_with("jcs1:")
+            && entradas[..i]
+                .iter()
+                .any(|x| x.payload_hash.starts_with("jcs1:"));
+        checar(
+            "payload_hash_formato",
+            !formato_antigo_depois_do_novo,
+            "hash no formato antigo depois de entradas no formato novo",
         );
         checar(
             "entry_hash",
@@ -1082,6 +1115,21 @@ mod tests {
         let h1 = LedgerEntry::compute_payload_hash(&payload);
         let h2 = LedgerEntry::compute_payload_hash(&payload);
         assert_eq!(h1, h2);
+    }
+
+    #[test]
+    fn payload_hash_novo_tem_prefixo_e_antigo_continua_valendo() {
+        let payload = serde_json::json!({"b": 1, "a": [true, null, "x"]});
+        let novo = LedgerEntry::compute_payload_hash(&payload);
+        assert!(novo.starts_with("jcs1:"));
+        assert!(LedgerEntry::payload_hash_confere(&payload, &novo));
+        // Livro gravado antes do F39.32: hash sem prefixo, do serde_json.
+        let antigo = hash_legado(&payload);
+        assert!(!antigo.contains(':'));
+        assert!(LedgerEntry::payload_hash_confere(&payload, &antigo));
+        let outro = serde_json::json!({"b": 2});
+        assert!(!LedgerEntry::payload_hash_confere(&outro, &novo));
+        assert!(!LedgerEntry::payload_hash_confere(&outro, &antigo));
     }
 
     #[test]

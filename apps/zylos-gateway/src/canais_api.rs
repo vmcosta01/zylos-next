@@ -253,6 +253,14 @@ pub async fn receber(
                     eu.dono
                 ))];
             }
+            if crate::execucoes_api::conferir_assinatura(st, &id, aprovar)
+                .await
+                .is_err()
+            {
+                return vec![texto(
+                    "Esta aprovação exige sua assinatura local: aprove pela caixa de aprovações no computador.",
+                )];
+            }
             let d = Decisao {
                 aprovar,
                 motivo: (!aprovar).then(|| format!("recusado no {canal}")),
