@@ -424,12 +424,7 @@ impl Ferramenta for FerramentaSkill {
                     .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
                 let mut texto = std::fs::read_to_string(&s.arquivo)
                     .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-                if texto.len() > MAX_LEITURA {
-                    let mut corte = MAX_LEITURA;
-                    while !texto.is_char_boundary(corte) {
-                        corte -= 1;
-                    }
-                    texto.truncate(corte);
+                if crate::corte::truncar_bytes(&mut texto, MAX_LEITURA) {
                     texto.push_str("\n[cortado]");
                 }
                 let arquivos = arquivos_da(&s.pasta);

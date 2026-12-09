@@ -533,15 +533,9 @@ async fn git_ou_erro(
 }
 
 fn cortar(t: &str, max: usize) -> String {
-    let n = t.chars().count();
-    if n <= max {
-        return t.to_string();
-    }
-    let mut s: String = t.chars().take(max).collect();
-    s.push_str(&format!(
-        "\n[cortado: {n} caracteres; o diff inteiro está guardado]"
-    ));
-    s
+    crate::corte::inicio(t, max, |n| {
+        format!("\n[cortado: {n} caracteres; o diff inteiro está guardado]")
+    })
 }
 
 /// `codigo.delegar_<agente>`.

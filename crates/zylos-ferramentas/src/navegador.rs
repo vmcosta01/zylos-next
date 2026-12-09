@@ -181,12 +181,7 @@ impl Sessoes {
         } else {
             titulo
         };
-        if md.len() > MAX_TEXTO {
-            let mut c = MAX_TEXTO;
-            while !md.is_char_boundary(c) {
-                c -= 1;
-            }
-            md.truncate(c);
+        if crate::corte::truncar_bytes(&mut md, MAX_TEXTO) {
             md.push_str("\n\n[página cortada]");
         }
         Ok(Saida::texto(format!("# {titulo}\n{url}\n\n{md}"))

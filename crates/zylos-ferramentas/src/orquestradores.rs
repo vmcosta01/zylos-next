@@ -314,12 +314,9 @@ async fn rodar(
 }
 
 fn cortar(t: &str) -> String {
-    if t.chars().count() <= MAX_SAIDA {
-        return t.to_string();
-    }
-    let n = t.chars().count();
-    let fim: String = t.chars().skip(n - MAX_SAIDA).collect();
-    format!("[início cortado: {n} caracteres]\n{fim}")
+    crate::corte::fim(t, MAX_SAIDA, |n| {
+        format!("[início cortado: {n} caracteres]\n")
+    })
 }
 
 /// `orquestrador.<herdr|orca>.<ver|agir>`.

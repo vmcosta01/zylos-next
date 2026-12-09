@@ -14,6 +14,7 @@ pub mod arquivos;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub(crate) mod corte;
 pub mod embutidas;
 pub mod fundo;
 pub mod grafo;
