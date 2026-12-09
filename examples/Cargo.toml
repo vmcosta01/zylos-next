@@ -73,6 +73,10 @@ workspace = true
 toml = "0.8"
 
 [[example]]
+name = "tarefas_celular"
+path = "tarefas_celular.rs"
+
+[[example]]
 name = "delegar"
 path = "delegar.rs"
 
