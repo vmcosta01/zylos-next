@@ -47,10 +47,11 @@ pub fn ExtraHost(tab: Tab) -> impl IntoView {
     view! { <ExtraPorChave chave=tab.css_class() /> }
 }
 
-/// Monta o painel `chave` do módulo extras (uma aba, um bloco como `chat-cartoes` ou um bloco
-/// com parâmetro como `quadros:<id da execução>`).
+/// Monta o painel `chave` do módulo extras (uma aba, um bloco como `chat-cartoes` ou
+/// `quadros:<execução>`).
 #[component]
 pub fn ExtraPorChave(#[prop(into)] chave: String) -> impl IntoView {
+    let chave = StoredValue::new(chave);
     let mount_point = NodeRef::<Div>::new();
     let (state, set_state) = signal(HostState::Loading);
     let (attempt, set_attempt) = signal(0u32);
@@ -64,9 +65,8 @@ pub fn ExtraPorChave(#[prop(into)] chave: String) -> impl IntoView {
         };
         set_state.set(HostState::Loading);
         let parent: web_sys::HtmlElement = (*parent).clone();
-        let chave = chave.clone();
         spawn_local(async move {
-            match mount_panel(&chave, parent).await {
+            match mount_panel(&chave.get_value(), parent).await {
                 Ok(h) if disposed.get_value() => free(&h),
                 Ok(h) => {
                     handle.set_value(Some(h));

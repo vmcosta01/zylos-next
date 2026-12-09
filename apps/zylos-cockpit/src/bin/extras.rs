@@ -22,6 +22,11 @@ use zylos_cockpit::i18n::{provide_i18n, Locale};
 
 /// Painel de uma aba secundária (a chave é `Tab::css_class()`).
 fn panel_for(key: &str) -> AnyView {
+    // Quadros de uma execução (F25.1m), montados pela linha do tempo do app principal.
+    if let Some(id) = key.strip_prefix("quadros:") {
+        let id = id.to_string();
+        return view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any();
+    }
     match key {
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
         "chat-cartoes" => view! {
@@ -32,11 +37,6 @@ fn panel_for(key: &str) -> AnyView {
         .into_any(),
         // Seção Mods das preferências (F41): fica fora do módulo principal pelo limite de 1 MB.
         "config-mods" => view! { <zylos_cockpit::components::mods_painel::ConfigMods /> }.into_any(),
-        // Quadros da execução (F25.1m) na linha do tempo: fora do módulo principal pelo limite de 1 MB.
-        k if k.starts_with("quadros:") => {
-            let id = k["quadros:".len()..].to_string();
-            view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any()
-        }
         "tab-tasks" => view! {
             <div class="tab-panel tab-panel-tasks">
                 <TasksDag />
