@@ -462,25 +462,33 @@ impl MemoryStore {
 
         let rows = query.fetch_all(&self.pool).await?;
         rows.iter()
-            .map(|r| {
+            .filter_map(|r| {
                 let op_type_str: String = r.get("op_type");
                 // Uma operação desconhecida não pode virar "upsert": aplicar isso no outro lado
-                // ressuscitaria uma memória apagada.
+                // ressuscitaria uma memória apagada. Ela também não pode travar a fila (todo
+                // lote falharia para sempre): fica de fora com um aviso e sai quando
+                // `mark_ops_applied` passar dela.
                 let op_type = match op_type_str.as_str() {
                     "upsert" => SyncOpType::Upsert,
                     "delete" => SyncOpType::Delete,
                     "touch" => SyncOpType::Touch,
                     outro => {
-                        return Err(MemorySyncError::InvalidRow(format!("op_type = {outro:?}")))
+                        let op_id: String = r.get("op_id");
+                        tracing::warn!(
+                            op_id,
+                            op_type = outro,
+                            "operação de sync desconhecida ignorada"
+                        );
+                        return None;
                     }
                 };
-                Ok(SyncOp {
+                Some(data(r, "timestamp").map(|timestamp| SyncOp {
                     op_id: r.get("op_id"),
                     entry_id: r.get("entry_id"),
                     op_type,
-                    timestamp: data(r, "timestamp")?,
+                    timestamp,
                     source_harness: r.get("source_harness"),
-                })
+                }))
             })
             .collect()
     }
@@ -666,8 +674,16 @@ mod tests {
             .execute(&store.pool)
             .await
             .unwrap();
-        let erro = store.get_pending_ops(None, None, 10).await.unwrap_err();
-        assert!(erro.to_string().contains("xyz"), "{erro}");
+        let outra = MemoryEntry::new("ns", "k2", "c", "unit-test");
+        store
+            .record_sync_op(&outra.id, SyncOpType::Touch, "unit-test")
+            .await
+            .unwrap();
+        // A desconhecida fica de fora (não vira upsert) e não trava as outras.
+        let ops = store.get_pending_ops(None, None, 10).await.unwrap();
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0].entry_id, outra.id);
+        assert!(matches!(ops[0].op_type, SyncOpType::Touch));
     }
 
     #[tokio::test]
