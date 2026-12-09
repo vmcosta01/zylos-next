@@ -46,6 +46,38 @@ pub fn ordenar_conversas(cs: &[Value]) -> Vec<Value> {
     v
 }
 
+/// Estados oferecidos no filtro da barra de conversas (42.15): `(valor, rótulo)`.
+pub const FILTROS_DE_ESTADO: [(&str, &str); 6] = [
+    ("", "Todos os estados"),
+    ("precisa_de_voce", "Precisa de você"),
+    ("trabalhando", "Trabalhando"),
+    ("pronta_para_revisao", "Pronta para revisão"),
+    ("parada", "Parada"),
+    ("falhou", "Falhou"),
+];
+
+/// As conversas que a barra mostra (42.15): só as do estado escolhido (vazio = todos) e,
+/// a menos que a pessoa peça, sem as concluídas. A conversa aberta sempre aparece.
+pub fn filtrar_conversas(
+    cs: Vec<Value>,
+    estado: &str,
+    mostrar_concluidas: bool,
+    aberta: Option<u64>,
+) -> Vec<Value> {
+    cs.into_iter()
+        .filter(|c| {
+            if aberta.is_some() && c["id"].as_u64() == aberta {
+                return true;
+            }
+            let e = c["estado"].as_str().unwrap_or_default();
+            if e == "concluida" && !mostrar_concluidas {
+                return false;
+            }
+            estado.is_empty() || e == estado
+        })
+        .collect()
+}
+
 /// Classe CSS do selo de estado.
 pub fn classe_do_estado(e: &str) -> &'static str {
     match e {
@@ -83,6 +115,65 @@ pub fn linhas_do_checklist(checklist: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Reações rápidas oferecidas como atalho no chat.
+pub const REACOES_RAPIDAS: [&str; 3] = ["👍", "✅", "👀"];
+
+/// Agrupa as reações de uma mensagem por emoji, na ordem da primeira aparição.
+/// Devolve `(emoji, quantidade_de_autores, a_pessoa_reagiu)`.
+pub fn reacoes_agrupadas(m: &Value) -> Vec<(String, usize, bool)> {
+    let mut grupos: Vec<(String, usize, bool)> = Vec::new();
+    for r in m["reacoes"].as_array().unwrap_or(&Vec::new()) {
+        let emoji = txt(&r["emoji"]);
+        let pessoa = r["autor"]["tipo"] == "pessoa";
+        if let Some(g) = grupos.iter_mut().find(|(e, _, _)| *e == emoji) {
+            g.1 += 1;
+            g.2 = g.2 || pessoa;
+        } else {
+            grupos.push((emoji, 1, pessoa));
+        }
+    }
+    grupos
+}
+
+/// Marca "editada" quando a mensagem tem `editada_em` não vazio.
+pub fn marca_de_editada(m: &Value) -> Option<String> {
+    let em = m["editada_em"].as_str().unwrap_or_default();
+    if em.is_empty() {
+        None
+    } else {
+        Some(crate::t!("editada", "edited").to_string())
+    }
+}
+
+/// Anexos de uma mensagem (42.7): `(nome do arquivo, caminho na API da biblioteca)`.
+pub fn anexos_da_mensagem(m: &Value, base: &str) -> Vec<(String, String)> {
+    m["anexos"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str())
+                .map(|c| {
+                    let nome = c.rsplit('/').next().unwrap_or(c).to_string();
+                    let partes: Vec<String> = c.split('/').map(crate::auth::url_encode).collect();
+                    (nome, format!("{base}/biblioteca/{}", partes.join("/")))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// "HH:MM" de um instante RFC 3339 no fuso do projeto (42.16): `deslocamento_min` vem do
+/// gateway. Texto que não é data dá vazio.
+pub fn hora_no_fuso(em: &str, deslocamento_min: i64) -> String {
+    chrono::DateTime::parse_from_rfc3339(em)
+        .map(|t| {
+            (t.with_timezone(&chrono::Utc) + chrono::Duration::minutes(deslocamento_min))
+                .format("%H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 /// Quem escreveu a mensagem, como aparece no chat.
 pub fn nome_do_autor(autor: &Value) -> String {
     match autor["tipo"].as_str() {
@@ -100,6 +191,7 @@ pub fn nome_do_autor(autor: &Value) -> String {
             "Conversation #{}",
             autor["tarefa"].as_u64().unwrap_or(0)
         ),
+        Some("fora") => crate::tf!("De fora ({})", "External ({})", txt(&autor["origem"])),
         _ => "zylos".into(),
     }
 }
@@ -211,6 +303,10 @@ pub fn PainelProjetos() -> impl IntoView {
     let detalhe = RwSignal::new(None::<Value>);
     let mensagens = RwSignal::new(Vec::<Value>::new());
     let conversa = RwSignal::new(None::<u64>);
+    let filtro_estado = RwSignal::new(String::new());
+    let artefatos = RwSignal::new(Vec::<Value>::new());
+    let comentario = RwSignal::new(String::new());
+    let mostrar_concluidas = RwSignal::new(false);
     let texto = RwSignal::new(String::new());
     let novo_titulo = RwSignal::new(String::new());
     let passo = RwSignal::new(String::new());
@@ -252,6 +348,11 @@ pub fn PainelProjetos() -> impl IntoView {
                 Ok(_) => return,
                 Err(e) => falha.set(Some(msg(e))),
             }
+            if let Ok(v) = crate::gateway_http::get_json::<Value>(&format!("{b}/artefatos")).await {
+                if ainda(&b, &f) {
+                    artefatos.set(v["artefatos"].as_array().cloned().unwrap_or_default());
+                }
+            }
             match crate::gateway_http::get_json::<Value>(&format!("{b}/chat?conversa={f}")).await {
                 Ok(v) if ainda(&b, &f) => {
                     mensagens.set(v["mensagens"].as_array().cloned().unwrap_or_default())
@@ -279,6 +380,7 @@ pub fn PainelProjetos() -> impl IntoView {
         resumo.set(None);
         detalhe.set(None);
         mensagens.set(Vec::new());
+        artefatos.set(Vec::new());
         falha.set(None);
         let b = format!("/api/v1/projetos/{}", crate::auth::url_encode(&nome));
         wasm_bindgen_futures::spawn_local(async move {
@@ -361,11 +463,18 @@ pub fn PainelProjetos() -> impl IntoView {
 
     let barra = move || {
         let d = detalhe.get()?;
-        let cs = ordenar_conversas(
+        let todas = ordenar_conversas(
             d["conversas"]
                 .as_array()
                 .map(Vec::as_slice)
                 .unwrap_or_default(),
+        );
+        let concluidas = todas.iter().filter(|c| c["estado"] == "concluida").count();
+        let cs = filtrar_conversas(
+            todas,
+            &filtro_estado.get(),
+            mostrar_concluidas.get(),
+            conversa.get(),
         );
         let itens = cs
             .into_iter()
@@ -413,6 +522,21 @@ pub fn PainelProjetos() -> impl IntoView {
                     <strong>{crate::t!("Chat do projeto", "Project chat")}</strong>
                     <span class="muted">{d["coordenador"].as_str().map(|c| crate::tf!("coordenador: {c}", "coordinator: {c}"))}</span>
                 </button>
+                <div class="projeto-filtro">
+                    <select aria-label={crate::t!("Filtrar por estado", "Filter by state")}
+                        on:change=move |ev| filtro_estado.set(event_target_value(&ev))>
+                        {FILTROS_DE_ESTADO.iter().map(|(v, r)| view! {
+                            <option value=*v selected=move || filtro_estado.get() == *v>{*r}</option>
+                        }).collect_view()}
+                    </select>
+                    {(concluidas > 0).then(|| view! {
+                        <label class="muted">
+                            <input type="checkbox" prop:checked=move || mostrar_concluidas.get()
+                                on:change=move |ev| mostrar_concluidas.set(event_target_checked(&ev))/>
+                            {crate::tf!(" Concluídas ({})", " Resolved ({})", concluidas)}
+                        </label>
+                    })}
+                </div>
                 {itens}
             </nav>
         })
@@ -463,6 +587,48 @@ pub fn PainelProjetos() -> impl IntoView {
                     <details><summary>{crate::t!("Resultado", "Result")}</summary><pre class="tool-result">{r.to_string()}</pre></details>
                 })}
             </div>
+        })
+    };
+
+    // 42.14: as páginas publicadas pelas conversas, com campo de comentário.
+    let lista_de_artefatos = move || {
+        let b = base()?;
+        let v = artefatos.get();
+        if v.is_empty() {
+            return None;
+        }
+        let itens = v
+            .into_iter()
+            .map(|a| {
+                let slug = txt(&a["slug"]);
+                let caminho = format!("{b}/artefatos/{}", crate::auth::url_encode(&slug));
+                let href = crate::gateway_http::api_url(&caminho).unwrap_or(caminho);
+                let n = a["comentarios"].as_array().map_or(0, Vec::len);
+                let rota = format!("/artefatos/{}/comentarios", crate::auth::url_encode(&slug));
+                view! {
+                    <li>
+                        <a href=href target="_blank" rel="noopener noreferrer">{txt(&a["titulo"])}</a>
+                        <span class="muted">{crate::tf!(" · versão {} · {} comentário(s)", " · version {} · {} comment(s)", a["versao"].as_u64().unwrap_or(1), n)}</span>
+                        <button class="btn btn-sm" prop:disabled=move || ocupado.get() || comentario.get().trim().is_empty()
+                            on:click=move |_| {
+                                let texto = comentario.get_untracked();
+                                comentario.set(String::new());
+                                acao(rota.clone(), json!({"texto": texto}));
+                            }>
+                            {crate::t!("Comentar", "Comment")}
+                        </button>
+                    </li>
+                }
+            })
+            .collect_view();
+        Some(view! {
+            <section class="projeto-artefatos" aria-label={crate::t!("Artefatos", "Artifacts")}>
+                <h3>{crate::t!("Artefatos", "Artifacts")}</h3>
+                <input class="input" placeholder={crate::t!("Comentário para quem publicou", "Comment for whoever published it")}
+                    prop:value=move || comentario.get()
+                    on:input=move |ev| comentario.set(event_target_value(&ev))/>
+                <ul>{itens}</ul>
+            </section>
         })
     };
 
@@ -530,8 +696,56 @@ pub fn PainelProjetos() -> impl IntoView {
                 view! {
                     <div class=classe>
                         <span class="projeto-msg-autor">{nome_do_autor(&m["autor"])}</span>
-                        <span class="muted">{txt(&m["em"]).get(11..16).unwrap_or_default().to_string()}</span>
+                        <span class="muted">{hora_no_fuso(
+                            &txt(&m["em"]),
+                            detalhe.get_untracked().and_then(|d| d["deslocamento_min"].as_i64()).unwrap_or(0),
+                        )}</span>
                         <p>{txt(&m["texto"])}</p>
+                        {
+                            let anexos = base()
+                                .map(|b| anexos_da_mensagem(&m, &b))
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|(nome, caminho)| {
+                                    let href = crate::gateway_http::api_url(&caminho).unwrap_or(caminho);
+                                    view! { <a class="projeto-anexo" href=href target="_blank" rel="noopener">{format!("📎 {nome}")}</a> }
+                                })
+                                .collect_view();
+                            view! { <div class="projeto-anexos">{anexos}</div> }
+                        }
+                        {
+                            let id = m["id"].as_u64().unwrap_or(0);
+                            let grupos = reacoes_agrupadas(&m);
+                            let mut botoes: Vec<(String, String, bool, &'static str)> = grupos
+                                .iter()
+                                .map(|(e, n, minha)| {
+                                    let classe = if *minha {
+                                        "projeto-reacao projeto-reacao-minha"
+                                    } else {
+                                        "projeto-reacao"
+                                    };
+                                    (e.clone(), format!("{e} {n}"), *minha, classe)
+                                })
+                                .collect();
+                            for e in REACOES_RAPIDAS {
+                                if !grupos.iter().any(|(g, _, _)| g == e) {
+                                    botoes.push((e.to_string(), e.to_string(), false, "projeto-reacao projeto-reacao-nova"));
+                                }
+                            }
+                            let botoes = botoes
+                                .into_iter()
+                                .map(|(emoji, rotulo, tirar, classe)| view! {
+                                    <button class=classe title=crate::t!("Reagir", "React")
+                                        on:click=move |_| acao(format!("/chat/{id}/reagir"), json!({"emoji": emoji.clone(), "tirar": tirar}))>
+                                        {rotulo}
+                                    </button>
+                                })
+                                .collect_view();
+                            view! {
+                                {marca_de_editada(&m).map(|t| view! { <span class="muted projeto-msg-editada">{t}</span> })}
+                                <div class="projeto-reacoes">{botoes}</div>
+                            }
+                        }
                     </div>
                 }
             })
@@ -583,6 +797,7 @@ pub fn PainelProjetos() -> impl IntoView {
                 })}
                 {move || aberto.get().map(|n| view! { <h2>{n}</h2> })}
                 {cartoes}
+                {lista_de_artefatos}
                 {detalhe_da_conversa}
                 {move || conversa.get().map(|id| view! {
                     <details class="projeto-renomear">
@@ -713,6 +928,76 @@ mod tests {
     }
 
     #[test]
+    fn hora_do_chat_no_fuso_do_projeto() {
+        assert_eq!(hora_no_fuso("2026-12-08T15:30:00Z", -180), "12:30");
+        assert_eq!(hora_no_fuso("2026-12-08T01:10:00+00:00", -180), "22:10");
+        assert_eq!(hora_no_fuso("2026-12-08T15:30:00Z", 0), "15:30");
+        assert_eq!(hora_no_fuso("x", 0), "");
+    }
+
+    #[test]
+    fn filtro_esconde_concluidas_mas_nao_a_aberta() {
+        let cs = vec![
+            json!({"id": 1, "estado": "trabalhando"}),
+            json!({"id": 2, "estado": "concluida"}),
+            json!({"id": 3, "estado": "parada"}),
+        ];
+        let ids = |v: Vec<Value>| {
+            v.iter()
+                .map(|c| c["id"].as_u64().unwrap())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            ids(filtrar_conversas(cs.clone(), "", false, None)),
+            vec![1, 3]
+        );
+        assert_eq!(
+            ids(filtrar_conversas(cs.clone(), "", true, None)),
+            vec![1, 2, 3]
+        );
+        assert_eq!(
+            ids(filtrar_conversas(cs.clone(), "parada", false, None)),
+            vec![3]
+        );
+        assert_eq!(
+            ids(filtrar_conversas(cs, "parada", false, Some(2))),
+            vec![2, 3]
+        );
+    }
+
+    #[test]
+    fn anexos_viram_links_da_biblioteca() {
+        let m = json!({"anexos": ["relatorios/fim do mes.md"]});
+        assert_eq!(
+            anexos_da_mensagem(&m, "/api/v1/projetos/site"),
+            vec![(
+                "fim do mes.md".to_string(),
+                "/api/v1/projetos/site/biblioteca/relatorios/fim%20do%20mes.md".to_string()
+            )]
+        );
+        assert!(anexos_da_mensagem(&json!({}), "/x").is_empty());
+    }
+
+    #[test]
+    fn reacoes_e_marca_de_editada() {
+        let m = json!({
+            "reacoes": [
+                {"emoji": "👍", "autor": {"tipo": "pessoa", "nome": "Ana"}},
+                {"emoji": "👍", "autor": {"tipo": "coordenador", "nome": "Bia"}},
+                {"emoji": "👀", "autor": {"tipo": "coordenador", "nome": "Bia"}}
+            ],
+            "editada_em": "2026-02-01T10:00:00Z"
+        });
+        assert_eq!(
+            reacoes_agrupadas(&m),
+            vec![("👍".to_string(), 2, true), ("👀".to_string(), 1, false)]
+        );
+        assert_eq!(reacoes_agrupadas(&json!({})), vec![]);
+        assert_eq!(marca_de_editada(&m), Some("editada".to_string()));
+        assert_eq!(marca_de_editada(&json!({})), None);
+    }
+
+    #[test]
     fn checklist_e_autor() {
         let c = json!([
             {"texto": "ler", "passo": "feito"},
@@ -738,6 +1023,10 @@ mod tests {
             "Conversa #7"
         );
         assert_eq!(nome_do_autor(&json!({"tipo": "sistema"})), "zylos");
+        assert_eq!(
+            nome_do_autor(&json!({"tipo": "fora", "origem": "github"})),
+            "De fora (github)"
+        );
     }
 
     #[test]
