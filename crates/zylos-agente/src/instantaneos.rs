@@ -370,7 +370,7 @@ fn relativo_seguro(rel: &str) -> bool {
 }
 
 /// Volta `pasta` ao instantâneo do `passo`: regrava o que mudou, recria o que sumiu e apaga o
-/// que não existia (menos as pastas de [`PULAR`], e nada é apagado se o instantâneo ficou
+/// que não existia (menos as pastas de `PULAR`, e nada é apagado se o instantâneo ficou
 /// incompleto). Devolve (regravados, apagados).
 pub fn restaurar(
     raiz: &Path,

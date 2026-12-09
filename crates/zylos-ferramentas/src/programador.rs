@@ -448,7 +448,7 @@ async fn tem_pytest(python: &str, pasta: &Path) -> bool {
 }
 
 /// A linha de shell que roda os testes dentro do sandbox (F25.1l). O filtro já passou por
-/// [`filtro_ok`] e vai entre aspas simples. Sem pytest na imagem (o sandbox não tem rede para
+/// `filtro_ok` e vai entre aspas simples. Sem pytest na imagem (o sandbox não tem rede para
 /// instalar), cai no `unittest` da biblioteca padrão.
 pub fn comando_shell(cr: &Corredor, filtro: Option<&str>) -> String {
     let f = |prefixo: &str| {
