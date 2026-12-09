@@ -89,10 +89,6 @@ fn hash(segredo: &str) -> String {
     hex::encode(Sha256::digest(segredo.as_bytes()))
 }
 
-fn iguais(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 fn aleatorio_hex(bytes: usize) -> String {
     let mut b = vec![0u8; bytes];
     rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut b);
@@ -300,7 +296,9 @@ impl TokensPessoais {
                 .optional()
             })
             .ok()??;
-        if !iguais(hash(segredo).as_bytes(), guardado.as_bytes()) || ficha.expira_em <= agora() {
+        if !crate::tempo_constante::iguais(hash(segredo).as_bytes(), guardado.as_bytes())
+            || ficha.expira_em <= agora()
+        {
             return None;
         }
         let _ = self.com_conn(|c| {

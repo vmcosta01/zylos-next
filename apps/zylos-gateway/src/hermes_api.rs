@@ -149,14 +149,6 @@ fn chrono_now() -> String {
     format!("unix:{secs}")
 }
 
-/// Comparação em tempo constante (evita timing attack no token).
-fn ct_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
-}
-
 /// Exige `Authorization: Bearer <token>`. Sem token configurado, nega tudo (fail-closed).
 async fn require_token(
     State(token): State<Arc<Option<String>>>,
@@ -179,7 +171,7 @@ async fn require_token(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    if !ct_eq(provided.as_bytes(), expected.as_bytes()) {
+    if !crate::tempo_constante::iguais(provided.as_bytes(), expected.as_bytes()) {
         return problem(
             StatusCode::UNAUTHORIZED,
             "unauthorized",

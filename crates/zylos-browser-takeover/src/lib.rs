@@ -914,24 +914,36 @@ fn extract_cdp_method(json: &str) -> Option<String> {
 // Row mapping helpers
 // ---------------------------------------------------------------------------
 
+/// Valor da coluna `i` que não se deixa ler vira erro da linha, em vez de um padrão silencioso
+/// (uma sessão com status ilegível não pode virar "encerrada" sem ninguém saber).
+fn campo<T, E>(i: usize, r: Result<T, E>) -> Result<T, rusqlite::Error>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    r.map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(i, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+fn data(row: &rusqlite::Row, i: usize) -> Result<DateTime<Utc>, rusqlite::Error> {
+    Ok(campo(i, DateTime::parse_from_rfc3339(&row.get::<_, String>(i)?))?.with_timezone(&Utc))
+}
+
 fn row_to_session(row: &rusqlite::Row) -> Result<TakeoverSession, rusqlite::Error> {
-    let ended_raw: Option<String> = row.get(9)?;
-    let ended_at = ended_raw
-        .and_then(|s| DateTime::parse_from_rfc3339(&s).ok())
-        .map(|dt| dt.with_timezone(&Utc));
+    let ended_at = match row.get::<_, Option<String>>(9)? {
+        Some(_) => Some(data(row, 9)?),
+        None => None,
+    };
     Ok(TakeoverSession {
         id: row.get(0)?,
         agent_id: row.get(1)?,
         browser_target_url: row.get(2)?,
         cdp_ws_url: row.get(3)?,
-        status: TakeoverStatus::parse(&row.get::<_, String>(4)?)
-            .unwrap_or(TakeoverStatus::Terminated),
-        initiated_by: Initiator::parse(&row.get::<_, String>(5)?).unwrap_or(Initiator::System),
+        status: campo(4, TakeoverStatus::parse(&row.get::<_, String>(4)?))?,
+        initiated_by: campo(5, Initiator::parse(&row.get::<_, String>(5)?))?,
         approved_by: row.get(6)?,
         reason: row.get(7)?,
-        started_at: DateTime::parse_from_rfc3339(&row.get::<_, String>(8)?)
-            .unwrap_or_default()
-            .with_timezone(&Utc),
+        started_at: data(row, 8)?,
         ended_at,
         message_count: row.get::<_, i64>(10)? as u64,
     })
@@ -943,13 +955,18 @@ fn row_to_message(row: &rusqlite::Row) -> Result<AuditedMessage, rusqlite::Error
         session_id: row.get(1)?,
         direction: match row.get::<_, String>(2)?.as_str() {
             "incoming" => MessageDirection::Incoming,
-            _ => MessageDirection::Outgoing,
+            "outgoing" => MessageDirection::Outgoing,
+            outra => {
+                return Err(rusqlite::Error::FromSqlConversionFailure(
+                    2,
+                    rusqlite::types::Type::Text,
+                    format!("direção inválida: {outra}").into(),
+                ))
+            }
         },
         method: row.get(3)?,
         payload_size: row.get::<_, i64>(4)? as usize,
-        timestamp: DateTime::parse_from_rfc3339(&row.get::<_, String>(5)?)
-            .unwrap_or_default()
-            .with_timezone(&Utc),
+        timestamp: data(row, 5)?,
         payload: row.get(6)?,
     })
 }

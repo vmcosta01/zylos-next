@@ -15,6 +15,7 @@ pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
 pub mod codigo;
 pub mod computador;
+pub(crate) mod corte;
 pub mod design;
 pub mod diff;
 pub mod embutidas;
