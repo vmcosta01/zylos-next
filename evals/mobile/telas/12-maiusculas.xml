@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][540,1200]">
+<node index="0" text="" resource-id="" class="android.widget.TextView" package="dev.zylos.telas" content-desc="Sinal de wi-fi" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[480,10][530,40]" />
+<node index="1" text="Verificação" resource-id="app:id/titulo" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,60][300,100]" />
+<node index="2" text="Código enviado por SMS" resource-id="app:id/campo" class="android.widget.EditText" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,300][500,380]" />
+<node index="3" text="Continuar" resource-id="app:id/continuar" class="android.widget.Button" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,700][500,780]" />
+<node index="4" text="Não recebeu? Reenviar" resource-id="" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[40,830][340,870]" />
+</node>
+</hierarchy>

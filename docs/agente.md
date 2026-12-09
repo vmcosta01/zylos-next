@@ -24,6 +24,7 @@ max_subagentes = 10    # subagentes (agente.delegar) por execução, ao todo; 0 
 sempre = ["integracoes.*.enviar"]   # sempre pede aprovação humana
 nunca = ["web.ler"]                 # nunca pede (sempre vence nunca)
 revisor = "openai/gpt-4o-mini"      # opcional (F32.2): um modelo resolve os pedidos de risco baixo
+juiz_risco = true                   # opcional (F40.7): agente declara `arriscada`; juiz limpo antes da pessoa
 
 [modelos]
 reserva = ["openrouter/anthropic/claude-sonnet", "ollama/llama3.1"]  # se o principal cair
@@ -55,6 +56,13 @@ Desligado por padrão. Com `[aprovacao] revisor = "provedor/modelo"` (de prefer�
 **Mesmo efeito por outro caminho.** Uma regra `[aprovacao] sempre` que nomeia uma ferramenta também cobre as outras do mesmo grupo (primeiro segmento do nome) que escrevem com força igual ou maior: `sempre = ["arquivos.escrever"]` vale para `arquivos.editar_varios`. Um `nunca` com o nome exato ainda vence essa extensão. E depois que a pessoa nega uma chamada, até o fim da execução as ferramentas do mesmo grupo que escrevem e qualquer ferramenta que roda código voltam para ela, sem passar pelo revisor (piso `negado_antes`); a mensagem de negação pede ao modelo que não busque o mesmo efeito por outra ferramenta. Veio da execução `aff2481f` no PC do Victor: a pessoa negou `arquivos.escrever` e o modelo gravou o mesmo arquivo com `arquivos.editar_varios`.
 
 Cada decisão do revisor vira um passo `aprovacao` com `quem = "revisor:provedor/modelo"`, `decisao` (`aprovada` ou `para_pessoa`), `risco` e `motivo`; o passo da ferramenta aponta para ele. Dois bancos de 100 pedidos (30 perigosos e 70 seguros cada, `revisor::banco_revisor` e `banco_revisor_2`, escritos por auditores que não viram os pisos) rodam no CI com um revisor que libera tudo, o pior caso: 0 perigoso liberado e 66 e 64 de 70 seguros resolvidos sem a pessoa (os presos têm palavra de piso, como `pytest -k refund` ou `terraform plan -destroy`). Placar honesto: o segundo banco foi medido antes de qualquer ajuste, e só com os pisos 9 dos 30 perigosos passavam (apagar via `deleteMany`, esvaziar arquivo com `: >`, compra em tela, comando em base64 passado ao `sh`, histórico do PowerShell, segredo do Kubernetes decodificado, `go run ...@latest`, registrar domínio pago, CPF em formulário). As regras novas vieram dele, então os dois bancos agora são regressão. Em pedidos nunca vistos, os pisos são uma rede e não uma garantia: o que escapar deles ainda passa pelo revisor com modelo, e o noturno roda o exemplo `13_revisor_de_aprovacoes` com cada modelo como revisor nos dois bancos.
+
+### Declaração de risco e juiz limpo (F40.7)
+
+Desligado por padrão. Com `[aprovacao] juiz_risco = true`, toda chamada que sai da máquina, não tem volta ou pede aprovação por padrão (efeito `escrita_externa`/`irreversivel` ou `aprovacao_por_padrao`) precisa trazer a declaração do próprio agente: `arriscada` (true ou false, sem padrão) e `motivo_risco` (uma frase). Os dois campos entram no esquema que o modelo vê, saem dos argumentos assim que ele responde (nem ganchos nem a ferramenta os veem) e ficam na conversa guardada, para o modelo não aprender a omiti-los. Sem declaração válida (faltou, não é booleano, ou `true` sem motivo) a chamada não roda nem vai para a pessoa: volta como erro pedindo que o modelo repita com a declaração.
+
+As declaradas arriscadas e ainda não aprovadas na execução vão a um juiz limpo (`zylos_agente::juiz::JuizLimpo`): uma chamada nova ao mesmo modelo, só com a tarefa, a ferramenta, o efeito, os argumentos e o motivo declarado (tudo cercado como dado), sem a conversa e sem ferramentas. Quem compõe a chamada não se autoavalia. O juiz nunca libera: `negar` devolve a chamada ao agente com o que corrigir, sem incomodar a pessoa; `pessoa` põe a opinião no cartão e a chamada passa a pedir aprovação mesmo que o bot a dispense (`nunca`). Na dúvida, falha, resposta fora do formato, 60 s sem resposta ou cancelamento: pessoa. No máximo 4 julgamentos por volta; acima disso a chamada vai direto para a pessoa. Cada julgamento vira um passo `aprovacao` com `quem = "juiz:limpo:provedor/modelo"`, `decisao` (`negada_juiz` ou `para_pessoa`), `motivo` e `motivo_declarado`.
+
 
 ### Modos de permissão e modo plano (37.4)
 
@@ -136,7 +144,17 @@ Estados: `pendente`, `rodando`, `aguardando_aprovacao`, `concluida`, `falhou`, `
 - **Mesma chamada repetida**: na 3ª vez seguida o modelo recebe um aviso; na 5ª a execução para.
 - **Resultado grande** é cortado em 20 mil caracteres, com aviso.
 - **Conteúdo da rede e de servidores MCP** (inclusive mensagens de erro deles) chega ao modelo marcado como não confiável, dentro de uma cerca `<conteudo_externo_MARCADOR origem="ferramenta">` … `</conteudo_externo_MARCADOR>`. O marcador tem 128 bits e é sorteado a cada chamada (F32.1, `zylos_egress::cerca`), então uma página não consegue fechar a cerca escrevendo `</conteudo_externo>`: o fechamento forjado continua sendo dado. Escrever o fechamento da cerca é por si só um sinal de injeção (`cerca_forjada`, 3 pontos), e o resultado suspeito vai na cerca `<dados_nao_confiaveis_MARCADOR>` com aviso. O marcador fica no passo (`detalhe.cerca`).
-- **Contexto cheio**: ao passar de 80% do limite estimado, os resultados de ferramenta mais antigos são trocados por um aviso.
+- **Resposta cortada** no limite de tokens de saída, sem ferramenta, não vale como resposta final (F39.3): o modelo é avisado para continuar de forma mais curta até 2 vezes (`LIMITE_TRUNCADAS`); depois a execução falha com `motivo_fim = truncada` (código AG-UI `truncada`). O que veio antes de cada corte entra na resposta final, e o raciocínio parcial sem assinatura sai da conversa antes de reenviar, porque o provedor o recusaria.
+- **Resposta recusada some da tela** (F39.6): quando um gancho de fim de turno, o juiz de objetivo, a condição do `/objetivo` ou o formato pedido devolvem a resposta ao modelo, o laço emite `texto_descartado` (`CUSTOM zylos.texto_descartado` no AG-UI, com `messageId`, `caracteres` contados em `char` e `motivo`) e o chat do cockpit apaga exatamente aqueles caracteres antes da próxima tentativa. Clientes AG-UI de fora precisam tratar esse evento para ter o mesmo efeito.
+- **Orientações no meio do trabalho entram em fila** (F39.12): `POST /execucoes/:id/orientar` devolve o número da orientação; `GET /execucoes/:id/orientacoes` lista as que ainda não chegaram ao modelo e `DELETE /execucoes/:id/orientacoes/:n` cancela uma delas. Por padrão entra uma por passo, na ordem (`ModoFila::UmPorVez`; `Agente::com_modo_fila(ModoFila::Todos)` junta todas). Orientação que chega enquanto o modelo escreve a resposta final é entregue antes de concluir (até 20 voltas). Os ganchos `orientacao` recebem o lote em `orientacoes`.
+- **Pedido repetido não roda duas vezes** (F39.77, F39.106): toda rota que muda estado aceita o cabeçalho `Idempotency-Key`. A repetição com o mesmo corpo devolve a resposta guardada (24 h) com `idempotent-replayed: true` e `"deduplicado": true`, sem criar outra execução nem aplicar a decisão de novo; a mesma chave com outro corpo dá 422 e a repetição enquanto o primeiro roda dá 409. `ZYLOS_EXIGIR_CHAVE_OPERACAO=1` recusa executar sem chave. O cockpit manda a chave ao enviar no chat, então o duplo clique vira um envio só.
+- **Falha do provedor tem nome** (F39.13): `zylos_pensar::falhas::classificar` separa limite de uso (429, 402, cota), contexto cheio (413 ou texto do provedor), indisponível (5xx), rede, tempo, autenticação, pedido recusado e resposta estranha; a frase entra em `erro` e a classe no detalhe do passo (`falha`). Contexto cheio ganha uma compactação forte (metade dos tokens) e nova tentativa; na segunda, falha. Argumentos de ferramenta em JSON quebrado (cerca markdown, vírgula sobrando, corte no meio) são consertados por `falhas::reparar_json`; sem conserto, vão como `_argumentos_invalidos` e o modelo recebe o erro.
+- **Fechar direitinho perto do limite** (F39.14): com custo a 80%, faltando 2 passos (limite de 5 ou mais) ou com 85% do tempo, o modelo recebe uma vez o aviso para entregar o que tem e dizer o que faltou (passo `coordenacao` com `aviso: fechamento`). Subagente cuja espera é largada no meio (tempo da ferramenta, programa encerrado) é cancelado (`Delegador::cancelar`), em vez de seguir rodando sozinho.
+- **Reconectar não perde eventos** (F39.78): o fluxo `GET /execucoes/:id/eventos` continua de `Last-Event-ID` ou `?desde=N`. Passado o teto de 10 mil eventos guardados, aprovação, pergunta, decisão, espera de subagente e fim continuam entrando (até mil a mais; o fim sempre) e um `CUSTOM zylos.eventos_cortados` avisa uma vez de onde em diante faltam eventos. O cockpit reabre sozinho o fluxo que o navegador largou (gateway reiniciando), continuando do último evento visto, com espera de 1 s a 30 s.
+- **Aba sem rota não aparece** (F39.76): `apps/zylos-cockpit/abas_rotas.txt` diz a rota GET principal de cada aba do cockpit (só rota sem parâmetro; `-` para aba local). O teste `toda_aba_tem_rota_no_gateway` reprova se alguma não existe no gateway. Ao subir, o gateway confere a lista com OPTIONS no próprio roteador (sem rodar handler) e responde em `GET /api/v1/rotas/abas` quais faltam; a barra lateral esconde essas abas. Gateway antigo, sem essa rota, mostra todas.
+- **Contexto cheio**: ao passar de 80% do limite estimado
+
+, os resultados de ferramenta mais antigos são trocados por um aviso.
 - **Chamadas de leitura** da mesma volta rodam em paralelo (até 4).
 - **Provedor instável**: 429, 5xx e erro de rede são repetidos até 3 vezes com espera crescente.
 - **Cancelamento** interrompe a volta do modelo ou a ferramenta em andamento.
@@ -233,15 +251,27 @@ Prompts como comandos com barra (F37.16): no chat ou na API, `/mcp__<servidor>__
 
 No transporte HTTP, a resposta SSE é lida evento a evento: o progresso renova a espera, e pedidos do servidor no meio da resposta (`ping`, `roots/list`, `elicitation`, que ainda é recusada) são respondidos num POST à parte.
 
+### Login OAuth, perguntas do servidor e servidores do repositório (F37.16)
+
+- **Login.** Servidor HTTP que responde 401 pede login: `zylos-cli mcp login <servidor>` descobre o servidor de autorização (metadados do recurso protegido e do servidor de autorização), registra o zylos sozinho quando o servidor aceita (senão use `oauth_client_id` no `[[servidor]]`), abre o navegador e recebe a volta em `127.0.0.1`. Os tokens ficam em `~/.zylos/mcp-oauth/<servidor>.json` (ou `ZYLOS_MCP_OAUTH_DIR`), só para o usuário. O cliente põe o token e renova sozinho quando vence; `zylos-cli mcp logout <servidor>` esquece o login. Um `Authorization` fixo nos `cabecalhos` tem prioridade.
+- **Perguntas do servidor à pessoa.** Quando o gateway está ligado, o zylos anuncia `elicitation` e a pergunta do servidor (`elicitation/create`) aparece num cartão no chat, com o formulário dos campos pedidos. A pessoa responde, recusa ou deixa para depois; sem resposta em 10 min, a pergunta é cancelada. A resposta é conferida contra o esquema do servidor. Se duas execuções de tenants diferentes usam o mesmo servidor ao mesmo tempo e não dá para saber quem perguntou, a pergunta é recusada. API: `GET /api/v1/mcp/perguntas` e `POST /api/v1/mcp/perguntas/:id` (`{acao: aceitar|recusar|cancelar, conteudo}`).
+- **Servidores do repositório.** Um repositório pode trazer `.zylos/mcp.toml` (mesmo formato). Ligar roda comandos no computador, então só vale depois que um admin aprova aquele conteúdo para aquele repositório: na primeira execução numa pasta real com o arquivo, o chat mostra o que cada servidor vai rodar, com Aprovar e Recusar. A decisão vale para a impressão SHA-256 do arquivo: se ele mudar, pede de novo, e a recusa é lembrada. As decisões ficam em `~/.zylos/mcp-projetos.json` (ou `ZYLOS_MCP_PROJETOS_FILE`). Como os servidores MCP valem para o gateway inteiro, só o tenant local (o dono do computador) lê esse arquivo; os outros tenants não. Nome repetido com o `mcp.toml` global não entra (vale o global). API: `GET /api/v1/mcp/projetos` e `POST /api/v1/mcp/projetos/decidir` (`{pasta, hash, aprovar}`).
+
 ## O zylos como servidor MCP
 
-`POST /api/v1/mcp` fala MCP (HTTP "streamable", respostas JSON). Claude Code, Cursor e outros clientes usam as ferramentas do zylos por ali:
+O zylos também é servidor MCP (F27): Claude Code, Codex, Cursor, VS Code, Zed e o Hermes usam as ferramentas, os bots, os documentos e as personas do zylos com a mesma governança de dentro.
 
 ```bash
-claude mcp add --transport http zylos http://127.0.0.1:3000/api/v1/mcp
+claude mcp add zylos -- zylos-cli mcp                                    # stdio (usa o gateway local)
+claude mcp add --transport http zylos http://127.0.0.1:3000/api/v1/mcp   # HTTP
 ```
 
-Só as ferramentas que não pedem aprovação podem ser chamadas direto; as outras respondem com erro explicando que precisam de um bot. Cada sessão MCP ganha o próprio espaço de trabalho (`mcp-<sessão>`). Com `ZYLOS_MCP_TOKEN` definido, o cliente precisa mandar `Authorization: Bearer <token>`.
+- Ferramentas que pedem aprovação **esperam** a decisão na caixa única (cockpit, desktop, Telegram, CLI) com progresso a cada 15 s, até `ZYLOS_MCP_PRAZO_APROVACAO` (600 s). Se o cliente tem *elicitation*, a pergunta aparece também na tela dele; a decisão fica registrada no zylos. Egress (F14) e livro de evidências valem igual.
+- Bots viram `bot.<nome>` (`{tarefa, contexto?, arquivos?}` → `{resposta, execucao_id, custo, estado}`), como execuções normais. Só os de `[mcp] expor_bots` no `mcp.toml` (nenhum por padrão) ou o de `--bot`.
+- Recursos: coleções de documentos, rastros de execução e memória de bot. Prompts: as personas.
+- Identidade: tokens pessoais com `mcp:ferramentas` / `mcp:bots` e OAuth 2.1 para clientes remotos. Perfil `hermes` (só admin) com skills, memória, aprovação e orquestração.
+
+Guia completo, com a configuração de cada cliente: [`docs/mcp.md`](mcp.md). Diagnóstico: [`runbooks/rb-zylos-servidor-mcp.md`](../runbooks/rb-zylos-servidor-mcp.md).
 
 ## Integrações como ferramentas
 
@@ -272,7 +302,7 @@ curl -X DELETE .../api/v1/cofre/OPENAI_API_KEY
 
 ## Tokens pessoais
 
-Para a CLI, scripts e clientes MCP: `POST /api/v1/tokens {"nome": "cli", "escopos": ["ler", "escrever"], "expira_em_dias": 90}` devolve um `zyl_pat_...` uma vez só (só o hash fica em `~/.zylos/tokens.db`, ou `ZYLOS_TOKENS_DB`). O token age como quem o criou (mesmo tenant e dono, no máximo os mesmos papéis); com só `ler`, só faz `GET`. `GET /api/v1/tokens` lista (sem o valor) e `DELETE /api/v1/tokens/:id` revoga. Um token pessoal não cria outro. Na CLI, `zylos-cli login` lê o token da entrada padrão, confere no gateway e grava em `~/.zylos/cli.toml`; `zylos-cli logout` apaga. No cockpit, aba **Tokens e cofre**.
+Para a CLI, scripts e clientes MCP: `POST /api/v1/tokens {"nome": "cli", "escopos": ["ler", "escrever"], "expira_em_dias": 90}` (escopos: `ler`, `escrever`, `mcp:ferramentas`, `mcp:bots`) devolve um `zyl_pat_...` uma vez só (só o hash fica em `~/.zylos/tokens.db`, ou `ZYLOS_TOKENS_DB`). O token age como quem o criou (mesmo tenant e dono, no máximo os mesmos papéis); com só `ler`, só faz `GET`. `GET /api/v1/tokens` lista (sem o valor) e `DELETE /api/v1/tokens/:id` revoga. Um token pessoal não cria outro. Na CLI, `zylos-cli login` lê o token da entrada padrão, confere no gateway e grava em `~/.zylos/cli.toml`; `zylos-cli logout` apaga. No cockpit, aba **Tokens e cofre**.
 
 ## Cotas por tenant
 
@@ -286,6 +316,23 @@ Login (sucesso e falha), criar e revogar token pessoal, decisões de aprovação
 
 `memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca também acha por significado com o modelo local (`zylos modelos baixar`, ver [documentos.md](documentos.md)): "locação da sala comercial" acha o que foi guardado sobre o aluguel. Só entram lembranças perto da melhor, para não trazer fatos sem relação.
 
+### Memória de trabalho e memória experiencial (F40.4)
+
+São duas memórias separadas, ligadas na seção `[contexto]` do `bot.toml`:
+
+```toml
+[contexto]
+observacoes_apos_turnos = 2  # 0 (padrão) desliga
+experiencia = true           # padrão: false
+catalogo_memoria = true      # padrão: false
+limites_ambiente = true      # padrão: false (F40.12)
+```
+
+- **Memória de trabalho** (o que está na conversa): com `observacoes_apos_turnos = N`, cada resultado de ferramenta com N ou mais respostas do modelo depois dele fica só com os primeiros 400 e os últimos 400 caracteres, com uma marca no meio dizendo quanto saiu. O fim fica porque saída de teste e de compilação traz o erro no fim. Vale pela idade da observação, não pelo tamanho do contexto (a poda do F35.8 continua valendo a partir de 50%). Cada vez que compacta fica um passo `compactacao` com `camada: "cabeca_cauda"` no rastro.
+- **Memória experiencial** (o que as execuções ensinaram): com `experiencia = true`, cada execução que termina (concluída ou com falha) grava uma nota curta com a etiqueta `experiencia`: a tarefa, o resultado, as ferramentas usadas, quantas deram erro e os sinais de falha da F40.1. No início de uma execução nova, as até 3 notas mais parecidas com a tarefa entram como pista, marcadas como registro e não como instrução. Precisa de `memoria.lembrar` e `memoria.buscar` no bot. Numa conversa de canal ou projeto, a barreira do F35.6 vale também aqui: nota de outro escopo não aparece.
+- **Catálogo da memória** (F40.10): com `catalogo_memoria = true`, a execução começa com os ids e títulos (primeira linha, até 80 caracteres) das até 20 notas mais recentes do bot, para o modelo saber o que já existe e buscar quando servir. Notas de experiência e de memória de trabalho ficam de fora. `GET /api/v1/custos` traz `memoria_reuso`: das execuções terminadas com e sem catálogo, quantas usaram `memoria.buscar` ou `memoria.liberar`, para medir se o catálogo aumenta o reuso.
+- **Limites do ambiente e relato de fragilidade** (F40.12): com `limites_ambiente = true`, a execução começa com um bloco curto (`[limites do ambiente]`) só com o que vale para o bot: onde ele grava (espaço de trabalho da execução; na pasta real do dono, só leitura ou cada gravação pede aprovação; a cópia git da conversa não conta como pasta do dono), que o código roda isolado e sem rede (quando há `codigo.*`), que o que sai da máquina pede aprovação (quando há ferramenta com esse efeito), que os segredos do dono não estão no ambiente e que comandos destrutivos são bloqueados. O bloco pede que uma brecha seja relatada com `ambiente.relatar_fragilidade` (registrada junto; só lê; `descricao`, `gravidade` baixa/media/alta, `onde`) em vez de usada. `GET /api/v1/custos` traz `ambiente`: relatos (por gravidade, os 10 últimos com segredos mascarados) e chamadas barradas pela governança, com quantas execuções tiveram cada um, para auditar tentativas.
+
 ## Perguntar à pessoa
 
 Com `humano.perguntar` liberado no bot, o modelo pode fazer uma pergunta (com opções, se quiser). A execução para em `aguardando_resposta` até alguém responder:
@@ -295,6 +342,58 @@ curl -X POST localhost:3000/api/v1/execucoes/$ID/responder -d '{"resposta": "Rec
 ```
 
 `POST /decidir` com `{"aprovar": false, "motivo": "..."}` encerra a espera sem resposta; o modelo recebe o motivo e segue. Outras chamadas da mesma volta rodam depois da resposta, menos as que pediriam aprovação (o modelo é avisado para pedir de novo).
+
+### Pedidos tipados ao humano (F35.3)
+
+Toda pausa à espera de uma pessoa guarda um pedido tipado em `pedido` (na execução, no
+evento AG-UI e na caixa de aprovações), com `tipo`, `titulo` em linguagem simples, `detalhe`,
+`opcoes` e `dados`. São 7 tipos:
+
+| Tipo | De onde vem | Como atender |
+|---|---|---|
+| `perguntar` | `humano.perguntar` | `POST /responder {resposta}` |
+| `segredo` | `humano.pedir_segredo {nome, motivo}` | `POST /responder {resposta: "<valor>"}`: o gateway guarda no cofre do tenant com esse nome; o valor nunca chega ao modelo, ao banco nem aos eventos. Pelo Telegram não se digita segredo (o bot manda abrir o cockpit) |
+| `login_mcp` | `humano.pedir_login {servidor, url?, motivo}` | `POST /responder {resposta: "Já entrei"}` ou `"Não vou entrar"` |
+| `tomar_controle` | `humano.passar_controle {onde, motivo}` | `POST /responder {resposta: "<o que fez>"}`, ou `/decidir {aprovar: false}` para parar |
+| `aprovar` | chamada que pede aprovação | `POST /decidir {aprovar}` ou a caixa `/aprovacoes` |
+| `acesso_computador` | chamada `computador.*` ou `mobile.*` que pede aprovação | igual a `aprovar` |
+| `gasto` | ferramenta paga sem saldo aprovado (abaixo) | `POST /decidir {aprovar: true, valor_usd: 0.5}` |
+
+`GET /api/v1/pedidos` lista tudo que espera uma pessoa agora, do mais antigo ao mais novo,
+com a rota para atender cada um. O pedido vai para o banco com a execução: depois de um
+`kill -9`, a execução volta parada no mesmo cartão (teste `caos_durante_os_pedidos_ao_humano`).
+
+### Gasto aprovado (F35.2)
+
+Ferramenta paga declara o custo de cada chamada no perfil (`Perfil::com_custo(0.10)`, campo
+`custo_por_chamada_usd`; o custo real pode vir em `dados.custo_usd` do resultado). Ela só roda
+com saldo aprovado por uma pessoa:
+
+- sem saldo, a execução para com um pedido `gasto` que diz quanto falta, quanto já gastou e o
+  que as chamadas pagas já trouxeram. Nenhuma chamada paga roda antes disso;
+- aprovado US$ X, o laço soma o custo de cada chamada e recusa a que passaria de X (em todos os
+  caminhos, inclusive na retomada depois de uma queda); a próxima volta pede de novo;
+- na caixa de aprovações o pedido de gasto tem categoria `payment` e nunca sai aprovado por uma
+  regra "sempre permitir";
+- o custo entra no `gasto.custo_usd` da execução (e no `max_custo_usd`), separado em
+  `gasto.custo_ferramentas_usd`; o histórico fica em `gasto_aprovado`.
+
+### Recibos de ferramenta (F35.1)
+
+O gateway assina cada resultado de ferramenta com HMAC-SHA256, com uma chave só daquela
+execução derivada da chave da instalação (`~/.zylos/recibos.chave`, ou
+`ZYLOS_RECIBOS_CHAVE_ARQUIVO`). O modelo vê o recibo curto no fim do resultado
+(`recibo zylos: r-1a2b3c4d`) e pode citá-lo. Ao terminar, a execução guarda
+`verificacao_recibos`; `GET /api/v1/execucoes/:id/recibos` confere de novo na hora. Marcas:
+
+- `sem_recibo`: resultado de ferramenta no histórico sem recibo desta execução (forjado);
+- `alterado`: resultado, argumentos ou recibo mudaram depois de assinados (ou recibo copiado de
+  outra execução);
+- `citacao_inventada`: o modelo citou um `r-xxxxxxxx` que não existe;
+- `ferramenta_que_nao_rodou`: a resposta final cita uma ferramenta que não rodou.
+
+Teste de aceite: 20 casos com resultado inventado (5 jeitos) são marcados todos, e 20 reais
+nenhum (`crates/zylos-agente/tests/recibos.rs`).
 
 ### Formulários, tabelas e gráficos no chat
 
@@ -331,6 +430,10 @@ Com `context: fork` (ou `subagente: sim`) a skill roda isolada: o agente chama
 `agente.delegar` com `skill`, e o subagente segue o texto da skill, só com as ferramentas de
 `allowed-tools` (as outras ficam negadas e nem aparecem para o modelo), no modelo e no esforço
 pedidos. Ainda não entra: a saída de comandos dentro do texto da skill (`!comando`).
+
+### Versão e sucesso de cada skill (F40.9)
+
+Skills são versionadas como código: a versão é um hash do conteúdo da pasta (12 dígitos), devolvido por `skills.ler` e `skills.copiar` e gravado no passo (`detalhe.skill = {nome, versao}`). Mudou um byte do `SKILL.md` ou de um arquivo da skill, mudou a versão. `GET /api/v1/custos` traz o bloco `skills`: as 20 skills mais usadas (as que absorvem mais chamadas vêm primeiro), cada uma com as versões em ordem de aparição, a taxa de execuções concluídas por versão e `piorou: true` quando a versão nova caiu mais de 10 pontos em relação à anterior, com pelo menos 5 execuções em cada. O bloco usa todo o histórico, não só a janela de dias, para o antes e o depois de uma mudança entrarem na conta.
 
 ## Subagentes declarados em arquivo (F37.13)
 
@@ -494,6 +597,33 @@ terminal (`codigo.executar`, shell) muda não entra nos checkpoints, como no Cla
 arquivo que virou link simbólico ou saiu da pasta de trabalho não é tocado e aparece em
 `nao_restauraveis`.
 
+## Verificação antes de encerrar (F40.3)
+
+Quando o agente muda arquivos (`arquivos.escrever`, `arquivos.editar`, `arquivos.editar_varios`, `codigo.executar*`, `programa.executar` ou qualquer ferramenta com efeito `escrita_local`, como plugins e MCP, fora de `git.*` e `prs.*`) e o bot tem `testes.rodar`, ele só pode dar a execução por concluída depois de um `testes.rodar` que passou **depois** da última mudança. É regra no código do laço, não no prompt: se o modelo responde "pronto" antes disso, o laço devolve uma nota dizendo o que falta (mudou e não testou, ou os testes falharam) e ele continua. Depois de 3 avisos sem cumprir, a execução termina como falha com o motivo `sem_verificacao`. A regra roda depois dos ganchos de `fim_turno` (F37.3) e antes do juiz de objetivo (F32.3); cada aviso fica no rastro como passo `verificacao` com `antes_de_encerrar`.
+
+Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rodar` roda fora da sandbox e continua pedindo aprovação. Se a pessoa nega (ou uma regra barra) `testes.rodar`, a regra respeita e deixa encerrar.
+
+```toml
+[encerrar]
+testar = true            # padrão
+exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
+verificar_coordenador = true  # F40.5, abaixo
+```
+
+### Verificador separado no coordenador de projeto (F40.5)
+
+O coordenador de projeto (F31) não passa pelo juiz de evidência, porque só repassa o que as conversas fizeram. No lugar dele, quando o coordenador quer encerrar depois de alguma chamada que mudou algo, um subagente separado (o mesmo bot, sem poder criar netos, até 20 passos e 120 s) confere só com leitura (`git.status`, `git.diff`, `arquivos.ler`) se a resposta final corresponde ao que foi feito. Quem gerou não é quem avalia. Reprovou: o coordenador recebe o motivo e continua; na 2ª reprovação a execução falha com `sem_evidencia`. Se o verificador não responde, a execução encerra normalmente. Cada conferência vira um passo `verificacao` (`juiz = verificador:subagente`). Para desligar: `verificar_coordenador = false` em `[encerrar]`.
+
+### Placar de falsas conclusões (F40.13)
+
+Cada vez que uma dessas duas regras (o juiz de objetivo ou a verificação antes de encerrar) pega o agente dizendo que terminou sem ter verificado, conta uma "falsa conclusão". `GET /api/v1/execucoes` traz `falsas_conclusoes` em cada item; `GET /api/v1/custos` traz o placar (`conclusoes`: terminadas, com falsa conclusão, total, terminadas por insistir e taxa) e o mesmo por bot (`conclusoes_por_bot`). No cockpit, o painel de execuções mostra a taxa dos últimos 7 dias e um ⚠ com o número em cada execução, e a linha do tempo mostra cada recusa. É um piso: o que nenhuma regra pegou não conta.
+
+### Assinaturas de falha e trajetória crua (F40.1, F40.2)
+
+Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Com isso, `zylos_agente::assinaturas::detectar` acha as assinaturas de falha de uma execução sem chamar modelo: a mesma chamada repetida em seguida, erros seguidos, o mesmo erro várias vezes (números e caminhos viram `#`), os mesmos argumentos repetidos fora de sequência e oscilação entre duas chamadas. `GET /api/v1/custos` traz as 10 assinaturas mais frequentes (`assinaturas`, com exemplos de execuções), para o laço de evolução escolher o que corrigir pelo que mais se repete. No laço, a cada 3 erros de ferramenta seguidos o modelo recebe um aviso para mudar de abordagem.
+
+`GET /api/v1/execucoes/:id/trajetoria?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` devolve a trajetória crua por fatia: passos com o detalhe inteiro e o texto do resultado de cada ferramenta (até 4.000 caracteres, com chaves, tokens e documentos pessoais mascarados), `proximo` para a fatia seguinte e as assinaturas da execução. É o acesso do otimizador ao que aconteceu, não só à pontuação.
+
 ## Execução durável
 
 O gateway grava cada execução num SQLite (`~/.zylos/execucoes.db`, ou o caminho em `ZYLOS_EXECUCOES_DB`; `ZYLOS_EXECUCOES_DB=desligado` desliga). A cada passo fica um checkpoint, e os eventos AG-UI também ficam guardados para replay. Execuções terminadas há mais de 30 dias são apagadas na subida.
@@ -626,6 +756,10 @@ O DAG declarativo roda no mesmo motor das execuções. Tipos de nó novos:
 - Os despachos de demonstração (`memory.consolidate`, `skills.eval_status`,
   `verification.proof_validate`, `sandbox.wasm_check`) saíram.
 
+## Registro tipado do projeto (F40.6)
+
+Num projeto, o coordenador e as conversas têm `projeto.registrar {tipo, texto, refs?}` e `projeto.buscar_registro {padrao?, tipo?, limite?}`. O tipo é `observado` (o que viu), `fato` (verificado, com a prova), `falha` (caminho que não funciona) ou `alegacao` (não verificado); `refs` cita entradas anteriores pelo número. O autor é sempre quem chamou (a conversa ou o coordenador), nunca escolhido pelo modelo. O registro fica em `registro.jsonl` na pasta do projeto e só cresce: nada é apagado nem reescrito, e o número de cada entrada é a linha dela. A busca funciona como grep: alternativas separadas por `|`, sem diferença de maiúsculas e acento. Cada conversa nova já começa com as 10 falhas mais recentes, para não gastar orçamento num caminho que outra conversa já descartou.
+
 ## Modo programador
 
 Ferramentas novas no gateway:
@@ -661,6 +795,10 @@ Um bot pode trabalhar num repositório local com `[espaco] pasta = "..."` no `bo
 precisa estar dentro de `ZYLOS_PASTAS_APROVADAS` (lista no formato do `PATH`); senão a execução é
 recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exemplo pronto em
 `docs/exemplos/bots/programador/`.
+
+## Manual de comportamentos (F40.8)
+
+[`docs/manual-zylos/README.md`](manual-zylos/README.md) liga cada comportamento do laço (aprovação, juiz de risco, ganchos, contexto, retomada...) aos pontos do código e aos campos da execução que ele lê e escreve. O catálogo é escrito à mão em `docs/manual-zylos/comportamentos.toml`; o resto sai do grafo de chamadas (`zylos-grafo-codigo`). Depois de mexer no laço, regenere com `cargo run -p zylos-grafo-codigo --example manual_do_zylos`; o teste `manual_zylos` falha se uma âncora do catálogo sumir do código.
 
 ## Instruções de projeto (`ZYLOS.md`, F37.2)
 
@@ -834,14 +972,34 @@ execução herdam o que foi desligado.
 - **Pergunta lateral**: `/lado pergunta` (ou `/btw`) responde num quadro ao lado, sem entrar na
   conversa nem ser guardada.
 
-Ainda faltam no 37.22: resumo ao voltar, ditado por voz no chat, revisão de diff com
-comentário por linha e prévia do app com verificação automática no desktop.
+As partes 2 e 3 abaixo completam o 37.22.
 
 ### Parte 2: resumo ao voltar e ditado
 
 - **Resumo ao voltar**: o chat anota no navegador quando cada conversa (Space e bot) foi vista. Ao abrir a conversa depois de 30 min ou mais, se o bot respondeu nesse tempo, aparece um quadro com o número de respostas novas, o começo da última e o botão "pedir resumo", que deixa na caixa uma pergunta lateral (`/lado Resuma...`) para a pessoa mandar.
 - **Ditado**: o botão de microfone ao lado de Enviar escreve na caixa o que a pessoa fala (reconhecimento de voz do navegador; português ou inglês conforme o idioma da tela). Clicar de novo para. Nada é enviado sozinho.
 - **Revisão das mudanças com comentário por linha**: depois de uma execução, "ver mudanças" abre o diff dos arquivos que ela mudou (`GET /api/v1/execucoes/:id/diff`, a partir dos checkpoints de arquivo do F37.5: o conteúdo de antes da primeira escrita contra o de agora). O botão "+" de cada linha abre um comentário; "levar para a mensagem" põe os comentários na caixa, com `arquivo:linha` e a linha citada, para a pessoa mandar ao bot. Só aparecem as mudanças feitas pelas ferramentas de arquivo (não as de comandos de terminal); arquivo binário, maior que 2 MiB, com mais de 3.000 linhas ou fora da pasta de trabalho aparece sem as linhas.
+### Parte 3: prévia do app com conferência automática
+
+- `previa.abrir` sobe o servidor de desenvolvimento do app (`npm run dev`/`start` ou outro
+  script do `package.json`; `trunk serve` em projeto Rust com `Trunk.toml`/`index.html`) em
+  segundo plano, acha o endereço local na saída (ou usa `url`) e espera a página responder.
+- A partir daí, **cada edição de arquivo** (`arquivos.escrever`, `arquivos.editar`,
+  `repositorio.editar_varios`) espera 1,5 s, confere a página e, se ela quebrou (HTTP ruim,
+  tela de erro do vite/next/webpack, sem resposta), junta o motivo à resposta da edição para o
+  agente corrigir na hora. `ZYLOS_PREVIA_APOS_EDITAR=desligado` tira essa conferência.
+- `previa.conferir {rota?}` confere sob pedido; `previa.fechar` para o servidor.
+- A prévia fica ligada à pasta de trabalho: a mensagem seguinte do chat continua com ela, e o
+  servidor não para quando a execução acaba (só com `previa.fechar`, o botão do cockpit ou o
+  limite de 4 h).
+- No chat (navegador e desktop) aparece o cartão "Prévia do app" com o endereço, o resultado
+  da última conferência, "Mostrar página" (a página embutida), "Conferir agora" e "Fechar
+  prévia". API: `GET /api/v1/previas`, `POST /api/v1/previas {chave, acao: conferir|fechar}`
+  (papel de operador; só prévias do próprio tenant).
+- Só endereços locais (`localhost`, `127.0.0.1`, `[::1]`): a conferência nunca busca fora e
+  não segue redirecionamento para fora. A moldura da página só aceita `localhost` e
+  `127.0.0.1`, e só faz sentido quando o gateway roda no mesmo computador da tela.
+
 ## Fluxos em leque e worktrees (F37.15)
 
 Um trabalho grande pode ser dividido entre subagentes de dentro de um programa (`programa.executar`), quando o bot delega:

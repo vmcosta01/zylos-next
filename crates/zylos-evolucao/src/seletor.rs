@@ -185,12 +185,19 @@ pub async fn selecionar(
                     .find(|(a, _)| a == id)
                     .and_then(|(_, copia)| original_de(copia))
                     .map(|c| c.id.clone())
-                    .unwrap_or_default()
             };
-            melhor = melhor_anon.map(|(g, id)| (g, revelar(&id)));
+            // Todo id anônimo vem de um original (o pool é montado deles); um que não volta
+            // é descartado em vez de virar um id vazio.
+            melhor = melhor_anon.and_then(|(g, id)| revelar(&id).map(|o| (g, o)));
             decisoes = feitas
                 .into_iter()
-                .map(|(id, d)| (revelar(&id), d))
+                .filter_map(|(id, d)| {
+                    let o = revelar(&id);
+                    if o.is_none() {
+                        tracing::warn!(id = %id.0, "decisão do seletor cego sem candidato original");
+                    }
+                    o.map(|o| (o, d))
+                })
                 .collect();
         }
     }

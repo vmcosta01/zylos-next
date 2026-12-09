@@ -2,7 +2,7 @@
 //! pergunta, gasto e botão parar.
 //!
 //! Lê o fluxo AG-UI de `GET /api/v1/execucoes/:id/eventos` (EventSource, que reconecta
-//! sozinho com `Last-Event-ID`). [`AoVivo::aplicar`] é a parte pura (testada fora do
+//! sozinho com `Last-Event-ID`; se o navegador desistir, reabrimos com `?desde=`, F39.78). [`AoVivo::aplicar`] é a parte pura (testada fora do
 //! navegador); [`acompanhar`] liga o EventSource; [`PainelAoVivo`] desenha.
 
 use leptos::prelude::*;
@@ -33,6 +33,56 @@ pub struct Pergunta {
     pub campos: Vec<Value>,
 }
 
+/// O cartão de um pedido tipado (F35.3), pronto para a tela.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CartaoPedido {
+    /// `perguntar`, `aprovar`, `segredo`, `login_mcp`, `tomar_controle`, `gasto` ou
+    /// `acesso_computador`.
+    pub tipo: String,
+    /// Ícone Phosphor.
+    pub icone: &'static str,
+    pub titulo: String,
+    pub detalhe: String,
+    /// Página de login (`login_mcp`).
+    pub url: Option<String>,
+    /// Quanto aprovar (`gasto`): o que falta para esta volta.
+    pub valor_usd: Option<f64>,
+    /// Botão que segue (primeiro) e botão que recusa (segundo).
+    pub opcoes: Vec<String>,
+}
+
+/// Lê o pedido que veio no evento. `None` sem pedido ou com tipo desconhecido.
+pub fn cartao_do_pedido(p: &Value) -> Option<CartaoPedido> {
+    let tipo = p["tipo"].as_str()?.to_string();
+    let icone = match tipo.as_str() {
+        "perguntar" => "ph ph-chat-circle-dots",
+        "aprovar" => "ph ph-check-circle",
+        "segredo" => "ph ph-key",
+        "login_mcp" => "ph ph-sign-in",
+        "tomar_controle" => "ph ph-hand-pointing",
+        "gasto" => "ph ph-currency-dollar",
+        "acesso_computador" => "ph ph-desktop",
+        _ => return None,
+    };
+    Some(CartaoPedido {
+        icone,
+        titulo: s(p, "titulo"),
+        detalhe: s(p, "detalhe"),
+        url: p["dados"]["url"]
+            .as_str()
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .map(str::to_string),
+        valor_usd: p["dados"]["falta_usd"].as_f64(),
+        opcoes: p["opcoes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|o| o.as_str().map(str::to_string))
+            .collect(),
+        tipo,
+    })
+}
+
 /// Tudo o que a tela mostra de uma execução.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AoVivo {
@@ -44,6 +94,8 @@ pub struct AoVivo {
     /// Chamadas à espera de aprovação (nome e argumentos).
     pub aprovacao: Option<Vec<(String, String)>>,
     pub pergunta: Option<Pergunta>,
+    /// O pedido tipado da pausa (F35.3): `tipo`, `titulo`, `detalhe`, `dados`, `opcoes`.
+    pub pedido: Option<Value>,
     pub passo: Option<String>,
     pub custo_usd: Option<f64>,
     pub fim: Option<Fim>,
@@ -55,8 +107,24 @@ pub struct AoVivo {
     pub componentes: Vec<Value>,
     /// Trechos de documento que a resposta usou (`zylos.fontes`, F22.7), sem repetição.
     pub fontes: Vec<Value>,
+    /// Cartão único "esperando o provedor até HH:MM" (F34.10); some quando o modelo volta.
+    pub espera: Option<String>,
     /// Quantos eventos já chegaram (para não aplicar duas vezes depois de reconectar).
     pub vistos: usize,
+    /// O último TEXT_MESSAGE_START pôs o separador "\n\n" (F39.6: o descarte o tira junto).
+    separou: bool,
+}
+
+/// O texto do cartão de espera para um `zylos.esperando_provedor`.
+pub fn texto_espera(v: &Value) -> String {
+    let ate = s(v, "ate");
+    let por = match v["motivo"].as_str().unwrap_or_default() {
+        "cota_esgotada" => "a cota do provedor acabou",
+        "limite_de_taxa" => "o provedor pediu para ir mais devagar",
+        "rede" => "a rede falhou",
+        _ => "o provedor está sobrecarregado",
+    };
+    format!("Esperando o provedor até {ate}: {por}. O pedido continua sozinho.")
 }
 
 fn plano_de(v: &Value) -> Vec<(String, String)> {
@@ -87,9 +155,22 @@ impl AoVivo {
             }
             self.vistos = n;
         }
-        match ev["type"].as_str().unwrap_or_default() {
+        let tipo = ev["type"].as_str().unwrap_or_default();
+        if matches!(
+            tipo,
+            "TEXT_MESSAGE_START"
+                | "TOOL_CALL_START"
+                | "STEP_STARTED"
+                | "STATE_DELTA"
+                | "RUN_FINISHED"
+                | "RUN_ERROR"
+        ) {
+            self.espera = None;
+        }
+        match tipo {
             "TEXT_MESSAGE_START" => {
-                if !self.texto.is_empty() {
+                self.separou = !self.texto.is_empty();
+                if self.separou {
                     self.texto.push_str("\n\n");
                 }
             }
@@ -144,6 +225,24 @@ impl AoVivo {
             "CUSTOM" => {
                 let v = &ev["value"];
                 match ev["name"].as_str().unwrap_or_default() {
+                    // F39.6: a resposta mostrada foi recusada; some da tela, junto com o
+                    // separador que o TEXT_MESSAGE_START pôs antes dela.
+                    "zylos.texto_descartado" => {
+                        let n = v["caracteres"].as_u64().unwrap_or(0) as usize;
+                        let fica = self.texto.chars().count().saturating_sub(n);
+                        let corte = self
+                            .texto
+                            .char_indices()
+                            .nth(fica)
+                            .map_or(self.texto.len(), |(i, _)| i);
+                        self.texto.truncate(corte);
+                        if self.separou {
+                            if let Some(sem) = self.texto.strip_suffix("\n\n") {
+                                self.texto.truncate(sem.len());
+                            }
+                            self.separou = false;
+                        }
+                    }
                     "zylos.resultado_ferramenta" => {
                         let id = s(v, "toolCallId");
                         if let Some(c) = self.ferramentas.iter_mut().find(|c| c.id == id) {
@@ -151,6 +250,7 @@ impl AoVivo {
                         }
                     }
                     "zylos.aprovacao_pendente" => {
+                        self.pedido = v["pedido"].is_object().then(|| v["pedido"].clone());
                         self.aprovacao = Some(
                             v["chamadas"]
                                 .as_array()
@@ -161,6 +261,7 @@ impl AoVivo {
                         )
                     }
                     "zylos.pergunta" => {
+                        self.pedido = v["pedido"].is_object().then(|| v["pedido"].clone());
                         self.pergunta = Some(Pergunta {
                             texto: s(v, "pergunta"),
                             opcoes: v["opcoes"]
@@ -190,6 +291,7 @@ impl AoVivo {
                         }
                     }
                     "zylos.delegou" => self.subagentes.push((s(v, "perfil"), s(v, "execucaoId"))),
+                    "zylos.esperando_provedor" => self.espera = Some(texto_espera(v)),
                     // Um subagente parou esperando a pessoa (B7): o pedido aparece aqui, e
                     // decidir/responder nesta execução chega a ele.
                     "zylos.subagente_aguardando" => {
@@ -232,6 +334,7 @@ impl AoVivo {
                     "zylos.decidido" => {
                         self.aprovacao = None;
                         self.pergunta = None;
+                        self.pedido = None;
                     }
                     _ => {}
                 }
@@ -239,6 +342,7 @@ impl AoVivo {
             "RUN_FINISHED" => {
                 self.aprovacao = None;
                 self.pergunta = None;
+                self.pedido = None;
                 self.fim = Some(Fim::Resposta(
                     ev["result"]["resposta"].as_str().map(str::to_string),
                 ));
@@ -246,6 +350,7 @@ impl AoVivo {
             "RUN_ERROR" => {
                 self.aprovacao = None;
                 self.pergunta = None;
+                self.pedido = None;
                 self.fim = Some(Fim::Erro {
                     codigo: s(ev, "code"),
                     mensagem: s(ev, "message"),
@@ -293,31 +398,59 @@ pub fn bonito(json: &str) -> String {
         .unwrap_or_else(|| json.to_string())
 }
 
+/// F39.78: espera antes de reabrir o fluxo que o navegador largou (1 s, 2 s, 4 s, 8 s, 16 s,
+/// depois 30 s).
+pub fn atraso_reconexao_ms(tentativa: u32) -> u32 {
+    if tentativa >= 5 {
+        30_000
+    } else {
+        1_000 << tentativa
+    }
+}
+
+/// Caminho do fluxo da execução, continuando depois do evento `desde` (0 = do começo).
+pub fn caminho_eventos(id_codificado: &str, desde: usize) -> String {
+    if desde > 0 {
+        format!("/api/v1/execucoes/{id_codificado}/eventos?desde={desde}")
+    } else {
+        format!("/api/v1/execucoes/{id_codificado}/eventos")
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod navegador {
     use super::*;
+    use std::cell::Cell;
+    use std::rc::Rc;
     use wasm_bindgen::prelude::*;
     use wasm_bindgen::JsCast;
 
-    /// Abre o EventSource da execução e aplica cada evento em `estado`. Fecha no fim e chama
-    /// `ao_terminar` uma vez.
-    pub fn acompanhar(
+    /// Abre o EventSource continuando do último evento visto. O navegador reconecta sozinho
+    /// quando a conexão cai, mas desiste (CLOSED) se a reconexão volta com erro, como no
+    /// gateway reiniciando: aí reabrimos com espera crescente (F39.78).
+    fn abrir(
         estado: RwSignal<Option<AoVivo>>,
-        ao_terminar: impl Fn(AoVivo) + 'static,
+        ao_terminar: Rc<dyn Fn(AoVivo)>,
+        terminou: Rc<Cell<bool>>,
+        tentativa: Rc<Cell<u32>>,
     ) -> Result<(), String> {
-        let id = estado
+        let (id, desde) = estado
             .get_untracked()
-            .map(|e| e.execucao_id)
+            .map(|e| (e.execucao_id, e.vistos))
             .ok_or("sem execução")?;
         let base = crate::gateway_config::gateway_base().ok_or("gateway não configurado")?;
-        let url = crate::auth::authed_url(&crate::gateway_config::join_url(
-            &base,
-            &format!("/api/v1/execucoes/{}/eventos", crate::auth::url_encode(&id)),
-        ));
+        let caminho = caminho_eventos(&crate::auth::url_encode(&id), desde);
+        let url = crate::auth::authed_url(&crate::gateway_config::join_url(&base, &caminho));
         let es = web_sys::EventSource::new(&url).map_err(|e| format!("{e:?}"))?;
-        let es2 = es.clone();
-        let terminou = std::rc::Rc::new(std::cell::Cell::new(false));
+
+        let (es2, t2, fim2, tent2) = (
+            es.clone(),
+            terminou.clone(),
+            ao_terminar.clone(),
+            tentativa.clone(),
+        );
         let on_message = Closure::wrap(Box::new(move |ev: web_sys::MessageEvent| {
+            tent2.set(0);
             let Some(dados) = ev.data().as_string() else {
                 return;
             };
@@ -332,15 +465,58 @@ mod navegador {
             });
             let atual = estado.get_untracked();
             if let Some(e) = atual.filter(|e| e.fim.is_some()) {
-                if !terminou.replace(true) {
+                if !t2.replace(true) {
                     es2.close();
-                    ao_terminar(e);
+                    fim2(e);
                 }
             }
         }) as Box<dyn FnMut(web_sys::MessageEvent)>);
         es.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
         on_message.forget();
+
+        let es3 = es.clone();
+        let on_error = Closure::wrap(Box::new(move |_ev: web_sys::Event| {
+            if es3.ready_state() != web_sys::EventSource::CLOSED || terminou.get() {
+                return;
+            }
+            // Painel fechado ou outra execução na tela: não reabre (vale também na hora do
+            // timer, porque a tela pode mudar durante a espera).
+            let id = id.clone();
+            let mesma = move || {
+                estado
+                    .get_untracked()
+                    .is_some_and(|e| e.execucao_id == id && e.fim.is_none())
+            };
+            if !mesma() {
+                return;
+            }
+            let t = tentativa.get();
+            tentativa.set(t.saturating_add(1));
+            let (fim3, t3, tent3) = (ao_terminar.clone(), terminou.clone(), tentativa.clone());
+            gloo_timers::callback::Timeout::new(atraso_reconexao_ms(t), move || {
+                if !t3.get() && mesma() {
+                    let _ = abrir(estado, fim3, t3, tent3);
+                }
+            })
+            .forget();
+        }) as Box<dyn FnMut(web_sys::Event)>);
+        es.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+        on_error.forget();
         Ok(())
+    }
+
+    /// Abre o EventSource da execução e aplica cada evento em `estado`. Fecha no fim e chama
+    /// `ao_terminar` uma vez.
+    pub fn acompanhar(
+        estado: RwSignal<Option<AoVivo>>,
+        ao_terminar: impl Fn(AoVivo) + 'static,
+    ) -> Result<(), String> {
+        abrir(
+            estado,
+            Rc::new(ao_terminar),
+            Rc::new(Cell::new(false)),
+            Rc::new(Cell::new(0)),
+        )
     }
 }
 
@@ -381,6 +557,8 @@ pub fn RaciocinioDobrado(texto: String) -> impl IntoView {
 #[component]
 pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
     let resposta = RwSignal::new(String::new());
+    let segredo = RwSignal::new(String::new());
+    let valor = RwSignal::new(String::new());
     let falha = RwSignal::new(None::<String>);
     let mandar = move |nome: &'static str, corpo: Value| {
         let Some(id) = estado.get_untracked().map(|e| e.execucao_id) else {
@@ -420,15 +598,104 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                 }
             })
             .collect_view();
+        // F35.3: pedido tipado. Segredo, login, controle e gasto têm cartão próprio; aprovar e
+        // acesso ao computador usam o cartão de aprovação com o título do pedido.
+        let tipado = e.pedido.as_ref().and_then(cartao_do_pedido);
+        let proprio = tipado.clone().filter(|c| {
+            matches!(
+                c.tipo.as_str(),
+                "segredo" | "login_mcp" | "tomar_controle" | "gasto"
+            )
+        });
+        let cabecalho = tipado
+            .filter(|c| matches!(c.tipo.as_str(), "aprovar" | "acesso_computador"))
+            .map(|c| (c.icone, c.titulo, c.detalhe));
+        let cartao_proprio = proprio.clone().map(|c| {
+            let topo = view! {
+                <p><i class=c.icone aria-hidden="true"></i> " " <strong>{c.titulo.clone()}</strong></p>
+                {(!c.detalhe.is_empty()).then(|| view! { <p class="pedido-detalhe">{c.detalhe.clone()}</p> })}
+            };
+            let sim = c.opcoes.first().cloned().unwrap_or_else(|| "Continuar".into());
+            let nao = c.opcoes.get(1).cloned().unwrap_or_else(|| "Recusar".into());
+            let corpo = match c.tipo.as_str() {
+                "gasto" => {
+                    if valor.get_untracked().is_empty() {
+                        valor.set(format!("{:.2}", c.valor_usd.unwrap_or(0.0).max(0.01)));
+                    }
+                    view! {
+                        <label class="pedido-campo">{crate::t!("Valor a aprovar (US$)", "Amount to approve (US$)")}
+                            <input class="input" type="number" step="0.01" min="0" prop:value=move || valor.get()
+                                on:input=move |ev| valor.set(event_target_value(&ev)) />
+                        </label>
+                        <div class="approval-actions">
+                            <button class="btn btn-primary" on:click=move |_| {
+                                let v: f64 = valor.get_untracked().replace(',', ".").trim().parse().unwrap_or(0.0);
+                                if v > 0.0 {
+                                    valor.set(String::new());
+                                    mandar("decidir", serde_json::json!({"aprovar": true, "valor_usd": v}));
+                                }
+                            }>{crate::t!("Aprovar este valor", "Approve this amount")}</button>
+                            <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "gasto negado no cockpit"}))>{crate::t!("Negar", "Deny")}</button>
+                        </div>
+                    }
+                    .into_any()
+                }
+                "segredo" => view! {
+                    <p class="pedido-aviso">{crate::t!("O valor vai direto para o cofre do zylos. O bot nunca vê o segredo.", "The value goes straight to the zylos vault. The bot never sees it.")}</p>
+                    <div class="chat-input-wrapper">
+                        <input class="input" type="password" autocomplete="off" aria-label={crate::t!("Segredo", "Secret")}
+                            prop:value=move || segredo.get() on:input=move |ev| segredo.set(event_target_value(&ev)) />
+                        <button class="btn btn-primary" on:click=move |_| {
+                            let v = segredo.get_untracked();
+                            if !v.trim().is_empty() {
+                                segredo.set(String::new());
+                                mandar("responder", serde_json::json!({"resposta": v}));
+                            }
+                        }>{crate::t!("Guardar no cofre", "Save to vault")}</button>
+                        <button class="btn" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": false, "motivo": "a pessoa não forneceu o segredo"}))>{crate::t!("Não tenho", "I don't have it")}</button>
+                    </div>
+                }
+                .into_any(),
+                // Login e tomar o controle: os dois botões respondem com o texto da opção.
+                _ => {
+                    let (s1, s2) = (sim.clone(), nao.clone());
+                    view! {
+                        {c.url.clone().map(|u| view! { <p><a class="btn" href=u target="_blank" rel="noopener noreferrer">{crate::t!("Abrir a página de login", "Open the login page")}</a></p> })}
+                        <div class="approval-actions">
+                            <button class="btn btn-primary" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s1.clone()}))>{sim}</button>
+                            <button class="btn" on:click=move |_| mandar("responder", serde_json::json!({"resposta": s2.clone()}))>{nao}</button>
+                        </div>
+                    }
+                    .into_any()
+                }
+            };
+            view! {
+                <div class={format!("approval-card pedido pedido-{}", c.tipo)} role="alert">
+                    {topo}
+                    {corpo}
+                </div>
+            }
+        });
         let id_execucao = e.execucao_id.clone();
-        let aprovacao = e.aprovacao.clone().map(|chamadas| {
+        let aprovacao = e.aprovacao.clone().filter(|_| proprio.is_none()).map(|chamadas| {
             let lista = chamadas
                 .into_iter()
                 .map(|(nome, args)| view! { <li><code>{nome}</code><pre>{bonito(&args)}</pre></li> })
                 .collect_view();
+            let topo = match cabecalho.clone() {
+                Some((icone, titulo, detalhe)) => view! {
+                    <p><i class=icone aria-hidden="true"></i> " " <strong>{titulo}</strong></p>
+                    <p class="pedido-detalhe">{detalhe}</p>
+                }
+                .into_any(),
+                None => view! {
+                    <p><strong>{crate::t!("O agente quer fazer isto:", "The agent wants to do this:")}</strong></p>
+                }
+                .into_any(),
+            };
             view! {
                 <div class="approval-card" role="alert">
-                    <p><strong>{crate::t!("O agente quer fazer isto:", "The agent wants to do this:")}</strong></p>
+                    {topo}
                     <ul>{lista}</ul>
                     <div class="approval-actions">
                         <button class="btn btn-primary" on:click=move |_| mandar("decidir", serde_json::json!({"aprovar": true}))>{crate::t!("Aprovar", "Approve")}</button>
@@ -448,7 +715,7 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
             .cloned()
             .map(|c| view! { <crate::components::interface_gerada::ComponenteGerado componente=c /> })
             .collect_view();
-        let pergunta = e.pergunta.clone().map(|p| {
+        let pergunta = e.pergunta.clone().filter(|_| proprio.is_none()).map(|p| {
             if !p.campos.is_empty() {
                 let enviar = Callback::new(move |r: String| mandar("responder", serde_json::json!({"resposta": r})));
                 return view! {
@@ -549,12 +816,14 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
                     })}
                 </div>
                 {(!e.raciocinio.is_empty()).then(|| view! { <RaciocinioDobrado texto=e.raciocinio.clone() /> })}
+                {e.espera.clone().map(|t| view! { <p class="status-card" role="status"><i class="ph ph-clock-counter-clockwise" aria-hidden="true"></i> " " {t}</p> })}
                 {(!e.texto.is_empty()).then(|| view! { <div class="message agent"><div class="message-bubble">{e.texto.clone()}</div></div> })}
                 {fontes}
                 {plano}
                 {subagentes}
                 {cartoes}
                 {componentes}
+                {cartao_proprio}
                 {aprovacao}
                 {pergunta}
                 {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
@@ -567,7 +836,95 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconexao_espera_cada_vez_mais_ate_30_s() {
+        let v: Vec<u32> = (0..8).map(atraso_reconexao_ms).collect();
+        assert_eq!(
+            v,
+            [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]
+        );
+        assert_eq!(atraso_reconexao_ms(u32::MAX), 30_000);
+    }
+
+    #[test]
+    fn reconexao_continua_do_ultimo_evento() {
+        assert_eq!(
+            caminho_eventos("a%2Fb", 0),
+            "/api/v1/execucoes/a%2Fb/eventos"
+        );
+        assert_eq!(
+            caminho_eventos("x", 42),
+            "/api/v1/execucoes/x/eventos?desde=42"
+        );
+    }
     use serde_json::json;
+
+    #[test]
+    fn descarta_resposta_recusada() {
+        let mut e = AoVivo::novo("x");
+        let longo: String = "é".repeat(200);
+        let evs = [
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "x"}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m2"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m2", "delta": longo}),
+            json!({"type": "CUSTOM", "name": "zylos.texto_descartado", "value": {"messageId": "m2", "caracteres": 200, "motivo": "juiz"}}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m3"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m3", "delta": "boa"}),
+        ];
+        for (i, v) in evs.iter().enumerate() {
+            e.aplicar(Some(i + 1), v);
+        }
+        assert_eq!(e.texto, "x\n\nboa");
+    }
+
+    #[test]
+    fn descarte_nao_come_paragrafo_do_modelo() {
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            None,
+            &json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+        );
+        e.aplicar(
+            None,
+            &json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "lista:\n\nruim"}),
+        );
+        e.aplicar(None, &json!({"type": "CUSTOM", "name": "zylos.texto_descartado", "value": {"caracteres": 4}}));
+        assert_eq!(e.texto, "lista:\n\n");
+    }
+
+    #[test]
+    fn descarta_sem_texto_anterior() {
+        let mut e = AoVivo::novo("x");
+        let evs = [
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m1"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m1", "delta": "ruim"}),
+            json!({"type": "CUSTOM", "name": "zylos.texto_descartado", "value": {"messageId": "m1", "caracteres": 99, "motivo": "formato"}}),
+            json!({"type": "TEXT_MESSAGE_START", "messageId": "m2"}),
+            json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m2", "delta": "boa"}),
+        ];
+        for (i, v) in evs.iter().enumerate() {
+            e.aplicar(Some(i + 1), v);
+        }
+        assert_eq!(e.texto, "boa");
+    }
+
+    #[test]
+    fn cartao_de_espera_e_um_so_e_some_quando_volta() {
+        let mut e = AoVivo::novo("x");
+        let espera = |ate: &str| json!({"type": "CUSTOM", "name": "zylos.esperando_provedor", "value": {"segundos": 60, "ate": ate, "motivo": "cota_esgotada"}});
+        e.aplicar(None, &espera("10:00"));
+        e.aplicar(None, &espera("10:05"));
+        let t = e.espera.clone().unwrap();
+        assert!(t.contains("10:05") && t.contains("cota"), "{t}");
+        assert!(!t.contains("10:00"), "um cartão só, trocado a cada aviso");
+        e.aplicar(
+            None,
+            &json!({"type": "TEXT_MESSAGE_START", "messageId": "m"}),
+        );
+        assert!(e.espera.is_none());
+    }
 
     #[test]
     fn aplica_o_fluxo() {
@@ -622,6 +979,49 @@ mod tests {
             &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto"}}),
         );
         assert_eq!(e.texto_final(), "pronto");
+    }
+
+    #[test]
+    fn os_sete_tipos_de_pedido_viram_cartao() {
+        let tipos = [
+            "perguntar",
+            "aprovar",
+            "segredo",
+            "login_mcp",
+            "tomar_controle",
+            "gasto",
+            "acesso_computador",
+        ];
+        let mut icones = std::collections::HashSet::new();
+        for t in tipos {
+            let c = cartao_do_pedido(&json!({"tipo": t, "titulo": "T", "detalhe": "D"})).unwrap();
+            assert_eq!(c.tipo, t);
+            assert_eq!(c.titulo, "T");
+            icones.insert(c.icone);
+        }
+        assert_eq!(icones.len(), 7, "cada tipo tem ícone próprio");
+        assert!(cartao_do_pedido(&json!({"tipo": "outro"})).is_none());
+        // Login só abre http(s); gasto traz o valor que falta.
+        let l = cartao_do_pedido(
+            &json!({"tipo": "login_mcp", "dados": {"url": "javascript:alert(1)"}}),
+        )
+        .unwrap();
+        assert!(l.url.is_none());
+        let g = cartao_do_pedido(&json!({"tipo": "gasto", "dados": {"falta_usd": 0.05}, "opcoes": ["Aprovar US$ 0,05", "Negar"]})).unwrap();
+        assert_eq!(g.valor_usd, Some(0.05));
+        assert_eq!(g.opcoes.len(), 2);
+        // O pedido chega no evento e some com a decisão.
+        let mut e = AoVivo::novo("x");
+        e.aplicar(
+            None,
+            &json!({"type": "CUSTOM", "name": "zylos.pergunta", "value": {"pergunta": "?", "pedido": {"tipo": "segredo", "titulo": "Segredo"}}}),
+        );
+        assert_eq!(e.pedido.as_ref().unwrap()["tipo"], "segredo");
+        e.aplicar(
+            None,
+            &json!({"type": "CUSTOM", "name": "zylos.decidido", "value": {"aprovado": true}}),
+        );
+        assert!(e.pedido.is_none());
     }
 
     #[test]

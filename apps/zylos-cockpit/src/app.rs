@@ -8,13 +8,9 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::avaliacoes_panel::PainelAvaliacoes;
-use crate::components::documentos_panel::PainelDocumentos;
 use crate::components::empresas_panel::PainelEmpresas;
-use crate::components::fluxos_panel::PainelFluxos;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
-use crate::components::rastreios_panel::PainelRastreios;
 use crate::components::{
     provide_chat, provide_theme, provide_toast_store, ActivityPanel, AgentsPanel, ChatPanel,
     CollapsibleSidebar, CommandPalette, ExtraHost, GatewayStatus, HitlApprovalPanel, InboxPanel,
@@ -74,6 +70,13 @@ pub fn App() -> impl IntoView {
     // O Chat é a casa do app (DESIGN_SYSTEM v2.1 §5.1); a visão geral dos agentes é uma vista.
     let (active_tab, set_active_tab) = signal(Tab::Chat);
     let palette_open = RwSignal::new(false);
+    let atalhos_open = RwSignal::new(false);
+    // Celular: a lateral abre por cima da tela pelo botão "Menu" da barra de baixo.
+    let menu_celular = RwSignal::new(false);
+    Effect::new(move |_| {
+        let _ = active_tab.get();
+        menu_celular.set(false);
+    });
 
     // Derive gateway status from stream connection state
     let gateway_status = Signal::derive(move || match &*state.read() {
@@ -112,6 +115,7 @@ pub fn App() -> impl IntoView {
             Shortcut::SwitchTab(i) => set_active_tab.set(Tab::ALL[i]),
             Shortcut::Aprovacoes => set_active_tab.set(Tab::HitlApproval),
             Shortcut::Preferencias => set_active_tab.set(Tab::Preferencias),
+            Shortcut::Atalhos => atalhos_open.update(|a| *a = !*a),
             Shortcut::NovaConversa => {
                 set_active_tab.set(Tab::Chat);
                 focar_campo_do_chat();
@@ -210,6 +214,17 @@ pub fn App() -> impl IntoView {
                 pedido.set(None);
                 palette_open.set(true);
             }
+            "atalhos" => {
+                pedido.set(None);
+                atalhos_open.set(true);
+            }
+            // Comando com barra no chat (ex.: /projetos): a chave da aba vem no id.
+            "tela" => {
+                pedido.set(None);
+                if let Some(tab) = Tab::por_chave(&id) {
+                    set_active_tab.set(tab);
+                }
+            }
             "recarregar" => {
                 pedido.set(None);
                 if let Some(w) = web_sys::window() {
@@ -242,10 +257,13 @@ pub fn App() -> impl IntoView {
                 active_tab=active_tab
                 set_active_tab=set_active_tab
                 open_palette=palette_open.write_only()
+                menu_celular=menu_celular
             />
 
             <div class="shell-body">
-                <aside class="shell-sidebar-wrapper">
+                <div class="menu-fundo" class:aberto=move || menu_celular.get()
+                    on:click=move |_| menu_celular.set(false)></div>
+                <aside class="shell-sidebar-wrapper" class:aberta=move || menu_celular.get()>
                     <CollapsibleSidebar active_tab=active_tab set_active_tab=set_active_tab />
                 </aside>
 
@@ -318,6 +336,7 @@ pub fn App() -> impl IntoView {
             </div>
 
             <CommandPalette open=palette_open set_active_tab=set_active_tab />
+            <crate::components::PainelAtalhos open=atalhos_open />
             <crate::components::assistente_inicial::AssistenteInicial ao_terminar=Callback::new(move |fim: Option<(String, String)>| {
                 set_active_tab.set(Tab::Chat);
                 let Some((bot, pergunta)) = fim else { return };
@@ -410,12 +429,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
             </div>
         }
         .into_any(),
-        Tab::Skills => view! {
-            <div class="tab-panel tab-panel-skills">
-                <crate::components::skills_panel::PainelSkills />
-            </div>
-        }
-        .into_any(),
+        Tab::Skills => view! { <ExtraHost tab=Tab::Skills /> }.into_any(),
         Tab::Logs => view! {
             <div class="tab-panel tab-panel-logs">
                 <crate::components::logs_do_app::LogsDoApp />
@@ -427,12 +441,7 @@ fn TabContent(tab: Tab) -> impl IntoView {
         Tab::Security => view! { <ExtraHost tab=Tab::Security /> }.into_any(),
         Tab::Awareness => view! { <ExtraHost tab=Tab::Awareness /> }.into_any(),
         Tab::SkillEvolution => view! { <ExtraHost tab=Tab::SkillEvolution /> }.into_any(),
-        Tab::Evolucao => view! {
-            <div class="tab-panel tab-panel-evolucao">
-                <crate::components::evolucao_panel::PainelEvolucao />
-            </div>
-        }
-        .into_any(),
+        Tab::Evolucao => view! { <ExtraHost tab=Tab::Evolucao /> }.into_any(),
         Tab::EmployeeGovernance => view! { <ExtraHost tab=Tab::EmployeeGovernance /> }.into_any(),
         Tab::TaskTriage => view! { <ExtraHost tab=Tab::TaskTriage /> }.into_any(),
         Tab::Threads => view! { <SpaceScopedHost tab=Tab::Threads /> }.into_any(),
@@ -462,24 +471,9 @@ fn TabContent(tab: Tab) -> impl IntoView {
             </div>
         }
         .into_any(),
-        Tab::Avaliacoes => view! {
-            <div class="tab-panel tab-panel-avaliacoes">
-                <PainelAvaliacoes />
-            </div>
-        }
-        .into_any(),
-        Tab::Rastreios => view! {
-            <div class="tab-panel tab-panel-rastreios">
-                <PainelRastreios />
-            </div>
-        }
-        .into_any(),
-        Tab::Fluxos => view! {
-            <div class="tab-panel tab-panel-fluxos">
-                <PainelFluxos />
-            </div>
-        }
-        .into_any(),
+        Tab::Avaliacoes => view! { <ExtraHost tab=Tab::Avaliacoes /> }.into_any(),
+        Tab::Rastreios => view! { <ExtraHost tab=Tab::Rastreios /> }.into_any(),
+        Tab::Fluxos => view! { <ExtraHost tab=Tab::Fluxos /> }.into_any(),
         Tab::Empresas => view! {
             <div class="tab-panel tab-panel-empresas">
                 <PainelProjetos />
@@ -496,18 +490,8 @@ fn TabContent(tab: Tab) -> impl IntoView {
             </div>
         }
         .into_any(),
-        Tab::Tokens => view! {
-            <div class="tab-panel tab-panel-tokens">
-                <crate::components::tokens_panel::PainelTokens />
-            </div>
-        }
-        .into_any(),
-        Tab::Documentos => view! {
-            <div class="tab-panel tab-panel-documentos">
-                <PainelDocumentos />
-            </div>
-        }
-        .into_any(),
+        Tab::Tokens => view! { <ExtraHost tab=Tab::Tokens /> }.into_any(),
+        Tab::Documentos => view! { <ExtraHost tab=Tab::Documentos /> }.into_any(),
         Tab::Chat => view! {
         <div class="tab-panel tab-panel-chat h-full">
         <ChatPanel />

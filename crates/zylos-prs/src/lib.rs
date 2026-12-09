@@ -22,8 +22,11 @@ pub mod estado;
 pub mod fila;
 pub mod forja;
 pub mod git;
+pub mod licoes;
 pub mod modelo;
 pub mod regras;
+pub mod revisao;
+pub mod revisor;
 pub mod seguranca;
 
 pub use aviso::Aviso;

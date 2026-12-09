@@ -598,7 +598,8 @@ async fn aplicar_decisao_com(
     // fluxo e aprovaria o próprio pedido.
     if !identidade.papel_amplo() {
         if let Ok(p) = state.store.get(id).await {
-            let exige = p.tool_name == "fluxo.humano"
+            let exige = (p.tool_name == "fluxo.humano"
+                || p.tool_name == crate::correcao_api::FERRAMENTA_CORRECAO)
                 && serde_json::from_str::<serde_json::Value>(&p.arguments_json)
                     .ok()
                     .is_some_and(|a| a[crate::orchestrate_api::EXIGE_PAPEL_AMPLO] == true);
@@ -625,6 +626,14 @@ async fn aplicar_decisao_com(
         p.decidido_na_caixa(id, decision, motivo.clone());
         if let Ok(pedido) = state.store.get(id).await {
             p.cartao_decidido_na_caixa(&pedido, decision, opcao, quem);
+        }
+    }
+    // F33 (33.15): correção de documento de nível 2 aprovada grava os arquivos.
+    if decision != ApprovalDecision::Refuse {
+        if let Ok(pedido) = state.store.get(id).await {
+            if pedido.tool_name == crate::correcao_api::FERRAMENTA_CORRECAO {
+                crate::correcao_api::aprovado_na_caixa(&pedido, quem).await;
+            }
         }
     }
     if state.sentinela.is_some() {

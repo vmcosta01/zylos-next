@@ -169,7 +169,8 @@ fn partes(regra: &str) -> Result<(&str, Pares<'_>), String> {
         return Err("falta o nome da ferramenta antes de `(`".into());
     }
     let resto = &r[abre + 1..];
-    let Some(fecha) = resto.rfind(')') else {
+    // O primeiro `)`: texto depois dele (inclusive outro `)`) torna a regra inválida.
+    let Some(fecha) = resto.find(')') else {
         return Err("parêntese sem fechar".into());
     };
     if !resto[fecha + 1..].trim().is_empty() {
@@ -217,16 +218,26 @@ fn escalar(v: &Value) -> Option<String> {
     }
 }
 
-/// Caminho normalizado: `\` vira `/` e sai o `./` do começo. `None` se tem um segmento `..`.
+/// Caminho normalizado: `\` vira `/`, saem segmentos vazios (`//`) e `.` em qualquer
+/// posição, e a `/` inicial de caminho absoluto fica. `None` se tem um segmento `..`.
+/// Sem isso, `src/./secreto/x` ou `src//secreto/x` escapavam de `negar = ["...(caminho:
+/// src/secreto/**)"]`.
 fn normalizar(v: &str) -> Option<String> {
-    let mut s = v.replace('\\', "/");
-    while let Some(r) = s.strip_prefix("./") {
-        s = r.to_string();
+    let s = v.replace('\\', "/");
+    let mut segs = Vec::new();
+    for seg in s.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => return None,
+            outro => segs.push(outro),
+        }
     }
-    if s.split('/').any(|seg| seg == "..") {
-        return None;
-    }
-    Some(s)
+    let junto = segs.join("/");
+    Some(if s.starts_with('/') {
+        format!("/{junto}")
+    } else {
+        junto
+    })
 }
 
 /// A regra fala desta ferramenta, sem olhar os argumentos? Serve para quem não tem os
@@ -341,6 +352,30 @@ pub fn casa_glob(glob: &str, texto: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn ponto_e_barra_dupla_no_meio_nao_escapam_de_negar() {
+        let r = "arquivos.escrever(caminho: src/secreto/**)";
+        for c in [
+            "src/./secreto/x",
+            "src//secreto/x",
+            "./src/secreto/x",
+            "src/secreto/./x",
+        ] {
+            let a = json!({"caminho": c});
+            assert!(casa_regra_restritiva(r, "arquivos.escrever", &a), "{c}");
+            assert!(casa_regra(r, "arquivos.escrever", &a), "{c}");
+        }
+        assert_eq!(normalizar("/abs//x").as_deref(), Some("/abs/x"));
+        assert_eq!(normalizar("C:\\Users\\x").as_deref(), Some("C:/Users/x"));
+        assert_eq!(normalizar("a/../b"), None);
+    }
+
+    #[test]
+    fn regra_com_texto_depois_do_primeiro_fecha_e_recusada() {
+        assert!(partes("f(campo: a)b)").is_err());
+        assert!(partes("f(campo: a)").is_ok());
+    }
 
     #[test]
     fn regra_sem_argumentos_e_o_padrao_de_nome() {

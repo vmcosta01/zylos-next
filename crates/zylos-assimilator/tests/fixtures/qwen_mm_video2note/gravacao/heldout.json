@@ -1,0 +1,6259 @@
+[
+  {
+    "id": "f001",
+    "entrada": {
+      "funcao": "histogram_similarity",
+      "left": [
+        0.1,
+        0.2,
+        0.1
+      ],
+      "right": "abc"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "'<' not supported between instances of 'str' and 'float'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f002",
+    "entrada": {
+      "end": 10.0,
+      "funcao": "sample_window_times",
+      "limit": 30,
+      "start": 0.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta duration"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f003",
+    "entrada": {
+      "funcao": "entropy",
+      "values": [
+        -16,
+        0
+      ]
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.25
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f004",
+    "entrada": {
+      "events": [
+        {
+          "end": 1.0,
+          "fact": "x",
+          "start": 0.0
+        },
+        {
+          "end": 1.0,
+          "fact": "x",
+          "start": 0.0
+        },
+        {
+          "end": 1.0,
+          "fact": "x",
+          "start": 0.5
+        }
+      ],
+      "funcao": "DEDUPLICATE_EVENTS"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'DEDUPLICATE_EVENTS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f005",
+    "entrada": {
+      "funcao": "ENTROPY",
+      "values": [
+        256,
+        300
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ENTROPY'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f006",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "left": "0x_10"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta right"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f007",
+    "entrada": {
+      "funcao": "tcaf_naelc"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tcaf_naelc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f008",
+    "entrada": {
+      "duration": 18.5,
+      "funcao": "bounded_time",
+      "timestamp": 1e+308
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 18.4
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f009",
+    "entrada": {
+      "funcao": "recover_json_objectção✓",
+      "text": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'recover_json_objectção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f010",
+    "entrada": {
+      "funcao": "rate",
+      "value": 4.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 4.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f011",
+    "entrada": {
+      "duration": 10.0,
+      "end": 9.5,
+      "funcao": "step_window",
+      "padding": -0.5,
+      "start": 0.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f012",
+    "entrada": {
+      "funcao": "entropy"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta values"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f013",
+    "entrada": {
+      "center": 1.0,
+      "duration": 688.5,
+      "fine_step": 2.0,
+      "funcao": "candidate_times_r2",
+      "limit": 11,
+      "radius": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.0,
+          2.0,
+          4.0,
+          6.0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f014",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "desconhecido": true
+      },
+      "schema": "tfarDtnemucoD"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: tfarDtnemucoD"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f015",
+    "entrada": {
+      "funcao": "section_labels"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta language"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f016",
+    "entrada": {
+      "funcao": "normalize_understanding_payload",
+      "raw": {
+        "language": "ptção✓",
+        "prerequisites": "python básico",
+        "subject": "s",
+        "summary": "m"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "language": "ptção✓",
+          "prerequisites": [
+            "python básico"
+          ],
+          "safety": [],
+          "subject": "s",
+          "summary": "m",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f017",
+    "entrada": {
+      "funcao": "recover_json_object recover_json_object",
+      "text": "{\"unicode\": \"视频分析 ✅ emoji ünïcødé\", \"cjk\": \"中文内容\"}"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'recover_json_object recover_json_object'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f018",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "audience": "geral",
+        "overview_goal": "meta",
+        "steps": [
+          {
+            "end": 1.0,
+            "id": 1.5,
+            "image_required": false,
+            "objective": "obj",
+            "start": 0.0,
+            "title": "P1",
+            "visual_targets": []
+          }
+        ],
+        "title": "T"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta schema"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f019",
+    "entrada": {
+      "funcao": "RECOVER_JSON_OBJECT",
+      "text": "{\"A\": 1, \"B\": {\"C\": [1,2]}, \"D\": TRUE"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'RECOVER_JSON_OBJECT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f020",
+    "entrada": {
+      "duration": 6.0,
+      "funcao": "normalize_understanding",
+      "raw": {
+        "events": [
+          {
+            "content": "内容",
+            "end": 2.5,
+            "start": 1.5
+          }
+        ],
+        "summary": "中文摘要测试",
+        "title": "标题"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta language"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f021",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "overall": 9.5,
+        "scores": {
+          "a": 5.5
+        },
+        "verdict": "best_effort"
+      },
+      "schema": "ReviewReport"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "available": true,
+          "issues": [],
+          "overall": 9.5,
+          "scores": {
+            "a": 5.5
+          },
+          "summary": "",
+          "verdict": "best_effort"
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f022",
+    "entrada": {
+      "funcao": "validarção✓",
+      "raw": {
+        "overview": "  ",
+        "steps": [],
+        "title": "T"
+      },
+      "schema": "DocumentDraft"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'validarção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f023",
+    "entrada": {
+      "center": 6.5,
+      "duration": 10.0,
+      "fine_step": 1.5,
+      "funcao": "candidate_times_r2",
+      "limit": 2,
+      "radius": 2.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          4.5,
+          8.5
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f024",
+    "entrada": {
+      "funcao": "etar",
+      "value": "720/480"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'etar'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f025",
+    "entrada": {
+      "funcao": "VALIDAR",
+      "raw": {
+        "end": 1,
+        "start": 0
+      },
+      "schema": "TimedEvent"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'VALIDAR'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f026",
+    "entrada": {
+      "funcao": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f027",
+    "entrada": {
+      "funcao": "HAS_CJK",
+      "text": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'HAS_CJK'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f028",
+    "entrada": {
+      "center": 9.5,
+      "duration": 1.5,
+      "funcao": "fine_sample_times",
+      "limit": 10,
+      "radius": 2.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f029",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "funcao": "FINE_SAMPLE_TIMES",
+      "limit": 5,
+      "radius": -1.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'FINE_SAMPLE_TIMES'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f030",
+    "entrada": {
+      "duration": -0.5,
+      "funcao": "bounded_time",
+      "timestamp": 0.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "duration must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f031",
+    "entrada": {
+      "funcao": "PLAIN_EVIDENCE",
+      "text": "error: invalid_api_key provided"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PLAIN_EVIDENCE'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f032",
+    "entrada": {
+      "dense_step": 0.0,
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "candidate_times_r1ção✓",
+      "limit": 5,
+      "padding": 1.0,
+      "start": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'candidate_times_r1ção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f033",
+    "entrada": {
+      "funcao": "json_payload",
+      "text": "NÃO É JSON"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "response contains no JSON object"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f034",
+    "entrada": {
+      "duration": -0.5,
+      "funcao": "bounded_time",
+      "timestamp": 5.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "duration must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f035",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "coverage": "85%",
+        "input_hash_matches": true,
+        "passed": false,
+        "unresolved_placeholders": false
+      },
+      "schema": "AuditReport"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "coverage": "85%",
+          "input_hash_matches": true,
+          "passed": false,
+          "unresolved_placeholders": false
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f036",
+    "entrada": {
+      "funcao": "has_cjkção✓",
+      "text": "﫿"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'has_cjkção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f037",
+    "entrada": {
+      "funcao": "coerce_score coerce_score",
+      "maximum": 10.0,
+      "value": "abc abc"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'coerce_score coerce_score'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f038",
+    "entrada": {
+      "funcao": "normalize_understanding_payloadção✓",
+      "raw": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_understanding_payloadção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f039",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "language": "en",
+        "subject": "  ",
+        "summary": "SUM"
+      },
+      "schema": "VideoUnderstanding"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "missing VideoUnderstanding.events"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f040",
+    "entrada": {
+      "duration": 10.0,
+      "end": 10.0,
+      "funcao": "sample_window_times",
+      "limit": 10,
+      "start": 1.5,
+      "step": 2.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          1.5,
+          4.0,
+          6.5,
+          9.0,
+          10.0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f041",
+    "entrada": {
+      "funcao": "UNIQUE_TEXT",
+      "values": []
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'UNIQUE_TEXT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f042",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "fine_step": -0.5,
+      "funcao": "candidate_times_r2",
+      "limit": 10,
+      "radius": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "sampling step and limit must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f043",
+    "entrada": {
+      "funcao": "has_cjk",
+      "text": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "text precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f044",
+    "entrada": {
+      "count": 2,
+      "duration": 1.5,
+      "funcao": "uniform_anchor_times"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.0,
+          1.499
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f045",
+    "entrada": {
+      "value": "a-b_c.d/e"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f046",
+    "entrada": {
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": -604.5,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f047",
+    "entrada": {
+      "events": [
+        {
+          "end": 2.0,
+          "fact": "a",
+          "start": 0.0
+        },
+        {
+          "end": 7.0,
+          "fact": "a",
+          "start": 5.0
+        }
+      ],
+      "funcao": "DEDUPLICATE_EVENTS"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'DEDUPLICATE_EVENTS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f048",
+    "entrada": {
+      "funcao": "daolyap_gnidnatsrednu_ezilamron",
+      "raw": {
+        "language": "pt",
+        "prerequisites": "python básico",
+        "subject": "s",
+        "summary": "m"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'daolyap_gnidnatsrednu_ezilamron'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f049",
+    "entrada": {
+      "text": "〿"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f050",
+    "entrada": {
+      "duration": 10.0,
+      "end": 11.5,
+      "funcao": "sample_window_times",
+      "limit": 3,
+      "start": 0.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.0,
+          5.0,
+          10.0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f051",
+    "entrada": {
+      "value": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f052",
+    "entrada": {
+      "funcao": "ENTROPY",
+      "values": [
+        16,
+        31,
+        32,
+        47,
+        48,
+        63,
+        64,
+        79,
+        80,
+        95,
+        96,
+        111,
+        112,
+        127,
+        128,
+        143,
+        144,
+        159,
+        160,
+        175,
+        176,
+        191,
+        192,
+        207,
+        208,
+        223,
+        224,
+        239,
+        240,
+        255
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ENTROPY'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f053",
+    "entrada": {
+      "funcao": "recover_json_objectção✓",
+      "text": "prefixo {\"events\": [{\"start\": 0.0, \"fact\": \"intro\"}, {\"start\": 2"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'recover_json_objectção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f054",
+    "entrada": {
+      "left": {},
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f055",
+    "entrada": {
+      "dense_step": 2.0,
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "candidate_times_r1ção✓",
+      "limit": 5,
+      "padding": 1.0,
+      "start": -0.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'candidate_times_r1ção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f056",
+    "entrada": {
+      "funcao": "coerce_score",
+      "maximum": 20.0,
+      "value": "LOW"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 7.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f057",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "events": [
+          {
+            "end": -1,
+            "fact": "f",
+            "start": "x"
+          }
+        ],
+        "language": "en",
+        "subject": "S",
+        "summary": "Sum"
+      },
+      "schema": "VideoUnderstandingção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: VideoUnderstandingção✓"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f058",
+    "entrada": {
+      "funcao": "rate",
+      "value": 0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f059",
+    "entrada": {
+      "funcao": "histogram_similarity",
+      "left": [
+        1.5,
+        0.5,
+        0.5
+      ],
+      "right": [
+        1.0,
+        1.0
+      ]
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f060",
+    "entrada": {
+      "funcao": " ",
+      "text": 123
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f061",
+    "entrada": {
+      "count": 4,
+      "duration": -0.5029999999999999,
+      "funcao": "uniform_anchor_times"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "duration and anchor count must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f062",
+    "entrada": {
+      "funcao": "has_cjk has_cjk",
+      "text": "cat"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'has_cjk has_cjk'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f063",
+    "entrada": {
+      "funcao": "CLEAN_FACT",
+      "value": "a-b_c.d/e"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'CLEAN_FACT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f064",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understanding",
+      "language": "en",
+      "raw": {
+        "events": [
+          {
+            "fact": "bool start",
+            "start": true
+          }
+        ],
+        "subject": "t t",
+        "summary": "s"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "general audience",
+          "events": [
+            {
+              "end": 5.0,
+              "fact": "bool start",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "t t",
+          "summary": "s",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f065",
+    "entrada": {
+      "draft": {
+        "overview": "O",
+        "steps": [
+          {
+            "caption": "",
+            "details": [],
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          },
+          {
+            "caption": "",
+            "details": [],
+            "id": 3,
+            "instruction": "I2",
+            "title": "S2"
+          }
+        ],
+        "title": "T"
+      },
+      "funcao": "all_textção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'all_textção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f066",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "hash_distance": 8,
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "ff00",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          1.0
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta left"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f067",
+    "entrada": {
+      "funcao": "rateção✓",
+      "value": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'rateção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f068",
+    "entrada": {
+      "funcao": "HAS_CJK",
+      "text": "⹿"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'HAS_CJK'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f069",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "schema": "DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta raw"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f070",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": " ",
+      "language": "en",
+      "raw": {
+        "events": [
+          {
+            "end": 1,
+            "fact": "sem summary, só evento",
+            "start": 0
+          }
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f071",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "",
+      "language": "en",
+      "raw": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f072",
+    "entrada": {
+      "funcao": "erocs_ecreoc",
+      "maximum": 10.0,
+      "value": "NONE"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'erocs_ecreoc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f073",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "audience": "geralção✓",
+        "events": [
+          {
+            "end": 1.5,
+            "fact": "fato",
+            "start": 0.0
+          }
+        ],
+        "language": "pt-BR",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "Assunto",
+        "summary": "Resumo",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      },
+      "schema": "VideoUnderstanding"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "geralção✓",
+          "events": [
+            {
+              "end": 1.5,
+              "fact": "fato",
+              "start": 0.0
+            }
+          ],
+          "language": "pt-BR",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "Assunto",
+          "summary": "Resumo",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f074",
+    "entrada": {
+      "funcao": "ecnedive_nialp",
+      "text": "Request failed: Unauthorized access to the resource"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ecnedive_nialp'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f075",
+    "entrada": {
+      "funcao": "has_cjk"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta text"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f076",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understanding normalize_understanding",
+      "language": "pt-BR",
+      "raw": {
+        "events": [],
+        "summary": "demo"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_understanding normalize_understanding'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f077",
+    "entrada": {
+      "funcao": "rate",
+      "value": "5/5.2"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.9615384615384616
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f078",
+    "entrada": {
+      "funcao": "section_labels",
+      "language": "RB-tp"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "mistakes": "Common mistakes",
+          "prerequisites": "Prerequisites",
+          "safety": "Safety",
+          "tools": "Tools"
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f079",
+    "entrada": {
+      "funcao": "section_labels",
+      "language": -43
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "language precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f080",
+    "entrada": {
+      "funcao": "histogram_similarity histogram_similarity",
+      "left": [
+        0.0
+      ],
+      "right": [
+        0.0
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'histogram_similarity histogram_similarity'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f081",
+    "entrada": {
+      "funcao": "",
+      "text": "件条置前"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f082",
+    "entrada": {
+      "dense_step": 0.0,
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "candidate_times_r1",
+      "limit": 5,
+      "padding": 0.5,
+      "start": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "sampling step and limit must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f083",
+    "entrada": {
+      "events": [
+        {
+          "end": 8.0,
+          "fact": "curto",
+          "start": 5.0
+        },
+        {
+          "end": 9.5,
+          "fact": "texto bem mais longo aqui",
+          "start": 4.5
+        }
+      ],
+      "funcao": "deduplicate_eventsção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'deduplicate_eventsção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f084",
+    "entrada": {
+      "funcao": "tcaf_naelc",
+      "value": "✓ 000"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tcaf_naelc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f085",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "funcao": "fine_sample_times",
+      "limit": 10,
+      "radius": -564.5,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "fine sampling radius must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f086",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "histogram_threshold": -902.5,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 20.0,
+        "contrast": 10.0,
+        "dark_clip": 0.5,
+        "dhash": "0000000000000000",
+        "edge_density": 0.9,
+        "entropy": 1.0,
+        "height": 480,
+        "histogram": [
+          0.9,
+          0.1
+        ],
+        "laplacian_variance": 1.0,
+        "reject_reasons": [
+          "dark"
+        ],
+        "score": 0.1,
+        "width": 640
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid near-duplicate thresholds"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f087",
+    "entrada": {
+      "funcao": "histogram_similarity",
+      "left": [
+        0.25,
+        0.25,
+        0.25,
+        0.25
+      ],
+      "right": [
+        0.0,
+        1.0,
+        0.0,
+        1.5
+      ]
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.5
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f088",
+    "entrada": {
+      "funcao": "SECTION_LABELS",
+      "language": null
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'SECTION_LABELS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f089",
+    "entrada": {
+      "duration": 0.2000000001,
+      "funcao": "bounded_time bounded_time",
+      "timestamp": 0.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'bounded_time bounded_time'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f090",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "audience": "devs",
+        "overview_goal": "meta",
+        "steps": [],
+        "title": "T"
+      },
+      "schema": "DocumentPlanção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: DocumentPlanção✓"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f091",
+    "entrada": {
+      "dense_step": 2.0,
+      "duration": 10.0,
+      "end": 5.0,
+      "funcao": "candidate_times_r1",
+      "limit": 6,
+      "padding": 1.0,
+      "start": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          4.0,
+          6.0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f092",
+    "entrada": {
+      "center": 4.5,
+      "duration": 10.0,
+      "fine_step": 0.5,
+      "funcao": "candidate_times_r2",
+      "limit": 10,
+      "radius": 0.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "fine sampling radius must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f093",
+    "entrada": {
+      "funcao": "daolyap_amehcs_ezilamron",
+      "raw": {
+        "issues": null,
+        "overall": "high",
+        "scores": {
+          "accuracy": "medium",
+          "style": 8
+        },
+        "verdict": "pass"
+      },
+      "schema": "ReviewReport"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'daolyap_amehcs_ezilamron'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f094",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understanding",
+      "language": "",
+      "raw": "texto simples"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "video understanding did not return an object"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f095",
+    "entrada": {
+      "funcao": "coerce_score",
+      "maximum": 0.5,
+      "value": "irrelevant"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f096",
+    "entrada": {
+      "funcao": "coerce_score",
+      "value": "high"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta maximum"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f097",
+    "entrada": {
+      "funcao": "plain_evidenceção✓",
+      "text": "  HTTP 503 service unavailable, retry later  "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'plain_evidenceção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f098",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "left": "ff",
+      "right": "00 00"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "dHash values must be non-empty and equally sized"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f099",
+    "entrada": {
+      "funcao": "plain_evidence",
+      "text": " "
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": ""
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f100",
+    "entrada": {
+      "duration": 6.0,
+      "funcao": "normalize_understanding",
+      "language": "auto",
+      "raw": {
+        "events": [
+          {
+            "content": "内容",
+            "end": 2.5,
+            "start": 1.5
+          }
+        ],
+        "summary": "中文摘要测试",
+        "title": "标题 标题"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "general audience",
+          "events": [
+            {
+              "end": 2.5,
+              "fact": "内容",
+              "start": 1.5
+            }
+          ],
+          "language": "zh",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "标题 标题",
+          "summary": "中文摘要测试",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f101",
+    "entrada": {
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "step_window step_window",
+      "padding": 0.5,
+      "start": -1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'step_window step_window'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f102",
+    "entrada": {
+      "funcao": "bounded_time bounded_time",
+      "timestamp": 5.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'bounded_time bounded_time'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f103",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "left": "0X10",
+      "right": "0x11"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 1
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f104",
+    "entrada": {
+      "funcao": "RECOVER_JSON_OBJECT",
+      "text": "{\"summary\": \"Install ffmpeg\", \"events\": []}"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'RECOVER_JSON_OBJECT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f105",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "audience": "devs",
+        "goal": "b",
+        "overview": "a",
+        "steps": [],
+        "title": ""
+      },
+      "schema": "DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "devs",
+          "goal": "b",
+          "overview_goal": "a",
+          "steps": [],
+          "title": ""
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f106",
+    "entrada": {
+      "events": [
+        {
+          "end": 4.0,
+          "fact": "b",
+          "start": 2.0
+        },
+        {
+          "end": 3.0,
+          "fact": "b",
+          "start": 1.0
+        },
+        {
+          "end": 1.5,
+          "fact": "b",
+          "start": 0.0
+        }
+      ],
+      "funcao": "stneve_etacilpuded"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'stneve_etacilpuded'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f107",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understanding",
+      "raw": {
+        "events": [
+          {
+            "end": 1,
+            "fact": "sem summary, só evento",
+            "start": 0
+          }
+        ]
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta language"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f108",
+    "entrada": {
+      "funcao": "ENTROPY",
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ENTROPY'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f109",
+    "entrada": {
+      "funcao": "ytiralimis_margotsih",
+      "left": [
+        0.1,
+        0.2,
+        0.3
+      ],
+      "right": [
+        0.1,
+        0.2,
+        0.3
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ytiralimis_margotsih'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f110",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": [
+        1,
+        2,
+        3
+      ],
+      "schema": "DocumentPlan DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: DocumentPlan DocumentPlan"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f111",
+    "entrada": {
+      "funcao": "plain_evidence",
+      "text": "试再后稍请，频视问访法无"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": ""
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f112",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "schema": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido:"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f113",
+    "entrada": {
+      "funcao": "recover_json_object",
+      "text": "\"SUMMARY\":\u001f\"A\"\u001e,\"SUBJECT\": \"B\""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "response contains no JSON object"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f114",
+    "entrada": {
+      "funcao": "plain_evidence plain_evidence",
+      "text": "pets yb pets semarf oediv ezylana ot woh swohs lairotut sihT"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'plain_evidence plain_evidence'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f115",
+    "entrada": {
+      "raw": {
+        "overview": "  ",
+        "steps": [],
+        "title": "T"
+      },
+      "schema": "DocumentDraft"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f116",
+    "entrada": {
+      "draft": {
+        "overview": "O",
+        "steps": [
+          {
+            "caption": "",
+            "details": [],
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": ""
+      },
+      "funcao": "txet_lla"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'txet_lla'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f117",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "fine_step": 2.0,
+      "funcao": "candidate_times_r2",
+      "limit": 10,
+      "radius": 0.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "fine sampling radius must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f118",
+    "entrada": {
+      "funcao": "",
+      "raw": {
+        "audience": " ",
+        "events": [
+          {
+            "end": 10,
+            "fact": "打开终端",
+            "start": 0
+          },
+          {
+            "content": "安装依赖",
+            "end": 15,
+            "start": 5
+          }
+        ],
+        "language": "zh",
+        "subject": "主题",
+        "summary": "摘要"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f119",
+    "entrada": {
+      "funcao": " ",
+      "text": "prefixo {\"x\": [true, null]} suffixo"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f120",
+    "entrada": {
+      "funcao": "txet_euqinu",
+      "values": [
+        "  x  ",
+        "x",
+        "X ",
+        " y ",
+        "Y"
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'txet_euqinu'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f121",
+    "entrada": {
+      "funcao": "yportne",
+      "values": [
+        255,
+        255,
+        255,
+        255
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'yportne'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f122",
+    "entrada": {
+      "text": "试再后稍请，频视问访法无"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f123",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "reason": "ok",
+        "relevance": "85%",
+        "selected_id": null,
+        "step_id": 1,
+        "target_id": "t1"
+      },
+      "schema": "CANDIDATEREVIEW"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: CANDIDATEREVIEW"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f124",
+    "entrada": {
+      "duration": 6.0,
+      "funcao": "build_document",
+      "max_steps": -3,
+      "raw": {
+        "steps": [
+          {
+            "end": null,
+            "instruction": "sem tempos válidos",
+            "start": "ruim"
+          }
+        ]
+      },
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 3.0,
+            "fact": "f",
+            "start": 2.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "s",
+        "summary": "sum",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "range() arg 3 must not be zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f125",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "hash_distance": 6,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta right"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f126",
+    "entrada": {
+      "funcao": "rate rate",
+      "value": -43
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'rate rate'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f127",
+    "entrada": {
+      "text": "Request failed: Unauthorized access to the resource"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f128",
+    "entrada": {
+      "duration": -9.5,
+      "funcao": " ",
+      "timestamp": 1e+308
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f129",
+    "entrada": {
+      "funcao": "clean_fact",
+      "value": ""
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": ""
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f130",
+    "entrada": {
+      "funcao": "clean_factção✓",
+      "value": "instalação_de_pacotes instalação_de_pacotes"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'clean_factção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f131",
+    "entrada": {
+      "funcao": "has_cjk",
+      "text": " "
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": false
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f132",
+    "entrada": {
+      "funcao": "normalize_understanding_payload"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta raw"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f133",
+    "entrada": {
+      "draft": {
+        "overview": "O",
+        "steps": [
+          {
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": "T"
+      },
+      "funcao": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f134",
+    "entrada": {
+      "duration": 10.0,
+      "max_steps": 2,
+      "raw": {},
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "a",
+            "start": 0.0
+          },
+          {
+            "end": 3.0,
+            "fact": "b",
+            "start": 2.0
+          },
+          {
+            "end": 5.0,
+            "fact": "c",
+            "start": 4.0
+          },
+          {
+            "end": 7.0,
+            "fact": "d",
+            "start": 6.0
+          },
+          {
+            "end": 9.0,
+            "fact": "e",
+            "start": 8.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "subj",
+        "summary": "sum",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f135",
+    "entrada": {
+      "funcao": " ",
+      "text": "  HTTP 503 service unavailable, retry later  "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f136",
+    "entrada": {
+      "count": 1.5,
+      "duration": 10.0,
+      "funcao": "semit_rohcna_mrofinu"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'semit_rohcna_mrofinu'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f137",
+    "entrada": {
+      "duration": 100.5,
+      "end": 3.5,
+      "funcao": "sample_window_times",
+      "limit": 5,
+      "start": 2.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          3.0,
+          3.5
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f138",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understanding",
+      "language": "en",
+      "raw": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "video understanding did not return an object"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f139",
+    "entrada": {
+      "funcao": "histogram_similarity",
+      "left": [
+        0.5
+      ],
+      "right": {
+        "a": 1,
+        "b": 2
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f140",
+    "entrada": {
+      "duration": 10.0,
+      "funcao": "bounded_timeção✓",
+      "timestamp": -1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'bounded_timeção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f141",
+    "entrada": {
+      "funcao": "validar",
+      "schema": "DocumentDraft"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta raw"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f142",
+    "entrada": {
+      "funcao": "coerce_score",
+      "maximum": -9.5,
+      "value": "85%"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": -8.075
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f143",
+    "entrada": {
+      "duration": -0.5,
+      "end": 10.0,
+      "funcao": "sample_window_times",
+      "limit": 5,
+      "start": 0.0,
+      "step": 1.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f144",
+    "entrada": {
+      "raw": {
+        "end": 1,
+        "fact": "ints coerem para float",
+        "start": 0
+      },
+      "schema": "TimedEvent"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f145",
+    "entrada": {
+      "funcao": "plain_evidenceção✓",
+      "text": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'plain_evidenceção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f146",
+    "entrada": {
+      "draft": {
+        "closing": "Pronto, teste a torneira.",
+        "common_mistakes": [
+          "Apertar demais"
+        ],
+        "overview": "Guia rápido para consertar uma torneira pingando.",
+        "prerequisites": [
+          "Chave inglesa"
+        ],
+        "safety": [
+          " "
+        ],
+        "steps": [
+          {
+            "caption": "Registro fechado",
+            "details": [
+              "Use luvas",
+              "Desligue a energia"
+            ],
+            "id": 1,
+            "instruction": "Feche o registro de água antes de começar.",
+            "title": "Feche o registro"
+          },
+          {
+            "caption": "",
+            "details": [],
+            "id": 2,
+            "instruction": "Desaparafuse e troque a borracha desgastada.",
+            "title": "Troque a borracha"
+          }
+        ],
+        "title": "Como consertar uma torneira",
+        "tools": [
+          "Chave inglesa",
+          "Nova borracha"
+        ]
+      },
+      "funcao": "all_text"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "Como consertar uma torneira\nGuia rápido para consertar uma torneira pingando.\nChave inglesa\nChave inglesa\nNova borracha\n \nApertar demais\nPronto, teste a torneira.\nFeche o registro\nFeche o registro de água antes de começar.\nRegistro fechado\nUse luvas\nDesligue a energia\nTroque a borracha\nDesaparafuse e troque a borracha desgastada.\n"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f147",
+    "entrada": {
+      "funcao": "histogram_similarity",
+      "left": [
+        0.1,
+        0.2
+      ],
+      "right": "ABC"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f148",
+    "entrada": {
+      "funcao": "ENTROPY"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ENTROPY'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f149",
+    "entrada": {
+      "funcao": "",
+      "text": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f150",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "left": "deadbeef",
+      "right": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "dHash values must be non-empty and equally sized"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f151",
+    "entrada": {
+      "duration": 4.0,
+      "funcao": "",
+      "max_steps": 3,
+      "raw": {
+        "steps": [
+          {
+            "end": 999,
+            "instruction": "i",
+            "start": -1
+          }
+        ]
+      },
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f",
+            "start": 0.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "s",
+        "summary": "sum",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f152",
+    "entrada": {
+      "histogram_threshold": 1.5,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f153",
+    "entrada": {
+      "funcao": "histogram_similarity",
+      "left": [
+        5.5,
+        0.5
+      ],
+      "right": {
+        "a": 1,
+        "b": 2
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "'<' not supported between instances of 'str' and 'float'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f154",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "fact": "negativo",
+        "start": -1.0
+      },
+      "schema": "TimedEvent"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "missing TimedEvent.end"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f155",
+    "entrada": {
+      "funcao": "normalize_understanding_payload",
+      "raw": {
+        "audience": null,
+        "language": "pt",
+        "prerequisites": null,
+        "safety": "  ",
+        "summary": "m",
+        "tools": 0,
+        "uncertainties": null,
+        "visible_terms": null
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": null,
+          "language": "pt",
+          "prerequisites": [],
+          "safety": [],
+          "summary": "m",
+          "tools": 0,
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f156",
+    "entrada": {
+      "funcao": "plain_evidenceção✓",
+      "text": "dedivorp yek_ipa_dilavni :rorre"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'plain_evidenceção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f157",
+    "entrada": {
+      "funcao": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f158",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "funcao": "candidate_times_r2",
+      "limit": -1,
+      "radius": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta fine_step"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f159",
+    "entrada": {
+      "funcao": "coerce_score coerce_score",
+      "maximum": 7.5,
+      "value": "irrelevant"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'coerce_score coerce_score'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f160",
+    "entrada": {
+      "draft": {
+        "overview": "O",
+        "steps": [
+          {
+            "caption": "",
+            "details": [],
+            "id": 0,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": "T"
+      },
+      "funcao": "all_text all_text"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'all_text all_text'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f161",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "events": [
+          0
+        ],
+        "language": "en",
+        "subject": "S",
+        "summary": "Sum"
+      },
+      "schema": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido:"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f162",
+    "entrada": {
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "",
+      "start": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f163",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "audience": "geral",
+        "overview_goal": "meta",
+        "steps": [
+          {
+            "end": 1.0,
+            "id": 1,
+            "image_required": "sim",
+            "objective": "obj",
+            "start": 0.0,
+            "title": "P1",
+            "visual_targets": []
+          }
+        ],
+        "title": "T"
+      },
+      "schema": "DocumentPlan DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: DocumentPlan DocumentPlan"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f164",
+    "entrada": {
+      "duration": 10.0,
+      "end": 9.5,
+      "funcao": "sample_window_times",
+      "limit": true,
+      "start": 0.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "limit precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f165",
+    "entrada": {
+      "funcao": "setacilpud_raen_era",
+      "hash_distance": 8,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "ffff",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          1.0
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "ff00",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'setacilpud_raen_era'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f166",
+    "entrada": {
+      "funcao": "",
+      "raw": {
+        "language": "pt",
+        "subject": "",
+        "summary": "m"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f167",
+    "entrada": {
+      "funcao": "plain_evidence",
+      "text": "ecruoser eht ot ssecca dezirohtuanU :deliaf tseuqeR"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "ecruoser eht ot ssecca dezirohtuanU :deliaf tseuqeR"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f168",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "extra": "campo desconhecido",
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": -1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "QualityMetrics.__init__() got an unexpected keyword argument 'extra'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f169",
+    "entrada": {
+      "duration": 10.0,
+      "end": 0.5,
+      "funcao": "sample_window_times",
+      "limit": 0,
+      "start": 0.0,
+      "step": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "sampling step and limit must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f170",
+    "entrada": {
+      "funcao": "validar",
+      "raw": "não é objeto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta schema"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f171",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "build_document",
+      "max_steps": -3,
+      "raw": {
+        "closing": "fim",
+        "common_mistakes": [
+          "erro"
+        ],
+        "prerequisites": [
+          "pre1"
+        ],
+        "safety": [
+          "cuidado"
+        ],
+        "steps": [
+          {
+            "end": 1,
+            "objective": "via objective",
+            "start": 0
+          }
+        ],
+        "tools": [
+          "tool1"
+        ]
+      },
+      "understanding": {
+        "audience": "devs",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f",
+            "start": 0.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [
+          "base"
+        ],
+        "subject": "s",
+        "summary": "sumção✓",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "range() arg 3 must not be zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f172",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understanding",
+      "language": "en",
+      "raw": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "video understanding returned no usable summary or events"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f173",
+    "entrada": {
+      "funcao": "tcejbo_nosj_revocer",
+      "text": "{\"lista\": [1, 2, 3, }"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tcejbo_nosj_revocer'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f174",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f",
+            "start": true
+          }
+        ],
+        "language": "en",
+        "subject": "S",
+        "summary": "Sum"
+      },
+      "schema": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido:"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f175",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "build_document",
+      "max_steps": -3,
+      "raw": {
+        "overview": "  ",
+        "steps": [
+          {
+            "end": 1,
+            "instruction": "título próprio",
+            "start": 0,
+            "title": "Título do passo"
+          }
+        ]
+      },
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f",
+            "start": 0.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "s",
+        "summary": "resumo base",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "range() arg 3 must not be zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f176",
+    "entrada": {
+      "funcao": "entropy entropy",
+      "values": [
+        256,
+        300
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'entropy entropy'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f177",
+    "entrada": {
+      "raw": {
+        "available": false,
+        "dimension_scores": {
+          "clarity": "85%"
+        },
+        "overall_score": "7.5ção✓",
+        "summary": "s",
+        "verdict": "repair"
+      },
+      "schema": "ReviewReport"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f178",
+    "entrada": {
+      "funcao": "PLAIN_EVIDENCE",
+      "text": "curto"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PLAIN_EVIDENCE'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f179",
+    "entrada": {
+      "dense_step": 2.0,
+      "duration": 10.0,
+      "end": 20.0,
+      "funcao": "candidate_times_r1",
+      "limit": -6,
+      "padding": -0.5,
+      "start": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f180",
+    "entrada": {
+      "funcao": "normalize_schema_payloadção✓",
+      "raw": {
+        "audience": "devs",
+        "goal": "meta",
+        "overview": "visão geral",
+        "steps": [],
+        "title": "T"
+      },
+      "schema": "DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_schema_payloadção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f181",
+    "entrada": {
+      "events": [
+        {
+          "end": 9.0,
+          "fact": "único evento",
+          "start": 7.0
+        }
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f182",
+    "entrada": {
+      "funcao": "normalize_understanding_payload",
+      "raw": {
+        "events": [
+          {
+            "end": "NAN",
+            "start": "1e309"
+          }
+        ],
+        "language": "pt",
+        "safety": {
+          "obj": "desconhecido"
+        },
+        "security_and_safety_notes": [
+          "x"
+        ],
+        "subject": "s",
+        "summary": "m"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "events": [
+            {
+              "end": "nan",
+              "start": "inf"
+            }
+          ],
+          "language": "pt",
+          "prerequisites": [],
+          "safety": [
+            {
+              "obj": "desconhecido"
+            },
+            "x"
+          ],
+          "subject": "s",
+          "summary": "m",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f183",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "right": "2"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta left"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f184",
+    "entrada": {
+      "draft": {
+        "overview": "Oção✓",
+        "prerequisites": "não é lista",
+        "steps": [
+          {
+            "caption": "",
+            "details": [],
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": "T"
+      },
+      "funcao": "all_text"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "DocumentDraft.prerequisites must be an array"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f185",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "left": " ",
+      "right": "00"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "dHash values must be non-empty and equally sized"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f186",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "right": "deadbeee"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta left"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f187",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "overall": "NONE",
+        "scores": {},
+        "verdict": "pass"
+      },
+      "schema": "ReviewReportção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: ReviewReportção✓"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f188",
+    "entrada": {
+      "duration": -10.5,
+      "funcao": "bounded_time bounded_time",
+      "timestamp": -1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'bounded_time bounded_time'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f189",
+    "entrada": {
+      "funcao": "has_cjk",
+      "text": -124
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "text precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f190",
+    "entrada": {
+      "funcao": " ",
+      "left": "1",
+      "right": "2"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f191",
+    "entrada": {
+      "funcao": "HAMMING_DISTANCE",
+      "left": "1",
+      "right": "2"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'HAMMING_DISTANCE'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f192",
+    "entrada": {
+      "draft": {
+        "closing": "",
+        "common_mistakes": [],
+        "overview": "O",
+        "prerequisites": [],
+        "safety": [],
+        "steps": [
+          {
+            "caption": "",
+            "details": [],
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": "T",
+        "tools": []
+      },
+      "funcao": "txet_lla"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'txet_lla'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f193",
+    "entrada": {
+      "duration": 8.0,
+      "funcao": "normalize_understanding",
+      "language": "auto",
+      "raw": {
+        "events": [
+          {
+            "fact": "f1",
+            "start": 0
+          },
+          {
+            "end": 0.5,
+            "fact": "f0",
+            "start": 0
+          },
+          {
+            "fact": "f2",
+            "start": 1
+          }
+        ],
+        "language": "zh-CN",
+        "summary": "sção✓"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "general audience",
+          "events": [
+            {
+              "end": 0.5,
+              "fact": "f0",
+              "start": 0.0
+            },
+            {
+              "end": 8.0,
+              "fact": "f1",
+              "start": 0.0
+            },
+            {
+              "end": 8.0,
+              "fact": "f2",
+              "start": 1.0
+            }
+          ],
+          "language": "zh-CN",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "sção✓",
+          "summary": "sção✓",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f194",
+    "entrada": {
+      "funcao": "tcaf_naelc",
+      "value": "a-b_c.d/e"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'tcaf_naelc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f195",
+    "entrada": {
+      "events": [
+        {
+          "end": 1.0,
+          "fact": "x",
+          "start": 0.0
+        },
+        {
+          "end": 1.0,
+          "fact": "x",
+          "start": 0.0
+        },
+        {
+          "end": 1.0,
+          "fact": "x",
+          "start": 0.0
+        }
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f196",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "funcao": "",
+      "limit": 1,
+      "radius": 2.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f197",
+    "entrada": {
+      "draft": {
+        "closing": "Fim",
+        "overview": "O",
+        "steps": [
+          {
+            "caption": "C",
+            "details": [
+              "d1",
+              "d2"
+            ],
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": "T"
+      },
+      "funcao": "txet_lla"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'txet_lla'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f198",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "chave_desconhecida": 0
+      },
+      "schema": "DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "chave_desconhecida": 0
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f199",
+    "entrada": {
+      "funcao": "radilav",
+      "raw": "não é objeto",
+      "schema": "VideoUnderstanding"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'radilav'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f200",
+    "entrada": {
+      "funcao": "clean_fact",
+      "value": "instalação_de_pacotesção✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "instalação_de_pacotesção"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f201",
+    "entrada": {
+      "duration": 9.5,
+      "funcao": "normalize_understanding",
+      "language": "auto",
+      "raw": {
+        "events": [
+          {
+            "fact": "f1",
+            "start": 0
+          },
+          {
+            "end": 0.5,
+            "fact": "f0",
+            "start": 0
+          },
+          {
+            "fact": "f2",
+            "start": 1
+          }
+        ],
+        "language": "zh-CN",
+        "summary": "s"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "general audience",
+          "events": [
+            {
+              "end": 0.5,
+              "fact": "f0",
+              "start": 0.0
+            },
+            {
+              "end": 9.5,
+              "fact": "f1",
+              "start": 0.0
+            },
+            {
+              "end": 9.5,
+              "fact": "f2",
+              "start": 1.0
+            }
+          ],
+          "language": "zh-CN",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "s",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f202",
+    "entrada": {
+      "duration": 10.0,
+      "end": -0.5,
+      "funcao": "sample_window_times",
+      "limit": 6,
+      "start": 0.0,
+      "step": 0.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f203",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "end": 1.0,
+        "fact": "NEGATIVO",
+        "start": -0.5
+      },
+      "schema": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido:"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f204",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": "",
+      "schema": "DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": ""
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f205",
+    "entrada": {
+      "count": 1,
+      "duration": -5.0,
+      "funcao": "uniform_anchor_times"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "duration and anchor count must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f206",
+    "entrada": {
+      "funcao": "normalize_understanding_payload",
+      "raw": {
+        "audience": "开发者",
+        "events": [
+          {
+            "end": 10,
+            "fact": "打开终端",
+            "start": 0
+          },
+          {
+            "content": "安装依赖",
+            "end": 15,
+            "start": 5
+          }
+        ],
+        "language": "hz",
+        "subject": "主题"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "开发者",
+          "events": [
+            {
+              "end": 10.0,
+              "fact": "打开终端",
+              "start": 0.0
+            },
+            {
+              "end": 15.0,
+              "fact": "安装依赖",
+              "start": 5.0
+            }
+          ],
+          "language": "hz",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "主题",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f207",
+    "entrada": {
+      "dense_step": 0.0,
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "candidate_times_r1",
+      "limit": 5,
+      "padding": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta start"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f208",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "end": 1.5,
+        "fact": "视频 中文 ünïcødé ✅",
+        "start": 0.0
+      },
+      "schema": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido:"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f209",
+    "entrada": {
+      "funcao": "has_cjk",
+      "text": "MIX 你好"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": true
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f210",
+    "entrada": {
+      "center": 1.0,
+      "duration": 10.0,
+      "fine_step": 2.0,
+      "funcao": "candidate_times_r2",
+      "limit": 11,
+      "radius": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.0,
+          2.0,
+          4.0,
+          6.0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f211",
+    "entrada": {
+      "funcao": "ecnedive_nialp",
+      "text": "{\"events\": [], \"summary\": \"x\"}"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ecnedive_nialp'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f212",
+    "entrada": {
+      "funcao": "",
+      "hash_distance": 0,
+      "histogram_threshold": 1.0,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 20.0,
+        "contrast": 10.0,
+        "dark_clip": 0.5,
+        "dhash": "0000000000000000",
+        "edge_density": 0.9,
+        "entropy": 1.0,
+        "height": 480,
+        "histogram": [
+          0.9,
+          0.1
+        ],
+        "laplacian_variance": 1.0,
+        "reject_reasons": [
+          "dark"
+        ],
+        "score": 0.1,
+        "width": 640
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f213",
+    "entrada": {
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "sample_window_times",
+      "limit": 100,
+      "start": 2.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          3.0,
+          4.0,
+          5.0,
+          6.0,
+          7.0,
+          8.0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f214",
+    "entrada": {
+      "funcao": "coerce_score coerce_score",
+      "maximum": 10.0,
+      "value": 6.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'coerce_score coerce_score'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f215",
+    "entrada": {
+      "funcao": "deduplicate_events"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta events"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f216",
+    "entrada": {
+      "funcao": "daolyap_amehcs_ezilamron",
+      "raw": {
+        "extra": "x",
+        "reason": "ok",
+        "relevance": 0.5,
+        "selected_id": "c1",
+        "step_id": 1,
+        "target_id": "t1"
+      },
+      "schema": "CandidateReview"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'daolyap_amehcs_ezilamron'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f217",
+    "entrada": {
+      "duration": 4.0,
+      "funcao": "NORMALIZE_UNDERSTANDING",
+      "language": "auto",
+      "raw": {
+        "events": [
+          {
+            "description": "via alias",
+            "end_time": 999,
+            "start_time": -3
+          }
+        ],
+        "summary": "s"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'NORMALIZE_UNDERSTANDING'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f218",
+    "entrada": {
+      "funcao": "txet_euqinu",
+      "values": [
+        "",
+        "",
+        "  ",
+        "   "
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'txet_euqinu'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f219",
+    "entrada": {
+      "duration": 10.0,
+      "end": 10.0,
+      "funcao": "sample_window_times",
+      "limit": 5,
+      "start": 1.5,
+      "step": -1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "sampling step and limit must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f220",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understanding",
+      "language": " ",
+      "raw": {
+        "events": [
+          "não é dict",
+          42,
+          null
+        ],
+        "summary": ""
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "video understanding returned no usable summary or events"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f221",
+    "entrada": {
+      "funcao": "JSON_PAYLOAD",
+      "text": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'JSON_PAYLOAD'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f222",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "histogram_threshold": 0.94,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.8
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": -1
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": false
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f223",
+    "entrada": {
+      "raw": "não é dict",
+      "schema": "DocumentPlan"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f224",
+    "entrada": {
+      "funcao": "json_payload",
+      "text": "sioped e }}5.2 :\"b\"{ :\"odahnina\"{ setna otxet"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "response contains no recoverable JSON fields"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f225",
+    "entrada": {
+      "funcao": "",
+      "text": "  {\"espacos\":   :  valor  \"v\"}  "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f226",
+    "entrada": {
+      "funcao": "",
+      "language": null
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f227",
+    "entrada": {
+      "center": 9.9,
+      "duration": 11.5,
+      "fine_step": 0.5,
+      "funcao": "candidate_times_r2",
+      "limit": 10,
+      "radius": 1.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          8.9,
+          9.4,
+          9.9,
+          10.4,
+          10.9
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f228",
+    "entrada": {
+      "duration": 1.5,
+      "funcao": "build_document",
+      "max_steps": 3,
+      "raw": {
+        "closing": "fim",
+        "common_mistakes": [
+          "erro"
+        ],
+        "prerequisites": [
+          "pre1"
+        ],
+        "safety": [
+          "cuidado"
+        ],
+        "steps": [
+          {
+            "end": 1,
+            "objective": "via objective",
+            "start": 0
+          }
+        ],
+        "tools": [
+          "tool1"
+        ]
+      },
+      "understanding": {
+        "audience": "devs",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f",
+            "start": 0.0
+          }
+        ],
+        "language": " ",
+        "prerequisites": [],
+        "safety": [
+          "base"
+        ],
+        "subject": "s",
+        "summary": "sum",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "language is required"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f229",
+    "entrada": {
+      "duration": 10.0,
+      "funcao": "build_document",
+      "max_steps": -3,
+      "raw": {
+        "overview": "Visão geral",
+        "steps": [],
+        "title": "Doc"
+      },
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f1",
+            "start": 0.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "assunto",
+        "summary": "resumo",
+        "tools": [],
+        "uncertainties": [
+          0
+        ],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "VideoUnderstanding.uncertainties[0] must be a string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f230",
+    "entrada": {
+      "draft": {
+        "overview": "O",
+        "steps": [
+          {
+            "caption": "",
+            "details": [],
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": "T"
+      },
+      "extra": "DESCONHECIDO",
+      "funcao": "all_text"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "T\nO\n\nS\nI\n"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f231",
+    "entrada": {
+      "count": 1,
+      "duration": -553.5,
+      "funcao": "uniform_anchor_times"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "duration and anchor count must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f232",
+    "entrada": {
+      "funcao": " ",
+      "value": "emoji 🎬✨ teste"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f233",
+    "entrada": {
+      "events": [
+        {
+          "end": 5.0,
+          "fact": "editar arquivo",
+          "start": 0.0
+        },
+        {
+          "end": 5.5,
+          "fact": "Editar  arquivo!!",
+          "start": 0.2
+        },
+        {
+          "end": 12.0,
+          "fact": "salvar alterações",
+          "start": 10.0
+        }
+      ],
+      "funcao": "stneve_etacilpuded"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'stneve_etacilpuded'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f234",
+    "entrada": {
+      "funcao": "validar",
+      "raw": {
+        "overview": "visão",
+        "steps": [
+          {
+            "details": [
+              123
+            ],
+            "id": 1,
+            "instruction": "ins",
+            "title": "P"
+          }
+        ],
+        "title": "T"
+      },
+      "schema": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido:"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f235",
+    "entrada": {
+      "funcao": "",
+      "language": "zh"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f236",
+    "entrada": {
+      "funcao": "daolyap_gnidnatsrednu_ezilamron",
+      "raw": {
+        "events": [
+          {
+            "description": "corte",
+            "end_time": "2m",
+            "start_time": "00:01:30"
+          }
+        ],
+        "language": "pt",
+        "subject": "s",
+        "summary": "M"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'daolyap_gnidnatsrednu_ezilamron'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f237",
+    "entrada": {
+      "funcao": "entropy",
+      "values": [
+        16,
+        31,
+        32,
+        47,
+        48,
+        63,
+        64,
+        79,
+        80,
+        95,
+        96,
+        111,
+        112,
+        127,
+        128,
+        143,
+        144,
+        159,
+        160,
+        175,
+        176,
+        191,
+        192,
+        207,
+        208,
+        223,
+        224,
+        239,
+        240,
+        255,
+        16
+      ]
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.9743967590308844
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f238",
+    "entrada": {
+      "funcao": "ecnatsid_gnimmah",
+      "left": "deadbeef",
+      "right": "deadbeee"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ecnatsid_gnimmah'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f239",
+    "entrada": {
+      "funcao": "recover_json_object"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta text"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f240",
+    "entrada": {
+      "duration": 6.0,
+      "funcao": "",
+      "max_steps": 3,
+      "raw": {
+        "steps": [
+          {
+            "end": null,
+            "instruction": "sem tempos válidos",
+            "start": "ruim"
+          }
+        ]
+      },
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 3.0,
+            "fact": "f",
+            "start": 2.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "s",
+        "summary": "sum",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f241",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "fine_step": 0.5,
+      "funcao": "candidate_times_r2",
+      "limit": 1,
+      "radius": -1.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "fine sampling radius must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f242",
+    "entrada": {
+      "funcao": "has_cjk",
+      "text": 460
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "text precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f243",
+    "entrada": {
+      "funcao": "ENTROPY",
+      "values": [
+        0,
+        1,
+        2
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'ENTROPY'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f244",
+    "entrada": {
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "step_window",
+      "padding": 0.0,
+      "start": 20.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f245",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "left": "0x10"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta right"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f246",
+    "entrada": {
+      "funcao": "",
+      "text": "prefixo {\"x\": [true, null]} suffixo"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f247",
+    "entrada": {
+      "funcao": "HAS_CJK",
+      "text": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'HAS_CJK'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f248",
+    "entrada": {
+      "funcao": "coerce_scoreção✓",
+      "maximum": 7.5,
+      "value": "irrelevant"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'coerce_scoreção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f249",
+    "entrada": {
+      "funcao": "RECOVER_JSON_OBJECT",
+      "text": "{\"a\": 1, \"b\": {\"c\": [1,2]}, \"d\": true"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'RECOVER_JSON_OBJECT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f250",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "funcao": "fine_sample_timesção✓",
+      "limit": 10,
+      "radius": 2.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'fine_sample_timesção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f251",
+    "entrada": {
+      "events": [
+        {
+          "end": 110.0,
+          "fact": "总结内容",
+          "start": 100.0
+        },
+        {
+          "end": 108.0,
+          "fact": "总结 内容",
+          "start": 100.5
+        }
+      ],
+      "funcao": "deduplicate_eventsção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'deduplicate_eventsção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f252",
+    "entrada": {
+      "language": "zh_TW"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f253",
+    "entrada": {
+      "duration": 10.0,
+      "end": 8.0,
+      "funcao": "sample_window_times",
+      "limit": 1000,
+      "start": -2.5,
+      "step": 1.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f254",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "",
+      "raw": {}
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f255",
+    "entrada": {
+      "raw": {
+        "language": "ja",
+        "safety_notes": [
+          "注意"
+        ],
+        "subject": "s",
+        "summary": "m",
+        "uncertainties_or_ambiguities": "不明"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f256",
+    "entrada": {
+      "funcao": "validar",
+      "schema": "VideoUnderstanding"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta raw"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f257",
+    "entrada": {
+      "center": 1.5,
+      "duration": 10.0,
+      "fine_step": 2.0,
+      "funcao": "candidate_times_r2",
+      "limit": 10,
+      "radius": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.0,
+          2.0,
+          4.0,
+          6.0,
+          6.5
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f258",
+    "entrada": {
+      "center": 4.5,
+      "duration": 10.0,
+      "fine_step": 1.5,
+      "funcao": "candidate_times_r2",
+      "limit": 2,
+      "radius": 2.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.5,
+          6.5
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f259",
+    "entrada": {
+      "center": -3.0,
+      "duration": -0.5,
+      "funcao": "fine_sample_times",
+      "limit": 5,
+      "radius": 2.0,
+      "step": 1.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid step window"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f260",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "hash_distance": 0,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 20.0,
+        "contrast": 10.0,
+        "dark_clip": 0.5,
+        "dhash": "0000000000000000",
+        "edge_density": 0.9,
+        "entropy": 1.0,
+        "height": 480,
+        "histogram": [
+          0.9,
+          0.1
+        ],
+        "laplacian_variance": 1.0,
+        "reject_reasons": [
+          "dark"
+        ],
+        "score": 0.1,
+        "width": 640
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": false
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f261",
+    "entrada": {
+      "funcao": "hamming_distance",
+      "left": "0x_10",
+      "right": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "dHash values must be non-empty and equally sized"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f262",
+    "entrada": {
+      "draft": {
+        "overview": "O",
+        "steps": [
+          {
+            "caption": "",
+            "details": [],
+            "id": 1,
+            "instruction": "I",
+            "title": "S"
+          }
+        ],
+        "title": ""
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f263",
+    "entrada": {
+      "funcao": "UNIQUE_TEXT",
+      "values": [
+        "日本語",
+        "にほんご",
+        "日本語 "
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'UNIQUE_TEXT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f264",
+    "entrada": {
+      "text": "  {\"espacos\":   :  valor  \"v\"}  "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f265",
+    "entrada": {
+      "funcao": "",
+      "values": [
+        0,
+        1,
+        2,
+        3
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f266",
+    "entrada": {
+      "funcao": "HAS_CJK",
+      "text": "必要的工具"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'HAS_CJK'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f267",
+    "entrada": {
+      "funcao": "json_payload",
+      "text": "prefixo {\"x\": [true, null]} suffixoção✓"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "x": [
+            true,
+            null
+          ]
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f268",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "fine_step": 0.0,
+      "funcao": "candidate_times_r2",
+      "limit": 1,
+      "radius": 2.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "sampling step and limit must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f269",
+    "entrada": {
+      "funcao": "normalize_schema_payload normalize_schema_payload",
+      "raw": {
+        "desconhecido": true
+      },
+      "schema": "DocumentDraft"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_schema_payload normalize_schema_payload'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f270",
+    "entrada": {
+      "funcao": "normalize_schema_payload",
+      "raw": {
+        "overall": 9.5,
+        "scores": {
+          "a": 0.5
+        },
+        "verdict": "best_effort"
+      },
+      "schema": "tropeRweiveR"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "schema desconhecido: tropeRweiveR"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f271",
+    "entrada": {
+      "funcao": "HAS_CJK",
+      "text": "぀ ぀"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'HAS_CJK'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f272",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "left": {
+        "bright_clip": 0.5,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.5,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "extra": "campo desconhecido",
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "QualityMetrics.__init__() got an unexpected keyword argument 'extra'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f273",
+    "entrada": {
+      "funcao": "",
+      "raw": {
+        "language": 42,
+        "subject": "S",
+        "summary": "Sum"
+      },
+      "schema": "VideoUnderstanding"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f274",
+    "entrada": {
+      "center": 5.0,
+      "duration": 10.0,
+      "funcao": "fine_sample_times",
+      "limit": -5,
+      "radius": 0.0,
+      "step": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "fine sampling radius must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f275",
+    "entrada": {
+      "events": [
+        {
+          "end": 3.0,
+          "fact": "abc def",
+          "start": 0.0
+        },
+        {
+          "end": 3.2,
+          "fact": "abc def ghi",
+          "start": 0.9
+        },
+        {
+          "end": 2.5,
+          "fact": "abc def ghi jkl",
+          "start": 0.1
+        }
+      ],
+      "funcao": "stneve_etacilpuded"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'stneve_etacilpuded'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f276",
+    "entrada": {
+      "funcao": "recover_json_object",
+      "text": "não tem chaves aquição✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "response contains no JSON object"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f277",
+    "entrada": {
+      "duration": 10.0,
+      "funcao": "bounded_time bounded_time",
+      "timestamp": -1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'bounded_time bounded_time'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f278",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "hash_distance": 1,
+      "histogram_threshold": 1.0,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 20.0,
+        "contrast": 10.0,
+        "dark_clip": 0.5,
+        "dhash": "0000000000000000",
+        "edge_density": 0.9,
+        "entropy": 1.0,
+        "height": 480,
+        "histogram": [
+          0.9,
+          0.1
+        ],
+        "laplacian_variance": 1.0,
+        "reject_reasons": [
+          "dark"
+        ],
+        "score": 0.1,
+        "width": 640
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": false
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f279",
+    "entrada": {
+      "funcao": "",
+      "values": [
+        "日本語",
+        "にほんご",
+        "日本語 "
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f280",
+    "entrada": {
+      "funcao": "",
+      "left": "0x_10",
+      "right": "0x_11"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f281",
+    "entrada": {
+      "funcao": "normalize_understanding_payload",
+      "raw": {
+        "language": "pt",
+        "subject": "s",
+        "summary": "m"
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "language": "pt",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "s",
+          "summary": "m",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f282",
+    "entrada": {
+      "funcao": "clean_fact",
+      "value": "a-b_c.d/e a-b_c.d/e"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "ab_cdeab_cde"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f283",
+    "entrada": {
+      "count": 3,
+      "duration": 9.5,
+      "funcao": "uniform_anchor_times"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.0,
+          4.75,
+          9.499
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f284",
+    "entrada": {
+      "dense_step": 2.5,
+      "duration": 10.0,
+      "end": 9.0,
+      "funcao": " ",
+      "limit": 3,
+      "padding": 0.0,
+      "start": 1.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f285",
+    "entrada": {
+      "funcao": "bounded_time",
+      "timestamp": 0.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta duration"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f286",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": -0.4,
+        "entropy": 4.0,
+        "extra": "campo desconhecido",
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "QualityMetrics.__init__() got an unexpected keyword argument 'extra'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f287",
+    "entrada": {
+      "duration": 10.0,
+      "funcao": "build_document",
+      "max_steps": -3,
+      "raw": {
+        "overview": "Visão geral",
+        "steps": [
+          {
+            "end": 2,
+            "instruction": "Passo um",
+            "start": 0
+          },
+          {
+            "end": 5,
+            "instruction": "Passo dois",
+            "start": 2
+          }
+        ],
+        "title": "Doc"
+      },
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f1",
+            "start": 0.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [
+          0
+        ],
+        "safety": [],
+        "subject": "assunto",
+        "summary": "resumo",
+        "tools": [
+          0
+        ],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "TypeError",
+      "mensagem": "VideoUnderstanding.prerequisites[0] must be a string"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f288",
+    "entrada": {
+      "duration": 10.0,
+      "funcao": "normalize_understanding normalize_understanding",
+      "language": "auto",
+      "raw": {
+        "summary": "enilepip od atelpmoc omeD"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_understanding normalize_understanding'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f289",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "BUILD_DOCUMENT",
+      "max_steps": 664,
+      "raw": {
+        "steps": [
+          {
+            "end": 1,
+            "instruction": "i1",
+            "start": 0
+          }
+        ],
+        "title": "  "
+      },
+      "understanding": {
+        "audience": "geral",
+        "events": [
+          {
+            "end": 1.0,
+            "fact": "f",
+            "start": 0.0
+          }
+        ],
+        "language": "en",
+        "prerequisites": [],
+        "safety": [],
+        "subject": "fallback subject",
+        "summary": "sum",
+        "tools": [],
+        "uncertainties": [],
+        "visible_terms": []
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'BUILD_DOCUMENT'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f290",
+    "entrada": {
+      "funcao": "entropyção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'entropyção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f291",
+    "entrada": {
+      "events": [
+        {
+          "end": 2,
+          "fact": "Click the ﬁle menu",
+          "start": 1
+        },
+        {
+          "end": 3,
+          "fact": "click the file menu",
+          "start": 1.5
+        },
+        {
+          "end": 2,
+          "fact": "Straße öffnen",
+          "start": 1
+        },
+        {
+          "end": 2.5,
+          "fact": " ",
+          "start": 1.2
+        },
+        {
+          "end": 6,
+          "fact": "b",
+          "start": 5
+        },
+        {
+          "end": 6,
+          "fact": "a",
+          "start": 5
+        }
+      ],
+      "funcao": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f292",
+    "entrada": {
+      "funcao": "entropy",
+      "values": [
+        0
+      ]
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 0.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f293",
+    "entrada": {
+      "duration": 5.0,
+      "funcao": "normalize_understandingção✓",
+      "language": "en",
+      "raw": {
+        "events": [
+          {
+            "end": null,
+            "fact": "nan time",
+            "start": "abc"
+          },
+          {
+            "end": null,
+            "fact": "nan time",
+            "start": "abc"
+          }
+        ],
+        "summary": ""
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'normalize_understandingção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f294",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "hash_distance": 8,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "ffff",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          1.0
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      },
+      "right": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 500.5,
+        "dark_clip": 0.0,
+        "dhash": "ff00",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          1.0
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 114.5,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": true
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f295",
+    "entrada": {
+      "raw": "não é dict",
+      "schema": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f296",
+    "entrada": {
+      "funcao": "entropyção✓",
+      "values": [
+        16,
+        31,
+        32,
+        47,
+        48,
+        63,
+        64,
+        79,
+        80,
+        95,
+        96,
+        111,
+        112,
+        127,
+        128,
+        143,
+        144,
+        159,
+        160,
+        175,
+        176,
+        191,
+        192,
+        207,
+        208,
+        223,
+        224,
+        239,
+        240,
+        255
+      ]
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'entropyção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f297",
+    "entrada": {
+      "duration": 4.0,
+      "funcao": "normalize_understanding",
+      "language": "auto",
+      "raw": {
+        "events": [
+          {
+            "description": "via alias",
+            "end_time": 999,
+            "start_time": -3
+          }
+        ],
+        "summary": ""
+      }
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": {
+          "audience": "general audience",
+          "events": [
+            {
+              "end": 4.0,
+              "fact": "via alias",
+              "start": 0.0
+            }
+          ],
+          "language": "en",
+          "prerequisites": [],
+          "safety": [],
+          "subject": "via alias",
+          "summary": "via alias",
+          "tools": [],
+          "uncertainties": [],
+          "visible_terms": []
+        }
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f298",
+    "entrada": {
+      "funcao": "are_near_duplicates",
+      "hash_distance": -1,
+      "left": {
+        "bright_clip": 0.0,
+        "brightness": 100.0,
+        "contrast": 50.0,
+        "dark_clip": 0.0,
+        "dhash": "deadbeefdeadbeef",
+        "edge_density": 0.1,
+        "entropy": 4.0,
+        "height": 1080,
+        "histogram": [
+          0.1,
+          0.9
+        ],
+        "laplacian_variance": 10.0,
+        "reject_reasons": [],
+        "score": 0.9,
+        "width": 1920
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "falta right"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f299",
+    "entrada": {
+      "funcao": "",
+      "raw": {
+        "language": "pt",
+        "prerequisites": "python básico",
+        "subject": "s",
+        "summary": "m"
+      }
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f300",
+    "entrada": {
+      "events": [
+        {
+          "end": 2.0,
+          "fact": "a",
+          "start": 0.0
+        },
+        {
+          "end": 7.0,
+          "fact": "a",
+          "start": 5.0
+        }
+      ],
+      "funcao": "deduplicate_eventsção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'deduplicate_eventsção✓'"
+    },
+    "efeitos": []
+  }
+]

@@ -116,6 +116,9 @@ pub fn ambiente_do_gateway(cfg: &ConfigDesktop) -> Vec<(String, String)> {
             vars.push(("ZYLOS_COMPUTADOR_TOKEN".to_string(), token.clone()));
         }
     }
+    if cfg.celular {
+        vars.push(("ZYLOS_CELULAR".to_string(), "1".to_string()));
+    }
     vars
 }
 
@@ -488,6 +491,8 @@ pub fn run() {
             comandos::estado_gateway,
             comandos::status,
             comandos::reiniciar_gateway,
+            comandos::definir_celular,
+            comandos::aprovar_pr,
             comandos::abrir_pasta_logs,
             comandos::abrir_pasta_dados,
             comandos::config_desktop,
@@ -556,5 +561,21 @@ mod tests {
         assert!(s.contains(r#""desktop":true"#));
         let sem = script_inicial("http://x", None);
         assert!(sem.contains(r#""token":null"#));
+    }
+
+    #[test]
+    fn chave_do_celular_liga_a_porta_no_gateway_embutido() {
+        let tem = |c: &ConfigDesktop| {
+            ambiente_do_gateway(c)
+                .iter()
+                .any(|(k, v)| k == "ZYLOS_CELULAR" && v == "1")
+        };
+        let mut cfg = ConfigDesktop::default();
+        assert!(!tem(&cfg), "desligada de fábrica");
+        cfg.celular = true;
+        assert!(tem(&cfg));
+        // Configuração antiga (sem o campo) continua lendo, desligada.
+        let velha: ConfigDesktop = serde_json::from_str(r#"{"porta": 3917}"#).unwrap();
+        assert!(!velha.celular);
     }
 }

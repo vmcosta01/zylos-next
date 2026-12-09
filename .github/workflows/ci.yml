@@ -5,6 +5,12 @@ on:
     branches: [ "main", "master" ]
   pull_request:
     branches: [ "main", "master" ]
+  # Os jobs de macOS saíram dos PRs e da fila de merge (Victor, 2026-12-08): os runners de
+  # macOS ficavam horas na fila e cancelavam lotes. Eles rodam uma vez por dia sobre o
+  # master, em runner hospedado do GitHub (nunca no PC), e quando alguém pedir à mão.
+  schedule:
+    - cron: "0 9 * * *"
+  workflow_dispatch:
 
 # Um push novo no mesmo PR cancela a rodada anterior do PR (como no desktop-e2e.yml): com
 # várias conversas abrindo PRs ao mesmo tempo, rodadas velhas seguravam a fila por horas.
@@ -120,6 +126,39 @@ jobs:
         with:
           name: avaliacao-rag
           path: target/avaliacao-rag-*.json
+
+  ocr-celular:
+    # F29 D2: a medida das 20 telas do celular com o OCR local (ocrs 0.14, modelos .onnx de
+    # ~12 MB guardados em cache e conferidos pelo SHA-256). Só a árvore acha 14 de 20; com o
+    # OCR precisa achar 19 ou mais e 3 a mais que a árvore. Sem modelo, falha.
+    name: OCR do celular
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      ZYLOS_OCR_MODELOS: ${{ github.workspace }}/.modelos-ocr
+      ZYLOS_EXIGIR_OCR: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ocr-celular
+      - uses: actions/cache@v4
+        with:
+          path: .modelos-ocr
+          key: modelos-ocrs-a917b23d-86c145c2
+      - name: Baixar e conferir os modelos do OCR
+        run: |
+          mkdir -p .modelos-ocr && cd .modelos-ocr
+          for m in text-detection text-recognition; do
+            [ -f "$m.onnx" ] || curl -fsSL --retry 5 -o "$m.onnx" "https://ocrs-models.s3-accelerate.amazonaws.com/$m.onnx"
+          done
+          sha256sum -c - <<'SOMAS'
+          a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe  text-detection.onnx
+          86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5  text-recognition.onnx
+          SOMAS
+      - run: cargo test --release -p zylos-ferramentas --features ocr --test localizacao_telas -- --nocapture
+        timeout-minutes: 30
 
   rag-windows:
     # F22 no Windows: tract, tokenizers (onig) e sqlite-vec compilam com MSVC e o modelo
@@ -367,7 +406,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","macos-latest"]' || '["ubuntu-latest"]') }}
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
@@ -402,7 +441,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     env:
@@ -457,11 +496,18 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - name: Liberar disco do runner
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost \
+            /usr/local/.ghcup /opt/microsoft /opt/google /usr/share/swift /usr/local/share/powershell /usr/local/julia*
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
           df -h /
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
       - name: Generate code coverage
+        # Sem debuginfo nem incremental: o workspace cresceu e o disco do runner acabava.
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "0"
+          CARGO_PROFILE_TEST_DEBUG: "0"
+          CARGO_INCREMENTAL: "0"
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info --exclude zylos-desktop-app
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@v4
@@ -480,11 +526,11 @@ jobs:
       - run: cargo deny check licenses advisories bans sources
 
   msrv:
-    name: MSRV Check (Rust 1.82)
+    name: MSRV Check (Rust 1.95)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.82.0
+      - uses: dtolnay/rust-toolchain@1.95.0
       - uses: Swatinem/rust-cache@v2
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
@@ -498,8 +544,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS: o menu da aplicação (19.B11) só compila lá.
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # macOS: o menu da aplicação (19.B11) só compila lá; roda só no agendamento diário.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_INCREMENTAL: 0

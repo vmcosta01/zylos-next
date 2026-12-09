@@ -1,0 +1,2783 @@
+[
+  {
+    "id": "f001",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_w": 640,
+      "texto": "[{\"label\": \"gato\", \"bbox_2d\": [10, 20, 500, 600]}]"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "img_h precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f002",
+    "entrada": {
+      "factor": -733,
+      "funcao": "smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": 1000,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "factor must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f003",
+    "entrada": {
+      "funcao": "smart_resize",
+      "max_pixels": 262144,
+      "min_pixels": 1048576,
+      "width": 640
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "height precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f004",
+    "entrada": {
+      "funcao": "SMART_RESIZE",
+      "height": 20,
+      "max_pixels": 262144,
+      "min_pixels": 262144,
+      "width": 5000
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'SMART_RESIZE'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f005",
+    "entrada": {
+      "funcao": "format_timestampção✓",
+      "max_seconds": 75.0,
+      "seconds": 76.75
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'format_timestampção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f006",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 1.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 292.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          3
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f007",
+    "entrada": {
+      "funcao": "gnidnuorg_esrap",
+      "img_h": 480,
+      "img_w": 640,
+      "texto": "{\"RESULTS\": \"NÃO É LISTA\"}"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'gnidnuorg_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f008",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 949,
+      "max_pixels": 4096,
+      "min_pixels": 1024,
+      "width": 100000
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          32,
+          128
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f009",
+    "entrada": {
+      "funcao": "gnidnuorg_esrap",
+      "img_h": 480,
+      "img_w": 640
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'gnidnuorg_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f010",
+    "entrada": {
+      "bbox": [
+        125,
+        375,
+        625,
+        875,
+        125
+      ],
+      "funcao": "",
+      "img_h": 77,
+      "img_w": 333
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f011",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": -12
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": -12.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f012",
+    "entrada": {
+      "budget": "large large",
+      "funcao": "budget_to_pixels",
+      "tipo": "video"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 262144
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f013",
+    "entrada": {
+      "funcao": "",
+      "valor": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f014",
+    "entrada": {
+      "funcao": "DESCONHECIDA"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'DESCONHECIDA'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f015",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": -711.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f016",
+    "entrada": {
+      "bbox": [
+        0,
+        0,
+        1000,
+        1000
+      ],
+      "img_w": 1920
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f017",
+    "entrada": {
+      "factor": 14,
+      "funcao": "smart_resize smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": 1001,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'smart_resize smart_resize'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f018",
+    "entrada": {
+      "img_h": 0,
+      "img_w": 640,
+      "texto": "{\"detections\": [{\"object\": \"pessoa\", \"box\": [100.7, 200, 300, 400.2]}]}"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f019",
+    "entrada": {
+      "duration": 60.0,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "default_fps precisa ser número"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f020",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": -640,
+      "texto": "[]"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f021",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 1.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          3
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f022",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 777,
+      "max_pixels": 81920,
+      "min_pixels": 81920,
+      "width": -149
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "math domain error"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f023",
+    "entrada": {
+      "funcao": "parse_timeção✓",
+      "valor": "12.3s"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_timeção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f024",
+    "entrada": {
+      "budget": "enorme",
+      "funcao": "BUDGET_TO_PIXELS",
+      "tipo": "video"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'BUDGET_TO_PIXELS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f025",
+    "entrada": {
+      "factor": 14,
+      "funcao": "eziser_trams",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": 1000,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'eziser_trams'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f026",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": 641,
+      "texto": "{\"detections\": [{\"object\": \"pessoa\", \"box\": [100.7, 200, 300, 400.2]}]}"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              100,
+              200,
+              300,
+              400
+            ],
+            "bbox_pixel": [
+              64,
+              96,
+              192,
+              192
+            ],
+            "label": "pessoa"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f027",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": 6400,
+      "texto": "[{\"label\": \"gato\", \"bbox_2d\": [10, 20, 500, 600]}]"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              10,
+              20,
+              500,
+              600
+            ],
+            "bbox_pixel": [
+              64,
+              10,
+              3200,
+              288
+            ],
+            "label": "gato"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f028",
+    "entrada": {
+      "funcao": "parse_timeção✓",
+      "valor": 3.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_timeção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f029",
+    "entrada": {
+      "funcao": "parse_time parse_time",
+      "valor": "12.3s"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_time parse_time'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f030",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 1080,
+      "max_pixels": 1048576,
+      "min_pixels": -262145,
+      "width": 1920
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          768,
+          1344
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f031",
+    "entrada": {
+      "budget": "NORMAL",
+      "funcao": "BUDGET_TO_PIXELS",
+      "tipo": "imagem"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'BUDGET_TO_PIXELS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f032",
+    "entrada": {
+      "funcao": " ",
+      "img_h": 0,
+      "img_w": 640,
+      "texto": "nada aqui"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f033",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 1920,
+      "max_pixels": 2097152,
+      "min_pixels": 262144,
+      "width": 26
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          4416,
+          64
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f034",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 480,
+      "max_pixels": 2621440,
+      "min_pixels": 1048576,
+      "width": 640
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          896,
+          1184
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f035",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 10,
+      "max_pixels": 262144,
+      "min_pixels": 262144,
+      "width": 0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ZeroDivisionError",
+      "mensagem": "division by zero"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f036",
+    "entrada": {
+      "bbox": [
+        1,
+        2,
+        3
+      ],
+      "funcao": "norm_to_pixel",
+      "img_h": 0,
+      "img_w": 100
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "not enough values to unpack (expected 4, got 3)"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f037",
+    "entrada": {
+      "default_fps": -2.5,
+      "duration": 10.0,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 8,
+      "native_fps": 0.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "min_frames precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f038",
+    "entrada": {
+      "budget": "small",
+      "funcao": "BUDGET_TO_PIXELS",
+      "tipo": "audio"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'BUDGET_TO_PIXELS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f039",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 20,
+      "max_pixels": 262144,
+      "min_pixels": 262143,
+      "width": 5000
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          32,
+          8064
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f040",
+    "entrada": {
+      "funcao": "format_timestamp",
+      "max_seconds": -9.5,
+      "seconds": 0.04
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "0.0s"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f041",
+    "entrada": {
+      "bbox": [
+        5,
+        5,
+        15
+      ],
+      "funcao": "norm_to_pixel",
+      "img_h": 100,
+      "img_w": 100
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "not enough values to unpack (expected 4, got 3)"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f042",
+    "entrada": {
+      "funcao": "PARSE_GROUNDING",
+      "img_h": 480,
+      "img_w": -641,
+      "texto": "{\"results\": \"não é lista\"}"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_GROUNDING'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f043",
+    "entrada": {
+      "funcao": "smart_resize",
+      "max_pixels": 1000,
+      "min_pixels": 1024,
+      "width": 512
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "height precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f044",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 4800,
+      "img_w": 641,
+      "texto": "[{\"label\": \"gato\", \"bbox_2d\": [10, 20, 500, 600]}]"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              10,
+              20,
+              500,
+              600
+            ],
+            "bbox_pixel": [
+              6,
+              96,
+              320,
+              2880
+            ],
+            "label": "gato"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f045",
+    "entrada": {
+      "funcao": "format_timestamp",
+      "max_seconds": -3999.5,
+      "seconds": 3599.45
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "3599.4s"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f046",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 5000,
+      "max_pixels": 1048576,
+      "min_pixels": 262143,
+      "width": 20
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          8096,
+          64
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f047",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 1080,
+      "max_pixels": -1,
+      "min_pixels": 262144,
+      "width": 1920
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          384,
+          672
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f048",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": 1
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 1.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f049",
+    "entrada": {
+      "funcao": " ",
+      "valor": "abc"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f050",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": -481,
+      "img_w": 0,
+      "texto": "{\"detections\": [{\"object\": \"pessoa\", \"box\": [100.7, 200, 300, 400.2]}]}"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              100,
+              200,
+              300,
+              400
+            ],
+            "bbox_pixel": [
+              0,
+              -96,
+              0,
+              -192
+            ],
+            "label": "pessoa"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f051",
+    "entrada": {
+      "bbox": [],
+      "funcao": "norm_to_pixel",
+      "img_w": 100
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "img_h precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f052",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 0.0,
+      "funcao": "COMPUTE_DYNAMIC_FPS",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'COMPUTE_DYNAMIC_FPS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f053",
+    "entrada": {
+      "bbox": [
+        5,
+        5,
+        15,
+        15
+      ],
+      "funcao": "norm_to_pixel norm_to_pixel",
+      "img_h": 100,
+      "img_w": 100
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'norm_to_pixel norm_to_pixel'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f054",
+    "entrada": {
+      "funcao": "parse_grounding parse_grounding",
+      "img_h": 480,
+      "img_w": 640,
+      "texto": "```json\n[{\"name\": \"carro\", \"bbox\": [0, 0, 1000, 1000]}, {\"label\": \"x\", \"bbox\": [1, 2]}]\n```"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_grounding parse_grounding'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f055",
+    "entrada": {
+      "funcao": "format_timestamp",
+      "max_seconds": 74.5,
+      "seconds": 75.25
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "1:15.2"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f056",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": -1080,
+      "max_pixels": 1048576,
+      "min_pixels": 262144,
+      "width": 1920
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "math domain error"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f057",
+    "entrada": {
+      "budget": "small small",
+      "funcao": "budget_to_pixels",
+      "tipo": "IMAGEM"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "tipo precisa ser imagem ou video"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f058",
+    "entrada": {
+      "funcao": "FORMAT_TIMESTAMP",
+      "max_seconds": 30.0,
+      "seconds": 12.34
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'FORMAT_TIMESTAMP'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f059",
+    "entrada": {
+      "bbox": [
+        -1,
+        2,
+        3
+      ],
+      "funcao": "norm_to_pixel",
+      "img_h": 100
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "img_w precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f060",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 5000,
+      "max_pixels": -1,
+      "min_pixels": 262144,
+      "width": 20
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          8064,
+          32
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f061",
+    "entrada": {
+      "valor": "90"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f062",
+    "entrada": {
+      "funcao": "SMART_RESIZE",
+      "height": 1920,
+      "max_pixels": 2097152,
+      "min_pixels": 262144,
+      "width": 1080
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'SMART_RESIZE'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f063",
+    "entrada": {
+      "funcao": "format_timestamp format_timestamp",
+      "max_seconds": 30.0,
+      "seconds": -0.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'format_timestamp format_timestamp'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f064",
+    "entrada": {
+      "funcao": "PARSE_TIME",
+      "valor": "abc"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_TIME'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f065",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": -778,
+      "max_pixels": 81920,
+      "min_pixels": 81920,
+      "width": 332
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "math domain error"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f066",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": 5.0
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f067",
+    "entrada": {
+      "default_fps": 0.5,
+      "duration": 0.0,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 65,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.5,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f068",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": -480,
+      "max_pixels": 262144,
+      "min_pixels": 1,
+      "width": 640
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          32,
+          640
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f069",
+    "entrada": {
+      "funcao": "emit_esrap",
+      "valor": "1:30"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'emit_esrap'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f070",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 673.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 768,
+      "min_frames": 2,
+      "native_fps": 29.97
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          1.1403118040089086,
+          768
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f071",
+    "entrada": {
+      "funcao": "parse_time parse_time",
+      "valor": 3.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_time parse_time'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f072",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 0.0,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 0,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          0
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f073",
+    "entrada": {
+      "funcao": "parse_timeção✓",
+      "valor": 12
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_timeção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f074",
+    "entrada": {
+      "funcao": "pmatsemit_tamrof",
+      "max_seconds": 4000.0,
+      "seconds": 3599.95
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'pmatsemit_tamrof'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f075",
+    "entrada": {
+      "funcao": "PARSE_TIME",
+      "valor": 3.5
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_TIME'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f076",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 60.0,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 811.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          1.0666666666666669,
+          64
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f077",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 1921,
+      "max_pixels": 2097152,
+      "min_pixels": 262144,
+      "width": 1080
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          1920,
+          1088
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f078",
+    "entrada": {
+      "factor": 0,
+      "funcao": "smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "min_pixels precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f079",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 60.0,
+      "funcao": "COMPUTE_DYNAMIC_FPS",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'COMPUTE_DYNAMIC_FPS'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f080",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": 640
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "texto precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f081",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": -5000,
+      "max_pixels": 1048576,
+      "min_pixels": 262144,
+      "width": 20
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "math domain error"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f082",
+    "entrada": {
+      "bbox": [
+        0,
+        0,
+        1000,
+        1000
+      ],
+      "funcao": "NORM_TO_PIXEL",
+      "img_h": 457,
+      "img_w": 1920
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'NORM_TO_PIXEL'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f083",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 60.0,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 957,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          120
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f084",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 1920,
+      "max_pixels": -2097153,
+      "min_pixels": 262144,
+      "width": 1080
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          672,
+          384
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f085",
+    "entrada": {
+      "factor": 0,
+      "funcao": "smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": -1,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "factor must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f086",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 1920,
+      "max_pixels": 2097152,
+      "min_pixels": 262144,
+      "width": 10800
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          608,
+          3424
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f087",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 0,
+      "img_w": 640,
+      "texto": " "
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f088",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 1920,
+      "max_pixels": 2097152,
+      "min_pixels": 262144
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "width precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f089",
+    "entrada": {
+      "factor": 14,
+      "funcao": "smart_resize",
+      "height": -301,
+      "max_pixels": 50000,
+      "min_pixels": 1000,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          14,
+          406
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f090",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": "4:3:2:1"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid timestamp: '4:3:2:1'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f091",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": "cba"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "could not convert string to float: 'cba'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f092",
+    "entrada": {
+      "default_fps": 3.5,
+      "duration": 1.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 24.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          3.3333333333333335,
+          5
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f093",
+    "entrada": {
+      "factor": 0,
+      "funcao": "smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": 1000,
+      "width": -400
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "factor must be positive"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f094",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 1.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 23.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          3
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f095",
+    "entrada": {
+      "funcao": "format_timestampção✓",
+      "seconds": 12.34
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'format_timestampção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f096",
+    "entrada": {
+      "funcao": "parse_time"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": null
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f097",
+    "entrada": {
+      "funcao": "format_timestamp",
+      "max_seconds": -0.5,
+      "seconds": 59.96
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "60.0s"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f098",
+    "entrada": {
+      "default_fps": -2.5,
+      "duration": 0.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          4.0,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f099",
+    "entrada": {
+      "budget": "large",
+      "funcao": "budget_to_pixels budget_to_pixels",
+      "tipo": "video"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'budget_to_pixels budget_to_pixels'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f100",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": -1,
+      "texto": "[{\"label\": \"gato\", \"bbox_2d\": [10, 20, 500, 600]}]"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              10,
+              20,
+              500,
+              600
+            ],
+            "bbox_pixel": [
+              0,
+              10,
+              0,
+              288
+            ],
+            "label": "gato"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f101",
+    "entrada": {
+      "budget": "large",
+      "funcao": "budget_to_pixels"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "tipo precisa ser texto"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f102",
+    "entrada": {
+      "budget": "small",
+      "funcao": "budget_to_pixels",
+      "tipo": "audioção✓"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "tipo precisa ser imagem ou video"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f103",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 0.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 30.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          4.0,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f104",
+    "entrada": {
+      "funcao": " "
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f105",
+    "entrada": {
+      "valor": "12.3s"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f106",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": -481,
+      "img_w": 640,
+      "texto": "nada aqui"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f107",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": "abc abc"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "could not convert string to float: 'abc abc'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f108",
+    "entrada": {
+      "funcao": "parse_timeção✓",
+      "valor": false
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_timeção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f109",
+    "entrada": {
+      "funcao": "",
+      "height": 480,
+      "max_pixels": 262144,
+      "min_pixels": 1048576,
+      "width": 640
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f110",
+    "entrada": {
+      "funcao": "parse_time parse_time",
+      "valor": "5.30:20:1"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_time parse_time'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f111",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 480,
+      "max_pixels": 1,
+      "min_pixels": 1048576,
+      "width": 640
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          864,
+          1152
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f112",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 0.1,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 1,
+      "min_frames": 2,
+      "native_fps": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          10.0,
+          1
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f113",
+    "entrada": {
+      "funcao": " ",
+      "max_seconds": 100.0,
+      "seconds": -1.75
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f114",
+    "entrada": {
+      "factor": 1,
+      "funcao": "smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": 1000,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          193,
+          258
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f115",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": "1:02:03.5 1:02:03.5"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "invalid timestamp: '1:02:03.5 1:02:03.5'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f116",
+    "entrada": {
+      "bbox": [
+        5,
+        5,
+        15,
+        15,
+        15
+      ],
+      "funcao": "norm_to_pixel",
+      "img_h": 100,
+      "img_w": 100
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "too many values to unpack (expected 4)"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f117",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": -0.6000000000000001,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": -64,
+      "min_frames": 2,
+      "native_fps": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          2.0,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f118",
+    "entrada": {
+      "img_h": 480,
+      "img_w": -723,
+      "texto": "```json\n[{\"name\": \"carro\", \"bbox\": [0, 0, 1000, 1000]}, {\"label\": \"x\", \"bbox\": [1, 2]}]\n```"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f119",
+    "entrada": {
+      "default_fps": 1.5,
+      "duration": 1.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": -3,
+      "native_fps": 24.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          1.3333333333333333,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f120",
+    "entrada": {
+      "default_fps": -0.5,
+      "duration": 3600.5,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 768,
+      "min_frames": 2,
+      "native_fps": 29.47
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          0.0005554784057769754,
+          2
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f121",
+    "entrada": {
+      "budget": "normal",
+      "funcao": "slexip_ot_tegdub",
+      "tipo": "imagem"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'slexip_ot_tegdub'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f122",
+    "entrada": {
+      "default_fps": 2.0,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 5.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "duration precisa ser número"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f123",
+    "entrada": {
+      "budget": "llams",
+      "funcao": " ",
+      "tipo": "imagem"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f124",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": 388,
+      "texto": "<ref>gato</ref><box>(10,20),(500,600)</box><ref>cão</ref><box>( 1 , 2 ),( 3 , 4 )</box><box>(5,6),(7,8)</box>"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              10,
+              20,
+              500,
+              600
+            ],
+            "bbox_pixel": [
+              4,
+              10,
+              194,
+              288
+            ],
+            "label": "gato"
+          },
+          {
+            "bbox_normalized": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "bbox_pixel": [
+              0,
+              1,
+              1,
+              2
+            ],
+            "label": "cão"
+          },
+          {
+            "bbox_normalized": [
+              5,
+              6,
+              7,
+              8
+            ],
+            "bbox_pixel": [
+              2,
+              3,
+              3,
+              4
+            ],
+            "label": "cão"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f125",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 10,
+      "max_pixels": -1,
+      "min_pixels": 262144,
+      "width": 10
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          512,
+          512
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f126",
+    "entrada": {
+      "funcao": "parse_time",
+      "valor": "ABC"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "ValueError",
+      "mensagem": "could not convert string to float: 'ABC'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f127",
+    "entrada": {
+      "funcao": "format_timestamp",
+      "max_seconds": 120.0,
+      "seconds": -60.46
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "-2:59.5"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f128",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 10,
+      "max_pixels": 262144,
+      "min_pixels": 0,
+      "width": 486
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          32,
+          480
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f129",
+    "entrada": {
+      "budget": "small",
+      "funcao": "budget_to_pixels",
+      "tipo": "megami"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "tipo precisa ser imagem ou video"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f130",
+    "entrada": {
+      "bbox": [
+        0,
+        0,
+        1000,
+        1000
+      ],
+      "img_h": 10800,
+      "img_w": 1920
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f131",
+    "entrada": {
+      "funcao": "",
+      "height": 10,
+      "max_pixels": 262144,
+      "min_pixels": 262144,
+      "width": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f132",
+    "entrada": {
+      "funcao": "format_timestamp",
+      "max_seconds": 10.0,
+      "seconds": -0.5
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "-0.5s"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f133",
+    "entrada": {
+      "bbox": [
+        125,
+        375,
+        625,
+        875
+      ],
+      "funcao": "norm_to_pixel",
+      "img_h": -559,
+      "img_w": 333
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          42,
+          -210,
+          208,
+          -489
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f134",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": 1000,
+      "width": -1
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          288,
+          32
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f135",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 512,
+      "max_pixels": 999,
+      "min_pixels": 1024,
+      "width": 5120
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          32,
+          32
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f136",
+    "entrada": {
+      "max_seconds": 10.0,
+      "seconds": 0.04
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f137",
+    "entrada": {
+      "funcao": "PARSE_TIME",
+      "valor": null
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'PARSE_TIME'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f138",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 777,
+      "max_pixels": -81920,
+      "min_pixels": 81920,
+      "width": 333
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          416,
+          160
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f139",
+    "entrada": {
+      "default_fps": 3.5,
+      "duration": 0.1,
+      "funcao": "compute_dynamic_fps",
+      "max_frames": -65,
+      "min_frames": 2,
+      "native_fps": 5.0
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          10.0,
+          1
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f140",
+    "entrada": {
+      "funcao": "budget_to_pixels",
+      "tipo": "audio"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "tipo precisa ser imagem ou video"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f141",
+    "entrada": {
+      "funcao": "pmatsemit_tamrof",
+      "max_seconds": 121.5,
+      "seconds": 59.96
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'pmatsemit_tamrof'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f142",
+    "entrada": {
+      "funcao": "smart_resize",
+      "height": 4999,
+      "max_pixels": 1048576,
+      "min_pixels": 262144,
+      "width": 20
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          8096,
+          64
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f143",
+    "entrada": {
+      "funcao": "parse_timeção✓",
+      "valor": " 4:05 s  4:05 s"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_timeção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f144",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 1,
+      "img_w": 640,
+      "texto": "[{\"label\": \"gato\", \"bbox_2d\": [10, 20, 500, 600]}]"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              10,
+              20,
+              500,
+              600
+            ],
+            "bbox_pixel": [
+              6,
+              0,
+              320,
+              1
+            ],
+            "label": "gato"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f145",
+    "entrada": {
+      "factor": 0,
+      "funcao": "smart_resize",
+      "height": 300,
+      "max_pixels": 50000,
+      "min_pixels": 1000
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "width precisa ser inteiro"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f146",
+    "entrada": {
+      "budget": "small",
+      "funcao": "",
+      "tipo": "imagem"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f147",
+    "entrada": {
+      "funcao": "format_timestamp",
+      "max_seconds": -62.5,
+      "seconds": 3599.95
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": "3599.9s"
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f148",
+    "entrada": {
+      "funcao": "",
+      "height": 1920,
+      "max_pixels": 2097152,
+      "min_pixels": 262144,
+      "width": 1080
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f149",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": 6400,
+      "texto": "{\"RESULTS\": \"NÃO É LISTA\"}"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": []
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f150",
+    "entrada": {
+      "bbox": [
+        125,
+        375,
+        625,
+        875
+      ],
+      "funcao": "norm_to_pixel",
+      "img_h": 77,
+      "img_w": 332
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          42,
+          29,
+          208,
+          67
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f151",
+    "entrada": {
+      "funcao": "",
+      "valor": "90"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ''"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f152",
+    "entrada": {
+      "funcao": "smart_resize smart_resize",
+      "height": 10,
+      "max_pixels": 262144,
+      "min_pixels": 262144,
+      "width": 10
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'smart_resize smart_resize'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f153",
+    "entrada": {
+      "funcao": "parse_grounding",
+      "img_h": 480,
+      "img_w": 639,
+      "texto": "{\"detections\": [{\"object\": \"pessoa\", \"box\": [100.7, 200, 300, 400.2]}]}"
+    },
+    "resultado": {
+      "tipo": "ok",
+      "valor": {
+        "resultado": [
+          {
+            "bbox_normalized": [
+              100,
+              200,
+              300,
+              400
+            ],
+            "bbox_pixel": [
+              64,
+              96,
+              192,
+              192
+            ],
+            "label": "pessoa"
+          }
+        ]
+      }
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f154",
+    "entrada": {
+      "funcao": "eziser_trams",
+      "height": 1,
+      "max_pixels": 4096,
+      "min_pixels": 1024,
+      "width": 100000
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'eziser_trams'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f155",
+    "entrada": {
+      "funcao": "smart_resize smart_resize",
+      "height": "300",
+      "max_pixels": -1,
+      "min_pixels": 1,
+      "width": 400
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'smart_resize smart_resize'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f156",
+    "entrada": {
+      "max_seconds": 4000.0,
+      "seconds": 3599.95
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f157",
+    "entrada": {
+      "funcao": "parse_timeção✓",
+      "valor": ""
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: 'parse_timeção✓'"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f158",
+    "entrada": {
+      "budget": "small small",
+      "funcao": "budget_to_pixels",
+      "tipo": "audio"
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "EntradaInvalidaError",
+      "mensagem": "tipo precisa ser imagem ou video"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f159",
+    "entrada": {
+      "funcao": " ",
+      "max_seconds": 4000.0,
+      "seconds": 3601.45
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: ' '"
+    },
+    "efeitos": []
+  },
+  {
+    "id": "f160",
+    "entrada": {
+      "default_fps": 2.0,
+      "duration": 1.5,
+      "max_frames": 64,
+      "min_frames": 2,
+      "native_fps": 24.0
+    },
+    "resultado": {
+      "tipo": "erro",
+      "erro": "FuncaoDesconhecidaError",
+      "mensagem": "função desconhecida: None"
+    },
+    "efeitos": []
+  }
+]

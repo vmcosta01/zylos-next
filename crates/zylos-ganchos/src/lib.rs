@@ -14,6 +14,7 @@
 
 pub mod aprovacoes;
 pub mod config;
+pub mod diagnostico;
 pub mod rodar;
 
 use std::path::{Path, PathBuf};
@@ -49,9 +50,15 @@ pub struct Entrada {
     pub caminho: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tarefa: Option<String>,
+    /// A mensagem da pessoa, em `enviar_mensagem`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mensagem: Option<String>,
     /// Quantas vezes seguidas um `fim_turno` já mandou continuar.
     #[serde(skip_serializing_if = "is_zero")]
     pub vezes_continuou: u32,
+    /// As orientações da pessoa que acabaram de entrar na conversa (evento `orientacao`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub orientacoes: Vec<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -82,6 +89,8 @@ pub struct Resposta {
     pub continuar: Option<bool>,
     /// Atalho dos tipos modelo e verificador: `ok: false` = barrar (ou continuar, no fim).
     pub ok: Option<bool>,
+    /// Reescreve a mensagem (só em `enviar_mensagem`).
+    pub mensagem: Option<String>,
 }
 
 impl Resposta {
@@ -131,6 +140,7 @@ impl Resposta {
             || self.argumentos.is_some()
             || self.resultado.is_some()
             || self.contexto.is_some()
+            || self.mensagem.is_some()
     }
 
     fn quer_bloquear(&self) -> bool {
@@ -150,12 +160,13 @@ pub struct Resultado {
     pub contexto: Vec<String>,
     /// Motivo para continuar (`fim_turno`).
     pub continuar: Option<String>,
+    pub mensagem: Option<String>,
     pub avisos: Vec<String>,
     /// Nomes dos ganchos que rodaram.
     pub rodados: Vec<String>,
 }
 
-/// Os tipos que dependem do agente: `modelo` e `verificador`. Devolvem o texto da resposta
+/// Os tipos que dependem do agente: `modelo`, `verificador` e `wasm`. Devolvem o texto da resposta
 /// (que passa por [`Resposta::de_texto`]).
 #[async_trait]
 pub trait Avaliadores: Send + Sync {
@@ -163,11 +174,32 @@ pub trait Avaliadores: Send + Sync {
     async fn verificador(&self, g: &Gancho, entrada: &Entrada) -> Result<String, String>;
 }
 
+/// Quem roda os ganchos do tipo `wasm` (F41): o gerente de mods do crate `zylos-mods`. Chama o
+/// mod `g.modulo` com a entrada e devolve o texto JSON da resposta.
+#[async_trait]
+pub trait ExecutorWasm: Send + Sync {
+    async fn chamar(&self, g: &Gancho, entrada: &Entrada) -> Result<String, String>;
+}
+
 /// Os ganchos ativos de um agente.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Ganchos {
     ganchos: Vec<Gancho>,
     avaliadores: Option<Arc<dyn Avaliadores>>,
+    /// Quanto um `fim_turno` sem pausa pode segurar o turno (F39.52).
+    teto_fim_turno: std::time::Duration,
+    wasm: Option<Arc<dyn ExecutorWasm>>,
+}
+
+impl Default for Ganchos {
+    fn default() -> Self {
+        Ganchos {
+            ganchos: Vec::new(),
+            avaliadores: None,
+            teto_fim_turno: config::TETO_FIM_TURNO,
+            wasm: None,
+        }
+    }
 }
 
 impl std::fmt::Debug for Ganchos {
@@ -209,8 +241,14 @@ impl Ganchos {
     pub fn de(ganchos: Vec<Gancho>) -> Self {
         Ganchos {
             ganchos,
-            avaliadores: None,
+            ..Ganchos::default()
         }
+    }
+
+    /// Troca o teto do fim de turno (testes).
+    pub fn com_teto_fim_turno(mut self, d: std::time::Duration) -> Self {
+        self.teto_fim_turno = d;
+        self
     }
 
     /// Os ganchos aprovados destas fontes (a versão aprovada, não o arquivo atual), e avisos
@@ -246,7 +284,7 @@ impl Ganchos {
         (
             Ganchos {
                 ganchos,
-                avaliadores: None,
+                ..Ganchos::default()
             },
             avisos,
         )
@@ -269,6 +307,18 @@ impl Ganchos {
 
     pub fn com_avaliadores(mut self, a: Arc<dyn Avaliadores>) -> Self {
         self.avaliadores = Some(a);
+        self
+    }
+
+    /// Liga os ganchos do tipo `wasm` aos mods carregados (F41).
+    pub fn com_wasm(mut self, w: Arc<dyn ExecutorWasm>) -> Self {
+        self.wasm = Some(w);
+        self
+    }
+
+    /// Junta mais ganchos no fim da lista (os dos mods vêm depois dos do dono).
+    pub fn juntar(mut self, mais: Vec<Gancho>) -> Self {
+        self.ganchos.extend(mais);
         self
     }
 
@@ -301,14 +351,18 @@ impl Ganchos {
             let resp = match saida {
                 Saida::Resposta(x) => x,
                 Saida::Falhou(m) => {
+                    // F39.52: no fim do turno, falha nunca prende o agente (revisor fora do
+                    // ar, tempo esgotado): vira aviso e o turno termina.
+                    if ev == Evento::FimTurno {
+                        r.avisos.push(format!(
+                            "o gancho '{}' falhou no fim do turno ({m}); o turno terminou mesmo assim",
+                            g.nome
+                        ));
+                        continue;
+                    }
                     let m = format!("o gancho '{}' falhou: {m}", g.nome);
                     if g.bloqueia_se_falhar() {
-                        // No fim do turno, "barrar" é não deixar terminar.
-                        if ev == Evento::FimTurno {
-                            r.continuar = Some(m);
-                        } else {
-                            r.bloquear = Some(m);
-                        }
+                        r.bloquear = Some(m);
                         return r;
                     }
                     r.avisos.push(m);
@@ -374,12 +428,35 @@ impl Ganchos {
                     ));
                 }
             }
+            if let Some(t) = resp.mensagem {
+                if ev == Evento::EnviarMensagem {
+                    atual.mensagem = Some(t.clone());
+                    r.mensagem = Some(t);
+                } else {
+                    r.avisos.push(format!(
+                        "o gancho '{}' tentou reescrever a mensagem fora de enviar_mensagem",
+                        g.nome
+                    ));
+                }
+            }
         }
         r
     }
 
     async fn rodar_um(&self, g: &Gancho, entrada: &Entrada, pasta: Option<&Path>) -> Saida {
+        let efetivo = g.tempo_efetivo(self.teto_fim_turno);
+        let estourou = || Saida::Falhou(format!("passou de {} s", efetivo.as_secs()));
         let texto = match g.tipo {
+            Tipo::Comando if efetivo < g.tempo_limite() => {
+                return tokio::time::timeout(efetivo, rodar::rodar_comando(g, entrada, pasta))
+                    .await
+                    .unwrap_or_else(|_| estourou())
+            }
+            Tipo::Http if efetivo < g.tempo_limite() => {
+                return tokio::time::timeout(efetivo, rodar::rodar_http(g, entrada))
+                    .await
+                    .unwrap_or_else(|_| estourou())
+            }
             Tipo::Comando => return rodar::rodar_comando(g, entrada, pasta).await,
             Tipo::Http => return rodar::rodar_http(g, entrada).await,
             Tipo::Modelo | Tipo::Verificador => {
@@ -393,6 +470,17 @@ impl Ganchos {
                         a.verificador(g, entrada).await
                     }
                 };
+                match tokio::time::timeout(efetivo, f).await {
+                    Err(_) => return estourou(),
+                    Ok(Err(m)) => return Saida::Falhou(m),
+                    Ok(Ok(t)) => t,
+                }
+            }
+            Tipo::Wasm => {
+                let Some(w) = &self.wasm else {
+                    return Saida::Falhou("este agente não carregou mods".into());
+                };
+                let f = w.chamar(g, entrada);
                 match tokio::time::timeout(g.tempo_limite(), f).await {
                     Err(_) => {
                         return Saida::Falhou(format!("passou de {} s", g.tempo_limite().as_secs()))
@@ -403,6 +491,8 @@ impl Ganchos {
             }
         };
         match Resposta::de_texto(&texto) {
+            // Para wasm, um `{}` vale como "liberar" (o mod é código determinístico, não modelo).
+            Some(r) if g.tipo == Tipo::Wasm => Saida::Resposta(r),
             // Do modelo, só vale uma resposta que diz algo (um `{}` solto não libera).
             Some(r) if r.decide() => Saida::Resposta(r),
             Some(_) => Saida::Falhou("o modelo respondeu um JSON vazio".into()),
@@ -440,6 +530,7 @@ pub fn explicar(g: &Gancho) -> String {
             "um subagente verifica: \"{}\"",
             g.instrucao.as_deref().unwrap_or_default()
         ),
+        Tipo::Wasm => format!("roda o mod `{}`", g.modulo.as_deref().unwrap_or_default()),
     };
     let falha = if g.bloqueia_se_falhar() {
         "se a regra falhar, a ação é barrada"
@@ -466,6 +557,8 @@ mod tests {
             bot: None,
             tempo_limite_s: Some(5),
             se_falhar: None,
+            pausa: false,
+            modulo: None,
             fonte: "teste".into(),
         }
     }
@@ -499,6 +592,72 @@ mod tests {
         async fn verificador(&self, _: &Gancho, e: &Entrada) -> Result<String, String> {
             Ok(format!("{} {}", self.0, e.execucao_id))
         }
+    }
+
+    #[async_trait]
+    impl ExecutorWasm for Fixo {
+        async fn chamar(&self, _: &Gancho, _: &Entrada) -> Result<String, String> {
+            Ok(self.0.to_string())
+        }
+    }
+
+    #[tokio::test]
+    async fn wasm_vazio_libera() {
+        let mut gancho = g("w1", Evento::AntesFerramenta, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]).com_wasm(Arc::new(Fixo("{}")));
+        let entrada = entrada(Evento::AntesFerramenta);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.bloquear.is_none());
+        assert!(r.avisos.is_empty());
+        assert_eq!(r.rodados, vec!["w1"]);
+    }
+
+    #[tokio::test]
+    async fn wasm_bloqueia_em_antes_ferramenta() {
+        let mut gancho = g("w2", Evento::AntesFerramenta, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho])
+            .com_wasm(Arc::new(Fixo(r#"{"decisao":"bloquear","motivo":"x"}"#)));
+        let entrada = entrada(Evento::AntesFerramenta);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.bloquear.is_some());
+        assert!(r.bloquear.unwrap().contains("x"));
+    }
+
+    #[tokio::test]
+    async fn wasm_reescreve_mensagem_em_enviar_mensagem() {
+        let mut gancho = g("w3", Evento::EnviarMensagem, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]).com_wasm(Arc::new(Fixo(r#"{"mensagem":"nova"}"#)));
+        let mut entrada = entrada(Evento::EnviarMensagem);
+        entrada.mensagem = Some("original".into());
+        let r = ganchos.disparar(&entrada, None).await;
+        assert_eq!(r.mensagem, Some("nova".into()));
+        assert!(r.avisos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn wasm_reescreve_mensagem_fora_do_evento_gera_aviso() {
+        let mut gancho = g("w4", Evento::InicioTurno, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]).com_wasm(Arc::new(Fixo(r#"{"mensagem":"nova"}"#)));
+        let entrada = entrada(Evento::InicioTurno);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.mensagem.is_none());
+        assert_eq!(r.avisos.len(), 1);
+        assert!(r.avisos[0].contains("tentou reescrever a mensagem fora de enviar_mensagem"));
+    }
+
+    #[tokio::test]
+    async fn wasm_sem_avaliador_falha_e_bloqueia() {
+        let mut gancho = g("w5", Evento::AntesFerramenta, Tipo::Wasm);
+        gancho.modulo = Some("mod_teste".into());
+        let ganchos = Ganchos::de(vec![gancho]);
+        let entrada = entrada(Evento::AntesFerramenta);
+        let r = ganchos.disparar(&entrada, None).await;
+        assert!(r.bloquear.is_some());
+        assert!(r.bloquear.unwrap().contains("não carregou mods"));
     }
 
     #[test]
@@ -674,5 +833,76 @@ mod tests {
             assert_eq!(avisos.len(), 1);
             assert!(avisos[0].contains("não aprovados"));
         }
+    }
+
+    // F39.52: o fim do turno nunca prende o agente.
+    fn dormir_e(segundos: u32, depois: &str) -> String {
+        if cfg!(windows) {
+            format!("ping -n {} 127.0.0.1 > NUL & {depois}", segundos + 1)
+        } else {
+            format!("sleep {segundos}; {depois}")
+        }
+    }
+
+    #[tokio::test]
+    async fn fim_turno_que_trava_nao_prende_o_agente() {
+        let mut lento = cmd("revisor", Evento::FimTurno, &dormir_e(30, "echo"));
+        lento.tempo_limite_s = Some(600);
+        lento.se_falhar = Some(SeFalhar::Bloquear);
+        let gs = Ganchos::de(vec![lento]).com_teto_fim_turno(std::time::Duration::from_secs(1));
+        let t = std::time::Instant::now();
+        let r = gs.disparar(&entrada(Evento::FimTurno), None).await;
+        assert!(
+            t.elapsed() < std::time::Duration::from_secs(3),
+            "{:?}",
+            t.elapsed()
+        );
+        assert_eq!(r.continuar, None);
+        assert!(
+            r.avisos
+                .iter()
+                .any(|a| a.contains("falhou no fim do turno")),
+            "{:?}",
+            r.avisos
+        );
+    }
+
+    #[tokio::test]
+    async fn fim_turno_sem_revisor_conectado_segue() {
+        let gs = Ganchos::de(vec![g("v", Evento::FimTurno, Tipo::Verificador)]);
+        let r = gs.disparar(&entrada(Evento::FimTurno), None).await;
+        assert_eq!(r.continuar, None);
+        assert_eq!(r.avisos.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn fim_turno_com_pausa_espera_de_verdade() {
+        let resposta = if cfg!(windows) {
+            "echo {\"continuar\": true, \"motivo\": \"revisor pediu\"}".to_string()
+        } else {
+            "echo '{\"continuar\": true, \"motivo\": \"revisor pediu\"}'".to_string()
+        };
+        let mut p = cmd("pausa", Evento::FimTurno, &dormir_e(2, &resposta));
+        p.tempo_limite_s = Some(60);
+        p.pausa = true;
+        let gs = Ganchos::de(vec![p]).com_teto_fim_turno(std::time::Duration::from_secs(1));
+        let r = gs.disparar(&entrada(Evento::FimTurno), None).await;
+        assert!(
+            r.continuar
+                .as_deref()
+                .is_some_and(|c| c.contains("revisor pediu")),
+            "{:?} {:?}",
+            r.continuar,
+            r.avisos
+        );
+    }
+
+    #[test]
+    fn pausa_so_vale_no_fim_do_turno() {
+        let mut x = cmd("x", Evento::AntesFerramenta, "true");
+        x.pausa = true;
+        assert!(x.validar().unwrap_err().contains("pausa"));
+        x.evento = Evento::FimTurno;
+        assert!(x.validar().is_ok());
     }
 }

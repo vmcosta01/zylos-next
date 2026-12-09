@@ -1,0 +1,31 @@
+# Porte em Rust da skill `pptx_read.py` do Hermes Agent, como plugin do mundo
+# zylos:skill/skill. A gravação do original fica em
+# crates/zylos-assimilator/tests/fixtures/hermes_pptx_read/. Fora do workspace:
+# `cargo xtask plugins` compila para wasm32-unknown-unknown e grava o componente
+# em crates/zylos-sandbox/tests/plugins/hermes-pptx-read.wasm.
+[package]
+name = "zylos-plugin-hermes-pptx-read"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json = "1"
+quick-xml = "0.37"
+miniz_oxide = "0.8"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = "0.57"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+[workspace]

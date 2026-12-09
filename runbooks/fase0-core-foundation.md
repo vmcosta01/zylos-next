@@ -8,7 +8,7 @@ A Fase 0 estabelece a fundação do Zylos-Next v6: workspace Cargo funcional, ti
 
 ## Pré-requisitos
 
-- Rust 1.82+ (definido em `rust-toolchain.toml`)
+- Rust 1.95+ (definido em `rust-toolchain.toml`)
 - Cargo workspace virtual configurado em `Cargo.toml` raiz
 - Dependências base: `tokio 1.40`, `serde`, `thiserror`, `anyhow`, `tracing`
 - Ferramentas: `cargo-clippy`, `cargo-fmt`, `cargo-audit`, `cargo-tarpaulin`
@@ -19,7 +19,7 @@ A Fase 0 estabelece a fundação do Zylos-Next v6: workspace Cargo funcional, ti
 
 ```bash
 # Verificar toolchain
-rustup show active-toolchain  # Deve mostrar 1.82+
+rustup show active-toolchain  # Deve mostrar 1.95+
 
 # Build completo
 cargo build --workspace

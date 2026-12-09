@@ -242,6 +242,18 @@ pub fn create_bots_router_with_precos(
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
         .route("/provedores/:nome/modelos", get(get_modelos))
         .route("/modelos", get(crate::modelos_api::get_modelos_todos))
+        .route(
+            "/modelos/local/:provedor",
+            get(crate::modelo_local_api::get_estado),
+        )
+        .route(
+            "/modelos/local/:provedor/dormir",
+            post(crate::modelo_local_api::post_dormir),
+        )
+        .route(
+            "/modelos/local/:provedor/acordar",
+            post(crate::modelo_local_api::post_acordar),
+        )
         // F37.3: ver e aprovar ganchos pelo cockpit (só dono/admin da instalação).
         .route("/ganchos", get(crate::ganchos_api::get_ganchos))
         // F37.11: comandos com barra do usuário e do bot.
@@ -254,6 +266,17 @@ pub fn create_bots_router_with_precos(
         )
         .route("/ganchos/aprovar", post(crate::ganchos_api::post_aprovar))
         .route("/ganchos/remover", post(crate::ganchos_api::post_remover))
+        // F41: mods (lista, comandos com barra, status, ligar/desligar, modo seguro).
+        .route("/mods", get(crate::mods_api::get_mods))
+        .route("/mods/comandos", get(crate::mods_api::get_comandos))
+        .route(
+            "/mods/comandos/rodar",
+            post(crate::mods_api::post_rodar_comando),
+        )
+        .route("/mods/status", get(crate::mods_api::get_status))
+        .route("/mods/ligar", post(crate::mods_api::post_ligar))
+        .route("/mods/desligar", post(crate::mods_api::post_desligar))
+        .route("/mods/modo-seguro", post(crate::mods_api::post_modo_seguro))
         .with_state(BotsState {
             cfg: Arc::new(cfg),
             cliente: reqwest::Client::builder()

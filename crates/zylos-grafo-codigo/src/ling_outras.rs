@@ -42,25 +42,23 @@ fn ultimo_segmento(nome: &str) -> String {
 
 // ---------- Python ----------
 
-/// Retorna o nome da classe se o pai (ou avô imediato) for corpo de classe.
+/// Retorna o nome da classe se a definição (de que `node` é o nome) está no corpo de uma
+/// classe. Uma função definida dentro de outra função não é método, mesmo dentro de classe.
 fn dono_python(node: Node, texto: &str) -> Option<String> {
-    let mut pai = node.parent()?;
-    // function_definition está dentro de block, que está dentro de class_definition
-    while let Some(atual) = pai.parent() {
-        if pai.kind() == "class_definition" || atual.kind() == "class_definition" {
-            let classe = if pai.kind() == "class_definition" {
-                pai
-            } else {
-                atual
-            };
-            if let Some(n) = classe.child_by_field_name("name") {
-                return Some(texto_no(n, texto));
+    // `node` é o nome; o pai é a própria `function_definition`: a busca começa acima dela.
+    let mut atual = node.parent()?.parent()?;
+    loop {
+        match atual.kind() {
+            "function_definition" => return None,
+            "class_definition" => {
+                return atual
+                    .child_by_field_name("name")
+                    .map(|n| texto_no(n, texto));
             }
-            return None;
+            _ => {}
         }
-        pai = atual;
+        atual = atual.parent()?;
     }
-    None
 }
 
 pub(crate) fn extrair_python(texto: &str) -> Result<(Vec<SimboloCru>, Vec<UsoCru>), ErroGrafo> {
@@ -509,6 +507,19 @@ mod testes {
                 "U Conta None m=false Implementa 9",
                 "U validar Some(\"self\") m=true Chama 3",
                 "U registrar None m=false Chama 4",
+            ]
+        );
+    }
+
+    #[test]
+    fn python_funcao_aninhada_nao_e_metodo() {
+        let codigo = "class C:\n    def m(self):\n        def interna():\n            pass\n";
+        assert_eq!(
+            resumo(extrair_python(codigo)),
+            [
+                "S C Classe 1-4 None",
+                "S m Metodo 2-4 Some(\"C\")",
+                "S interna Funcao 3-4 None",
             ]
         );
     }

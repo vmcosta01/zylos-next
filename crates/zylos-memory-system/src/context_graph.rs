@@ -116,9 +116,8 @@ impl ContextGraph {
                     return None;
                 }
                 let mut vec = Vec::with_capacity(blob.len() / 4);
-                for chunk in blob.chunks_exact(4) {
-                    let bytes: [u8; 4] = chunk.try_into().ok()?;
-                    vec.push(f32::from_le_bytes(bytes));
+                for bytes in blob.as_chunks::<4>().0 {
+                    vec.push(f32::from_le_bytes(*bytes));
                 }
                 Some(vec)
             });

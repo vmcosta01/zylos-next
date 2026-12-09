@@ -248,6 +248,7 @@ pub async fn receber(
                 motivo: (!aprovar).then(|| format!("recusado no {canal}")),
                 quem: Some(eu.dono.clone()),
                 resposta: None,
+                valor_usd: None,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {
@@ -267,6 +268,7 @@ pub async fn receber(
                 motivo: None,
                 quem: Some(eu.dono.clone()),
                 resposta: Some(msg.to_string()),
+                valor_usd: None,
             };
             c.pendente = None;
             if decidir(st, &id, d).await.is_err() {
@@ -359,22 +361,43 @@ pub async fn receber(
             }]
         }
         EstadoExecucao::AguardandoResposta => {
-            let p = e
-                .pendentes
-                .iter()
-                .find(|c| c.nome == zylos_ferramentas::PERGUNTA);
-            let pergunta = p
-                .and_then(|c| c.argumentos["pergunta"].as_str())
-                .unwrap_or("Preciso de uma resposta.")
-                .to_string();
-            let opcoes = p
-                .and_then(|c| c.argumentos["opcoes"].as_array())
-                .map(|l| {
-                    l.iter()
-                        .filter_map(|o| o.as_str().map(str::to_string))
-                        .collect()
-                })
-                .unwrap_or_default();
+            use zylos_agente::pedidos::TipoPedido;
+            // F35.3: segredo não se digita num canal de mensagens (fica no histórico do
+            // Telegram); a pessoa abre o cockpit.
+            if let Some(p) = e.pedido.as_ref().filter(|p| p.tipo == TipoPedido::Segredo) {
+                return vec![texto(format!(
+                    "{}. Por segurança, digite o segredo no cockpit do zylos, não aqui.",
+                    p.titulo
+                ))];
+            }
+            let (pergunta, opcoes) = match e.pedido.as_ref() {
+                Some(p) if p.tipo != TipoPedido::Perguntar => (
+                    if p.detalhe.is_empty() {
+                        p.titulo.clone()
+                    } else {
+                        format!("{}: {}", p.titulo, p.detalhe)
+                    },
+                    p.opcoes.clone(),
+                ),
+                _ => {
+                    let p = e
+                        .pendentes
+                        .iter()
+                        .find(|c| c.nome == zylos_ferramentas::PERGUNTA);
+                    (
+                        p.and_then(|c| c.argumentos["pergunta"].as_str())
+                            .unwrap_or("Preciso de uma resposta.")
+                            .to_string(),
+                        p.and_then(|c| c.argumentos["opcoes"].as_array())
+                            .map(|l| {
+                                l.iter()
+                                    .filter_map(|o| o.as_str().map(str::to_string))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    )
+                }
+            };
             c.pendente = Some(Pendente::Pergunta(e.id.clone()));
             vec![Resposta::Pergunta {
                 texto: pergunta,
@@ -440,7 +463,10 @@ async fn orientar_pelo_canal(
         .execucoes
         .get(&id)
         .map(|e| e.value().clone())
-        .is_some_and(|e| e.orientar(&format!("{} (pelo {canal}): {texto}", eu.dono)));
+        .is_some_and(|e| {
+            e.orientar(&format!("{} (pelo {canal}): {texto}", eu.dono))
+                .is_some()
+        });
     if entregue {
         "Mandei a orientação; ela entra antes do próximo passo.".into()
     } else {
@@ -658,7 +684,7 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
         Resposta::PedidoPr { texto, numero, sha } => (
             texto.clone(),
             Some(json!({"inline_keyboard": [[
-                {"text": "Pode entrar", "callback_data": format!("prsim:{numero}:{}", &sha[..sha.len().min(12)])},
+                {"text": "Pode entrar", "callback_data": format!("prsim:{numero}:{sha}")},
                 {"text": "Agora não", "callback_data": format!("prnao:{numero}")}
             ]]})),
         ),
@@ -851,12 +877,13 @@ enum BotaoPr {
     Nao { numero: u64 },
 }
 
-/// `prsim:<numero>:<sha12>` ou `prnao:<numero>`.
+/// `prsim:<numero>:<sha completo>` ou `prnao:<numero>`. O commit vai inteiro (cabe nos 64
+/// bytes do `callback_data`): com um prefixo, um commit forjado com o mesmo começo herdaria o sim.
 fn botao_pr(dado: &str) -> Option<BotaoPr> {
     if let Some(resto) = dado.strip_prefix("prsim:") {
         let (n, sha) = resto.split_once(':')?;
         let numero = n.parse().ok()?;
-        (sha.len() >= 7 && sha.chars().all(|c| c.is_ascii_hexdigit())).then(|| BotaoPr::Sim {
+        (sha.len() == 40 && sha.chars().all(|c| c.is_ascii_hexdigit())).then(|| BotaoPr::Sim {
             numero,
             sha: sha.to_string(),
         })
@@ -1042,11 +1069,17 @@ mod tests {
     #[test]
     fn botoes_da_fila_de_prs() {
         assert_eq!(
-            botao_pr("prsim:42:abcdef123456"),
+            botao_pr(&format!("prsim:42:{}", "a1".repeat(20))),
             Some(BotaoPr::Sim {
                 numero: 42,
-                sha: "abcdef123456".into()
+                sha: "a1".repeat(20)
             })
+        );
+        assert_eq!(botao_pr("prsim:42:abcdef123456"), None);
+        assert_eq!(botao_pr(&format!("prsim:42:{}a", "a1".repeat(20))), None);
+        assert_eq!(
+            botao_pr(&format!("prsim:42:{}g{}", "a".repeat(20), "a".repeat(19))),
+            None
         );
         assert_eq!(botao_pr("prnao:9"), Some(BotaoPr::Nao { numero: 9 }));
         assert_eq!(botao_pr("prsim:42:abc"), None);

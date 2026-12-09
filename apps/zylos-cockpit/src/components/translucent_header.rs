@@ -53,7 +53,10 @@ pub fn TranslucentHeader(
     active_tab: ReadSignal<Tab>,
     set_active_tab: WriteSignal<Tab>,
     open_palette: WriteSignal<bool>,
+    /// Celular: abre a lateral por cima da tela.
+    menu_celular: RwSignal<bool>,
 ) -> impl IntoView {
+    let _ = open_palette;
     // Contador do Inbox: refeito a cada evento de aprovação do SSE.
     let (pending, set_pending) = signal(0usize);
     let tick = crate::approvals_sync::use_approvals_tick();
@@ -114,10 +117,13 @@ pub fn TranslucentHeader(
             <div class="bottom-tabs-list" role="tablist" aria-label={crate::t!("Abas principais", "Main tabs")}>
                 <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending />
             </div>
-            // No celular não há Ctrl+K nem lateral: este botão abre a busca de áreas.
-            <button class="primary-tab" type="button" on:click=move |_| open_palette.set(true)>
-                <i class="ph ph-squares-four" aria-hidden="true"></i>
-                <span>{crate::t!("Áreas", "Areas")}</span>
+            // No celular a lateral fica escondida: este botão a abre por cima da tela, com as
+            // mesmas áreas, atalhos e busca da tela larga.
+            <button class="primary-tab" type="button" data-teste="menu-celular"
+                aria-expanded=move || menu_celular.get().to_string()
+                on:click=move |_| menu_celular.update(|m| *m = !*m)>
+                <i class="ph ph-list" aria-hidden="true"></i>
+                <span>{crate::t!("Menu", "Menu")}</span>
             </button>
         </nav>
     }

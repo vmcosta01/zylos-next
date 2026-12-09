@@ -150,9 +150,9 @@ impl ApprovalStore {
 
     /// Busca requisição por ID
     pub async fn get(&self, id: &str) -> Result<ApprovalRequest, ApprovalError> {
-        let row = sqlx::query_as::<_, ApprovalRequest>(&format!(
+        let row = sqlx::query_as::<_, ApprovalRequest>(sqlx::AssertSqlSafe(format!(
             "SELECT * FROM approval_requests WHERE id = ? AND {DO_TENANT}"
-        ))
+        )))
         .bind(id)
         .bind(&self.tenant)
         .bind(&self.tenant)
@@ -190,7 +190,7 @@ impl ApprovalStore {
     pub async fn list_pending(&self) -> Result<Vec<ApprovalRequest>, ApprovalError> {
         let now = self.agora().await?.to_rfc3339();
         let rows = sqlx::query_as::<_, ApprovalRequest>(
-            &format!("SELECT * FROM approval_requests WHERE status = 'pending' AND (expires_at IS NULL OR expires_at > ?) AND {DO_TENANT} ORDER BY created_at ASC")
+            sqlx::AssertSqlSafe(format!("SELECT * FROM approval_requests WHERE status = 'pending' AND (expires_at IS NULL OR expires_at > ?) AND {DO_TENANT} ORDER BY created_at ASC"))
         )
         .bind(&now)
         .bind(&self.tenant)
@@ -206,16 +206,18 @@ impl ApprovalStore {
         &self,
         hash: &str,
     ) -> Result<Vec<ApprovalRequest>, ApprovalError> {
-        Ok(sqlx::query_as::<_, ApprovalRequest>(&format!(
+        Ok(
+            sqlx::query_as::<_, ApprovalRequest>(sqlx::AssertSqlSafe(format!(
             "SELECT * FROM approval_requests WHERE status = 'pending' AND hash_equivalencia = ? \
              AND (expires_at IS NULL OR expires_at > ?) AND {DO_TENANT} ORDER BY created_at ASC"
-        ))
-        .bind(hash)
-        .bind(self.agora().await?.to_rfc3339())
-        .bind(&self.tenant)
-        .bind(&self.tenant)
-        .fetch_all(&self.pool)
-        .await?)
+        )))
+            .bind(hash)
+            .bind(self.agora().await?.to_rfc3339())
+            .bind(&self.tenant)
+            .bind(&self.tenant)
+            .fetch_all(&self.pool)
+            .await?,
+        )
     }
 
     /// Pendentes agrupados por hash de equivalência (F15.7): os grupos maiores
@@ -593,7 +595,7 @@ impl ApprovalStore {
         limit: i64,
     ) -> Result<Vec<ApprovalRequest>, ApprovalError> {
         let rows = sqlx::query_as::<_, ApprovalRequest>(
-            &format!("SELECT * FROM approval_requests WHERE receipt_json LIKE '%\"auto\":true%' AND {DO_TENANT} ORDER BY decided_at DESC LIMIT ?"),
+            sqlx::AssertSqlSafe(format!("SELECT * FROM approval_requests WHERE receipt_json LIKE '%\"auto\":true%' AND {DO_TENANT} ORDER BY decided_at DESC LIMIT ?")),
         )
         .bind(&self.tenant)
         .bind(&self.tenant)
@@ -664,9 +666,9 @@ impl ApprovalStore {
             if !existentes.iter().any(|c| c == coluna) {
                 // Dois processos migrando o mesmo banco ao mesmo tempo: o segundo
                 // acha a coluna já criada pelo primeiro, e isso não é erro.
-                if let Err(e) = sqlx::query(&format!(
+                if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(format!(
                     "ALTER TABLE approval_requests ADD COLUMN {coluna} {tipo}"
-                ))
+                )))
                 .execute(&self.pool)
                 .await
                 {
@@ -734,9 +736,9 @@ impl ApprovalStore {
                 .await?;
         for coluna in ["expira_em", "revogada_em", "revogada_por"] {
             if !colunas_regras.iter().any(|c| c == coluna) {
-                if let Err(e) = sqlx::query(&format!(
+                if let Err(e) = sqlx::query(sqlx::AssertSqlSafe(format!(
                     "ALTER TABLE approval_rules ADD COLUMN {coluna} TEXT"
-                ))
+                )))
                 .execute(&self.pool)
                 .await
                 {

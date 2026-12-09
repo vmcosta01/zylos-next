@@ -395,6 +395,105 @@ impl Observador for ExportadorOtlp {
     }
 }
 
+/// F40.2: uma fatia da trajetória crua de uma execução, para o otimizador do harness (laço da
+/// 34.18, F33/F36) ler o que de fato aconteceu, e não só a pontuação: passos por número, com o
+/// detalhe inteiro e o texto do resultado de cada ferramenta.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Fatia {
+    /// Primeiro passo (número, a partir de 1). Padrão: 1.
+    pub desde: Option<u32>,
+    /// Último passo, inclusive.
+    pub ate: Option<u32>,
+    /// Só passos deste tipo (`ferramenta`, `pensamento`, `verificacao`...).
+    pub tipo: Option<TipoPasso>,
+    /// Só chamadas desta ferramenta.
+    pub ferramenta: Option<String>,
+    /// Só chamadas que deram erro.
+    pub so_erros: bool,
+    /// Quantos passos no máximo (padrão 50, teto 200).
+    pub limite: Option<usize>,
+}
+
+/// Teto do texto de resultado por passo na fatia.
+const MAX_RESULTADO_FATIA: usize = 4_000;
+
+/// Os passos da fatia (ver [`Fatia`]), com `proximo` para pedir a seguinte e as assinaturas de
+/// falha da execução inteira (F40.1).
+pub fn eventos(e: &Execucao, f: &Fatia) -> Value {
+    let mut resultados: std::collections::HashMap<&str, String> = std::collections::HashMap::new();
+    let mut mascara =
+        zylos_egress::mascara::Mascara::nova(zylos_egress::varredura::Segredos::novo());
+    for m in &e.mensagens {
+        if let zylos_pensar::conversa::Mensagem::ResultadoFerramenta {
+            id_chamada, partes, ..
+        } = m
+        {
+            let t: String = partes
+                .iter()
+                .filter_map(|p| match p {
+                    zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                .chars()
+                .take(MAX_RESULTADO_FATIA)
+                .collect();
+            resultados.insert(id_chamada.as_str(), t);
+        }
+    }
+    let desde = f.desde.unwrap_or(1).max(1);
+    let limite = f.limite.unwrap_or(50).clamp(1, 200);
+    let filtrados = e.passos.iter().filter(|p| {
+        p.numero >= desde
+            && f.ate.is_none_or(|a| p.numero <= a)
+            && f.tipo.is_none_or(|t| p.tipo == t)
+            && f.ferramenta
+                .as_deref()
+                .is_none_or(|n| p.detalhe["nome"].as_str() == Some(n))
+            && (!f.so_erros || p.detalhe["erro"].as_bool() == Some(true))
+    });
+    let mut eventos = Vec::new();
+    let mut proximo = None;
+    for p in filtrados {
+        if eventos.len() == limite {
+            proximo = Some(p.numero);
+            break;
+        }
+        let mut v = json!({
+            "numero": p.numero,
+            "tipo": p.tipo,
+            "inicio": p.inicio,
+            "fim": p.fim,
+            "detalhe": p.detalhe,
+        });
+        if let Some(c) = p.custo_usd {
+            v["custo_usd"] = json!(c);
+        }
+        if let Some(u) = &p.uso {
+            v["uso"] = json!(u);
+        }
+        if let Some(r) = p.detalhe["id_chamada"]
+            .as_str()
+            .and_then(|id| resultados.get(id))
+        {
+            // Chaves, tokens e afins que a ferramenta leu não saem crus pela API.
+            v["resultado"] = json!(mascara.mascarar(r));
+        }
+        eventos.push(v);
+    }
+    json!({
+        "execucao_id": e.id,
+        "estado": e.estado,
+        "motivo_fim": e.motivo_fim,
+        "total_passos": e.passos.len(),
+        "proximo": proximo,
+        "assinaturas": crate::assinaturas::detectar(e),
+        "eventos": eventos,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -519,5 +618,69 @@ mod tests {
         assert_eq!(x.cabecalhos.len(), 2);
         assert_eq!(x.cabecalhos[1], ("x-y".to_string(), "2".to_string()));
         assert!(ExportadorOtlp::do_ambiente(&|_| None).is_none());
+    }
+
+    #[test]
+    fn fatia_filtra_pagina_e_traz_o_resultado() {
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "b".into(),
+            sistema: String::new(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+        });
+        for k in 0..5 {
+            let id = format!("c{k}");
+            let i = e.novo_passo(
+                TipoPasso::Ferramenta,
+                json!({"id_chamada": id, "nome": if k % 2 == 0 { "a.ler" } else { "b.gravar" }, "erro": k == 2}),
+            );
+            e.fechar_passo(i);
+            e.mensagens
+                .push(zylos_pensar::conversa::Mensagem::ResultadoFerramenta {
+                    id_chamada: id,
+                    partes: vec![zylos_pensar::conversa::Parte::texto(if k == 4 {
+                        "cpf 529.982.247-25".to_string()
+                    } else {
+                        format!("saida {k}")
+                    })],
+                    erro: k == 2,
+                });
+        }
+        let base = e.passos[0].numero;
+        let v = eventos(
+            &e,
+            &Fatia {
+                ferramenta: Some("a.ler".into()),
+                limite: Some(2),
+                ..Default::default()
+            },
+        );
+        let ev = v["eventos"].as_array().unwrap();
+        assert_eq!(ev.len(), 2);
+        assert_eq!(ev[0]["resultado"], "saida 0");
+        assert_eq!(v["proximo"], base + 4);
+        let v = eventos(
+            &e,
+            &Fatia {
+                so_erros: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(v["eventos"].as_array().unwrap().len(), 1);
+        assert_eq!(v["eventos"][0]["resultado"], "saida 2");
+        let v = eventos(
+            &e,
+            &Fatia {
+                desde: Some(base + 3),
+                ..Default::default()
+            },
+        );
+        assert_eq!(v["eventos"].as_array().unwrap().len(), 2);
+        assert_eq!(v["eventos"][1]["resultado"], "cpf [[CPF_1]]");
+        assert!(v["proximo"].is_null());
+        assert!(v["assinaturas"].is_array());
     }
 }

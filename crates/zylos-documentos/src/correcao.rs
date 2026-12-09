@@ -357,6 +357,14 @@ impl<E: Executor, J: Juiz, R: Redator, S: Ensaio, L: Registro> Ciclo<'_, E, J, R
             rel.situacao = Situacao::Resolvido;
             return self.fechar(rel, decisoes).await;
         }
+        if provados.is_empty() {
+            // Interrogate: sem falha provada por execução não há o que corrigir (execução
+            // incompleta, passo que pede pessoa, juiz sem resposta).
+            rel.situacao = Situacao::NaoCorrigido {
+                motivo: format!("nada provado por execução: {}", exec.resumo),
+            };
+            return self.fechar(rel, decisoes).await;
+        }
         if doc.autonomia == Autonomia::NaoCorrige {
             rel.situacao = Situacao::NaoCorrigido {
                 motivo: "documento fora das famílias corrigíveis".into(),

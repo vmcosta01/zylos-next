@@ -241,6 +241,32 @@ async fn preflight_local_recebe_cors_da_propria_origem() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn preflight_local_aceita_a_chave_de_operacao() {
+    // F39.77: o chat manda `Idempotency-Key`; o app desktop é outra origem, então o
+    // preflight precisa liberar esse cabeçalho ou o fetch falha.
+    let (_, h) = status(pedido(
+        Method::OPTIONS,
+        "/api/v1/execucoes",
+        &[
+            (header::ORIGIN, TELA),
+            (header::ACCESS_CONTROL_REQUEST_METHOD, "POST"),
+            (
+                header::ACCESS_CONTROL_REQUEST_HEADERS,
+                "content-type,idempotency-key",
+            ),
+            (header::HOST, "localhost:3001"),
+        ],
+        "",
+    ))
+    .await;
+    let liberados = h
+        .get(header::ACCESS_CONTROL_ALLOW_HEADERS)
+        .map(|v| v.to_str().unwrap().to_ascii_lowercase())
+        .unwrap_or_default();
+    assert!(liberados.contains("idempotency-key"), "{liberados}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn bots_de_outro_site_e_recusado() {
     let (st, _) = status(pedido(
         Method::POST,

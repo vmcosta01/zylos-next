@@ -1,0 +1,22 @@
+Rastreia um site e grava as páginas em Markdown (roda nesta máquina)
+
+Usage: zylos-cli crawl [OPTIONS] <URL>
+
+Arguments:
+  <URL>  URL de partida
+
+Options:
+      --gateway-url <GATEWAY_URL>    Gateway URL (overrides ZYLOS_GATEWAY_URL) Sem este valor, usa o gateway anunciado pelo serviço em ~/.zylos/gateway.json, senão http://localhost:3000 [env: ZYLOS_GATEWAY_URL=]
+      --profundidade <PROFUNDIDADE>  [default: 2]
+      --format <FORMAT>              Output format: json or table [default: table]
+      --max-paginas <MAX_PAGINAS>    [default: 50]
+      --modo <MODO>                  bfs, dfs ou melhor (precisa de --consulta) [default: bfs]
+      --token <TOKEN>                Token do gateway (o access_token de /api/v1/auth/login), quando ele tem ZYLOS_AUTH_SECRET [env: ZYLOS_TOKEN]
+      --consulta <CONSULTA>          Assunto: prioriza páginas e grava também o trecho ajustado
+      --incluir <INCLUIR>            Glob de URL a incluir (pode repetir)
+      --excluir <EXCLUIR>            Glob de URL a excluir (pode repetir)
+      --sitemap                      Lê o sitemap.xml
+      --por-segundo <POR_SEGUNDO>    Requisições por segundo ao mesmo domínio [default: 2]
+      --saida <SAIDA>                Pasta onde gravar as páginas [default: rastreio]
+      --retomar <RETOMAR>            Retoma um rastreamento parado (id mostrado no início)
+  -h, --help                         Print help
