@@ -86,7 +86,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F32 Lições da rodada de concorrentes de 2026-12-01 | 16 | 2 | 🔵 | #94 (plano), #93, #95, #96, #102, #105, #126, #127, #143 |
 | F35 Lições da rodada de concorrentes de 2026-12-02 | 12 | 0 | 🔵 | #94 (plano), #110, #122 |
 | F33 Evolução, aprendizado e correção (trilha C em andamento) | 17 | 1 | 🔵 | #108, #158, #182 |
-| F36 Lições do harness2 | 9 | 8 | 🟡 | #128 (plano), #147, #156, #193 |
+| F36 Lições do harness2 | 9 | 9 | ✅ | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 27 | 22 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148, #170 |
 | F39 Catálogo de repositórios | 95 | 14 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172 |
@@ -649,7 +649,7 @@ Aprovadas pelo Victor em 2026-12-03 (todas as 9). Origem e detalhes: `docs/rever
 | 36.5 | Teto de custo por laço | ✅ | #147 | Teto por laço (`OrcamentoLaco`). Evidência: `orcamento::testes_laco` (sub-teto US$ 0,05, candidatos de US$ 0,02: o 3º recusado; diário com US$ 0,25 durante e 0,26 depois). | Opus 5.5 e MiMo-V2.6-Pro pela GhostCLI (rascunho GLM-5.3) |
 | 36.6 | Conferência contábil de cada laço | ✅ | #147 | Conferência contábil (`contabilidade`). Evidência: `contabilidade::testes` (2 de 3 candidatos, rótulo repetido e caso alterado falham; `registrar_incompleto` não mexe na paciência). | Opus 5.5 e MiMo-V2.6-Pro pela GhostCLI (rascunho GLM-5.3) |
 | 36.7 | Superfície editável declarada em arquivo | ✅ | #147 | Superfície editável em TOML (`superficie`). Evidência: `superficie::testes` (cap, `name:` ausente, componente novo sem recompilar, id repetido, caminho com `..` ou absoluto recusado). | Opus 5.5 e MiMo-V2.6-Pro pela GhostCLI (rascunho GLM-5.3) |
-| 36.8 | Modos paralelo e sequencial do portão | 🟡 | #147, #156, #193 | `examples/bench_modos.rs` (20 skills sintéticas): sequencial além do paralelo em 6 (meta ≥ 5), paralelo 50% mais rápido em 16 (meta ≥ 40%); `docs/benchmarks/zylos-evolucao/modos.md`. Falta a rodada com modelos reais no runner do PC. | idem |
+| 36.8 | Modos paralelo e sequencial do portão | ✅ | #147, #156, #193 | `examples/bench_modos.rs` (20 skills sintéticas): sequencial além do paralelo em 6 (meta ≥ 5), paralelo 50% mais rápido em 16 (meta ≥ 40%); `docs/benchmarks/zylos-evolucao/modos.md`. Falta a rodada com modelos reais no runner do PC. | idem Aceite com modelos reais em 2026-12-09 (#210): as duas metas cumpridas. |
 | 36.9 | Retomada do laço depois de queda | ✅ | #147, #156 | Checkpoint por rodada sem rodar a base de novo; `GET /evolucao/lacos`, `POST /evolucao/lacos/:id/descartar`, `zylos evolucao lacos [--descartar]`; laço ligado na volta ociosa do gateway (`laco_ocioso`, 1×/dia, sub-teto US$ 0,05) com `proponente::{ProponenteModelo, AvaliadorModelo}`. Evidência: `laco::testes`, `proponente::testes`, `tests/evolucao_api.rs` (`lacos_pausados_listados_e_descartados`). | idem |
 
 ### F37 — Paridade com o Claude Code e o zylos cuidando dos próprios PRs
@@ -2703,3 +2703,11 @@ Método: cada tarefa escrita na GhostCLI (gpt-6-astra) e revisada por outro mode
   - A-1: ordem de posição incluir mensagens que não são resultado (são puladas no laço); laço de linhas repetidas (já é linear); listar chaves existentes no erro de `contexto.recuperar_faixa` (chaves são hashes e ajudam o modelo a se corrigir); variáveis de ambiente no teste de fidelidade (CI não as define).
   - A-2: posição do item no teste de `codigo.empacotar_contexto` (o símbolo pedido é o primeiro por casamento exato); corte com 2 imagens restantes tira a última (só acontece quando a primeira sozinha já estoura o teto).
 - 2026-12-09: master trazido para o PR (conflitos com F39.21 `contexto.recuperar`, F34.10 avisos de espera, juiz de risco). `image` virou dependência obrigatória de zylos-ferramentas (a feature `ocr` segue usando). Resolução revisada pelo Opus 5.5: filtro defensivo da janela preservada aplicado; recusado o item "marcador não compila" (compila e os testes passam: `marcador` é método do item arquivado).
+
+### 2026-12-09 — Aceite com modelo real: 36.8 (PR #210)
+**36.8 com modelos reais** (runner do PC, `noturno.yml` alvo `evolucao-skills`, run 48173201620;
+20 skills de `skills/`, bot GLM-5.3 Flash, proponente GPT-6 Astra, juiz Sonnet 5.5, todos pela
+GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o paralelo recusou
+(dashboard-author, prd-author, professional-loop, review-prompts, staged-deploy-author; meta
+≥ 5) e o paralelo foi 46% mais rápido nas 4 que os dois resolveram (meta ≥ 40%).
+
