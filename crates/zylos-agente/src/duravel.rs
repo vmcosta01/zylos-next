@@ -31,6 +31,8 @@ pub enum ErroBanco {
     Sqlite(#[from] rusqlite::Error),
     #[error("execução gravada ilegível: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("pasta do banco de execuções: {0}")]
+    Pasta(#[from] std::io::Error),
     /// Já existe uma execução com este id em outro tenant: nada é gravado (F16).
     #[error("a execução {0} é de outro tenant")]
     OutroTenant(String),
@@ -122,7 +124,7 @@ pub struct Gravada {
 impl Banco {
     pub fn abrir(caminho: &Path) -> Result<Banco, ErroBanco> {
         if let Some(p) = caminho.parent() {
-            let _ = std::fs::create_dir_all(p);
+            std::fs::create_dir_all(p)?;
         }
         let c = Connection::open(caminho)?;
         c.execute_batch(
