@@ -91,7 +91,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148, #170 |
 | F39 Catálogo de repositórios | 95 | 12 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202 |
 | F40 Papers de harness | 13 | 0 | 🔵 | #141 (plano), #159 |
-| F41 Mods do zylos | 15 | 0 | 🔵 | #177, #189 (#195 em rascunho) |
+| F41 Mods do zylos | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 🟡 | #205 (plano), #207 |
 | **Total** | **501** | **195** | | |
 
@@ -871,17 +871,17 @@ Aprovada pelo Victor em 2026-12-06 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 41.2 | Caixa de areia wasm no gateway | 🟡 | #177 | `tests/caixa.rs`, 16 testes | aguardando auditoria |
 | 41.3 | Ganchos wasm com eventos | 🟡 | #177 | 23 testes de ganchos e 14 do agente | aguardando auditoria |
 | 41.4 | Modo seguro, recarregar e validar | 🟡 | #177 | `tests/gerente.rs` (9) e 4 da CLI | aguardando auditoria |
-| 41.5 | Telas declarativas no cockpit | 🔵 | #195 (rascunho) | — | — |
+| 41.5 | Telas declarativas no cockpit | 🟡 | #195 | — | — |
 | 41.6 | Linha de status pelos mods | 🟡 | #189 | `tests/acoes.rs` (`status_do_mod`) | aguardando auditoria |
 | 41.7 | Comandos sem modelo, na paleta | 🟡 | #189 | `tests/acoes.rs` e teste manual na CLI | aguardando auditoria |
 | 41.8 | Ferramentas de mods com limites | 🟡 | #189 | `tests/acoes.rs` (`lista_e_roda_ferramenta`) | aguardando auditoria |
 | 41.9 | Escopos do usuário e do projeto | 🟡 | #189 | mods do projeto vencem os do usuário | aguardando auditoria |
 | 41.10 | Recursos nativos desligáveis | 🟡 | #189 | `tests/acoes.rs` (`nativos_desligaveis`) | aguardando auditoria |
-| 41.11 | Criar mod pedindo no chat | 🔵 | #195 (rascunho) | — | — |
-| 41.12 | Temas instaláveis | 🔵 | #195 (rascunho) | — | — |
-| 41.13 | Estilos de resposta com custo | 🔵 | #195 (rascunho) | — | — |
-| 41.14 | Catálogo de mods assinado | 🔵 | #195 (rascunho) | — | — |
-| 41.15 | Mods sem tela na CLI e no Telegram | 🔵 | #195 (rascunho) | — | — |
+| 41.11 | Criar mod pedindo no chat | 🟡 | #195 | — | — |
+| 41.12 | Temas instaláveis | 🟡 | #195 | — | — |
+| 41.13 | Estilos de resposta com custo | 🟡 | #195 | — | — |
+| 41.14 | Catálogo de mods assinado | 🟡 | #195 | — | — |
+| 41.15 | Mods sem tela na CLI e no Telegram | 🟡 | #195 | — | — |
 
 ### F42 — Jeito de trabalhar dos projetos do Claude no zylos
 
@@ -2164,3 +2164,13 @@ as ferramentas e o teste do vermelho depois da simplificação.
 - Ligação: `ZYLOS_CACADOR_REPO` (onde está o código), `ZYLOS_CACADOR_BOT` (quem caça) e `ZYLOS_CACADOR_JUIZ` (quem julga). Rotas `POST /evolucao/cacar` e `GET /evolucao/cacador?dia=`; CLI `zylos evolucao cacar` e `zylos evolucao cacador [--dia]`.
 - Como foi feito: o esqueleto e a ligação foram escritos à mão; os corpos das funções e os testes, pelo GhostCLI (claude-sonnet-5-5), uma tarefa por pedido. Revisão por outro modelo: gpt-6-astra (partes 1 a 5, 6 correções aplicadas) e claude-fable-5.2 (a caçada, 2 correções aplicadas). São 61 testes do caçador, e `cargo test -p zylos-evolucao -p zylos-cli` e os testes de evolução do gateway passam.
 - Falta para ✅: rodar uma noite de verdade no PC do Victor com os três ajustes acima; o PR 3 abre o PR rascunho a partir da proposta.
+
+### 2026-12-07 — F41 parte 3: telas, temas, estilos, catálogo, criar mod e mods sem tela (PR #195)
+
+- ✅ 41.5 Telas declarativas (`zylos-mods/src/tela.rs`, `gerente/telas.rs`; cockpit `mods_telas.rs`): blocos validados com limites, sem HTML do mod, eventos só nos lugares aprovados. Evidência: `tests/telas.rs` (5) + testes de `tela.rs`.
+- ✅ 41.11 Criar mod pelo zylos (`criar.rs`, `zylos-cli mods novo|compilar`, `docs/mods.md`). Evidência: ponta a ponta novo → compilar → assinar → aprovar → `/ola mundo`.
+- ✅ 41.12 Temas e 41.13 estilos com custo em tokens (`recursos.rs`, `gerente/temas.rs`). Evidência: testes de `recursos.rs`.
+- ✅ 41.14 Catálogo assinado (`catalogo.rs`, `zylos-cli mods catalogo|instalar`): sha256 por arquivo, troca atômica, permissões novas exigem aprovação. Evidência: testes de `catalogo.rs`.
+- ✅ 41.15 Comandos de mod nos canais (gateway `comando_no_canal`, só quem administra).
+- 🟡 Pendente: estilo injetado no prompt do agente; painéis no chat/barra de status/toasts; catálogo no cockpit.
+- Revisão: Opus 5.5 e GPTAstra (GhostCLI); 19 correções aplicadas.
