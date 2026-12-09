@@ -805,7 +805,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.105 | Pré-visualização e rascunho nunca "sobrevivem" por acidente a um reinício | ⬜ | — | — | — |
 | F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso | ✅ | #163 | `mesma_chave_de_operacao_nao_cria_duas_execucoes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.107 + F39.108 | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com o motivo visível | ⬜ | — | — | — |
-| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202, #203, #212, #213 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
+| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202, #203, #212, #213, #214 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
 
 ### F40 — Papers de harness
 
@@ -2121,3 +2121,36 @@ com algo que orquestre, e a medição com modelo real tem de ser feita.
 ### 2026-12-08 — Jobs de macOS fora dos PRs (rodam uma vez por dia)
 
 - ✅ A pedido do Victor, os jobs de macOS do `ci.yml` (Sandbox nativo, Serviço do sistema e Desktop) não rodam mais em PR nem em push. Motivo: os runners de macOS ficavam horas na fila e cancelavam lotes (o lote 13 perdeu duas rodadas assim). Agora eles rodam no agendamento diário (`schedule`, 09:00 UTC, sobre o master, em runner hospedado do GitHub) e em `workflow_dispatch`. Linux e Windows seguem em todo PR.
+
+### 2026-12-08 — /simplificar: versão zylos do code-simplifier da Anthropic (PR #206)
+
+| Item | O quê | Status | Evidência |
+|---|---|---|---|
+| simplificar | Comando `/simplificar [sugerir] [profundo] [alvo]` (e `/simplifique`, `/simplify`) trocado no gateway por um roteiro: escopo pelo diff, testes antes, papel embutido `simplificador-codigo` (adaptado do code-simplifier da Anthropic, Apache-2.0), testes depois com volta ao texto guardado do que quebrar, `verificador-simplificacao` independente no modo profundo; `sugerir` usa `propositor-simplificacao`, sem ferramentas de edição | 🟡 | `cargo test -p zylos-gateway --lib -- simplificacao agentes_arquivo comandos_api`; `cargo test -p zylos-gateway --test execucoes_api simplificar_vira_o_roteiro_com_prova` |
+
+Escrito por GPTAstra e revisado por Opus 5.5 (GhostCLI). Da revisão: o modo sugerir ganhou um papel
+sem edição; o verificador e o desfazer usam o texto guardado antes da simplificação (o git.diff
+misturava as mudanças da pessoa); separadores de linha Unicode saem do alvo; o teste de
+integração confere as frases da prova. Falta: rodada real com modelo no PC.
+
+| simplificar-auto | Simplificação automática, ligada por padrão: depois dos testes verdes de uma execução principal que mudou arquivos, a verificação antes de encerrar (`pre_parada`) pede uma vez o `simplificador-codigo` e força testar de novo; só com `agente.delegar`; desliga com `[encerrar] simplificar = false` | 🟡 | `cargo test -p zylos-agente --lib pre_parada`; `cargo test -p zylos-pensar --lib encerrar` |
+
+Pedido do Victor em 08/12 ("quero que seja automático"). Escrito por GPTAstra, revisado por Opus 5.5:
+corrigidos a detecção da delegação (campo `perfil`, não texto solto), exigir `agente.delegar` entre
+as ferramentas e o teste do vermelho depois da simplificação.
+
+| simplificar-inicio | Regras do simplificador na mensagem de sistema desde o começo de toda tarefa de bot de código (escreve arquivos e roda testes), uma vez por execução; o código nasce simples e a passada do fim arremata; `[encerrar] simplificar = false` desliga | 🟡 | `cargo test -p zylos-agente --test laco regras_de_simplicidade_no_comeco_da_tarefa_de_codigo` |
+
+| desembaracar | `/desembaracar [listar] [comentarios] [testes] [foco]` (e `/untangle`), versão zylos da skill untangle-codebase (caldoai/skills, MIT): testes antes, lista sem mudar nada com o papel embutido `cacador-acoplamento`, registro em um registro.md na pasta desembaracar de docs (criado pelo comando), redesenho, correção com testes a cada passo, checagem repetida; os critérios entram nas regras de simplicidade do começo e na passada do simplificador | 🟡 | `cargo test -p zylos-gateway --lib -- desembaracar`; `cargo test -p zylos-gateway --test execucoes_api desembaracar_vira_o_roteiro_com_registro` |
+
+| podar-testes | `/podar-testes [listar] [caminho]` (e `/prune-tests`), versão zylos da skill prune-tests (caldoai/skills, MIT): critérios passado/nada/implementação/cópia, `verificador-poda` independente por teste, testes antes e depois, nunca poda teste por estar vermelho; critérios nas regras permanentes de teste novo; sanitização de texto citado num só lugar (`simplificacao::limpar_citacao`) | 🟡 | `cargo test -p zylos-gateway --lib -- podar_testes`; `cargo test -p zylos-gateway --test execucoes_api podar_testes_vira_o_roteiro_com_verificador` |
+
+| podar-testes-auto | Poda automática ligada por padrão: o mesmo arremate da `pre_parada` (uma nota só, `[arremate automático]`) manda os testes criados ou mudados ao `verificador-poda` depois dos testes verdes; nunca poda teste vermelho; `[encerrar] podar_testes = false` desliga | 🟡 | `cargo test -p zylos-agente --lib pre_parada`; `cargo test -p zylos-pensar --lib secao_encerrar` |
+
+### 2026-12-08 — F39.109 lote 9c (ferramenta): check_curves_rendered no `multimodal.edu_verificar_render`
+
+- ✅ `crates/zylos-ferramentas/src/edu_render.rs`: porte do driver Node do `check_curves_rendered.py` (fontes e GSAP/KaTeX injetados por file://, `timing` das cenas, a função de página original sem mudança em `edu_render/pagina.rs`), `achar_video`, `extrair_quadro` (o mesmo comando do ffmpeg) e `quadro_png_b64`.
+- ✅ A ferramenta chama o plugin duas vezes para planejar (`curves_plano`: timing e instantes dos quadros), mede no Chrome, tira os quadros com o ffmpeg e chama `check_curves_rendered`.
+- ✅ `tests/edu_curvas_chrome.rs`: a medição CDP bate com a gravação do driver Node nas cenas reais (com `ZYLOS_TESTE_GSAP` apontando para um gsap.min.js; o GSAP não entra no repositório) e a extração de quadro pelo ffmpeg funciona. Conferência manual: em 5 projetos com vídeo real (curva presente, GSAP ausente, render_plan.json, duas cenas), a saída da ferramenta foi idêntica à do script Python original.
+- ✅ Revisão por outro modelo (GLM-5.3): o cancelamento agora é propagado nas chamadas de planejamento (c6f4905); os demais pontos foram conferidos no código e não procediam (arquivos .mp4 aninhados, escala do quadro, vídeo em output/final).
+- ✅ Plugin (PR #213) e host do Chrome (PR #203) já no master.

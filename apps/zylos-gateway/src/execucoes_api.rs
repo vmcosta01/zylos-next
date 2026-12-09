@@ -1860,10 +1860,13 @@ async fn montar(
         });
     }
     // F40.3: depois de mudar arquivos, só encerra com `testes.rodar` verde (`[encerrar]`).
+    // Depois dos testes verdes, uma passada automática do `simplificador-codigo`.
     let enc = pronto.bot.agente.encerrar;
     agente = agente.com_pre_parada(zylos_agente::pre_parada::Config {
         testar: enc.testar,
         exigir_mudanca: enc.exigir_mudanca,
+        simplificar: enc.simplificar,
+        podar_testes: enc.podar_testes,
     });
     // F40.4: observações antigas em começo+fim (`[contexto]`).
     agente = agente
@@ -3358,7 +3361,11 @@ async fn post_executar(
             )
         }
     };
-    // F37.17: `/revisao ...` vira o roteiro da revisão de código.
+    // F37.17: `/revisao ...` vira o roteiro da revisão de código; `/simplificar ...` vira o
+    // roteiro da simplificação; `/desembaracar ...`, o do desembaraço; `/podar-testes ...`, o da poda. Todos só casam com o comando na primeira palavra, então o
+    // roteiro de um não vira o outro.
+    let tarefa = crate::simplificacao::expandir(tarefa);
+    let tarefa = crate::podar_testes::expandir(crate::desembaracar::expandir(tarefa));
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
         Ok(t) => t,

@@ -886,6 +886,76 @@ que é do zylos). Sem alvo, revisa as mudanças atuais do repositório.
 `revisor-codigo` e `verificador-achado` são papéis embutidos (só leitura; o verificador também
 roda testes). Um arquivo `agentes/revisor-codigo.md` do bot ou da casa os substitui.
 
+## Simplificação de código sob pedido (/simplificar)
+
+`/simplificar [sugerir] [profundo] [alvo]` (ou `/simplifique`, `/simplify`) no chat, em
+`zylos -p "/simplificar"` ou num canal. É a versão zylos do agente
+[code-simplifier](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-simplifier)
+da Anthropic (Apache-2.0): deixa o código que mudou mais claro e mais simples sem mudar o que ele
+faz, seguindo as regras do projeto (`ZYLOS.md`, `AGENTS.md` ou `CLAUDE.md`) e o estilo do código
+em volta. O gateway troca o comando por um roteiro:
+
+1. Escopo: sem alvo, só o que mudou agora no repositório (`git.status` e `git.diff`).
+2. Linha de base: roda os testes antes e guarda o texto atual de cada arquivo que vai mexer.
+3. Simplificação pelo papel embutido `simplificador-codigo` (no modo `profundo`, um por arquivo).
+4. Prova: roda os testes de novo; o que fizer cair um teste que passava volta ao texto guardado,
+   sem tocar no que a pessoa tinha mudado.
+5. No modo `profundo`, cada arquivo vai a um `verificador-simplificacao`, que não foi quem
+   simplificou e compara o antes guardado com o depois; o que voltar `MUDOU` é desfeito.
+6. Relatório: arquivo, o que foi simplificado, linhas antes e depois, testes e o que foi desfeito.
+
+**Desde o início:** para bot de código (escreve arquivos e roda `testes.rodar`), as regras do
+simplificador entram na mensagem de sistema no começo de cada tarefa, então o código já nasce
+simples; a passada do fim só arremata.
+
+**Automática (ligada por padrão):** quando a execução principal mudou arquivos e os testes já
+passaram, a verificação antes de encerrar pede uma vez ao bot que chame o `simplificador-codigo`
+e rode os testes de novo; o que quebrar é desfeito. Só vale para bot que pode delegar
+(`agente.delegar`) e que rodou `testes.rodar` (bot de código); subagente nunca dispara, e quem
+já chamou o simplificador (como o `/simplificar`) não recebe o pedido de novo. Para desligar
+num bot: `[encerrar] simplificar = false` no `bot.toml`.
+
+`sugerir` só propõe: usa o papel `propositor-simplificacao`, que não tem ferramentas de edição, e
+não roda testes. O que o zylos faz a mais que o original: prova por testes, desfaz sozinho o que
+quebrar e, no modo profundo, um verificador independente. Um arquivo
+`agentes/simplificador-codigo.md` do bot ou da casa substitui o papel embutido.
+
+## Desembaraçar o código (/desembaracar)
+
+`/desembaracar [listar] [comentarios] [testes] [foco]` (ou `/untangle`) é a versão zylos da skill
+[untangle-codebase](https://github.com/caldoai/skills) (MIT): uma refatoração estrutural levada até
+o fim, guiada por uma pergunta, "essas partes deveriam mudar juntas?". O roteiro:
+
+1. Testes antes (fora do modo `listar`).
+2. Lista, sem mudar nada, as ligações escondidas, as ligações desnecessárias, as sobras e os casos
+   especiais, com subagentes `cacador-acoplamento` (só leitura) por área.
+3. Escreve tudo em um registro.md na pasta desembaracar de docs (criado pelo comando), com o redesenho: cada correção acima dos
+   problemas que resolve, procurando a correção única por trás de vários deles.
+4. Corrige em passos pequenos, com testes a cada passo; o que quebrar volta e é refeito.
+5. `comentarios` e `testes` (por último) limpam comentários e testes que só repetem o código.
+6. Caçadores novos conferem e o ciclo repete até não sobrar nada que valha a pena.
+
+`listar` para no registro: escreve só um registro.md na pasta desembaracar de docs (criado pelo comando), sem editar código. O ciclo de checagem vai até 5 rodadas. Os critérios também valem sempre: entram nas
+regras que o bot de código recebe no começo de cada tarefa e na passada automática do
+simplificador.
+
+## Podar testes (/podar-testes)
+
+`/podar-testes [listar] [caminho]` (ou `/prune-tests`) é a versão zylos da skill
+[prune-tests](https://github.com/caldoai/skills) (MIT): tira os testes que não guardam
+comportamento, os que dependem do passado (código removido continua fora), de nada (nenhuma
+mudança os faz falhar) ou da implementação (mudam junto com o código mesmo sem mudar
+comportamento), e as cópias. Cada candidato passa por um `verificador-poda` independente antes
+de sair (PODAR, REESCREVER ou MANTER; na dúvida, MANTER), os testes rodam antes e depois, o
+código de produção que só existia para teste também sai, e teste vermelho nunca é podado por
+estar vermelho. `listar` só mostra a tabela. Os mesmos critérios entram nas regras do bot de
+código para todo teste novo, e no passo `testes` do `/desembaracar`.
+
+Também é automático, ligado por padrão: depois dos testes verdes, o mesmo pedido de arremate
+que chama o simplificador manda os testes que a tarefa criou ou mudou ao `verificador-poda`,
+e só sai o que ele marcar PODAR (com os testes rodando de novo depois). Para desligar num bot:
+`[encerrar] podar_testes = false` no `bot.toml`.
+
 ## Eventos de fora na execução (F37.19)
 
 Uma execução em andamento pode receber notícias de fora sem parar:

@@ -2750,6 +2750,55 @@ async fn revisao_vira_o_roteiro_com_verificacao() {
     );
 }
 
+#[tokio::test]
+async fn podar_testes_vira_o_roteiro_com_verificador() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/podar-testes crates/x").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("verificador-poda")
+            && tarefa.contains("crates/x")
+            && tarefa.contains("testes.rodar")
+            && !tarefa.starts_with("/podar"),
+        "{tarefa}"
+    );
+}
+
+#[tokio::test]
+async fn desembaracar_vira_o_roteiro_com_registro() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/desembaracar o gateway").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("cacador-acoplamento")
+            && tarefa.contains("docs/desembaracar/registro.md")
+            && tarefa.contains("o gateway")
+            && tarefa.contains("ANTES de editar")
+            && !tarefa.starts_with("/desembaracar"),
+        "{tarefa}"
+    );
+}
+
+#[tokio::test]
+async fn simplificar_vira_o_roteiro_com_prova() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/simplificar profundo src/lib.rs").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("simplificador-codigo")
+            && tarefa.contains("verificador-simplificacao")
+            && tarefa.contains("src/lib.rs")
+            && tarefa.contains("testes.rodar")
+            && tarefa.contains("ANTES de editar")
+            && tarefa.contains("desfaça")
+            && !tarefa.starts_with("/simplificar"),
+        "{tarefa}"
+    );
+}
+
 /// F37.27: interruptores da conversa desligam grupos de ferramentas e ligam a pesquisa
 /// profunda; pesquisa sem web é recusada.
 #[tokio::test]

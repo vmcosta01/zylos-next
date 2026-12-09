@@ -818,7 +818,7 @@ impl EduRender {
             "properties": {
                 "funcao": {
                     "type": "string",
-                    "enum": ["check_scene_fit", "check_render_overlap", "check_smooth_curve_render", "check_circuit_closed"],
+                    "enum": ["check_scene_fit", "check_render_overlap", "check_smooth_curve_render", "check_circuit_closed", "check_curves_rendered"],
                     "description": "Qual verificação rodar"
                 },
                 "pasta": { "type": "string", "description": "Pasta do projeto (a `dist`, com compositions/*.html)" }
@@ -828,7 +828,7 @@ impl EduRender {
         });
         let mut perfil = Perfil::novo(
             "multimodal.edu_verificar_render",
-            "Verificações de vídeo educativo (HyperFrames) do Qwen-MM-Plugins que abrem cada cena no Chrome sem janela e medem o resultado: conteúdo cortado pelo quadro 1920x1080, texto coberto por caixas, curvas desenhadas como segmentos retos e circuito com fio solto. Sem Chrome, só a checagem estática do circuito roda. Devolve o código de saída e o relatório.",
+            "Verificações de vídeo educativo (HyperFrames) do Qwen-MM-Plugins que abrem cada cena no Chrome sem janela e medem o resultado: conteúdo cortado pelo quadro 1920x1080, texto coberto por caixas, curvas desenhadas como segmentos retos, circuito com fio solto e linha/curva que some do vídeo renderizado (compara a cena no Chrome com quadros do output.mp4 tirados pelo ffmpeg). Sem Chrome, só a checagem estática do circuito roda. Devolve o código de saída e o relatório.",
             esquema,
             Efeito::Leitura,
         );
@@ -850,11 +850,12 @@ impl Ferramenta for EduRender {
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string();
-        let Some(check) = crate::edu_render::Check::de_funcao(&funcao) else {
+        let check = crate::edu_render::Check::de_funcao(&funcao);
+        if check.is_none() && funcao != "check_curves_rendered" {
             return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                "função '{funcao}' desconhecida; válidas: check_scene_fit, check_render_overlap, check_smooth_curve_render, check_circuit_closed"
+                "função '{funcao}' desconhecida; válidas: check_scene_fit, check_render_overlap, check_smooth_curve_render, check_circuit_closed, check_curves_rendered"
             )));
-        };
+        }
         let Some(rel) = argumentos.get("pasta").and_then(Value::as_str) else {
             return Err(ErroFerramenta::ArgumentosInvalidos(
                 "campo `pasta` (string) é obrigatório".into(),
@@ -872,6 +873,9 @@ impl Ferramenta for EduRender {
         .await
         .map_err(|_| ErroFerramenta::falhou("tarefa de leitura de arquivos encerrada"))??;
         mapa.remove("pasta");
+        let Some(check) = check else {
+            return curvas_renderizadas(mapa, &pasta, ctx).await;
+        };
 
         // O original só chama o Chrome quando há compositions/; sem Chrome, `chrome: false`.
         let exe = zylos_browser::cdp::achar_executavel();
@@ -896,4 +900,93 @@ impl Ferramenta for EduRender {
             dados: Some(resultado),
         })
     }
+}
+
+/// Chamada de planejamento ao plugin: um erro do plugin só deixa o plano vazio (o check final
+/// repete e mostra o erro), mas o cancelamento é propagado.
+#[cfg(feature = "navegador")]
+async fn planejar(entrada: Value, ctx: &Contexto) -> Result<Option<Value>, ErroFerramenta> {
+    match chamar(&EDU_RENDER, entrada, &ctx.cancelar).await {
+        Ok(v) => Ok(Some(v)),
+        Err(ErroFerramenta::Cancelada) => Err(ErroFerramenta::Cancelada),
+        Err(_) => Ok(None),
+    }
+}
+
+/// `check_curves_rendered` (lote 9c): o plugin dá o `timing` das cenas, o Chrome mede os traços
+/// com o JavaScript do driver original, o plugin diz em que instantes quer quadros do vídeo, o
+/// ffmpeg tira esses quadros e o plugin aplica as regras do original.
+#[cfg(feature = "navegador")]
+async fn curvas_renderizadas(
+    mut mapa: Map<String, Value>,
+    pasta: &Path,
+    ctx: &Contexto,
+) -> Result<Saida, ErroFerramenta> {
+    use crate::edu_render as er;
+    let exe = zylos_browser::cdp::achar_executavel();
+    let ffmpeg = crate::video::achar("ffmpeg");
+    // O vídeo (binário, fora de `arquivos`) entra como um nome: o plugin só precisa saber qual é.
+    let video = er::achar_video(pasta);
+    if let Some(Value::Object(arqs)) = mapa.get_mut("arquivos") {
+        arqs.retain(|k, _| !(k.ends_with(".mp4") && !k.contains('/')));
+        if let Some(nome) = video.as_ref().and_then(|v| v.file_name()) {
+            arqs.insert(
+                nome.to_string_lossy().into_owned(),
+                Value::String(String::new()),
+            );
+        }
+    }
+    mapa.insert("chrome".into(), Value::Bool(exe.is_some()));
+    mapa.insert("ffmpeg".into(), Value::Bool(ffmpeg.is_some()));
+    mapa.insert("medicao".into(), Value::String(String::new()));
+    mapa.insert("stderr".into(), Value::String(String::new()));
+    mapa.insert("falha".into(), Value::Null);
+    let plano = |mapa: &Map<String, Value>| {
+        let mut m = mapa.clone();
+        m.insert("funcao".into(), Value::String("curves_plano".into()));
+        Value::Object(m)
+    };
+
+    let comp = pasta.join("compositions");
+    let libs = er::LibsCurvas::achar(pasta);
+    if let (Some(exe), true, true) = (&exe, comp.is_dir(), libs.gsap.is_some()) {
+        let timing = planejar(plano(&mapa), ctx)
+            .await?
+            .and_then(|p| p.get("timing").cloned())
+            .unwrap_or_else(|| Value::Object(Map::new()));
+        let medicao = tokio::select! {
+            m = er::medir_curvas(&comp, exe, &libs, &timing) => m,
+            _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
+        };
+        mapa.insert("medicao".into(), Value::String(medicao));
+    }
+
+    let mut quadros = Map::new();
+    if let (Some(ffmpeg), Some(video)) = (&ffmpeg, &video) {
+        let pedidos = planejar(plano(&mapa), ctx)
+            .await?
+            .and_then(|p| p.get("quadros").cloned())
+            .unwrap_or_default();
+        for q in pedidos.as_array().into_iter().flatten() {
+            let (Some(chave), Some(t)) = (q["chave"].as_str(), q["t"].as_f64()) else {
+                continue;
+            };
+            if quadros.contains_key(chave) {
+                continue;
+            }
+            let rgb = tokio::select! {
+                r = er::extrair_quadro(ffmpeg, video, t) => r,
+                _ = ctx.cancelar.cancelled() => return Err(ErroFerramenta::Cancelada),
+            };
+            let png = rgb.as_deref().and_then(er::quadro_png_b64);
+            quadros.insert(chave.to_string(), png.map_or(Value::Null, Value::String));
+        }
+    }
+    mapa.insert("quadros".into(), Value::Object(quadros));
+
+    let resultado = chamar(&EDU_RENDER, Value::Object(mapa), &ctx.cancelar).await?;
+    Ok(Saida {
+        partes: para_partes(&resultado),
+        dados: Some(resultado),
+    })
 }
