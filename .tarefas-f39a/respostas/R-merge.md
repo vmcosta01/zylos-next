@@ -1,0 +1,9 @@
+VEREDITO: CORRIGIR
+
+1. **[Média] `compactar_pedido` (crates/zylos-agente/src/lib.rs, bloco F39.17):** no master, a camada 1 só percorre `0..preservar`, garantindo que as últimas mensagens nunca são compactadas. Com o estimador ligado, `ordem_de_remocao(&e.mensagens, 4)` pode devolver índices no fim da conversa e o laço passa a poder compactar resultados recentes (inclusive dentro da janela preservada), quebrando a garantia. Correção: restringir a ordem à faixa antiga, ex. `estimador::ordem_de_remocao(&e.mensagens[..preservar], 4)` (mantendo `(0..preservar).collect()` no caminho desligado).
+
+2. **[Provável erro de compilação] `arquivar_texto` (fn nova no fim de lib.rs):** `e.arquivo_contexto.itens.iter().find(...).map(arquivo_contexto::ArquivoContexto::marcador)` — os elementos de `itens` são itens de arquivo, não `ArquivoContexto`; passar o método de `ArquivoContexto` como closure não compila se o tipo do item for outro (e `marcador` deve receber a chave/item correto). Correção: chamar o construtor de marcador sobre o item/chave, ex. `.map(|item| arquivo_contexto::marcador(&item.chave))` (ou o método equivalente no tipo do item), e conferir em `arquivo_contexto.rs`.
+
+Observações que conferi e estão corretas: a chamada ao modelo usa `sis_uso`/`msgs_uso` dentro do `AVISOS_ESPERA.scope` (laço de avisos e cancelamento preservados); `taxa_acerto()` é calculada após `registrar_impressoes`; as duas ferramentas internas (`contexto.recuperar` e `contexto.recuperar_faixa`) estão em `interna()` e em ramos else-if separados sem colisão de `prontos`; a feature `ocr` segue compilando (a `image` virou dependência obrigatória e continua disponível para o módulo ocr); a troca `texto != COMPACTADO` → `!texto.starts_with(COMPACTADO)` é coerente com o novo formato de marcador; e o split `Ok(Ok/Err)` em `Registro::executar` é equivalente ao antigo `Ok(r) => r`.
+
+— claude-opus-5-5 via GhostCLI · entrada 7623 / saída 478 tokens
