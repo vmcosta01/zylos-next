@@ -11,12 +11,12 @@ use wasm_bindgen::prelude::*;
 
 use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
 use zylos_cockpit::components::{
-    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ChannelPanel,
-    CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard, FileManager,
-    FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoryTimeline, PersonalitiesPanel,
-    PhoneRelayPanel, SecurityPanel, SentinelPanel, SkillEditorPanel, SkillEvolutionPanel,
-    SkinThemesPanel, SoarDashboard, SubagentStatusCards, SwarmDagPanel, SwarmTopologyPanel,
-    TaskTriagePanel, TasksDag, ThreadManager, ToastContainer, VoicePanel,
+    provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
+    ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
+    FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoryTimeline,
+    PersonalitiesPanel, PhoneRelayPanel, SecurityPanel, SentinelPanel, SkillEditorPanel,
+    SkillEvolutionPanel, SkinThemesPanel, SoarDashboard, SubagentStatusCards, SwarmDagPanel,
+    SwarmTopologyPanel, TaskTriagePanel, TasksDag, ThreadManager, ToastContainer, VoicePanel,
 };
 use zylos_cockpit::i18n::{provide_i18n, Locale};
 
@@ -217,6 +217,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-integrations" => view! {
         <div class="tab-panel tab-panel-integrations">
         <IntegrationsPanel />
+        <ApisOpenApiPanel />
         </div>
         }
         .into_any(),

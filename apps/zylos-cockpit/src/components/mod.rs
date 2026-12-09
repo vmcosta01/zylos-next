@@ -96,6 +96,8 @@ pub mod vnc_canvas;
 pub use vnc_canvas::VncStream;
 pub mod integrations_panel;
 pub use integrations_panel::IntegrationsPanel;
+pub mod openapi_panel;
+pub use openapi_panel::ApisOpenApiPanel;
 pub mod auth_login;
 pub use auth_login::AuthHeaderButton;
 pub mod collab_panel;
