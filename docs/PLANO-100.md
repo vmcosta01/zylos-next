@@ -1603,3 +1603,26 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 42.17 | Lições da construção para o próprio zylos (lotes, fila de merge, erro 502 = conversa nova, blocos de edição em vez de arquivos inteiros) | P2 | Regras no bloco do 42.1 e no `zylos-prs`; item "fim do projeto" fechado |
 
 **Ordem.** 42.1 e 42.2 primeiro (texto, baratos); depois 42.3, 42.4 e 42.5; os P1 em seguida; os P2 por último.
+
+## F45. Ideias do icm-architect: etapas com contrato e checagem que para o fluxo (aprovada pelo Victor em 2026-12-09, 14 itens, ~62 dias)
+
+**Objetivo.** O método ICM (RinDig/icm-architect, MIT, Jake Van Clief; Van Clief & McDermott, arXiv:2603.16021) faz a estrutura de pastas orquestrar o agente: cada etapa tem um contrato curto (o que lê, faz, escreve e como é conferida), termina numa checagem `pass`/`fail` que para o fluxo e carrega no máximo ~8 mil tokens. O zylos já lê AGENTS.md (`zylos-agente/src/instrucoes.rs`), já tem fluxos (`zylos-fluxos`) e impacto de mudança em código (`zylos-grafo-codigo/src/impacto.rs`); falta o resto abaixo. Análise em `docs/reverse-engineering/icm-architect-2026-12-09.md`. Só ideias: nenhum código Python é copiado. Não copiar: `viz.py` (bibliotecas por CDN) e o texto da skill como está.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 45.1 | Contrato de etapa `CONTEXT.md` (entradas com caminho exato, processo, saídas, checagem); o montador de contexto injeta só o contrato da etapa atual (`zylos-agente/src/contrato.rs`) | P0 | Parser com testes; execução de exemplo com modelo falso recebe só o contrato e as entradas declaradas |
+| 45.2 | "Não carregue isto": exclusões do contrato aplicadas pelo carregador, não só pedidas ao modelo | P0 | Teste: arquivo excluído nunca entra no contexto mesmo se pedido pelo modelo |
+| 45.3 | Bloco "portão" em `zylos-fluxos`: a etapa grava `check.md` com primeira linha `pass` ou `fail: motivo`; fail para o fluxo ali | P0 | Fluxo de teste com checagem reprovada para na etapa e mostra o motivo |
+| 45.4 | Saída de cada etapa gravada como arquivo editável em `output/`; a etapa seguinte lê o arquivo (inclusive se a pessoa o corrigiu) | P1 | Teste: edição manual da saída chega à etapa seguinte |
+| 45.5 | Verificador de links e entradas em markdown (`zylos-documentos/src/links.rs`), com notas `status: stub` aceitas; comando no CLI e checagem no CI | P1 | Link quebrado faz o comando sair com erro; stub não |
+| 45.6 | Verificador de citações literais contra a fonte guardada (palavra por palavra, em ordem, no trecho citado; corte com "..." não pode tirar negação), ligado a `recibos.rs` | P1 | Testes com citação certa, inventada, fora do trecho e corte que remove "não" |
+| 45.7 | Lista de termos proibidos (keep-out) conferida em toda saída e no CI | P1 | Saída com termo proibido é barrada; CI falha num PR com termo da lista |
+| 45.8 | Teto de contexto por etapa declarado no contrato (~8 mil tokens); estouro registrado e bloqueia ou avisa (liga 45.1 aos portões de `zylos-avaliacao`, F39 grupo A e 44.7) | P1 | Etapa acima do teto gera registro e o comportamento configurado |
+| 45.9 | `_index.md` por pasta gerado do frontmatter, nunca editado à mão (extensão do índice de `zylos-documentos`) | P2 | Comando refaz o índice; edição manual é sobrescrita |
+| 45.10 | Impacto de mudança em documentos e processos (`consumes`/`produces`) e registro de consumidores de fora (`zylos-grafo-codigo/src/impacto_docs.rs`) | P2 | Pergunta "o que muda se eu mexer em X" lista documentos e consumidores de fora |
+| 45.11 | Reorganizar pastas com segurança: inventário, proposta aprovada, cópia, conferência de contagem e hash, só então apagar | P2 | Teste de reorganização sem perda e sem link quebrado, inclusive troca de maiúsculas no Windows |
+| 45.12 | Teste do "agente frio": orientar-se e saber o status só lendo os arquivos (entrada pequena, contrato por pasta, sem fato duplicado) | P2 | Comando composto no CLI passa num projeto de exemplo e falha num malfeito |
+| 45.13 | Uma casa por fato: aponta o mesmo fato copiado em dois documentos e sugere link | P2 | Teste com fato duplicado é apontado |
+| 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido uma vez, e regra contra estrutura em excesso (pastas só com etapas reais) em `zylos-empresa` | P2 | Projeto novo grava as respostas e não repergunta |
+
+**Ordem.** 45.1 → 45.2 → 45.3 → 45.4 (caminho crítico); 45.5, 45.6 e 45.7 em paralelo desde o início; 45.8 depois de 45.1; 45.9 → 45.10 → 45.11; 45.12 fecha; 45.13 e 45.14 quando couber.
