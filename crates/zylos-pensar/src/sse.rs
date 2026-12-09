@@ -43,7 +43,10 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
     }
     eventos.extend(atual);
 
-    for dado in &eventos {
+    // Cada evento vira um JSON. Servidor que não separa eventos com linha vazia junta tudo
+    // num evento só: nesse caso, tenta cada linha como um JSON.
+    let mut pedacos: Vec<Value> = Vec::new();
+    'eventos: for dado in &eventos {
         let dado = dado.trim();
         if dado.is_empty() {
             continue;
@@ -51,8 +54,26 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
         if dado == "[DONE]" {
             break;
         }
-        let v: Value =
-            serde_json::from_str(dado).map_err(|e| format!("pedaço do stream não é JSON: {e}"))?;
+        match serde_json::from_str::<Value>(dado) {
+            Ok(v) => pedacos.push(v),
+            Err(e) if !dado.contains('\n') => {
+                return Err(format!("pedaço do stream não é JSON: {e}"))
+            }
+            Err(_) => {
+                for l in dado.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                    if l == "[DONE]" {
+                        break 'eventos;
+                    }
+                    pedacos.push(
+                        serde_json::from_str(l)
+                            .map_err(|e| format!("pedaço do stream não é JSON: {e}"))?,
+                    );
+                }
+            }
+        }
+    }
+
+    for v in pedacos {
         if let Some(erro) = v.get("error").filter(|e| !e.is_null()) {
             let msg = erro["message"]
                 .as_str()
@@ -240,6 +261,15 @@ data: [DONE]
         let s = "data: {\"choices\":[{\"index\":0,\ndata: \"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]\n";
         let v = juntar_sse_openai(s).unwrap();
         assert_eq!(v["choices"][0]["message"]["content"], "ok");
+    }
+
+    #[test]
+    fn eventos_sem_linha_vazia_entre_eles() {
+        let s = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"a\"}}]}\n\
+                 data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"b\"}}]}\n\
+                 data: [DONE]\n";
+        let v = juntar_sse_openai(s).unwrap();
+        assert_eq!(v["choices"][0]["message"]["content"], "ab");
     }
 
     #[test]
