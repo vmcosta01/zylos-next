@@ -409,8 +409,18 @@ mod tests {
 
         let pid = child.id();
 
-        // Deve identificar como Zylos quando o nome bate
-        let id_z = identificar(pid, &["zylos-gateway"]);
+        // Deve identificar como Zylos quando o nome bate. Logo depois do spawn o
+        // `/proc/<pid>/exe` pode falhar por um instante (o CI de cobertura viu
+        // `Alheio { exe: "" }`): a função responde "alheio" sem provar nada, que é o certo para
+        // quem vai mandar sinal, e o teste espera o link aparecer (até 2 s).
+        let mut id_z = identificar(pid, &["zylos-gateway"]);
+        for _ in 0..100 {
+            if id_z != (Identidade::Alheio { exe: String::new() }) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            id_z = identificar(pid, &["zylos-gateway"]);
+        }
         assert_eq!(
             id_z,
             Identidade::Zylos {
