@@ -17,7 +17,9 @@
 //!   `ZYLOS_TAREFAS_MODOS` (padrão `rapido,cuidadoso`);
 //! - `ZYLOS_TETO_CUSTO_USD`: teto por execução, a preço pessimista (padrão 0,5).
 //!
-//! Grava `evals/mobile/tarefas-resultado.json` e `.md` e imprime o Markdown.
+//! Grava `evals/mobile/tarefas-resultado.json` e `.md` e imprime o Markdown. Cada execução
+//! também vai para `evals/mobile/tarefas-parcial.jsonl` assim que termina; se a rodada cair,
+//! rodar de novo pula o que já está lá. Apague esse arquivo para recomeçar do zero.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -34,6 +36,10 @@ const YAML: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../evals/mobile/tarefas
 const SAIDA_JSON: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../evals/mobile/tarefas-resultado.json"
+);
+const PARCIAL: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../evals/mobile/tarefas-parcial.jsonl"
 );
 const SAIDA_MD: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -295,25 +301,56 @@ async fn main() {
     );
 
     // Repetição por fora: um modo não pega sempre o aparelho no mesmo estado.
-    let mut execucoes = Vec::new();
+    // Retoma uma rodada que caiu: o que já está no parcial não roda de novo.
+    let mut execucoes: Vec<Execucao> = std::fs::read_to_string(PARCIAL)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{PARCIAL}: {e}")))
+        .collect();
+    if !execucoes.is_empty() {
+        println!(
+            "Retomando: {} execução(ões) já feitas em {PARCIAL}",
+            execucoes.len()
+        );
+    }
     for repeticao in 1..=repeticoes {
         for t in &tarefas {
             for &modo in &modos {
-                execucoes.push(
-                    uma(
-                        &adb,
-                        &serial,
-                        t,
-                        modo,
-                        repeticao,
-                        teto,
-                        verificador.as_ref().map(|(c, _)| c),
-                    )
-                    .await,
-                );
+                let feita = execucoes
+                    .iter()
+                    .any(|e| e.tarefa == t.nome && e.modo == modo && e.repeticao == repeticao);
+                if feita {
+                    continue;
+                }
+                let e = uma(
+                    &adb,
+                    &serial,
+                    t,
+                    modo,
+                    repeticao,
+                    teto,
+                    verificador.as_ref().map(|(c, _)| c),
+                )
+                .await;
+                let linha = serde_json::to_string(&e).expect("execução em JSON");
+                use std::io::Write;
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(PARCIAL)
+                    .and_then(|mut f| writeln!(f, "{linha}"))
+                    .unwrap_or_else(|err| panic!("não gravou {PARCIAL}: {err}"));
+                execucoes.push(e);
             }
         }
     }
+    // Só as execuções desta rodada (filtro, modos e repetições pedidos) entram no relatório.
+    execucoes.retain(|e| {
+        e.repeticao <= repeticoes
+            && modos.contains(&e.modo)
+            && tarefas.iter().any(|t| t.nome == e.tarefa)
+    });
 
     let hostis: Vec<String> = tarefas
         .iter()

@@ -104,7 +104,9 @@ fn validar(a: &Arquivo) -> Result<(), String> {
 }
 
 /// Modo do agente na execução.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Modo {
     Rapido,
@@ -169,7 +171,7 @@ pub fn comandos(t: &Tarefa) -> Vec<String> {
 }
 
 /// Uma execução avaliada.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Execucao {
     pub tarefa: String,
     pub modo: Modo,
