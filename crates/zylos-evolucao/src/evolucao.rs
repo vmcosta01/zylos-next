@@ -60,6 +60,11 @@ impl Pastas {
         self.estado.join("vetos")
     }
 
+    /// Falhas por skill em que a pessoa corrigiu o bot (insumo do orquestrador).
+    pub fn falhas(&self) -> PathBuf {
+        self.estado.join("falhas")
+    }
+
     /// Checkpoints dos laços de melhoria em andamento (36.9).
     pub fn lacos(&self) -> PathBuf {
         self.estado.join("laco")

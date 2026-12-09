@@ -95,6 +95,7 @@ impl Registro {
             Autor::Conversa { tarefa } => format!("conversa #{tarefa}"),
             Autor::Pessoa { nome } => format!("pessoa {nome}"),
             Autor::Sistema => "sistema".to_string(),
+            Autor::Fora { origem } => format!("de fora: {origem}"),
         };
         let em: String = self.em.chars().take(16).collect();
         let refs = if self.refs.is_empty() {

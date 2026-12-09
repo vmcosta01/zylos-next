@@ -69,6 +69,13 @@ pub struct Empresa {
     /// Desliga a cópia (git worktree) por conversa quando uma das pastas é um repositório.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sem_worktree: bool,
+    /// Revisão por outro modelo depois de cada conversa de código (42.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisao: Option<projeto::Revisao>,
+    /// Fuso horário da pessoa, nome IANA como `America/Sao_Paulo` (F42 42.16). Os pedidos
+    /// do coordenador e das conversas dizem a hora local nele.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fuso: Option<String>,
 }
 
 /// O mês de uma data, como os gastos são somados (`AAAA-MM`).
@@ -105,6 +112,13 @@ impl Empresa {
         }
         if self.cargos.is_empty() {
             p.push("a empresa precisa de pelo menos um cargo".into());
+        }
+        if let Some(f) = &self.fuso {
+            if projeto::fuso_valido(f).is_none() {
+                p.push(format!(
+                    "fuso: {f} não é um fuso conhecido (ex.: America/Sao_Paulo)"
+                ));
+            }
         }
         let mut vistos = HashSet::new();
         for c in &self.cargos {
@@ -268,6 +282,15 @@ pub struct Tarefa {
     /// Quanto a conversa pode trabalhar por execução (F31 lote 10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub esforco: Option<projeto::Esforco>,
+    /// Esta conversa revisa a conversa N (42.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisa: Option<u64>,
+    /// Recados com prioridade "depois" (42.9), entregues quando a execução atual termina.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recados: Vec<String>,
+    /// Comandos de teste rodados desde a última mensagem da pessoa nesta conversa (42.12).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub testes_seguidos: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -278,6 +301,10 @@ pub struct Meta {
     /// A resposta do chefe ao planejar (texto livre além do JSON).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plano: Option<String>,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// Uma tarefa nova, como vem da API ou do plano do chefe.
@@ -369,6 +396,9 @@ impl Quadro {
             aparelho: None,
             modelo: None,
             esforco: None,
+            revisa: None,
+            recados: Vec::new(),
+            testes_seguidos: 0,
         });
         Ok(id)
     }
