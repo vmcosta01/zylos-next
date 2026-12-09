@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
+<hierarchy rotation="0">
+<node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[0,0][540,1200]">
+<node index="0" text="Conversa" resource-id="app:id/titulo" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,50][250,90]" />
+<node index="1" text="Olá, tudo bem?" resource-id="" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,150][400,230]" />
+<node index="2" text="Tudo ótimo!" resource-id="" class="android.widget.TextView" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[140,260][520,340]" />
+<node index="3" text="" resource-id="app:id/mensagem" class="android.widget.EditText" package="dev.zylos.telas" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[20,1120][440,1180]" />
+<node index="4" text="" resource-id="app:id/enviar" class="android.widget.ImageButton" package="dev.zylos.telas" content-desc="Enviar" checkable="false" checked="false" clickable="true" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" bounds="[450,1120][520,1180]" />
+</node>
+</hierarchy>

@@ -131,7 +131,7 @@ pub enum Sinal {
 /// Mínimo de chamadas bem-sucedidas para pensar numa skill.
 pub const CHAMADAS_PARA_SKILL: usize = 3;
 
-const MARCAS_CORRECAO: &[&str] = &[
+pub(crate) const MARCAS_CORRECAO: &[&str] = &[
     "não é isso",
     "nao é isso",
     "não era isso",

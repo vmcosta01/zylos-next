@@ -385,21 +385,13 @@ pub async fn rodar(
     }
 }
 
-/// Atualiza o estado para Rodando e grava `gateway.json`.
+/// Grava `gateway.json` e só então marca o estado como Rodando.
 async fn anunciar(
     cfg: &ConfigSupervisor,
     estado: &EstadoCompartilhado,
     gw: &Gateway,
 ) -> anyhow::Result<()> {
-    atualizar_estado(estado, |e| {
-        e.situacao = Situacao::Rodando;
-        e.pid = Some(gw.pid);
-        e.porta = Some(gw.porta);
-        e.versao = gw.versao.clone();
-        e.iniciado_em = Some(gw.iniciado_em);
-        e.ultima_saude_ok = Some(Utc::now());
-    })
-    .await;
+    // Grava o anúncio antes de marcar Rodando: quem vê Rodando já encontra o gateway.json.
     escrever_anuncio(
         &cfg.arquivo_anuncio,
         gw.porta,
@@ -409,6 +401,15 @@ async fn anunciar(
     )
     .await
     .with_context(|| format!("não deu para gravar {}", cfg.arquivo_anuncio.display()))?;
+    atualizar_estado(estado, |e| {
+        e.situacao = Situacao::Rodando;
+        e.pid = Some(gw.pid);
+        e.porta = Some(gw.porta);
+        e.versao = gw.versao.clone();
+        e.iniciado_em = Some(gw.iniciado_em);
+        e.ultima_saude_ok = Some(Utc::now());
+    })
+    .await;
     info!(
         "gateway de pé em 127.0.0.1:{} (pid {}, versão {})",
         gw.porta,

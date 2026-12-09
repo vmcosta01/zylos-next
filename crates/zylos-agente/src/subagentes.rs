@@ -165,14 +165,24 @@ impl Delegacao {
         if let Some(n) = argumentos["max_passos"].as_u64() {
             limites.max_passos = Some(limites.max_passos.map_or(n as u32, |m| m.min(n as u32)));
         }
+        let tarefa = argumentos["tarefa"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string();
+        let tarefa = if argumentos["herdar"].as_bool() == Some(true) {
+            format!(
+                "{}\n\n---\n\nSua tarefa:\n{}",
+                resumo_para_fork(pai, MAX_RESUMO_FORK),
+                tarefa
+            )
+        } else {
+            tarefa
+        };
         let pedido = PedidoDelegacao {
             pai_id: pai.id.clone(),
             bot_pai: pai.bot.clone(),
             perfil: perfil.clone(),
-            tarefa: argumentos["tarefa"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
+            tarefa,
             limites,
             profundidade: self.profundidade + 1,
             skill: texto_de("skill"),
@@ -358,8 +368,178 @@ mod testes {
     }
 }
 
+/// 42.11: limite de caracteres do resumo herdado por um subagente em modo fork.
+pub const MAX_RESUMO_FORK: usize = 12_000;
+
+/// 42.11: monta um resumo do contexto da execução que delega, para um subagente
+/// em modo fork começar com o histórico (cortado) em vez da conversa limpa.
+pub fn resumo_para_fork(pai: &crate::Execucao, max: usize) -> String {
+    resumo_de(&pai.tarefa, &pai.mensagens, max)
+}
+
+/// O pedido original entra até este tamanho (o resto do resumo precisa caber em `max`).
+const MAX_PEDIDO_FORK: usize = 4_000;
+
+/// 42.11: monta o resumo puro a partir do pedido original e das mensagens.
+pub fn resumo_de(
+    tarefa: &str,
+    mensagens: &[zylos_pensar::conversa::Mensagem],
+    max: usize,
+) -> String {
+    fn texto_curto(texto: &str) -> String {
+        let mut t = texto.replace(['\n', '\r'], " ");
+        if t.chars().count() > 300 {
+            t = t.chars().take(300).collect();
+            t.push('…');
+        }
+        t
+    }
+    fn texto_das_partes(partes: &[zylos_pensar::conversa::Parte]) -> String {
+        partes
+            .iter()
+            .filter_map(|p| match p {
+                zylos_pensar::conversa::Parte::Texto { texto } => Some(texto_curto(texto)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    fn montar(tarefa: &str, linhas: &[String]) -> String {
+        let mut s = format!(
+            "Contexto herdado da execução que delegou (resumo):\n\nPedido original:\n{}\n\nO que já aconteceu:\n",
+            tarefa
+        );
+        s.push_str(&linhas.join("\n"));
+        s
+    }
+
+    let tarefa_curta: String;
+    let tarefa = if tarefa.chars().count() > MAX_PEDIDO_FORK {
+        tarefa_curta = tarefa.chars().take(MAX_PEDIDO_FORK).collect::<String>() + "…";
+        tarefa_curta.as_str()
+    } else {
+        tarefa
+    };
+    let mut linhas = Vec::new();
+    for m in mensagens {
+        match m {
+            zylos_pensar::conversa::Mensagem::Usuario { partes } => {
+                let t = texto_das_partes(partes);
+                if !t.is_empty() {
+                    linhas.push(format!("- Pessoa: {}", t));
+                }
+            }
+            zylos_pensar::conversa::Mensagem::Assistente { partes, chamadas } => {
+                let t = texto_das_partes(partes);
+                if !t.is_empty() {
+                    linhas.push(format!("- Agente: {}", t));
+                }
+                for c in chamadas {
+                    linhas.push(format!("- Agente chamou {}", c.nome));
+                }
+            }
+            zylos_pensar::conversa::Mensagem::ResultadoFerramenta { partes, erro, .. } => {
+                let t = texto_das_partes(partes);
+                if !t.is_empty() {
+                    if *erro {
+                        linhas.push(format!("- Resultado (erro): {}", t));
+                    } else {
+                        linhas.push(format!("- Resultado: {}", t));
+                    }
+                }
+            }
+        }
+    }
+
+    if montar(tarefa, &linhas).chars().count() <= max {
+        return montar(tarefa, &linhas);
+    }
+    let corte = "- (… mais antigas cortadas)";
+    // Busca binária pelo menor corte que cabe (montar o texto inteiro a cada linha seria
+    // quadrático em históricos longos).
+    let com_corte = |n: usize| {
+        let mut v = Vec::with_capacity(linhas.len() - n + 1);
+        if n > 0 {
+            v.push(corte.to_string());
+        }
+        v.extend(linhas[n..].iter().cloned());
+        montar(tarefa, &v)
+    };
+    let (mut lo, mut hi) = (0usize, linhas.len());
+    while lo < hi {
+        let meio = (lo + hi) / 2;
+        if com_corte(meio).chars().count() <= max {
+            hi = meio;
+        } else {
+            lo = meio + 1;
+        }
+    }
+    com_corte(lo)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn fork_trunca_textos_longos_e_marca_erro() {
+        use super::*;
+        use zylos_pensar::conversa::{Mensagem, Parte};
+        let mensagens = vec![
+            Mensagem::usuario("x".repeat(400)),
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "1".into(),
+                partes: vec![Parte::Texto {
+                    texto: "falhou".into(),
+                }],
+                erro: true,
+            },
+        ];
+        let r = resumo_de(&"p".repeat(5000), &mensagens, MAX_RESUMO_FORK);
+        assert!(r.contains(&format!("- Pessoa: {}…", "x".repeat(300))));
+        assert!(r.contains("- Resultado (erro): falhou"));
+        assert!(!r.contains(&"p".repeat(4001)));
+    }
+
+    #[test]
+    fn fork_leva_o_resumo_e_corta_o_mais_antigo() {
+        use zylos_pensar::conversa::{Mensagem, Parte};
+
+        let mensagens = vec![
+            Mensagem::usuario("oi"),
+            Mensagem::Assistente {
+                partes: vec![Parte::Texto {
+                    texto: "vou ler".into(),
+                }],
+                chamadas: vec![ChamadaFerramenta {
+                    id: "1".into(),
+                    nome: "arquivos.ler".into(),
+                    argumentos: json!({}),
+                }],
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "1".into(),
+                partes: vec![Parte::Texto {
+                    texto: "conteúdo".into(),
+                }],
+                erro: false,
+            },
+        ];
+        let resumo = resumo_de("faça X", &mensagens, MAX_RESUMO_FORK);
+        assert!(resumo.contains("Pedido original:\nfaça X"));
+        assert!(resumo.contains("- Pessoa: oi"));
+        assert!(resumo.contains("- Agente: vou ler"));
+        assert!(resumo.contains("- Agente chamou arquivos.ler"));
+        assert!(resumo.contains("- Resultado: conteúdo"));
+
+        let muitas: Vec<Mensagem> = (0..200)
+            .map(|i| Mensagem::usuario(format!("m{}", i)))
+            .collect();
+        let cortado = resumo_de("faça X", &muitas, 2000);
+        assert!(cortado.contains("mais antigas cortadas"));
+        assert!(cortado.contains("- Pessoa: m199"));
+        assert!(!cortado.contains("- Pessoa: m0\n"));
+        assert!(cortado.chars().count() <= 2000);
+    }
+
     use super::*;
 
     #[test]

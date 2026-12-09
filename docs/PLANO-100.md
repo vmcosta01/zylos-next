@@ -1577,3 +1577,29 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 41.15 | Mods sem tela: ganchos, ferramentas e comandos valem na CLI, no Telegram e no daemon | P2 | Mesmo mod de teste barra a ferramenta pela CLI sem cockpit aberto |
 
 **Ordem.** 41.1, 41.2, 41.3 e 41.4 primeiro (base de segurança); depois 41.7, 41.8, 41.9, 41.10 e 41.6; por último 41.5, 41.11 e os P2.
+
+## F42. O jeito de trabalhar dos projetos do Claude dentro do zylos (aprovada pelo Victor em 2026-12-08, 17 itens)
+
+**Objetivo.** A F31 trouxe a estrutura dos projetos (coordenador, conversas, cartões, checklist, lembretes, memória por assunto). Falta o jeito de trabalhar: hoje o coordenador recebe só cinco regras curtas (`pedido_do_coordenador` e `regra_de_silencio` em `zylos-empresa/src/projeto.rs`) e as conversas não recebem nenhuma (`pedido_de_trabalho` em `zylos-empresa/src/lib.rs` termina em "Entregue o resultado completo na resposta"). Também faltam reações, anexos, mensagem corrigida, prioridade entre conversas e revisão por outro modelo. Comparação item por item em `docs/reverse-engineering/conversas-claude-2026-12-08.md`. Não copiar: níveis de confiança para grupos (o zylos é de uma pessoa), Remote Control (o zylos já roda no PC; o análogo é 42.10) e contêiner na nuvem com proxy.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 42.1 | Bloco comum de regras de trabalho (começar pelo resultado, calar sem novidade, reversível sem perguntar e sem volta só com ok, não expor bastidores, uma sugestão no máximo, títulos verbo+objetivo) usado pelo coordenador e por `pedido_da_conversa` | P0 | Teste do texto da conversa contém as regras; execução de exemplo com modelo falso começa pelo resultado |
+| 42.2 | Pedido vale inteiro, dúvida resolvida pela leitura mais provável (e dita), afirmação com evidência ou marcada como palpite | P0 | Regras presentes no bloco do 42.1; avaliação com 5 pedidos ambíguos mostra a leitura escolhida |
+| 42.3 | Rótulo de origem em cada mensagem (pessoa, coordenador, conversa, de fora); nada de fora conta como aprovação | P0 | `Mensagem` tem origem; cockpit mostra o rótulo; cartão escolhido por origem não-pessoa é recusado |
+| 42.4 | Reações com emoji no chat dos projetos, com "recebi" automático retirado quando a resposta sai | P0 | Reação gravada e exibida; reação da conversa some ao postar a resposta |
+| 42.5 | Revisão por outro modelo depois de cada conversa de código (opção do projeto) | P0 | Com a opção ligada, o fim de uma conversa abre uma revisora com modelo diferente e o resultado volta à conversa |
+| 42.6 | Coordenador resume em uma frase o que cada conversa entregou | P1 | `frase_de_mudanca` leva a primeira linha do resultado |
+| 42.7 | Anexos na mensagem e biblioteca do projeto | P1 | Arquivo produzido aparece na mensagem e na lista da biblioteca |
+| 42.8 | Corrigir a própria mensagem com linha final "Editado: ..." | P1 | Edição pelo mesmo id em `chat.jsonl`; cockpit mostra a versão nova e a marca |
+| 42.9 | Prioridade nos recados entre conversas: agora (interrompe), próxima, depois | P1 | `projeto.falar_com_conversa` aceita prioridade; "agora" orienta a execução em curso |
+| 42.10 | Levar uma conversa para outra máquina (exportar e importar o estado) | P1 | Conversa exportada e importada continua do mesmo ponto |
+| 42.11 | Subagente que herda o contexto (fork) em `agente.delegar` | P1 | Subagente em modo fork recebe o resumo da execução atual |
+| 42.12 | Disciplina de testes: repetir só o que falhou, perguntar na 5ª repetição, perguntar uma vez onde rodar o que é longo e lembrar | P1 | Gancho conta repetições e abre cartão na 5ª; resposta gravada na memória do projeto |
+| 42.13 | Memória gravada pela conversa na hora e lembranças marcadas com a idade e "confira antes de usar" | P1 | Conversa grava assunto sem esperar o curador; `contexto_memoria` mostra a data |
+| 42.14 | Artefatos publicados pelo gateway, com comentários respondidos pela conversa | P2 | Página do projeto abre no cockpit; comentário acorda a conversa |
+| 42.15 | Lista de conversas com filtro por estado e concluídas escondidas | P2 | Filtro na API e no cockpit; concluída volta ao receber mensagem |
+| 42.16 | Horários no fuso da pessoa | P2 | Fuso nas configurações do projeto; avisos e despertares mostram hora local |
+| 42.17 | Lições da construção para o próprio zylos (lotes, fila de merge, erro 502 = conversa nova, blocos de edição em vez de arquivos inteiros) | P2 | Regras no bloco do 42.1 e no `zylos-prs`; item "fim do projeto" fechado |
+
+**Ordem.** 42.1 e 42.2 primeiro (texto, baratos); depois 42.3, 42.4 e 42.5; os P1 em seguida; os P2 por último.

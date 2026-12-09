@@ -21,6 +21,8 @@ pub mod http;
 pub mod idempotencia;
 pub mod lsp;
 pub mod orquestradores;
+#[cfg(feature = "codigo")]
+pub mod plugins_wasm;
 pub mod retomada;
 pub mod video;
 pub use embutidas::{
@@ -38,6 +40,8 @@ pub mod memoria;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.
 pub const MEMORIA_LIBERADA: &str = "Liberado com aprovação:";
+#[cfg(all(feature = "codigo", feature = "navegador"))]
+pub mod edu_render;
 pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
@@ -467,6 +471,11 @@ impl Registro {
         #[cfg(feature = "codigo")]
         for f in codigo::ferramentas(codigo::OpcoesCodigo::do_ambiente(ambiente)) {
             r.registrar_arc(f).expect("codigo é válida");
+        }
+        // F39.109: plugins portados do Qwen-MM-Plugins (wasm no sandbox, sem rede).
+        #[cfg(feature = "codigo")]
+        for f in plugins_wasm::ferramentas() {
+            r.registrar_arc(f).expect("plugins wasm são válidos");
         }
         #[cfg(feature = "navegador")]
         for f in navegador::ferramentas(navegador::Sessoes::do_ambiente(ambiente)) {
