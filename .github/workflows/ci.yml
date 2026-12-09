@@ -669,7 +669,17 @@ jobs:
         uses: browser-actions/setup-chrome@v1
         with:
           chrome-version: stable
-          install-chromedriver: true
+      # O chromedriver "stable" pode sair antes do Chrome "stable" (09/12: Chrome 159
+      # com chromedriver 160 = "session not created"). Baixar o chromedriver da
+      # versão exata do Chrome instalado (Chrome for Testing) evita a diferença.
+      - name: chromedriver da versão exata do Chrome
+        id: driver
+        run: |
+          versao=$("${{ steps.chrome.outputs.chrome-path }}" --version | grep -oE '[0-9]+(\.[0-9]+){3}')
+          curl -sSfL -o /tmp/chromedriver.zip "https://storage.googleapis.com/chrome-for-testing-public/${versao}/linux64/chromedriver-linux64.zip"
+          unzip -q -o /tmp/chromedriver.zip -d /tmp
+          /tmp/chromedriver-linux64/chromedriver --version
+          echo "caminho=/tmp/chromedriver-linux64/chromedriver" >> "$GITHUB_OUTPUT"
       - run: cargo build -p zylos-gateway -p zylos-cockpit-navegador
       - name: axe-core (acessibilidade, F23.6), versão e hash fixos
         run: |
@@ -680,7 +690,7 @@ jobs:
         env:
           ZYLOS_NAV_AXE: /tmp/axe/package/axe.min.js
           CHROME_BIN: ${{ steps.chrome.outputs.chrome-path }}
-          CHROMEDRIVER: ${{ steps.chrome.outputs.chromedriver-path }}
+          CHROMEDRIVER: ${{ steps.driver.outputs.caminho }}
         run: ./target/debug/zylos-cockpit-navegador --inventario target/navegador/cockpit-abas.md
       - name: Relatório
         if: always()
