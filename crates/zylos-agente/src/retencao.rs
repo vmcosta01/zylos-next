@@ -140,9 +140,13 @@ impl Regras {
     /// Lê `ZYLOS_RETENCAO` via `get`; ausente, vazia ou inválida = `padrao()`.
     pub fn do_ambiente(get: &dyn Fn(&str) -> Option<String>) -> Regras {
         match get("ZYLOS_RETENCAO") {
-            Some(s) if !s.trim().is_empty() => {
-                Regras::de_texto(&s).unwrap_or_else(|_| Regras::padrao())
-            }
+            Some(s) if !s.trim().is_empty() => match Regras::de_texto(&s) {
+                Ok(r) => r,
+                Err(e) => {
+                    tracing::warn!(%e, "ZYLOS_RETENCAO inválida, usando o padrão");
+                    Regras::padrao()
+                }
+            },
             _ => Regras::padrao(),
         }
     }

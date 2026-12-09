@@ -222,12 +222,13 @@ fn muitas_threads_mesmo_deposito() -> Result<(), String> {
                 .collect()
         })
         .collect();
+    let t0 = Instant::now();
     let chaves: Vec<Option<String>> = std::thread::scope(|s| {
         let feitos: Vec<_> = textos
             .iter()
             .map(|t| {
                 let dep = &dep;
-                s.spawn(move || compactar(t, LIMITE, dep, Instant::now()).map(|c| c.chave))
+                s.spawn(move || compactar(t, LIMITE, dep, t0).map(|c| c.chave))
             })
             .collect();
         feitos
@@ -235,14 +236,25 @@ fn muitas_threads_mesmo_deposito() -> Result<(), String> {
             .map(|h| h.join().ok().flatten())
             .collect()
     });
+    let mut vistas = std::collections::HashSet::new();
     for (t, (chave, original)) in chaves.iter().zip(&textos).enumerate() {
         let chave = chave
             .as_ref()
             .ok_or_else(|| format!("thread {t} não compactou"))?;
+        if !vistas.insert(chave.as_str()) {
+            return Err(format!("thread {t} gerou chave repetida"));
+        }
         let volta = recuperar_tudo(&dep, chave)?;
         if &volta != original {
             return Err(format!("original da thread {t} voltou diferente"));
         }
+    }
+    if dep.tamanho() != textos.len() {
+        return Err(format!(
+            "depósito com {} entradas, esperava {}",
+            dep.tamanho(),
+            textos.len()
+        ));
     }
     Ok(())
 }
@@ -330,10 +342,9 @@ fn bateria_adversarial_ccr() {
     assert_eq!(categorias.len(), 6, "as seis categorias: {categorias:?}");
     if let Ok(pasta) = std::env::var("ZYLOS_NOTURNO_EXECUCOES") {
         let pasta = std::path::Path::new(&pasta);
-        if pasta.is_dir() {
-            let corpo = serde_json::to_string_pretty(&lista).expect("json");
-            std::fs::write(pasta.join("ccr-adversarial.json"), corpo).expect("gravar resultado");
-        }
+        std::fs::create_dir_all(pasta).expect("criar ZYLOS_NOTURNO_EXECUCOES");
+        let corpo = serde_json::to_string_pretty(&lista).expect("json");
+        std::fs::write(pasta.join("ccr-adversarial.json"), corpo).expect("gravar resultado");
     }
     let falhas: Vec<&Value> = lista.iter().filter(|r| r["passou"] != true).collect();
     assert!(falhas.is_empty(), "casos que falharam: {falhas:#?}");
