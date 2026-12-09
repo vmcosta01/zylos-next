@@ -805,7 +805,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.105 | Pré-visualização e rascunho nunca "sobrevivem" por acidente a um reinício | ⬜ | — | — | — |
 | F39.106 | Tentar de novo o mesmo update não aplica duas vezes nem dá erro confuso | ✅ | #163 | `mesma_chave_de_operacao_nao_cria_duas_execucoes` | escrito e revisado por modelos diferentes via GhostCLI (conformidade + qualidade por tarefa) |
 | F39.107 + F39.108 | Docs e skills do zylos nunca entram quebrados: o que falha verificação fica "aguardando" com o motivo visível | ⬜ | — | — | — |
-| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202, #203, #212, #213 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
+| F39.109 | O zylos passa a ter portes Rust nativos (plugin wasm32-wasip2) das lógicas puras do Qwen-MM-Plugins — orçament | 🟡 | #161, #181, #190, #197, #198, #199, #200, #202, #203, #212, #213, #214 | Lotes 1 e 4 (shared, mhs) passam no portão 100%: `cargo test -p zylos-assimilator --features wasm --test qwen_mm_shared` e `--test qwen_mm_mhs`; lotes 2 e 3 gravados, faltam passar | Opus 5.5 e Fable 5.2 (GhostCLI) |
 
 ### F40 — Papers de harness
 
@@ -2146,3 +2146,11 @@ as ferramentas e o teste do vermelho depois da simplificação.
 | podar-testes | `/podar-testes [listar] [caminho]` (e `/prune-tests`), versão zylos da skill prune-tests (caldoai/skills, MIT): critérios passado/nada/implementação/cópia, `verificador-poda` independente por teste, testes antes e depois, nunca poda teste por estar vermelho; critérios nas regras permanentes de teste novo; sanitização de texto citado num só lugar (`simplificacao::limpar_citacao`) | 🟡 | `cargo test -p zylos-gateway --lib -- podar_testes`; `cargo test -p zylos-gateway --test execucoes_api podar_testes_vira_o_roteiro_com_verificador` |
 
 | podar-testes-auto | Poda automática ligada por padrão: o mesmo arremate da `pre_parada` (uma nota só, `[arremate automático]`) manda os testes criados ou mudados ao `verificador-poda` depois dos testes verdes; nunca poda teste vermelho; `[encerrar] podar_testes = false` desliga | 🟡 | `cargo test -p zylos-agente --lib pre_parada`; `cargo test -p zylos-pensar --lib secao_encerrar` |
+
+### 2026-12-08 — F39.109 lote 9c (ferramenta): check_curves_rendered no `multimodal.edu_verificar_render`
+
+- ✅ `crates/zylos-ferramentas/src/edu_render.rs`: porte do driver Node do `check_curves_rendered.py` (fontes e GSAP/KaTeX injetados por file://, `timing` das cenas, a função de página original sem mudança em `edu_render/pagina.rs`), `achar_video`, `extrair_quadro` (o mesmo comando do ffmpeg) e `quadro_png_b64`.
+- ✅ A ferramenta chama o plugin duas vezes para planejar (`curves_plano`: timing e instantes dos quadros), mede no Chrome, tira os quadros com o ffmpeg e chama `check_curves_rendered`.
+- ✅ `tests/edu_curvas_chrome.rs`: a medição CDP bate com a gravação do driver Node nas cenas reais (com `ZYLOS_TESTE_GSAP` apontando para um gsap.min.js; o GSAP não entra no repositório) e a extração de quadro pelo ffmpeg funciona. Conferência manual: em 5 projetos com vídeo real (curva presente, GSAP ausente, render_plan.json, duas cenas), a saída da ferramenta foi idêntica à do script Python original.
+- ✅ Revisão por outro modelo (GLM-5.3): o cancelamento agora é propagado nas chamadas de planejamento (c6f4905); os demais pontos foram conferidos no código e não procediam (arquivos .mp4 aninhados, escala do quadro, vídeo em output/final).
+- ✅ Plugin (PR #213) e host do Chrome (PR #203) já no master.
