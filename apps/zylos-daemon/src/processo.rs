@@ -415,7 +415,7 @@ mod tests {
         // quem vai mandar sinal, e o teste espera o link aparecer (até 2 s).
         let mut id_z = identificar(pid, &["zylos-gateway"]);
         for _ in 0..100 {
-            if id_z != (Identidade::Alheio { exe: String::new() }) {
+            if matches!(id_z, Identidade::Zylos { .. }) {
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
