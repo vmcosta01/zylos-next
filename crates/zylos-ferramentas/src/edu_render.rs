@@ -469,7 +469,7 @@ pub fn achar_video(dist: &Path) -> Option<PathBuf> {
         })
         .collect();
     vids.sort_by(|a, b| a.0.cmp(&b.0));
-    vids.sort_by(|a, b| b.1.cmp(&a.1));
+    vids.sort_by_key(|a| std::cmp::Reverse(a.1));
     vids.into_iter().next().map(|(p, _)| p)
 }
 
