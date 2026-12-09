@@ -746,7 +746,12 @@ async fn programa_sob_demanda_so_aparece_quando_a_execucao_pede() {
     let e = a.executar(pedido(), CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.motivo_fim);
     let vistas = c.vistas.lock().unwrap().clone();
-    let tem = |i: usize| vistas[i].iter().any(|n| n == "programa.executar");
+    // Com a economia de tokens (F25.2) o modelo vê o nome curto (`executar`).
+    let tem = |i: usize| {
+        vistas[i]
+            .iter()
+            .any(|n| n == "programa.executar" || n == "executar")
+    };
     assert!(!tem(0), "antes de qualquer sinal, sem programa");
     assert!(!tem(1), "resultado pequeno não liga");
     assert!(tem(2), "depois do resultado grande, o programa aparece");
@@ -773,5 +778,5 @@ async fn programa_sob_demanda_so_aparece_quando_a_execucao_pede() {
         .await;
     assert!(c.vistas.lock().unwrap()[0]
         .iter()
-        .any(|n| n == "programa.executar"));
+        .any(|n| n == "programa.executar" || n == "executar"));
 }
