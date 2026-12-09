@@ -405,7 +405,10 @@ async fn get_whatsapp(
     };
     let g = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
     let ok = g("hub.mode") == "subscribe"
-        && crate::tempo_constante::iguais(g("hub.verify_token").as_bytes(), wa.verificar.as_bytes());
+        && crate::tempo_constante::iguais(
+            g("hub.verify_token").as_bytes(),
+            wa.verificar.as_bytes(),
+        );
     if !ok {
         return recusa(StatusCode::FORBIDDEN, "token de verificação errado");
     }
