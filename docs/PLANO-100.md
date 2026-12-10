@@ -1673,3 +1673,24 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido uma vez, e regra contra estrutura em excesso (pastas só com etapas reais) em `zylos-empresa` | P2 | Projeto novo grava as respostas e não repergunta |
 
 **Ordem.** 45.1 → 45.2 → 45.3 → 45.4 (caminho crítico); 45.5, 45.6 e 45.7 em paralelo desde o início; 45.8 depois de 45.1; 45.9 → 45.10 → 45.11; 45.12 fecha; 45.13 e 45.14 quando couber.
+
+## F51. Ideias do elephant-goldfish-model: revisão com gravidade, sintetizador e laço com parada (aprovada pelo Victor em 2026-12-10, 12 itens, ~44 dias)
+
+**Objetivo.** O EGM (google/elephant-goldfish-model, Apache-2.0, commit 449cda0) separa quem escreve o plano (com todo o contexto) de revisores que nascem sem a conversa, e junta os achados por gravidade. O zylos já isola o revisor e exige modelo diferente (`crates/zylos-prs/src/revisao.rs:41-48`, `:203-232`); falta o resto abaixo. Análise em `docs/reverse-engineering/elephant-goldfish-model-2026-12-10.md`. Tudo em Rust; textos de prompt adaptados entram como arquivos com aviso de origem e licença; nada do Python do EGM entra.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 51.1 | Gravidade em cada achado (Bloqueador/Maior/Detalhe) no veredito de `zylos-prs/src/revisao.rs`; base para a 48.3 | P0 | Reprovação lista achados com gravidade; testes de serialização |
+| 51.2 | Sintetizador: junta achados de vários revisores, tira repetidos, padroniza `caminho:linha`, grava relatório em arquivo e devolve só status + contagem; revisor que falha tenta 1 vez e vira "não rodou" (nunca "zero achados") | P0 | Teste com 3 revisores (um falhando) gera relatório único sem duplicatas e status "não rodou" |
+| 51.3 | Triagem do autor por achado: consertar / contestar / escalar / recusar; gravidade não se rebaixa; contestação aceita não volta e vira lição (48.2) | P1 | Achado contestado e aceito não reaparece na rodada seguinte |
+| 51.4 | Laço de revisão com parada: 2 rodadas limpas seguidas (sem Bloqueador/Maior pendente); na 5ª rodada ou quando um achado exige desfazer conserto anterior, pergunta ao Victor | P1 | Testes de parada por rodadas limpas, por limite e por achado oscilante |
+| 51.5 | Lentes de revisão com instruções próprias (zoom out, compreensão com paráfrase primeiro, crítico, prontidão, código, estrutura, estilo, TRIZ que responde "nenhum falso compromisso") como juízes em `zylos-agente/src/juiz.rs` | P1 | Cada lente carregada de arquivo; teste com modelo falso por lente |
+| 51.6 | Revisão de plano grande em estágios (opcional), cada estágio com o recorte certo do documento, a partir de `zylos-agente/src/afiar.rs` | P2 | Opção desligada por padrão; ligada, roda os estágios na ordem |
+| 51.7 | Duas cópias independentes do mesmo revisor, achados unidos pela 51.2 | P2 | Teste: união sem duplicatas |
+| 51.8 | Relatório de desvio plano × código (função ausente, modelo incompleto, atalho/simulação, arquitetura diferente) em `zylos-evolucao` | P1 | Projeto de exemplo com os 4 desvios plantados gera os 4 apontamentos |
+| 51.9 | Prova de isolamento do revisor por marcador aleatório plantado na conversa do autor (protege contra subagente que herda contexto, 42.11) | P1 | Teste falha se o marcador chega ao revisor |
+| 51.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferidos pela lista da 45.7 | P2 | Saída com elogio proibido é barrada |
+| 51.11 | Roteador de fluxos (ideia, rascunho, revisão, execução); texto dentro de documento nunca escolhe a rota | P2 | Teste: instrução plantada num documento não muda a rota |
+| 51.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede confirmação; falha de leitor aparece escrita (complementa 45.9) em `zylos-documentos` | P2 | Teste com leitor falhando marca a pasta como não lida |
+
+**Ordem.** 51.1 → 51.2 → 51.3 → 51.4 (depois da 48.3); 51.5 e 51.9 em paralelo; o resto quando couber.
