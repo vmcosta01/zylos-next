@@ -296,26 +296,9 @@ impl Gateway {
         format!("http://127.0.0.1:{}/api/v1{rota}", self.porta)
     }
 
-    async fn subir(&mut self) {
-        // Entre `porta_livre()` e o bind do gateway outro teste pode tomar a porta
-        // ("Address already in use"): nesse caso troca de porta e tenta de novo.
-        let mut tentativas = 0;
-        while !self.subir_uma().await {
-            tentativas += 1;
-            assert!(
-                tentativas < 5,
-                "porta ocupada 5 vezes seguidas: {}",
-                self.log()
-            );
-            self.porta = porta_livre();
-        }
-    }
-
-    /// Sobe uma vez; `false` só quando a porta já estava ocupada.
-    async fn subir_uma(&mut self) -> bool {
-        let log_antes = self.log().len();
+    fn lancar(&self) -> std::process::Child {
         let p = &self.pasta;
-        let filho = Command::new(env!("CARGO_BIN_EXE_zylos-gateway"))
+        Command::new(env!("CARGO_BIN_EXE_zylos-gateway"))
             .current_dir(p)
             .env("HOME", p)
             .env("USERPROFILE", p)
@@ -337,9 +320,13 @@ impl Gateway {
                     .unwrap(),
             ))
             .spawn()
-            .expect("o binário do gateway sobe");
-        self.processo = Some(filho);
-        let inicio = Instant::now();
+            .expect("o binário do gateway sobe")
+    }
+
+    async fn subir(&mut self) {
+        self.processo = Some(self.lancar());
+        let mut inicio = Instant::now();
+        let mut trocas = 0;
         loop {
             // Se o nosso processo morreu (porta tomada, por exemplo), quem responde na
             // porta não é ele: falha aqui em vez de conversar com outro gateway.
@@ -348,19 +335,21 @@ impl Gateway {
                 .as_mut()
                 .and_then(|c| c.try_wait().ok().flatten())
             {
-                self.processo = None;
-                let log = self.log();
-                if log
-                    .get(log_antes..)
-                    .is_some_and(|novo| novo.contains("Address already in use"))
-                {
-                    return false;
+                // Entre o `kill` e a nova subida, a porta livre pode ter virado a porta de
+                // saída de uma conexão de outro teste em paralelo (as duas vêm da mesma faixa):
+                // sobe noutra porta; nada guarda a porta do gateway além de `url`.
+                if self.log().contains("Address already in use") && trocas < 5 {
+                    trocas += 1;
+                    self.porta = porta_livre();
+                    self.processo = Some(self.lancar());
+                    inicio = Instant::now();
+                    continue;
                 }
-                panic!("o gateway saiu na subida ({st}): {log}");
+                panic!("o gateway saiu na subida ({st}): {}", self.log());
             }
             if let Ok(r) = self.http.get(self.url("/health")).send().await {
                 if r.status().is_success() && self.mcp_pronto().await {
-                    return true;
+                    return;
                 }
             }
             if inicio.elapsed() > Duration::from_secs(30) {
