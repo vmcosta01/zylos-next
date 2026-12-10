@@ -89,14 +89,14 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F36 Lições do harness2 | 9 | 9 | ✅ | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 27 | 22 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 14 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172 |
+| F39 Catálogo de repositórios | 95 | 16 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228 |
 | F40 Papers de harness | 13 | 9 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 🟡 | #205 (plano), #207 |
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 0 | ❌ | #222 (plano) |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 0 | ❌ | #223 (plano) |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | ❌ | #227 (plano) |
-| **Total** | **544** | **196** | | |
+| **Total** | **544** | **198** | | |
 
 ---
 
@@ -733,7 +733,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.19 | Editar mensagens antigas da conversa não faz o desconto de custo do provedor se perder | 🟡 | #171 | — | — |
 | F39.20 | Se uma parte do "cérebro" do bot sair do ar, só ela degrada e o comando de diagnóstico mostra qual parte caiu | ⬜ | — | — | — |
 | F39.21 | Saídas grandes sem perda (`<<ccr:...>>` + `contexto.recuperar`) | ✅ | #155 | `ccr::tests` (log 5 000 linhas < 25%, recuperação byte a byte, agulha, todo-erro, TTL ocioso e vida máx.); falta a meta de 60% em 50 execuções reais | Opus 5.5 (GhostCLI) Aceite com modelo real em 2026-12-08/09 no PC (#210; correções no #211): passou. |
-| F39.22 | A compressão para de "engolir" erros reais e não perde o item importante em listas grandes | ⬜ | — | — | — |
+| F39.22 | A compressão para de "engolir" erros reais e não perde o item importante em listas grandes | ✅ | #228 | `tests/ccr_adversarial.rs` (9 casos, 6 categorias) | Fable 5.2 (GhostCLI) |
 | F39.23 | Números de economia de tokens honestos (frio vs | ➖ cobre-se com 26.7 | — | — | — |
 | F39.24 + F39.25 | A compactação de contexto passa a dizer quanto conteúdo sobreviveu | 🟡 | #171 | — | — |
 | F39.26 | A avaliação do RAG passa a medir também perda de informação na ida, não só acerto da resposta | ⬜ | — | — | — |
@@ -749,7 +749,7 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.37 | Retomada da sessão certa do agente externo | 🟡 | #155 | `retomada::tests` (4 motores, mensagem e respondida, linha limpa, ids com injeção recusados); ligação ao canal espera o PR #91 | Opus 5.5 (GhostCLI) |
 | F39.38 | Duas conversas não misturam a mesma sessão externa | ⬜ | — | — | — |
 | F39.39 + F39.40 | O comando de configuração mostra de onde veio cada valor (conversa, canal, projeto, global) | 🟡 | #174 | 39.39 (`origem_escolha`) no master; 39.40 sem registro no log | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
-| F39.41 | Respostas longas não estouram a janela: o resultado gigante vira resumo/memória, a conversa segue sem travar | ⬜ | — | — | — |
+| F39.41 | Respostas longas não estouram a janela: o resultado gigante vira resumo/memória, a conversa segue sem travar | ✅ | #228 | `retencao.rs` + casos de retenção em `tests/laco.rs` | Opus 5.5 (GhostCLI) |
 | F39.42 | No Windows, o histórico sobrevive a queda abrupta do processo | ⬜ | — | — | — |
 | F39.43 | Sessões muito longas abrem rápido e sem estourar RAM | ⬜ | — | — | — |
 | F39.44 | Portão da busca no CI (fixtures, MRR doc, linha de base, limiares) | ✅ | #155 | `cargo test -p zylos-rag --test avaliacao` com `evals/rag/limiares.json` | Opus 5.5 (GhostCLI) |
@@ -2826,3 +2826,12 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 - Ligação: rotas `GET /evolucao/melhorias` e `POST /evolucao/melhorias/abrir`; CLI `zylos evolucao melhorias` e `zylos evolucao abrir-melhoria`. Abrir PR usa a configuração da fila de PRs (`<dados>/prs/config.json` + `ZYLOS_GITHUB_TOKEN`); sem ela o backlog só é alimentado.
 - Como foi feito: esqueleto à mão; corpos e testes pelo GhostCLI (claude-sonnet-5-5 e gpt-6-astra), uma tarefa por pedido. Revisão por outro modelo: z-ai/glm-5.3 (git e gateway) e DeepSeek-V4.1-Flash (backlog); 7 correções aplicadas (trava de uma abertura por vez, ramo órfão reaproveitado, backlog gravado antes de publicar, link simbólico, nome de ramo pelo `git check-ref-format`, teto com folga de arredondamento, hash só hexadecimal / ramo nunca vazio); 3 apontamentos recusados (contar todos os PRs do repositório em vez dos da trilha; texto do erro; lista própria de regras de nome de ramo). `cargo test -p zylos-evolucao -p zylos-prs --lib` (208 + 80), o teste da CLI e os testes de evolução do gateway passam; clippy limpo.
 - Falta para ✅: ligar `pode_sair_de_rascunho` ao "pronto para revisão" (ainda não há registro das revisões por commit); somar o gasto real do dia (hoje entra 0, abrir PR não chama modelo e o caçador roda no GhostCLI); uma noite de verdade no PC do Victor com a fila de PRs configurada.
+
+### 2026-12-09 — F39 grupo A (restantes, PR #228): F39.22 bateria adversarial do CCR e F39.41 retenção por ferramenta
+
+- ✅ F39.22 — `crates/zylos-agente/tests/ccr_adversarial.rs`: 9 casos em 6 categorias, todos passando; relatório `ccr-adversarial.json` em `ZYLOS_NOTURNO_EXECUCOES`.
+- ✅ F39.41 — `crates/zylos-agente/src/retencao.rs` ligado ao laço (`corte_de`); testes no laço: 1 MB com `integral` para no teto duro de 200 mil, `integral` passa do máximo geral, `cortar` usa o limite da regra.
+- Rascunhos: GLM-5.3 (o GPTAstra estava instável); o da bateria não compilava e foi reescrito pela intenção.
+- Revisão: Opus 5.5 (T16) e Fable 5.2 (T15, porque o Opus estourou o tempo), cada uma numa conversa nova na GhostCLI. Foram aplicados: o aviso quando `ZYLOS_RETENCAO` é inválida, o mesmo `Instant` em todas as threads, a checagem de chaves distintas e do tamanho do depósito, e a criação da pasta do relatório.
+- Rejeitado: exigir que a visão mostre `error_count=0` (é um falso positivo, que a especificação aceita mas não exige).
+- Simplificador (Sonnet 5.5, porque o GPTAstra caiu): aplicado o `map_err` no limite; a reescrita de `do_ambiente` com `filter` foi recusada porque ficou menos legível.
