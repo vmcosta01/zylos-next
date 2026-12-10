@@ -2,8 +2,12 @@
 //! níveis de raciocínio, divisões das personalidades, ordem dos estados de conversa e os
 //! limites de envio. Antes o cockpit copiava essas listas à mão e elas se desencontravam.
 //!
-//! Carregado uma vez (`carregar`) e guardado numa sinal global. Enquanto não chega, as
+//! Carregado uma vez (`carregar`, chamado também na primeira leitura: o módulo `extras` é
+//! outro wasm, com a sua própria cópia) e guardado numa sinal global. Enquanto não chega, as
 //! listas ficam vazias e os limites ficam de fora: o gateway confere os limites de novo.
+//!
+//! A sinal é `ArcRwSignal`, que não pertence a nenhum painel: uma `RwSignal` criada na
+//! primeira leitura seria descartada junto com o painel que a leu.
 
 use std::sync::Arc;
 
@@ -55,11 +59,14 @@ impl Limites {
 }
 
 thread_local! {
-    static CONTRATO: RwSignal<Option<Arc<Contrato>>> = RwSignal::new(None);
+    static CONTRATO: ArcRwSignal<Option<Arc<Contrato>>> = ArcRwSignal::new(None);
+    static PEDIDO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// O contrato, se já chegou (reativo: quem lê dentro de uma vista se atualiza quando chega).
 pub fn atual() -> Arc<Contrato> {
+    #[cfg(target_arch = "wasm32")]
+    carregar();
     CONTRATO
         .with(|s| s.get())
         .unwrap_or_else(|| Arc::new(Contrato::default()))
@@ -79,13 +86,16 @@ pub fn definir(c: Contrato) {
 
 /// Busca o contrato no gateway, uma vez. Falhou: tenta de novo na próxima chamada.
 pub fn carregar() {
-    if CONTRATO.with(|s| s.get_untracked().is_some()) {
+    if PEDIDO.with(|p| p.replace(true)) || CONTRATO.with(|s| s.get_untracked().is_some()) {
         return;
     }
     leptos::task::spawn_local(async {
         match crate::gateway_http::get_json_http::<Contrato>("/api/v1/contrato").await {
             Ok(c) => definir(c),
-            Err(e) => leptos::logging::warn!("contrato do gateway: {e}"),
+            Err(e) => {
+                PEDIDO.with(|p| p.set(false));
+                leptos::logging::warn!("contrato do gateway: {e}");
+            }
         }
     });
 }
