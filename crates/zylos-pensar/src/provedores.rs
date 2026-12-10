@@ -118,7 +118,8 @@ pub struct Provedor {
     /// (manda como está).
     #[serde(default)]
     pub suporta_visao: Option<bool>,
-    /// Aceita `stream: true`? Só informativo por enquanto (o laço não usa streaming).
+    /// Aceita `stream: true`? Com `Some(true)` numa ficha OpenAI, a conversa pede a resposta
+    /// em stream e remonta os pedaços (evita o corte de ~100 s de proxies como o Cloudflare).
     #[serde(default)]
     pub suporta_streaming: Option<bool>,
     /// Tamanho da janela de contexto em tokens. Quando dito, o laço compacta antes de passar
@@ -143,6 +144,11 @@ impl Provedor {
             suporta_streaming: None,
             janela_contexto: None,
         }
+    }
+
+    fn em_stream(mut self) -> Self {
+        self.suporta_streaming = Some(true);
+        self
     }
 
     fn nativo(mut self) -> Self {
@@ -240,7 +246,10 @@ pub fn de_fabrica() -> Vec<Provedor> {
             "https://ghostcli.cloud/v1",
             Some("GHOSTCLI_API_KEY"),
         )
-        .nativo(),
+        .nativo()
+        // Atrás do Cloudflare: sem stream, resposta que passa de ~100 s volta 502 (medido em
+        // 2026-12-09: 2 de 2 sem stream caíram aos 110 s; 2 de 2 com stream chegaram aos 142 s).
+        .em_stream(),
     ]
 }
 

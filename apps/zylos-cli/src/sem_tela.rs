@@ -16,7 +16,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
-use crate::executar::{linhas_da_mensagem, resumo_da_execucao};
+use crate::executar::{linhas_da_mensagem, resumo_da_execucao, texto_das_partes};
 
 pub const OK: i32 = 0;
 pub const FALHOU: i32 = 1;
@@ -204,7 +204,7 @@ async fn rodar_ou_erro(base: &str, mut o: Opcoes, saida: Saida) -> Result<i32> {
             for m in msgs.iter().skip(vistas) {
                 println!(
                     "{}",
-                    json!({"tipo": "mensagem", "papel": m["papel"].as_str().or_else(|| m["tipo"].as_str()), "linhas": linhas_da_mensagem(m)})
+                    json!({"tipo": "mensagem", "papel": m["papel"].as_str().or_else(|| m["tipo"].as_str()), "texto": texto_das_partes(m), "linhas": linhas_da_mensagem(m)})
                 );
             }
         }

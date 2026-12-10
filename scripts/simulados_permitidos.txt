@@ -6,5 +6,4 @@
 # Código de verdade que precisa da palavra pode marcar a linha com `// SIMULADO: motivo, issue #N`.
 crates/zylos-integrations/src/executor.rs | In production | 1 | checagem de egress local em vez do sentinela | F14
 crates/zylos-memory-system/src/memory_kind.rs | placeholder implementation | 1 | classificação de memória provisória | F22
-crates/zylos-router/src/channels/wechat.rs | In production | 1 | parâmetros do WeChat fixos | F25
 crates/zylos-verification/src/guardrail.rs | TODO | 1 | não é pendência: o detector procura a palavra TODO em respostas | permanente

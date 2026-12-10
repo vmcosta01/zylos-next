@@ -1,0 +1,392 @@
+//! Roteador de modelos (F25.1k): escolhe, a cada volta, qual dos modelos do bot responde,
+//! por ordem, custo, latência ou tamanho da tarefa, e pula quem acabou de cair.
+//!
+//! `[modelos] rotear` no `bot.toml` liga o roteador sobre o principal e as `reserva`:
+//!
+//! - `ordem` (padrão): o principal, depois as reservas, como o [`crate::CerebroComReserva`].
+//! - `custo`: o mais barato primeiro (preço da tabela do operador; sem preço vai por último).
+//! - `latencia`: o mais rápido primeiro (média móvel do tempo de resposta; quem ainda não foi
+//!   medido entra primeiro uma vez, para ser medido).
+//! - `tarefa`: volta leve (conversa curta, sem resultado de ferramenta para ler) vai ao mais
+//!   barato; o resto segue a ordem.
+//!
+//! A saúde dos modelos é da instalação inteira, não da execução: quando um modelo cai, ele
+//! fica de lado por [`PAUSA_APOS_QUEDA`] e as próximas execuções nem tentam (não esperam o
+//! tempo esgotar de novo). Se todos estiverem de lado, tenta assim mesmo.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use zylos_pensar::conversa::{DefinicaoFerramenta, Mensagem, Parte, RespostaConversa};
+use zylos_pensar::linguas::ErroProvedor;
+
+use crate::cerebro::{vale_trocar, Cerebro};
+
+/// Quanto tempo um modelo que caiu fica de lado.
+pub const PAUSA_APOS_QUEDA: Duration = Duration::from_secs(30);
+
+/// Como escolher o modelo de cada volta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Politica {
+    #[default]
+    Ordem,
+    Custo,
+    Latencia,
+    Tarefa,
+}
+
+impl Politica {
+    pub fn de_texto(s: &str) -> Option<Self> {
+        Some(match s.trim().to_lowercase().as_str() {
+            "ordem" | "" => Politica::Ordem,
+            "custo" => Politica::Custo,
+            "latencia" | "latência" => Politica::Latencia,
+            "tarefa" => Politica::Tarefa,
+            _ => return None,
+        })
+    }
+}
+
+/// Um modelo que o roteador pode usar.
+pub struct Opcao {
+    pub cerebro: Arc<dyn Cerebro>,
+    /// Custo em US$ de uma volta típica (1.000 tokens de entrada e 250 de saída), da tabela
+    /// de preços. `None` sem preço conhecido.
+    pub custo_volta: Option<f64>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct Saude {
+    latencia_ms: Option<f64>,
+    fora_ate: Option<Instant>,
+    quedas: u32,
+    respostas: u32,
+}
+
+static SAUDE: LazyLock<Mutex<HashMap<String, Saude>>> = LazyLock::new(Default::default);
+
+fn chave(c: &dyn Cerebro) -> String {
+    format!("{}/{}", c.provedor(), c.modelo())
+}
+
+fn saude(k: &str) -> Saude {
+    SAUDE
+        .lock()
+        .map(|m| m.get(k).cloned().unwrap_or_default())
+        .unwrap_or_default()
+}
+
+fn anotar(k: &str, f: impl FnOnce(&mut Saude)) {
+    if let Ok(mut m) = SAUDE.lock() {
+        f(m.entry(k.to_string()).or_default());
+    }
+}
+
+/// O que o roteador sabe de cada modelo: `(provedor/modelo, latência média em ms, quedas,
+/// respostas, fora do ar agora)`. Para a telemetria.
+pub fn saude_dos_modelos() -> Vec<(String, Option<f64>, u32, u32, bool)> {
+    let agora = Instant::now();
+    let mut v: Vec<_> = SAUDE
+        .lock()
+        .map(|m| {
+            m.iter()
+                .map(|(k, s)| {
+                    (
+                        k.clone(),
+                        s.latencia_ms,
+                        s.quedas,
+                        s.respostas,
+                        s.fora_ate.is_some_and(|t| t > agora),
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
+/// Esquece a saúde guardada (testes).
+pub fn esquecer_saude() {
+    if let Ok(mut m) = SAUDE.lock() {
+        m.clear();
+    }
+}
+
+/// A volta é leve? Conversa curta e nenhum resultado de ferramenta para ler.
+pub fn volta_leve(mensagens: &[Mensagem]) -> bool {
+    let tamanho: usize = mensagens
+        .iter()
+        .map(|m| match m {
+            Mensagem::Usuario { partes } | Mensagem::Assistente { partes, .. } => partes
+                .iter()
+                .map(|p| match p {
+                    Parte::Texto { texto } => texto.len(),
+                    Parte::Imagem { .. } => 1_000,
+                    Parte::Raciocinio { texto, .. } => texto.len(),
+                })
+                .sum(),
+            Mensagem::ResultadoFerramenta { .. } => usize::MAX / 4,
+        })
+        .fold(0usize, usize::saturating_add);
+    tamanho < 1_200
+}
+
+/// O roteador: um [`Cerebro`] sobre vários.
+pub struct CerebroRoteado {
+    opcoes: Vec<Opcao>,
+    politica: Politica,
+    ultimo: AtomicUsize,
+}
+
+impl CerebroRoteado {
+    /// `opcoes[0]` é o principal. Precisa de pelo menos uma.
+    pub fn novo(opcoes: Vec<Opcao>, politica: Politica) -> Self {
+        assert!(!opcoes.is_empty(), "CerebroRoteado sem opção");
+        CerebroRoteado {
+            opcoes,
+            politica,
+            ultimo: AtomicUsize::new(0),
+        }
+    }
+
+    /// A ordem em que tentar os modelos nesta volta.
+    pub fn ordem(&self, mensagens: &[Mensagem]) -> Vec<usize> {
+        let mut idx: Vec<usize> = (0..self.opcoes.len()).collect();
+        let custo = |i: &usize| self.opcoes[*i].custo_volta.unwrap_or(f64::INFINITY);
+        let por_custo = |v: &mut Vec<usize>| {
+            v.sort_by(|a, b| {
+                custo(a)
+                    .partial_cmp(&custo(b))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+        };
+        match self.politica {
+            Politica::Ordem => {}
+            Politica::Custo => por_custo(&mut idx),
+            Politica::Tarefa if volta_leve(mensagens) => por_custo(&mut idx),
+            Politica::Tarefa => {}
+            Politica::Latencia => {
+                let lat = |i: &usize| {
+                    saude(&chave(&*self.opcoes[*i].cerebro))
+                        .latencia_ms
+                        .unwrap_or(-1.0)
+                };
+                idx.sort_by(|a, b| {
+                    lat(a)
+                        .partial_cmp(&lat(b))
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+            }
+        }
+        // Quem caiu há pouco vai para o fim (estável: mantém a ordem entre os de lado).
+        let agora = Instant::now();
+        idx.sort_by_key(|i| {
+            saude(&chave(&*self.opcoes[*i].cerebro))
+                .fora_ate
+                .is_some_and(|t| t > agora)
+        });
+        idx
+    }
+
+    fn atual(&self) -> &Arc<dyn Cerebro> {
+        &self.opcoes[self
+            .ultimo
+            .load(Ordering::Relaxed)
+            .min(self.opcoes.len() - 1)]
+        .cerebro
+    }
+}
+
+#[async_trait]
+impl Cerebro for CerebroRoteado {
+    fn provedor(&self) -> &str {
+        self.atual().provedor()
+    }
+
+    fn modelo(&self) -> &str {
+        self.atual().modelo()
+    }
+
+    async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        let ordem = self.ordem(mensagens);
+        let mut ultimo_erro = None;
+        for (n, i) in ordem.iter().copied().enumerate() {
+            let c = &self.opcoes[i].cerebro;
+            let k = chave(&**c);
+            let ini = Instant::now();
+            match c.pensar(sistema, mensagens, ferramentas).await {
+                Ok(r) => {
+                    let ms = ini.elapsed().as_secs_f64() * 1000.0;
+                    anotar(&k, |s| {
+                        s.latencia_ms = Some(s.latencia_ms.map_or(ms, |m| m * 0.7 + ms * 0.3));
+                        s.fora_ate = None;
+                        s.respostas += 1;
+                    });
+                    self.ultimo.store(i, Ordering::Relaxed);
+                    return Ok(r);
+                }
+                Err(e) if vale_trocar(&e) => {
+                    anotar(&k, |s| {
+                        s.fora_ate = Some(Instant::now() + PAUSA_APOS_QUEDA);
+                        s.quedas += 1;
+                    });
+                    if let Some(prox) = ordem.get(n + 1) {
+                        tracing::warn!(
+                            de = %k,
+                            para = %chave(&*self.opcoes[*prox].cerebro),
+                            erro = ?e,
+                            "modelo caiu; o roteador tenta o próximo"
+                        );
+                    }
+                    ultimo_erro = Some(e);
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Err(ultimo_erro.expect("ao menos uma opção"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU32;
+    use zylos_pensar::conversa::MotivoParada;
+
+    struct Falso {
+        nome: &'static str,
+        cai: bool,
+        chamadas: AtomicU32,
+    }
+
+    impl Falso {
+        fn novo(nome: &'static str, cai: bool) -> Arc<Self> {
+            Arc::new(Falso {
+                nome,
+                cai,
+                chamadas: AtomicU32::new(0),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl Cerebro for Falso {
+        fn provedor(&self) -> &str {
+            self.nome
+        }
+        fn modelo(&self) -> &str {
+            "m"
+        }
+        async fn pensar(
+            &self,
+            _: &str,
+            _: &[Mensagem],
+            _: &[DefinicaoFerramenta],
+        ) -> Result<RespostaConversa, ErroProvedor> {
+            self.chamadas.fetch_add(1, Ordering::SeqCst);
+            if self.cai {
+                return Err(ErroProvedor::Recusou {
+                    status: 503,
+                    trecho: "fora".into(),
+                    espera_s: None,
+                });
+            }
+            Ok(RespostaConversa {
+                partes: vec![Parte::texto(self.nome)],
+                chamadas: vec![],
+                motivo_parada: MotivoParada::Fim,
+                uso: None,
+            })
+        }
+    }
+
+    fn opcao(c: Arc<Falso>, custo: Option<f64>) -> Opcao {
+        Opcao {
+            cerebro: c,
+            custo_volta: custo,
+        }
+    }
+
+    fn oi() -> Vec<Mensagem> {
+        vec![Mensagem::usuario("oi")]
+    }
+
+    #[tokio::test]
+    async fn queda_vai_para_o_proximo_e_fica_de_lado() {
+        let (a, b) = (
+            Falso::novo("rot-caido", true),
+            Falso::novo("rot-vivo", false),
+        );
+        let r = CerebroRoteado::novo(
+            vec![opcao(a.clone(), None), opcao(b.clone(), None)],
+            Politica::Ordem,
+        );
+        let t = r.pensar("", &oi(), &[]).await.unwrap();
+        assert_eq!(t.texto(), "rot-vivo");
+        assert_eq!(r.provedor(), "rot-vivo");
+        // Outra execução (outro roteador) nem tenta o que caiu.
+        let r2 = CerebroRoteado::novo(
+            vec![opcao(a.clone(), None), opcao(b.clone(), None)],
+            Politica::Ordem,
+        );
+        r2.pensar("", &oi(), &[]).await.unwrap();
+        assert_eq!(a.chamadas.load(Ordering::SeqCst), 1);
+        assert_eq!(b.chamadas.load(Ordering::SeqCst), 2);
+        assert!(saude_dos_modelos()
+            .iter()
+            .any(|(k, _, quedas, _, fora)| k == "rot-caido/m" && *quedas == 1 && *fora));
+    }
+
+    #[tokio::test]
+    async fn custo_e_tarefa_escolhem_o_barato_quando_cabe() {
+        let (caro, barato) = (
+            Falso::novo("rot-caro", false),
+            Falso::novo("rot-barato", false),
+        );
+        let op = || {
+            vec![
+                opcao(caro.clone(), Some(0.01)),
+                opcao(barato.clone(), Some(0.001)),
+            ]
+        };
+        let r = CerebroRoteado::novo(op(), Politica::Custo);
+        assert_eq!(
+            r.pensar("", &oi(), &[]).await.unwrap().texto(),
+            "rot-barato"
+        );
+        let r = CerebroRoteado::novo(op(), Politica::Tarefa);
+        assert_eq!(
+            r.pensar("", &oi(), &[]).await.unwrap().texto(),
+            "rot-barato"
+        );
+        // Volta pesada (resultado de ferramenta para ler): segue a ordem.
+        let pesada = vec![
+            Mensagem::usuario("leia"),
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "1".into(),
+                partes: vec![Parte::texto("x".repeat(10))],
+                erro: false,
+            },
+        ];
+        assert_eq!(
+            r.pensar("", &pesada, &[]).await.unwrap().texto(),
+            "rot-caro"
+        );
+    }
+
+    #[test]
+    fn politica_de_texto() {
+        assert_eq!(Politica::de_texto("latência"), Some(Politica::Latencia));
+        assert_eq!(Politica::de_texto(""), Some(Politica::Ordem));
+        assert_eq!(Politica::de_texto("sorte"), None);
+    }
+}

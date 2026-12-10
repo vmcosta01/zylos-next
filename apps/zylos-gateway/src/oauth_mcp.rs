@@ -630,12 +630,7 @@ pub fn pkce_ok(verificador: &str, desafio: &str) -> bool {
     }
     let calc = base64::engine::general_purpose::URL_SAFE_NO_PAD
         .encode(Sha256::digest(verificador.as_bytes()));
-    calc.len() == desafio.len()
-        && calc
-            .bytes()
-            .zip(desafio.bytes())
-            .fold(0u8, |a, (x, y)| a | (x ^ y))
-            == 0
+    crate::tempo_constante::iguais(calc.as_bytes(), desafio.as_bytes())
 }
 
 fn resposta_token(acesso: String, renovar: String) -> Response {

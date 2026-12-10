@@ -13,6 +13,10 @@
 //! `<nome>.erro.txt`). Sem ferramentas: o pedido leva todo o contexto que o modelo precisa.
 //! `ZYLOS_DELEGAR_PARALELO` (padrão 4) limita quantos pedidos vão ao mesmo tempo e
 //! `ZYLOS_TETO_CUSTO_USD` (padrão 3, preço pessimista) limita cada pedido.
+//!
+//! Uma linha `@incluir caminho/do/arquivo.rs` (ou `@incluir caminho.rs:10-80`, só aquelas
+//! linhas) é trocada pelo conteúdo do arquivo do checkout, numerado. Assim o pedido cabe no
+//! limite do disparo e o modelo lê o código do próprio branch. Só caminhos relativos, sem `..`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,15 +50,69 @@ fn pedidos(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// Troca cada linha `@incluir caminho[:a-b]` pelo arquivo do checkout, com as linhas numeradas.
+fn expandir(texto: &str, raiz: &Path) -> Result<String, String> {
+    let mut out = String::with_capacity(texto.len());
+    for linha in texto.lines() {
+        let Some(resto) = linha.trim().strip_prefix("@incluir ") else {
+            out.push_str(linha);
+            out.push('\n');
+            continue;
+        };
+        let resto = resto.trim();
+        let (caminho, faixa) = match resto.rsplit_once(':') {
+            Some((c, f))
+                if f.contains('-') && f.chars().all(|x| x.is_ascii_digit() || x == '-') =>
+            {
+                let (a, b) = f.split_once('-').unwrap_or((f, f));
+                (
+                    c,
+                    Some((
+                        a.parse::<usize>().unwrap_or(1),
+                        b.parse::<usize>().unwrap_or(usize::MAX),
+                    )),
+                )
+            }
+            _ => (resto, None),
+        };
+        let rel = Path::new(caminho);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(format!("@incluir recusado: {caminho}"));
+        }
+        let conteudo = std::fs::read_to_string(raiz.join(rel))
+            .map_err(|e| format!("@incluir {caminho}: {e}"))?;
+        let (a, b) = faixa.unwrap_or((1, usize::MAX));
+        out.push_str(&format!("===== {caminho} =====\n"));
+        for (i, l) in conteudo.lines().enumerate() {
+            let n = i + 1;
+            if n >= a && n <= b {
+                out.push_str(&format!("{n:5} {l}\n"));
+            }
+        }
+        out.push_str(&format!("===== fim de {caminho} =====\n"));
+    }
+    Ok(out)
+}
+
 async fn um(arquivo: PathBuf, saida: PathBuf) -> bool {
     let nome = arquivo
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let tarefa = match std::fs::read_to_string(&arquivo) {
+    let raiz = std::env::var("ZYLOS_DELEGAR_RAIZ")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."));
+    let tarefa = match std::fs::read_to_string(&arquivo)
+        .map_err(|e| e.to_string())
+        .and_then(|t| expandir(&t, &raiz))
+    {
         Ok(t) => t,
         Err(e) => {
-            let _ = std::fs::write(saida.join(format!("{nome}.erro.txt")), e.to_string());
+            let _ = std::fs::write(saida.join(format!("{nome}.erro.txt")), e);
             return false;
         }
     };

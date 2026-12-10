@@ -1,8 +1,12 @@
 //! `zylos-verificar` (F14.10): confere um livro de evidências exportado, sem o gateway.
 //!
 //! ```text
-//! zylos-verificar evidencias.jsonl --chave <chave pública hex> [--json]
+//! zylos-verificar evidencias.jsonl --chave <chave pública hex> [--json] [--cabecas <arquivo.jsonl>]
 //! ```
+//!
+//! Com `--cabecas` (F39.56), confere também as cabeças assinadas que o gateway guarda fora do
+//! banco (`evidencias.cabecas.jsonl`): um livro cortado no fim ou reescrito aparece aqui mesmo
+//! que a cadeia que sobrou esteja íntegra.
 //!
 //! O JSONL sai de `GET /api/v1/evidence/exportar` (ou `zylos-cli evidencias exportar`) e a
 //! chave de `GET /api/v1/evidence/chave`. Para cada entrada confere o hash do conteúdo, o
@@ -15,7 +19,8 @@ use std::process::ExitCode;
 
 use zylos_evidence_ledger::{ler_jsonl, verificar_cadeia};
 
-const USO: &str = "uso: zylos-verificar <evidencias.jsonl> --chave <chave pública hex> [--json]";
+const USO: &str =
+    "uso: zylos-verificar <evidencias.jsonl> --chave <chave pública hex> [--json] [--cabecas <arquivo.jsonl>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -39,12 +44,17 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
     let mut arquivo = None;
     let mut chave = None;
     let mut json = false;
+    let mut cabecas = None;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
             "--chave" => {
                 i += 1;
                 chave = Some(args.get(i).ok_or(USO)?.trim().to_string());
+            }
+            "--cabecas" => {
+                i += 1;
+                cabecas = Some(args.get(i).ok_or(USO)?.trim().to_string());
             }
             "--json" => json = true,
             "-h" | "--help" => return Err(USO.into()),
@@ -62,7 +72,16 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
     let entradas = ler_jsonl(&texto).map_err(|e| format!("{arquivo}: JSONL inválido: {e}"))?;
     let r = verificar_cadeia(&entradas, &chave);
     let invalidas: Vec<_> = r.iter().zip(&entradas).filter(|(v, _)| !v.valid).collect();
-    let ok = invalidas.is_empty();
+    let problemas_cabecas: Vec<zylos_evidence_ledger::cabeca::ProblemaCabeca> = match &cabecas {
+        Some(c) => {
+            let t = std::fs::read_to_string(c).map_err(|e| format!("{c}: {e}"))?;
+            let lidas = zylos_evidence_ledger::cabeca::ler_jsonl(&t)
+                .map_err(|e| format!("{c}: JSONL inválido: {e}"))?;
+            zylos_evidence_ledger::cabeca::conferir_cabecas(&entradas, &chave, &lidas)
+        }
+        None => Vec::new(),
+    };
+    let ok = invalidas.is_empty() && problemas_cabecas.is_empty();
     if json {
         let v = serde_json::json!({
             "valida": ok,
@@ -72,6 +91,7 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
                 "sequencia": e.sequence,
                 "falhas": v.checks.iter().filter(|c| !c.passed).map(|c| &c.name).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
+            "cabecas": problemas_cabecas,
         });
         return Ok((v.to_string(), ok));
     }
@@ -82,7 +102,7 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
             r.len(),
             &chave[..16]
         ));
-    } else {
+    } else if !invalidas.is_empty() {
         s.push_str(&format!(
             "PROBLEMA: {} de {} entradas não conferem",
             invalidas.len(),
@@ -102,6 +122,9 @@ fn rodar(args: &[String]) -> Result<(String, bool), String> {
                 falhas.join("; ")
             ));
         }
+    }
+    for p in &problemas_cabecas {
+        s.push_str(&format!("\nPROBLEMA nas cabeças: {p:?}"));
     }
     Ok((s, ok))
 }

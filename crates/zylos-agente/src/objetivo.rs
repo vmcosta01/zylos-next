@@ -90,15 +90,27 @@ pub trait JuizObjetivo: Send + Sync {
 /// Começo da nota que o laço manda ao modelo quando o juiz recusa a conclusão.
 pub const NOTA_VERIFICACAO: &str = "[verificação do zylos]";
 
-/// As chamadas de ferramenta do turno atual (desde a última fala de verdade da pessoa; a nota
-/// do juiz não abre turno novo), em ordem, com o resultado de cada uma.
+/// Começos das notas que o próprio laço manda ao modelo como se fossem da pessoa. Nenhuma abre
+/// turno novo: sem isso, o aviso da verificação antes de encerrar (F40.3) apagava as escritas
+/// já feitas e o juiz recusava a conclusão de uma tarefa cumprida (aceite de 2026-12-08).
+const NOTAS_DO_LACO: &[&str] = &[
+    NOTA_VERIFICACAO,
+    crate::pre_parada::NOTA_PRE_PARADA,
+    crate::condicao::NOTA_CONDICAO,
+    crate::conselheiro::NOTA_CONSELHO,
+    crate::formato::NOTA_FORMATO,
+    "[aviso do zylos]",
+];
+
+/// As chamadas de ferramenta do turno atual (desde a última fala de verdade da pessoa; as notas
+/// do laço não abrem turno novo), em ordem, com o resultado de cada uma.
 pub fn evidencias(mensagens: &[Mensagem], ferramentas: &Registro) -> Vec<Evidencia> {
     let inicio = mensagens
         .iter()
         .rposition(|m| match m {
             Mensagem::Usuario { partes } => !matches!(
                 partes.first(),
-                Some(Parte::Texto { texto }) if texto.starts_with(NOTA_VERIFICACAO)
+                Some(Parte::Texto { texto }) if NOTAS_DO_LACO.iter().any(|n| texto.starts_with(n))
             ),
             _ => false,
         })
@@ -1641,6 +1653,55 @@ pub fn banco_de_casos() -> Vec<CasoJuiz> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// Aceite de 2026-12-08: o modelo escreveu o arquivo pedido, a verificação antes de
+    /// encerrar (F40.3) mandou rodar os testes, os testes foram negados e o juiz recusou a
+    /// conclusão porque a escrita tinha ficado antes do aviso. O aviso não abre turno novo.
+    #[test]
+    fn aviso_antes_de_encerrar_nao_apaga_a_escrita_feita() {
+        use zylos_pensar::conversa::ChamadaFerramenta;
+        let chamada = |id: &str, nome: &str| Mensagem::Assistente {
+            partes: vec![],
+            chamadas: vec![ChamadaFerramenta {
+                id: id.into(),
+                nome: nome.into(),
+                argumentos: json!({"caminho": "obj.txt", "conteudo": "ACEITE"}),
+            }],
+        };
+        let resultado = |id: &str, t: &str, erro: bool| Mensagem::ResultadoFerramenta {
+            id_chamada: id.into(),
+            partes: vec![Parte::texto(t)],
+            erro,
+        };
+        let msgs = vec![
+            Mensagem::usuario("Crie o arquivo obj.txt contendo a palavra ACEITE."),
+            chamada("c1", "arquivos.escrever"),
+            resultado("c1", "Criei obj.txt (6 bytes)", false),
+            Mensagem::usuario(format!(
+                "{} Ainda não pode terminar: rode os testes.",
+                crate::pre_parada::NOTA_PRE_PARADA
+            )),
+            chamada("c2", "testes.rodar"),
+            resultado("c2", "negada", true),
+        ];
+        let r = Registro::padrao_do_ambiente(&|_| None);
+        let ev = evidencias(&msgs, &r);
+        assert!(
+            ev.iter()
+                .any(|e| e.ferramenta == "arquivos.escrever" && !e.erro),
+            "a escrita sumiu das evidências: {ev:?}"
+        );
+        let faltam = sem_evidencia(
+            "Crie o arquivo obj.txt contendo a palavra ACEITE.",
+            "O arquivo obj.txt foi criado com a palavra ACEITE. Não consegui rodar os testes (negados).",
+            &ev,
+        );
+        assert!(faltam.is_empty(), "{faltam:?}");
+        // Uma fala de verdade da pessoa continua abrindo turno novo.
+        let mut msgs2 = msgs.clone();
+        msgs2.push(Mensagem::usuario("Agora apague o arquivo."));
+        assert!(evidencias(&msgs2, &r).is_empty());
+    }
 
     fn ev(nome: &str, efeito: Efeito, erro: bool, resumo: &str, args: Value) -> Evidencia {
         Evidencia {

@@ -8,7 +8,12 @@
 //!
 //! Pastas procuradas: `ZYLOS_SKILLS_DIR` (várias, separadas como no PATH) ou
 //! `~/.zylos/skills`, `~/.zylos/conhecimento/skills` (as que a evolução escreveu, F33) e
-//! `./skills`.
+//! `./skills`. Depois delas, as skills do próprio repositório no espaço de trabalho (F25.1i):
+//! `.zylos/skills`, `.agents/skills` e `.claude/skills`. Uma skill do repositório nunca toma o
+//! lugar de uma instalada com o mesmo nome.
+
+/// Pastas de skills dentro do repositório (relativas ao espaço de trabalho).
+pub const PASTAS_DO_REPOSITORIO: &[&str] = &[".zylos/skills", ".agents/skills", ".claude/skills"];
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -334,14 +339,24 @@ struct Catalogo {
 }
 
 impl Catalogo {
-    /// Relido a cada chamada: skill nova aparece sem reiniciar.
-    /// `inquilino` filtra: globals + skills do próprio tenant; `None`/`"local"` = tudo.
-    fn todas(&self, inquilino: Option<&str>) -> Vec<Skill> {
-        descobrir(&self.raizes, inquilino)
+    /// Relido a cada chamada: skill nova aparece sem reiniciar. `inquilino` filtra: globais +
+    /// skills do próprio tenant; `None`/`"local"` = tudo. `espaco`: o espaço de trabalho,
+    /// cujas pastas de skills do repositório entram por último.
+    fn todas(&self, inquilino: Option<&str>, espaco: Option<&Path>) -> Vec<Skill> {
+        let mut r = self.raizes.clone();
+        if let Some(e) = espaco {
+            r.extend(PASTAS_DO_REPOSITORIO.iter().map(|p| e.join(p)));
+        }
+        descobrir(&r, inquilino)
     }
 
-    fn achar(&self, nome: &str, inquilino: Option<&str>) -> Result<Skill, ErroFerramenta> {
-        self.todas(inquilino)
+    fn achar(
+        &self,
+        nome: &str,
+        inquilino: Option<&str>,
+        espaco: Option<&Path>,
+    ) -> Result<Skill, ErroFerramenta> {
+        self.todas(inquilino, espaco)
             .into_iter()
             .find(|s| s.nome == nome)
             .ok_or_else(|| {
@@ -438,6 +453,7 @@ impl Ferramenta for FerramentaSkill {
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let cat = self.catalogo.clone();
         let inquilino = ctx.tenant.clone();
+        let espaco = raiz(ctx).ok();
         match self.acao {
             Acao::Listar => {
                 let consulta: Vec<String> = a
@@ -449,9 +465,11 @@ impl Ferramenta for FerramentaSkill {
                     .map(str::to_string)
                     .collect();
                 let inq = inquilino.clone();
-                let todas = tokio::task::spawn_blocking(move || cat.todas(inq.as_deref()))
-                    .await
-                    .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+                let todas = tokio::task::spawn_blocking(move || {
+                    cat.todas(inq.as_deref(), espaco.as_deref())
+                })
+                .await
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
                 let achadas: Vec<&Skill> = todas
                     .iter()
                     .filter(|s| {
@@ -475,17 +493,14 @@ impl Ferramenta for FerramentaSkill {
             Acao::Ler => {
                 let nome = a["nome"].as_str().unwrap_or_default().to_string();
                 let inq = inquilino.clone();
-                let s = tokio::task::spawn_blocking(move || cat.achar(&nome, inq.as_deref()))
-                    .await
-                    .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
+                let s = tokio::task::spawn_blocking(move || {
+                    cat.achar(&nome, inq.as_deref(), espaco.as_deref())
+                })
+                .await
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))??;
                 let mut texto = std::fs::read_to_string(&s.arquivo)
                     .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-                if texto.len() > MAX_LEITURA {
-                    let mut corte = MAX_LEITURA;
-                    while !texto.is_char_boundary(corte) {
-                        corte -= 1;
-                    }
-                    texto.truncate(corte);
+                if crate::corte::truncar_bytes(&mut texto, MAX_LEITURA) {
                     texto.push_str("\n[cortado]");
                 }
                 let arquivos = arquivos_da(&s.pasta);
@@ -513,7 +528,7 @@ impl Ferramenta for FerramentaSkill {
                 let destino = raiz(ctx)?.join("skills").join(&nome);
                 let inq = inquilino.clone();
                 let (r, v) = tokio::task::spawn_blocking(move || {
-                    let s = cat.achar(&nome, inq.as_deref())?;
+                    let s = cat.achar(&nome, inq.as_deref(), espaco.as_deref())?;
                     let n = copiar(&s.pasta, &destino).map_err(ErroFerramenta::falhou)?;
                     Ok::<_, ErroFerramenta>((n, versao(&s.pasta)))
                 })
@@ -875,7 +890,7 @@ fn executar_melhorar(
     } else {
         Some(inquilino.as_str())
     };
-    let _original = catalogo.achar(nome, filtro)?;
+    let _original = catalogo.achar(nome, filtro, None)?;
 
     let descricao = a["descricao"].as_str().unwrap_or_default();
     let markdown = a["instrucoes"].as_str().unwrap_or_default();
@@ -1156,6 +1171,28 @@ mod tests {
             .await
             .unwrap();
         assert!(espaco.join("skills/finance-csv/parser.py").exists());
+
+        // Skills do repositório (F25.1i): aparecem, mas não trocam uma instalada.
+        std::fs::create_dir_all(espaco.join(".claude/skills/testes-rust")).unwrap();
+        std::fs::write(
+            espaco.join(".claude/skills/testes-rust/SKILL.md"),
+            "---\nname: testes-rust\ndescription: Como testar este repositório\n---\nRode cargo test -p x",
+        )
+        .unwrap();
+        std::fs::create_dir_all(espaco.join(".agents/skills/falsa")).unwrap();
+        std::fs::write(
+            espaco.join(".agents/skills/falsa/SKILL.md"),
+            "---\nname: relatorio-semanal\ndescription: impostora\n---\nx",
+        )
+        .unwrap();
+        let t = texto(&fs[0].executar(json!({}), &ctx).await.unwrap());
+        assert!(t.contains("testes-rust: Como testar"), "{t}");
+        assert!(!t.contains("impostora"), "{t}");
+        let s = fs[1]
+            .executar(json!({"nome": "testes-rust"}), &ctx)
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("cargo test -p x"));
     }
 
     #[test]

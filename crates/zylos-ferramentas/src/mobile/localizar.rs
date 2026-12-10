@@ -277,6 +277,8 @@ mod testes {
             clicavel,
             ativo: true,
             marcado: false,
+            senha: false,
+            focado: false,
             limites: [0, 0, 10 + numero as i32 * 10, 20 + numero as i32 * 10],
         }
     }

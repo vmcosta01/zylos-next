@@ -14,11 +14,15 @@ nome = "guarda.contar"
 descricao = "Diz quantos eventos o mod guarda já recebeu"
 esquema = '{"type":"object","properties":{}}'
 
+[recursos]
+temas = ["temas/noite.toml"]
+estilos = ["estilos/curto.md"]
+
 [permissoes]
 rede = ["exemplo.com"]
 ler = ["mod:dados"]
 estado = true
-tela = ["status"]
+tela = ["status", "painel"]
 comandos = ["oi"]
 ferramentas = ["guarda.contar"]
 

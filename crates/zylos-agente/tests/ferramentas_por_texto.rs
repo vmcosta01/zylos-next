@@ -1,5 +1,5 @@
 //! F28.3 e F28.4: um provedor local SEM chave e SEM chamada de ferramentas nativa (como um
-//! Ollama com modelo sem template de ferramentas) completa uma tarefa com `matematica.calcular`
+//! Ollama com modelo sem template de ferramentas) completa uma tarefa com `calcular`
 //! pelo modo "ferramentas por texto", depois de a sondagem `"auto"` descobrir que não há
 //! suporte nativo. O bloco quebrado da primeira resposta é consertado numa nova tentativa.
 
@@ -55,20 +55,20 @@ async fn ollama_sem_ferramentas(
     let ultima = msgs.last().unwrap()["content"].as_str().unwrap_or("");
     let sistema = msgs[0]["content"].as_str().unwrap_or("");
     assert!(
-        sistema.contains("`matematica.calcular`"),
+        sistema.contains("`calcular`"),
         "as ferramentas vão descritas no sistema"
     );
-    if ultima.starts_with("Resultado da ferramenta `matematica.calcular`:") {
+    if ultima.starts_with("Resultado da ferramenta `calcular`:") {
         let r = ultima.lines().nth(1).unwrap_or("").trim().to_string();
         return texto(&format!("Dá {r}."));
     }
     if ultima.starts_with("Seu bloco de ferramenta veio com problema") {
         return texto(
-            "```json\n{\"ferramenta\": \"matematica.calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"}}\n```",
+            "```json\n{\"ferramenta\": \"calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"}}\n```",
         );
     }
     // Primeira tentativa: JSON quebrado (falta fechar).
-    texto("{\"ferramenta\": \"matematica.calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"")
+    texto("{\"ferramenta\": \"calcular\", \"argumentos\": {\"expressao\": \"(17*23)+sqrt(144)\"")
 }
 
 async fn subir(s: Estado) -> String {

@@ -1,0 +1,10 @@
+# Subagente do pesquisa-profunda: copie para ~/.zylos/bots/pesquisador-web/.
+provedor = "ghostcli"
+modelo = "escolha-um-modelo-barato"
+nome_exibicao = "Pesquisador web"
+
+[ferramentas]
+permitidas = ["web.*"]
+
+[limites]
+max_passos = 20

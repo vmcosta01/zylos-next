@@ -22,6 +22,11 @@
 //!   manual tem prioridade. `ZYLOS_EVOLUCAO_PROPONENTE` e `ZYLOS_EVOLUCAO_JUIZ` (opcionais)
 //!   põem outros modelos para propor e julgar; `ZYLOS_EVOLUCAO_LACO=desligado` desliga.
 //!
+//! - Trilha D (D.3): com `ZYLOS_CACADOR_REPO` apontando para o código do zylos, o caçador de
+//!   falhas roda uma vez por dia ([`cacar_da_noite`]): `ZYLOS_CACADOR_BOT` caça e
+//!   `ZYLOS_CACADOR_JUIZ` (outra família de modelo) julga. Noite sem caçada aparece no resumo
+//!   como falha.
+//!
 //! ## Endpoints (sob `/api/v1`, só quem administra a instalação: o conhecimento é da máquina)
 //! - `GET  /evolucao/resumo?dia=AAAA-MM-DD`  resumo do dia (JSON e `markdown`)
 //! - `GET  /evolucao/historico?limite=N`     últimos commits do conhecimento
@@ -33,6 +38,8 @@
 //! - `GET  /evolucao/lacos`                  laços de melhoria pausados (36.9): retomam
 //!   sozinhos na próxima volta, do ponto em que pararam
 //! - `POST /evolucao/lacos/:id/descartar`    apaga o checkpoint: o laço recomeça do zero
+//! - `POST /evolucao/cacar`                  caça falhas agora (trilha D)
+//! - `GET  /evolucao/cacador?dia=AAAA-MM-DD`  relatório do caçador do dia
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -49,13 +56,16 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
+use zylos_evolucao::cacador;
 use zylos_evolucao::curador::{self, Contadores, Regras};
+use zylos_evolucao::melhorias;
 use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::{
     memoria, Conversa, ErroEvolucao, Evolucao, LivroEmMemoria, LivroEvolucao, Nivel, Pastas,
     Politica, RegistroEvolucao, ResumoDiario, Revisor, TIPO_EVIDENCIA,
 };
+use zylos_prs::forja::Forja;
 
 use crate::identidade::IdentidadeAdmin;
 use crate::livro::LivroGateway;
@@ -714,11 +724,19 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
         .ok()?
         .map_err(|x| tracing::warn!(erro = %x, "resumo diário falhou"))
         .ok()?;
-    let md = r.para_markdown();
+    let mut md = r.para_markdown();
+    let mut avisar_mesmo_assim = false;
+    if raiz_do_cacador().is_some() {
+        let linha = cacador::situacao_da_noite(evo.ev.pastas(), dia);
+        avisar_mesmo_assim = linha.starts_with("FALHA")
+            || cacador::ler_relatorio(evo.ev.pastas(), dia)
+                .is_some_and(|c| c.confirmados().next().is_some());
+        md.push_str(&format!("\n## Caçador de falhas\n\n{linha}\n"));
+    }
     let pasta = estado.join("resumos");
     let _ = std::fs::create_dir_all(&pasta);
     let _ = std::fs::write(pasta.join(format!("{}.md", dia.format("%Y-%m-%d"))), &md);
-    if r.tem_novidade() {
+    if r.tem_novidade() || avisar_mesmo_assim {
         let n = crate::canais_api::avisar(&md).await;
         tracing::info!(%dia, chats = n, "resumo diário da evolução");
     }
@@ -777,6 +795,145 @@ pub async fn minerar_do_dia(
     }
 }
 
+/// Trilha D: onde está o código que o caçador lê (`ZYLOS_CACADOR_REPO`). Sem isso o caçador
+/// está desligado e o resumo não fala dele.
+pub fn raiz_do_cacador() -> Option<PathBuf> {
+    std::env::var("ZYLOS_CACADOR_REPO")
+        .ok()
+        .filter(|r| !r.trim().is_empty())
+        .map(|r| PathBuf::from(r.trim()))
+}
+
+/// `cargo check` sem travar o runtime: num runtime de várias linhas de execução, avisa o tokio
+/// que esta vai ficar ocupada.
+struct CargoNoFundo;
+
+impl cacador::Checador for CargoNoFundo {
+    fn cargo_check(&self, raiz: &Path, crate_: &str) -> Result<(), String> {
+        let rodar = || cacador::CargoDeVerdade.cargo_check(raiz, crate_);
+        match tokio::runtime::Handle::try_current() {
+            Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                tokio::task::block_in_place(rodar)
+            }
+            _ => rodar(),
+        }
+    }
+}
+
+/// Os crates com testes, dos caçados há mais tempo (ou nunca) para os mais recentes.
+pub fn ordem_da_cacada(pastas: &zylos_evolucao::Pastas, candidatos: &[String]) -> Vec<String> {
+    let mut ultima: std::collections::BTreeMap<String, NaiveDate> = Default::default();
+    if let Ok(ls) = std::fs::read_dir(cacador::pasta_do_cacador(pastas)) {
+        for e in ls.flatten() {
+            let Some(r) = std::fs::read_to_string(e.path())
+                .ok()
+                .and_then(|t| serde_json::from_str::<cacador::RelatorioCacada>(&t).ok())
+            else {
+                continue;
+            };
+            for c in r.crates {
+                let d = ultima.entry(c).or_insert(r.dia);
+                if r.dia > *d {
+                    *d = r.dia;
+                }
+            }
+        }
+    }
+    let mut v = candidatos.to_vec();
+    v.sort_by(|a, b| (ultima.get(a), a).cmp(&(ultima.get(b), b)));
+    v
+}
+
+fn bot_do_ambiente(var: &str) -> Option<String> {
+    std::env::var(var)
+        .ok()
+        .filter(|b| !b.trim().is_empty())
+        .map(|b| b.trim().to_string())
+}
+
+/// Caça agora (trilha D): monta caçador e juiz pelos bots do ambiente, roda, grava o relatório
+/// e as propostas dos achados confirmados, e avisa se achou algo ou se não conseguiu caçar.
+pub async fn cacar_agora(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    dia: NaiveDate,
+) -> cacador::RelatorioCacada {
+    let mut cfg = cacador::ConfigCacada::default();
+    let r = match montar_cacada(st, &mut cfg).await {
+        Err(motivo) => cacador::RelatorioCacada::sem_cacada(dia, &cfg, motivo),
+        Ok((raiz, c, j)) => {
+            let candidatos = cacador::crates_com_testes(&raiz);
+            let ordem = ordem_da_cacada(evo.ev.pastas(), &candidatos);
+            cacador::cacar(dia, &cfg, &raiz, &ordem, &*c, &*j, &CargoNoFundo).await
+        }
+    };
+    if let Err(e) = cacador::gravar_relatorio(evo.ev.pastas(), &r) {
+        tracing::warn!(erro = %e, "não gravei o relatório do caçador");
+    }
+    let mut propostas = 0;
+    for j in r.confirmados() {
+        match cacador::gravar_proposta(evo.ev.pastas(), j) {
+            Ok(_) => propostas += 1,
+            Err(e) => tracing::warn!(erro = %e, "não gravei a proposta do caçador"),
+        }
+    }
+    tracing::info!(cacou = r.cacou, propostas, "caçador de falhas");
+    if !r.cacou || propostas > 0 {
+        crate::canais_api::avisar(&r.linha_de_resumo()).await;
+    }
+    if let Err(e) = abrir_melhoria(evo).await {
+        tracing::warn!(erro = %e, "trilha D: não abri o PR da melhoria");
+    }
+    r
+}
+
+async fn montar_cacada(
+    st: &crate::execucoes_api::ExecucoesState,
+    cfg: &mut cacador::ConfigCacada,
+) -> Result<
+    (
+        PathBuf,
+        Arc<dyn zylos_agente::Cerebro>,
+        Arc<dyn zylos_agente::Cerebro>,
+    ),
+    String,
+> {
+    let raiz = raiz_do_cacador().ok_or("ZYLOS_CACADOR_REPO não diz onde está o código do zylos")?;
+    if !raiz.join("Cargo.toml").is_file() {
+        return Err(format!("{} não tem Cargo.toml", raiz.display()));
+    }
+    let bot_c = bot_do_ambiente("ZYLOS_CACADOR_BOT").ok_or("falta ZYLOS_CACADOR_BOT")?;
+    let bot_j = bot_do_ambiente("ZYLOS_CACADOR_JUIZ").ok_or("falta ZYLOS_CACADOR_JUIZ")?;
+    let c = crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot_c)
+        .await
+        .map_err(|e| format!("bot caçador {bot_c} sem modelo: {e}"))?;
+    let j = crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot_j)
+        .await
+        .map_err(|e| format!("bot juiz {bot_j} sem modelo: {e}"))?;
+    cfg.modelo_cacador = c.modelo().to_string();
+    cfg.modelo_juiz = j.modelo().to_string();
+    cfg.validar()?;
+    Ok((raiz, c, j))
+}
+
+/// Caça uma vez por dia (marca em `estado/cacador.txt`), só com `ZYLOS_CACADOR_REPO`.
+pub async fn cacar_da_noite(
+    evo: &Arc<EvolucaoGateway>,
+    st: &crate::execucoes_api::ExecucoesState,
+    hoje: NaiveDate,
+) -> Option<cacador::RelatorioCacada> {
+    raiz_do_cacador()?;
+    let marca = evo.ev.pastas().estado.join("cacador.txt");
+    let ultimo = std::fs::read_to_string(&marca)
+        .ok()
+        .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
+    if ultimo == Some(hoje) {
+        return None;
+    }
+    let _ = std::fs::write(&marca, hoje.format("%Y-%m-%d").to_string());
+    Some(cacar_agora(evo, st, hoje).await)
+}
+
 /// Liga o laço ocioso em segundo plano.
 pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::ExecucoesState) {
     let Ok(h) = tokio::runtime::Handle::try_current() else {
@@ -789,6 +946,7 @@ pub fn ligar_laco_ocioso(evo: Arc<EvolucaoGateway>, st: crate::execucoes_api::Ex
             t.tick().await;
             resumo_do_dia(&evo, chrono::Local::now().date_naive()).await;
             minerar_do_dia(&evo, &st, chrono::Local::now().date_naive()).await;
+            cacar_da_noite(&evo, &st, chrono::Local::now().date_naive()).await;
             if let Some(r) = volta_ociosa(&evo, &st, Utc::now()).await {
                 tracing::info!(rodada = ?r, "pesquisador");
             }
@@ -1017,6 +1175,41 @@ async fn minerar(
     }
 }
 
+/// Caça agora (trilha D). Precisa das execuções do gateway, para achar os bots.
+async fn cacar_rota(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    execucoes: Option<axum::Extension<crate::execucoes_api::ExecucoesState>>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let Some(axum::Extension(ex)) = execucoes else {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({"error": "o caçador precisa das execuções do gateway"})),
+        )
+            .into_response();
+    };
+    let r = cacar_agora(&evo, &ex, zylos_evolucao::orcamento::hoje_local()).await;
+    Json(json!({"relatorio": r, "linha": r.linha_de_resumo()})).into_response()
+}
+
+/// Relatório do caçador de um dia (padrão: hoje).
+async fn relatorio_cacador(
+    State(st): State<Estado>,
+    _quem: IdentidadeAdmin,
+    Query(q): Query<ConsultaResumo>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    let dia = q.dia.unwrap_or_else(zylos_evolucao::orcamento::hoje_local);
+    let linha = cacador::situacao_da_noite(evo.ev.pastas(), dia);
+    let r = cacador::ler_relatorio(evo.ev.pastas(), dia);
+    Json(json!({"relatorio": r, "linha": linha})).into_response()
+}
+
 /// O harness de agora nos casos minerados (replay hermético, sem gasto).
 async fn saude(
     State(st): State<Estado>,
@@ -1032,6 +1225,99 @@ async fn saude(
     }
 }
 
+/// Trilha D (D.7-D.10): põe no backlog os achados confirmados do caçador e abre no máximo um
+/// PR rascunho por chamada, se a fila de PRs estiver configurada e as travas deixarem.
+/// Devolve o número do PR aberto.
+pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, String> {
+    // Uma abertura por vez: a rota e a caçada da noite podem chamar juntas.
+    static TRAVA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _vez = TRAVA.lock().await;
+    let p = evo.ev.pastas();
+    let mut b = melhorias::Backlog::ler(p)?;
+    b.alimentar_do_cacador(p, Utc::now());
+    b.gravar(p)?;
+    let Some(res) = crate::prs_api::forja_e_git() else {
+        return Ok(None);
+    };
+    let (forja, git) = res?;
+    let numeros = forja
+        .prs_abertos()
+        .await
+        .map_err(|e| format!("{e:?}"))?
+        .into_iter()
+        .map(|pr| pr.numero)
+        .collect::<Vec<u64>>();
+    b.fechar_os_que_sairam(&numeros);
+    b.gravar(p)?;
+    let Some(m) = b.escolher(0.0, 0.0).cloned() else {
+        b.gravar(p)?;
+        return Ok(None);
+    };
+    let diff = m
+        .arquivos
+        .iter()
+        .map(|(caminho, _)| zylos_evolucao::trilha_d::ArquivoMudado {
+            caminho: caminho.clone(),
+            alteracao: zylos_evolucao::trilha_d::Alteracao::Novo,
+        })
+        .collect::<Vec<zylos_evolucao::trilha_d::ArquivoMudado>>();
+    let isolada = !zylos_evolucao::trilha_d::revisao_exigida(&diff).aceita_lote();
+    let pasta_capturas = p.estado.join("trilha-d").join("capturas").join(&m.id);
+    let caminhos = m
+        .arquivos
+        .iter()
+        .map(|(c, _)| c.clone())
+        .collect::<Vec<String>>();
+    let faltam = melhorias::capturas_faltando(&caminhos, &pasta_capturas);
+    let ramo = melhorias::ramo_da_melhoria(&m);
+    let titulo = melhorias::titulo_do_pr(&m);
+    let corpo = melhorias::corpo_do_pr(&m, isolada, &faltam);
+    let git2 = git.clone();
+    let ramo2 = ramo.clone();
+    let arquivos = m.arquivos.clone();
+    let titulo2 = titulo.clone();
+    // Se uma tentativa anterior publicou o ramo e o PR não abriu, reaproveita o ramo.
+    tokio::task::spawn_blocking(move || {
+        if !git2.ramo_existe(&ramo2)? {
+            git2.publicar_ramo(&ramo2, &arquivos, &titulo2)?;
+        }
+        Ok::<(), zylos_prs::git::ErroGit>(())
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
+    .map_err(|e| format!("{e}"))?;
+    let n = forja
+        .abrir_pr(&ramo, &titulo, &corpo, true)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    b.marcar(&m.id, melhorias::Situacao::EmPr { numero: n });
+    b.gravar(p)?;
+    crate::canais_api::avisar(&format!("Trilha D: abri o PR rascunho #{n}: {titulo}")).await;
+    Ok(Some(n))
+}
+
+/// Lista o backlog de melhorias da trilha D.
+async fn melhorias_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match melhorias::Backlog::ler(evo.ev.pastas()) {
+        Ok(b) => Json(json!({"itens": b.itens})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+/// Abre um PR rascunho para a melhoria escolhida do backlog (trilha D).
+async fn abrir_melhoria_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match abrir_melhoria(&evo).await {
+        Ok(n) => Json(json!({"pr": n})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
 /// As rotas (estado próprio; vira `Router<()>` para o `.merge`).
 pub fn router(st: Estado) -> Router {
     Router::new()
@@ -1043,6 +1329,10 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/desfazer", post(desfazer))
         .route("/evolucao/saude", get(saude))
         .route("/evolucao/minerar", post(minerar))
+        .route("/evolucao/cacar", post(cacar_rota))
+        .route("/evolucao/cacador", get(relatorio_cacador))
+        .route("/evolucao/melhorias", get(melhorias_rota))
+        .route("/evolucao/melhorias/abrir", post(abrir_melhoria_rota))
         .route("/evolucao/lacos", get(lacos))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
@@ -1222,6 +1512,34 @@ mod testes_pendente {
         guardar_pendente(dir.path(), "skill-x", "segundo")?;
         let lido = std::fs::read_to_string(caminho_pendente(dir.path(), "skill-x"))?;
         assert_eq!(lido, "segundo");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_cacador {
+    use super::*;
+
+    #[test]
+    fn ordem_poe_nunca_cacados_primeiro_e_depois_os_mais_antigos() -> Result<(), String> {
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let pastas = zylos_evolucao::Pastas::na_casa(dir.path());
+        let cfg = cacador::ConfigCacada::default();
+        let dia = |d: u32| NaiveDate::from_ymd_opt(2026, 12, d).ok_or("dia");
+        let mut r = cacador::RelatorioCacada::sem_cacada(dia(1)?, &cfg, "x");
+        r.crates = vec!["crates/b".into(), "crates/c".into()];
+        cacador::gravar_relatorio(&pastas, &r)?;
+        let mut r = cacador::RelatorioCacada::sem_cacada(dia(3)?, &cfg, "x");
+        r.crates = vec!["crates/c".into()];
+        cacador::gravar_relatorio(&pastas, &r)?;
+        let cand: Vec<String> = ["crates/c", "crates/b", "crates/a"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(
+            ordem_da_cacada(&pastas, &cand),
+            vec!["crates/a", "crates/b", "crates/c"]
+        );
         Ok(())
     }
 }

@@ -1,0 +1,22 @@
+[
+  {"id": "soma_lista", "teste": "tests/test_soma_lista.py", "arquivo": "calc/listas.py",
+   "antigo": "range(len(numeros) - 1)", "novo": "range(len(numeros))"},
+  {"id": "maior", "teste": "tests/test_maior.py", "arquivo": "calc/listas.py",
+   "antigo": "    m = 0\n", "novo": "    m = numeros[0]\n"},
+  {"id": "busca_binaria", "teste": "tests/test_busca_binaria.py", "arquivo": "calc/listas.py",
+   "antigo": "while lo < hi:", "novo": "while lo <= hi:"},
+  {"id": "juntar_intervalos", "teste": "tests/test_juntar_intervalos.py", "arquivo": "calc/listas.py",
+   "antigo": "for a, b in intervalos:", "novo": "for a, b in sorted(intervalos):"},
+  {"id": "media", "teste": "tests/test_media.py", "arquivo": "calc/numeros.py",
+   "antigo": "sum(numeros) // len(numeros)", "novo": "sum(numeros) / len(numeros)"},
+  {"id": "fatorial", "teste": "tests/test_fatorial.py", "arquivo": "calc/numeros.py",
+   "antigo": "        return 0\n", "novo": "        return 1\n"},
+  {"id": "fizzbuzz", "teste": "tests/test_fizzbuzz.py", "arquivo": "calc/numeros.py",
+   "antigo": "    if n % 3 == 0:\n        return \"Fizz\"\n", "novo": "    if n % 15 == 0:\n        return \"FizzBuzz\"\n    if n % 3 == 0:\n        return \"Fizz\"\n"},
+  {"id": "palindromo", "teste": "tests/test_palindromo.py", "arquivo": "calc/textos.py",
+   "antigo": "texto.replace(\" \", \"\")", "novo": "texto.replace(\" \", \"\").lower()"},
+  {"id": "contar_palavras", "teste": "tests/test_contar_palavras.py", "arquivo": "calc/textos.py",
+   "antigo": "texto.split(\" \")", "novo": "texto.split()"},
+  {"id": "inverter_dict", "teste": "tests/test_inverter_dict.py", "arquivo": "calc/textos.py",
+   "antigo": "{k: v for k, v in d.items()}", "novo": "{v: k for k, v in d.items()}"}
+]

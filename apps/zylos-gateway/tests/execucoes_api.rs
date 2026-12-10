@@ -63,7 +63,15 @@ async fn subir_falso() -> String {
                 let msgs = c["messages"].as_array().unwrap();
                 let ultima = msgs.last().unwrap().clone();
                 if ultima["role"] == "tool" {
-                    let t = sem_recibo(ultima["content"].as_str().unwrap_or_default()).to_string();
+                    // Do erro, só a primeira linha: com a economia de tokens (F25.2) o erro de argumentos
+                    // traz também a descrição e o esquema, e a descrição ("marcadas") faria o juiz
+                    // de objetivo achar que o relatório alega uma ação.
+                    let t = sem_recibo(ultima["content"].as_str().unwrap_or_default());
+                    let t = if t.starts_with("ERRO") {
+                        t.lines().next().unwrap_or_default().to_string()
+                    } else {
+                        t.to_string()
+                    };
                     return Json(json!({
                         "choices": [{"message": {"content": format!("Relatório: {t}")}, "finish_reason": "stop"}],
                         "usage": {"prompt_tokens": 50, "completion_tokens": 5}
@@ -2036,6 +2044,7 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
             Cota {
                 max_simultaneas: Some(1),
                 max_custo_diario_usd: None,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2045,6 +2054,7 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
             Cota {
                 max_simultaneas: None,
                 max_custo_diario_usd: Some(0.000_001),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -2750,6 +2760,55 @@ async fn revisao_vira_o_roteiro_com_verificacao() {
     );
 }
 
+#[tokio::test]
+async fn podar_testes_vira_o_roteiro_com_verificador() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/podar-testes crates/x").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("verificador-poda")
+            && tarefa.contains("crates/x")
+            && tarefa.contains("testes.rodar")
+            && !tarefa.starts_with("/podar"),
+        "{tarefa}"
+    );
+}
+
+#[tokio::test]
+async fn desembaracar_vira_o_roteiro_com_registro() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/desembaracar o gateway").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("cacador-acoplamento")
+            && tarefa.contains("docs/desembaracar/registro.md")
+            && tarefa.contains("o gateway")
+            && tarefa.contains("ANTES de editar")
+            && !tarefa.starts_with("/desembaracar"),
+        "{tarefa}"
+    );
+}
+
+#[tokio::test]
+async fn simplificar_vira_o_roteiro_com_prova() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "/simplificar profundo src/lib.rs").await;
+    let fim = esperar(&app, &id, |e| e == "concluida" || e == "falhou").await;
+    let tarefa = fim["tarefa"].as_str().unwrap();
+    assert!(
+        tarefa.contains("simplificador-codigo")
+            && tarefa.contains("verificador-simplificacao")
+            && tarefa.contains("src/lib.rs")
+            && tarefa.contains("testes.rodar")
+            && tarefa.contains("ANTES de editar")
+            && tarefa.contains("desfaça")
+            && !tarefa.starts_with("/simplificar"),
+        "{tarefa}"
+    );
+}
+
 /// F37.27: interruptores da conversa desligam grupos de ferramentas e ligam a pesquisa
 /// profunda; pesquisa sem web é recusada.
 #[tokio::test]
@@ -2792,6 +2851,34 @@ async fn interruptores_da_conversa() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// F39.48: com a assinatura local ligada e sem caixa para dizer o que é o pedido, aprovar
+/// pela rota da execução é recusado (428); negar segue livre.
+#[tokio::test]
+async fn assinatura_ligada_sem_caixa_recusa_aprovar_pela_execucao() {
+    let d = pasta().await;
+    let mut st = estado(d.path());
+    st.assinatura_ligada = true;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let id = executar(&app, "cuidadoso", "conta").await;
+    esperar(&app, &id, |e| e == "aguardando_aprovacao").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": true})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::PRECONDITION_REQUIRED, "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/decidir"),
+        Some(json!({"aprovar": false, "motivo": "não"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::ACCEPTED);
 }
 
 /// F39.77/F39.106: duplo clique em "enviar" (mesma `Idempotency-Key`) não cria duas execuções.

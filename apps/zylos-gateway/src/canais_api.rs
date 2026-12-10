@@ -65,6 +65,8 @@ struct Conversa {
 #[derive(Default)]
 pub struct Canais {
     conversas: DashMap<String, Arc<tokio::sync::Mutex<Conversa>>>,
+    /// Discord e WhatsApp nativos (F25.1k).
+    pub nativos: crate::canais_nativos::Nativos,
     /// O Telegram ligado, para mandar os cartões de projeto (F31 31.5).
     telegram: std::sync::OnceLock<Telegram>,
     /// Cartões mandados ao Telegram: número curto do botão → (quem, projeto, cartão). O
@@ -76,6 +78,15 @@ pub struct Canais {
     rodando: DashMap<String, (String, String)>,
     /// Execuções canceladas por preempção: terminam sem responder.
     preemptadas: DashMap<String, ()>,
+}
+
+impl Canais {
+    pub fn com_nativos(nativos: crate::canais_nativos::Nativos) -> Self {
+        Canais {
+            nativos,
+            ..Default::default()
+        }
+    }
 }
 
 fn preempcao_ligada() -> bool {
@@ -222,6 +233,13 @@ pub async fn receber(
         *c = Conversa::default();
         return vec![texto("Pronto, esqueci esta conversa.")];
     }
+    // F41.15: comando com barra de um mod responde aqui, sem gastar o modelo. Mods rodam
+    // código instalado pelo dono, então só quem administra a instalação usa pelo canal.
+    if msg.starts_with('/') && c.pendente.is_none() && eu.administra_a_instalacao() {
+        if let Some(r) = crate::mods_api::comando_no_canal(msg).await {
+            return vec![texto(r)];
+        }
+    }
     let entrada = match c.pendente.clone() {
         Some(Pendente::Aprovacao(id)) => {
             let Some(aprovar) = sim(msg) else {
@@ -234,6 +252,14 @@ pub async fn receber(
                     "{} não pode decidir esta aprovação.",
                     eu.dono
                 ))];
+            }
+            if crate::execucoes_api::conferir_assinatura(st, &id, aprovar)
+                .await
+                .is_err()
+            {
+                return vec![texto(
+                    "Esta aprovação exige sua assinatura local: aprove pela caixa de aprovações no computador.",
+                )];
             }
             let d = Decisao {
                 aprovar,
@@ -284,6 +310,8 @@ pub async fn receber(
                 pai: None,
                 anexos: Vec::new(),
                 quem: eu.clone(),
+                sistema: None,
+                cliente: Default::default(),
                 modo: None,
                 escolha: Default::default(),
                 fim: Default::default(),
@@ -548,7 +576,7 @@ async fn post_webhook(
         .get("x-zylos-segredo")
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    if !iguais(veio.as_bytes(), segredo.as_bytes()) {
+    if !crate::tempo_constante::iguais(veio.as_bytes(), segredo.as_bytes()) {
         return problema_simples(
             StatusCode::UNAUTHORIZED,
             "segredo-errado",
@@ -568,11 +596,6 @@ async fn post_webhook(
     let canal = v["canal"].as_str().unwrap_or("webhook");
     let r = receber(&st, canal, conversa, &bot, quem, msg).await;
     Json(json!({"respostas": r})).into_response()
-}
-
-/// Comparação em tempo constante.
-fn iguais(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
 
 /// Configuração do Telegram.

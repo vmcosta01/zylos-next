@@ -122,15 +122,31 @@ pub enum MotivoParada {
 /// Tokens informados pelo provedor numa resposta.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsoConversa {
+    /// Tokens de entrada que NÃO vieram do cache. O formato OpenAI conta os do cache dentro
+    /// de `prompt_tokens`; o leitor tira a parte do cache para valer o mesmo que no Anthropic.
     pub entrada: u64,
     pub saida: u64,
     /// Lidos do cache de prompt (cobrados mais barato).
     pub cache_lido: u64,
     /// Escritos no cache de prompt.
     pub cache_escrito: u64,
+    /// O cache vem fora de `entrada` (Anthropic) em vez de dentro (OpenAI).
+    #[serde(default)]
+    pub cache_fora_da_entrada: bool,
     /// A resposta saiu no modo rápido ou de prioridade (F37.25), que custa mais.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rapido: bool,
+}
+
+impl UsoConversa {
+    /// Todos os tokens de entrada que o modelo leu, com ou sem cache.
+    pub fn entrada_total(&self) -> u64 {
+        if self.cache_fora_da_entrada {
+            self.entrada + self.cache_lido + self.cache_escrito
+        } else {
+            self.entrada
+        }
+    }
 }
 
 /// A resposta de uma volta da conversa.
@@ -302,7 +318,12 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
             Mensagem::Assistente { partes, chamadas } => {
                 let mut a = json!({"role": "assistant"});
                 let t = texto_das_partes(partes);
-                a["content"] = if t.is_empty() { Value::Null } else { json!(t) };
+                // Com chamadas e sem texto, `content` pode faltar: `null` só gasta tokens (F25.2).
+                if !t.is_empty() {
+                    a["content"] = json!(t);
+                } else if chamadas.is_empty() {
+                    a["content"] = Value::Null;
+                }
                 if !chamadas.is_empty() {
                     a["tool_calls"] = Value::Array(
                         chamadas
@@ -349,14 +370,18 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                 })
                 .collect(),
         );
-        corpo["tool_choice"] = match &p.escolha {
-            EscolhaFerramenta::Auto => json!("auto"),
+        // `auto` é o padrão da OpenAI: não mandar economiza tokens (F25.2).
+        let escolha = match &p.escolha {
+            EscolhaFerramenta::Auto => Value::Null,
             EscolhaFerramenta::Nenhuma => json!("none"),
             EscolhaFerramenta::Obrigatoria => json!("required"),
             EscolhaFerramenta::Especifica(n) => {
                 json!({"type": "function", "function": {"name": nome_no_fio(n)}})
             }
         };
+        if !escolha.is_null() {
+            corpo["tool_choice"] = escolha;
+        }
     }
     if let Some(m) = p.max_tokens {
         corpo["max_tokens"] = json!(m);
@@ -643,10 +668,13 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
             };
             let u = &v["usage"];
             let uso = u.is_object().then(|| UsoConversa {
-                entrada: numero(&u["prompt_tokens"]),
+                entrada: numero(&u["prompt_tokens"])
+                    .saturating_sub(numero(&u["prompt_tokens_details"]["cached_tokens"])),
                 saida: numero(&u["completion_tokens"]),
                 cache_lido: numero(&u["prompt_tokens_details"]["cached_tokens"]),
+                // O formato OpenAI não informa escrita de cache (não cobra à parte).
                 cache_escrito: 0,
+                cache_fora_da_entrada: false,
                 rapido: matches!(v["service_tier"].as_str(), Some("priority" | "fast")),
             });
             Ok(RespostaConversa {
@@ -712,6 +740,7 @@ pub fn extrair_conversa(lingua: Lingua, v: &Value) -> Result<RespostaConversa, E
                 saida: numero(&u["output_tokens"]),
                 cache_lido: numero(&u["cache_read_input_tokens"]),
                 cache_escrito: numero(&u["cache_creation_input_tokens"]),
+                cache_fora_da_entrada: true,
                 rapido: u["speed"].as_str() == Some("fast"),
             });
             Ok(RespostaConversa {
@@ -729,7 +758,15 @@ pub async fn conversar(
     cliente: &reqwest::Client,
     p: PedidoConversa<'_>,
 ) -> Result<RespostaConversa, ErroProvedor> {
-    let (url, cab, corpo) = montar_conversa(&p)?;
+    let (url, cab, mut corpo) = montar_conversa(&p)?;
+    // Stream só onde a ficha diz que aceita: atrás do Cloudflare, resposta sem stream que
+    // passa de ~100 s cai com 502 (ver `crate::sse`).
+    let em_stream =
+        p.provedor.lingua == Lingua::OpenaiChat && p.provedor.suporta_streaming == Some(true);
+    if em_stream {
+        corpo["stream"] = json!(true);
+        corpo["stream_options"] = json!({"include_usage": true});
+    }
     let cliente = cliente_da_ficha(cliente, p.provedor).await?;
     let resp = cliente
         .post(&url)
@@ -754,8 +791,16 @@ pub async fn conversar(
     }
     // A chave nunca sai: tirada do texto antes de qualquer leitura.
     let limpo = sem_chave(&texto, p.chave);
-    let v: Value =
-        serde_json::from_str(&limpo).map_err(|_| estranha("a resposta do provedor não é JSON"))?;
+    // Em stream o corpo é SSE; se o provedor ignorar o pedido e mandar JSON, lê como sempre.
+    let v: Value = match serde_json::from_str(&limpo) {
+        Ok(v) => v,
+        Err(_) if em_stream => {
+            let mut v = crate::sse::juntar_sse_openai(&limpo).map_err(estranha)?;
+            crate::sse::estimar_uso_se_faltar(&corpo, &mut v);
+            v
+        }
+        Err(_) => return Err(estranha("a resposta do provedor não é JSON")),
+    };
     extrair_conversa(p.provedor.lingua, &v)
 }
 
@@ -855,7 +900,10 @@ mod tests {
             corpo["tools"][0]["function"]["name"],
             "matematica__calcular"
         );
-        assert_eq!(corpo["tool_choice"], "auto");
+        assert!(
+            corpo.get("tool_choice").is_none(),
+            "auto é o padrão e não vai"
+        );
         assert!(corpo.get("max_tokens").is_none());
     }
 
@@ -949,7 +997,7 @@ mod tests {
             "nao json"
         );
         let u = r.uso.unwrap();
-        assert_eq!((u.entrada, u.saida, u.cache_lido), (10, 5, 3));
+        assert_eq!((u.entrada, u.saida, u.cache_lido), (7, 5, 3));
     }
 
     #[test]

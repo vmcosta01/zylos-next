@@ -28,10 +28,11 @@ impl Token {
         }
     }
 
-    /// The command name without its directory, so `/bin/rm` matches `rm`.
+    /// O nome do programa sem a pasta, para bater com as listas de risco.
+    /// Divide por `/` e por `\` (caminhos do Windows já trocados antes).
     pub fn basename(&self) -> String {
         self.text
-            .rsplit('/')
+            .rsplit(['/', '\\'])
             .next()
             .unwrap_or(&self.text)
             .to_string()

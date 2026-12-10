@@ -109,12 +109,7 @@ impl RelatorioPrograma {
 }
 
 fn cortar(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let mut c: String = s.chars().take(max).collect();
-    c.push_str(&format!("\n[cortado: {} caracteres]", s.chars().count()));
-    c
+    crate::corte::inicio(s, max, |n| format!("\n[cortado: {n} caracteres]"))
 }
 
 /// Roda programas com uma ponte para as ferramentas.

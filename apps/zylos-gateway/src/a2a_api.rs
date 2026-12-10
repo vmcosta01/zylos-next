@@ -328,6 +328,8 @@ async fn enviar(
         quem: quem.clone(),
         modo: None,
         escolha: Default::default(),
+        sistema: None,
+        cliente: Default::default(),
         fim: Default::default(),
     };
     execucoes_api::iniciar(st, bot, inicio)

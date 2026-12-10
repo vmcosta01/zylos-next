@@ -610,6 +610,61 @@ async fn resultado_grande_e_cortado() {
     assert!(r[0].1.contains("cortado: mostrando 20000 de 50000"));
 }
 
+/// F39.41: agente com uma ferramenta que devolve `n` caracteres e a regra de retenção dada.
+async fn resultado_com_retencao(n: usize, regra: &str, max: usize) -> String {
+    let c = Roteiro::com(vec![
+        chamadas(&[("g", "notas.anotar", json!({"texto": "x"}))]),
+        texto("ok"),
+    ]);
+    struct Grande(Perfil, usize);
+    #[async_trait]
+    impl Ferramenta for Grande {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto("a".repeat(self.1)))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Grande(
+        Perfil::novo(
+            "notas.anotar",
+            "",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        ),
+        n,
+    ))
+    .unwrap();
+    let a =
+        Agente::novo(c, r).com_retencao(zylos_agente::retencao::Regras::de_texto(regra).unwrap());
+    let mut p = pedido("x");
+    p.limites.max_caracteres_resultado = max;
+    let e = a.executar(p, CancellationToken::new()).await;
+    resultados(&e).remove(0).1
+}
+
+#[tokio::test]
+async fn retencao_integral_nunca_passa_do_teto_duro() {
+    // 1 MB com regra "integral" e máximo geral enorme: entra só até o teto duro.
+    let t = resultado_com_retencao(1_000_000, "notas.anotar=integral", usize::MAX).await;
+    assert!(t.contains("cortado: mostrando 200000 de 1000000"));
+    assert!(t.len() < 201_000);
+}
+
+#[tokio::test]
+async fn retencao_integral_passa_do_maximo_geral() {
+    let t = resultado_com_retencao(50_000, "notas.anotar=integral", 20_000).await;
+    assert_eq!(t.len(), 50_000);
+}
+
+#[tokio::test]
+async fn retencao_cortar_usa_o_limite_da_regra() {
+    let t = resultado_com_retencao(50_000, "notas.anotar=cortar:5000", 20_000).await;
+    assert!(t.contains("cortado: mostrando 5000 de 50000"));
+}
+
 #[tokio::test]
 async fn observador_ve_os_eventos_em_ordem() {
     #[derive(Default)]
@@ -747,9 +802,10 @@ async fn contexto_em_tres_camadas_poda_e_guarda_na_memoria() {
         let n = notas.lock().unwrap().clone();
         (zylos_agente::tokens_estimados(&e), e, n)
     };
-    // Sem limite: nada muda. Com limite: a poda entra a partir de 50%.
+    // Sem limite: nada muda. Com limite: a poda entra a partir de 50%. O limite é 8 mil
+    // porque a economia de tokens (F25.2) já encolhe os resultados antigos para ~5 mil.
     let (sem, _, _) = rodar(0).await;
-    let (com, e, notas) = rodar(12_000).await;
+    let (com, e, notas) = rodar(8_000).await;
     assert!(
         com * 10 <= sem * 7,
         "esperava pelo menos 30% a menos de tokens: {com} vs {sem}"
@@ -803,7 +859,9 @@ async fn compacta_resumindo_com_o_modelo_barato() {
         .collect();
     let resumidor = Roteiro::com(
         (0..6)
-            .map(|_| texto("o arquivo tem 8000 letras b"))
+            .map(|_| {
+                texto("dados.ler devolveu linhas de b; caracteres podados do contexto arquivado")
+            })
             .collect(),
     );
     let a = Agente::novo(Roteiro::com(rs), r).com_resumidor(resumidor);
@@ -819,10 +877,69 @@ async fn compacta_resumindo_com_o_modelo_barato() {
         .unwrap();
     assert_eq!(passo.detalhe["resumiu"], true);
     assert!(
-        resultados(&e)[0].1.contains("8000 letras"),
+        resultados(&e)[0].1.contains("devolveu linhas"),
         "{:?}",
         resultados(&e)[0]
     );
+}
+
+#[tokio::test]
+async fn resumo_que_inventa_e_recusado_e_o_texto_fica_arquivado() {
+    struct Enorme(Perfil);
+    #[async_trait]
+    impl Ferramenta for Enorme {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!("{}{}", a["i"], "b".repeat(8_000))))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Enorme(Perfil::novo(
+        "dados.ler",
+        "",
+        json!({"type":"object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let rs = (0..6)
+        .map(|i| chamadas(&[("d", "dados.ler", json!({"i": i}))]))
+        .chain([texto("fim")])
+        .collect();
+    let resumidor = Roteiro::com(
+        (0..6)
+            .map(|_| texto("gato cachorro passarinho montanha estrela oceano"))
+            .collect(),
+    );
+    let a = Agente::novo(Roteiro::com(rs), r).com_resumidor(resumidor);
+    let mut p = pedido("x");
+    p.limites.max_tokens_contexto = 5_000;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    // A poda (camada 1, F35.8) vem antes; o passo da compactação é o que tem `resumiu`.
+    let passo = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Compactacao && p.detalhe.get("resumiu").is_some())
+        .unwrap();
+    assert_eq!(passo.detalhe["resumiu"], false);
+    assert_eq!(passo.detalhe["resumo_recusado"], true);
+    assert!(
+        passo.detalhe["fidelidade"]["variation_rate"]
+            .as_f64()
+            .unwrap()
+            > 0.35
+    );
+    // F39.18/25: o resumo ruim não entrou; o texto inteiro está no arquivo da execução.
+    let primeiro = &resultados(&e)[0].1;
+    assert!(!primeiro.contains("gato"), "{primeiro}");
+    assert!(primeiro.contains("[arquivado chave="), "{primeiro}");
+    assert!(e
+        .arquivo_contexto
+        .itens
+        .iter()
+        .any(|a| a.texto.contains(&"b".repeat(8_000))));
 }
 
 #[tokio::test]
@@ -1074,6 +1191,7 @@ impl subagentes::Delegador for DelegadorFalso {
                 custo_usd: Some(0.4),
                 ..Default::default()
             },
+            fontes_lidas: Vec::new(),
             segundos_parado: 0.0,
         }
     }
@@ -3448,6 +3566,8 @@ async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
             pre_parada::Config {
                 testar: false,
                 exigir_mudanca: false,
+                simplificar: false,
+                podar_testes: false,
             },
         ),
     ] {
@@ -3474,6 +3594,8 @@ async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
         Agente::novo(c.clone(), com_escrita_e_testes(None)).com_pre_parada(pre_parada::Config {
             testar: true,
             exigir_mudanca: true,
+            simplificar: false,
+            podar_testes: false,
         });
     let e = a
         .executar(pedido("mude a.rs"), CancellationToken::new())
@@ -3687,7 +3809,10 @@ async fn observacoes_antigas_viram_cabeca_e_cauda() {
         let total = resultados(&e).iter().map(|r| r.1.chars().count()).sum();
         (e, total)
     }
-    let (antes, total_antes) = rodar(0).await;
+    let (antes, _) = rodar(0).await;
+    // A base é o tamanho cheio das seis saídas: a economia de tokens (F25.2) já encurta os
+    // resultados antigos mesmo sem a opção, então medir a conversa de `rodar(0)` não serve.
+    let total_antes = 6 * "inicio 0FIM 0".len() + 6 * 8_000;
     assert!(!antes
         .passos
         .iter()
@@ -3979,6 +4104,30 @@ async fn sem_juiz_nada_muda_na_declaracao() {
 
 // ---- F40.12: limites do ambiente ----
 
+/// O gateway cria a execução antes (para ter o id) e chama `executar_existente`: os limites
+/// também têm de entrar por esse caminho (aceite de 2026-12-08: não entravam).
+#[tokio::test]
+async fn limites_do_ambiente_entram_tambem_na_execucao_existente() {
+    let c = Roteiro::com(vec![texto("ok")]);
+    let (mut r, _) = com_anotar();
+    for f in zylos_ferramentas::ambiente::todas() {
+        r.registrar_arc(f).unwrap();
+    }
+    let a = Agente::novo(c.clone(), r).com_limites_ambiente(false, false);
+    let mut e = Execucao::nova(pedido("oi"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let primeira = c.vistos.lock().unwrap()[0].clone();
+    assert!(
+        primeira
+            .iter()
+            .any(|m| matches!(m, Mensagem::Usuario { partes }
+            if partes.iter().any(|p| matches!(p, Parte::Texto { texto }
+                if texto.starts_with(limites_ambiente::MARCA))))),
+        "o bloco dos limites não chegou ao modelo"
+    );
+}
+
 #[tokio::test]
 async fn limites_do_ambiente_vao_no_comeco_so_com_o_que_vale() {
     let c = Roteiro::com(vec![texto("ok")]);
@@ -4169,4 +4318,31 @@ async fn aparelho_real_pede_aprovacao() {
     assert!(resultados(&e)
         .iter()
         .any(|(id, t, erro)| id == "t1" && *erro && t.contains("pede aprovação")));
+}
+
+/// As regras do simplificador entram no começo só para bot de código (escreve e testa), e
+/// `[encerrar] simplificar = false` as desliga.
+#[tokio::test]
+async fn regras_de_simplicidade_no_comeco_da_tarefa_de_codigo() {
+    let marca = pre_parada::MARCA_SIMPLICIDADE;
+    let casos = [
+        (Some(vec![true]), pre_parada::Config::default(), true),
+        (None, pre_parada::Config::default(), false),
+        (
+            Some(vec![true]),
+            pre_parada::Config {
+                simplificar: false,
+                podar_testes: false,
+                ..pre_parada::Config::default()
+            },
+            false,
+        ),
+    ];
+    for (testes, cfg, espera) in casos {
+        let c = Roteiro::com(vec![texto("Pronto.")]);
+        let a = Agente::novo(c, com_escrita_e_testes(testes)).com_pre_parada(cfg);
+        let e = a.executar(pedido("oi"), CancellationToken::new()).await;
+        assert_eq!(e.sistema.contains(marca), espera, "{}", e.sistema);
+        assert!(e.sistema.matches(marca).count() <= 1);
+    }
 }

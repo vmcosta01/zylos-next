@@ -203,16 +203,25 @@ fn uma_chamada(
         .find_map(|k| v[*k].as_str())
         .ok_or("falta o campo \"ferramenta\" com o nome da ferramenta")?;
     let nome = nome_de_dentro(nome.trim());
-    let def = ferramentas.iter().find(|f| f.nome == nome).ok_or_else(|| {
-        format!(
-            "a ferramenta \"{nome}\" não existe; as disponíveis são: {}",
-            ferramentas
-                .iter()
-                .map(|f| f.nome.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
-    })?;
+    // Com a economia de tokens (F25.2) o modelo vê "calcular", mas às vezes escreve o nome
+    // inteiro ("matematica.calcular"): vale o nome curto que ele recebeu.
+    let def = ferramentas
+        .iter()
+        .find(|f| f.nome == nome)
+        .or_else(|| {
+            let (_, curto) = nome.rsplit_once('.')?;
+            ferramentas.iter().find(|f| f.nome == curto)
+        })
+        .ok_or_else(|| {
+            format!(
+                "a ferramenta \"{nome}\" não existe; as disponíveis são: {}",
+                ferramentas
+                    .iter()
+                    .map(|f| f.nome.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })?;
     let mut argumentos = ["argumentos", "arguments", "args", "parameters", "input"]
         .iter()
         .map(|k| &v[*k])
@@ -244,7 +253,7 @@ fn uma_chamada(
     }
     Ok(ChamadaFerramenta {
         id,
-        nome,
+        nome: def.nome.clone(),
         argumentos,
     })
 }

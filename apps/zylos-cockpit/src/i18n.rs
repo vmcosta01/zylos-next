@@ -136,6 +136,7 @@ fn pt_br_bundle() -> Bundle {
     m.insert("tab.avaliacoes", "Avaliações");
     m.insert("tab.rastreios", "Rastreamentos");
     m.insert("tab.fluxos", "Fluxos");
+    m.insert("tab.grafos", "Grafos");
     m.insert("tab.empresas", "Projetos");
     m.insert("tab.documentos", "Documentos");
     m.insert("tab.tokens", "Tokens e cofre");
@@ -207,6 +208,7 @@ fn en_us_bundle() -> Bundle {
     m.insert("tab.avaliacoes", "Evaluations");
     m.insert("tab.rastreios", "Crawls");
     m.insert("tab.fluxos", "Flows");
+    m.insert("tab.grafos", "Graphs");
     m.insert("tab.empresas", "Projects");
     m.insert("tab.documentos", "Documents");
     m.insert("tab.tokens", "Tokens and vault");
@@ -524,6 +526,9 @@ mod tests {
     /// Iguais nas duas línguas: nomes próprios, siglas, exemplos e nomes de variáveis.
     const IGUAIS: &[&str] = &[
         "Zylos",
+        "https://exemplo.com/openapi.json",
+        "X-API-Key",
+        "LOJA_KEY",
         "beta",
         ".env",
         "SKILL.md",

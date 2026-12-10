@@ -241,12 +241,36 @@ pub struct OpcoesAgentes {
     pub fichas_acp: Vec<zylos_acp::fichas::FichaAgente>,
 }
 
+/// O programa padrão de um agente externo. No Windows o `CreateProcess` só acha um nome sem
+/// extensão se ele for `.exe`: o Codex instalado pelo npm é `codex.cmd` (com um `codex` sem
+/// extensão ao lado, que é script de shell). Aqui o PATH é varrido na ordem do `PATHEXT` e o
+/// primeiro arquivo achado vira o caminho completo; fora do Windows, ou sem achar, fica o nome.
+pub(crate) fn programa_padrao(nome: &str, ambiente: &dyn Fn(&str) -> Option<String>) -> String {
+    if !cfg!(windows) {
+        return nome.into();
+    }
+    let Some(path) = ambiente("PATH") else {
+        return nome.into();
+    };
+    let exts = ambiente("PATHEXT").unwrap_or_else(|| ".COM;.EXE;.BAT;.CMD".into());
+    for dir in std::env::split_paths(&path) {
+        for ext in exts.split(';').map(str::trim).filter(|e| !e.is_empty()) {
+            let p = dir.join(format!("{nome}{}", ext.to_ascii_lowercase()));
+            if p.is_file() {
+                return p.to_string_lossy().into_owned();
+            }
+        }
+    }
+    nome.into()
+}
+
 impl OpcoesAgentes {
     pub fn do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Self {
         let valor = |k: &str| ambiente(k).filter(|v| !v.trim().is_empty());
         OpcoesAgentes {
-            claude: valor("ZYLOS_CLAUDE_BIN").unwrap_or_else(|| "claude".into()),
-            codex: valor("ZYLOS_CODEX_BIN").unwrap_or_else(|| "codex".into()),
+            claude: valor("ZYLOS_CLAUDE_BIN")
+                .unwrap_or_else(|| programa_padrao("claude", ambiente)),
+            codex: valor("ZYLOS_CODEX_BIN").unwrap_or_else(|| programa_padrao("codex", ambiente)),
             pasta_delegacoes: valor("ZYLOS_DELEGACOES_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| zylos_pensar::casa_zylos(ambiente).join("delegacoes")),
@@ -533,15 +557,9 @@ async fn git_ou_erro(
 }
 
 fn cortar(t: &str, max: usize) -> String {
-    let n = t.chars().count();
-    if n <= max {
-        return t.to_string();
-    }
-    let mut s: String = t.chars().take(max).collect();
-    s.push_str(&format!(
-        "\n[cortado: {n} caracteres; o diff inteiro está guardado]"
-    ));
-    s
+    crate::corte::inicio(t, max, |n| {
+        format!("\n[cortado: {n} caracteres; o diff inteiro está guardado]")
+    })
 }
 
 /// `codigo.delegar_<agente>`.
@@ -961,6 +979,25 @@ impl Ferramenta for AplicarDelegacao {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn programa_padrao_acha_o_cmd_do_npm_no_windows() {
+        let pasta = tempfile::tempdir().unwrap();
+        // O npm deixa um script de shell sem extensão e o .cmd ao lado.
+        std::fs::write(pasta.path().join("codex"), "#!/bin/sh").unwrap();
+        std::fs::write(pasta.path().join("codex.cmd"), "@echo off").unwrap();
+        let path = pasta.path().to_string_lossy().into_owned();
+        let amb = move |k: &str| match k {
+            "PATH" => Some(path.clone()),
+            "PATHEXT" => Some(".COM;.EXE;.BAT;.CMD".into()),
+            _ => None,
+        };
+        let p = programa_padrao("codex", &amb);
+        assert!(p.to_ascii_lowercase().ends_with("codex.cmd"), "{p}");
+        // Sem achar, fica o nome puro (o aviso de "não encontrado" continua o mesmo).
+        assert_eq!(programa_padrao("nao-existe-xyz", &amb), "nao-existe-xyz");
+    }
 
     #[test]
     fn juntar_guarda_ultimo_texto_e_fim() {

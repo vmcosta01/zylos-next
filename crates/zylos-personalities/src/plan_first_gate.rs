@@ -128,8 +128,6 @@ pub struct PlanFirstGate {
     config: GateConfig,
     /// Planos submetidos indexados por ID.
     plans: Arc<RwLock<HashMap<String, PlanSubmission>>>,
-    /// Index secundário: routine_name → lista de plan IDs pendentes.
-    pending_index: Arc<RwLock<HashMap<String, Vec<String>>>>,
 }
 
 impl PlanFirstGate {
@@ -138,7 +136,6 @@ impl PlanFirstGate {
         Self {
             config,
             plans: Arc::new(RwLock::new(HashMap::new())),
-            pending_index: Arc::new(RwLock::new(HashMap::new())),
         }
     }
 
@@ -230,20 +227,8 @@ impl PlanFirstGate {
             decision_comment: None,
         };
 
-        let routine_name_key = submission.routine_name.clone();
-
-        let routine_name_for_log = routine_name_key.clone();
-
-        let mut plans = self.plans.write().await;
-        plans.insert(id.clone(), submission);
-
-        let mut index = self.pending_index.write().await;
-        index
-            .entry(routine_name_key)
-            .or_insert_with(Vec::new)
-            .push(id.clone());
-
-        tracing::info!(plan_id = %id, routine = %routine_name_for_log, "Plan submitted for approval");
+        tracing::info!(plan_id = %id, routine = %submission.routine_name, "Plan submitted for approval");
+        self.plans.write().await.insert(id.clone(), submission);
         id
     }
 
@@ -264,12 +249,6 @@ impl PlanFirstGate {
         plan.status = PlanStatus::Approved;
         plan.decided_at = Some(chrono_now_stub());
         plan.decision_comment = comment.map(|c| c.to_string());
-
-        // Remove from pending index
-        let mut index = self.pending_index.write().await;
-        if let Some(ids) = index.get_mut(&plan.routine_name) {
-            ids.retain(|id| id != plan_id);
-        }
 
         tracing::info!(plan_id = %plan_id, "Plan approved");
         Ok(())
@@ -292,12 +271,6 @@ impl PlanFirstGate {
         plan.status = PlanStatus::Rejected;
         plan.decided_at = Some(chrono_now_stub());
         plan.decision_comment = Some(reason.to_string());
-
-        // Remove from pending index
-        let mut index = self.pending_index.write().await;
-        if let Some(ids) = index.get_mut(&plan.routine_name) {
-            ids.retain(|id| id != plan_id);
-        }
 
         tracing::warn!(plan_id = %plan_id, reason = %reason, "Plan rejected");
         Ok(())

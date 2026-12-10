@@ -73,10 +73,19 @@ jobs:
     # O PC tem um runner só e os pedidos rodam um por vez: um pedido pendurado na GhostCLI
     # segurava a fila inteira por até 1 h. Nos últimos 40 pedidos o mais longo que deu certo
     # levou 8 min (e o tempo por chamada ao modelo é 10 min, abaixo).
-    timeout-minutes: 15
+    # 25 min (antes 15): com o commit novo a compilação leva ~5 min, e cada pedido já tem
+    # limite próprio de 15 min no delegar.rs. Com 15 min o job morria antes do pedido e o
+    # .erro.txt nunca era escrito.
+    timeout-minutes: 25
     # Nada de pedidos aqui: o GitHub imprime este bloco no cabeçalho de cada passo.
     env:
       CHAVE: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY }}
+      # Uma chave por runner: a GhostCLI parece atender poucas chamadas por vez por chave, e
+      # com 4 runners na mesma chave os pedidos ficavam esperando até o job estourar.
+      # Segredo ausente = usa a chave principal.
+      CHAVE_2: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY_2 }}
+      CHAVE_3: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY_3 }}
+      CHAVE_4: ${{ secrets.ZYLOS_TESTE_GHOSTCLI_KEY_4 }}
       MODELO: ${{ inputs.modelo }}
       ZYLOS_DELEGAR_PARALELO: ${{ inputs.paralelo }}
       ZYLOS_TETO_CUSTO_USD: "3"
@@ -160,6 +169,21 @@ jobs:
             echo "RAIZ=$raiz"
             echo "CARGO_TARGET_DIR=$ws/target-noturno"
           } >> "$GITHUB_ENV"
+          # Os segredos já saem mascarados; a versão limpa (sem BOM/CRLF) não, então mascara
+          # todas, não só a escolhida.
+          for k in "$CHAVE_2" "$CHAVE_3" "$CHAVE_4"; do
+            k="${k#$'\xEF\xBB\xBF'}"; k="${k//[$'\r\n']/}"
+            if [ -n "$k" ]; then echo "::add-mask::$k"; fi
+          done
+          PROPRIA=""
+          case "${RUNNER_NAME:-}" in
+            *-2) PROPRIA="$CHAVE_2" ;;
+            *-3) PROPRIA="$CHAVE_3" ;;
+            # Sem chave _4, o runner 4 divide a _2 (runners 1 e 3 ficam na principal).
+            *-4) PROPRIA="${CHAVE_4:-$CHAVE_2}" ;;
+            *) echo "::notice::runner sem sufixo -2/-3/-4: usa a chave principal" ;;
+          esac
+          if [ -n "$PROPRIA" ]; then CHAVE="$PROPRIA"; echo "usando a chave própria deste runner"; fi
           CHAVE="${CHAVE#$'\xEF\xBB\xBF'}"
           CHAVE="${CHAVE//[$'\r\n']/}"
           echo "::add-mask::$CHAVE"

@@ -37,6 +37,18 @@ pub enum EvolucaoAcao {
         #[arg(long, default_value = "1")]
         k: u32,
     },
+    /// Trilha D: caça falhas agora (caçador e juiz de famílias de modelo diferentes)
+    Cacar,
+    /// Trilha D: relatório do caçador de um dia (padrão: hoje)
+    Cacador {
+        /// Dia (AAAA-MM-DD)
+        #[arg(long)]
+        dia: Option<String>,
+    },
+    /// Trilha D: o backlog de melhorias (o que o zylos quer corrigir em si mesmo)
+    Melhorias,
+    /// Trilha D: abre agora o PR rascunho da próxima melhoria, se as travas deixarem
+    AbrirMelhoria,
     /// Trilha D (O2): diz se a mudança deste repositório mexe em teste que já existia e por
     /// isso exige revisão à parte (sai com código 2 nesse caso)
     Revisao {
@@ -245,6 +257,76 @@ fn testes_embutidos_mexidos(
     Ok(achados)
 }
 
+/// O relatório do caçador em palavras: a linha do resumo e os achados confirmados.
+pub fn texto_cacada(v: &Value) -> String {
+    let mut s = format!("{}\n", v["linha"].as_str().unwrap_or_default());
+    let r = &v["relatorio"];
+    for j in r["julgados"].as_array().into_iter().flatten() {
+        let marca = match j["veredito"].as_str() {
+            Some("confirma") => "confirmado",
+            Some("refuta") => "refutado",
+            _ => "sem veredito",
+        };
+        let a = &j["achado"];
+        s.push_str(&format!(
+            "  [{marca}] {}:{} {}\n",
+            a["arquivo"].as_str().unwrap_or_default(),
+            a["linha"].as_u64().unwrap_or(0),
+            a["descricao"].as_str().unwrap_or_default()
+        ));
+    }
+    for n in r["nao_rodou"].as_array().into_iter().flatten() {
+        s.push_str(&format!(
+            "  não rodou {}: {}\n",
+            n["etapa"].as_str().unwrap_or_default(),
+            n["motivo"].as_str().unwrap_or_default()
+        ));
+    }
+    s
+}
+
+/// O backlog em palavras: uma linha por item, `[situacao] (dor N) titulo`, onde situacao é
+/// "aberta", "espera a ideia", "PR #N", "feita" ou "descartada: motivo"; e "grande" no fim da
+/// linha quando `tamanho` é "grande". Lista vazia: "o backlog de melhorias está vazio\n".
+pub fn texto_melhorias(v: &Value) -> String {
+    let itens = v["itens"].as_array();
+    let Some(itens) = itens else {
+        return "o backlog de melhorias está vazio\n".into();
+    };
+    if itens.is_empty() {
+        return "o backlog de melhorias está vazio\n".into();
+    }
+    let mut s = String::new();
+    for i in itens {
+        let marca = match i["situacao"]["estado"].as_str() {
+            Some("aberta") => "aberta".into(),
+            Some("espera_ideia") => "espera a ideia".into(),
+            Some("em_pr") => format!("PR #{}", i["situacao"]["numero"].as_u64().unwrap_or(0)),
+            Some("feita") => "feita".into(),
+            Some("descartada") => {
+                format!(
+                    "descartada: {}",
+                    i["situacao"]["motivo"].as_str().unwrap_or_default()
+                )
+            }
+            _ => "aberta".into(),
+        };
+        let grande = if i["tamanho"].as_str() == Some("grande") {
+            " grande"
+        } else {
+            ""
+        };
+        s.push_str(&format!(
+            "[{}] (dor {}) {}{}\n",
+            marca,
+            i["dor"].as_u64().unwrap_or(0),
+            i["titulo"].as_str().unwrap_or_default(),
+            grande
+        ));
+    }
+    s
+}
+
 /// O veredito da O2 em palavras.
 pub fn texto_revisao(r: &zylos_evolucao::trilha_d::Revisao) -> String {
     match r {
@@ -354,6 +436,34 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
         EvolucaoAcao::Rodar { k } => {
             let v = get(base, &format!("saude?k={k}")).await?;
             let t = texto_saude(&v["saude"]);
+            (v, t)
+        }
+        EvolucaoAcao::Cacar => {
+            let v = post(base, "cacar", json!({})).await?;
+            let t = texto_cacada(&v);
+            (v, t)
+        }
+        EvolucaoAcao::Cacador { dia } => {
+            let c = match dia {
+                Some(d) => format!("cacador?dia={}", d.trim()),
+                None => "cacador".into(),
+            };
+            let v = get(base, &c).await?;
+            let t = texto_cacada(&v);
+            (v, t)
+        }
+        EvolucaoAcao::Melhorias => {
+            let v = get(base, "melhorias").await?;
+            let t = texto_melhorias(&v);
+            (v, t)
+        }
+        EvolucaoAcao::AbrirMelhoria => {
+            let v = post(base, "melhorias/abrir", json!({})).await?;
+            let t = match v["pr"].as_u64() {
+                Some(n) => format!("abri o PR rascunho #{}\n", n),
+                None => "nenhuma melhoria pode virar PR agora (veja `zylos evolucao melhorias`)\n"
+                    .into(),
+            };
             (v, t)
         }
         EvolucaoAcao::Revisao { base } => {
@@ -475,6 +585,22 @@ mod testes {
     #[test]
     fn revisao_em_palavras() {
         use zylos_evolucao::trilha_d::Revisao;
+        let c = texto_cacada(&json!({
+            "linha": "Caçador (2026-12-06): 1 crate(s), 1 achado(s) confirmado(s)",
+            "relatorio": {
+                "julgados": [{"veredito": "confirma", "achado": {
+                    "arquivo": "crates/a/src/lib.rs", "linha": 7, "descricao": "soma errada"}},
+                    {"veredito": null, "achado": {
+                    "arquivo": "crates/a/src/lib.rs", "linha": 9, "descricao": "outra"}}],
+                "nao_rodou": [{"etapa": "juiz:abc", "motivo": "fora do formato"}]
+            }
+        }));
+        assert!(
+            c.contains("[confirmado] crates/a/src/lib.rs:7 soma errada"),
+            "{c}"
+        );
+        assert!(c.contains("[sem veredito]"), "{c}");
+        assert!(c.contains("não rodou juiz:abc: fora do formato"), "{c}");
         assert!(texto_revisao(&Revisao::Normal).contains("pode ir"));
         let t = texto_revisao(&Revisao::Isolada {
             testes: vec!["a/tests/x.rs".into()],
@@ -503,6 +629,52 @@ mod testes {
         assert!(
             s.contains("4 caso(s), 75% passam") && s.contains("ainda falham: minerado-x"),
             "{s}"
+        );
+    }
+}
+
+#[cfg(test)]
+mod testes_melhorias {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn texto_melhorias_cobre_as_situacoes() {
+        assert_eq!(
+            texto_melhorias(&json!({"itens": []})),
+            "o backlog de melhorias está vazio\n"
+        );
+        assert_eq!(
+            texto_melhorias(&json!({"itens": [{
+                "id": "m1", "fonte": "erro", "titulo": "corrigir travamento", "descricao": "",
+                "dor": 7, "tamanho": "pequena", "ideia": null,
+                "situacao": {"estado": "aberta"}, "criada": "", "arquivos": []
+            }]})),
+            "[aberta] (dor 7) corrigir travamento\n"
+        );
+        assert_eq!(
+            texto_melhorias(&json!({"itens": [{
+                "id": "m2", "fonte": "erro", "titulo": "trocar parser", "descricao": "",
+                "dor": 9, "tamanho": "grande", "ideia": null,
+                "situacao": {"estado": "em_pr", "numero": 12}, "criada": "", "arquivos": []
+            }]})),
+            "[PR #12] (dor 9) trocar parser grande\n"
+        );
+        assert_eq!(
+            texto_melhorias(&json!({"itens": [{
+                "id": "m3", "fonte": "erro", "titulo": "limpar log", "descricao": "",
+                "dor": 3, "tamanho": "pequena", "ideia": null,
+                "situacao": {"estado": "descartada", "motivo": "inviável"}, "criada": "", "arquivos": []
+            }]})),
+            "[descartada: inviável] (dor 3) limpar log\n"
+        );
+        assert_eq!(
+            texto_melhorias(&json!({"itens": [{
+                "id": "m4", "fonte": "erro", "titulo": "esperar ideia", "descricao": "",
+                "dor": 5, "tamanho": "grande", "ideia": null,
+                "situacao": {"estado": "espera_ideia"}, "criada": "", "arquivos": []
+            }]})),
+            "[espera a ideia] (dor 5) esperar ideia grande\n"
         );
     }
 }

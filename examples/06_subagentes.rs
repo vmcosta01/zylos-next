@@ -53,6 +53,7 @@ impl Delegador for DelegadorLocal {
                 resposta: e.resposta,
                 erro: e.erro,
                 gasto: e.gasto,
+                fontes_lidas: e.fontes_lidas.into_iter().collect(),
                 segundos_parado: 0.0,
             }
         });

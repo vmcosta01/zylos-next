@@ -63,6 +63,32 @@ enum AcaoMods {
     Ligar { nome: String },
     /// Lista os recursos nativos e se estão ligados
     Nativos,
+    /// Cria um mod novo a partir do modelo (projeto Rust pronto para compilar)
+    Novo {
+        nome: String,
+        /// O que o mod faz (vai para o mod.toml)
+        #[arg(long, default_value = "Mod criado pelo zylos")]
+        descricao: String,
+        /// Cria também este comando com barra (sem a barra)
+        #[arg(long)]
+        comando: Option<String>,
+        /// Cria também um painel na tela
+        #[arg(long)]
+        painel: bool,
+        /// Pasta onde criar (padrão: a pasta atual)
+        #[arg(long)]
+        destino: Option<PathBuf>,
+    },
+    /// Compila a pasta de um mod para `mod.wasm` (precisa de `rustup target add wasm32-unknown-unknown`)
+    Compilar { pasta: PathBuf },
+    /// Mostra os mods de um catálogo assinado (arquivo local com `.assinatura.json` ao lado)
+    Catalogo { arquivo: PathBuf },
+    /// Instala ou atualiza um mod de um catálogo assinado (depois você aprova as permissões)
+    Instalar {
+        nome: String,
+        #[arg(long)]
+        catalogo: PathBuf,
+    },
 }
 
 /// Carrega o gerente de mods sem rede (a CLI nunca roda rede real).
@@ -140,6 +166,58 @@ fn mostrar_avisos(avisos: &[String]) {
     for a in avisos {
         eprintln!("aviso: {a}");
     }
+}
+
+/// Lê um catálogo de mods conferindo a assinatura com as chaves de `<casa>/mods-chaves.txt`.
+fn abrir_catalogo(casa: &Path, arquivo: &Path) -> Result<zylos_mods::catalogo::Indice> {
+    let confianca = zylos_assinatura::Confianca::de_arquivo(&casa.join("mods-chaves.txt"));
+    let mut vistos = zylos_assinatura::Vistos::em_memoria();
+    zylos_mods::catalogo::verificar_indice(arquivo, &confianca, &mut vistos)
+        .map_err(|e| anyhow!("o catálogo não passou na conferência: {e}"))
+}
+
+/// Baixa um arquivo do catálogo (só HTTPS, até 16 MiB, 60 s).
+fn baixar_https(url: &str) -> std::result::Result<Vec<u8>, String> {
+    if !url.starts_with("https://") {
+        return Err(format!("só HTTPS: {url}"));
+    }
+    let url = url.to_string();
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async move {
+            // Redirecionamentos só para HTTPS, no máximo 5.
+            let politica = reqwest::redirect::Policy::custom(|tentativa| {
+                if tentativa.url().scheme() != "https" {
+                    tentativa.error("redirecionamento para fora do HTTPS")
+                } else if tentativa.previous().len() >= 5 {
+                    tentativa.stop()
+                } else {
+                    tentativa.follow()
+                }
+            });
+            let cliente = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(60))
+                .redirect(politica)
+                .build()
+                .map_err(|e| e.to_string())?;
+            let mut r = cliente.get(&url).send().await.map_err(|e| e.to_string())?;
+            if !r.status().is_success() {
+                return Err(format!("{url}: HTTP {}", r.status()));
+            }
+            let teto = zylos_mods::catalogo::MAX_BYTES_ARQUIVO;
+            if r.content_length().is_some_and(|n| n > teto as u64) {
+                return Err(format!("{url}: arquivo grande demais"));
+            }
+            // Lê aos pedaços e para assim que passar do teto.
+            let mut bytes = Vec::new();
+            while let Some(pedaco) = r.chunk().await.map_err(|e| e.to_string())? {
+                if bytes.len() + pedaco.len() > teto {
+                    return Err(format!("{url}: arquivo grande demais"));
+                }
+                bytes.extend_from_slice(&pedaco);
+            }
+            Ok(bytes)
+        })
+    })
 }
 
 fn casa() -> PathBuf {
@@ -491,6 +569,87 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
                 println!("{}  [{}]  {}", n.nome, estado, n.descricao);
             }
             println!("Dica: zylos-cli mods desligar nativo:<nome>");
+        }
+        AcaoMods::Novo {
+            nome,
+            descricao,
+            comando,
+            painel,
+            destino,
+        } => {
+            let destino = match destino {
+                Some(d) => absoluto(&d)?,
+                None => std::env::current_dir()?,
+            };
+            let m = zylos_mods::criar::Modelo {
+                nome,
+                descricao,
+                comando,
+                painel,
+            };
+            let pasta = zylos_mods::criar::novo(&destino, &m).map_err(|e| anyhow!(e))?;
+            println!("Mod criado em {}.", pasta.display());
+            println!("Próximos passos: edite src/lib.rs, depois `zylos-cli mods compilar {}`, `zylos-cli mods assinar` e `zylos-cli mods aprovar`.", pasta.display());
+        }
+        AcaoMods::Compilar { pasta } => {
+            let pasta = absoluto(&pasta)?;
+            let wasm = zylos_mods::criar::compilar(&pasta).map_err(|e| anyhow!(e))?;
+            println!("Compilado: {}", wasm.display());
+        }
+        AcaoMods::Catalogo { arquivo } => {
+            let indice = abrir_catalogo(&casa, &absoluto(&arquivo)?)?;
+            let (gerente, _) = gerente(&casa, a.projeto.clone());
+            let instalados = gerente.lista();
+            if indice.mods.is_empty() {
+                println!("O catálogo está vazio.");
+            }
+            for e in &indice.mods {
+                let atual = instalados.iter().find(|i| i.nome == e.nome);
+                let pacote_atual = atual.and_then(|i| zylos_mods::ler_pasta(&i.pasta).ok());
+                let sit = zylos_mods::catalogo::situacao(
+                    e,
+                    pacote_atual.as_ref().map(|p| (p.versao, &p.permissoes)),
+                );
+                let texto = match sit {
+                    zylos_mods::catalogo::Situacao::NaoInstalado => "não instalado".to_string(),
+                    zylos_mods::catalogo::Situacao::Atualizado => "instalado e em dia".to_string(),
+                    zylos_mods::catalogo::Situacao::Atualizacao {
+                        de,
+                        para,
+                        permissoes_novas,
+                    } => {
+                        if permissoes_novas.is_empty() {
+                            format!("atualização v{de} → v{para}")
+                        } else {
+                            format!(
+                                "atualização v{de} → v{para}, PEDE PERMISSÃO NOVA: {}",
+                                permissoes_novas.join("; ")
+                            )
+                        }
+                    }
+                };
+                println!("- {} v{}: {} [{}]", e.nome, e.versao, e.descricao, texto);
+            }
+        }
+        AcaoMods::Instalar { nome, catalogo } => {
+            let indice = abrir_catalogo(&casa, &absoluto(&catalogo)?)?;
+            let entrada = indice
+                .mods
+                .iter()
+                .find(|e| e.nome == nome)
+                .ok_or_else(|| anyhow!("o catálogo não tem o mod {nome}"))?;
+            println!("O mod {} v{} pede:", entrada.nome, entrada.versao);
+            for p in entrada.permissoes.resumo() {
+                println!("  {p}");
+            }
+            let baixar = |url: &str| -> std::result::Result<Vec<u8>, String> { baixar_https(url) };
+            let pasta =
+                zylos_mods::catalogo::instalar(entrada, &casa, &baixar).map_err(|e| anyhow!(e))?;
+            println!(
+                "Instalado em {}. Ele só roda depois que você aprovar: `zylos-cli mods aprovar {}`.",
+                pasta.display(),
+                pasta.display()
+            );
         }
         AcaoMods::ModoSeguro { acao } => {
             let arquivo = casa.join("mods-modo-seguro");

@@ -15,10 +15,14 @@ use zylos_assinatura::{Confianca, Vistos};
 use zylos_ganchos::{Entrada, Evento, ExecutorWasm, Gancho, Tipo};
 
 mod acoes;
+mod telas;
+mod temas;
 pub use acoes::{
     desligados, gravar_desligados, nativo_ligado, nativos, ComandoInfo, FerramentaInfo, Nativo,
     StatusMod, ARQUIVO_DESLIGADOS, NATIVOS,
 };
+pub use telas::TelaMod;
+pub use temas::{EstiloMod, TemaMod};
 
 pub struct Opcoes {
     pub casa: PathBuf,
@@ -180,14 +184,7 @@ impl Gerente {
             let digest = zylos_assinatura::digest_pasta(pasta).unwrap_or_default();
 
             let caminho_estado = o.casa.join("mods-estado").join(format!("{}.json", nome));
-            let estado = if caminho_estado.exists() {
-                fs::read_to_string(&caminho_estado)
-                    .ok()
-                    .and_then(|s| serde_json::from_str(&s).ok())
-                    .unwrap_or_default()
-            } else {
-                EstadoMod::default()
-            };
+            let estado = ler_estado(&caminho_estado, nome, &mut avisos);
 
             mods_carregados.insert(
                 nome.clone(),
@@ -393,14 +390,7 @@ impl Gerente {
                 .casa
                 .join("mods-estado")
                 .join(format!("{}.json", nome));
-            let estado = if caminho_estado.exists() {
-                fs::read_to_string(&caminho_estado)
-                    .ok()
-                    .and_then(|s| serde_json::from_str(&s).ok())
-                    .unwrap_or_default()
-            } else {
-                EstadoMod::default()
-            };
+            let estado = ler_estado(&caminho_estado, nome, &mut avisos);
 
             let acao = if antigos.contains_key(nome) {
                 "recarregado"
@@ -600,5 +590,44 @@ impl ExecutorWasm for GerenteCompartilhado {
         tokio::task::spawn_blocking(move || gerente.evento(&nome_owned, "gancho", &json))
             .await
             .map_err(|e| format!("falha no spawn_blocking: {}", e))?
+    }
+}
+
+/// Estado guardado do mod. Ilegível começa vazio, mas avisa: senão o mod perde o que tinha
+/// guardado sem ninguém saber.
+fn ler_estado(caminho: &Path, nome: &str, avisos: &mut Vec<String>) -> EstadoMod {
+    if !caminho.exists() {
+        return EstadoMod::default();
+    }
+    match fs::read_to_string(caminho)
+        .map_err(|e| e.to_string())
+        .and_then(|s| serde_json::from_str(&s).map_err(|e| e.to_string()))
+    {
+        Ok(e) => e,
+        Err(e) => {
+            avisos.push(format!(
+                "mod {nome}: estado em {} ilegível ({e}); começou vazio",
+                caminho.display()
+            ));
+            EstadoMod::default()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn estado_ilegivel_avisa_e_comeca_vazio() {
+        let d = tempfile::tempdir().unwrap();
+        let mut avisos = Vec::new();
+        let p = d.path().join("x.json");
+        assert_eq!(ler_estado(&p, "x", &mut avisos), EstadoMod::default());
+        assert!(avisos.is_empty(), "arquivo ausente não é problema");
+        std::fs::write(&p, "{quebrado").unwrap();
+        assert_eq!(ler_estado(&p, "x", &mut avisos), EstadoMod::default());
+        assert_eq!(avisos.len(), 1);
+        assert!(avisos[0].contains("ilegível"), "{}", avisos[0]);
     }
 }

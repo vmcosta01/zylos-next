@@ -602,6 +602,7 @@ impl subagentes::Delegador for DelegadorFalso {
                 ..Default::default()
             },
             segundos_parado: 0.0,
+            fontes_lidas: Vec::new(),
         }
     }
 }
@@ -682,4 +683,100 @@ async fn programa_sem_delegador_nao_abre_subagente() {
         txt.contains("agente.delegar não funciona dentro de um programa"),
         "{txt}"
     );
+}
+
+/// Grava as ferramentas que o modelo viu em cada volta.
+struct Vigia {
+    falas: Mutex<VecDeque<RespostaConversa>>,
+    vistas: Mutex<Vec<Vec<String>>>,
+}
+
+#[async_trait]
+impl Cerebro for Vigia {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        "modelo-falso"
+    }
+    async fn pensar(
+        &self,
+        _: &str,
+        _: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        self.vistas
+            .lock()
+            .unwrap()
+            .push(ferramentas.iter().map(|d| d.nome.clone()).collect());
+        Ok(self
+            .falas
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| texto("fim")))
+    }
+}
+
+fn eco(texto: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "e1".into(),
+            nome: "web.eco".into(),
+            argumentos: json!({"texto": texto}),
+        }],
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: Some(UsoConversa::default()),
+    }
+}
+
+/// F30, sob demanda: o programa fica fora da lista até a execução pedir (aqui, um resultado
+/// grande) e, quando entra, o modelo é avisado uma vez.
+#[tokio::test]
+async fn programa_sob_demanda_so_aparece_quando_a_execucao_pede() {
+    let (r, _) = registro();
+    let c = Arc::new(Vigia {
+        falas: Mutex::new(vec![eco("pequeno"), eco(&"x".repeat(9_000)), texto("pronto")].into()),
+        vistas: Mutex::new(vec![]),
+    });
+    let a = Agente::novo(c.clone(), r)
+        .com_programas(Arc::new(ProgramasFalsos))
+        .com_programa_sob_demanda(programa_sob_demanda::Gatilho::default());
+    let e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.motivo_fim);
+    let vistas = c.vistas.lock().unwrap().clone();
+    // Com a economia de tokens (F25.2) o modelo vê o nome curto (`executar`).
+    let tem = |i: usize| {
+        vistas[i]
+            .iter()
+            .any(|n| n == "programa.executar" || n == "executar")
+    };
+    assert!(!tem(0), "antes de qualquer sinal, sem programa");
+    assert!(!tem(1), "resultado pequeno não liga");
+    assert!(tem(2), "depois do resultado grande, o programa aparece");
+    let avisos = e
+        .mensagens
+        .iter()
+        .filter(|m| {
+            matches!(m, Mensagem::Usuario { partes }
+            if matches!(partes.first(), Some(Parte::Texto { texto })
+                if texto.starts_with(programa_sob_demanda::AVISO)))
+        })
+        .count();
+    assert_eq!(avisos, 1);
+
+    // Sem o sob demanda, o programa aparece desde a primeira volta (o modo `sempre`).
+    let (r, _) = registro();
+    let c = Arc::new(Vigia {
+        falas: Mutex::new(vec![texto("pronto")].into()),
+        vistas: Mutex::new(vec![]),
+    });
+    Agente::novo(c.clone(), r)
+        .com_programas(Arc::new(ProgramasFalsos))
+        .executar(pedido(), CancellationToken::new())
+        .await;
+    assert!(c.vistas.lock().unwrap()[0]
+        .iter()
+        .any(|n| n == "programa.executar" || n == "executar"));
 }

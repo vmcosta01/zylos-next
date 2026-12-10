@@ -96,7 +96,10 @@ Tudo fica em `ZYLOS_FLUXOS_DIR` (padrão `~/.zylos/fluxos`). Cada gravação cri
 | `GET /api/v1/fluxos/:id/versoes` | As versões guardadas. |
 | `POST /api/v1/fluxos/validar` | `{valido, problemas, dag}` sem gravar. |
 | `GET /api/v1/fluxos/esquemas` | JSON Schema da config de cada bloco. |
-| `POST /api/v1/fluxos/:id/executar` | `{entradas, esperar, versao}`. Responde `202 {execucao_id}`, ou `200` com o registro se `esperar`. |
+| `GET /api/v1/fluxos/ferramentas` | Cada ferramenta do registro como um bloco `ferramenta` pronto, com descrição e esquema dos argumentos. |
+| `POST /api/v1/fluxos/:id/executar` | `{entradas, esperar, versao, passo_a_passo}`. Responde `202 {execucao_id}`, ou `200` com o registro se `esperar`. |
+| `POST /api/v1/fluxos/:id/execucoes/:eid/continuar` | Passo a passo: libera o próximo bloco (`{"nos": N}` libera N). `409` se a execução não é passo a passo ou já terminou. |
+| `GET /api/v1/fluxos/:id/api[?formato=html]` | O fluxo como API: entradas, saídas e exemplos em curl (com token e, se houver, pelo webhook). |
 | `GET /api/v1/fluxos/:id/execucoes[/:eid]` | Histórico (as 200 mais novas ficam) e o registro de uma execução. |
 | `GET /api/v1/fluxos/:id/execucoes/:eid/eventos` | SSE: `estado`, `inicio`, `no` (`{no, estado, ms, saida, erro}`) e `fim`. |
 | `POST /api/v1/fluxos/:id/execucoes/:eid/cancelar` | Cancela a execução. |
@@ -107,6 +110,20 @@ Tudo fica em `ZYLOS_FLUXOS_DIR` (padrão `~/.zylos/fluxos`). Cada gravação cri
 O registro de uma execução traz `situacao` (`rodando`, `ok`, `falhou` ou `cancelado`),
 `origem` (`manual`, `agenda` ou `webhook`), `nos` (o estado final de cada bloco),
 `saidas` (os blocos `saida` que rodaram) e `resultados` (a saída de cada bloco).
+
+## Passo a passo
+
+Com `passo_a_passo: true`, cada bloco para antes de rodar. O evento `no` chega com
+`estado: "esperando"` e a `entrada` já preenchida (os `{{no.campo}}` trocados pelos
+valores). `continuar` libera o bloco; cancelar também encerra a espera. Enquanto a
+execução roda, `GET .../execucoes/:eid` traz o estado de cada bloco até ali.
+
+## O fluxo como API
+
+`GET /api/v1/fluxos/:id/api` descreve como chamar o fluxo de fora: as entradas (com o
+padrão de cada uma), as saídas, o corpo de exemplo e o curl pronto. Com `?formato=html`,
+vira uma página para abrir no navegador. Se o webhook estiver ligado, a página também
+mostra a chamada sem token, em que o segredo do caminho é a chave.
 
 ## Agenda, webhook e gatilhos por evento
 
@@ -163,12 +180,28 @@ As entradas do fluxo disparado por evento trazem `evento` (nome), `topico`, `dad
 `POST /api/v1/fluxos/importar` com o JSON exportado do langflow converte o que tem
 equivalente:
 
-- `ChatInput` e `TextInput` viram `entrada`.
-- `ChatOutput` e `TextOutput` viram `saida`.
-- `Prompt` vira `juntar`, e `{var}` passa a ser `{{entrada.var}}`.
-- `URL` vira a ferramenta `web.ler`.
-- `Agent` e os blocos de modelo viram `agente`, com o bot `defina-um-bot` para você
-  escolher.
+- `ChatInput`, `TextInput`, `File` e `Webhook` viram `entrada`.
+- `ChatOutput` vira `saida`.
+- `Prompt` e os blocos de formatar texto viram `juntar`. Cada `{var}` vira a saída do
+  bloco ligado no campo `var` (ou `{{entrada.var}}` se nada estiver ligado).
+- `Agent`, `LanguageModelComponent`, os blocos de modelo e `StructuredOutput` viram
+  `agente`. A tarefa vem do que está ligado em `input_value`; as instruções do sistema
+  (ou um `Prompt` fixo ligado nelas) viram a ALMA do bot.
+- Busca na web vira `web.buscar`, `URL` vira `web.ler`, `Calculator` vira
+  `matematica.calcular`, `CurrentDate` vira `relogio.agora` e `Knowledge` vira
+  `documentos.buscar`. Ligados no campo `tools` de um agente, viram ferramentas
+  permitidas do bot dele (os atalhos `add_calculator_tool` e `add_current_date_tool`
+  também contam).
+
+Quando quem importa administra a instalação e o fluxo é gravado, o gateway cria um bot
+para cada agente (`lf-<fluxo>-<bloco>`) com `provedor = "padrao"`, ou seja, o modelo
+padrão da instalação (`padrao = "prov/modelo"` no `provedores.toml`). Um bot que já existe
+fica como está. A resposta lista `bots` e `bots_criados`.
+
+Os 27 projetos de exemplo do langflow 1.13.5 estão em `evals/langflow`. O teste
+`langflow_exemplos` importa todos sem nenhum ajuste e roda cada um com um modelo falso: os
+10 da galeria de começo rodam, e 23 dos 27. Os outros 4 precisam de busca na web ou de
+documentos indexados.
 
 O resto sai do fluxo com um aviso em `avisos`. Com `gravar: false`, a resposta só mostra
 a conversão. É assim que o editor faz: abre o resultado para você revisar e salvar.
@@ -184,5 +217,7 @@ a conversão. É assim que o editor faz: abre o resultado para você revisar e s
   em JSON.
 - **Executar.** Rode com as entradas em JSON. Os blocos mudam de cor ao vivo: amarelo
   tracejado está rodando, verde terminou bem, vermelho falhou e apagado foi pulado.
+- **Passo a passo.** Marque "Passo a passo" antes de executar. A execução para antes de
+  cada bloco (azul pontilhado) e "Próximo passo" libera um por vez.
 - **Histórico.** Clique numa execução do histórico para ver o estado final dela, e numa
   versão para abrir aquele desenho.

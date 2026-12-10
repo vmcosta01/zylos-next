@@ -76,6 +76,18 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/revisao [baixo|medio|alto|maximo] [corrigir] [comentar] [alvo]",
         "revisão de código; de alto para cima, cada achado é conferido por outro verificador",
     ),
+    (
+        "/simplificar [sugerir] [profundo] [alvo]",
+        "simplifica o código que mudou sem mudar o que ele faz; testes antes e depois, desfaz o que quebrar",
+    ),
+    (
+        "/podar-testes [listar] [caminho]",
+        "tira testes que não guardam comportamento; cada um passa por um verificador antes de sair",
+    ),
+    (
+        "/desembaracar [listar] [comentarios] [testes] [foco]",
+        "desembaraça o código (ligações escondidas, desnecessárias, sobras e casos especiais) até não sobrar nada; testes antes e depois",
+    ),
 ];
 
 /// Texto do `/ajuda`, com os comandos do usuário (nome e descrição) no fim.
@@ -246,16 +258,43 @@ pub fn expandir(texto: &str, comandos: &[ComandoUsuario]) -> Option<String> {
         return None;
     }
     let palavras: Vec<&str> = args.split_whitespace().collect();
-    let mut corpo = c.corpo.replace("$ARGUMENTS", args);
-    // Do maior para o menor, para `$1` não comer o começo de `$10` (que não existe aqui).
-    for i in (1..=9).rev() {
-        corpo = corpo.replace(&format!("${i}"), palavras.get(i - 1).copied().unwrap_or(""));
+    // Passada única sobre o corpo original, da esquerda para a direita: as marcas do corpo são
+    // trocadas e o texto dos argumentos entra pronto, sem ser lido de novo (um `$1` digitado
+    // nos argumentos fica como está). `$10` em diante fica literal.
+    let bytes = c.corpo.as_bytes();
+    let mut corpo = String::with_capacity(c.corpo.len() + args.len());
+    let mut tem_marca = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            if c.corpo[i..].starts_with("$ARGUMENTS") {
+                corpo.push_str(args);
+                tem_marca = true;
+                i += "$ARGUMENTS".len();
+                continue;
+            }
+            let d = bytes.get(i + 1).copied().filter(u8::is_ascii_digit);
+            let outro_digito = bytes.get(i + 2).is_some_and(u8::is_ascii_digit);
+            if let Some(d) = d.filter(|d| *d != b'0' && !outro_digito) {
+                let n = usize::from(d - b'0');
+                corpo.push_str(palavras.get(n - 1).copied().unwrap_or(""));
+                tem_marca = true;
+                i += 2;
+                continue;
+            }
+        }
+        let Some(ch) = c.corpo[i..].chars().next() else {
+            break;
+        };
+        corpo.push(ch);
+        i += ch.len_utf8();
     }
-    if !c.corpo.contains("$ARGUMENTS")
-        && !(1..=9).any(|i| c.corpo.contains(&format!("${i}")))
-        && !args.is_empty()
-    {
-        corpo.push_str("\n\n");
+    if !tem_marca && !args.is_empty() {
+        corpo.push_str(
+            "
+
+",
+        );
         corpo.push_str(args);
     }
     Some(corpo)

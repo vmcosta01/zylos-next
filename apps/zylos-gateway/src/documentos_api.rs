@@ -57,6 +57,11 @@ impl Documentos {
         }
     }
 
+    /// O modelo de embeddings (o rastreador usa no filtro de relevância).
+    pub fn embeddings(&self) -> Arc<dyn zylos_rag::Embeddings> {
+        self.emb.clone()
+    }
+
     /// Passa os primeiros achados de cada busca pelo reordenador (F22.3).
     pub fn com_reordenador(mut self, r: Option<Arc<dyn zylos_rag::Reordenar>>) -> Self {
         self.reordenador = r;

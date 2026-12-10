@@ -398,6 +398,7 @@ fn tab_icon(tab: Tab) -> &'static str {
         Tab::Avaliacoes => "chart-line-up",
         Tab::Rastreios => "file-text",
         Tab::Fluxos => "git-branch",
+        Tab::Grafos => "tree-structure",
         Tab::Empresas => "users",
         Tab::Documentos => "books",
         Tab::Tokens => "lock-key",
