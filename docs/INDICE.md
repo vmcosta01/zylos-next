@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-903 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+905 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 67 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 6, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 571 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 573 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (32)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (103)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (313)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (315)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (52)
 - [Outros documentos](#outros-documentos) (18)
@@ -618,6 +618,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: rivet-dev/agentos](reverse-engineering/agentos-report.md) · `docs/reverse-engineering/agentos-report.md`
 - [Relatório de engenharia reversa por leitura: SapienXai/AgentOS](reverse-engineering/agentos-sapienxai-report.md) · `docs/reverse-engineering/agentos-sapienxai-report.md`
 - [Relatório de engenharia reversa por leitura: The-Swarm-Corporation/AgentOS](reverse-engineering/agentos-swarmcorp-report.md) · `docs/reverse-engineering/agentos-swarmcorp-report.md`
+- [4 guias da Altari: o que serve para o zylos (2026-12-10)](reverse-engineering/altari-guias-2026-12-10.md) · `docs/reverse-engineering/altari-guias-2026-12-10.md`
 - [Relatório de engenharia reversa por leitura: goodnight000/api-anything](reverse-engineering/api-anything-report.md) · `docs/reverse-engineering/api-anything-report.md`
 - [Relatório de engenharia reversa por leitura: tencentqqgylab/appagent](reverse-engineering/appagent-report.md) · `docs/reverse-engineering/appagent-report.md`
 - [Relatório Revisado: Lacunas da Arquitetura de Bots do Zylos vs Concorrentes](reverse-engineering/arquitetura-bots-lacunas-2026-12-02.md) · `docs/reverse-engineering/arquitetura-bots-lacunas-2026-12-02.md`
@@ -868,6 +869,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório factual: CopilotKit/openmuse (produto "OpenFuse")](reverse-engineering/openmuse-report.md) · `docs/reverse-engineering/openmuse-report.md`
 - [Relatório de engenharia reversa por leitura: mvschwarz/openrig](reverse-engineering/openrig-report.md) · `docs/reverse-engineering/openrig-report.md`
 - [Relatório de engenharia reversa por leitura: tracer-cloud/opensre](reverse-engineering/opensre-report.md) · `docs/reverse-engineering/opensre-report.md`
+- [openworker — a parte nova em Rust (harness/, skill de construtor, stt/) — 2026-12-09](reverse-engineering/openworker-harness-2026-12-09.md) · `docs/reverse-engineering/openworker-harness-2026-12-09.md`
 - [Orca: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/orca-report.md) · `docs/reverse-engineering/orca-report.md`
 - [Relatório de engenharia reversa por leitura: SoMarkAI/OXR](reverse-engineering/oxr-report.md) · `docs/reverse-engineering/oxr-report.md`
 - [Relatório de engenharia reversa por leitura: pacote de método (backnotprop/pstack, caldoai/skills, mattpocock/skills, DeadInternetStudios/100x-engineer-skill, shadcn/improve)](reverse-engineering/pacote-metodo-report.md) · `docs/reverse-engineering/pacote-metodo-report.md`

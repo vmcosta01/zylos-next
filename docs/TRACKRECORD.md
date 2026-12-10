@@ -89,14 +89,16 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F36 Lições do harness2 | 9 | 9 | ✅ | #128 (plano), #147, #156, #193 |
 | F37 Paridade com o Claude Code e o zylos cuidando dos próprios PRs | 27 | 22 | 🔵 | #135 (plano), #136, #137, #138, #140, #142, #149, #151, #164 |
 | F38 Lições da rodada de repositórios de 2026-12-03 | 10 | 5 | 🔵 | #139 (plano), #148, #170 |
-| F39 Catálogo de repositórios | 95 | 16 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228 |
+| F39 Catálogo de repositórios | 95 | 18 | 🔵 | #141 (plano), #155, #161, #163, #174, #181, #190, #197, #198, #199, #200, #202, #171, #172, #228, #232 |
 | F40 Papers de harness | 13 | 9 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 🟡 | #205 (plano), #207 |
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 0 | ❌ | #222 (plano) |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 0 | ❌ | #223 (plano) |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | ❌ | #227 (plano) |
-| **Total** | **544** | **198** | | |
+| F46 Ideias do harness em Rust do openworker | 10 | 0 | ❌ | #233 (plano) |
+| F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 4 | 0 | ❌ | #235 (plano) |
+| **Total** | **558** | **200** | | |
 
 ---
 
@@ -730,12 +732,12 @@ Aprovadas em 2026-12-04 (todas as 109). Origem e detalhes: `docs/reverse-enginee
 | F39.15 | Cada modelo já nasce com sua ficha de limites (tamanho máximo, formato de raciocínio), então o primeiro uso é  | ⬜ | — | — | — |
 | F39.16 | O bot lembra fatos fixos sobre você (como "prefere Python" ou "fuso de Brasília") sem precisar achar a frase e | ⬜ | — | — | — |
 | F39.17 + F39.18 | Em conversas longas, conteúdo velho sai do contexto de forma mais inteligente, gastando menos sem piorar as re | 🟡 | #171 | — | — |
-| F39.19 | Editar mensagens antigas da conversa não faz o desconto de custo do provedor se perder | 🟡 | #171 | — | — |
+| F39.19 | Editar mensagens antigas da conversa não faz o desconto de custo do provedor se perder | ✅ | #171, #232 | `testes_break_even`; medição real no PC (12 execuções, economia ≈ 10×) | Opus 5.5 (GhostCLI) |
 | F39.20 | Se uma parte do "cérebro" do bot sair do ar, só ela degrada e o comando de diagnóstico mostra qual parte caiu | ⬜ | — | — | — |
 | F39.21 | Saídas grandes sem perda (`<<ccr:...>>` + `contexto.recuperar`) | ✅ | #155 | `ccr::tests` (log 5 000 linhas < 25%, recuperação byte a byte, agulha, todo-erro, TTL ocioso e vida máx.); falta a meta de 60% em 50 execuções reais | Opus 5.5 (GhostCLI) Aceite com modelo real em 2026-12-08/09 no PC (#210; correções no #211): passou. |
 | F39.22 | A compressão para de "engolir" erros reais e não perde o item importante em listas grandes | ✅ | #228 | `tests/ccr_adversarial.rs` (9 casos, 6 categorias) | Fable 5.2 (GhostCLI) |
 | F39.23 | Números de economia de tokens honestos (frio vs | ➖ cobre-se com 26.7 | — | — | — |
-| F39.24 + F39.25 | A compactação de contexto passa a dizer quanto conteúdo sobreviveu | 🟡 | #171 | — | — |
+| F39.24 + F39.25 | A compactação de contexto passa a dizer quanto conteúdo sobreviveu | ✅ | #171, #232 | `resumo_ruim_ganha_segunda_tentativa_literal`, `resumo_que_inventa_e_recusado_e_o_texto_fica_arquivado` | Opus 5.5 (GhostCLI) |
 | F39.26 | A avaliação do RAG passa a medir também perda de informação na ida, não só acerto da resposta | ⬜ | — | — | — |
 | F39.27 | Compressão agressiva opcional (modelo pequeno local) para contextos de RAG muito longos | ⬜ | — | — | — |
 | F39.28 + F39.30 | Testes do gateway rodam sem GPU e em qualquer máquina / O `zylos doutor` mostra o estado real do backend local | 🟡 | #174 | 39.28 (modelo falso, 5 testes) no master; 39.30 sem registro no log | Passada única de 2026-12-08 contra o master (rascunho e conferência por modelos diferentes via GhostCLI) |
@@ -973,6 +975,34 @@ Aprovada pelo Victor em 2026-12-09 (14 itens). Plano: `docs/PLANO-100.md`, seç�
 | 45.12 | Teste do "agente frio": orientar-se e saber o status só lendo os arquivos (entr… | ❌ | — | — | — |
 | 45.13 | Uma casa por fato: aponta o mesmo fato copiado em dois documentos e sugere link | ❌ | — | — | — |
 | 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido… | ❌ | — | — | — |
+
+### F46 — Ideias do harness em Rust do openworker
+
+Aprovada pelo Victor em 2026-12-10 (10 itens). Plano: `docs/PLANO-100.md`, seção F46 (#233). Análise: `docs/reverse-engineering/openworker-harness-2026-12-09.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 46.1 | Erros de provedor sanitizados (`zylos-pensar/src/falhas.rs`): tipo próprio sem … | ❌ | — | — | — |
+| 46.2 | Parada de emergência e concessão com prazo no controle do computador (`apps/zyl… | ❌ | — | — | — |
+| 46.3 | Reconexão de sessão por cursor com aviso de lacuna (`zylos-live-comm`) | ❌ | — | — | — |
+| 46.4 | `apply_patch` em vários arquivos que desfaz tudo se falhar (`zylos-ferramentas/… | ❌ | — | — | — |
+| 46.5 | Escritor de rastro em thread própria com fila limitada e contador de descartes … | ❌ | — | — | — |
+| 46.6 | Desktop recupera a conversa depois de reiniciar (`apps/zylos-desktop/src-tauri/… | ❌ | — | — | — |
+| 46.7 | Identidade do host por digest na sessão longa (`zylos-agente/src/sessao_longa.r… | ❌ | — | — | — |
+| 46.8 | Entrega de código por git bundle verificado (`zylos-agente/src/worktree.rs`, in… | ❌ | — | — | — |
+| 46.9 | Permissão de publicar só em prefixos de ramo, com prazo (`zylos-prs/src/git.rs`… | ❌ | — | — | — |
+| 46.10 | Artefatos locais com SHA-256 e retomada (crate nova `zylos-artefatos`) | ❌ | — | — | — |
+
+### F47 — Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito
+
+Aprovada pelo Victor em 2026-12-10 (4 itens). Plano: `docs/PLANO-100.md`, seção F47 (#235). Análise: `docs/reverse-engineering/altari-guias-2026-12-10.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 47.1 | Entrevista de tarefa vira skill: `zylos entrevistar` e ferramenta do coordenado… | ❌ | — | — | — |
+| 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? … | ❌ | — | — | — |
+| 47.3 | Divisor de lote sem conflito: antes de rodar N tarefas em paralelo (projeto F31… | ❌ | — | — | — |
+| 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quand… | ❌ | — | — | — |
 
 ---
 
@@ -2844,3 +2874,46 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 - ✅ **Merge com master** (03/12 → 09/12): encaixe com modos de permissão 37.4, índice de skills 37.12, conversa temporária 37.26, gatilhos de projeto 34.12, recibos 35.1.
 - ✅ **Revisão por outro modelo** (claude-fable-5.2 via GhostCLI, memória e skills). Achados reais corrigidos: etiqueta `usuario:` forjada pelo chamador agora é descartada; `programa.executar` com skill respeita o tenant; a versão do tenant vence a global de mesmo nome; propor de novo e publicar nova versão não deixam arquivos órfãos; anexo com `:` recusado; evento de orçamento usa o motivo tipado em vez de procurar "limite" no texto; fatos entram mesmo sem o módulo de perfis. Achados descartados após conferência no código: aprovação obrigatória já vale em `precisa_aprovacao_no` (delegação para `precisa_aprovacao_com_args`); tenant `local` é o dono da instalação por desenho.
 - 🟡 Item 4 (sistema de arquivos virtual) fica para um PR separado.
+
+### 2026-12-10 — F46 (harness em Rust do openworker): plano aprovado (PR #233)
+
+- F46 aprovada pelo Victor em 2026-12-10 (10 itens, 46.1 a 46.10, mais acréscimos a 43.4, 14.3/37.3, 18.6 e 34.17): seção nova em `docs/PLANO-100.md`; análise em `docs/reverse-engineering/openworker-harness-2026-12-09.md`.
+- Leitura do código pelo GLM-5.3 (um grupo pelo MiMo-V2.6-Pro), proposta pelo GPTAstra e revisão pelo Opus 5.5 (GhostCLI); âncoras conferidas por script.
+- Itens 46.1 a 46.10: ❌ não iniciados (só documento neste PR).
+
+### 2026-12-10 — F47 (guias Altari): análise e plano (PR #235)
+
+- ✅ Análise de 4 guias da Altari (texto por OCR, cruzamento com o PLANO-100) em `docs/reverse-engineering/altari-guias-2026-12-10.md`.
+- ✅ F47 (4 itens, ~14 dias, sem P0) aprovada pelo Victor em 2026-12-10 e acrescentada ao fim de `docs/PLANO-100.md`.
+- 🟡 47.1-47.4: não iniciados (só plano).
+
+### 2026-12-10 — F39 grupo A (final): F39.25 segunda tentativa literal do resumo e break-even da compactação preventiva (PR #232)
+
+- ✅ F39.25: um resumo que perde demais ganha uma segunda tentativa literal. Se ela também falhar, o texto segue arquivado. Os testes `resumo_ruim_ganha_segunda_tentativa_literal` e `resumo_que_inventa_e_recusado_e_o_texto_fica_arquivado` cobrem os dois casos.
+- ✅ Break-even (F39.19): entre 80% e 90% do contexto, a compactação só roda se `vale_reescrever` disser que compensa; acima de 90%, roda sempre. Os testes estão em `testes_break_even`. `ZYLOS_BREAK_EVEN=0` desliga.
+- Revisão: Opus 5.5 na GhostCLI, em conversa nova. Aplicados: guardar a fidelidade das duas tentativas (`fidelidade_primeira`) e subir o teto do resumo literal para 4 mil caracteres.
+- Recusados:
+  - "Guarda `textos.is_empty()` invertida": o padrão `(.., false)` casa justamente quando há textos, então está certo.
+  - "`chamadas_modelo` não é contador de passos": é o mesmo contador que o laço compara com `max_passos`.
+  - "O teste depende de ordem estocástica": o `Roteiro` devolve as respostas em ordem fixa.
+- 🟡 Pendente: medição numa execução real (precisa do PC do Victor).
+- ✅ Medição real, 2026-12-10, no PC: `examples/18_economia_contexto.rs` com `claude-sonnet-5-5` via GhostCLI, 2 repetições × 3 variantes × 2 braços, 12 execuções, todas concluídas.
+
+  | braço | execuções | acertos | tokens de entrada (média) | custo (soma, preço pessimista 15/75) | voltas (média) |
+  | --- | --- | --- | --- | --- | --- |
+  | economia ligada | 6 | 6 | 1.748 | 0,170 | 2,0 |
+  | economia desligada (corte em 20 mil) | 6 | 0 | 16.831 | 1,663 | 5,7 |
+
+  Ressalvas:
+  - O custo usa o preço pessimista do exemplo; a proporção entre os braços (≈ 10×) vale, o valor absoluto não.
+  - No braço desligado o sistema ainda cita o marcador `<<ccr:...>>` e as ferramentas de recuperação continuam registradas; o modelo gastou voltas tentando usá-las. Isso infla as voltas desse braço, mas não explica os erros: a informação cortada simplesmente não chegava ao modelo.
+
+### 2026-12-09 — Desembaraço, lote 2: erros que eram engolidos passam a valer ou a avisar (PR #230)
+
+| Item | O que foi feito | Status | Evidência |
+|---|---|---|---|
+| C5 posse | Empresa grava o dono antes do `empresa.toml` e falha se não gravar; rastreamento sem `dono.json` não lança (antes ambos viravam do tenant local) | ✅ | `cargo test -p zylos-gateway --test empresas_api --test crawl_api` |
+| C5 cancelar | a2a devolve erro quando o cancelamento é recusado; avaliação registra no log | ✅ | `cargo test -p zylos-gateway --test a2a` |
+| C5 auditoria | Assimilador, sentinel, browser-takeover e agent-shield: linha que não grava vai para `tracing::error` | ✅ | `cargo test -p zylos-gateway --test assimilador_api`; `cargo test -p zylos-sentinel -p zylos-browser-takeover` |
+| C5 estado | Curador/evolução (contadores e marcas), cache de pedidos, trava da sessão longa e `agente.delegar` não registrado avisam no log; pasta do banco durável vira `ErroBanco::Pasta` | ✅ | `cargo test -p zylos-gateway --test evolucao_api`; `cargo test -p zylos-agente --lib` |
+- Teste `identifica_e_encerra_processo_zylos_simulado` (daemon): espera até 2 s o filho fazer o exec antes de conferir o executável (falhou uma vez no Code Coverage com caminho vazio; o PR não mexe no daemon).
