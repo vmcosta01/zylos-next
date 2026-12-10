@@ -36,6 +36,29 @@ pub enum EstadoConversa {
 }
 
 impl EstadoConversa {
+    /// A ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou
+    /// (o cockpit a lê de `GET /api/v1/contrato`).
+    pub const ORDEM_DA_BARRA: [EstadoConversa; 6] = [
+        EstadoConversa::PrecisaDeVoce,
+        EstadoConversa::ProntaParaRevisao,
+        EstadoConversa::Trabalhando,
+        EstadoConversa::Falhou,
+        EstadoConversa::Parada,
+        EstadoConversa::Concluida,
+    ];
+
+    /// O nome como vai no JSON (`precisa_de_voce`).
+    pub fn chave(self) -> &'static str {
+        match self {
+            EstadoConversa::Trabalhando => "trabalhando",
+            EstadoConversa::PrecisaDeVoce => "precisa_de_voce",
+            EstadoConversa::ProntaParaRevisao => "pronta_para_revisao",
+            EstadoConversa::Concluida => "concluida",
+            EstadoConversa::Falhou => "falhou",
+            EstadoConversa::Parada => "parada",
+        }
+    }
+
     pub fn rotulo(self) -> &'static str {
         match self {
             EstadoConversa::Trabalhando => "trabalhando",
@@ -2368,6 +2391,20 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
 mod tests {
     use super::*;
     use crate::{Quadro, TarefaNova};
+
+    #[test]
+    fn chave_do_estado_e_a_do_json_e_a_barra_tem_todos() {
+        for e in EstadoConversa::ORDEM_DA_BARRA {
+            assert_eq!(serde_json::to_value(e).unwrap(), e.chave());
+        }
+        let mut chaves: Vec<_> = EstadoConversa::ORDEM_DA_BARRA
+            .iter()
+            .map(|e| e.chave())
+            .collect();
+        chaves.sort();
+        chaves.dedup();
+        assert_eq!(chaves.len(), 6);
+    }
 
     fn tarefa(s: Situacao) -> Tarefa {
         let e = crate::tests::redacao();

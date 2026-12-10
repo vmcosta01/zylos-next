@@ -1,4 +1,4 @@
-//! Chat Panel — Interface de conversa com bots via `/api/v1/bots/:nome/perguntar` (Fase 8).
+//! Chat Panel — Interface de conversa com bots via `/api/v1/bots/:nome/executar` (Fase 8).
 //!
 //! Padrão visual inspirado no OpenBot (nightly-labs/openbot):
 //! - Sidebar esquerda com lista de bots disponíveis
@@ -8,8 +8,8 @@
 //!
 //! Consome: `POST /api/v1/bots/:nome/executar` e o fluxo AG-UI de
 //! `/api/v1/execucoes/:id/eventos` (fase F3): o texto, as ferramentas, as aprovações e as
-//! perguntas do agente aparecem enquanto acontecem. Gateway antigo (sem `executar`) cai para
-//! `POST /api/v1/bots/:nome/perguntar`.
+//! perguntas do agente aparecem enquanto acontecem. O cockpit é servido pelo próprio gateway,
+//! então não há caminho para gateway antigo: um 404 aqui é bot que não existe.
 
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -192,39 +192,6 @@ fn now_ms() -> u64 {
     js_sys::Date::now() as u64
 }
 
-pub(crate) async fn send_question(bot_name: &str, question: &str) -> Result<String, String> {
-    let url = crate::gateway_http::api_url(&format!(
-        "/api/v1/bots/{}/perguntar",
-        crate::auth::url_encode(bot_name)
-    ))?;
-    let body = serde_json::json!({ "pergunta": question });
-    let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
-        .header("Content-Type", "application/json")
-        .body(serde_json::to_string(&body).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("request error: {e}"))?
-        .send()
-        .await
-        .map_err(|e| format!("fetch error: {e}"))?;
-
-    if !resp.ok() {
-        let status = resp.status();
-        let text = resp.text().await.unwrap_or_default();
-        return Err(format!("HTTP {}: {}", status, text));
-    }
-
-    let json: serde_json::Value = resp.json().await.map_err(|e| format!("json parse: {e}"))?;
-    json.get("resposta")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| {
-            crate::t!(
-                "Resposta sem campo 'resposta'",
-                "Answer without the 'resposta' field"
-            )
-            .into()
-        })
-}
-
 // F39.77: duplo clique em "enviar" vira um envio só. A chave de operação junta um prefixo
 // sorteado por aba, a contagem de envios aceitos e o hash do pedido: o mesmo pedido repetido
 // antes de ser aceito leva a mesma chave, e o gateway não cria duas execuções.
@@ -252,12 +219,12 @@ pub(crate) enum Alvo {
     Versao(usize),
 }
 
-/// Começa uma execução do agente; `Ok(None)` = gateway sem `executar` (use `perguntar`).
+/// Começa uma execução do agente e devolve o id dela.
 pub(crate) async fn start_run(
     bot_name: &str,
     task: &str,
     anexos: &[super::anexos::Anexo],
-) -> Result<Option<String>, String> {
+) -> Result<String, String> {
     start_run_com(bot_name, task, anexos, None, None, Vec::new(), false).await
 }
 
@@ -272,7 +239,7 @@ pub(crate) async fn start_run_com(
     modo: Option<&str>,
     historico: Vec<serde_json::Value>,
     temporaria: bool,
-) -> Result<Option<String>, String> {
+) -> Result<String, String> {
     let url = crate::gateway_http::api_url(&format!(
         "/api/v1/bots/{}/executar",
         crate::auth::url_encode(bot_name)
@@ -299,8 +266,11 @@ pub(crate) async fn start_run_com(
         .send()
         .await
         .map_err(|e| format!("fetch error: {e}"))?;
-    if resp.status() == 404 || resp.status() == 405 {
-        return Ok(None);
+    if resp.status() == 404 {
+        return Err(crate::tf!(
+            "o bot {bot_name} não existe (mais) neste gateway",
+            "the bot {bot_name} does not exist (anymore) on this gateway"
+        ));
     }
     if resp.status() == 409 {
         let text = resp.text().await.unwrap_or_default();
@@ -325,7 +295,7 @@ pub(crate) async fn start_run_com(
     let json: serde_json::Value = resp.json().await.map_err(|e| format!("json parse: {e}"))?;
     json["execucao_id"]
         .as_str()
-        .map(|s| Some(s.to_string()))
+        .map(str::to_string)
         .ok_or_else(|| "resposta sem execucao_id".into())
 }
 
@@ -809,7 +779,7 @@ pub fn ChatPanel() -> impl IntoView {
             )
             .await
             {
-                Ok(Some(run_id)) => {
+                Ok(run_id) => {
                     ultima_execucao.set(Some(run_id.clone()));
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
@@ -865,66 +835,6 @@ pub fn ChatPanel() -> impl IntoView {
                         error_msg.set(Some(e.clone()));
                         state.set(ChatState::Error(e));
                     }
-                    return;
-                }
-                // Gateway antigo, sem `executar`: o `perguntar` não leva arquivos.
-                Ok(None) if !lista_anexos.is_empty() => {
-                    let e = crate::t!(
-                        "este gateway não aceita anexos; atualize o Zylos",
-                        "this gateway does not accept attachments; update Zylos"
-                    )
-                    .to_string();
-                    if ainda_atual() {
-                        error_msg.set(Some(e.clone()));
-                        state.set(ChatState::Error(e));
-                    }
-                    return;
-                }
-                Ok(None) => {}
-                Err(e) => {
-                    if ainda_atual() {
-                        error_msg.set(Some(e.clone()));
-                        state.set(ChatState::Error(e));
-                    }
-                    return;
-                }
-            }
-            match send_question(&bot_name, &text).await {
-                Ok(answer) => {
-                    if !temporario && geracao.get_untracked() == minha_geracao {
-                        persist(tid.as_deref(), "assistant", &answer, save_warning).await;
-                    }
-                    if ainda_atual() {
-                        match alvo {
-                            Alvo::Nova => {
-                                let bot_msg = ChatMessage {
-                                    role: MessageRole::Bot,
-                                    content: answer,
-                                    timestamp_ms: now_ms(),
-                                    model: None,
-                                    raciocinio: None,
-                                    versoes: Vec::new(),
-                                    versao: 0,
-                                };
-                                messages.update(|m| m.push(bot_msg));
-                            }
-                            Alvo::Versao(i) => messages.update(|m| {
-                                if let Some(msg) =
-                                    m.get_mut(i).filter(|x| x.role == MessageRole::Bot)
-                                {
-                                    super::versoes::adicionar_versao(
-                                        msg,
-                                        super::versoes::Versao {
-                                            content: answer.clone(),
-                                            raciocinio: None,
-                                            model: None,
-                                        },
-                                    );
-                                }
-                            }),
-                        }
-                        state.set(ChatState::Active);
-                    }
                 }
                 Err(e) => {
                     if ainda_atual() {
@@ -978,7 +888,7 @@ pub fn ChatPanel() -> impl IntoView {
                 )
                 .await
                 {
-                    Ok(Some(id)) => {
+                    Ok(id) => {
                         if !atual() {
                             return;
                         }
@@ -994,7 +904,6 @@ pub fn ChatPanel() -> impl IntoView {
                             responder(format!("Não deu para acompanhar a resposta: {e}"));
                         }
                     }
-                    Ok(None) => responder("Este gateway não roda execuções.".into()),
                     Err(e) => responder(crate::ui_error::user_message(&e)),
                 }
             });

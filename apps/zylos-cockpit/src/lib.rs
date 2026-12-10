@@ -50,6 +50,7 @@ pub mod gateway_config;
 pub mod nativo;
 
 /// HTTP autenticado ao gateway (GET/POST/DELETE JSON).
+pub mod contrato;
 pub mod gateway_http;
 
 /// Traduções pt-BR / en-US.

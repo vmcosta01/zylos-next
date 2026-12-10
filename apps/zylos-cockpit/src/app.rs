@@ -240,6 +240,7 @@ pub fn App() -> impl IntoView {
 
     // Fetch health on mount
     Effect::new(move |_| {
+        zylos_cockpit::contrato::carregar();
         spawn_local(async move {
             match fetch_health().await {
                 Ok(health) => set_state.set(DashboardState::Success(health)),

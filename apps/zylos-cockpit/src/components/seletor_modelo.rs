@@ -37,15 +37,6 @@ pub struct Modelo {
     pub reserva: bool,
 }
 
-/// Os níveis de raciocínio, do mais leve ao mais pesado: (chave, rótulo).
-pub const NIVEIS: [(&str, &str); 5] = [
-    ("baixo", "baixo"),
-    ("medio", "médio"),
-    ("alto", "alto"),
-    ("muito_alto", "muito alto"),
-    ("maximo", "máximo"),
-];
-
 /// Um comando com barra que mexe no modelo ou no raciocínio.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Comando {
@@ -164,12 +155,23 @@ pub fn achar_nivel(pedido: &str) -> Option<&'static str> {
     Some(chave)
 }
 
-pub fn rotulo_nivel(chave: &str) -> &'static str {
-    NIVEIS
+/// O rótulo de um nível, pela lista do gateway; fora da lista, a própria chave.
+pub fn rotulo_nivel(niveis: &[crate::contrato::Nivel], chave: &str) -> String {
+    niveis
         .iter()
-        .find(|(k, _)| *k == chave)
-        .map(|(_, r)| *r)
-        .unwrap_or("padrão do bot")
+        .find(|n| n.chave == chave)
+        .map(|n| n.rotulo.clone())
+        .unwrap_or_else(|| chave.to_string())
+}
+
+/// "baixo, médio, alto, muito alto e máximo", pela lista do gateway.
+fn lista_de_niveis(niveis: &[crate::contrato::Nivel]) -> String {
+    let r: Vec<&str> = niveis.iter().map(|n| n.rotulo.as_str()).collect();
+    match r.split_last() {
+        Some((u, [])) => u.to_string(),
+        Some((u, resto)) => format!("{} e {u}", resto.join(", ")),
+        None => String::new(),
+    }
 }
 
 /// Acha o modelo pelo que a pessoa digitou: o alvo exato (`anthropic/claude-opus-5-5`), o nome
@@ -590,13 +592,15 @@ impl Escolha {
                 }
             }
             Comando::ListarNiveis => {
+                let niveis = &crate::contrato::agora().niveis;
                 let atual = self
                     .raciocinio
                     .get_untracked()
-                    .map(|r| rotulo_nivel(&r).to_string())
+                    .map(|r| rotulo_nivel(niveis, &r))
                     .unwrap_or_else(|| "padrão do bot".into());
                 format!(
-                    "Raciocínio atual: {atual}. Níveis: baixo, médio, alto, muito alto e máximo. Para trocar: /esforco alto. Para voltar: /esforco padrao."
+                    "Raciocínio atual: {atual}. Níveis: {}. Para trocar: /esforco alto. Para voltar: /esforco padrao.",
+                    lista_de_niveis(niveis)
                 )
             }
             Comando::Raciocinio(None) => {
@@ -679,10 +683,14 @@ impl Escolha {
                     let aviso = matches!(n, "muito_alto" | "maximo")
                         .then_some(" Isso gasta bem mais tokens e demora mais.")
                         .unwrap_or_default();
-                    format!("Pronto: raciocínio {}.{aviso}", rotulo_nivel(n))
+                    format!(
+                        "Pronto: raciocínio {}.{aviso}",
+                        rotulo_nivel(&crate::contrato::agora().niveis, n)
+                    )
                 }
                 None => format!(
-                    "Não conheço o nível \"{p}\". Use baixo, médio, alto, muito alto ou máximo."
+                    "Não conheço o nível \"{p}\". Use um destes: {}.",
+                    lista_de_niveis(&crate::contrato::agora().niveis)
                 ),
             },
         }
@@ -731,16 +739,18 @@ pub fn SeletorModelo(escolha: Escolha) -> impl IntoView {
     };
     let opcoes_nivel = move || {
         let atual = escolha.raciocinio.get();
+        let contrato = crate::contrato::atual();
         let do_bot = escolha
             .raciocinio_do_bot
             .get()
-            .map(|r| format!("Padrão do bot ({})", rotulo_nivel(&r)))
+            .map(|r| format!("Padrão do bot ({})", rotulo_nivel(&contrato.niveis, &r)))
             .unwrap_or_else(|| "Padrão do bot".into());
-        let itens = NIVEIS
+        let itens = contrato
+            .niveis
             .iter()
-            .map(|(k, r)| {
-                let sel = atual.as_deref() == Some(*k);
-                view! { <option value=*k selected=sel>{*r}</option> }
+            .map(|n| {
+                let sel = atual.as_deref() == Some(n.chave.as_str());
+                view! { <option value=n.chave.clone() selected=sel>{n.rotulo.clone()}</option> }
             })
             .collect_view();
         view! {
@@ -916,7 +926,13 @@ mod tests {
         assert_eq!(achar_nivel("muito alto"), Some("muito_alto"));
         assert_eq!(achar_nivel("médio"), Some("medio"));
         assert_eq!(achar_nivel("enorme"), None);
-        assert_eq!(rotulo_nivel("muito_alto"), "muito alto");
+        let niveis = crate::contrato::exemplo().niveis;
+        assert_eq!(rotulo_nivel(&niveis, "muito_alto"), "muito alto");
+        assert_eq!(rotulo_nivel(&niveis, "novo"), "novo");
+        assert_eq!(
+            lista_de_niveis(&niveis),
+            "baixo, médio, alto, muito alto e máximo"
+        );
     }
 
     #[test]

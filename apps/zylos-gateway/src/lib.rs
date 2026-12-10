@@ -28,6 +28,7 @@ pub mod comandos_api;
 pub mod composio_api;
 pub mod computer_view_api;
 pub mod config;
+pub mod contrato_api;
 pub mod coordenador;
 pub mod correcao_api;
 pub mod cotas;
@@ -751,6 +752,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
                     reactions_api::ReactionsState::from_env(),
                 ))
                 .merge(saude_detalhada)
+                // Desembaraço C3: listas e limites que o cockpit lê em vez de copiar.
+                .merge(contrato_api::rotas())
                 // F18.7: encerramento limpo pedido pelo desktop ou pelo serviço.
                 .merge(encerramento::rotas()),
         );

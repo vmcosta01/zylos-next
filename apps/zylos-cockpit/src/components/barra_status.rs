@@ -58,7 +58,7 @@ pub fn pedacos(
     if let Some(r) = raciocinio {
         v.push(format!(
             "raciocínio {}",
-            super::seletor_modelo::rotulo_nivel(r)
+            super::seletor_modelo::rotulo_nivel(&crate::contrato::atual().niveis, r)
         ));
     }
     if rapido == Some(true) {
