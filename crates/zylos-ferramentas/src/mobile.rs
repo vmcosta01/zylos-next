@@ -880,8 +880,10 @@ impl Aparelho for Dispositivo {
         // Alguns aparelhos não escrevem no terminal: passa por um arquivo. O `uiautomator`
         // pode falhar ("could not get idle state" numa tela que não para de animar) e ainda
         // sair com 0 sem reescrever o arquivo: apaga antes, senão lê a tela de outra hora.
+        // Inteira: um dump cortado no meio da escrita não conta.
+        let inteira = |x: &str| x.contains("<hierarchy") && x.contains("</hierarchy>");
         for tentativa in 0..3 {
-            if xml.contains("<hierarchy") {
+            if inteira(&xml) {
                 break;
             }
             if tentativa > 0 {
@@ -901,7 +903,7 @@ impl Aparelho for Dispositivo {
                 .unwrap_or_default();
             xml = String::from_utf8_lossy(&o).into_owned();
         }
-        if !xml.contains("<hierarchy") {
+        if !inteira(&xml) {
             let motivo = if motivo.is_empty() {
                 "o aparelho está destravado?".to_string()
             } else {
