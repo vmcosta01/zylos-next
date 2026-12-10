@@ -1948,7 +1948,12 @@ async fn montar(
         .await
         .unwrap_or_default();
         ferramentas.remover_prefixo(zylos_ferramentas::DELEGAR);
-        let _ = ferramentas.registrar(zylos_ferramentas::embutidas::Interna::delegar_para(&bots));
+        if let Err(e) =
+            ferramentas.registrar(zylos_ferramentas::embutidas::Interna::delegar_para(&bots))
+        {
+            // O bot fica sem agente.delegar: avisa em vez de sumir calado.
+            tracing::warn!(erro = %e, "agente.delegar não registrou; o bot não vai delegar");
+        }
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);

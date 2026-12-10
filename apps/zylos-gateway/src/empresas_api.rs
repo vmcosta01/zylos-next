@@ -521,11 +521,22 @@ async fn gravar_empresa(
     if !criar && !quem.pode_alterar(&quem.tenant, &dono_da_empresa(&loja, &e.nome)) {
         return sem_permissao("mudar uma empresa de outra pessoa");
     }
+    // O dono vai antes do empresa.toml: sem ele a empresa seria lida como do tenant local
+    // (dono_da_empresa), e sem o empresa.toml ela ainda não existe.
+    if criar {
+        let dono = loja.raiz.join(&e.nome).join("dono");
+        if let Err(m) = std::fs::create_dir_all(loja.raiz.join(&e.nome))
+            .and_then(|_| std::fs::write(&dono, &quem.dono))
+        {
+            return resposta_erro(erro(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "gravacao",
+                format!("não consegui gravar o dono: {m}"),
+            ));
+        }
+    }
     if let Err(m) = loja.gravar(&e) {
         return resposta_erro(erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m));
-    }
-    if criar {
-        let _ = std::fs::write(loja.raiz.join(&e.nome).join("dono"), &quem.dono);
     }
     let mut v = serde_json::to_value(&e).unwrap_or_default();
     v["bots_faltando"] = json!(bots_faltando(st, &e));

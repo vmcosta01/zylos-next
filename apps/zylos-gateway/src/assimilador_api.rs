@@ -34,6 +34,13 @@ use serde_json::{json, Value};
 use zylos_assimilator::entrada;
 use zylos_assimilator::porte_wasm::PorteWasm;
 use zylos_assimilator::rules::{auditar, Regras};
+
+/// A trilha de auditoria não pode ter buraco calado: se a linha não grava, fica no log de erro.
+fn auditar_ou_avisar(pasta: &Path, linha: &Value) {
+    if let Err(e) = auditar(pasta, linha) {
+        tracing::error!(erro = %e, "assimilador: auditoria não gravou");
+    }
+}
 use zylos_assimilator::selftest::selftest;
 use zylos_assimilator::{
     gate, record, ComandoOriginal, GateOpts, HttpResponseRule, OpcoesGravacao, Recording,
@@ -246,7 +253,7 @@ pub fn gravar(
         },
         "gravacao": pasta_dados.join(zylos_assimilator::record::ARQ_GRAVACAO).display().to_string(),
     });
-    let _ = auditar(
+    auditar_ou_avisar(
         pasta_dados,
         &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "gravar", "resultado": corpo}),
     );
@@ -329,7 +336,7 @@ pub fn julgar_porte(pasta_dados: &Path, p: &PedidoPorte) -> (StatusCode, Value) 
         }
         corpo["candidato"] = json!(porte.sha256);
     }
-    let _ = auditar(
+    auditar_ou_avisar(
         pasta_dados,
         &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "portao", "resultado": corpo}),
     );
@@ -432,7 +439,7 @@ pub fn instalar(
         checks.join("\n"),
     );
     std::fs::write(destino.join("PROMOCAO.md"), promocao).map_err(|e| e.to_string())?;
-    let _ = auditar(
+    auditar_ou_avisar(
         pasta_dados,
         &json!({"quando": chrono::Utc::now().to_rfc3339(), "acao": "instalar", "sha": sha, "aprovacao": aprovacao_id}),
     );

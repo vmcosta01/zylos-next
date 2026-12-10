@@ -393,10 +393,12 @@ impl AgentShield {
                     severity: Severity::High,
                     fingerprint: compute_fingerprint(text),
                 };
-                // Fire-and-forget; audit failure should not block the pipeline
+                // Não bloqueia o pipeline, mas a falha da auditoria fica no log de erro.
                 let pool_clone = pool.clone();
                 tokio::spawn(async move {
-                    let _ = persist_audit(&pool_clone, &entry).await;
+                    if let Err(e) = persist_audit(&pool_clone, &entry).await {
+                        tracing::error!(erro = %e, "agent-shield: auditoria não gravou");
+                    }
                 });
             }
             Ok(Some(result))

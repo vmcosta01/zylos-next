@@ -104,14 +104,17 @@ impl CachePedidos {
         };
         let agora = chrono::Utc::now().timestamp();
         let con = self.con.lock().unwrap_or_else(|p| p.into_inner());
-        let _ = con.execute(
+        // Cache que não grava só custa a próxima chamada, mas não some calado.
+        if let Err(e) = con.execute(
             "INSERT INTO cache_pedidos (chave, rotulo, resposta, criado_em, usos)
              VALUES (?1, ?2, ?3, ?4, 0)
              ON CONFLICT(chave) DO UPDATE SET resposta = excluded.resposta,
                  rotulo = excluded.rotulo,
                  criado_em = excluded.criado_em",
             rusqlite::params![chave, rotulo, texto, agora],
-        );
+        ) {
+            tracing::warn!(erro = %e, "cache de pedidos: resposta não gravou");
+        }
     }
 
     fn soma_usos(&self, chave: &str) -> Result<(), String> {

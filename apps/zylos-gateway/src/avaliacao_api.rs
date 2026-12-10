@@ -523,7 +523,10 @@ pub(crate) async fn rodar_um(
     let limite = Duration::from_secs(limites.max_segundos.unwrap_or(600).saturating_add(30));
     let e = crate::execucoes_api::esperar_fim(&entrada, limite, true).await;
     if !e.estado.terminou() {
-        let _ = cancelar(st, &id);
+        let cancelou = cancelar(st, &id).status();
+        if !cancelou.is_success() {
+            tracing::warn!(execucao = %id, status = %cancelou, "avaliação: cancelamento recusado");
+        }
         r.erro = Some(if e.estado.aguardando() {
             "a execução parou pedindo aprovação ou resposta; nos experimentos ela é cancelada"
                 .into()
