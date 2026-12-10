@@ -22,4 +22,4 @@ auditado no fim (Fable 5.2).
 | F39.25 | Quando o resumo da compactação perde demais, o zylos pede uma segunda versão mais literal (copia números, nomes, caminhos e erros) antes de desistir; se ela também perder, o texto inteiro segue arquivado e recuperável. O passo registra `segunda_tentativa`. | `zylos-agente/src/lib.rs` (`compactar_ate`, `resumir`) | os mesmos limites da F39.24 |
 | F39.19 (break-even) | Entre 80% e 90% do limite de contexto, a compactação só roda se a economia nos passos que restam pagar a reescrita do cache de prompt (`vale_reescrever`). Acima de 90% compacta sempre. | `zylos-agente/src/lib.rs` (`compactar_compensa`) | `ZYLOS_BREAK_EVEN=0` desliga |
 
-Fica para depois: a medição numa execução real (precisa do PC do Victor).
+Medição real: `cargo run -p zylos-exemplos --example 18_economia_contexto` com `ZYLOS_BOT` (a mesma tarefa com a economia ligada e desligada; resultados no trackrecord do PR).
