@@ -389,23 +389,23 @@ async fn sem_serial_o_alvo_fica_fixo_e_celular_real_precisa_do_argumento() {
     assert!(e.to_string().contains("2 aparelhos"), "{e}");
 }
 
-/// `adb` falso de uma tela que não para de animar: o `uiautomator` diz "could not get idle
-/// state" e sai com 0 sem reescrever o arquivo. Com `$D/falhas` = N, as N primeiras
-/// tentativas falham.
+/// `adb` falso de uma tela que não assenta. `$D/tty` = o que o dump no terminal escreve
+/// (vazio: o aparelho não escreve no terminal). No arquivo, as `$D/falhas` primeiras tentativas
+/// escrevem `$D/erro` e saem com 0 sem reescrever o arquivo (que guarda uma tela velha).
 const ADB_SEM_IDLE: &str = r#"#!/bin/sh
 D=$(dirname "$0")
 echo "$*" >> "$D/log"
 if [ "$1" = "-s" ]; then shift 2; fi
 case "$1 $2" in
   "exec-out uiautomator")
-    echo "ERROR: could not get idle state." ;;
+    cat "$D/tty" ;;
   "shell rm")
     rm -f "$D/sdcard.xml" ;;
   "shell uiautomator")
     n=$(cat "$D/falhas")
     if [ "$n" -gt 0 ]; then
       echo $((n - 1)) > "$D/falhas"
-      echo "ERROR: could not get idle state."
+      cat "$D/erro"
     else
       cp "$D/nova.xml" "$D/sdcard.xml"
       echo "UI hierchary dumped to: /sdcard/zylos-tela.xml"
@@ -417,10 +417,14 @@ case "$1 $2" in
 esac
 "#;
 
-fn adb_sem_idle(d: &Path, falhas: u32) -> Dispositivo {
+const SEM_IDLE: &str = "ERROR: could not get idle state.\n";
+
+fn adb_sem_idle(d: &Path, tty: &str, falhas: u32, erro: &str) -> Dispositivo {
     // A tela velha, de outra hora, ainda está no arquivo do aparelho.
     std::fs::write(d.join("sdcard.xml"), LOGIN).unwrap();
     std::fs::write(d.join("nova.xml"), INICIO).unwrap();
+    std::fs::write(d.join("tty"), tty).unwrap();
+    std::fs::write(d.join("erro"), erro).unwrap();
     std::fs::write(d.join("falhas"), falhas.to_string()).unwrap();
     let p = d.join("adb");
     std::fs::write(&p, ADB_SEM_IDLE).unwrap();
@@ -428,29 +432,48 @@ fn adb_sem_idle(d: &Path, falhas: u32) -> Dispositivo {
     Dispositivo::novo(p).com_serial(Some("emulator-5554".into()))
 }
 
+fn log(d: &Path) -> String {
+    std::fs::read_to_string(d.join("log")).unwrap()
+}
+
 #[tokio::test]
-async fn tela_que_nao_para_nunca_devolve_o_arquivo_velho() {
+async fn tela_que_nao_para_desiste_no_primeiro_dump() {
     use zylos_ferramentas::mobile::Aparelho;
     let d = tempfile::tempdir().unwrap();
-    let dv = adb_sem_idle(d.path(), 99);
+    // Cada dump que falha leva ~11 s no emulador: um só, e nada do arquivo velho.
+    let dv = adb_sem_idle(d.path(), SEM_IDLE, 99, SEM_IDLE);
     let e = dv.tela(&Cancelamento::new()).await.unwrap_err().to_string();
     assert!(
         e.contains("could not get idle state") && e.contains("mobile.captura"),
         "{e}"
     );
-    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
-    assert_eq!(log.matches("shell uiautomator dump").count(), 3, "{log}");
-    assert!(
-        !log.contains("exec-out cat"),
-        "não leu o arquivo velho: {log}"
-    );
+    let l = log(d.path());
+    assert_eq!(l.matches("uiautomator dump").count(), 1, "{l}");
+    assert!(!l.contains("exec-out cat"), "{l}");
 }
 
 #[tokio::test]
-async fn tela_que_assenta_sai_na_nova_tentativa() {
+async fn pelo_arquivo_tambem_desiste_e_nunca_le_o_velho() {
     use zylos_ferramentas::mobile::Aparelho;
     let d = tempfile::tempdir().unwrap();
-    let dv = adb_sem_idle(d.path(), 1);
+    let dv = adb_sem_idle(d.path(), "", 99, SEM_IDLE);
+    let e = dv.tela(&Cancelamento::new()).await.unwrap_err().to_string();
+    assert!(e.contains("could not get idle state"), "{e}");
+    let l = log(d.path());
+    assert_eq!(l.matches("shell uiautomator dump").count(), 1, "{l}");
+    assert!(!l.contains("exec-out cat"), "{l}");
+}
+
+#[tokio::test]
+async fn outro_erro_tenta_de_novo_e_sai_a_tela_nova() {
+    use zylos_ferramentas::mobile::Aparelho;
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_sem_idle(
+        d.path(),
+        "",
+        1,
+        "ERROR: null root node returned by UiTestAutomationBridge.\n",
+    );
     let tela = dv.tela(&Cancelamento::new()).await.unwrap();
     let textos: Vec<&str> = tela.iter().map(|e| e.texto.as_str()).collect();
     assert!(textos.contains(&"Bem-vindo, ana"), "{textos:?}");
@@ -458,4 +481,6 @@ async fn tela_que_assenta_sai_na_nova_tentativa() {
         !textos.contains(&"Entrar"),
         "não é a tela velha: {textos:?}"
     );
+    let l = log(d.path());
+    assert_eq!(l.matches("shell uiautomator dump").count(), 2, "{l}");
 }

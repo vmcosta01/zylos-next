@@ -137,6 +137,13 @@ fn des_entidades(s: &str) -> String {
     .into_owned()
 }
 
+/// A árvore da tela não saiu.
+fn sem_arvore(motivo: &str) -> ErroFerramenta {
+    falha(format!(
+        "a árvore da tela não saiu (uiautomator: {motivo}); use mobile.captura e leia a imagem"
+    ))
+}
+
 /// Onde o `uiautomator dump` escreve quando o aparelho não escreve no terminal.
 const ARQUIVO_TELA: &str = "/sdcard/zylos-tela.xml";
 
@@ -877,6 +884,11 @@ impl Aparelho for Dispositivo {
             .unwrap_or_default();
         let mut xml = String::from_utf8_lossy(&o).into_owned();
         let mut motivo = String::new();
+        // "could not get idle state": a tela não para de animar e cada dump leva ~11 s para
+        // desistir. Tentar de novo só gasta o tempo da ferramenta: desiste já.
+        if xml.contains("idle state") {
+            return Err(sem_arvore(xml.trim()));
+        }
         // Alguns aparelhos não escrevem no terminal: passa por um arquivo. O `uiautomator`
         // pode falhar ("could not get idle state" numa tela que não para de animar) e ainda
         // sair com 0 sem reescrever o arquivo: apaga antes, senão lê a tela de outra hora.
@@ -895,6 +907,9 @@ impl Aparelho for Dispositivo {
                 .await?;
             if saida.contains("ERROR") {
                 motivo = saida.trim().to_string();
+                if saida.contains("idle state") {
+                    break;
+                }
                 continue;
             }
             let o = self
@@ -904,14 +919,11 @@ impl Aparelho for Dispositivo {
             xml = String::from_utf8_lossy(&o).into_owned();
         }
         if !inteira(&xml) {
-            let motivo = if motivo.is_empty() {
-                "o aparelho está destravado?".to_string()
+            return Err(sem_arvore(if motivo.is_empty() {
+                "o aparelho está destravado?"
             } else {
-                format!("uiautomator: {motivo}")
-            };
-            return Err(falha(format!(
-                "a árvore da tela não saiu ({motivo}); use mobile.captura e leia a imagem"
-            )));
+                &motivo
+            }));
         }
         Ok(ler_tela(&xml))
     }

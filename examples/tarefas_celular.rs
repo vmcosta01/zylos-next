@@ -279,6 +279,20 @@ async fn uma(
         chamadas: chamadas
             .iter()
             .map(|(n, a)| format!("{n} {a}").chars().take(200).collect())
+            .chain(e.mensagens.iter().filter_map(|m| {
+                match m {
+                    // Os erros das ferramentas também, para entender uma falha.
+                    Mensagem::ResultadoFerramenta {
+                        partes, erro: true, ..
+                    } => Some(
+                        format!("ERRO: {}", zylos_agente::cuidadoso::texto_partes(partes))
+                            .chars()
+                            .take(300)
+                            .collect(),
+                    ),
+                    _ => None,
+                }
+            }))
             .collect(),
         saidas: saidas.into_iter().collect(),
     };
