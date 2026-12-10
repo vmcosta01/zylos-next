@@ -351,11 +351,15 @@ async fn thread(
         Ok(c) => c,
         Err(e) => return erro_interno(e),
     };
+    // Pergunta se está rodando ANTES de ler o checkpoint: na ordem inversa, a rodada podia
+    // terminar entre as duas leituras e a resposta juntava o checkpoint velho com
+    // `rodando: false` (o teste de grafos via `proximos: ["lembrar"]` de vez em quando).
+    let rodando = rodando(&quem.tenant, &id, &t);
     let Some(a) = c.atual(&t) else {
         return nao_achou("thread", &t);
     };
     Json(json!({
-        "rodando": rodando(&quem.tenant, &id, &t),
+        "rodando": rodando,
         "estado": a.estado,
         "resumo": resumo_thread(&id, &a),
     }))

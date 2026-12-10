@@ -65,7 +65,6 @@ zylos-next/
 │   ├── zylos-proof/        # Ground levels, ProofBuilder
 │   ├── zylos-resolver/     # BFS frontier, wave scheduling
 │   ├── zylos-panel/        # Adversarial judging, refutation
-│   ├── zylos-router/       # Grounded routing, leash
 │   ├── zylos-cerebelo/     # Shadow-git, audit chain
 │   ├── zylos-learn/        # Feedback loops, reward shaping
 │   ├── zylos-live-comm/    # AG-UI, EventBus, approval, triage
