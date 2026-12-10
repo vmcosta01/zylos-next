@@ -47,23 +47,6 @@ pub fn api_url(path: &str) -> Result<String, String> {
     Ok(crate::gateway_config::join_url(&base, path))
 }
 
-async fn finish<T: DeserializeOwned>(resp: Response) -> Result<T, ErroHttp> {
-    if !resp.ok() {
-        let status = resp.status();
-        return Err(ErroHttp {
-            status: Some(status),
-            texto: format!("HTTP {status}"),
-        });
-    }
-    // 204/205 não têm corpo (o DELETE do gateway responde assim): sucesso, não erro de JSON.
-    if matches!(resp.status(), 204 | 205) {
-        return sem_corpo().map_err(ErroHttp::sem_status);
-    }
-    resp.json::<T>()
-        .await
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))
-}
-
 /// Texto de erro com o `title` e o `detail` do problem+json do gateway, quando o corpo tem;
 /// senão `HTTP n`. Serve às telas que mostram o motivo à pessoa (assistente, preferências).
 pub fn texto_do_problema(status: u16, corpo: &str) -> String {
@@ -84,31 +67,109 @@ pub fn texto_do_problema(status: u16, corpo: &str) -> String {
     }
 }
 
-async fn finish_detalhado<T: DeserializeOwned>(resp: Response) -> Result<T, ErroHttp> {
+/// O valor de uma resposta sem corpo: `null` (serve para `serde_json::Value`, `Option<_>` e `()`).
+fn sem_corpo<T: DeserializeOwned>() -> Result<T, String> {
+    serde_json::from_value(serde_json::Value::Null)
+        .map_err(|_| "a resposta veio sem corpo, mas esperava-se um valor".to_string())
+}
+
+fn url_http(path: &str) -> Result<String, ErroHttp> {
+    api_url(path).map_err(ErroHttp::sem_status)
+}
+
+fn rede(e: gloo_net::Error) -> ErroHttp {
+    ErroHttp::sem_status(format!("{e:?}"))
+}
+
+#[derive(Clone, Copy)]
+enum Metodo {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+fn corpo_json<B: Serialize>(body: &B) -> Result<Option<String>, ErroHttp> {
+    serde_json::to_string(body)
+        .map(Some)
+        .map_err(|e| ErroHttp::sem_status(e.to_string()))
+}
+
+/// Envia o pedido (com o token) e confere o status. Não é genérico de propósito: as
+/// variantes por tipo só acrescentam a leitura do JSON ([`ler`]), o que mantém o wasm pequeno.
+/// `detalhado` põe no texto do erro o motivo que o gateway deu ([`texto_do_problema`]).
+async fn enviar(
+    metodo: Metodo,
+    path: &str,
+    corpo: Option<String>,
+    detalhado: bool,
+) -> Result<Response, ErroHttp> {
+    let url = url_http(path)?;
+    let req: RequestBuilder = match metodo {
+        Metodo::Get => Request::get(&url),
+        Metodo::Post => Request::post(&url),
+        Metodo::Put => Request::put(&url),
+        Metodo::Patch => Request::patch(&url),
+        Metodo::Delete => Request::delete(&url),
+    };
+    let req = crate::auth::authed(req);
+    let resp = match corpo {
+        Some(c) => {
+            req.header("Content-Type", "application/json")
+                .body(c)
+                .map_err(rede)?
+                .send()
+                .await
+        }
+        None => req.send().await,
+    }
+    .map_err(rede)?;
     if !resp.ok() {
         let status = resp.status();
-        let corpo = resp.text().await.unwrap_or_default();
+        let texto = if detalhado {
+            texto_do_problema(status, &resp.text().await.unwrap_or_default())
+        } else {
+            format!("HTTP {status}")
+        };
         return Err(ErroHttp {
             status: Some(status),
-            texto: texto_do_problema(status, &corpo),
+            texto,
         });
     }
+    Ok(resp)
+}
+
+async fn ler<T: DeserializeOwned>(resp: Response) -> Result<T, ErroHttp> {
+    // 204/205 não têm corpo (o DELETE do gateway responde assim): sucesso, não erro de JSON.
     if matches!(resp.status(), 204 | 205) {
         return sem_corpo().map_err(ErroHttp::sem_status);
     }
-    resp.json::<T>()
-        .await
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))
+    resp.json::<T>().await.map_err(rede)
+}
+
+/// `GET path` → JSON, com o status no erro ([`ErroHttp`]).
+pub async fn get_json_http<T: DeserializeOwned>(path: &str) -> Result<T, ErroHttp> {
+    ler(enviar(Metodo::Get, path, None, false).await?).await
+}
+
+/// `POST path` com corpo JSON → JSON, com o status no erro ([`ErroHttp`]).
+pub async fn post_json_http<B: Serialize, T: DeserializeOwned>(
+    path: &str,
+    body: &B,
+) -> Result<T, ErroHttp> {
+    ler(enviar(Metodo::Post, path, corpo_json(body)?, false).await?).await
+}
+
+/// `DELETE path` sem corpo → JSON (204 vira `null`), com o status no erro ([`ErroHttp`]).
+pub async fn delete_http<T: DeserializeOwned>(path: &str) -> Result<T, ErroHttp> {
+    ler(enviar(Metodo::Delete, path, None, false).await?).await
 }
 
 /// Como [`get_json_http`], mas o texto do erro traz o motivo que o gateway deu
 /// ([`texto_do_problema`]).
 pub async fn get_json_detalhado_http<T: DeserializeOwned>(path: &str) -> Result<T, ErroHttp> {
-    let resp = crate::auth::authed(Request::get(&url_http(path)?))
-        .send()
-        .await
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))?;
-    finish_detalhado(resp).await
+    ler(enviar(Metodo::Get, path, None, true).await?).await
 }
 
 /// Como [`post_json_http`], mas o texto do erro traz o motivo que o gateway deu
@@ -117,15 +178,7 @@ pub async fn post_json_detalhado_http<B: Serialize, T: DeserializeOwned>(
     path: &str,
     body: &B,
 ) -> Result<T, ErroHttp> {
-    let corpo = serde_json::to_string(body).map_err(|e| ErroHttp::sem_status(e.to_string()))?;
-    let resp = crate::auth::authed(Request::post(&url_http(path)?))
-        .header("Content-Type", "application/json")
-        .body(corpo)
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))?
-        .send()
-        .await
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))?;
-    finish_detalhado(resp).await
+    ler(enviar(Metodo::Post, path, corpo_json(body)?, true).await?).await
 }
 
 /// Como [`get_json`], mas o erro traz o motivo que o gateway deu ([`texto_do_problema`]).
@@ -146,65 +199,7 @@ pub async fn put_json_detalhado<B: Serialize, T: DeserializeOwned>(
     path: &str,
     body: &B,
 ) -> Result<T, String> {
-    let resp = crate::auth::authed(Request::put(&api_url(path)?))
-        .header("Content-Type", "application/json")
-        .body(serde_json::to_string(body).map_err(|e| e.to_string())?)
-        .map_err(|e| format!("{e:?}"))?
-        .send()
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    Ok(finish_detalhado(resp).await?)
-}
-
-/// O valor de uma resposta sem corpo: `null` (serve para `serde_json::Value`, `Option<_>` e `()`).
-fn sem_corpo<T: DeserializeOwned>() -> Result<T, String> {
-    serde_json::from_value(serde_json::Value::Null)
-        .map_err(|_| "a resposta veio sem corpo, mas esperava-se um valor".to_string())
-}
-
-fn url_http(path: &str) -> Result<String, ErroHttp> {
-    api_url(path).map_err(ErroHttp::sem_status)
-}
-
-async fn send_json<B: Serialize, T: DeserializeOwned>(
-    req: RequestBuilder,
-    body: &B,
-) -> Result<T, ErroHttp> {
-    let corpo = serde_json::to_string(body).map_err(|e| ErroHttp::sem_status(e.to_string()))?;
-    let resp = crate::auth::authed(req)
-        .header("Content-Type", "application/json")
-        .body(corpo)
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))?
-        .send()
-        .await
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))?;
-    finish(resp).await
-}
-
-/// `GET path` → JSON, com o status no erro ([`ErroHttp`]).
-pub async fn get_json_http<T: DeserializeOwned>(path: &str) -> Result<T, ErroHttp> {
-    let resp = crate::auth::authed(Request::get(&url_http(path)?))
-        .send()
-        .await
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))?;
-    finish(resp).await
-}
-
-/// `POST path` com corpo JSON → JSON, com o status no erro ([`ErroHttp`]).
-pub async fn post_json_http<B: Serialize, T: DeserializeOwned>(
-    path: &str,
-    body: &B,
-) -> Result<T, ErroHttp> {
-    send_json(Request::post(&url_http(path)?), body).await
-}
-
-/// `DELETE path` sem corpo → JSON (204 vira `null`), com o status no erro ([`ErroHttp`]).
-pub async fn delete_http<T: DeserializeOwned>(path: &str) -> Result<T, ErroHttp> {
-    let resp = crate::auth::authed(Request::delete(&url_http(path)?))
-        .send()
-        .await
-        .map_err(|e| ErroHttp::sem_status(format!("{e:?}")))?;
-    finish(resp).await
+    Ok(ler(enviar(Metodo::Put, path, corpo_json(body)?, true).await?).await?)
 }
 
 /// `GET path` → JSON.
@@ -225,7 +220,7 @@ pub async fn put_json<B: Serialize, T: DeserializeOwned>(
     path: &str,
     body: &B,
 ) -> Result<T, String> {
-    Ok(send_json(Request::put(&url_http(path)?), body).await?)
+    Ok(ler(enviar(Metodo::Put, path, corpo_json(body)?, false).await?).await?)
 }
 
 /// `PATCH path` com corpo JSON → JSON.
@@ -233,7 +228,7 @@ pub async fn patch_json<B: Serialize, T: DeserializeOwned>(
     path: &str,
     body: &B,
 ) -> Result<T, String> {
-    Ok(send_json(Request::patch(&url_http(path)?), body).await?)
+    Ok(ler(enviar(Metodo::Patch, path, corpo_json(body)?, false).await?).await?)
 }
 
 /// `GET path` → texto (ex.: o TOML de um fluxo exportado).
@@ -253,7 +248,7 @@ pub async fn delete_json<B: Serialize, T: DeserializeOwned>(
     path: &str,
     body: &B,
 ) -> Result<T, String> {
-    Ok(send_json(Request::delete(&url_http(path)?), body).await?)
+    Ok(ler(enviar(Metodo::Delete, path, corpo_json(body)?, false).await?).await?)
 }
 
 /// Baixa `url` com o token (um `<a href>` simples não leva o `Authorization`) e entrega o
