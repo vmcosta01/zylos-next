@@ -155,6 +155,16 @@ fn des_entidades(s: &str) -> String {
     .into_owned()
 }
 
+/// A árvore da tela não saiu.
+fn sem_arvore(motivo: &str) -> ErroFerramenta {
+    falha(format!(
+        "a árvore da tela não saiu (uiautomator: {motivo}); use mobile.captura e leia a imagem"
+    ))
+}
+
+/// Onde o `uiautomator dump` escreve quando o aparelho não escreve no terminal.
+const ARQUIVO_TELA: &str = "/sdcard/zylos-tela.xml";
+
 /// Lê o XML do `uiautomator dump`.
 pub fn ler_tela(xml: &str) -> Vec<Elemento> {
     static NO: OnceLock<Regex> = OnceLock::new();
@@ -949,19 +959,47 @@ impl Aparelho for Dispositivo {
             .await
             .unwrap_or_default();
         let mut xml = String::from_utf8_lossy(&o).into_owned();
-        if !xml.contains("<hierarchy") {
-            // Alguns aparelhos não escrevem no terminal: passa por um arquivo.
-            self.shell(&["uiautomator", "dump", "/sdcard/zylos-tela.xml"], c)
+        let mut motivo = String::new();
+        // "could not get idle state": a tela não para de animar e cada dump leva ~11 s para
+        // desistir. Tentar de novo só gasta o tempo da ferramenta: desiste já.
+        if xml.contains("idle state") {
+            return Err(sem_arvore(xml.trim()));
+        }
+        // Alguns aparelhos não escrevem no terminal: passa por um arquivo. O `uiautomator`
+        // pode falhar ("could not get idle state" numa tela que não para de animar) e ainda
+        // sair com 0 sem reescrever o arquivo: apaga antes, senão lê a tela de outra hora.
+        // Inteira: um dump cortado no meio da escrita não conta.
+        let inteira = |x: &str| x.contains("<hierarchy") && x.contains("</hierarchy>");
+        for tentativa in 0..3 {
+            if inteira(&xml) {
+                break;
+            }
+            if tentativa > 0 {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+            self.shell(&["rm", "-f", ARQUIVO_TELA], c).await?;
+            let saida = self
+                .shell(&["uiautomator", "dump", ARQUIVO_TELA], c)
                 .await?;
+            if saida.contains("ERROR") {
+                motivo = saida.trim().to_string();
+                if saida.contains("idle state") {
+                    break;
+                }
+                continue;
+            }
             let o = self
-                .rodar(&["exec-out", "cat", "/sdcard/zylos-tela.xml"], c)
-                .await?;
+                .rodar(&["exec-out", "cat", ARQUIVO_TELA], c)
+                .await
+                .unwrap_or_default();
             xml = String::from_utf8_lossy(&o).into_owned();
         }
-        if !xml.contains("<hierarchy") {
-            return Err(falha(
-                "o uiautomator não devolveu a tela (o aparelho está destravado?)",
-            ));
+        if !inteira(&xml) {
+            return Err(sem_arvore(if motivo.is_empty() {
+                "o aparelho está destravado?"
+            } else {
+                &motivo
+            }));
         }
         Ok(ler_tela(&xml))
     }
@@ -1866,12 +1904,22 @@ impl Ferramenta for Tela {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
-        let tela = ap.tela(&ctx.cancelar).await?;
         let filtro = a
             .get("contendo")
             .and_then(Value::as_str)
             .map(normal)
             .filter(|s| !s.is_empty());
+        let tela = match ap.tela(&ctx.cancelar).await {
+            Ok(t) => t,
+            Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+            // Sem árvore (tela que não para de animar): com leitor, o texto vem da captura.
+            Err(e) => match ler_captura(ap.as_ref(), &ctx.cancelar).await? {
+                Some(linhas) => {
+                    return Ok(Saida::texto(tela_por_ocr(&e, &linhas, filtro.as_deref())))
+                }
+                None => return Err(e),
+            },
+        };
         let linhas: Vec<String> = tela
             .iter()
             .filter(|e| e.relevante())
@@ -1893,6 +1941,33 @@ impl Ferramenta for Tela {
         };
         Ok(Saida::texto(t))
     }
+}
+
+/// A tela lida pela captura quando a árvore não sai: uma linha por texto, com o centro para
+/// tocar por coordenada.
+fn tela_por_ocr(
+    erro: &ErroFerramenta,
+    linhas: &[localizar::LinhaLida],
+    filtro: Option<&str>,
+) -> String {
+    let lidas: Vec<String> = linhas
+        .iter()
+        .filter(|l| filtro.is_none_or(|f| normal(&l.texto).contains(f)))
+        .take(300)
+        .map(|l| {
+            let [x1, y1, x2, y2] = l.caixa;
+            format!("\"{}\" em ({}, {})", l.texto, (x1 + x2) / 2, (y1 + y2) / 2)
+        })
+        .collect();
+    let corpo = if lidas.is_empty() {
+        "(nenhum texto lido)".to_string()
+    } else {
+        lidas.join("\n")
+    };
+    format!(
+        "A árvore da tela não saiu ({erro}). Texto lido pela captura (OCR); toque por \
+         coordenada com mobile.tocar {{x, y}} e role com mobile.deslizar se faltar algo:\n{corpo}"
+    )
 }
 
 /// O aparelho do pedido: o argumento `aparelho` (serial do adb) ou o padrão do ambiente.

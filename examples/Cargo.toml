@@ -21,9 +21,14 @@ tokio = { workspace = true, features = ["full"] }
 tokio-util = "0.7"
 async-trait = "0.1"
 serde_json = { workspace = true }
+serde_yaml = "0.9"
 tempfile = { workspace = true }
 axum = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
+
+[features]
+# 29.D4: mobile.tela lê a captura pelo OCR quando a árvore não sai (ZYLOS_OCR_MODELOS).
+ocr = ["zylos-ferramentas/ocr"]
 
 [[example]]
 name = "01_pergunta_simples"
@@ -70,6 +75,10 @@ workspace = true
 
 [dev-dependencies]
 toml = "0.8"
+
+[[example]]
+name = "tarefas_celular"
+path = "tarefas_celular.rs"
 
 [[example]]
 name = "delegar"
