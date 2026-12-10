@@ -137,6 +137,9 @@ fn des_entidades(s: &str) -> String {
     .into_owned()
 }
 
+/// Onde o `uiautomator dump` escreve quando o aparelho não escreve no terminal.
+const ARQUIVO_TELA: &str = "/sdcard/zylos-tela.xml";
+
 /// Lê o XML do `uiautomator dump`.
 pub fn ler_tela(xml: &str) -> Vec<Elemento> {
     static NO: OnceLock<Regex> = OnceLock::new();
@@ -873,19 +876,40 @@ impl Aparelho for Dispositivo {
             .await
             .unwrap_or_default();
         let mut xml = String::from_utf8_lossy(&o).into_owned();
-        if !xml.contains("<hierarchy") {
-            // Alguns aparelhos não escrevem no terminal: passa por um arquivo.
-            self.shell(&["uiautomator", "dump", "/sdcard/zylos-tela.xml"], c)
+        let mut motivo = String::new();
+        // Alguns aparelhos não escrevem no terminal: passa por um arquivo. O `uiautomator`
+        // pode falhar ("could not get idle state" numa tela que não para de animar) e ainda
+        // sair com 0 sem reescrever o arquivo: apaga antes, senão lê a tela de outra hora.
+        for tentativa in 0..3 {
+            if xml.contains("<hierarchy") {
+                break;
+            }
+            if tentativa > 0 {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+            self.shell(&["rm", "-f", ARQUIVO_TELA], c).await?;
+            let saida = self
+                .shell(&["uiautomator", "dump", ARQUIVO_TELA], c)
                 .await?;
+            if saida.contains("ERROR") {
+                motivo = saida.trim().to_string();
+                continue;
+            }
             let o = self
-                .rodar(&["exec-out", "cat", "/sdcard/zylos-tela.xml"], c)
-                .await?;
+                .rodar(&["exec-out", "cat", ARQUIVO_TELA], c)
+                .await
+                .unwrap_or_default();
             xml = String::from_utf8_lossy(&o).into_owned();
         }
         if !xml.contains("<hierarchy") {
-            return Err(falha(
-                "o uiautomator não devolveu a tela (o aparelho está destravado?)",
-            ));
+            let motivo = if motivo.is_empty() {
+                "o aparelho está destravado?".to_string()
+            } else {
+                format!("uiautomator: {motivo}")
+            };
+            return Err(falha(format!(
+                "a árvore da tela não saiu ({motivo}); use mobile.captura e leia a imagem"
+            )));
         }
         Ok(ler_tela(&xml))
     }

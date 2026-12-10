@@ -388,3 +388,74 @@ async fn sem_serial_o_alvo_fica_fixo_e_celular_real_precisa_do_argumento() {
         .unwrap_err();
     assert!(e.to_string().contains("2 aparelhos"), "{e}");
 }
+
+/// `adb` falso de uma tela que não para de animar: o `uiautomator` diz "could not get idle
+/// state" e sai com 0 sem reescrever o arquivo. Com `$D/falhas` = N, as N primeiras
+/// tentativas falham.
+const ADB_SEM_IDLE: &str = r#"#!/bin/sh
+D=$(dirname "$0")
+echo "$*" >> "$D/log"
+if [ "$1" = "-s" ]; then shift 2; fi
+case "$1 $2" in
+  "exec-out uiautomator")
+    echo "ERROR: could not get idle state." ;;
+  "shell rm")
+    rm -f "$D/sdcard.xml" ;;
+  "shell uiautomator")
+    n=$(cat "$D/falhas")
+    if [ "$n" -gt 0 ]; then
+      echo $((n - 1)) > "$D/falhas"
+      echo "ERROR: could not get idle state."
+    else
+      cp "$D/nova.xml" "$D/sdcard.xml"
+      echo "UI hierchary dumped to: /sdcard/zylos-tela.xml"
+    fi ;;
+  "exec-out cat")
+    if [ -f "$D/sdcard.xml" ]; then cat "$D/sdcard.xml"; else echo "No such file" >&2; exit 1; fi ;;
+  *)
+    echo "comando desconhecido: $*" >&2; exit 1 ;;
+esac
+"#;
+
+fn adb_sem_idle(d: &Path, falhas: u32) -> Dispositivo {
+    // A tela velha, de outra hora, ainda está no arquivo do aparelho.
+    std::fs::write(d.join("sdcard.xml"), LOGIN).unwrap();
+    std::fs::write(d.join("nova.xml"), INICIO).unwrap();
+    std::fs::write(d.join("falhas"), falhas.to_string()).unwrap();
+    let p = d.join("adb");
+    std::fs::write(&p, ADB_SEM_IDLE).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Dispositivo::novo(p).com_serial(Some("emulator-5554".into()))
+}
+
+#[tokio::test]
+async fn tela_que_nao_para_nunca_devolve_o_arquivo_velho() {
+    use zylos_ferramentas::mobile::Aparelho;
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_sem_idle(d.path(), 99);
+    let e = dv.tela(&Cancelamento::new()).await.unwrap_err().to_string();
+    assert!(
+        e.contains("could not get idle state") && e.contains("mobile.captura"),
+        "{e}"
+    );
+    let log = std::fs::read_to_string(d.path().join("log")).unwrap();
+    assert_eq!(log.matches("shell uiautomator dump").count(), 3, "{log}");
+    assert!(
+        !log.contains("exec-out cat"),
+        "não leu o arquivo velho: {log}"
+    );
+}
+
+#[tokio::test]
+async fn tela_que_assenta_sai_na_nova_tentativa() {
+    use zylos_ferramentas::mobile::Aparelho;
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_sem_idle(d.path(), 1);
+    let tela = dv.tela(&Cancelamento::new()).await.unwrap();
+    let textos: Vec<&str> = tela.iter().map(|e| e.texto.as_str()).collect();
+    assert!(textos.contains(&"Bem-vindo, ana"), "{textos:?}");
+    assert!(
+        !textos.contains(&"Entrar"),
+        "não é a tela velha: {textos:?}"
+    );
+}
