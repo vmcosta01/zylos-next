@@ -409,8 +409,16 @@ mod tests {
 
         let pid = child.id();
 
-        // Deve identificar como Zylos quando o nome bate
-        let id_z = identificar(pid, &["zylos-gateway"]);
+        // Deve identificar como Zylos quando o nome bate. Logo depois do spawn o filho
+        // pode ainda não ter feito o exec (o caminho do executável vem vazio): espera um pouco.
+        let mut id_z = identificar(pid, &["zylos-gateway"]);
+        for _ in 0..100 {
+            if !matches!(&id_z, Identidade::Alheio { exe } if exe.is_empty()) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+            id_z = identificar(pid, &["zylos-gateway"]);
+        }
         assert_eq!(
             id_z,
             Identidade::Zylos {
