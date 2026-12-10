@@ -102,7 +102,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 0 | ❌ | #238 (plano) |
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | ❌ | #239 (plano) |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | ❌ | #240 (plano) |
-| **Total** | **608** | **200** | | |
+| F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 0 | ❌ | #241 (plano) |
+| **Total** | **616** | **200** | | |
 
 ---
 
@@ -1085,6 +1086,21 @@ Aprovada pelo Victor em 2026-12-10 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 | 51.5 | Prévia antes de instalar skill/mod: mostra o que muda (instruções, ganchos, fer… | ❌ | — | — | — |
 | 51.6 | PR aberto pelo zylos (37.1) leva no corpo o plano, o hash da evidência (F14) e … | ❌ | — | — | — |
 | 51.7 | Licença SPDX por skill importada; licenças copyleft (AGPL etc.) pedem confirmaç… | ❌ | — | — | — |
+
+### F52 — Economia que aprende com a experiência: ideias do TokenEconomizer
+
+Aprovada pelo Victor em 2026-12-10 (8 itens). Plano: `docs/PLANO-100.md`, seção F52 (#241). Análise: `docs/reverse-engineering/tokeneconomizer-2026-12-10.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 52.1 | Fatos do projeto aprendidos com ciclo de vida sobre `experiencia.rs`: candidato… | ❌ | — | — | — |
+| 52.2 | Detectores sem modelo alimentados por `assinaturas.rs`: forma de comando que fa… | ❌ | — | — | — |
+| 52.3 | Poda de ferramentas por uso real entre execuções (por bot/projeto) em `economia… | ❌ | — | — | — |
+| 52.4 | Estagnação e envelope: fração de falhas que repetem uma anterior em `assinatura… | ❌ | — | — | — |
+| 52.5 | Juiz de "preso" (módulo novo que reusa a chamada do conselheiro): só abre depoi… | ❌ | — | — | — |
+| 52.6 | Modo sombra (calcula e registra sem agir) em 52.1-52.5, uma linha de anúncio po… | ❌ | — | — | — |
+| 52.7 | Importar rastros antigos (mais antigos primeiro) para aquecer fatos e envelope,… | ❌ | — | — | — |
+| 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, co… | ❌ | — | — | — |
 
 ---
 
@@ -3030,3 +3046,8 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 - ✅ Análise de 7 links (SkillJect, AIDev, Jellyfish, guia prático de agentes, visão 2030, catálogo agentic-awesome-skills, rubrica thermo-nuclear da Cursor): `docs/reverse-engineering/links-skills-2026-12-10.md`. Rascunho GPTAstra, revisão Opus 5.5 (GhostCLI), conferência por grep no master 1de4be5.
 - ✅ F51 (7 itens, ~24 dias) aprovada pelo Victor em 2026-12-10 e adicionada ao fim de `docs/PLANO-100.md`.
 - ❌ Nenhum item implementado ainda (51.1 e 51.2 primeiro).
+
+### 2026-12-10 — F52 (TokenEconomizer): análise e plano aprovados (PR #241)
+- 2026-12-10: análise do microsoft/TokenEconomizer (commit 7993da5, MIT): 4 fichas GLM-5.3, rascunho GPTAstra, revisão Opus 5.5, via GhostCLI; lacunas conferidas no código (master aec7fc0).
+- 2026-12-10 12:43Z: Victor aprovou os 8 itens; F52 adicionada ao fim do PLANO-100.
+- Conflito esperado com #239 (F50) e #240 (F51): manter F50, F51, F52 nessa ordem.
