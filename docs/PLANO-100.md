@@ -1673,3 +1673,18 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido uma vez, e regra contra estrutura em excesso (pastas só com etapas reais) em `zylos-empresa` | P2 | Projeto novo grava as respostas e não repergunta |
 
 **Ordem.** 45.1 → 45.2 → 45.3 → 45.4 (caminho crítico); 45.5, 45.6 e 45.7 em paralelo desde o início; 45.8 depois de 45.1; 45.9 → 45.10 → 45.11; 45.12 fecha; 45.13 e 45.14 quando couber.
+
+## F48. Ideias do CodeRabbit para a revisão de PRs do zylos (aprovada pelo Victor em 2026-12-10, 6 itens, ~17 dias)
+
+**Objetivo.** O CodeRabbit é um revisor de PRs por IA, em nuvem e de código fechado; a análise foi feita pela documentação pública (não há código para ler). Victor decidiu **não instalar** o app no repositório: só trazer as ideias para dentro do zylos, em Rust. O zylos já revisa PRs com autor e auditor de modelos diferentes (`crates/zylos-prs/src/revisao.rs`), tem lições da fila (`licoes.rs`), regras de merge (`regras.rs`) e fila em lotes (`fila.rs`); os itens abaixo completam isso. Análise em `docs/reverse-engineering/coderabbit-2026-12-10.md`.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 48.1 | Instruções de revisão por pasta (glob → texto) num arquivo do repositório, mais leitura automática de AGENTS.md/CLAUDE.md, entregues ao revisor de `zylos-prs` só para os arquivos que o PR mexe | P1 | Teste: PR que mexe em `crates/**` recebe a instrução da pasta e a de `docs/**` não |
+| 48.2 | Aprendizados de revisão: quando a pessoa rejeita ou corrige um achado, guardar como lição; comando que junta as lições da semana e abre um PR transformando-as em instruções escritas (liga com F33 trilha A) | P1 | Achado rejeitado não volta no PR seguinte igual; o comando gera o PR com as regras novas |
+| 48.3 | Portão de gravidade na CLI: revisão local com saída NDJSON para agentes e `--portao grave` que sai com código 2 quando há achado grave ou acima | P1 | Teste de CLI: achado grave dá código 2; só avisos dão 0 |
+| 48.4 | Regras de sintaxe (estilo ast-grep, em Rust) guardadas no repositório e rodadas pelo revisor, com o achado apontando a linha | P2 | Regra de exemplo (ex.: `unwrap()` fora de teste) acha o caso e ignora o teste |
+| 48.5 | Triagem: lista dos PRs abertos ordenada pelo que cada um precisa (CI vermelho, conflito, revisão pendente, pronto para fila), com resumo diário no Telegram | P2 | Com PRs de exemplo, a ordem e o resumo saem como esperado |
+| 48.6 | Verificar a jornada do PR: subir o app do PR numa sandbox (32.5) e repetir os passos descritos no PR, guardando prova (tela, log) | P2 | Jornada de exemplo passa num PR bom e falha num PR quebrado, com prova anexada |
+
+**Ordem.** 48.1 → 48.3 → 48.2; 48.4 e 48.5 quando couber; 48.6 depois de F19/F23 e 32.5 estáveis.
