@@ -557,6 +557,29 @@ async fn regra_sempre_vence_nunca() {
 }
 
 #[tokio::test]
+async fn aprovacao_obrigatoria_ignora_nunca() {
+    use zylos_ferramentas::{Efeito, Perfil};
+    let perfil = Perfil::novo(
+        "skills.publicar",
+        "",
+        json!({"type":"object"}),
+        Efeito::EscritaLocal,
+    )
+    .com_aprovacao_obrigatoria(true);
+    let cfg = SecaoAprovacao {
+        nunca: vec!["skills.*".into()],
+        ..Default::default()
+    };
+    assert!(zylos_agente::precisa_aprovacao(&perfil, &cfg));
+    // O laço usa a versão que olha as ferramentas irmãs: ela também não pode pular.
+    assert!(zylos_agente::precisa_aprovacao_no(
+        &perfil,
+        &cfg,
+        &Registro::com_embutidas()
+    ));
+}
+
+#[tokio::test]
 async fn resultado_grande_e_cortado() {
     let c = Roteiro::com(vec![
         chamadas(&[("g", "notas.anotar", json!({"texto": "x"}))]),
@@ -861,6 +884,61 @@ async fn compacta_resumindo_com_o_modelo_barato() {
 }
 
 #[tokio::test]
+async fn resumo_ruim_ganha_segunda_tentativa_literal() {
+    // F39.25: o primeiro resumo inventa, o segundo (literal) é fiel e entra.
+    struct Enorme(Perfil);
+    #[async_trait]
+    impl Ferramenta for Enorme {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!("{}{}", a["i"], "b".repeat(8_000))))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Enorme(Perfil::novo(
+        "dados.ler",
+        "",
+        json!({"type":"object"}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    let rs = (0..6)
+        .map(|i| chamadas(&[("d", "dados.ler", json!({"i": i}))]))
+        .chain([texto("fim")])
+        .collect();
+    let resumidor = Roteiro::com(
+        (0..6)
+            .flat_map(|_| {
+                [
+                    texto("gato cachorro passarinho montanha estrela oceano"),
+                    texto(
+                        "dados.ler devolveu linhas de b; caracteres podados do contexto arquivado",
+                    ),
+                ]
+            })
+            .collect(),
+    );
+    let a = Agente::novo(Roteiro::com(rs), r).com_resumidor(resumidor);
+    let mut p = pedido("x");
+    p.limites.max_tokens_contexto = 5_000;
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let passo = e
+        .passos
+        .iter()
+        .find(|p| p.tipo == TipoPasso::Compactacao && p.detalhe.get("resumiu").is_some())
+        .unwrap();
+    assert_eq!(passo.detalhe["segunda_tentativa"], true);
+    assert_eq!(passo.detalhe["resumiu"], true);
+    assert_eq!(passo.detalhe["resumo_recusado"], false);
+    let primeiro = &resultados(&e)[0].1;
+    assert!(!primeiro.contains("gato"), "{primeiro}");
+    assert!(primeiro.contains("devolveu linhas"), "{primeiro}");
+}
+
+#[tokio::test]
 async fn resumo_que_inventa_e_recusado_e_o_texto_fica_arquivado() {
     struct Enorme(Perfil);
     #[async_trait]
@@ -902,6 +980,7 @@ async fn resumo_que_inventa_e_recusado_e_o_texto_fica_arquivado() {
         .unwrap();
     assert_eq!(passo.detalhe["resumiu"], false);
     assert_eq!(passo.detalhe["resumo_recusado"], true);
+    assert_eq!(passo.detalhe["segunda_tentativa"], true);
     assert!(
         passo.detalhe["fidelidade"]["variation_rate"]
             .as_f64()

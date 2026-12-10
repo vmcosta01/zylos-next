@@ -513,6 +513,7 @@ mod tests {
                 agent_id: "a1".into(),
                 outcome: "ok".into(),
                 duration_ms: 10,
+                profundidade: 0,
             }),
             1,
         )

@@ -55,7 +55,7 @@ fn toda_skill_citada_no_agents_md_existe_com_descricao() {
         nomes.len() >= 28,
         "a tabela de gatilhos do AGENTS.md mudou de formato: achei só {nomes:?}"
     );
-    let achadas = descobrir(&[raiz().join("skills")]);
+    let achadas = descobrir(&[raiz().join("skills")], None);
     let faltando: Vec<&String> = nomes
         .iter()
         .filter(|n| !achadas.iter().any(|s| &s.nome == *n))

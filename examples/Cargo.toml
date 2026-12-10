@@ -102,3 +102,7 @@ path = "16_ablacoes_dificeis.rs"
 [[example]]
 name = "17_melhorar_skills"
 path = "17_melhorar_skills.rs"
+
+[[example]]
+name = "18_economia_contexto"
+path = "18_economia_contexto.rs"

@@ -88,6 +88,9 @@ pub struct TaskCompleted {
     pub outcome: String,
     /// Campo duration ms.
     pub duration_ms: u64,
+    /// Profundidade da cadeia de gatilhos por evento (0 = manual/agenda/webhook).
+    #[serde(default)]
+    pub profundidade: u32,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, JsonSchema)]

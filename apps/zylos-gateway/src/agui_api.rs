@@ -363,6 +363,7 @@ async fn rodar(
         &st,
         &bot,
         Inicio {
+            profundidade_evento: 0,
             tarefa,
             historico,
             conversa_id,

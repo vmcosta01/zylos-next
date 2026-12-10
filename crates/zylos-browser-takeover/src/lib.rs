@@ -814,7 +814,9 @@ impl CdpProxy {
                             timestamp: Utc::now(),
                             payload: text.clone(),
                         };
-                        let _ = store_in.record_message(&audited).await;
+                        if let Err(e) = store_in.record_message(&audited).await {
+                            tracing::error!(erro = %e, "takeover: mensagem não entrou na auditoria");
+                        }
                         let _ = tx_in.send(audited);
                         if upstream_sink.send(WsMessage::Text(text)).await.is_err() {
                             break;
@@ -830,7 +832,9 @@ impl CdpProxy {
                             timestamp: Utc::now(),
                             payload: format!("<binary {} bytes>", data.len()),
                         };
-                        let _ = store_in.record_message(&audited).await;
+                        if let Err(e) = store_in.record_message(&audited).await {
+                            tracing::error!(erro = %e, "takeover: mensagem não entrou na auditoria");
+                        }
                         let _ = tx_in.send(audited);
                         if upstream_sink.send(WsMessage::Binary(data)).await.is_err() {
                             break;
@@ -860,7 +864,9 @@ impl CdpProxy {
                             timestamp: Utc::now(),
                             payload: text.clone(),
                         };
-                        let _ = store_out.record_message(&audited).await;
+                        if let Err(e) = store_out.record_message(&audited).await {
+                            tracing::error!(erro = %e, "takeover: mensagem não entrou na auditoria");
+                        }
                         let _ = tx_out.send(audited);
                         if client_sink.send(WsMessage::Text(text)).await.is_err() {
                             break;
@@ -876,7 +882,9 @@ impl CdpProxy {
                             timestamp: Utc::now(),
                             payload: format!("<binary {} bytes>", data.len()),
                         };
-                        let _ = store_out.record_message(&audited).await;
+                        if let Err(e) = store_out.record_message(&audited).await {
+                            tracing::error!(erro = %e, "takeover: mensagem não entrou na auditoria");
+                        }
                         let _ = tx_out.send(audited);
                         if client_sink.send(WsMessage::Binary(data)).await.is_err() {
                             break;
@@ -893,10 +901,13 @@ impl CdpProxy {
             _ = outgoing_handle => {},
         }
 
-        let _ = self
+        if let Err(e) = self
             .store
             .end_session(&self.session_id, TakeoverStatus::Completed)
-            .await;
+            .await
+        {
+            tracing::error!(erro = %e, sessao = %self.session_id, "takeover: fim da sessão não gravou");
+        }
         Ok(())
     }
 }

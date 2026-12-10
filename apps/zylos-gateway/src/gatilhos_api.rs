@@ -279,7 +279,7 @@ fn rodar(st: &ExecucoesState, ds: Vec<(PathBuf, Disparo)>) -> Vec<Value> {
             let quem = dono_local();
             let carga = json!({"tarefa": d.prompt});
             if let Err((m, _)) =
-                crate::orchestrate_api::rodar_agente(&st, &quem, &d.bot, &carga).await
+                crate::orchestrate_api::rodar_agente(&st, &quem, &d.bot, &carga, 0).await
             {
                 tracing::warn!(gatilho = %d.gatilho, "o bot do gatilho falhou: {m}");
             }

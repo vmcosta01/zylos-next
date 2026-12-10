@@ -103,6 +103,7 @@ fn avisar_espera(espera: Duration, motivo: &str) {
         ate: zylos_pensar::espera::quando_volta(espera, chrono::Local::now()),
         motivo: motivo.to_string(),
     };
+    // Sem ninguém ouvindo (fora de uma execução) o aviso não tem para onde ir: ignorar é certo.
     let _ = AVISOS_ESPERA.try_with(|tx| tx.send(a));
 }
 

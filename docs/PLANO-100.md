@@ -1673,3 +1673,37 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 45.14 | Projeto começa com questionário fixo (voz, regras, o que é "pronto") respondido uma vez, e regra contra estrutura em excesso (pastas só com etapas reais) em `zylos-empresa` | P2 | Projeto novo grava as respostas e não repergunta |
 
 **Ordem.** 45.1 → 45.2 → 45.3 → 45.4 (caminho crítico); 45.5, 45.6 e 45.7 em paralelo desde o início; 45.8 depois de 45.1; 45.9 → 45.10 → 45.11; 45.12 fecha; 45.13 e 45.14 quando couber.
+
+## F46. Ideias do harness em Rust do openworker (aprovada pelo Victor em 2026-12-10, 10 itens, ~24 dias)
+
+**Objetivo.** A pasta `harness/` do andrewyng/openworker (MIT, commit 83dc779) é um SDK de agentes em Rust feito para rodar como serviço na nuvem. A parte Python (`coworker/`) já virou F39.1-F39.3. Da parte Rust, o zylos aproveita só o que serve para uso pessoal e local. Análise em `docs/reverse-engineering/openworker-harness-2026-12-09.md`. Código MIT trazido quase direto (guardas, `publish_checked`, watchdog do git-broker, motor de patch, escritor de rastro) leva crédito.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 46.1 | Erros de provedor sanitizados (`zylos-pensar/src/falhas.rs`): tipo próprio sem corpo cru nem chave; `x-request-id` só alfanumérico e sem a chave; retry só com `retry_after` explícito | P1 | Teste com resposta de erro contendo a chave: ela nunca aparece no texto nem no rastro |
+| 46.2 | Parada de emergência e concessão com prazo no controle do computador (`apps/zylos-desktop/src-tauri/src/computador/`) | P1 | Atalho global no Windows encerra o controle em < 500 ms mesmo com agente travado; tecla não é injetada se a pessoa segura um modificador; concessão expira e pede revalidação |
+| 46.3 | Reconexão de sessão por cursor com aviso de lacuna (`zylos-live-comm`) | P1 | Cliente reconecta com o último cursor; recebe só os eventos que faltam ou um aviso de lacuna; nada se repete |
+| 46.4 | `apply_patch` em vários arquivos que desfaz tudo se falhar (`zylos-ferramentas/src/patch.rs`, usa `pontos::guardar_antes`) | P1 | 10 trechos, falha simulada no 5º: área de trabalho idêntica à original |
+| 46.5 | Escritor de rastro em thread própria com fila limitada e contador de descartes (`zylos-agente/src/rastro.rs`, `ExportadorOtlp`; conversa com 23.9) | P2 | Pico de eventos não trava o agente; descartes aparecem no painel |
+| 46.6 | Desktop recupera a conversa depois de reiniciar (`apps/zylos-desktop/src-tauri/src/eventos.rs` + rota de histórico paginado no gateway; conversa com 31.1) | P1 | Fechar e reabrir o desktop mostra as mensagens da conversa em andamento |
+| 46.7 | Identidade do host por digest na sessão longa (`zylos-agente/src/sessao_longa.rs`) | P2 | Importar sessão com bundle, política ou endpoint diferente dá erro tipado |
+| 46.8 | Entrega de código por git bundle verificado (`zylos-agente/src/worktree.rs`, invólucro de git do 43.4) | P2 | Bundle com fsck estrito; importação confere SHA-256 e marcador antes de qualquer checkout |
+| 46.9 | Permissão de publicar só em prefixos de ramo, com prazo (`zylos-prs/src/git.rs` + `zylos-approval`) | P2 | Push fora do prefixo ou depois do prazo é recusado; revogação vale na hora |
+| 46.10 | Artefatos locais com SHA-256 e retomada (crate nova `zylos-artefatos`) | P2 | Arquivo grande interrompido retoma só o que faltou; SHA-256 final confere |
+
+**Acréscimos a itens existentes.** 43.4: `--force-with-lease`, checagem `merge-base --is-ancestor`, watchdog que mata o git no drop e `env_clear` também em `repositorio.rs` e `worktree.rs`. 14.3 e 37.3: detector que falha bloqueia tudo, modo sombra, aviso de bloqueio testado contra o próprio detector, nova checagem do texto final. 18.6: prévia de conteúdo do agente em origem própria com `CSP default-src 'none'`. 34.17: o upload retomável (TUS) cobre os anexos em pedaços; a F46 não cria protocolo próprio.
+
+**Ordem.** 46.1 e 46.4 primeiro (pequenos e úteis); 46.2 e 46.6; 46.3; depois os P2 (46.5, 46.7-46.10).
+
+## F47. Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito (aprovada pelo Victor em 2026-12-10, 4 itens, ~14 dias)
+
+**Objetivo.** Quatro guias da Altari (Fable Mode, Encode Your Business, Build the Company Brain First, The Agentic Backend) ensinam a transformar o trabalho de uma pessoa em arquivos que agentes executam e a rodar vários agentes em paralelo com segurança. Quase tudo já está no plano (42.1/42.2, 37.2/37.8/37.13/37.23, 45.1, 45.14, 32.10/37.15, 14.2/37.3); ficam os 4 itens abaixo. Análise em `docs/reverse-engineering/altari-guias-2026-12-10.md`. Só ideias: nenhum texto dos guias é copiado.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 47.1 | Entrevista de tarefa vira skill: `zylos entrevistar` e ferramenta do coordenador (`zylos-empresa`) fazem as 8 perguntas, uma por vez (gatilho, apps, entradas, passos, julgamentos, exceções, saída, o que é "pronto"), e gravam um contrato de 7 seções no formato da 45.1 como skill em rascunho no `zylos-skills`, passando pelo lint da 44.9 | P1 | Com modelo falso e respostas roteirizadas, a entrevista gera a skill com as 7 seções, o lint passa e a skill só fica ativa depois do aceite |
+| 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? errar é barato?, 0-2 cada) mais tempo gasto tirado do rastro e dos contadores da 44.7; tela no cockpit e `zylos automatizar mapa` ordenam as tarefas por ganho e risco e sugerem a próxima skill (liga na 47.1) | P2 | Em dados de exemplo, a ordem segue nota × tempo; tarefa com "errar é caro" nunca fica no topo sem aviso |
+| 47.3 | Divisor de lote sem conflito: antes de rodar N tarefas em paralelo (projeto F31, 37.15), prevê os arquivos que cada uma toca com o mapa de código (38.5) e o raio de impacto (`zylos-grafo-codigo/src/impacto.rs`, 38.6) e agrupa as que não se cruzam em worktrees separados (32.10); as que se cruzam vão em sequência | P1 | Em 10 tarefas históricas do próprio repositório, nenhum par colocado em paralelo gerou conflito de merge; relatório mostra por que cada par foi separado |
+| 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quando um id de modelo vai sumir), o zylos pede ao modelo antigo um playbook de como trabalhava ali (10-16 skills curtas com exemplos e um índice por ganho) e guarda como skills em rascunho para o novo | P2 | Com modelo falso, a troca gera os rascunhos e o índice; nada entra ativo sem aceite |
+
+**Ordem.** 47.1 primeiro (base da 47.2); 47.3 depois de 38.5/38.6 no master; 47.2 depois de 44.7; 47.4 quando couber.
