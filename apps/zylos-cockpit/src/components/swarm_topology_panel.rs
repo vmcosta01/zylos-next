@@ -287,9 +287,9 @@ fn apply_custom_positions(nodes: &mut [TopologyNode]) {
     }
 }
 
-/// Texto para a tela a partir do erro de `fetch_json` (a topologia vem de `/api/v1/swarm/topology`).
-fn mensagem_de_falha(e: &str) -> String {
-    if e == "HTTP 401" || e == "HTTP 403" {
+/// Texto para a tela a partir do erro do pedido da topologia (`/api/v1/swarm/topology`).
+fn mensagem_de_falha(e: &crate::gateway_http::ErroHttp) -> String {
+    if matches!(e.status, Some(401 | 403)) {
         crate::t!(
             "Sem permissão para ler a topologia: entre de novo no cockpit.",
             "No permission to read the topology: sign in to the cockpit again."
@@ -298,20 +298,6 @@ fn mensagem_de_falha(e: &str) -> String {
     } else {
         crate::tf!("Gateway indisponível: {e}", "Gateway unavailable: {e}")
     }
-}
-
-async fn fetch_json(url: &str) -> Result<serde_json::Value, String> {
-    let full_url = crate::gateway_http::api_url(url)?;
-    let resp = crate::auth::authed(gloo_net::http::Request::get(&full_url))
-        .send()
-        .await
-        .map_err(|e| format!("fetch error: {e}"))?;
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    resp.json::<serde_json::Value>()
-        .await
-        .map_err(|e| format!("json parse: {e}"))
 }
 
 /// Resolve coordenadas de um nó por ID para desenhar arestas
@@ -352,19 +338,11 @@ pub fn SwarmTopologyPanel() -> impl IntoView {
             while vivo.esta() {
                 loading.set(true);
                 error_msg.set(None);
-                match fetch_json("/api/v1/swarm/topology").await {
-                    Ok(json) => {
-                        let mut td: TopologyData = serde_json::from_value(json.clone())
-                            .unwrap_or_else(|_| TopologyData {
-                                nodes: vec![],
-                                edges: vec![],
-                                stats: TopologyStats {
-                                    total_nodes: 0,
-                                    online_nodes: 0,
-                                    total_edges: 0,
-                                    avg_weight: 0.0,
-                                },
-                            });
+                // Resposta fora do formato vira erro na tela, não uma topologia vazia.
+                match crate::gateway_http::get_json_http::<TopologyData>("/api/v1/swarm/topology")
+                    .await
+                {
+                    Ok(mut td) => {
                         compute_layout(&mut td.nodes);
                         apply_custom_positions(&mut td.nodes);
                         data.set(Some(td));
@@ -858,9 +836,14 @@ mod testes_mensagens {
 
     #[test]
     fn falha_de_permissao_e_de_conexao_tem_texto_proprio() {
-        assert!(mensagem_de_falha("HTTP 401").contains("Sem permissão"));
+        let erro = |status: Option<u16>, texto: &str| crate::gateway_http::ErroHttp {
+            status,
+            texto: texto.into(),
+        };
+        assert!(mensagem_de_falha(&erro(Some(401), "HTTP 401")).contains("Sem permissão"));
+        assert!(mensagem_de_falha(&erro(Some(403), "HTTP 403")).contains("Sem permissão"));
         assert_eq!(
-            mensagem_de_falha("fetch error: boom"),
+            mensagem_de_falha(&erro(None, "fetch error: boom")),
             "Gateway indisponível: fetch error: boom"
         );
     }

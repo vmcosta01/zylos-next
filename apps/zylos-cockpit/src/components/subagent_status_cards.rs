@@ -245,18 +245,7 @@ fn subagent_card(agent: SubagentInfo) -> impl IntoView {
 // === API Function ===
 
 async fn fetch_subagents() -> Result<Vec<SubagentInfo>, String> {
-    use gloo_net::http::Request;
-    let base = crate::gateway_config::gateway_base()
-        .ok_or("Gateway não configurado (meta zylos-gateway-url)")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/subagents");
-    let resp = crate::auth::authed(Request::get(&url))
-        .send()
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    let r: SubagentsResponse = resp.json().await.map_err(|e| format!("{e:?}"))?;
+    let r: SubagentsResponse = crate::gateway_http::get_json("/api/v1/subagents").await?;
     Ok(r.subagents)
 }
 
