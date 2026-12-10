@@ -72,6 +72,7 @@ pub mod rastro;
 pub mod recibos;
 pub mod regras;
 mod resumo;
+pub mod retencao;
 pub mod revisor;
 pub mod roteador;
 pub mod sessao_longa;
@@ -538,6 +539,9 @@ pub struct Agente {
     /// F39.21: saídas grandes guardadas sem perda; o modelo pede trechos com
     /// `contexto.recuperar`.
     deposito_ccr: Arc<dyn ccr::Deposito>,
+    /// F39.41: política de retenção por ferramenta (compactar, cortar ou integral), lida de
+    /// `ZYLOS_RETENCAO`; nenhum resultado passa do teto duro.
+    retencao: retencao::Regras,
     /// F40.7: com juiz, as chamadas sensíveis exigem a declaração `arriscada` e as
     /// declaradas arriscadas passam por ele (instância limpa) antes da pessoa.
     juiz_risco: Option<Arc<dyn juiz::Juiz>>,
@@ -609,6 +613,7 @@ impl Agente {
             circuito_revisor: Arc::new(circuito::CircuitoCompartilhado::novo("revisor")),
             circuito_juiz: Arc::new(circuito::CircuitoCompartilhado::novo("juiz")),
             deposito_ccr: Arc::new(ccr::DepositoMemoria::novo()),
+            retencao: retencao::Regras::do_ambiente(&|k| std::env::var(k).ok()),
             juiz_risco: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
@@ -619,6 +624,12 @@ impl Agente {
             verificador: None,
             verificador_acao: None,
         }
+    }
+
+    /// Troca a política de retenção dos resultados (F39.41).
+    pub fn com_retencao(mut self, r: retencao::Regras) -> Self {
+        self.retencao = r;
+        self
     }
 
     /// Troca o depósito das saídas grandes (F39.21), por exemplo para dividir entre agentes.
@@ -3973,21 +3984,22 @@ impl Agente {
             };
             // F39.21: saída grande vai para o depósito e o modelo recebe uma visão compacta
             // com o marcador; o corte antigo só sobra para quando não dá para compactar.
-            let compactou = if self
-                .ferramentas
-                .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
-                .is_some()
+            // F39.41: a política da ferramenta decide compactar, cortar ou manter inteiro;
+            // o teto duro vale sempre.
+            let max = e.limites.max_caracteres_resultado;
+            let pol = self.retencao.para(&c.nome, max);
+            let compactou = if pol.modo == retencao::Modo::Compactar
+                && self
+                    .ferramentas
+                    .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
+                    .is_some()
                 && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
             {
-                compactar_partes(
-                    &mut partes,
-                    limite_ccr(&c.nome, e.limites.max_caracteres_resultado),
-                    &*self.deposito_ccr,
-                )
+                compactar_partes(&mut partes, pol.limite, &*self.deposito_ccr)
             } else {
                 Vec::new()
             };
-            cortar_partes(&mut partes, e.limites.max_caracteres_resultado);
+            cortar_partes(&mut partes, corte_de(pol, max));
             // F25.1h: ganchos depois da ferramenta (só se ela rodou).
             let mut ganchos_registro = ganchos_do_passo.remove(&c.id).unwrap_or_default();
             let mut notas = notas_dos_ganchos.remove(&c.id).unwrap_or_default();
@@ -5295,19 +5307,16 @@ pub fn tokens_estimados(e: &Execucao) -> usize {
     c / 4
 }
 
-/// A partir de quantos caracteres a saída de uma ferramenta vai para o depósito (F39.21).
-/// Leitura de arquivo só passa a compactar no limite antigo (editar pede o texto exato).
-fn limite_ccr(ferramenta: &str, max: usize) -> usize {
-    // Só a leitura de arquivo tem paginação própria; as demais passam pelo CCR.
-    if ferramenta == "arquivos.ler" {
-        max
-    } else {
-        max.min(LIMITE_CCR)
-    }
+/// Onde cortar depois da política (F39.41): integral só no teto duro; cortar no limite
+/// da regra; compactar no máximo geral (o que não deu para compactar).
+fn corte_de(pol: retencao::Politica, max: usize) -> usize {
+    let c = match pol.modo {
+        retencao::Modo::Integral => retencao::TETO_DURO,
+        retencao::Modo::Cortar => pol.limite,
+        retencao::Modo::Compactar => max,
+    };
+    c.min(retencao::TETO_DURO)
 }
-
-/// Saídas acima disto (em caracteres, ~3 mil tokens) viram visão compacta + marcador.
-const LIMITE_CCR: usize = 12_000;
 
 /// Troca cada texto grande pela visão compacta; devolve as chaves guardadas.
 fn compactar_partes(

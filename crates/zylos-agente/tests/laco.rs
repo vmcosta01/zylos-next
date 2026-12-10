@@ -587,6 +587,61 @@ async fn resultado_grande_e_cortado() {
     assert!(r[0].1.contains("cortado: mostrando 20000 de 50000"));
 }
 
+/// F39.41: agente com uma ferramenta que devolve `n` caracteres e a regra de retenção dada.
+async fn resultado_com_retencao(n: usize, regra: &str, max: usize) -> String {
+    let c = Roteiro::com(vec![
+        chamadas(&[("g", "notas.anotar", json!({"texto": "x"}))]),
+        texto("ok"),
+    ]);
+    struct Grande(Perfil, usize);
+    #[async_trait]
+    impl Ferramenta for Grande {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto("a".repeat(self.1)))
+        }
+    }
+    let mut r = Registro::novo();
+    r.registrar(Grande(
+        Perfil::novo(
+            "notas.anotar",
+            "",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        ),
+        n,
+    ))
+    .unwrap();
+    let a =
+        Agente::novo(c, r).com_retencao(zylos_agente::retencao::Regras::de_texto(regra).unwrap());
+    let mut p = pedido("x");
+    p.limites.max_caracteres_resultado = max;
+    let e = a.executar(p, CancellationToken::new()).await;
+    resultados(&e).remove(0).1
+}
+
+#[tokio::test]
+async fn retencao_integral_nunca_passa_do_teto_duro() {
+    // 1 MB com regra "integral" e máximo geral enorme: entra só até o teto duro.
+    let t = resultado_com_retencao(1_000_000, "notas.anotar=integral", usize::MAX).await;
+    assert!(t.contains("cortado: mostrando 200000 de 1000000"));
+    assert!(t.len() < 201_000);
+}
+
+#[tokio::test]
+async fn retencao_integral_passa_do_maximo_geral() {
+    let t = resultado_com_retencao(50_000, "notas.anotar=integral", 20_000).await;
+    assert_eq!(t.len(), 50_000);
+}
+
+#[tokio::test]
+async fn retencao_cortar_usa_o_limite_da_regra() {
+    let t = resultado_com_retencao(50_000, "notas.anotar=cortar:5000", 20_000).await;
+    assert!(t.contains("cortado: mostrando 5000 de 50000"));
+}
+
 #[tokio::test]
 async fn observador_ve_os_eventos_em_ordem() {
     #[derive(Default)]
