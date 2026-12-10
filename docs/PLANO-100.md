@@ -1733,3 +1733,30 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 48.6 | Verificar a jornada do PR: subir o app do PR numa sandbox (32.5) e repetir os passos descritos no PR, guardando prova (tela, log) | P2 | Jornada de exemplo passa num PR bom e falha num PR quebrado, com prova anexada |
 
 **Ordem.** 48.1 → 48.3 → 48.2; 48.4 e 48.5 quando couber; 48.6 depois de F19/F23 e 32.5 estáveis.
+
+## F49. Sala de reunião própria do zylos, no lugar do Google Meet (aprovada pelo Victor em 2026-12-10, 18 itens)
+
+**Objetivo.** Reuniões dentro do zylos com pessoas, clientes (pelo navegador, sem instalar nada) e os agentes do dono como participantes que ouvem, transcrevem, fazem ata e tarefas, e operam a tela só com permissão. Tudo em Rust: SFU com `str0m` no gateway, TURN em Rust, agenda com fuso. Ideias tiradas do CrossDesk (GPL-3.0), minirtc e crossdesk-server (LGPL-3.0): só ideias, sala limpa, nenhum código copiado. Análise em `docs/reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md`.
+
+| # | Tarefa | Prioridade | Dias | Aceite |
+|---|---|---|---|---|
+| 49.1 | Liberar câmera e microfone só na rota da sala (`apps/zylos-gateway/src/security_headers.rs`, `crates/zylos-live-comm/src/security.rs`) | P0 | 2 | Rota da sala pede microfone; as outras continuam negando |
+| 49.2 | Agenda com fuso horário (`zylos-fluxos` agenda e gatilhos deixam `NaiveDateTime`) | P0 | 3 | 14:00 de Brasília dispara na hora certa com servidor em UTC |
+| 49.3 | Convites fortes (≥ 128 bits, uso único ou limitado, validade, limite de tentativas) e DTLS-SRTP obrigatório | P0 | 4 | Convite reutilizado ou vencido é recusado; sem DTLS-SRTP falha com erro claro |
+| 49.4 | Sinalização no gateway, página da sala no navegador, sala de espera e aprovação do dono | P0 | 10 | Cliente entra pelo link e só recebe mídia depois de aprovado |
+| 49.5 | Consentimento de gravação de todos (LGPD) | P0 | 4 | Sem aceite de um participante não grava e mostra o motivo |
+| 49.6 | Sala em grupo com SFU `str0m` embutido (áudio, vídeo, tela) | P0 | 45 | 2 navegadores + 1 agente por 30 min sem cair |
+| 49.7 | Agente participante que ouve e transcreve ao vivo, com quem falou | P0 | 15 | Transcrição em ≤ 2 s, erro de palavras ≤ 15% em português |
+| 49.8 | Ata e tarefas automáticas no fim | P1 | 7 | Ata em ≤ 2 min; tarefas no projeto com responsável |
+| 49.9 | Agenda de reuniões completa: cria sala, convida, lembra e acorda agentes com a pauta | P1 | 8 | Sala pronta e agentes acordados 5 min antes |
+| 49.10 | TURN em Rust embutido com credenciais de vida curta | P1 | 5 | Cliente em rede restrita entra pela retransmissão |
+| 49.11 | Agente que fala (voz) e vê a tela compartilhada | P1 | 15 | Responde por voz em ≤ 3 s quando chamado; descreve a tela certa |
+| 49.12 | Estimativa de custo por hora (GPU/provedor e banda) | P1 | 3 | Cockpit mostra a estimativa antes de ligar gravação e agente |
+| 49.13 | Prazo de guarda (LGPD): apaga gravações e atas vencidas e registra | P1 | 5 | Gravação com mais de 30 dias some e aparece na auditoria |
+| 49.14 | Gravação com uma trilha por pessoa, sincronizada | P1 | 60 | 30 min gravados, trilhas alinhadas |
+| 49.15 | Controle remoto na chamada com aprovação, prazo e prioridade humana (observar antes de agir, ação com id único) | P2 | 10 | Controle aprovado expira em 5 min; mexer no mouse devolve o controle |
+| 49.16 | Celular: app Android (F29) entra nas salas; iPhone pelo navegador | P2 | 20 | Android com áudio em segundo plano; iPhone participa pelo navegador |
+| 49.17 | App próprio para iPhone com áudio em segundo plano | P2 | 120 | Minimizar no iPhone não corta o áudio |
+| 49.18 | Criptografia ponta a ponta em grupo (MLS) | P2 | 240 | Revisão criptográfica independente confirma que o servidor não obtém as chaves |
+
+**Ordem.** 49.1 → 49.2 → 49.3 → 49.4 → 49.5 → 49.6 → 49.7 → 49.8 (Fase 1, ~90 dias); depois 49.9 a 49.16; 49.17 e 49.18 por último.
