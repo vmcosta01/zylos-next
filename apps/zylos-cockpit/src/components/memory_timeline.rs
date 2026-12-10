@@ -234,17 +234,10 @@ async fn delete_note(space: &str, key: &str) -> Result<(), String> {
         crate::auth::url_encode(key),
         crate::auth::url_encode(space)
     );
-    let resp = crate::auth::authed(gloo_net::http::Request::delete(
-        &crate::gateway_http::api_url(&path)?,
-    ))
-    .send()
-    .await
-    .map_err(|e| format!("{e:?}"))?;
-    if resp.ok() {
-        Ok(())
-    } else {
-        Err(format!("HTTP {}", resp.status()))
-    }
+    crate::gateway_http::delete_http::<serde_json::Value>(&path)
+        .await
+        .map(|_| ())
+        .map_err(String::from)
 }
 
 #[cfg(test)]

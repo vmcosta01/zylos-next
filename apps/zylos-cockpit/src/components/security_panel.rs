@@ -20,20 +20,6 @@ pub struct SecurityState {
     pub sanitizer_rules_count: usize,
 }
 
-async fn fetch_json(url: &str) -> Result<serde_json::Value, String> {
-    let full_url = crate::gateway_http::api_url(url)?;
-    let resp = crate::auth::authed(gloo_net::http::Request::get(&full_url))
-        .send()
-        .await
-        .map_err(|e| format!("fetch error: {e}"))?;
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    resp.json::<serde_json::Value>()
-        .await
-        .map_err(|e| format!("json parse: {e}"))
-}
-
 /// Componente SecurityPanel para o cockpit.
 #[component]
 pub fn SecurityPanel() -> impl IntoView {
@@ -45,11 +31,17 @@ pub fn SecurityPanel() -> impl IntoView {
         spawn_local(async move {
             loading.set(true);
             error_msg.set(None);
+            // Cada pedido que falha aparece na tela: zero por erro não é "nada".
+            let mut falhas: Vec<String> = Vec::new();
 
             let mut s = SecurityState::default();
 
             // Guardrails stats
-            match fetch_json("/api/v1/hermes/security/guardrails/stats").await {
+            match crate::gateway_http::get_json::<serde_json::Value>(
+                "/api/v1/hermes/security/guardrails/stats",
+            )
+            .await
+            {
                 Ok(json) => {
                     s.guardrails_active = json
                         .get("active_rules")
@@ -60,36 +52,59 @@ pub fn SecurityPanel() -> impl IntoView {
                         .and_then(|v| v.as_u64())
                         .unwrap_or(0) as usize;
                 }
-                Err(e) => {
-                    error_msg.set(Some(format!("Guardrails: {e}")));
-                }
+                Err(e) => falhas.push(format!("Guardrails: {e}")),
             }
 
             // Capability tokens
-            if let Ok(json) = fetch_json("/api/v1/hermes/security/capability-tokens").await {
-                s.capability_tokens_active = json
-                    .get("tokens")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0);
+            match crate::gateway_http::get_json::<serde_json::Value>(
+                "/api/v1/hermes/security/capability-tokens",
+            )
+            .await
+            {
+                Ok(json) => {
+                    s.capability_tokens_active = json
+                        .get("tokens")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0);
+                }
+                Err(e) => falhas.push(format!("capability-tokens: {e}")),
             }
 
             // Egress rules
-            if let Ok(json) = fetch_json("/api/v1/hermes/security/egress/rules").await {
-                s.egress_rules_count = json
-                    .get("rules")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0);
+            match crate::gateway_http::get_json::<serde_json::Value>(
+                "/api/v1/hermes/security/egress/rules",
+            )
+            .await
+            {
+                Ok(json) => {
+                    s.egress_rules_count = json
+                        .get("rules")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0);
+                }
+                Err(e) => falhas.push(format!("rules: {e}")),
             }
 
             // Sanitizer rules
-            if let Ok(json) = fetch_json("/api/v1/hermes/security/sanitizer/rules").await {
-                s.sanitizer_rules_count = json
-                    .get("rules")
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.len())
-                    .unwrap_or(0);
+            match crate::gateway_http::get_json::<serde_json::Value>(
+                "/api/v1/hermes/security/sanitizer/rules",
+            )
+            .await
+            {
+                Ok(json) => {
+                    s.sanitizer_rules_count = json
+                        .get("rules")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0);
+                }
+                Err(e) => falhas.push(format!("rules: {e}")),
+            }
+
+            if !falhas.is_empty() {
+                error_msg.set(Some(falhas.join(" · ")));
             }
 
             state.set(s);

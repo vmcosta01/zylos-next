@@ -29,20 +29,6 @@ pub struct RoleEntry {
     pub routine_count: usize,
 }
 
-async fn fetch_json(url: &str) -> Result<serde_json::Value, String> {
-    let full_url = crate::gateway_http::api_url(url)?;
-    let resp = crate::auth::authed(gloo_net::http::Request::get(&full_url))
-        .send()
-        .await
-        .map_err(|e| format!("fetch error: {e}"))?;
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    resp.json::<serde_json::Value>()
-        .await
-        .map_err(|e| format!("json parse: {e}"))
-}
-
 /// Componente EmployeeGovernancePanel para o cockpit.
 #[component]
 pub fn EmployeeGovernancePanel() -> impl IntoView {
@@ -54,11 +40,17 @@ pub fn EmployeeGovernancePanel() -> impl IntoView {
         spawn_local(async move {
             loading.set(true);
             error_msg.set(None);
+            // Cada pedido que falha aparece na tela: zero por erro não é "nada".
+            let mut falhas: Vec<String> = Vec::new();
 
             let mut s = EmployeeGovernanceState::default();
 
             // Fetch roles
-            match fetch_json("/api/v1/hermes/employee/roles").await {
+            match crate::gateway_http::get_json::<serde_json::Value>(
+                "/api/v1/hermes/employee/roles",
+            )
+            .await
+            {
                 Ok(json) => {
                     if let Some(roles_arr) = json.get("roles").and_then(|v| v.as_array()) {
                         s.roles = roles_arr
@@ -74,22 +66,39 @@ pub fn EmployeeGovernancePanel() -> impl IntoView {
                             .collect();
                     }
                 }
-                Err(e) => {
-                    error_msg.set(Some(format!("Roles: {e}")));
-                }
+                Err(e) => falhas.push(format!("Roles: {e}")),
             }
 
             // Fetch routine catalog summary
-            if let Ok(json) = fetch_json("/api/v1/hermes/employee/routines").await {
-                s.total_routines = json.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+            match crate::gateway_http::get_json::<serde_json::Value>(
+                "/api/v1/hermes/employee/routines",
+            )
+            .await
+            {
+                Ok(json) => {
+                    s.total_routines =
+                        json.get("total").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                }
+                Err(e) => falhas.push(format!("routines: {e}")),
             }
 
             // Fetch rate limiter stats
-            if let Ok(json) = fetch_json("/api/v1/hermes/employee/rate-limiter/stats").await {
-                s.rate_limited_employees = json
-                    .get("throttled_count")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0) as usize;
+            match crate::gateway_http::get_json::<serde_json::Value>(
+                "/api/v1/hermes/employee/rate-limiter/stats",
+            )
+            .await
+            {
+                Ok(json) => {
+                    s.rate_limited_employees = json
+                        .get("throttled_count")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as usize;
+                }
+                Err(e) => falhas.push(format!("stats: {e}")),
+            }
+
+            if !falhas.is_empty() {
+                error_msg.set(Some(falhas.join(" · ")));
             }
 
             state.set(s);

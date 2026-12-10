@@ -221,56 +221,32 @@ pub fn ThreadManager() -> impl IntoView {
 
 // === API Functions ===
 
-fn threads_url(suffix: &str) -> Result<String, String> {
-    let base = crate::gateway_config::gateway_base()
-        .ok_or("Gateway não configurado (meta zylos-gateway-url)")?;
-    Ok(crate::gateway_config::join_url(
-        &base,
-        &format!("/api/v1/threads{suffix}"),
-    ))
-}
-
-async fn send(req: gloo_net::http::Request) -> Result<gloo_net::http::Response, String> {
-    let resp = req.send().await.map_err(|e| format!("{e:?}"))?;
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    Ok(resp)
-}
-
 async fn fetch_threads() -> Result<Vec<Thread>, String> {
-    use gloo_net::http::Request;
     // O Space ativo filtra a lista (o Geral mostra todas).
-    let suffix = format!(
-        "?space={}",
+    let caminho = format!(
+        "/api/v1/threads?space={}",
         crate::auth::url_encode(&crate::spaces::stored_active())
     );
-    let req = crate::auth::authed(Request::get(&threads_url(&suffix)?))
-        .build()
-        .map_err(|e| format!("{e:?}"))?;
-    let r: ThreadsResponse = send(req)
-        .await?
-        .json()
-        .await
-        .map_err(|e| format!("{e:?}"))?;
+    let r: ThreadsResponse = crate::gateway_http::get_json(&caminho).await?;
     Ok(r.threads)
 }
 
 async fn create_thread(name: &str) -> Result<Thread, String> {
-    use gloo_net::http::Request;
-    let req = crate::auth::authed(Request::post(&threads_url("")?))
-        .json(&serde_json::json!({ "name": name, "space_id": crate::spaces::stored_active() }))
-        .map_err(|e| format!("{e:?}"))?;
-    send(req).await?.json().await.map_err(|e| format!("{e:?}"))
+    crate::gateway_http::post_json(
+        "/api/v1/threads",
+        &serde_json::json!({ "name": name, "space_id": crate::spaces::stored_active() }),
+    )
+    .await
+}
+
+fn caminho_da_thread(id: &str) -> String {
+    format!("/api/v1/threads/{}", crate::auth::url_encode(id))
 }
 
 async fn patch_thread(id: &str, body: serde_json::Value) -> Result<(), String> {
-    use gloo_net::http::Request;
-    let url = threads_url(&format!("/{}", crate::auth::url_encode(id)))?;
-    let req = crate::auth::authed(Request::patch(&url))
-        .json(&body)
-        .map_err(|e| format!("{e:?}"))?;
-    send(req).await.map(|_| ())
+    crate::gateway_http::patch_json::<_, serde_json::Value>(&caminho_da_thread(id), &body)
+        .await
+        .map(|_| ())
 }
 
 async fn rename_thread(id: &str, name: &str) -> Result<(), String> {
@@ -282,12 +258,10 @@ async fn set_position(id: &str, position: i64) -> Result<(), String> {
 }
 
 async fn delete_thread(id: &str) -> Result<(), String> {
-    use gloo_net::http::Request;
-    let url = threads_url(&format!("/{}", crate::auth::url_encode(id)))?;
-    let req = crate::auth::authed(Request::delete(&url))
-        .build()
-        .map_err(|e| format!("{e:?}"))?;
-    send(req).await.map(|_| ())
+    crate::gateway_http::delete_http::<serde_json::Value>(&caminho_da_thread(id))
+        .await
+        .map(|_| ())
+        .map_err(String::from)
 }
 
 #[cfg(test)]

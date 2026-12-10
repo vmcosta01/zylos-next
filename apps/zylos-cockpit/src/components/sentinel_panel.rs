@@ -122,40 +122,7 @@ pub fn SentinelPanel() -> impl IntoView {
 }
 
 async fn fetch_sentinel_stats() -> Result<SentinelStats, String> {
-    use wasm_bindgen::JsCast;
-    use web_sys::{Request, RequestInit, Response};
-
-    let opts = RequestInit::new();
-    opts.set_method("GET");
-
-    let request = Request::new_with_str_and_init(
-        &crate::gateway_http::api_url("/api/v1/phase2/status")?,
-        &opts,
-    )
-    .map_err(|e| format!("{:?}", e))?;
-
-    crate::auth::authed_web_request(&request);
-
-    let window = web_sys::window().ok_or("no window")?;
-    let resp_value = window
-        .fetch_with_request(&request)
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-
-    let response: Response = resp_value.dyn_into().map_err(|_| "not a Response")?;
-
-    if !response.ok() {
-        return Err(format!("HTTP {}", response.status()));
-    }
-
-    let text_js = response
-        .text()
-        .map_err(|e| format!("{:?}", e))?
-        .await
-        .map_err(|e| format!("{:?}", e))?;
-    let text: String = text_js.as_string().ok_or("response text is not a string")?;
-
-    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let v: serde_json::Value = crate::gateway_http::get_json("/api/v1/phase2/status").await?;
     let subs = v.get("subsystems").ok_or("subsystems not found")?;
 
     let shield = subs.get("agent_shield");

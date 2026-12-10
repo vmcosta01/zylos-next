@@ -12,7 +12,8 @@ mod streaming;
 use app::App;
 // Módulos compartilhados vêm da lib (evita compilar duas cópias e código morto no bin).
 use zylos_cockpit::{
-    auth, chat_store, components, gateway_config, i18n, nativo, spaces, tabs, ui_error,
+    auth, chat_store, components, gateway_config, gateway_http, i18n, nativo, spaces, tabs,
+    ui_error,
 };
 #[allow(unused_imports)]
 use zylos_cockpit::{t, tf};

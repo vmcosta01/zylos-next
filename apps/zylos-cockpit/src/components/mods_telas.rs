@@ -6,7 +6,7 @@ use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
+use crate::gateway_http::{get_json_detalhado_http, post_json_detalhado_http};
 
 // ---------- Tipos das rotas do gateway ----------
 
@@ -225,7 +225,8 @@ pub fn TelasMods() -> impl IntoView {
     let carregar = move || {
         mensagem.set(None);
         leptos::task::spawn_local(async move {
-            match get_json_detalhado::<RespostaTelas>("/api/v1/mods/telas?lugar=painel").await {
+            match get_json_detalhado_http::<RespostaTelas>("/api/v1/mods/telas?lugar=painel").await
+            {
                 Ok(r) => {
                     let mut mapa = std::collections::HashMap::new();
                     for t in &r.telas {
@@ -235,14 +236,14 @@ pub fn TelasMods() -> impl IntoView {
                     estado.set(Some(Ok(r)));
                 }
                 Err(e) => {
-                    if e.contains("403") {
+                    if e.status == Some(403) {
                         estado.set(Some(Err(crate::t!(
                             "Sem permissão para ver os painéis dos mods (403).",
                             "No permission to view mod panels (403)."
                         )
                         .to_string())));
                     } else {
-                        estado.set(Some(Err(e)));
+                        estado.set(Some(Err(e.texto)));
                     }
                 }
             }
@@ -258,7 +259,7 @@ pub fn TelasMods() -> impl IntoView {
                 lugar,
                 acao,
             };
-            match post_json_detalhado::<CorpoAcaoTela, RespostaAcao>(
+            match post_json_detalhado_http::<CorpoAcaoTela, RespostaAcao>(
                 "/api/v1/mods/telas/acao",
                 &corpo,
             )
@@ -270,7 +271,7 @@ pub fn TelasMods() -> impl IntoView {
                     });
                 }
                 Err(e) => {
-                    if e.contains("403") {
+                    if e.status == Some(403) {
                         mensagem.set(Some(
                             crate::t!(
                                 "Sem permissão para essa ação (403).",
@@ -279,7 +280,7 @@ pub fn TelasMods() -> impl IntoView {
                             .to_string(),
                         ));
                     } else {
-                        mensagem.set(Some(e));
+                        mensagem.set(Some(e.texto));
                     }
                 }
             }
@@ -477,17 +478,17 @@ pub fn TemasMods() -> impl IntoView {
     let carregar = move || {
         mensagem.set(None);
         leptos::task::spawn_local(async move {
-            match get_json_detalhado::<RespostaTemas>("/api/v1/mods/temas").await {
+            match get_json_detalhado_http::<RespostaTemas>("/api/v1/mods/temas").await {
                 Ok(r) => estado.set(Some(Ok(r))),
                 Err(e) => {
-                    if e.contains("403") {
+                    if e.status == Some(403) {
                         estado.set(Some(Err(crate::t!(
                             "Sem permissão para ver os temas dos mods (403).",
                             "No permission to view mod themes (403)."
                         )
                         .to_string())));
                     } else {
-                        estado.set(Some(Err(e)));
+                        estado.set(Some(Err(e.texto)));
                     }
                 }
             }
@@ -641,17 +642,17 @@ pub fn EstilosMods() -> impl IntoView {
     let carregar = move || {
         mensagem.set(None);
         leptos::task::spawn_local(async move {
-            match get_json_detalhado::<RespostaEstilos>("/api/v1/mods/estilos").await {
+            match get_json_detalhado_http::<RespostaEstilos>("/api/v1/mods/estilos").await {
                 Ok(r) => estado.set(Some(Ok(r))),
                 Err(e) => {
-                    if e.contains("403") {
+                    if e.status == Some(403) {
                         estado.set(Some(Err(crate::t!(
                             "Sem permissão para ver os estilos dos mods (403).",
                             "No permission to view mod styles (403)."
                         )
                         .to_string())));
                     } else {
-                        estado.set(Some(Err(e)));
+                        estado.set(Some(Err(e.texto)));
                     }
                 }
             }
