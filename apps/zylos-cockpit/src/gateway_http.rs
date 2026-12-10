@@ -4,7 +4,7 @@
 //! Erros saem como texto curto (`HTTP 404`, `gateway não configurado`, ...) — passe por
 //! [`crate::ui_error::user_message`] antes de mostrar ao usuário. Quem decide pelo código
 //! (409 = já existe, 403 = sem permissão...) usa as variantes `*_http`, que devolvem
-//! [`ErroHttp`] com o status: nunca compare o texto da mensagem.
+//! `ErroHttp` com o status: nunca compare o texto da mensagem.
 
 use gloo_net::http::{Request, RequestBuilder, Response};
 use serde::{de::DeserializeOwned, Serialize};
