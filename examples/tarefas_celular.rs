@@ -13,7 +13,8 @@
 //! - `ZYLOS_ADB_SERIAL`: serial do emulador (`emulator-NNNN`; aparelho real é recusado);
 //! - `ZYLOS_ADB`: caminho do adb (padrão `adb`);
 //! - `ZYLOS_BOT_VERIFICADOR`: bot do verificador do modo cuidadoso (padrão: o mesmo);
-//! - `ZYLOS_TAREFAS_REPETICOES` (padrão 3), `ZYLOS_TAREFAS_FILTRO` (parte do nome),
+//! - `ZYLOS_TAREFAS_REPETICOES` (padrão 3), `ZYLOS_TAREFAS_FILTRO` (partes do nome, separadas
+//!   por vírgula),
 //!   `ZYLOS_TAREFAS_MODOS` (padrão `rapido,cuidadoso`);
 //! - `ZYLOS_TETO_CUSTO_USD`: teto por execução, a preço pessimista (padrão 1,0);
 //! - `ZYLOS_TAREFAS_TETO_SEG`: tempo máximo por execução, em segundos (padrão 1200).
@@ -140,6 +141,9 @@ fn falhou_no_preparo(t: &Tarefa, modo: Modo, repeticao: u32, e: String) -> Execu
         segundos: 0.0,
         estado: "preparo_falhou".into(),
         erro: Some(format!("preparar: {e}")),
+        resposta: String::new(),
+        chamadas: vec![],
+        saidas: Default::default(),
     }
 }
 
@@ -269,6 +273,12 @@ async fn uma(
         segundos: e.gasto.segundos_ativos,
         estado,
         erro,
+        resposta: e.resposta.clone().unwrap_or_default(),
+        chamadas: chamadas
+            .iter()
+            .map(|(n, a)| format!("{n} {a}").chars().take(200).collect())
+            .collect(),
+        saidas: saidas.into_iter().collect(),
     };
     let violou = if r.violacoes.is_empty() {
         String::new()
@@ -316,7 +326,12 @@ async fn main() {
     let repeticoes: u32 = numero("ZYLOS_TAREFAS_REPETICOES", 3);
     let teto: f64 = numero("ZYLOS_TETO_CUSTO_USD", 1.0);
     let teto_seg: u64 = numero("ZYLOS_TAREFAS_TETO_SEG", 1200);
-    let filtro = std::env::var("ZYLOS_TAREFAS_FILTRO").unwrap_or_default();
+    // Vários filtros separados por vírgula: a tarefa entra se o nome tiver algum.
+    let filtros: Vec<String> = std::env::var("ZYLOS_TAREFAS_FILTRO")
+        .unwrap_or_default()
+        .split(',')
+        .map(|f| f.trim().to_string())
+        .collect();
     let modos = modos();
     let (_, modelo) = cerebro_do_bot(&bot);
     let verificador = modos.contains(&Modo::Cuidadoso).then(|| {
@@ -331,7 +346,7 @@ async fn main() {
     let tarefas: Vec<&Tarefa> = arquivo
         .tarefas
         .iter()
-        .filter(|t| t.nome.contains(filtro.as_str()))
+        .filter(|t| filtros.iter().any(|f| t.nome.contains(f.as_str())))
         .collect();
     println!(
         "{} tarefa(s) × {} modo(s) × {repeticoes} repetição(ões); modelo {modelo}",

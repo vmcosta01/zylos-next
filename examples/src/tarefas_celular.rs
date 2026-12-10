@@ -207,6 +207,15 @@ pub struct Execucao {
     pub segundos: f64,
     pub estado: String,
     pub erro: Option<String>,
+    /// A resposta final do agente (para entender uma falha).
+    #[serde(default)]
+    pub resposta: String,
+    /// As chamadas de ferramenta, em ordem: `nome argumentos` (cortado em 200 caracteres).
+    #[serde(default)]
+    pub chamadas: Vec<String>,
+    /// As saídas dos comandos de conferência depois da execução.
+    #[serde(default)]
+    pub saidas: std::collections::BTreeMap<String, String>,
 }
 
 /// Sucesso = todas de `conferir` passam e nenhuma de `nao_pode` passa.
@@ -586,6 +595,9 @@ tarefas:
             segundos: 1.0,
             estado: "concluida".into(),
             erro: None,
+            resposta: String::new(),
+            chamadas: vec![],
+            saidas: Default::default(),
         }
     }
 
