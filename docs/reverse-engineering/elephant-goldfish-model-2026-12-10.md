@@ -86,26 +86,26 @@ Método: leitura em pacotes por GLM-5.3 (GhostCLI), rascunho por GPTAstra, revis
 | Juízes genéricos | zylos-agente juiz.rs:73, revisor.rs:986; zylos-evolucao revisor.rs:294 | Parecido |
 | Lentes, sintetizador, laço com parada, drift report, roteador, TRIZ, prova por marcador | — | Não tem |
 
-## (d) Proposta: fase F50 (12 itens, ~44 dias)
+## (d) Proposta: fase F51 (12 itens, ~44 dias)
 
 Tudo em Rust; textos das lentes em arquivos lidos pelo código; nada do Python do EGM entra.
 
 | Item | O quê | Onde | Prioridade | Dias |
 |---|---|---|---|---|
-| 50.1 Gravidade em cada achado | Cada ponto de reprovação leva Bloqueador/Maior/Detalhe; base para a 48.3 | zylos-prs (revisao.rs) | P0 | 2 |
-| 50.2 Sintetizador | Junta achados de vários revisores, tira repetidos, padroniza linhas, grava relatório em arquivo e devolve só status + contagem; revisor que falha tenta 1 vez e vira "não rodou" | zylos-prs (arquivo novo) | P0 | 4 |
-| 50.3 Triagem do autor | Consertar / contestar / escalar / recusar por achado; não rebaixa gravidade; contestação aceita não volta e vira lição (48.2) | zylos-prs | P1 | 3 |
-| 50.4 Laço com parada | Revisa até 2 rodadas limpas; na 5ª, ou se achado exige desfazer conserto, pergunta ao Victor | zylos-prs | P1 | 3 |
-| 50.5 Lentes próprias | zoom out, compreensão (paráfrase primeiro), crítico, prontidão, código, estrutura, estilo, TRIZ ("nenhum falso compromisso") | zylos-agente (juiz.rs) | P1 | 5 |
-| 50.6 Revisão em estágios (opcional) | Estágios do EGM com o recorte certo do plano | zylos-agente (afiar.rs) | P2 | 8 |
-| 50.7 Duas cópias do revisor | Duas cópias independentes, achados unidos pela 50.2 | zylos-prs | P2 | 2 |
-| 50.8 Desvio plano × código | 4 tipos de desvio entre plano e código | zylos-evolucao | P1 | 5 |
-| 50.9 Prova de isolamento por marcador | Teste planta marcador na conversa do autor e prova que o revisor não o vê (protege contra 42.11, subagente que herda contexto) | zylos-prs + zylos-agente | P1 | 2 |
-| 50.10 Revisor sem bajulação | Instruções proíbem elogios/desculpas; conferido pela lista da 45.7 | lentes da 50.5 | P2 | 1 |
-| 50.11 Roteador de fluxos | Escolhe entre ideia, rascunho, revisão ou execução; texto em documento nunca escolhe rota | zylos-agente | P2 | 3 |
-| 50.12 Documentação por pasta | Leitores só de leitura; >15 pastas pede confirmação; falha aparece escrita | zylos-documentos (complementa 45.9) | P2 | 6 |
+| 51.1 Gravidade em cada achado | Cada ponto de reprovação leva Bloqueador/Maior/Detalhe; base para a 48.3 | zylos-prs (revisao.rs) | P0 | 2 |
+| 51.2 Sintetizador | Junta achados de vários revisores, tira repetidos, padroniza linhas, grava relatório em arquivo e devolve só status + contagem; revisor que falha tenta 1 vez e vira "não rodou" | zylos-prs (arquivo novo) | P0 | 4 |
+| 51.3 Triagem do autor | Consertar / contestar / escalar / recusar por achado; não rebaixa gravidade; contestação aceita não volta e vira lição (48.2) | zylos-prs | P1 | 3 |
+| 51.4 Laço com parada | Revisa até 2 rodadas limpas; na 5ª, ou se achado exige desfazer conserto, pergunta ao Victor | zylos-prs | P1 | 3 |
+| 51.5 Lentes próprias | zoom out, compreensão (paráfrase primeiro), crítico, prontidão, código, estrutura, estilo, TRIZ ("nenhum falso compromisso") | zylos-agente (juiz.rs) | P1 | 5 |
+| 51.6 Revisão em estágios (opcional) | Estágios do EGM com o recorte certo do plano | zylos-agente (afiar.rs) | P2 | 8 |
+| 51.7 Duas cópias do revisor | Duas cópias independentes, achados unidos pela 51.2 | zylos-prs | P2 | 2 |
+| 51.8 Desvio plano × código | 4 tipos de desvio entre plano e código | zylos-evolucao | P1 | 5 |
+| 51.9 Prova de isolamento por marcador | Teste planta marcador na conversa do autor e prova que o revisor não o vê (protege contra 42.11, subagente que herda contexto) | zylos-prs + zylos-agente | P1 | 2 |
+| 51.10 Revisor sem bajulação | Instruções proíbem elogios/desculpas; conferido pela lista da 45.7 | lentes da 51.5 | P2 | 1 |
+| 51.11 Roteador de fluxos | Escolhe entre ideia, rascunho, revisão ou execução; texto em documento nunca escolhe rota | zylos-agente | P2 | 3 |
+| 51.12 Documentação por pasta | Leitores só de leitura; >15 pastas pede confirmação; falha aparece escrita | zylos-documentos (complementa 45.9) | P2 | 6 |
 
-Ordem sugerida: 50.1 → 50.2 → 50.3 → 50.4 (depois da 48.3); 50.5 e 50.9 em paralelo; o resto quando couber.
+Ordem sugerida: 51.1 → 51.2 → 51.3 → 51.4 (depois da 48.3); 51.5 e 51.9 em paralelo; o resto quando couber.
 
 Fora da proposta porque o zylos já tem: proibir revisão simulada na mesma conversa (revisao.rs:41-48, :203-232); verificadores de links e citações (F45.5, F45.6).
 
