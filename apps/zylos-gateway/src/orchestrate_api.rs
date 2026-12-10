@@ -591,11 +591,13 @@ pub fn avaliar_condicao(p: &Value) -> Result<Value, String> {
 }
 
 /// Nó `agente`: uma execução do bot `action` com `payload.tarefa`.
+/// `profundidade_evento` vem do `Contexto` do fluxo; 0 para chamadas fora de gatilho por evento.
 pub(crate) async fn rodar_agente(
     motor: &ExecucoesState,
     quem: &crate::identidade::Identidade,
     bot: &str,
     p: &Value,
+    profundidade_evento: u32,
 ) -> Result<Value, (String, Value)> {
     let tarefa = p
         .get("tarefa")
@@ -617,7 +619,11 @@ pub(crate) async fn rodar_agente(
             .unwrap_or(600)
             .saturating_add(30),
     );
+    // A execução herda o nível da cadeia de gatilhos por evento, para o `TaskCompleted`
+    // do fim carregar o nível certo (0 fora de gatilho por evento). Não é subagente:
+    // fica sem pai.
     let inicio = Inicio {
+        profundidade_evento,
         tarefa,
         historico: Vec::new(),
         conversa_id: None,
@@ -762,6 +768,10 @@ pub struct Contexto {
     pub rotulo: Option<String>,
     /// Em nome de quem os nós `agente` rodam (F16); `None` é o tenant local.
     pub quem: Option<crate::identidade::Identidade>,
+    /// Profundidade da cadeia de gatilhos por evento (0 = manual/agenda/webhook).
+    /// Propagada às execuções filhas disparadas por nós `agente` para que o
+    /// `TaskCompleted` publicado no fim carregue a profundidade correta.
+    pub profundidade_evento: u32,
     /// Passo a passo (F25.1b): cada nó espera uma licença antes de rodar. Antes de esperar,
     /// avisa `{"no", "estado": "esperando", "entrada"}` com o que o nó vai receber.
     pub passo_a_passo: Option<Arc<tokio::sync::Semaphore>>,
@@ -1011,6 +1021,7 @@ async fn rodar_no(
                 ctx.quem.as_ref().unwrap_or(&local),
                 &node.action,
                 &payload,
+                ctx.profundidade_evento,
             )
             .await
         }

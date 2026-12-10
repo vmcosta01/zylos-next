@@ -223,7 +223,7 @@ pub async fn trabalhar(
     if let Some(r) = resta {
         p["limites"] = json!({"max_custo_usd": r});
     }
-    let r = rodar_agente(st, quem, &bot, &p).await;
+    let r = rodar_agente(st, quem, &bot, &p, 0).await;
     let _g = em.trava.lock().await;
     let mut q = loja.quadro(nome);
     let mut g = loja.gastos(nome);
@@ -302,7 +302,7 @@ pub async fn planejar(
         }
     }
     let p = json!({"tarefa": zylos_empresa::pedido_de_plano(&e, texto)});
-    let r = rodar_agente(st, quem, &chefe.bot, &p).await;
+    let r = rodar_agente(st, quem, &chefe.bot, &p, 0).await;
     let (saida, falha) = match r {
         Ok(s) => (s, None),
         Err((m, s)) => (s, Some(m)),
@@ -521,11 +521,22 @@ async fn gravar_empresa(
     if !criar && !quem.pode_alterar(&quem.tenant, &dono_da_empresa(&loja, &e.nome)) {
         return sem_permissao("mudar uma empresa de outra pessoa");
     }
+    // O dono vai antes do empresa.toml: sem ele a empresa seria lida como do tenant local
+    // (dono_da_empresa), e sem o empresa.toml ela ainda não existe.
+    if criar {
+        let dono = loja.raiz.join(&e.nome).join("dono");
+        if let Err(m) = std::fs::create_dir_all(loja.raiz.join(&e.nome))
+            .and_then(|_| std::fs::write(&dono, &quem.dono))
+        {
+            return resposta_erro(erro(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "gravacao",
+                format!("não consegui gravar o dono: {m}"),
+            ));
+        }
+    }
     if let Err(m) = loja.gravar(&e) {
         return resposta_erro(erro(StatusCode::INTERNAL_SERVER_ERROR, "gravacao", m));
-    }
-    if criar {
-        let _ = std::fs::write(loja.raiz.join(&e.nome).join("dono"), &quem.dono);
     }
     let mut v = serde_json::to_value(&e).unwrap_or_default();
     v["bots_faltando"] = json!(bots_faltando(st, &e));
@@ -1186,9 +1197,12 @@ async fn post_votacao(
         ));
     }
     let carga = json!({"tarefa": p.pergunta});
-    let rs =
-        futures_util::future::join_all(p.bots.iter().map(|b| rodar_agente(&st, &quem, b, &carga)))
-            .await;
+    let rs = futures_util::future::join_all(
+        p.bots
+            .iter()
+            .map(|b| rodar_agente(&st, &quem, b, &carga, 0)),
+    )
+    .await;
     let mut custo = 0.0;
     let mut respostas = Vec::new();
     let mut validas: Vec<(usize, String, String)> = Vec::new();
@@ -1216,6 +1230,7 @@ async fn post_votacao(
                 &quem,
                 j,
                 &json!({"tarefa": enxame::pedido_juiz(&p.pergunta, &lista)}),
+                0,
             )
             .await;
             let (t, c, e) = texto_ou_erro(&r);
@@ -1278,7 +1293,7 @@ async fn post_debate(
     for _ in 0..rodadas {
         for l in [&p.a, &p.b] {
             let pedido = enxame::pedido_debate(&p.tema, &l.lado, &historico);
-            let r = rodar_agente(&st, &quem, &l.bot, &json!({"tarefa": pedido})).await;
+            let r = rodar_agente(&st, &quem, &l.bot, &json!({"tarefa": pedido}), 0).await;
             let (t, c, e) = texto_ou_erro(&r);
             custo += c;
             if let Some(m) = e {
@@ -1296,6 +1311,7 @@ async fn post_debate(
         &quem,
         &p.juiz,
         &json!({"tarefa": enxame::pedido_conclusao(&p.tema, &historico)}),
+        0,
     )
     .await;
     let (conclusao, c, e) = texto_ou_erro(&r);
@@ -1449,7 +1465,7 @@ async fn post_conselho(
     for onda in conselho::ondas(&mesa.presentes, c.limite_por_provedor) {
         let rs = futures_util::future::join_all(
             onda.iter()
-                .map(|a| rodar_agente(&st, &quem, &a.bot, &carga)),
+                .map(|a| rodar_agente(&st, &quem, &a.bot, &carga, 0)),
         )
         .await;
         for (a, r) in onda.into_iter().zip(&rs) {
@@ -1476,6 +1492,7 @@ async fn post_conselho(
                 &quem,
                 j,
                 &json!({"tarefa": enxame::pedido_juiz(&p.pergunta, &lista)}),
+                0,
             )
             .await;
             let (t, gasto, e) = texto_ou_erro(&r);

@@ -372,7 +372,17 @@ async fn post_crawl(
     match st.rastreios.rastreador.criar(pedido) {
         Ok(e) => {
             let dono = json!([quem.tenant, quem.dono]).to_string();
-            let _ = std::fs::write(st.rastreios.rastreador.pasta(&e.id).join("dono.json"), dono);
+            // Sem o dono.json o rastreamento seria do tenant local: não lança.
+            if let Err(m) =
+                std::fs::write(st.rastreios.rastreador.pasta(&e.id).join("dono.json"), dono)
+            {
+                return problema_simples(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "gravacao",
+                    "Rastreamento sem dono",
+                    format!("não consegui gravar o dono do rastreamento {}: {m}", e.id),
+                );
+            }
             lancar(&st, &e.id);
             (
                 StatusCode::ACCEPTED,

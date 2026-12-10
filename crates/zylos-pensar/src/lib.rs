@@ -14,6 +14,7 @@ pub mod descoberta;
 pub mod espera;
 pub mod falhas;
 pub mod linguas;
+pub mod memoria_prompt;
 pub mod permissoes;
 pub mod provedores;
 pub mod raciocinio;

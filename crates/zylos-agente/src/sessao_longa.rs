@@ -411,7 +411,12 @@ pub fn encerrar_sessao(raiz: &Path, sessao: &str, nota: &str) -> Result<String, 
         m => format!("sessão {sessao}: {} passa(m)", m.join(", ")),
     };
     git(raiz, &["commit", "-q", "-m", &titulo, "-m", nota.trim()])?;
-    let _ = std::fs::remove_file(pasta(raiz).join(TRAVA));
+    // Trava que fica para trás segura a próxima sessão até vencer: avisa.
+    if let Err(e) = std::fs::remove_file(pasta(raiz).join(TRAVA)) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            tracing::warn!(erro = %e, "sessão longa: a trava não saiu depois do commit");
+        }
+    }
     git(raiz, &["rev-parse", "--short", "HEAD"])
 }
 

@@ -131,7 +131,8 @@ pub struct Perfil {
     #[serde(default)]
     pub campos_sensiveis: Vec<String>,
     /// Pede aprovação por padrão mesmo sem o efeito pedir (ex.: `computador.*`, que age na
-    /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence.
+    /// máquina do usuário). `None` = vale o efeito. A seção `[aprovacao]` do bot vence,
+    /// exceto quando `aprovacao_obrigatoria` é `true`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aprovacao_por_padrao: Option<bool>,
     /// Ferramenta paga (F35.2): quanto custa cada chamada, em dólares (estimativa). Com
@@ -145,6 +146,10 @@ pub struct Perfil {
     /// sozinho as que declaram isto; as outras param para uma pessoa confirmar.
     #[serde(default)]
     pub idempotente: bool,
+    /// Aprovação humana obrigatória: ignora `[aprovacao] nunca` do bot. Use para ações
+    /// que alteram estado compartilhado ou irreversível (ex.: publicar skill).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub aprovacao_obrigatoria: bool,
 }
 
 fn verdadeiro() -> bool {
@@ -170,6 +175,7 @@ impl Perfil {
             aprovacao_por_padrao: None,
             custo_por_chamada_usd: None,
             idempotente: false,
+            aprovacao_obrigatoria: false,
         }
     }
 
@@ -194,6 +200,12 @@ impl Perfil {
     /// Força pedir (ou não) aprovação por padrão, independentemente do efeito.
     pub fn com_aprovacao_por_padrao(mut self, pede: bool) -> Self {
         self.aprovacao_por_padrao = Some(pede);
+        self
+    }
+
+    /// Marca a aprovação como obrigatória: `[aprovacao] nunca` do bot é ignorado.
+    pub fn com_aprovacao_obrigatoria(mut self, obriga: bool) -> Self {
+        self.aprovacao_obrigatoria = obriga;
         self
     }
 
@@ -280,6 +292,10 @@ pub struct Contexto {
     pub http: http::PoliticaHttp,
     /// Tenant da execução (F16): a memória é por tenant e bot. `None` = tenant local.
     pub tenant: Option<String>,
+    /// Usuário dono da execução (`sub` do token ou `local:dono`). Usado pela memória para
+    /// isolar fatos por usuário dentro do mesmo bot/tenant; `None` = sem isolamento de
+    /// usuário (modo legado, só em testes antigos).
+    pub dono: Option<String>,
     /// Avisos de progresso de uma chamada longa (ex.: os passos de um agente remoto), que o
     /// laço mostra ao vivo no chat. `None` fora do laço.
     pub progresso: Option<Progresso>,
@@ -840,7 +856,10 @@ pub fn referencia_markdown(reg: &Registro) -> String {
                     if p.envia_para_fora {
                         e.push_str(", sai (egress)");
                     }
-                    if p.aprovacao_por_padrao == Some(true) && !p.efeito.pede_aprovacao_por_padrao()
+                    if p.aprovacao_obrigatoria {
+                        e.push_str(", aprovação obrigatória");
+                    } else if p.aprovacao_por_padrao == Some(true)
+                        && !p.efeito.pede_aprovacao_por_padrao()
                     {
                         e.push_str(", pede aprovação");
                     }

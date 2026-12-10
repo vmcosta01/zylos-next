@@ -1674,6 +1674,27 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 45.1 → 45.2 → 45.3 → 45.4 (caminho crítico); 45.5, 45.6 e 45.7 em paralelo desde o início; 45.8 depois de 45.1; 45.9 → 45.10 → 45.11; 45.12 fecha; 45.13 e 45.14 quando couber.
 
+## F46. Ideias do harness em Rust do openworker (aprovada pelo Victor em 2026-12-10, 10 itens, ~24 dias)
+
+**Objetivo.** A pasta `harness/` do andrewyng/openworker (MIT, commit 83dc779) é um SDK de agentes em Rust feito para rodar como serviço na nuvem. A parte Python (`coworker/`) já virou F39.1-F39.3. Da parte Rust, o zylos aproveita só o que serve para uso pessoal e local. Análise em `docs/reverse-engineering/openworker-harness-2026-12-09.md`. Código MIT trazido quase direto (guardas, `publish_checked`, watchdog do git-broker, motor de patch, escritor de rastro) leva crédito.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 46.1 | Erros de provedor sanitizados (`zylos-pensar/src/falhas.rs`): tipo próprio sem corpo cru nem chave; `x-request-id` só alfanumérico e sem a chave; retry só com `retry_after` explícito | P1 | Teste com resposta de erro contendo a chave: ela nunca aparece no texto nem no rastro |
+| 46.2 | Parada de emergência e concessão com prazo no controle do computador (`apps/zylos-desktop/src-tauri/src/computador/`) | P1 | Atalho global no Windows encerra o controle em < 500 ms mesmo com agente travado; tecla não é injetada se a pessoa segura um modificador; concessão expira e pede revalidação |
+| 46.3 | Reconexão de sessão por cursor com aviso de lacuna (`zylos-live-comm`) | P1 | Cliente reconecta com o último cursor; recebe só os eventos que faltam ou um aviso de lacuna; nada se repete |
+| 46.4 | `apply_patch` em vários arquivos que desfaz tudo se falhar (`zylos-ferramentas/src/patch.rs`, usa `pontos::guardar_antes`) | P1 | 10 trechos, falha simulada no 5º: área de trabalho idêntica à original |
+| 46.5 | Escritor de rastro em thread própria com fila limitada e contador de descartes (`zylos-agente/src/rastro.rs`, `ExportadorOtlp`; conversa com 23.9) | P2 | Pico de eventos não trava o agente; descartes aparecem no painel |
+| 46.6 | Desktop recupera a conversa depois de reiniciar (`apps/zylos-desktop/src-tauri/src/eventos.rs` + rota de histórico paginado no gateway; conversa com 31.1) | P1 | Fechar e reabrir o desktop mostra as mensagens da conversa em andamento |
+| 46.7 | Identidade do host por digest na sessão longa (`zylos-agente/src/sessao_longa.rs`) | P2 | Importar sessão com bundle, política ou endpoint diferente dá erro tipado |
+| 46.8 | Entrega de código por git bundle verificado (`zylos-agente/src/worktree.rs`, invólucro de git do 43.4) | P2 | Bundle com fsck estrito; importação confere SHA-256 e marcador antes de qualquer checkout |
+| 46.9 | Permissão de publicar só em prefixos de ramo, com prazo (`zylos-prs/src/git.rs` + `zylos-approval`) | P2 | Push fora do prefixo ou depois do prazo é recusado; revogação vale na hora |
+| 46.10 | Artefatos locais com SHA-256 e retomada (crate nova `zylos-artefatos`) | P2 | Arquivo grande interrompido retoma só o que faltou; SHA-256 final confere |
+
+**Acréscimos a itens existentes.** 43.4: `--force-with-lease`, checagem `merge-base --is-ancestor`, watchdog que mata o git no drop e `env_clear` também em `repositorio.rs` e `worktree.rs`. 14.3 e 37.3: detector que falha bloqueia tudo, modo sombra, aviso de bloqueio testado contra o próprio detector, nova checagem do texto final. 18.6: prévia de conteúdo do agente em origem própria com `CSP default-src 'none'`. 34.17: o upload retomável (TUS) cobre os anexos em pedaços; a F46 não cria protocolo próprio.
+
+**Ordem.** 46.1 e 46.4 primeiro (pequenos e úteis); 46.2 e 46.6; 46.3; depois os P2 (46.5, 46.7-46.10).
+
 ## F47. Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito (aprovada pelo Victor em 2026-12-10, 11 itens, ~49 dias)
 
 **Objetivo.** Quatro guias da Altari (Fable Mode, Encode Your Business, Build the Company Brain First, The Agentic Backend) ensinam a transformar o trabalho de uma pessoa em arquivos que agentes executam e a rodar vários agentes em paralelo com segurança. Quase tudo já está no plano (42.1/42.2, 37.2/37.8/37.13/37.23, 45.1, 45.14, 32.10/37.15, 14.2/37.3); ficam os 4 itens abaixo. Análise em `docs/reverse-engineering/altari-guias-2026-12-10.md`. Só ideias: nenhum texto dos guias é copiado.

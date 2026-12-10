@@ -355,6 +355,7 @@ mod tests {
                 agent_id: "a1".into(),
                 outcome: "success".into(),
                 duration_ms: 100,
+                profundidade: 0,
             }),
         );
         let e2 = make_envelope(

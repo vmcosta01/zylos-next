@@ -559,7 +559,9 @@ impl HealthScanner {
                 "incidents_generated": incidents.len(),
             })),
         };
-        let _ = append_jsonl_log(&self.config.output_dir, &scan_entry).await;
+        if let Err(e) = append_jsonl_log(&self.config.output_dir, &scan_entry).await {
+            tracing::error!(erro = %e, "sentinel: linha do log de auditoria não gravou");
+        }
 
         // Log each incident
         for incident in &incidents {
@@ -576,7 +578,9 @@ impl HealthScanner {
                     .as_ref()
                     .map(|d| serde_json::json!({"detail": d})),
             };
-            let _ = append_jsonl_log(&self.config.output_dir, &entry).await;
+            if let Err(e) = append_jsonl_log(&self.config.output_dir, &entry).await {
+                tracing::error!(erro = %e, "sentinel: linha do log de auditoria não gravou");
+            }
         }
 
         incidents

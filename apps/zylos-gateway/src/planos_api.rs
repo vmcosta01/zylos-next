@@ -55,7 +55,7 @@ async fn pedir(
     // respostas daqui são texto: o juiz de objetivo (F32.3) leria "test result: ok" de um
     // plano como afirmação de teste rodado.
     let p = json!({"tarefa": pedido, "limites": {"sem_juiz_objetivo": true}});
-    match rodar_agente(st, quem, bot, &p).await {
+    match rodar_agente(st, quem, bot, &p, 0).await {
         Ok(v) => Ok((
             v["resposta"].as_str().unwrap_or_default().to_string(),
             v["custo_usd"].as_f64().unwrap_or(0.0),

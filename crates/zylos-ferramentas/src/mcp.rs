@@ -208,6 +208,11 @@ pub fn parametros_chamada(nome: &str, argumentos: Value, chave: Option<String>) 
 type Pendentes = Arc<Mutex<HashMap<u64, oneshot::Sender<Value>>>>;
 type Progresso = Arc<std::sync::Mutex<HashMap<String, u64>>>;
 
+// `Stdio` carrega `tokio::process::Child` + buffers; `Http` é bem menor. O clippy avisa,
+// mas a variante maior é a quente (99% dos servidores MCP são stdio) e boxar pioraria a
+// legibilidade sem ganho real de stack. Mantido após a mudança de memória_prompt porque
+// o build com `-D warnings` exige o allow explícito.
+#[allow(clippy::large_enum_variant)]
 enum Transporte {
     Stdio {
         _filho: tokio::process::Child,

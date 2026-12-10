@@ -312,6 +312,7 @@ async fn enviar(
         };
     }
     let inicio = Inicio {
+        profundidade_evento: 0,
         tarefa: texto,
         historico: Vec::new(),
         conversa_id: Some(
@@ -452,7 +453,14 @@ async fn rpc(
                     format!("a tarefa já terminou ({:?})", e.estado),
                 ));
             }
-            let _ = execucoes_api::cancelar(st, &pt.id);
+            let r = execucoes_api::cancelar(st, &pt.id);
+            if !r.status().is_success() {
+                // Sem isso o cliente esperava 10 s por um cancelamento que não aconteceu.
+                return Err(erro(
+                    codigos::INTERNO,
+                    format!("não consegui cancelar a tarefa (HTTP {})", r.status()),
+                ));
+            }
             let e = execucoes_api::esperar_fim(&entrada, Duration::from_secs(10), false).await;
             Ok(Resultado::Valor(json!(tarefa_de(&e))))
         }
