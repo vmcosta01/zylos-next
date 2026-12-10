@@ -253,14 +253,14 @@ impl ComputerSessionManager {
     /// Usa `xcap` (Windows/macOS/Linux X11/Wayland). Em ambientes sem display
     /// (headless/CI) ou sem permissão de captura retorna `Err` descritivo —
     /// nunca uma imagem falsa.
-    pub fn capture_screenshot(&self, session_id: &str) -> Result<ScreenshotData, String> {
+    pub fn capture_screenshot(&self, session_id: &str) -> Result<ScreenshotData, ErroCaptura> {
         let _session = self
             .get_session(session_id)
-            .ok_or_else(|| format!("Session not found: {}", session_id))?;
+            .ok_or_else(|| ErroCaptura::SessaoInexistente(session_id.to_string()))?;
 
-        let image = capture_primary_monitor()?;
+        let image = capture_primary_monitor().map_err(ErroCaptura::Tela)?;
         let (width, height) = image.dimensions();
-        let png = encode_png(&image)?;
+        let png = encode_png(&image).map_err(ErroCaptura::Tela)?;
 
         Ok(ScreenshotData {
             session_id: session_id.to_string(),
@@ -286,6 +286,32 @@ impl ComputerSessionManager {
     /// Conta total de sessões
     pub fn total_count(&self) -> usize {
         self.sessions.len()
+    }
+}
+
+/// Por que a captura falhou: quem chama decide pela variante, não pelo texto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ErroCaptura {
+    /// Não há sessão com esse id.
+    SessaoInexistente(String),
+    /// A tela não pôde ser lida ou codificada (sem display, sem permissão...).
+    Tela(String),
+}
+
+impl std::fmt::Display for ErroCaptura {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ErroCaptura::SessaoInexistente(id) => write!(f, "Session not found: {id}"),
+            ErroCaptura::Tela(m) => f.write_str(m),
+        }
+    }
+}
+
+impl std::error::Error for ErroCaptura {}
+
+impl From<ErroCaptura> for String {
+    fn from(e: ErroCaptura) -> String {
+        e.to_string()
     }
 }
 
@@ -585,7 +611,8 @@ mod tests {
                 );
             }
             // Headless/CI: erro explícito, sem imagem falsa.
-            Err(e) => assert!(e.contains("screen capture"), "{e}"),
+            Err(ErroCaptura::Tela(e)) => assert!(e.contains("screen capture"), "{e}"),
+            Err(e) => panic!("a sessão existe: {e}"),
         }
     }
 
@@ -619,7 +646,10 @@ mod tests {
     fn test_capture_screenshot_nonexistent_fails() {
         let mgr = ComputerSessionManager::default();
         let result = mgr.capture_screenshot("nonexistent");
-        assert_eq!(result.unwrap_err(), "Session not found: nonexistent");
+        assert_eq!(
+            result.unwrap_err(),
+            ErroCaptura::SessaoInexistente("nonexistent".into())
+        );
     }
 
     #[test]

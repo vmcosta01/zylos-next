@@ -175,7 +175,7 @@ pub fn spawn_captura_local(handle: ComputerViewHandle, intervalo: std::time::Dur
             let h = handle.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 rodada_de_captura(&h, |id| {
-                    let d = h.manager.capture_screenshot(id)?;
+                    let d = h.manager.capture_screenshot(id).map_err(String::from)?;
                     base64::engine::general_purpose::STANDARD
                         .decode(d.image_base64)
                         .map_err(|e| e.to_string())
@@ -731,10 +731,13 @@ async fn get_screenshot(
                 };
             (StatusCode::OK, [(header::CONTENT_TYPE, "image/png")], bytes).into_response()
         }
-        Err(e) if e.contains("not found") => {
-            error_response(StatusCode::NOT_FOUND, "session_not_found", Some(e)).into_response()
-        }
-        Err(e) => error_response(
+        Err(e @ zylos_computer_view::ErroCaptura::SessaoInexistente(_)) => error_response(
+            StatusCode::NOT_FOUND,
+            "session_not_found",
+            Some(e.to_string()),
+        )
+        .into_response(),
+        Err(zylos_computer_view::ErroCaptura::Tela(e)) => error_response(
             StatusCode::SERVICE_UNAVAILABLE,
             "screenshot_unavailable",
             Some(e),

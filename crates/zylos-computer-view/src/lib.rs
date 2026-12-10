@@ -34,4 +34,4 @@ pub mod schema;
 pub mod session;
 
 pub use schema::*;
-pub use session::ComputerSessionManager;
+pub use session::{ComputerSessionManager, ErroCaptura};

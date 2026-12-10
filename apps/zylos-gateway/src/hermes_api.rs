@@ -70,27 +70,21 @@ fn forward(state: &AppState, env: &HermesEnvelope, instance: &str) -> Response {
             "receivers": receivers,
         }))
         .into_response(),
-        Err(e) => {
-            let msg = e.to_string();
-            // Broadcast sem ouvintes (nenhum cockpit conectado) não é falha do cliente.
-            if msg.contains("no active receivers") || msg.contains("BroadcastSend") {
-                Json(json!({
-                    "status": "accepted",
-                    "source": env.source,
-                    "event_type": env.event_type,
-                    "receivers": 0,
-                }))
-                .into_response()
-            } else {
-                problem(
-                    StatusCode::BAD_REQUEST,
-                    "invalid-event",
-                    "Invalid Hermes Event",
-                    msg,
-                    instance,
-                )
-            }
-        }
+        // Broadcast sem ouvintes (nenhum cockpit conectado) não é falha do cliente.
+        Err(zylos_live_comm::LiveCommError::BroadcastSend(_)) => Json(json!({
+            "status": "accepted",
+            "source": env.source,
+            "event_type": env.event_type,
+            "receivers": 0,
+        }))
+        .into_response(),
+        Err(e) => problem(
+            StatusCode::BAD_REQUEST,
+            "invalid-event",
+            "Invalid Hermes Event",
+            e.to_string(),
+            instance,
+        ),
     }
 }
 
