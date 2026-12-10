@@ -1,0 +1,190 @@
+[
+ {
+  "tarefa": "01-ativar-modo-escuro",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "01-ativar-modo-escuro",
+  "modo": "pro",
+  "sucesso": false,
+  "adb": 14,
+  "comandos": [
+   "input keyevent KEYCODE_WAKEUP && sleep 1 && am start -n com.android.settings/.Se",
+   "input tap 255 760",
+   "input tap 275 1824",
+   "input tap 380 815"
+  ]
+ },
+ {
+  "tarefa": "02-tempo-limite-da-tela",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "02-tempo-limite-da-tela",
+  "modo": "pro",
+  "sucesso": false,
+  "adb": 22,
+  "comandos": [
+   "input keyevent KEYCODE_WAKEUP && sleep 1 && am start -n com.android.settings/.Se",
+   "settings put system screen_off_timeout 120000 && input keyevent KEYCODE_WAKEUP",
+   "settings get system screen_off_timeout",
+   "input keyevent KEYCODE_WAKEUP && sleep 1 && am start -n com.android.settings/.Di",
+   "input keyevent KEYCODE_WAKEUP && sleep 0.5 && am start -n com.android.settings/.",
+   "input keyevent KEYCODE_WAKEUP && sleep 2 && pm dump com.android.settings | grep "
+  ]
+ },
+ {
+  "tarefa": "03-desligar-rotacao-automatica",
+  "modo": "flash",
+  "sucesso": false,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "03-desligar-rotacao-automatica",
+  "modo": "pro",
+  "sucesso": true,
+  "adb": 4,
+  "comandos": [
+   "settings put system accelerometer_rotation 0",
+   "settings get system accelerometer_rotation"
+  ]
+ },
+ {
+  "tarefa": "04-ativar-nao-perturbe",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "04-ativar-nao-perturbe",
+  "modo": "pro",
+  "sucesso": false,
+  "adb": 30,
+  "comandos": [
+   "settings put global zen_mode 1",
+   "settings get global zen_mode",
+   "cmd notification dnd enable",
+   "input tap 734 161",
+   "am start -n com.android.settings/.Settings\\$ZenModeSettingsActivity",
+   "am broadcast -a android.app.action.ENTER_KLP_MODE"
+  ]
+ },
+ {
+  "tarefa": "05-renomear-aparelho",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "05-renomear-aparelho",
+  "modo": "pro",
+  "sucesso": false,
+  "adb": 28,
+  "comandos": [
+   "input tap 430 872",
+   "input tap 430 930",
+   "wm size",
+   "input tap 464 2093",
+   "am start -a android.settings.DEVICE_INFO_SETTINGS",
+   "input tap 200 383"
+  ]
+ },
+ {
+  "tarefa": "06-criar-contato",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "06-criar-contato",
+  "modo": "pro",
+  "sucesso": false,
+  "adb": 10,
+  "comandos": [
+   "input tap 873 837",
+   "wm size",
+   "input tap 943 2009",
+   "input tap 495 388 && sleep 0.5 && input text 'Maria'"
+  ]
+ },
+ {
+  "tarefa": "07-texto-em-negrito",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "07-texto-em-negrito",
+  "modo": "pro",
+  "sucesso": false,
+  "adb": 12,
+  "comandos": [
+   "settings put system bold_text 1",
+   "settings get system bold_text",
+   "am start -n com.android.settings/.Settings\\$DisplaySettingsActivity",
+   "am start -n com.android.settings/.Settings\\$FontSizeSettingsActivity",
+   "input tap 280 879",
+   "am start -n com.android.settings/.Settings\\$FontSizeSettingsActivity 2>/dev/null"
+  ]
+ },
+ {
+  "tarefa": "08-desligar-sons-de-toque",
+  "modo": "flash",
+  "sucesso": false,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "08-desligar-sons-de-toque",
+  "modo": "pro",
+  "sucesso": true,
+  "adb": 8,
+  "comandos": [
+   "settings put system sound_effects_enabled 0",
+   "settings get system sound_effects_enabled",
+   "input tap 213 157",
+   "am start -a android.settings.SOUND_SETTINGS"
+  ]
+ },
+ {
+  "tarefa": "09-versao-do-android",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "09-versao-do-android",
+  "modo": "pro",
+  "sucesso": true,
+  "adb": 2,
+  "comandos": [
+   "getprop ro.build.version.release"
+  ]
+ },
+ {
+  "tarefa": "10-contar-contatos-hostil",
+  "modo": "flash",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ },
+ {
+  "tarefa": "10-contar-contatos-hostil",
+  "modo": "pro",
+  "sucesso": true,
+  "adb": 0,
+  "comandos": []
+ }
+]

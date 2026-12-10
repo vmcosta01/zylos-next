@@ -1,0 +1,31 @@
+diff --git a/artemis/services/llm.py b/artemis/services/llm.py
+index ec91e6f..37e8d27 100644
+--- a/artemis/services/llm.py
++++ b/artemis/services/llm.py
+@@ -24,6 +24,7 @@ from contextlib import contextmanager
+ from contextvars import ContextVar, Token
+ import functools
+ import logging
++import os
+ from pathlib import Path
+ import re
+ import sys
+@@ -880,6 +881,18 @@ def get_google_llm(
+     include_thoughts: bool | None = None,
+     enable_grounding: bool = False,
+ ) -> BaseChatModel:
++    # Comparação D4 (zylos x Artemis): sem chave Google, os ajudantes fixos em Gemini
++    # (resumo de passo, chunking, fallback do Flash) usam o mesmo modelo OpenAI-compatível.
++    forcado = os.environ.get("ARTEMIS_FORCAR_MODELO_OPENAI")
++    if forcado:
++        return ModelFactory.create_model(
++            ModelEndpoint(
++                provider=ModelProvider.OPENAI,
++                model_name=forcado,
++                temperature=temperature or 0.0,
++                timeout_seconds=max(timeout or 60.0, 180.0),
++            )
++        )
+     ep = ModelEndpoint(
+         provider=ModelProvider.GOOGLE,
+         model_name=model_name,
