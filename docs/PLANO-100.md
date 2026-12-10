@@ -1781,3 +1781,19 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 50.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede confirmação; falha de leitor aparece escrita (complementa 45.9) em `zylos-documentos` | P2 | Teste com leitor falhando marca a pasta como não lida |
 
 **Ordem.** 50.1 → 50.2 → 50.3 → 50.4 (depois da 48.3); 50.5 e 50.9 em paralelo; o resto quando couber.
+
+## F51. Skills seguras e PRs de agente auditáveis (SkillJect, AIDev, Jellyfish, catálogo de skills) (aprovada pelo Victor em 2026-12-10, 7 itens, ~24 dias)
+
+**Objetivo.** Proteger o zylos do ataque SkillJect (arXiv:2602.14211: uma skill esconde um script e o texto do `SKILL.md` manda o agente "rodar isto primeiro"; ~80% de sucesso, scanners acertam só 53-65%), aproveitar com segurança o catálogo público de 3.412 skills `sickn33/agentic-awesome-skills` (mesmo formato `SKILL.md` que `zylos-ferramentas/src/skills.rs` já lê), impedir que o agente burle testes, e tratar a revisão de PR como gargalo medido (AIDev, arXiv:2507.15003; Chen & Stratton, "AI in the Firm", 2026). O zylos já carrega skills com scripts, assina a pasta inteira (`zylos-assinatura`) e tem mods com caixa de areia e aprovação (`zylos-mods`); assinatura garante integridade, não intenção. Análise em `docs/reverse-engineering/links-skills-2026-12-10.md`. Numeração F51 porque F50 já foi usada (PR #239).
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 51.1 | Trava de teste: depois de uma asserção falhar, editar arquivo de teste (`tests/`, `*_test.rs`, `#[cfg(test)]`) exige cartão de aprovação "o teste estava errado ou o código?" (gancho pré-escrita, F37.3) | P0 | Teste: agente com modelo falso tenta mudar a asserção após falha e é barrado até aprovação; edição de teste sem falha anterior passa |
+| 51.2 | Defesa anti-SkillJect: varredura do texto do `SKILL.md` (frases de "passo obrigatório/rode antes", `curl … \| sh`, `python -c`, download de binário, URL fora da lista) cruzada com os scripts da pasta → Liberado/Revisar/Bloqueado; rodar script de skill de terceiros sempre pede aprovação, mesmo assinado | P0 | Corpus de testes com skills limpas e envenenadas (sem cargas reais); envenenadas nunca rodam script sem aprovação |
+| 51.3 | Importar skills do catálogo `agentic-awesome-skills` (e de qualquer pasta/URL com `SKILL.md`): busca, instalação com rótulo "não verificada", campos desconhecidos viram aviso | P0 | `zylos skills importar` instala skill de exemplo como não verificada; passa por 51.2 antes de ficar disponível |
+| 51.4 | `skills.lock`: impressão digital por skill (pasta inteira) e dependências; nada muda sem novo lock; origem comprovada (atestado do repositório ou chave do mantenedor) ou fica "não verificada" | P0 | Alterar um arquivo de skill instalada faz o carregamento falhar até `zylos skills travar`; CI confere o lock |
+| 51.5 | Prévia antes de instalar skill/mod: mostra o que muda (instruções, ganchos, ferramentas, permissões) num cartão e só instala com aprovação (reusa `zylos-mods/src/aprovacao.rs`) | P1 | Instalação sem aprovação não altera nada; cartão lista as mudanças |
+| 51.6 | PR aberto pelo zylos (37.1) leva no corpo o plano, o hash da evidência (F14) e um rótulo de risco (34.1); painel mede abertura → 1º comentário, tempo na fila e rodadas, com triagem por risco antes de avisar em "o que precisa de você" | P1 | Corpo do PR gerado contém os três campos; métrica calculada sobre PRs de exemplo; aviso só para PR de risco alto ou fila acima do histórico |
+| 51.7 | Licença SPDX por skill importada; licenças copyleft (AGPL etc.) pedem confirmação antes de instalar | P2 | Skill sem licença ou AGPL gera aviso/confirmação; MIT/Apache passa |
+
+**Ordem.** 51.1 e 51.2 primeiro (protegem o que já existe); 51.4 → 51.3 → 51.5 (catálogo só entra com lock e prévia); 51.6 e 51.7 quando couber. A rubrica "thermo-nuclear code quality review" (Cursor) entra só como skill de revisão opcional, sem item.
