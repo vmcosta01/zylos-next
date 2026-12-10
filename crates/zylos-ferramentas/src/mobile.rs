@@ -1591,12 +1591,22 @@ impl Ferramenta for Tela {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
-        let tela = ap.tela(&ctx.cancelar).await?;
         let filtro = a
             .get("contendo")
             .and_then(Value::as_str)
             .map(normal)
             .filter(|s| !s.is_empty());
+        let tela = match ap.tela(&ctx.cancelar).await {
+            Ok(t) => t,
+            Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+            // Sem árvore (tela que não para de animar): com leitor, o texto vem da captura.
+            Err(e) => match ler_captura(ap.as_ref(), &ctx.cancelar).await? {
+                Some(linhas) => {
+                    return Ok(Saida::texto(tela_por_ocr(&e, &linhas, filtro.as_deref())))
+                }
+                None => return Err(e),
+            },
+        };
         let linhas: Vec<String> = tela
             .iter()
             .filter(|e| e.relevante())
@@ -1618,6 +1628,33 @@ impl Ferramenta for Tela {
         };
         Ok(Saida::texto(t))
     }
+}
+
+/// A tela lida pela captura quando a árvore não sai: uma linha por texto, com o centro para
+/// tocar por coordenada.
+fn tela_por_ocr(
+    erro: &ErroFerramenta,
+    linhas: &[localizar::LinhaLida],
+    filtro: Option<&str>,
+) -> String {
+    let lidas: Vec<String> = linhas
+        .iter()
+        .filter(|l| filtro.is_none_or(|f| normal(&l.texto).contains(f)))
+        .take(300)
+        .map(|l| {
+            let [x1, y1, x2, y2] = l.caixa;
+            format!("\"{}\" em ({}, {})", l.texto, (x1 + x2) / 2, (y1 + y2) / 2)
+        })
+        .collect();
+    let corpo = if lidas.is_empty() {
+        "(nenhum texto lido)".to_string()
+    } else {
+        lidas.join("\n")
+    };
+    format!(
+        "A árvore da tela não saiu ({erro}). Texto lido pela captura (OCR); toque por \
+         coordenada com mobile.tocar {{x, y}} e role com mobile.deslizar se faltar algo:\n{corpo}"
+    )
 }
 
 /// O aparelho do pedido: o argumento `aparelho` (serial do adb) ou o padrão do ambiente.

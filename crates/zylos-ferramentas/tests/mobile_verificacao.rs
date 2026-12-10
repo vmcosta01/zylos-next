@@ -151,3 +151,40 @@ async fn esperar_ver_diz_se_o_esperado_apareceu() {
     .await;
     assert_eq!(dados["verificacao"]["alvo_esperado_visto"], false, "{t}");
 }
+
+#[tokio::test]
+async fn sem_arvore_a_tela_vem_da_captura() {
+    let d = tempfile::tempdir().unwrap();
+    let reg = montar(d.path(), "web");
+    // Tela que não para de animar: o uiautomator não devolve a árvore.
+    std::fs::write(
+        d.path().join("tela-sem.xml"),
+        "ERROR: could not get idle state.\n",
+    )
+    .unwrap();
+    std::fs::write(d.path().join("captura-sem.png"), PNG_WEB).unwrap();
+    std::fs::write(d.path().join("atual"), "sem").unwrap();
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        ..Default::default()
+    };
+    let s = reg.chamar("mobile.tela", json!({}), &ctx).await.unwrap();
+    let t = match &s.partes[0] {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    };
+    assert!(t.contains("Texto lido pela captura (OCR)"), "{t}");
+    assert!(t.contains("\"Aceitar todos\" em (136, 1090)"), "{t}");
+
+    // Filtro que não acha nada ainda diz de onde veio a leitura.
+    let s = reg
+        .chamar("mobile.tela", json!({"contendo": "Carrinho"}), &ctx)
+        .await
+        .unwrap();
+    let t = match &s.partes[0] {
+        zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
+        _ => String::new(),
+    };
+    assert!(t.contains("(nenhum texto lido)"), "{t}");
+}

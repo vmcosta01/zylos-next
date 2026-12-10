@@ -17,7 +17,9 @@
 //!   por vírgula),
 //!   `ZYLOS_TAREFAS_MODOS` (padrão `rapido,cuidadoso`);
 //! - `ZYLOS_TETO_CUSTO_USD`: teto por execução, a preço pessimista (padrão 1,0);
-//! - `ZYLOS_TAREFAS_TETO_SEG`: tempo máximo por execução, em segundos (padrão 1200).
+//! - `ZYLOS_TAREFAS_TETO_SEG`: tempo máximo por execução, em segundos (padrão 1200);
+//! - `ZYLOS_OCR_MODELOS` (com `--features ocr`): pasta dos modelos do OCR; numa tela sem
+//!   árvore, `mobile.tela` lê a captura.
 //!
 //! Grava `evals/mobile/tarefas-resultado.json` e `.md` e imprime o Markdown. Cada execução
 //! também vai para `evals/mobile/tarefas-parcial.jsonl` assim que termina; se a rodada cair,

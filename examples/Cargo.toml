@@ -26,6 +26,10 @@ tempfile = { workspace = true }
 axum = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 
+[features]
+# 29.D4: mobile.tela lê a captura pelo OCR quando a árvore não sai (ZYLOS_OCR_MODELOS).
+ocr = ["zylos-ferramentas/ocr"]
+
 [[example]]
 name = "01_pergunta_simples"
 path = "01_pergunta_simples.rs"
