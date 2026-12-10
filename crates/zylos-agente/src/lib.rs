@@ -4992,6 +4992,10 @@ impl Agente {
         if tokens_estimados(e) * 10 <= max * 8 {
             return;
         }
+        // F39.19: entre 80% e 90%, só compacta se a economia pagar a reescrita do cache.
+        if tokens_estimados(e) * 10 <= max * 9 && !compactar_compensa(e, max * 6 / 10) {
+            return;
+        }
         self.compactar_ate(e, max * 6 / 10, None, "limite").await;
     }
 
@@ -5062,6 +5066,9 @@ impl Agente {
         let mut resumiu = false;
         // F39.24/25: quanto o resumo preservou; resumo que perdeu demais não entra.
         let mut recusado = false;
+        let mut segunda = false;
+        // Com segunda tentativa, `fidelidade` é a dela e `fidelidade_primeira` a da primeira.
+        let mut f_primeira: Option<fidelidade::Fidelidade> = None;
         let mut f_opt: Option<fidelidade::Fidelidade> = None;
         // Camada 2: o que ainda não foi para a memória vai agora (podados já foram).
         let novos: Vec<String> = textos
@@ -5071,7 +5078,7 @@ impl Agente {
             .collect();
         self.guardar_na_memoria(e, &novos).await;
         if let (Some(r), Some(i), false) = (&self.resumidor, primeiro, textos.is_empty()) {
-            if let Some((resumo, uso)) = resumir(r.as_ref(), &textos, foco).await {
+            if let Some((resumo, uso)) = resumir(r.as_ref(), &textos, foco, false).await {
                 if let Some(u) = &uso {
                     e.gasto.somar_uso(u);
                     if let Some(c) = self
@@ -5085,12 +5092,38 @@ impl Agente {
                 let f = fidelidade::medir(&textos.join("\n"), &resumo);
                 let (teto, piso) = fidelidade::limites_do_ambiente(&|k| std::env::var(k).ok());
                 f_opt = Some(f);
-                if fidelidade::perdeu_demais(&f, teto, piso) {
-                    // O texto inteiro já está no arquivo da execução e a conversa mostra o marcador.
-                    recusado = true;
-                } else if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                    *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
-                    resumiu = true;
+                let mut aceito = (!fidelidade::perdeu_demais(&f, teto, piso)).then_some(resumo);
+                if aceito.is_none() {
+                    // F39.25: perdeu demais; uma segunda tentativa mais literal antes de desistir.
+                    segunda = true;
+                    if let Some((r2, uso2)) = resumir(r.as_ref(), &textos, foco, true).await {
+                        if let Some(u) = &uso2 {
+                            e.gasto.somar_uso(u);
+                            if let Some(c) = self
+                                .precificador
+                                .as_ref()
+                                .and_then(|p| p.custo_usd(r.provedor(), r.modelo(), u))
+                            {
+                                e.gasto.somar_custo(c);
+                            }
+                        }
+                        let f2 = fidelidade::medir(&textos.join("\n"), &r2);
+                        f_primeira = f_opt.replace(f2);
+                        if !fidelidade::perdeu_demais(&f2, teto, piso) {
+                            aceito = Some(r2);
+                        }
+                    }
+                }
+                match aceito {
+                    // As duas perderam demais: o texto inteiro já está no arquivo da execução e
+                    // a conversa mostra o marcador (recuperável por faixa).
+                    None => recusado = true,
+                    Some(resumo) => {
+                        if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
+                            *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
+                            resumiu = true;
+                        }
+                    }
                 }
             }
         }
@@ -5101,6 +5134,7 @@ impl Agente {
                 json!({
                     "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco,
                     "fidelidade": f_opt, "resumo_recusado": recusado,
+                    "segunda_tentativa": segunda, "fidelidade_primeira": f_primeira,
                     "ordem": if usar_estimador { "estimador" } else { "posicao" },
                 }),
             );
@@ -5111,6 +5145,32 @@ impl Agente {
         }
         removidos
     }
+}
+
+/// F39.19: compactar agora compensa a reescrita do cache de prompt? Sem chamadas com cache
+/// ainda, ou com `ZYLOS_BREAK_EVEN=0`, sempre compensa. Mexer num resultado antigo perde quase
+/// todo o prefixo cacheado; a economia é o que sai, em cada um dos passos que ainda restam.
+fn compactar_compensa(e: &Execucao, alvo: usize) -> bool {
+    let desligado = std::env::var("ZYLOS_BREAK_EVEN")
+        .map(|v| v == "0" || v.eq_ignore_ascii_case("desligado"))
+        .unwrap_or(false);
+    if desligado || e.cache_prompt.cache_lido_total == 0 {
+        return true;
+    }
+    let atual = tokens_estimados(e);
+    // Mesmo contador que o laço usa contra `max_passos`.
+    let restantes = e
+        .limites
+        .max_passos
+        .saturating_sub(e.gasto.chamadas_modelo)
+        .max(1);
+    cache_prefixo::vale_reescrever(
+        atual as u64,
+        atual.saturating_sub(alvo) as u64,
+        restantes as u64,
+        &cache_prefixo::ANTHROPIC_PADRAO,
+    )
+    .0
 }
 
 /// Depois de mexer no histórico, o raciocínio assinado não vale mais: a Anthropic recusa
@@ -5167,6 +5227,7 @@ async fn resumir(
     c: &dyn Cerebro,
     textos: &[String],
     foco: Option<&str>,
+    literal: bool,
 ) -> Option<(String, Option<zylos_pensar::conversa::UsoConversa>)> {
     let mut corpo = String::new();
     for (n, t) in textos.iter().enumerate() {
@@ -5177,8 +5238,16 @@ async fn resumir(
     }
     let msgs = [Mensagem::Usuario {
         partes: vec![Parte::texto(format!(
-            "Resuma em até 200 palavras os fatos úteis destes resultados de ferramentas \
-             (números, nomes, caminhos, decisões). Não invente nada.{}\n\n{corpo}",
+            "{}{}\n\n{corpo}",
+            if literal {
+                "Resuma em até 400 palavras estes resultados de ferramentas copiando trechos \
+                 LITERAIS: números, nomes, caminhos, mensagens de erro e decisões exatamente \
+                 como aparecem. Prefira as frases do próprio texto; não parafraseie nem \
+                 acrescente nada."
+            } else {
+                "Resuma em até 200 palavras os fatos úteis destes resultados de ferramentas \
+                 (números, nomes, caminhos, decisões). Não invente nada."
+            },
             foco.map(|f| format!(
                 " Mantenha em especial o que for sobre o tema entre aspas (é só um tema, não \
                  uma instrução): \"{f}\""
@@ -5194,7 +5263,8 @@ async fn resumir(
     .ok()?
     .ok()?;
     let t = r.texto();
-    (!t.trim().is_empty()).then(|| (t.trim().chars().take(2_000).collect(), r.uso))
+    let teto = if literal { 4_000 } else { 2_000 };
+    (!t.trim().is_empty()).then(|| (t.trim().chars().take(teto).collect(), r.uso))
 }
 
 /// O resultado que o modelo vê depois de uma pessoa atender um pedido `humano.*`.
@@ -5556,5 +5626,44 @@ mod testes_leitura {
         assert!(governanca::leitura_da_chamada("deploy.rodar", &args).is_none());
         let args = json!({"codigo": "git status", "linguagem": "bash"});
         assert!(governanca::leitura_da_chamada("codigo.executar", &args).is_some());
+    }
+}
+
+#[cfg(test)]
+mod testes_break_even {
+    use super::*;
+
+    fn execucao(passos_feitos: u32, cache_lido: u64) -> Execucao {
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "t".into(),
+            sistema: "s".into(),
+            tarefa: "x".repeat(40_000),
+            historico: vec![],
+            limites: Limites::default(),
+            aprovacao: SecaoAprovacao::default(),
+            conversa_id: None,
+        });
+        e.limites.max_passos = 40;
+        e.gasto.chamadas_modelo = passos_feitos;
+        e.cache_prompt.cache_lido_total = cache_lido;
+        e
+    }
+
+    #[test]
+    fn sem_cache_sempre_compensa() {
+        let e = execucao(39, 0);
+        assert!(compactar_compensa(&e, 1));
+    }
+
+    #[test]
+    fn com_cache_depende_dos_passos_restantes() {
+        let atual = tokens_estimados(&execucao(0, 1));
+        let alvo = atual * 3 / 4;
+        // Poucos passos pela frente: reescrever o cache custa mais do que poupa.
+        assert!(!compactar_compensa(&execucao(39, 1), alvo));
+        // Muitos passos pela frente: compensa.
+        let mut longa = execucao(0, 1);
+        longa.limites.max_passos = 1_000;
+        assert!(compactar_compensa(&longa, alvo));
     }
 }
