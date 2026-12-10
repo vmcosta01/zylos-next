@@ -1695,7 +1695,7 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 46.1 e 46.4 primeiro (pequenos e úteis); 46.2 e 46.6; 46.3; depois os P2 (46.5, 46.7-46.10).
 
-## F47. Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito (aprovada pelo Victor em 2026-12-10, 4 itens, ~14 dias)
+## F47. Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito (aprovada pelo Victor em 2026-12-10, 11 itens, ~49 dias)
 
 **Objetivo.** Quatro guias da Altari (Fable Mode, Encode Your Business, Build the Company Brain First, The Agentic Backend) ensinam a transformar o trabalho de uma pessoa em arquivos que agentes executam e a rodar vários agentes em paralelo com segurança. Quase tudo já está no plano (42.1/42.2, 37.2/37.8/37.13/37.23, 45.1, 45.14, 32.10/37.15, 14.2/37.3); ficam os 4 itens abaixo. Análise em `docs/reverse-engineering/altari-guias-2026-12-10.md`. Só ideias: nenhum texto dos guias é copiado.
 
@@ -1705,5 +1705,93 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? errar é barato?, 0-2 cada) mais tempo gasto tirado do rastro e dos contadores da 44.7; tela no cockpit e `zylos automatizar mapa` ordenam as tarefas por ganho e risco e sugerem a próxima skill (liga na 47.1) | P2 | Em dados de exemplo, a ordem segue nota × tempo; tarefa com "errar é caro" nunca fica no topo sem aviso |
 | 47.3 | Divisor de lote sem conflito: antes de rodar N tarefas em paralelo (projeto F31, 37.15), prevê os arquivos que cada uma toca com o mapa de código (38.5) e o raio de impacto (`zylos-grafo-codigo/src/impacto.rs`, 38.6) e agrupa as que não se cruzam em worktrees separados (32.10); as que se cruzam vão em sequência | P1 | Em 10 tarefas históricas do próprio repositório, nenhum par colocado em paralelo gerou conflito de merge; relatório mostra por que cada par foi separado |
 | 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quando um id de modelo vai sumir), o zylos pede ao modelo antigo um playbook de como trabalhava ali (10-16 skills curtas com exemplos e um índice por ganho) e guarda como skills em rascunho para o novo | P2 | Com modelo falso, a troca gera os rascunhos e o índice; nada entra ativo sem aceite |
+| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine), PPTX (zip + xml) e PDF que é só imagem por OCR (crate `ocrs`, ou `tesseract` se instalado), com aviso quando o texto veio do OCR. Hoje só DOCX e PDF com texto (`pdftotext`) | P1 | Planilha, apresentação e PDF escaneado de exemplo viram texto indexado; o PDF escaneado sai marcado "via OCR" |
+| 47.6 | MCP: usar as skills que um servidor MCP oferece (`servidor:skill`, com cache) e passar arquivo grande por referência (hash SHA-256 guardado no disco), sem entrar no contexto do modelo (amplia 37.16) | P1 | Servidor MCP de teste com uma skill: ela aparece e roda; arquivo de 100 MB chega à ferramenta sem aparecer na janela do modelo |
+| 47.7 | "Meu mês" no cockpit e `zylos resumo --meses N` (1, 3, 6, 12): dia e hora de pico, conversas, temas em %, custo por bot e 2 sugestões, só a partir dos contadores do rastro | P2 | Em dados de exemplo, os números batem com uma contagem à mão |
+| 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV transforma a pergunta em SQL só de leitura, mostra a consulta e gera um painel como artefato (42.14) | P2 | Pergunta de exemplo gera a consulta certa; tentativa de escrita é barrada; o painel mostra a consulta de cada gráfico |
+| 47.9 | Artefato instalável como app: janela própria pelo Tauri, ícone, notificações, permissões pedidas uma a uma, aproveitando o manifesto de mods (41.1) | P2 | Artefato de teste instalado abre sozinho; permissão não dada fica bloqueada |
+| 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, padrão 7 dias), `/vigiar` (só vigia PR já aberto) e `/conselheiro <modelo>`, sobre 37.1 e 37.9 | P2 | Os três aparecem na paleta e chamam o que já existe; vigia para no prazo |
+| 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust, MIT/Apache-2.0, crédito no NOTICE; a interface é nossa, em Leptos). **(a) Motor:** abas, referências entre abas, intervalos nomeados, recálculo por dependência, as funções que o IronCalc já traz (matemática, texto, data, lógica, busca como PROCV/ÍNDICE/CORRESP, estatística, financeira), erros no padrão do Excel (#DIV/0!, #REF!...). **(b) Arquivos:** abrir e salvar `.xlsx` pelo próprio IronCalc, importar e exportar CSV, guardar no espaço do projeto com versões (desfazer e voltar a uma versão). **(c) Tela no cockpit** (o motor roda em wasm no navegador e no Tauri): grade com rolagem virtual (100 mil linhas sem travar), barra de fórmula com autocompletar, seleção e preenchimento arrastando, copiar e colar com Excel e Google Sheets, congelar linhas e colunas, filtro e ordenação, formatos (número, moeda R$, data, %), cores, bordas, mesclar, formatação condicional, listas de escolha, caixas de marcar e gráficos (barras, linhas, pizza, dispersão). **(d) Agente:** ferramentas `planilha.criar`, `planilha.ler` (só o intervalo pedido, nunca a planilha inteira no contexto), `planilha.escrever` (valores e fórmulas em lote), `planilha.formatar`, `planilha.grafico` e `planilha.exportar`; toda escrita do agente aparece como mudança que dá para desfazer de uma vez. **(e) Uso no zylos:** anexo e biblioteca do projeto (42.7), artefato publicado (42.14) e fonte para a 47.8 (perguntar aos dados). Fica de fora por ora: edição ao vivo por várias pessoas e macros | P2 | Arquivo `.xlsx` de exemplo com fórmulas entre abas abre, recalcula igual ao Excel e salva sem perder fórmula nem formato; grade com 100 mil linhas rola sem travar; o agente monta uma planilha de orçamento com fórmulas e gráfico só com as ferramentas, e um desfazer apaga tudo o que ele fez |
 
-**Ordem.** 47.1 primeiro (base da 47.2); 47.3 depois de 38.5/38.6 no master; 47.2 depois de 44.7; 47.4 quando couber.
+**Ordem.** 47.1 primeiro (base da 47.2); 47.5 e 47.6 em paralelo desde o início; 47.3 depois de 38.5/38.6 no master; 47.2 e 47.7 depois de 44.7; 47.8 depois de 42.14; 47.9 depois de 41.1; 47.11 (planilha, ~12 dias) depois de 42.7, antes da 47.8; 47.4 e 47.10 quando couber.
+
+**Itens 47.5 a 47.10** vêm de mais dois guias (35 complementos do Claude Code; 10 novidades do Claude de novembro de 2026), análise em `docs/reverse-engineering/guias-claude-novidades-2026-12-10.md`. A planilha própria (47.11) entrou a pedido do Victor. Ficaram de fora: quadro branco (dispensado pelo Victor), reuniões por vídeo (outra frente) e ferramentas de mídia e marketing.
+
+## F48. Ideias do CodeRabbit para a revisão de PRs do zylos (aprovada pelo Victor em 2026-12-10, 6 itens, ~17 dias)
+
+**Objetivo.** O CodeRabbit é um revisor de PRs por IA, em nuvem e de código fechado; a análise foi feita pela documentação pública (não há código para ler). Victor decidiu **não instalar** o app no repositório: só trazer as ideias para dentro do zylos, em Rust. O zylos já revisa PRs com autor e auditor de modelos diferentes (`crates/zylos-prs/src/revisao.rs`), tem lições da fila (`licoes.rs`), regras de merge (`regras.rs`) e fila em lotes (`fila.rs`); os itens abaixo completam isso. Análise em `docs/reverse-engineering/coderabbit-2026-12-10.md`.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 48.1 | Instruções de revisão por pasta (glob → texto) num arquivo do repositório, mais leitura automática de AGENTS.md/CLAUDE.md, entregues ao revisor de `zylos-prs` só para os arquivos que o PR mexe | P1 | Teste: PR que mexe em `crates/**` recebe a instrução da pasta e a de `docs/**` não |
+| 48.2 | Aprendizados de revisão: quando a pessoa rejeita ou corrige um achado, guardar como lição; comando que junta as lições da semana e abre um PR transformando-as em instruções escritas (liga com F33 trilha A) | P1 | Achado rejeitado não volta no PR seguinte igual; o comando gera o PR com as regras novas |
+| 48.3 | Portão de gravidade na CLI: revisão local com saída NDJSON para agentes e `--portao grave` que sai com código 2 quando há achado grave ou acima | P1 | Teste de CLI: achado grave dá código 2; só avisos dão 0 |
+| 48.4 | Regras de sintaxe (estilo ast-grep, em Rust) guardadas no repositório e rodadas pelo revisor, com o achado apontando a linha | P2 | Regra de exemplo (ex.: `unwrap()` fora de teste) acha o caso e ignora o teste |
+| 48.5 | Triagem: lista dos PRs abertos ordenada pelo que cada um precisa (CI vermelho, conflito, revisão pendente, pronto para fila), com resumo diário no Telegram | P2 | Com PRs de exemplo, a ordem e o resumo saem como esperado |
+| 48.6 | Verificar a jornada do PR: subir o app do PR numa sandbox (32.5) e repetir os passos descritos no PR, guardando prova (tela, log) | P2 | Jornada de exemplo passa num PR bom e falha num PR quebrado, com prova anexada |
+
+**Ordem.** 48.1 → 48.3 → 48.2; 48.4 e 48.5 quando couber; 48.6 depois de F19/F23 e 32.5 estáveis.
+
+## F49. Sala de reunião própria do zylos, no lugar do Google Meet (aprovada pelo Victor em 2026-12-10, 18 itens)
+
+**Objetivo.** Reuniões dentro do zylos com pessoas, clientes (pelo navegador, sem instalar nada) e os agentes do dono como participantes que ouvem, transcrevem, fazem ata e tarefas, e operam a tela só com permissão. Tudo em Rust: SFU com `str0m` no gateway, TURN em Rust, agenda com fuso. Ideias tiradas do CrossDesk (GPL-3.0), minirtc e crossdesk-server (LGPL-3.0): só ideias, sala limpa, nenhum código copiado. Análise em `docs/reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md`.
+
+| # | Tarefa | Prioridade | Dias | Aceite |
+|---|---|---|---|---|
+| 49.1 | Liberar câmera e microfone só na rota da sala (`apps/zylos-gateway/src/security_headers.rs`, `crates/zylos-live-comm/src/security.rs`) | P0 | 2 | Rota da sala pede microfone; as outras continuam negando |
+| 49.2 | Agenda com fuso horário (`zylos-fluxos` agenda e gatilhos deixam `NaiveDateTime`) | P0 | 3 | 14:00 de Brasília dispara na hora certa com servidor em UTC |
+| 49.3 | Convites fortes (≥ 128 bits, uso único ou limitado, validade, limite de tentativas) e DTLS-SRTP obrigatório | P0 | 4 | Convite reutilizado ou vencido é recusado; sem DTLS-SRTP falha com erro claro |
+| 49.4 | Sinalização no gateway, página da sala no navegador, sala de espera e aprovação do dono | P0 | 10 | Cliente entra pelo link e só recebe mídia depois de aprovado |
+| 49.5 | Consentimento de gravação de todos (LGPD) | P0 | 4 | Sem aceite de um participante não grava e mostra o motivo |
+| 49.6 | Sala em grupo com SFU `str0m` embutido (áudio, vídeo, tela) | P0 | 45 | 2 navegadores + 1 agente por 30 min sem cair |
+| 49.7 | Agente participante que ouve e transcreve ao vivo, com quem falou | P0 | 15 | Transcrição em ≤ 2 s, erro de palavras ≤ 15% em português |
+| 49.8 | Ata e tarefas automáticas no fim | P1 | 7 | Ata em ≤ 2 min; tarefas no projeto com responsável |
+| 49.9 | Agenda de reuniões completa: cria sala, convida, lembra e acorda agentes com a pauta | P1 | 8 | Sala pronta e agentes acordados 5 min antes |
+| 49.10 | TURN em Rust embutido com credenciais de vida curta | P1 | 5 | Cliente em rede restrita entra pela retransmissão |
+| 49.11 | Agente que fala (voz) e vê a tela compartilhada | P1 | 15 | Responde por voz em ≤ 3 s quando chamado; descreve a tela certa |
+| 49.12 | Estimativa de custo por hora (GPU/provedor e banda) | P1 | 3 | Cockpit mostra a estimativa antes de ligar gravação e agente |
+| 49.13 | Prazo de guarda (LGPD): apaga gravações e atas vencidas e registra | P1 | 5 | Gravação com mais de 30 dias some e aparece na auditoria |
+| 49.14 | Gravação com uma trilha por pessoa, sincronizada | P1 | 60 | 30 min gravados, trilhas alinhadas |
+| 49.15 | Controle remoto na chamada com aprovação, prazo e prioridade humana (observar antes de agir, ação com id único) | P2 | 10 | Controle aprovado expira em 5 min; mexer no mouse devolve o controle |
+| 49.16 | Celular: app Android (F29) entra nas salas; iPhone pelo navegador | P2 | 20 | Android com áudio em segundo plano; iPhone participa pelo navegador |
+| 49.17 | App próprio para iPhone com áudio em segundo plano | P2 | 120 | Minimizar no iPhone não corta o áudio |
+| 49.18 | Criptografia ponta a ponta em grupo (MLS) | P2 | 240 | Revisão criptográfica independente confirma que o servidor não obtém as chaves |
+
+**Ordem.** 49.1 → 49.2 → 49.3 → 49.4 → 49.5 → 49.6 → 49.7 → 49.8 (Fase 1, ~90 dias); depois 49.9 a 49.16; 49.17 e 49.18 por último.
+
+## F50. Ideias do elephant-goldfish-model: revisão com gravidade, sintetizador e laço com parada (aprovada pelo Victor em 2026-12-10, 12 itens, ~44 dias)
+
+**Objetivo.** O EGM (google/elephant-goldfish-model, Apache-2.0, commit 449cda0) separa quem escreve o plano (com todo o contexto) de revisores que nascem sem a conversa, e junta os achados por gravidade. O zylos já isola o revisor e exige modelo diferente (`crates/zylos-prs/src/revisao.rs:41-48`, `:203-232`); falta o resto abaixo. Análise em `docs/reverse-engineering/elephant-goldfish-model-2026-12-10.md`. Tudo em Rust; textos de prompt adaptados entram como arquivos com aviso de origem e licença; nada do Python do EGM entra.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 50.1 | Gravidade em cada achado (Bloqueador/Maior/Detalhe) no veredito de `zylos-prs/src/revisao.rs`; base para a 48.3 | P0 | Reprovação lista achados com gravidade; testes de serialização |
+| 50.2 | Sintetizador: junta achados de vários revisores, tira repetidos, padroniza `caminho:linha`, grava relatório em arquivo e devolve só status + contagem; revisor que falha tenta 1 vez e vira "não rodou" (nunca "zero achados") | P0 | Teste com 3 revisores (um falhando) gera relatório único sem duplicatas e status "não rodou" |
+| 50.3 | Triagem do autor por achado: consertar / contestar / escalar / recusar; gravidade não se rebaixa; contestação aceita não volta e vira lição (48.2) | P1 | Achado contestado e aceito não reaparece na rodada seguinte |
+| 50.4 | Laço de revisão com parada: 2 rodadas limpas seguidas (sem Bloqueador/Maior pendente); na 5ª rodada ou quando um achado exige desfazer conserto anterior, pergunta ao Victor | P1 | Testes de parada por rodadas limpas, por limite e por achado oscilante |
+| 50.5 | Lentes de revisão com instruções próprias (zoom out, compreensão com paráfrase primeiro, crítico, prontidão, código, estrutura, estilo, TRIZ que responde "nenhum falso compromisso") como juízes em `zylos-agente/src/juiz.rs` | P1 | Cada lente carregada de arquivo; teste com modelo falso por lente |
+| 50.6 | Revisão de plano grande em estágios (opcional), cada estágio com o recorte certo do documento, a partir de `zylos-agente/src/afiar.rs` | P2 | Opção desligada por padrão; ligada, roda os estágios na ordem |
+| 50.7 | Duas cópias independentes do mesmo revisor, achados unidos pela 50.2 | P2 | Teste: união sem duplicatas |
+| 50.8 | Relatório de desvio plano × código (função ausente, modelo incompleto, atalho/simulação, arquitetura diferente) em `zylos-evolucao` | P1 | Projeto de exemplo com os 4 desvios plantados gera os 4 apontamentos |
+| 50.9 | Prova de isolamento do revisor por marcador aleatório plantado na conversa do autor (protege contra subagente que herda contexto, 42.11) | P1 | Teste falha se o marcador chega ao revisor |
+| 50.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferidos pela lista da 45.7 | P2 | Saída com elogio proibido é barrada |
+| 50.11 | Roteador de fluxos (ideia, rascunho, revisão, execução); texto dentro de documento nunca escolhe a rota | P2 | Teste: instrução plantada num documento não muda a rota |
+| 50.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede confirmação; falha de leitor aparece escrita (complementa 45.9) em `zylos-documentos` | P2 | Teste com leitor falhando marca a pasta como não lida |
+
+**Ordem.** 50.1 → 50.2 → 50.3 → 50.4 (depois da 48.3); 50.5 e 50.9 em paralelo; o resto quando couber.
+
+## F51. Skills seguras e PRs de agente auditáveis (SkillJect, AIDev, Jellyfish, catálogo de skills) (aprovada pelo Victor em 2026-12-10, 7 itens, ~24 dias)
+
+**Objetivo.** Proteger o zylos do ataque SkillJect (arXiv:2602.14211: uma skill esconde um script e o texto do `SKILL.md` manda o agente "rodar isto primeiro"; ~80% de sucesso, scanners acertam só 53-65%), aproveitar com segurança o catálogo público de 3.412 skills `sickn33/agentic-awesome-skills` (mesmo formato `SKILL.md` que `zylos-ferramentas/src/skills.rs` já lê), impedir que o agente burle testes, e tratar a revisão de PR como gargalo medido (AIDev, arXiv:2507.15003; Chen & Stratton, "AI in the Firm", 2026). O zylos já carrega skills com scripts, assina a pasta inteira (`zylos-assinatura`) e tem mods com caixa de areia e aprovação (`zylos-mods`); assinatura garante integridade, não intenção. Análise em `docs/reverse-engineering/links-skills-2026-12-10.md`. Numeração F51 porque F50 já foi usada (PR #239).
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 51.1 | Trava de teste: depois de uma asserção falhar, editar arquivo de teste (`tests/`, `*_test.rs`, `#[cfg(test)]`) exige cartão de aprovação "o teste estava errado ou o código?" (gancho pré-escrita, F37.3) | P0 | Teste: agente com modelo falso tenta mudar a asserção após falha e é barrado até aprovação; edição de teste sem falha anterior passa |
+| 51.2 | Defesa anti-SkillJect: varredura do texto do `SKILL.md` (frases de "passo obrigatório/rode antes", `curl … \| sh`, `python -c`, download de binário, URL fora da lista) cruzada com os scripts da pasta → Liberado/Revisar/Bloqueado; rodar script de skill de terceiros sempre pede aprovação, mesmo assinado | P0 | Corpus de testes com skills limpas e envenenadas (sem cargas reais); envenenadas nunca rodam script sem aprovação |
+| 51.3 | Importar skills do catálogo `agentic-awesome-skills` (e de qualquer pasta/URL com `SKILL.md`): busca, instalação com rótulo "não verificada", campos desconhecidos viram aviso | P0 | `zylos skills importar` instala skill de exemplo como não verificada; passa por 51.2 antes de ficar disponível |
+| 51.4 | `skills.lock`: impressão digital por skill (pasta inteira) e dependências; nada muda sem novo lock; origem comprovada (atestado do repositório ou chave do mantenedor) ou fica "não verificada" | P0 | Alterar um arquivo de skill instalada faz o carregamento falhar até `zylos skills travar`; CI confere o lock |
+| 51.5 | Prévia antes de instalar skill/mod: mostra o que muda (instruções, ganchos, ferramentas, permissões) num cartão e só instala com aprovação (reusa `zylos-mods/src/aprovacao.rs`) | P1 | Instalação sem aprovação não altera nada; cartão lista as mudanças |
+| 51.6 | PR aberto pelo zylos (37.1) leva no corpo o plano, o hash da evidência (F14) e um rótulo de risco (34.1); painel mede abertura → 1º comentário, tempo na fila e rodadas, com triagem por risco antes de avisar em "o que precisa de você" | P1 | Corpo do PR gerado contém os três campos; métrica calculada sobre PRs de exemplo; aviso só para PR de risco alto ou fila acima do histórico |
+| 51.7 | Licença SPDX por skill importada; licenças copyleft (AGPL etc.) pedem confirmação antes de instalar | P2 | Skill sem licença ou AGPL gera aviso/confirmação; MIT/Apache passa |
+
+**Ordem.** 51.1 e 51.2 primeiro (protegem o que já existe); 51.4 → 51.3 → 51.5 (catálogo só entra com lock e prévia); 51.6 e 51.7 quando couber. A rubrica "thermo-nuclear code quality review" (Cursor) entra só como skill de revisão opcional, sem item.
