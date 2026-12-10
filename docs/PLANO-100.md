@@ -1694,3 +1694,16 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 **Acréscimos a itens existentes.** 43.4: `--force-with-lease`, checagem `merge-base --is-ancestor`, watchdog que mata o git no drop e `env_clear` também em `repositorio.rs` e `worktree.rs`. 14.3 e 37.3: detector que falha bloqueia tudo, modo sombra, aviso de bloqueio testado contra o próprio detector, nova checagem do texto final. 18.6: prévia de conteúdo do agente em origem própria com `CSP default-src 'none'`. 34.17: o upload retomável (TUS) cobre os anexos em pedaços; a F46 não cria protocolo próprio.
 
 **Ordem.** 46.1 e 46.4 primeiro (pequenos e úteis); 46.2 e 46.6; 46.3; depois os P2 (46.5, 46.7-46.10).
+
+## F47. Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito (aprovada pelo Victor em 2026-12-10, 4 itens, ~14 dias)
+
+**Objetivo.** Quatro guias da Altari (Fable Mode, Encode Your Business, Build the Company Brain First, The Agentic Backend) ensinam a transformar o trabalho de uma pessoa em arquivos que agentes executam e a rodar vários agentes em paralelo com segurança. Quase tudo já está no plano (42.1/42.2, 37.2/37.8/37.13/37.23, 45.1, 45.14, 32.10/37.15, 14.2/37.3); ficam os 4 itens abaixo. Análise em `docs/reverse-engineering/altari-guias-2026-12-10.md`. Só ideias: nenhum texto dos guias é copiado.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 47.1 | Entrevista de tarefa vira skill: `zylos entrevistar` e ferramenta do coordenador (`zylos-empresa`) fazem as 8 perguntas, uma por vez (gatilho, apps, entradas, passos, julgamentos, exceções, saída, o que é "pronto"), e gravam um contrato de 7 seções no formato da 45.1 como skill em rascunho no `zylos-skills`, passando pelo lint da 44.9 | P1 | Com modelo falso e respostas roteirizadas, a entrevista gera a skill com as 7 seções, o lint passa e a skill só fica ativa depois do aceite |
+| 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? errar é barato?, 0-2 cada) mais tempo gasto tirado do rastro e dos contadores da 44.7; tela no cockpit e `zylos automatizar mapa` ordenam as tarefas por ganho e risco e sugerem a próxima skill (liga na 47.1) | P2 | Em dados de exemplo, a ordem segue nota × tempo; tarefa com "errar é caro" nunca fica no topo sem aviso |
+| 47.3 | Divisor de lote sem conflito: antes de rodar N tarefas em paralelo (projeto F31, 37.15), prevê os arquivos que cada uma toca com o mapa de código (38.5) e o raio de impacto (`zylos-grafo-codigo/src/impacto.rs`, 38.6) e agrupa as que não se cruzam em worktrees separados (32.10); as que se cruzam vão em sequência | P1 | Em 10 tarefas históricas do próprio repositório, nenhum par colocado em paralelo gerou conflito de merge; relatório mostra por que cada par foi separado |
+| 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quando um id de modelo vai sumir), o zylos pede ao modelo antigo um playbook de como trabalhava ali (10-16 skills curtas com exemplos e um índice por ganho) e guarda como skills em rascunho para o novo | P2 | Com modelo falso, a troca gera os rascunhos e o índice; nada entra ativo sem aceite |
+
+**Ordem.** 47.1 primeiro (base da 47.2); 47.3 depois de 38.5/38.6 no master; 47.2 depois de 44.7; 47.4 quando couber.
