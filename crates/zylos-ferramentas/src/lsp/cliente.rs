@@ -47,11 +47,43 @@ pub struct Diagnostico {
     pub fonte: Option<String>,
 }
 
+/// Erro de um pedido ao servidor de linguagem. `codigo` é o código JSON-RPC quando o servidor
+/// respondeu com erro (ex.: -32801 ContentModified): decida por ele, não pelo texto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ErroLsp {
+    pub codigo: Option<i64>,
+    pub texto: String,
+}
+
+impl ErroLsp {
+    fn sem_codigo(texto: impl Into<String>) -> Self {
+        ErroLsp {
+            codigo: None,
+            texto: texto.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for ErroLsp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.codigo {
+            Some(c) => write!(f, "código {c}: {}", self.texto),
+            None => f.write_str(&self.texto),
+        }
+    }
+}
+
+impl From<ErroLsp> for String {
+    fn from(e: ErroLsp) -> String {
+        e.to_string()
+    }
+}
+
 /// Cliente de um servidor de linguagem já conectado.
 pub struct ClienteLsp {
     escritor: tokio::sync::Mutex<Box<dyn AsyncWrite + Unpin + Send>>,
     proximo_id: AtomicU64,
-    pendentes: Mutex<HashMap<u64, oneshot::Sender<Result<Value, String>>>>,
+    pendentes: Mutex<HashMap<u64, oneshot::Sender<Result<Value, ErroLsp>>>>,
     diagnosticos: Mutex<HashMap<String, (u64, Vec<Diagnostico>)>>,
     versoes: Mutex<HashMap<String, i64>>,
     textos: Mutex<HashMap<String, String>>,
@@ -219,9 +251,9 @@ impl ClienteLsp {
         metodo: &str,
         params: Value,
         espera: Duration,
-    ) -> Result<Value, String> {
+    ) -> Result<Value, ErroLsp> {
         if !self.vivo() {
-            return Err("o servidor de linguagem fechou".into());
+            return Err(ErroLsp::sem_codigo("o servidor de linguagem fechou"));
         }
         let id = self.novo_id();
         let (esp, rcv) = oneshot::channel();
@@ -229,17 +261,19 @@ impl ClienteLsp {
             .lock()
             .ok()
             .map(|mut p| p.insert(id, esp))
-            .ok_or("mutex travado (poisoned)")?;
+            .ok_or_else(|| ErroLsp::sem_codigo("mutex travado (poisoned)"))?;
         if let Err(e) = self.enviar_bruto(Some(id), metodo, params).await {
             self.esquecer(id);
-            return Err(e);
+            return Err(ErroLsp::sem_codigo(e));
         }
         match tokio::time::timeout(espera, rcv).await {
             Ok(Ok(r)) => r,
-            Ok(Err(_)) => Err("pedido cancelado pelo cliente".into()),
+            Ok(Err(_)) => Err(ErroLsp::sem_codigo("pedido cancelado pelo cliente")),
             Err(_) => {
                 self.esquecer(id);
-                Err("tempo esgotado esperando resposta do servidor".into())
+                Err(ErroLsp::sem_codigo(
+                    "tempo esgotado esperando resposta do servidor",
+                ))
             }
         }
     }
@@ -471,9 +505,9 @@ impl ClienteLsp {
                     let itens = r.get("items").and_then(|i| i.as_array())?;
                     return Some(self.converter_diagnosticos(chave, itens));
                 }
+                // ContentModified (-32801) e ServerCancelled (-32802): o servidor pede outra vez.
                 Err(e)
-                    if (e.starts_with("código -32801") || e.starts_with("código -32802"))
-                        && inicio.elapsed() < espera =>
+                    if matches!(e.codigo, Some(-32801 | -32802)) && inicio.elapsed() < espera =>
                 {
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
@@ -580,7 +614,7 @@ impl ClienteLsp {
         self.vivo.store(false, Ordering::SeqCst);
         if let Ok(mut p) = self.pendentes.lock() {
             for (_, s) in p.drain() {
-                let _ = s.send(Err("o servidor de linguagem fechou".into()));
+                let _ = s.send(Err(ErroLsp::sem_codigo("o servidor de linguagem fechou")));
             }
         }
         self.notificador.notify_waiters();
@@ -606,19 +640,7 @@ impl ClienteLsp {
         let id = v.get("id").and_then(|i| i.as_u64()).unwrap_or(0);
         let remetente = self.pendentes.lock().ok().and_then(|mut p| p.remove(&id));
         if let Some(esp) = remetente {
-            let resultado = if let Some(err) = v.get("error") {
-                let texto = err
-                    .get("message")
-                    .and_then(|m| m.as_str())
-                    .unwrap_or("erro do servidor");
-                Err(match err.get("code").and_then(|c| c.as_i64()) {
-                    Some(c) => format!("código {c}: {texto}"),
-                    None => texto.to_string(),
-                })
-            } else {
-                Ok(v.get("result").cloned().unwrap_or(Value::Null))
-            };
-            let _ = esp.send(resultado);
+            let _ = esp.send(resultado_da_resposta(v));
         }
     }
 
@@ -747,10 +769,43 @@ fn resposta_a_pedido(metodo: &str, params: &Value) -> Result<Value, (i64, String
     }
 }
 
+/// O resultado de uma resposta JSON-RPC: `error` vira [`ErroLsp`] com o código à parte.
+fn resultado_da_resposta(v: &Value) -> Result<Value, ErroLsp> {
+    match v.get("error") {
+        Some(err) => Err(ErroLsp {
+            codigo: err.get("code").and_then(|c| c.as_i64()),
+            texto: err
+                .get("message")
+                .and_then(|m| m.as_str())
+                .unwrap_or("erro do servidor")
+                .to_string(),
+        }),
+        None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+    }
+}
+
 #[cfg(test)]
 mod testes_pedidos {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn erro_do_servidor_guarda_o_codigo_a_parte() {
+        let e = resultado_da_resposta(
+            &json!({"id": 1, "error": {"code": -32801, "message": "content modified"}}),
+        )
+        .unwrap_err();
+        assert_eq!(e.codigo, Some(-32801));
+        assert_eq!(e.to_string(), "código -32801: content modified");
+        // Um texto que só cita o código não vira código.
+        let e = resultado_da_resposta(&json!({"id": 1, "error": {"message": "código -32801"}}))
+            .unwrap_err();
+        assert_eq!(e.codigo, None);
+        assert_eq!(
+            resultado_da_resposta(&json!({"id": 1, "result": 7})).unwrap(),
+            json!(7)
+        );
+    }
 
     #[test]
     fn configuration_com_dois_itens() {

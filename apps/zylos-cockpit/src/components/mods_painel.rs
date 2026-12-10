@@ -4,7 +4,7 @@ use leptos::prelude::*;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::gateway_http::{get_json_detalhado, post_json_detalhado};
+use crate::gateway_http::{get_json_detalhado_http, post_json_detalhado_http, ErroHttp};
 
 /// Quantas respostas de comando a tela guarda.
 const MAX_RESPOSTAS: usize = 20;
@@ -194,19 +194,16 @@ pub fn so_mods(desligados: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn eh_403(erro: &str) -> bool {
-    erro.contains("403")
-}
-
-fn mensagem_erro(erro: &str) -> String {
-    if eh_403(erro) {
+/// Texto para a tela: o 403 do gateway (decidido pelo código, não pelo texto) vira explicação.
+fn mensagem_erro(erro: ErroHttp) -> String {
+    if erro.status == Some(403) {
         crate::t!(
             "Só o dono ou um admin desta instalação vê os mods.",
             "Only the owner or an admin of this installation sees the mods."
         )
         .to_string()
     } else {
-        erro.to_string()
+        erro.texto
     }
 }
 
@@ -226,17 +223,23 @@ pub fn ConfigMods() -> impl IntoView {
         modo_seguro_armado.set(false);
         leptos::task::spawn_local(async move {
             estado.set(Some(
-                get_json_detalhado::<RespostaMods>("/api/v1/mods").await,
+                get_json_detalhado_http::<RespostaMods>("/api/v1/mods")
+                    .await
+                    .map_err(mensagem_erro),
             ));
         });
         leptos::task::spawn_local(async move {
             comandos.set(Some(
-                get_json_detalhado::<RespostaComandos>("/api/v1/mods/comandos").await,
+                get_json_detalhado_http::<RespostaComandos>("/api/v1/mods/comandos")
+                    .await
+                    .map_err(mensagem_erro),
             ));
         });
         leptos::task::spawn_local(async move {
             status.set(Some(
-                get_json_detalhado::<RespostaStatus>("/api/v1/mods/status").await,
+                get_json_detalhado_http::<RespostaStatus>("/api/v1/mods/status")
+                    .await
+                    .map_err(mensagem_erro),
             ));
         });
     };
@@ -252,14 +255,16 @@ pub fn ConfigMods() -> impl IntoView {
         };
         let corpo = CorpoNome { nome: nome.clone() };
         leptos::task::spawn_local(async move {
-            let r = post_json_detalhado::<CorpoNome, Value>(caminho, &corpo).await;
+            let r = post_json_detalhado_http::<CorpoNome, Value>(caminho, &corpo).await;
             match r {
                 Ok(_) => {
                     mensagem.set(Some(crate::t!("Feito.", "Done.").to_string()));
-                    let r2 = get_json_detalhado::<RespostaMods>("/api/v1/mods").await;
+                    let r2 = get_json_detalhado_http::<RespostaMods>("/api/v1/mods")
+                        .await
+                        .map_err(mensagem_erro);
                     estado.set(Some(r2));
                 }
-                Err(e) => mensagem.set(Some(mensagem_erro(&e))),
+                Err(e) => mensagem.set(Some(mensagem_erro(e))),
             }
         });
     };
@@ -274,7 +279,7 @@ pub fn ConfigMods() -> impl IntoView {
         modo_seguro_armado.set(false);
         let corpo = CorpoModoSeguro { ligado };
         leptos::task::spawn_local(async move {
-            match post_json_detalhado::<CorpoModoSeguro, RespostaMods>(
+            match post_json_detalhado_http::<CorpoModoSeguro, RespostaMods>(
                 "/api/v1/mods/modo-seguro",
                 &corpo,
             )
@@ -282,7 +287,7 @@ pub fn ConfigMods() -> impl IntoView {
             {
                 // A resposta só traz `modo_seguro`: recarrega a lista inteira.
                 Ok(_) => carregar(),
-                Err(e) => mensagem.set(Some(mensagem_erro(&e))),
+                Err(e) => mensagem.set(Some(mensagem_erro(e))),
             }
         });
     };
@@ -294,7 +299,7 @@ pub fn ConfigMods() -> impl IntoView {
             args,
         };
         leptos::task::spawn_local(async move {
-            match post_json_detalhado::<CorpoRodar, RespostaRodar>(
+            match post_json_detalhado_http::<CorpoRodar, RespostaRodar>(
                 "/api/v1/mods/comandos/rodar",
                 &corpo,
             )
@@ -310,7 +315,7 @@ pub fn ConfigMods() -> impl IntoView {
                     }
                     respostas_comando.set(lista);
                 }
-                Err(e) => mensagem.set(Some(mensagem_erro(&e))),
+                Err(e) => mensagem.set(Some(mensagem_erro(e))),
             }
         });
     };
@@ -328,7 +333,7 @@ pub fn ConfigMods() -> impl IntoView {
 
             {move || match estado.get() {
                 None => view! { <p>{crate::t!("Carregando…", "Loading…")}</p> }.into_any(),
-                Some(Err(e)) => view! { <p class="error-banner">{mensagem_erro(&e)}</p> }.into_any(),
+                Some(Err(e)) => view! { <p class="error-banner">{e}</p> }.into_any(),
                 Some(Ok(r)) => {
                     let r_armado = r.clone();
                     let r_mods = r.clone();
@@ -482,7 +487,7 @@ pub fn ConfigMods() -> impl IntoView {
             // --- Comandos ---
             {move || match comandos.get() {
                 None => view! { <span></span> }.into_any(),
-                Some(Err(e)) => view! { <p class="error-banner">{mensagem_erro(&e)}</p> }.into_any(),
+                Some(Err(e)) => view! { <p class="error-banner">{e}</p> }.into_any(),
                 Some(Ok(r)) => {
                     let lista = r.comandos.clone();
                     view! {
@@ -535,7 +540,7 @@ pub fn ConfigMods() -> impl IntoView {
             // --- Status ---
             {move || match status.get() {
                 None => view! { <span></span> }.into_any(),
-                Some(Err(e)) => view! { <p class="error-banner">{mensagem_erro(&e)}</p> }.into_any(),
+                Some(Err(e)) => view! { <p class="error-banner">{e}</p> }.into_any(),
                 Some(Ok(r)) => {
                     let linhas = r.status.clone();
                     view! {

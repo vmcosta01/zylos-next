@@ -56,33 +56,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
     // Fetch dados ao montar
     Effect::new(move |_| {
         spawn_local(async move {
-            state.set(TriageState::Loading);
-
-            let needs_you = fetch_needs_you().await;
-            let errors = fetch_errors().await;
-            let can_wait = fetch_can_wait().await;
-            let done = fetch_done().await;
-
-            match (needs_you, errors, can_wait, done) {
-                (Ok(ny), Ok(err), Ok(cw), Ok(dn)) => {
-                    state.set(TriageState::Loaded(TriageData {
-                        needs_you: ny,
-                        errors: err,
-                        can_wait: cw,
-                        done: dn,
-                        updated_at: js_timestamp(),
-                    }));
-                }
-                _ => {
-                    state.set(TriageState::Error(
-                        crate::t!(
-                            "Falha ao carregar dados de triagem",
-                            "Failed to load triage data"
-                        )
-                        .into(),
-                    ));
-                }
-            }
+            carregar(state).await;
         });
     });
 
@@ -93,20 +67,7 @@ pub fn TaskTriagePanel() -> impl IntoView {
                 <button
                     class="triage-refresh-btn"
                     on:click=move |_| {
-                        spawn_local(async move {
-                            state.set(TriageState::Loading);
-                            let ny = fetch_needs_you().await.unwrap_or_default();
-                            let err = fetch_errors().await.unwrap_or_default();
-                            let cw = fetch_can_wait().await.unwrap_or_default();
-                            let dn = fetch_done().await.unwrap_or_default();
-                            state.set(TriageState::Loaded(TriageData {
-                                needs_you: ny,
-                                errors: err,
-                                can_wait: cw,
-                                done: dn,
-                                updated_at: js_timestamp(),
-                            }));
-                        });
+                        spawn_local(carregar(state));
                     }
                     title={crate::t!("Atualizar", "Refresh")}
                 >
@@ -282,18 +243,31 @@ fn js_timestamp() -> String {
 
 // === Funções de fetch ===
 
+/// Carrega as quatro seções; qualquer falha aparece na tela com o motivo (antes o botão
+/// de atualizar trocava o erro por listas vazias, que pareciam "nada pendente").
+async fn carregar(state: RwSignal<TriageState>) {
+    state.set(TriageState::Loading);
+    let resultado = async {
+        Ok::<_, String>(TriageData {
+            needs_you: fetch_needs_you().await?,
+            errors: fetch_errors().await?,
+            can_wait: fetch_can_wait().await?,
+            done: fetch_done().await?,
+            updated_at: js_timestamp(),
+        })
+    }
+    .await;
+    state.set(match resultado {
+        Ok(d) => TriageState::Loaded(d),
+        Err(e) => TriageState::Error(crate::tf!(
+            "Falha ao carregar dados de triagem: {e}",
+            "Failed to load triage data: {e}"
+        )),
+    });
+}
+
 async fn fetch_needs_you() -> Result<Vec<TriageItem>, String> {
     // Approvals pendentes
-    let resp = crate::auth::authed(gloo_net::http::Request::get(&crate::gateway_http::api_url(
-        "/api/v1/aprovacoes?estado=pendente",
-    )?))
-    .send()
-    .await
-    .map_err(|e| format!("Network error: {}", e))?;
-
-    if !resp.ok() {
-        return Ok(vec![]); // Endpoint pode não existir ainda
-    }
 
     #[derive(Deserialize)]
     struct ApprovalSummary {
@@ -310,10 +284,9 @@ async fn fetch_needs_you() -> Result<Vec<TriageItem>, String> {
         approvals: Vec<ApprovalSummary>,
     }
 
-    let body: ApprovalsResp = resp
-        .json()
-        .await
-        .map_err(|e| format!("Parse error: {}", e))?;
+    // Erro HTTP aparece na tela (não vira lista vazia).
+    let body: ApprovalsResp =
+        crate::gateway_http::get_json("/api/v1/aprovacoes?estado=pendente").await?;
 
     Ok(body
         .approvals
@@ -353,26 +326,14 @@ fn failure_item(f: FailureRow) -> TriageItem {
 
 async fn fetch_errors() -> Result<Vec<TriageItem>, String> {
     // Falhas de agentes (chave, provedor, rede) que o gateway guardou.
-    let resp = crate::auth::authed(gloo_net::http::Request::get(&crate::gateway_http::api_url(
-        "/api/v1/failures?limit=50",
-    )?))
-    .send()
-    .await
-    .map_err(|e| format!("Network error: {}", e))?;
-
-    if !resp.ok() {
-        return Ok(vec![]);
-    }
 
     #[derive(Deserialize)]
     struct FailuresResp {
         failures: Vec<FailureRow>,
     }
 
-    let body: FailuresResp = resp
-        .json()
-        .await
-        .map_err(|e| format!("Parse error: {}", e))?;
+    // Erro HTTP aparece na tela (não vira lista vazia).
+    let body: FailuresResp = crate::gateway_http::get_json("/api/v1/failures?limit=50").await?;
     Ok(body.failures.into_iter().map(failure_item).collect())
 }
 
@@ -426,16 +387,6 @@ async fn fetch_can_wait() -> Result<Vec<TriageItem>, String> {
 
 async fn fetch_done() -> Result<Vec<TriageItem>, String> {
     // Pedidos que uma regra "sempre permitir" resolveu sem perguntar.
-    let resp = crate::auth::authed(gloo_net::http::Request::get(&crate::gateway_http::api_url(
-        "/api/v1/approvals/handled",
-    )?))
-    .send()
-    .await
-    .map_err(|e| format!("Network error: {}", e))?;
-
-    if !resp.ok() {
-        return Ok(vec![]);
-    }
 
     #[derive(Deserialize)]
     struct HandledResp {
@@ -450,10 +401,8 @@ async fn fetch_done() -> Result<Vec<TriageItem>, String> {
         decided_at: Option<String>,
     }
 
-    let body: HandledResp = resp
-        .json()
-        .await
-        .map_err(|e| format!("Parse error: {}", e))?;
+    // Erro HTTP aparece na tela (não vira lista vazia).
+    let body: HandledResp = crate::gateway_http::get_json("/api/v1/approvals/handled").await?;
 
     Ok(body
         .items

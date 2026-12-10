@@ -139,7 +139,9 @@ fn de_bytes(b: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-fn nome_ok(s: &str) -> Result<(), String> {
+/// Nome de coleção ou documento aceito pelo índice (quem recebe nomes de fora confere antes,
+/// para responder "pedido inválido" sem olhar o texto do erro).
+pub fn nome_ok(s: &str) -> Result<(), String> {
     let ok = !s.trim().is_empty() && s.len() <= 200 && !s.chars().any(char::is_control);
     if ok {
         Ok(())

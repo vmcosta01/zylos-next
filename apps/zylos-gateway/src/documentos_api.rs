@@ -147,25 +147,24 @@ fn indisponivel(m: String) -> Response {
     )
 }
 
-/// Erros do índice: nomes ruins e troca de modelo são do pedido; o resto é do servidor.
+/// Erro do índice: é do servidor. Nome ruim é conferido antes com [`zylos_rag::nome_ok`]
+/// ([`nome_ruim`]); a troca de modelo o índice resolve sozinho, refazendo os vetores.
 fn do_indice(m: String) -> Response {
-    if m.contains("reindexe") {
-        problema_simples(
-            StatusCode::CONFLICT,
-            "modelo-diferente",
-            "Modelo diferente",
-            m,
-        )
-    } else if m.contains("nome") {
-        invalido(m)
-    } else {
-        problema_simples(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "erro-indice",
-            "Não deu",
-            m,
-        )
-    }
+    problema_simples(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "erro-indice",
+        "Não deu",
+        m,
+    )
+}
+
+/// Confere os nomes vindos do pedido antes de mexer no índice: nome ruim é pedido inválido.
+fn nome_ruim(nomes: &[&str]) -> Option<Response> {
+    nomes.iter().find_map(|n| {
+        zylos_rag::nome_ok(n)
+            .err()
+            .map(|e| invalido(format!("{e}: {n:?}")))
+    })
 }
 
 fn nao_achou(col: &str) -> Response {
@@ -279,6 +278,9 @@ async fn post_documento(
             "Documento grande demais",
             format!("o limite é {} MB", MAX_DOCUMENTO / 1024 / 1024),
         );
+    }
+    if let Some(r) = nome_ruim(&[&col, &d.nome]) {
+        return r;
     }
     let texto = match zylos_rag::formatos::ler(&d.nome, &bytes) {
         Ok(t) => t,
@@ -410,6 +412,9 @@ async fn post_importar_rastreio(
             format!("não há rastreamento {}", p.crawl_id),
         );
     }
+    if let Some(r) = nome_ruim(&[&col]) {
+        return r;
+    }
     let i = indice!(st, quem);
     let mut feitos = 0usize;
     let mut iguais = 0usize;
@@ -430,9 +435,6 @@ async fn post_importar_rastreio(
             Err(e) => {
                 if erros.len() < 20 {
                     erros.push(format!("{}: {e}", pg.url));
-                }
-                if e.contains("reindexe") {
-                    return do_indice(e);
                 }
             }
         }
