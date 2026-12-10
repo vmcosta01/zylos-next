@@ -345,11 +345,14 @@ impl Ferramenta for SalvarPrograma {
     }
 }
 
-/// O código de uma skill de programa: (linguagem, código). Procura em `raizes`.
-pub fn programa_da_skill(raizes: &[PathBuf], nome: &str) -> Result<(String, String), String> {
-    let skill = crate::skills::descobrir(raizes, None)
-        .into_iter()
-        .find(|s| s.nome == nome)
+/// O código de uma skill de programa: (linguagem, código). Procura em `raizes`, só entre
+/// as skills que o `inquilino` enxerga (ver [`crate::skills::descobrir`]).
+pub fn programa_da_skill(
+    raizes: &[PathBuf],
+    nome: &str,
+    inquilino: Option<&str>,
+) -> Result<(String, String), String> {
+    let skill = crate::skills::achar(raizes, nome, inquilino)
         .ok_or_else(|| format!("skill {nome} não encontrada"))?;
     for (arq, l) in [(ARQUIVO_JS, "javascript"), (ARQUIVO_PY, "python")] {
         if let Ok(c) = std::fs::read_to_string(skill.pasta.join(arq)) {
@@ -384,12 +387,12 @@ mod tests {
                        "codigo": "return entrada.ids.length;", "entrada": {"ids": [1, 2]}});
         t.executar(a.clone(), &Contexto::default()).await.unwrap();
         assert!(t.executar(a, &Contexto::default()).await.is_err());
-        let (l, c) = programa_da_skill(&[d.path().to_path_buf()], "soma-precos").unwrap();
+        let (l, c) = programa_da_skill(&[d.path().to_path_buf()], "soma-precos", None).unwrap();
         assert_eq!(
             (l.as_str(), c.as_str()),
             ("javascript", "return entrada.ids.length;")
         );
-        assert!(programa_da_skill(&[d.path().to_path_buf()], "outra").is_err());
+        assert!(programa_da_skill(&[d.path().to_path_buf()], "outra", None).is_err());
         assert_eq!(
             com_entrada("javascript", "x", &json!({"a": 1})),
             "const entrada = {\"a\":1};\nx"

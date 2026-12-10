@@ -287,7 +287,12 @@ pub fn descobrir(raizes: &[PathBuf], inquilino: Option<&str>) -> Vec<Skill> {
                 true
             })
             .collect();
-        pastas.sort();
+        // A subpasta do próprio inquilino vem antes: a versão dele (ex.: melhoria de uma
+        // skill global) vence a global de mesmo nome.
+        pastas.sort_by_key(|p| {
+            let do_tenant = tenant.is_some() && p.file_name().and_then(|n| n.to_str()) == tenant;
+            (!do_tenant, p.clone())
+        });
         for p in pastas {
             let achadas = match ler_skill(&p) {
                 Some(s) => vec![s],
@@ -718,6 +723,8 @@ fn escrever_rascunho(
             || caminho.contains("..")
             || caminho.starts_with('/')
             || caminho.contains('\\')
+            || caminho.contains(':')
+            || caminho.contains('\0')
         {
             return Err(ErroFerramenta::ArgumentosInvalidos(format!(
                 "caminho de anexo inválido: '{caminho}'"
@@ -751,6 +758,11 @@ fn escrever_rascunho(
 
     let inquilino = inquilino_do(ctx);
     let pasta = pasta_rascunhos(raizes, &inquilino)?.join(nome);
+    // Propor de novo substitui o rascunho inteiro: anexos antigos não vão junto na publicação.
+    if pasta.exists() {
+        std::fs::remove_dir_all(&pasta)
+            .map_err(|e| ErroFerramenta::falhou(format!("não limpei o rascunho anterior: {e}")))?;
+    }
     std::fs::create_dir_all(&pasta)
         .map_err(|e| ErroFerramenta::falhou(format!("não criei a pasta do rascunho: {e}")))?;
 
@@ -946,6 +958,11 @@ fn executar_publicar(
         )));
     }
 
+    // Nova versão substitui a anterior inteira: arquivos que sumiram não ficam órfãos.
+    if destino.exists() {
+        std::fs::remove_dir_all(&destino)
+            .map_err(|e| ErroFerramenta::falhou(format!("não removi a versão anterior: {e}")))?;
+    }
     // Copia tudo exceto o meta.
     std::fs::create_dir_all(&destino)
         .map_err(|e| ErroFerramenta::falhou(format!("não criei a pasta da skill: {e}")))?;
@@ -1393,15 +1410,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bot_sem_ferramenta_nao_consegue_propor() {
-        // Se o bot não tem skills.propor na lista de permitidas, o gateway nem
-        // registra a ferramenta. Aqui simulamos: sem a ferramenta no vetor, não
-        // há como chamar.
-        let fs: Vec<Arc<dyn Ferramenta>> = vec![];
-        assert!(fs.iter().all(|f| f.perfil().nome != "skills.propor"));
-    }
-
-    #[tokio::test]
     async fn publicar_tem_aprovacao_obrigatoria() {
         let fs = ferramentas(vec![PathBuf::from("/tmp/x")]);
         let pub_f = fs
@@ -1483,6 +1491,78 @@ mod tests {
         // A vê.
         let s = listar.executar(json!({}), &ctx_a).await.unwrap();
         assert!(texto(&s).contains("privada"));
+    }
+
+    #[test]
+    fn versao_do_inquilino_vence_a_global_de_mesmo_nome() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().to_path_buf();
+        for (pasta, desc) in [
+            (r.join("x"), "global"),
+            (r.join("tenant-a").join("x"), "do a"),
+        ] {
+            std::fs::create_dir_all(&pasta).unwrap();
+            std::fs::write(
+                pasta.join("SKILL.md"),
+                format!("---\nname: x\ndescription: {desc}\n---\n\ncorpo"),
+            )
+            .unwrap();
+        }
+        let raizes = vec![r];
+        assert_eq!(
+            achar(&raizes, "x", Some("tenant-a")).unwrap().descricao,
+            "do a"
+        );
+        assert_eq!(
+            achar(&raizes, "x", Some("tenant-b")).unwrap().descricao,
+            "global"
+        );
+    }
+
+    #[tokio::test]
+    async fn propor_de_novo_descarta_anexos_antigos() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("tenant-a", "u1");
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        let com_anexo = json!({"nome": "n", "descricao": "d", "instrucoes": "# n",
+            "arquivos": [{"caminho": "velho.txt", "conteudo": "x"}]});
+        propor.executar(com_anexo, &ctx).await.unwrap();
+        propor
+            .executar(
+                json!({"nome": "n", "descricao": "d", "instrucoes": "# n"}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let sobrou = walkdir::WalkDir::new(&r)
+            .into_iter()
+            .flatten()
+            .any(|e| e.file_name() == "velho.txt");
+        assert!(!sobrou, "anexo da proposta anterior ficou no rascunho");
+    }
+
+    #[test]
+    fn anexo_com_dois_pontos_e_recusado() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        let ctx = ctx_com("tenant-a", "u1");
+        let e = escrever_rascunho(
+            &[r],
+            &ctx,
+            "n",
+            "d",
+            "# n",
+            &[("C:/fora.txt".to_string(), "x".to_string())],
+            None,
+        )
+        .unwrap_err();
+        assert!(format!("{e:?}").contains("inválido"));
     }
 
     // -----------------------------------------------------------------------

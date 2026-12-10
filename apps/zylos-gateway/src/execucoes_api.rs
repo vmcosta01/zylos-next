@@ -43,7 +43,8 @@ use zylos_pensar::{Config, ErroPensar, LIMITE_PERGUNTA};
 /// aviso e segue só com a ALMA.
 struct FonteMemoriaGateway {
     grafo: Arc<ContextGraph>,
-    personalities: Arc<crate::personalities_api::PersonalitiesHandleInner>,
+    /// `None` sem o módulo de perfis: os fatos entram mesmo assim, só o perfil fica de fora.
+    personalities: Option<Arc<crate::personalities_api::PersonalitiesHandleInner>>,
 }
 
 #[async_trait::async_trait]
@@ -118,7 +119,10 @@ impl FonteMemoria for FonteMemoriaGateway {
             "local" | "" => usuario.to_string(),
             t => format!("t:{}/{}", t.escape_default(), usuario),
         };
-        let reg = &self.personalities.registry;
+        let Some(pers) = &self.personalities else {
+            return Ok(None);
+        };
+        let reg = &pers.registry;
         match reg.get_by_slug(&slug).await {
             Ok(Some(p)) => {
                 let mut partes = Vec::new();
@@ -2171,14 +2175,13 @@ where
             if fim.estado.terminou() {
                 let outcome = match fim.estado {
                     EstadoExecucao::Concluida => "ok".to_string(),
-                    EstadoExecucao::Falhou => {
-                        let msg = fim.erro.as_deref().unwrap_or("");
-                        if msg.contains("cota") || msg.contains("limite") || msg.contains("teto") {
-                            "orcamento_atingido".to_string()
-                        } else {
-                            "falhou".to_string()
-                        }
+                    // Pelo motivo tipado: "limite de passos/tempo" não é orçamento.
+                    EstadoExecucao::Falhou
+                        if fim.motivo_fim == Some(zylos_agente::MotivoFim::Orcamento) =>
+                    {
+                        "orcamento_atingido".to_string()
                     }
+                    EstadoExecucao::Falhou => "falhou".to_string(),
                     EstadoExecucao::Cancelada => "cancelado".to_string(),
                     _ => "desconhecido".to_string(),
                 };
@@ -2677,11 +2680,11 @@ pub(crate) async fn iniciar_ajustado(
     // fonte disponível, monta ALMA + bloco delimitado; senão, só ALMA (comportamento anterior).
     // Conversa temporária (F37.26) não lê a memória.
     let mut sistema = if m.pronto.bot.agente.memoria_prompt.ativo && !pedido.escolha.temporaria {
-        match (&st.memoria_grafo, &st.personalities) {
-            (Some(grafo), Some(pers)) => {
+        match &st.memoria_grafo {
+            Some(grafo) => {
                 let fonte = FonteMemoriaGateway {
                     grafo: grafo.clone(),
-                    personalities: pers.clone(),
+                    personalities: st.personalities.clone(),
                 };
                 zylos_pensar::memoria_prompt::montar(
                     &m.pronto.bot.alma,
@@ -4535,7 +4538,7 @@ mod tests {
             Arc::new(crate::personalities_api::PersonalitiesHandleInner { registry: reg });
         let fonte = FonteMemoriaGateway {
             grafo: grafo.clone(),
-            personalities,
+            personalities: Some(personalities),
         };
         (fonte, grafo)
     }
@@ -4629,7 +4632,7 @@ mod tests {
         use zylos_personalities::{Division, PersonalityProfile};
 
         let (fonte, _grafo) = fonte_com_grafo_em_memoria().await;
-        let reg = &fonte.personalities.registry;
+        let reg = &fonte.personalities.as_ref().unwrap().registry;
 
         // Mesmo slug de usuário em dois tenants diferentes → slugs distintos no banco.
         let mut p_acme = PersonalityProfile::new("t:acme/carlos", "Carlos ACME", Division::Custom);

@@ -3757,8 +3757,12 @@ impl Agente {
         let a = &c.argumentos;
         let (linguagem, codigo) = match a["skill"].as_str().filter(|s| !s.is_empty()) {
             Some(nome) => {
-                let (l, cod) = zylos_ferramentas::programa::programa_da_skill(&p.skills(), nome)
-                    .map_err(ErroFerramenta::falhou)?;
+                let (l, cod) = zylos_ferramentas::programa::programa_da_skill(
+                    &p.skills(),
+                    nome,
+                    Some(ctx.tenant.as_deref().unwrap_or("local")),
+                )
+                .map_err(ErroFerramenta::falhou)?;
                 (
                     a["linguagem"].as_str().map(str::to_string).unwrap_or(l),
                     cod,

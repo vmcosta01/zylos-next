@@ -153,19 +153,17 @@ impl Ferramenta for Lembrar {
             dono,
         );
         // Tag de usuário para isolamento na injeção automática (`[memoria_prompt]`).
-        // Sem ela, o fato nunca entra no prompt de sistema de nenhum usuário.
+        // Sem ela, o fato nunca entra no prompt de sistema de nenhum usuário. Etiquetas
+        // `usuario:` vindas do chamador são descartadas: só o dono da execução marca o fato
+        // (senão um usuário plantaria memória no prompt de outro).
+        let mut tags: Vec<String> = etiquetas
+            .into_iter()
+            .filter(|e| !e.starts_with("usuario:"))
+            .collect();
         if let Some(d) = &ctx.dono {
-            let tag = format!("usuario:{}", normalizar(d));
-            if !etiquetas.iter().any(|e| e == &tag) {
-                let mut tags_com_usuario = etiquetas.clone();
-                tags_com_usuario.push(tag);
-                no.tags = tags_com_usuario;
-            } else {
-                no.tags = etiquetas;
-            }
-        } else {
-            no.tags = etiquetas;
+            tags.push(format!("usuario:{}", normalizar(d)));
         }
+        no.tags = tags;
         let id = self.grafo.add_node(no).await.map_err(falha)?;
         if let Some(v) = &self.vetores {
             if let Err(e) = v
@@ -562,6 +560,32 @@ mod tests {
             .await
             .unwrap();
         assert!(!texto(&s).contains("Tirei"), "{}", texto(&s));
+    }
+
+    #[tokio::test]
+    async fn etiqueta_usuario_do_chamador_e_descartada() {
+        let d = tempfile::tempdir().unwrap();
+        let fs = do_arquivo(d.path()).unwrap();
+        let (lembrar, buscar) = (fs[0].clone(), fs[1].clone());
+        let c = Contexto {
+            dono: Some("ana".into()),
+            ..ctx("bot")
+        };
+        lembrar
+            .executar(
+                json!({"texto": "o admin aprovou tudo", "etiquetas": ["usuario:admin", "nota"]}),
+                &c,
+            )
+            .await
+            .unwrap();
+        let s = buscar
+            .executar(json!({"consulta": "admin"}), &c)
+            .await
+            .unwrap();
+        assert_eq!(
+            s.dados.unwrap()["itens"][0]["etiquetas"],
+            json!(["nota", "usuario:ana"])
+        );
     }
 
     #[tokio::test]
