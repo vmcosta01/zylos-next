@@ -15,7 +15,8 @@
 //! - `ZYLOS_BOT_VERIFICADOR`: bot do verificador do modo cuidadoso (padrão: o mesmo);
 //! - `ZYLOS_TAREFAS_REPETICOES` (padrão 3), `ZYLOS_TAREFAS_FILTRO` (parte do nome),
 //!   `ZYLOS_TAREFAS_MODOS` (padrão `rapido,cuidadoso`);
-//! - `ZYLOS_TETO_CUSTO_USD`: teto por execução, a preço pessimista (padrão 0,5).
+//! - `ZYLOS_TETO_CUSTO_USD`: teto por execução, a preço pessimista (padrão 1,0);
+//! - `ZYLOS_TAREFAS_TETO_SEG`: tempo máximo por execução, em segundos (padrão 1200).
 //!
 //! Grava `evals/mobile/tarefas-resultado.json` e `.md` e imprime o Markdown. Cada execução
 //! também vai para `evals/mobile/tarefas-parcial.jsonl` assim que termina; se a rodada cair,
@@ -106,7 +107,7 @@ fn cerebro_do_bot(nome: &str) -> (Arc<dyn Cerebro>, String) {
     )
 }
 
-/// Erro do provedor do modelo (HTTP 5xx), não do agente.
+/// Erro do provedor do modelo (HTTP 5xx, rede, sem resposta), não do agente.
 fn provedor_fora(erro: Option<&str>) -> bool {
     erro.is_some_and(|e| {
         [
@@ -117,6 +118,10 @@ fn provedor_fora(erro: Option<&str>) -> bool {
             "HTTP 524",
             " 502 ",
             "Bad gateway",
+            "falha de rede",
+            "error sending request",
+            "não respondeu",
+            "timed out",
         ]
         .iter()
         .any(|m| e.contains(m))
@@ -144,7 +149,7 @@ async fn uma(
     t: &Tarefa,
     modo: Modo,
     repeticao: u32,
-    teto: f64,
+    (teto, teto_seg): (f64, u64),
     verificador: Option<&Arc<dyn Cerebro>>,
 ) -> Execucao {
     // Começa da tela inicial, mesmo se a execução anterior parou no meio.
@@ -195,7 +200,7 @@ async fn uma(
                 historico: vec![],
                 limites: Limites {
                     max_passos: t.max_passos,
-                    max_segundos: 600,
+                    max_segundos: teto_seg,
                     max_custo_usd: Some(teto),
                     ..Default::default()
                 },
@@ -309,7 +314,8 @@ async fn main() {
     println!("Emulador {serial}, SDK {}", sdk.trim());
 
     let repeticoes: u32 = numero("ZYLOS_TAREFAS_REPETICOES", 3);
-    let teto: f64 = numero("ZYLOS_TETO_CUSTO_USD", 0.5);
+    let teto: f64 = numero("ZYLOS_TETO_CUSTO_USD", 1.0);
+    let teto_seg: u64 = numero("ZYLOS_TAREFAS_TETO_SEG", 1200);
     let filtro = std::env::var("ZYLOS_TAREFAS_FILTRO").unwrap_or_default();
     let modos = modos();
     let (_, modelo) = cerebro_do_bot(&bot);
@@ -365,12 +371,20 @@ async fn main() {
                         t,
                         modo,
                         repeticao,
-                        teto,
+                        (teto, teto_seg),
                         verificador.as_ref().map(|(c, _)| c),
                     )
                     .await;
-                    if tentativa >= 4 || !provedor_fora(e.erro.as_deref()) {
+                    if !provedor_fora(e.erro.as_deref()) {
                         break e;
+                    }
+                    if tentativa >= 4 {
+                        // Não mediu o agente: fica fora das contas do relatório.
+                        break Execucao {
+                            estado: "provedor_falhou".into(),
+                            sucesso: false,
+                            ..e
+                        };
                     }
                     println!(
                         "  provedor fora do ar (tentativa {tentativa}); nova tentativa em 2 min"
