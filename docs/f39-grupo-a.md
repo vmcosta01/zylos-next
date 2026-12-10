@@ -19,5 +19,7 @@ auditado no fim (Fable 5.2).
 | F39.22 | Bateria adversarial do CCR: 9 casos em 6 categorias (semântico, contorno, dados enganosos, injeção, corrida, memória). Falso negativo falha; falso positivo é aceito. Resultado com severidade, gravado em `ccr-adversarial.json`. | `zylos-agente/tests/ccr_adversarial.rs` | `ZYLOS_NOTURNO_EXECUCOES` (pasta do relatório) |
 | F39.41 | Política de retenção por ferramenta: `compactar` (CCR), `cortar` ou `integral`, com teto duro de 200 mil caracteres que vale sempre. Nome exato vence prefixo; o prefixo mais longo vence. Regra inválida volta ao padrão. | `zylos-agente/src/retencao.rs`, laço (`corte_de`) | `ZYLOS_RETENCAO`, ex.: `web.*=cortar:8000,arquivos.ler=integral` |
 
-Ficam para depois: F39.25 (em boa parte coberto: um resumo recusado deixa o texto arquivado e recuperável)
-e o break-even da reescrita no passo de compactação.
+| F39.25 | Quando o resumo da compactação perde demais, o zylos pede uma segunda versão mais literal (copia números, nomes, caminhos e erros) antes de desistir; se ela também perder, o texto inteiro segue arquivado e recuperável. O passo registra `segunda_tentativa`. | `zylos-agente/src/lib.rs` (`compactar_ate`, `resumir`) | os mesmos limites da F39.24 |
+| F39.19 (break-even) | Entre 80% e 90% do limite de contexto, a compactação só roda se a economia nos passos que restam pagar a reescrita do cache de prompt (`vale_reescrever`). Acima de 90% compacta sempre. | `zylos-agente/src/lib.rs` (`compactar_compensa`) | `ZYLOS_BREAK_EVEN=0` desliga |
+
+Fica para depois: a medição numa execução real (precisa do PC do Victor).
