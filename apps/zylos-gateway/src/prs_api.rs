@@ -54,6 +54,26 @@ fn segredo_janela() -> Option<&'static str> {
     SEGREDO_JANELA.get().and_then(|s| s.as_deref())
 }
 
+/// Forja e clone da fila de PRs, para a trilha D abrir PRs. `None` se a fila não está
+/// configurada (`<dados>/prs/config.json`); `Some(Err)` se está mas falta token ou o arquivo é inválido.
+pub fn forja_e_git() -> Option<Result<(zylos_prs::forja::Github, zylos_prs::git::GitLocal), String>>
+{
+    let g = do_ambiente()?;
+    let cfg = match arquivo::ler(&g.pasta) {
+        Ok(c) => c,
+        Err(e) => return Some(Err(e)),
+    };
+    let token = match arquivo::token(&|k| std::env::var(k).ok()) {
+        Some(t) => t,
+        None => {
+            return Some(Err(
+                "defina ZYLOS_GITHUB_TOKEN com um token do GitHub".to_string()
+            ))
+        }
+    };
+    Some(arquivo::montar(&cfg, &g.pasta, &token))
+}
+
 /// A fila ligada: onde ficam config, estado e clone.
 pub struct PrsGateway {
     pasta: PathBuf,

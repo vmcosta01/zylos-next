@@ -447,6 +447,97 @@ impl GitLocal {
         Ok(ramo)
     }
 
+    /// `true` se o ramo existe no remoto (depois de `buscar`).
+    pub fn ramo_existe(&self, ramo: &str) -> Result<bool, ErroGit> {
+        self.buscar()?;
+        Ok(self
+            .git(&["rev-parse", "--verify", "--quiet", &self.ref_remota(ramo)])
+            .is_ok())
+    }
+
+    /// Publica um ramo novo a partir do master remoto com os arquivos dados (caminho relativo à
+    /// raiz do repositório, conteúdo) num único commit com `mensagem`, e envia (push normal,
+    /// nunca forçado). Recusa caminho absoluto, com `..`, vazio, ou dentro de `.git`. Recusa se o
+    /// ramo já existir no remoto (não sobrescreve trabalho de ninguém). Devolve o sha do commit.
+    pub fn publicar_ramo(
+        &self,
+        ramo: &str,
+        arquivos: &[(String, String)],
+        mensagem: &str,
+    ) -> Result<String, ErroGit> {
+        if ramo.is_empty()
+            || ramo.starts_with('-')
+            || self.git(&["check-ref-format", "--branch", ramo]).is_err()
+        {
+            return Err(ErroGit::Falhou {
+                args: "publicar_ramo".into(),
+                saida: format!("nome de ramo inválido: `{ramo}`"),
+            });
+        }
+        if arquivos.is_empty() {
+            return Err(ErroGit::Falhou {
+                args: "publicar_ramo".into(),
+                saida: "lista de arquivos vazia: nada para publicar".into(),
+            });
+        }
+        for (caminho, _) in arquivos {
+            let recusado = !caminho_relativo_seguro(caminho);
+            if recusado {
+                return Err(ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: format!(
+                        "caminho recusado: `{caminho}` não é um caminho relativo seguro"
+                    ),
+                });
+            }
+        }
+        self.buscar()?;
+        if self
+            .git(&["rev-parse", "--verify", "--quiet", &self.ref_remota(ramo)])
+            .is_ok()
+        {
+            return Err(ErroGit::Falhou {
+                args: "publicar_ramo".into(),
+                saida: format!("o ramo `{ramo}` já existe no remoto; não vou sobrescrevê-lo"),
+            });
+        }
+        let principal = self.ref_remota(&self.principal);
+        self.preparar(&principal)?;
+        for (caminho, conteudo) in arquivos {
+            let mut prefixo = String::new();
+            for parte in caminho.split('/') {
+                if !prefixo.is_empty() {
+                    prefixo.push('/');
+                }
+                prefixo.push_str(parte);
+                let alvo = self.pasta_trabalho().join(&prefixo);
+                if let Ok(meta) = std::fs::symlink_metadata(&alvo) {
+                    if meta.file_type().is_symlink() {
+                        return Err(ErroGit::Falhou {
+                            args: "publicar_ramo".into(),
+                            saida: format!(
+                                "caminho recusado: `{caminho}` passa por um link simbólico"
+                            ),
+                        });
+                    }
+                }
+            }
+            let destino = self.pasta_trabalho().join(caminho);
+            if let Some(pai) = destino.parent() {
+                std::fs::create_dir_all(pai)
+                    .map_err(|e| ErroGit::Io(format!("criar pasta {}", pai.display()), e))?;
+            }
+            std::fs::write(&destino, conteudo)
+                .map_err(|e| ErroGit::Io(format!("gravar {}", destino.display()), e))?;
+            let rel = caminho.as_str();
+            self.wt(&["add", "--", rel])?;
+        }
+        self.wt(&["commit", "-q", "-m", mensagem])?;
+        let destino = format!("HEAD:refs/heads/{ramo}");
+        self.wt(&["push", "--quiet", &self.remoto, &destino])?;
+        Ok(self.wt(&["rev-parse", "HEAD"])?.trim().to_string())
+    }
+
     /// Como `git_em` no clone, mas devolve (código de saída, stdout) sem tratar código
     /// diferente de zero como erro. Só falha se o git não rodar.
     fn git_bruto(&self, args: &[&str]) -> Result<(i32, String), ErroGit> {
@@ -532,6 +623,21 @@ const TETO_TRECHOS: usize = 12000;
 /// Só os blocos de conflito (`<<<<<<<` até `>>>>>>>`, inclusive) com `contexto` linhas antes e
 /// depois. Blocos cujos contextos se sobrepõem ou encostam viram um trecho só (sem repetir
 /// linhas); trechos separados ficam divididos por uma linha `...`. Sem marcadores: vazio.
+/// Caminho relativo à raiz do repositório que pode ser gravado: sem `..`, `.`, partes vazias,
+/// `.git` (em qualquer caixa), raiz absoluta ou letra de unidade. Aceita `/` ou `\\`.
+fn caminho_relativo_seguro(caminho: &str) -> bool {
+    let c = caminho.replace('\\', "/");
+    !c.is_empty()
+        && !c.starts_with('/')
+        && !c.contains(':')
+        && c.split('/').all(|parte| {
+            !parte.is_empty()
+                && parte != "."
+                && parte != ".."
+                && !parte.eq_ignore_ascii_case(".git")
+        })
+}
+
 fn blocos_com_contexto(texto: &str, contexto: usize) -> String {
     let linhas: Vec<&str> = texto.lines().collect();
     let mut trechos: Vec<(usize, usize)> = Vec::new();
@@ -858,5 +964,208 @@ mod testes_trechos {
         // A pasta continua no master, sem marcadores.
         let disco = std::fs::read_to_string(r.join("a.txt")).expect("ler");
         assert!(!disco.contains("<<<<<<<"));
+    }
+}
+
+#[cfg(test)]
+mod testes_publicar {
+    use super::*;
+
+    /// Como `git_teste` dos outros testes: roda git em `dir` e devolve (código, stdout).
+    fn git_t(dir: &Path, args: &[&str]) -> (i32, String) {
+        let s = Command::new("git")
+            .current_dir(dir)
+            .args([
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .output()
+            .expect("git não rodou");
+        (
+            s.status.code().unwrap_or(-1),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&s.stdout),
+                String::from_utf8_lossy(&s.stderr)
+            ),
+        )
+    }
+
+    /// Monta remoto bare + clone de trabalho (com commit no master) + clone dedicado da fila.
+    fn montar() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let base = dir.path();
+        let bare = base.join("remoto.git");
+        let trabalho = base.join("trabalho");
+        let clone = base.join("fila");
+        let (c1, _) = git_t(
+            base,
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "master",
+                &bare.to_string_lossy(),
+            ],
+        );
+        let bare_str = bare.to_string_lossy().to_string();
+        assert_eq!(c1, 0, "bare: {bare_str}");
+        let (c2, o2) = git_t(
+            base,
+            &["clone", "-q", &bare_str, &trabalho.to_string_lossy()],
+        );
+        assert_eq!(c2, 0, "clone: {o2}");
+        std::fs::write(trabalho.join("inicial.txt"), "base\n").expect("escrever");
+        git_t(&trabalho, &["add", "--", "inicial.txt"]);
+        let (c3, o3) = git_t(&trabalho, &["commit", "-q", "-m", "inicial"]);
+        assert_eq!(c3, 0, "commit: {o3}");
+        let (c4, o4) = git_t(&trabalho, &["push", "-q", "origin", "master"]);
+        assert_eq!(c4, 0, "push: {o4}");
+        let (c5, o5) = git_t(base, &["clone", "-q", &bare_str, &clone.to_string_lossy()]);
+        assert_eq!(c5, 0, "clone fila: {o5}");
+        (dir, bare, trabalho, clone)
+    }
+
+    fn g(bare: &Path, args: &[&str]) -> (i32, String) {
+        let mut a = vec!["--git-dir".to_string(), bare.to_string_lossy().to_string()];
+        a.extend(args.iter().map(|s| s.to_string()));
+        let refs: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
+        git_t(Path::new("."), &refs)
+    }
+
+    #[test]
+    fn cria_ramo_no_remoto_com_arquivo_e_mensagem() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        let arquivos = vec![
+            ("docs/leia-me.md".to_string(), "# olá\n".to_string()),
+            ("codigo.rs".to_string(), "fn main() {}\n".to_string()),
+        ];
+        let sha = gl
+            .publicar_ramo("zylos/fix-1", &arquivos, "corrige a coisa")
+            .expect("publicar_ramo falhou");
+        assert_eq!(sha.len(), 40);
+        let (c, saida) = g(&bare, &["show", "zylos/fix-1:docs/leia-me.md"]);
+        assert_eq!(c, 0, "show: {saida}");
+        assert_eq!(saida, "# olá\n");
+        let (c2, s2) = g(&bare, &["show", "zylos/fix-1:codigo.rs"]);
+        assert_eq!(c2, 0, "show: {s2}");
+        assert_eq!(s2, "fn main() {}\n");
+        let (c3, s3) = g(&bare, &["log", "-1", "--format=%s", "zylos/fix-1"]);
+        assert_eq!(c3, 0, "log: {s3}");
+        assert_eq!(s3.trim(), "corrige a coisa");
+        // O ramo novo parte do master remoto.
+        let (c4, s4) = g(
+            &bare,
+            &["merge-base", "--is-ancestor", "master", "zylos/fix-1"],
+        );
+        assert_eq!(c4, 0, "merge-base: {s4}");
+    }
+
+    #[test]
+    fn ramo_ja_existente_da_erro() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        let arquivos = vec![("a.txt".to_string(), "a\n".to_string())];
+        gl.publicar_ramo("zylos/dup", &arquivos, "primeira")
+            .expect("primeira publicação falhou");
+        let r = gl.publicar_ramo("zylos/dup", &arquivos, "segunda");
+        assert!(r.is_err(), "segunda publicação devia falhar");
+        let (c, s) = g(&bare, &["log", "-1", "--format=%s", "zylos/dup"]);
+        assert_eq!(c, 0, "log: {s}");
+        assert_eq!(s.trim(), "primeira", "o remoto não devia ter mudado");
+    }
+
+    #[test]
+    fn caminho_seguro_so_relativo_e_fora_do_git() {
+        for ok in ["a.txt", "crates/x/tests/cacador_1.rs", "docs/a b.md"] {
+            assert!(caminho_relativo_seguro(ok), "{ok}");
+        }
+        for ruim in [
+            "",
+            "/abs",
+            "../fora",
+            "a/../b",
+            "a//b",
+            "./a",
+            ".git/config",
+            ".GIT/hooks/x",
+            "a/.Git/x",
+            "C:/x",
+            "..\\fora",
+            "a\\..\\b",
+        ] {
+            assert!(!caminho_relativo_seguro(ruim), "{ruim}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_simbolico_no_caminho_e_recusado() {
+        let (_dir, bare, trabalho, clone) = montar();
+        std::os::unix::fs::symlink("/tmp", trabalho.join("atalho")).expect("symlink");
+        assert_eq!(git_t(&trabalho, &["add", "--", "atalho"]).0, 0);
+        assert_eq!(git_t(&trabalho, &["commit", "-q", "-m", "link"]).0, 0);
+        assert_eq!(git_t(&trabalho, &["push", "-q", "origin", "master"]).0, 0);
+        let gl = GitLocal::novo(clone, vec![]);
+        assert!(!gl.ramo_existe("zylos/link").expect("ramo_existe"));
+        let r = gl.publicar_ramo("zylos/link", &[("atalho/x.txt".into(), "x".into())], "m");
+        let erro = r.expect_err("devia recusar o link").to_string();
+        assert!(erro.contains("link simbólico"), "{erro}");
+        let (_, ramos) = g(&bare, &["branch", "--list", "zylos/link"]);
+        assert!(ramos.trim().is_empty(), "{ramos}");
+        gl.publicar_ramo("zylos/link", &[("ok.txt".into(), "ok".into())], "m")
+            .expect("publicação boa");
+        assert!(gl.ramo_existe("zylos/link").expect("ramo_existe"));
+    }
+
+    #[test]
+    fn nome_de_ramo_que_o_git_nao_aceita_e_recusado() {
+        let (_dir, _bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        for ruim in ["a:b", "a b", "a..b", "x.lock", "a~1"] {
+            assert!(
+                gl.publicar_ramo(ruim, &[("a.txt".into(), "a".into())], "m")
+                    .is_err(),
+                "{ruim}"
+            );
+        }
+    }
+
+    #[test]
+    fn caminhos_perigosos_sao_recusados() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        for caminho in ["../fora.txt", "/abs.txt", ".git/config"] {
+            let arquivos = vec![(caminho.to_string(), "x\n".to_string())];
+            let r = gl.publicar_ramo("zylos/ruim", &arquivos, "não deve valer");
+            assert!(r.is_err(), "`{caminho}` devia ser recusado");
+        }
+        let (_, ramos) = g(&bare, &["branch", "--list", "zylos/ruim"]);
+        assert!(
+            ramos.trim().is_empty(),
+            "nenhum ramo novo devia existir: {ramos}"
+        );
+    }
+
+    #[test]
+    fn lista_vazia_e_ramo_invalido_da_erro() {
+        let (_dir, bare, _trabalho, clone) = montar();
+        let gl = GitLocal::novo(clone, vec![]);
+        let arquivos = vec![("a.txt".to_string(), "a\n".to_string())];
+        assert!(gl.publicar_ramo("zylos/vazia", &[], "nada").is_err());
+        assert!(gl.publicar_ramo("", &arquivos, "sem nome").is_err());
+        assert!(gl.publicar_ramo("-dash", &arquivos, "traço").is_err());
+        let (_, ramos) = g(&bare, &["branch", "--list", "zylos/*"]);
+        assert!(
+            ramos.trim().is_empty(),
+            "nenhum ramo devia ter sido criado: {ramos}"
+        );
     }
 }
