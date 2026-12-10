@@ -137,11 +137,30 @@ fn des_entidades(s: &str) -> String {
     .into_owned()
 }
 
+const SEM_ARVORE: &str = "a árvore da tela não saiu";
+
 /// A árvore da tela não saiu.
 fn sem_arvore(motivo: &str) -> ErroFerramenta {
     falha(format!(
-        "a árvore da tela não saiu (uiautomator: {motivo}); use mobile.captura e leia a imagem"
+        "{SEM_ARVORE} (uiautomator: {motivo}); use mobile.captura e leia a imagem"
     ))
+}
+
+/// O erro é só "a árvore não saiu" (tela que não assenta): quem tem outro jeito de ver
+/// (OCR, captura) segue sem a árvore em vez de falhar.
+fn e_sem_arvore(e: &ErroFerramenta) -> bool {
+    matches!(e, ErroFerramenta::Falhou { mensagem, .. } if mensagem.starts_with(SEM_ARVORE))
+}
+
+/// A árvore, ou vazia quando ela não sai (a comparação passa a ser pelas capturas).
+async fn tela_ou_vazia<A: Aparelho + ?Sized>(
+    ap: &A,
+    c: &Cancelamento,
+) -> Result<Vec<Elemento>, ErroFerramenta> {
+    match ap.tela(c).await {
+        Err(e) if e_sem_arvore(&e) => Ok(Vec::new()),
+        r => r,
+    }
 }
 
 /// Onde o `uiautomator dump` escreve quando o aparelho não escreve no terminal.
@@ -649,11 +668,16 @@ pub trait Aparelho: Send + Sync {
         if let Alvo::Ponto(..) = alvo {
             let loc =
                 localizar::localizar(&[], alvo, None).ok_or_else(|| falha("ponto inválido"))?;
-            return Ok((loc, self.tela(c).await?));
+            return Ok((loc, tela_ou_vazia(self, c).await?));
         }
+        // Sem árvore, um texto ainda pode ser achado pelo OCR da captura.
+        let pelo_ocr = matches!(alvo, Alvo::Texto(_)) && self.leitor().is_some();
         let fim = Instant::now() + espera;
         loop {
-            let tela = self.tela(c).await?;
+            let tela = match self.tela(c).await {
+                Err(e) if pelo_ocr && e_sem_arvore(&e) => Vec::new(),
+                r => r?,
+            };
             if let Some(loc) = localizar::localizar(&tela, alvo, None) {
                 return Ok((loc, tela));
             }
@@ -816,7 +840,7 @@ async fn verificar_depois(
         _ = tokio::time::sleep(ap.intervalo()) => {}
         _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
     }
-    let depois = ap.tela(c).await?;
+    let depois = tela_ou_vazia(ap, c).await?;
     // Uma captura só depois da ação: serve para comparar com a de antes e para o OCR.
     let mut png_depois: Option<Vec<u8>> = None;
     let mut tela_mudou = assinatura(antes) != assinatura(&depois);
@@ -847,6 +871,28 @@ async fn verificar_depois(
         tela_mudou,
         alvo_esperado_visto,
     })
+}
+
+/// A ação já aconteceu: se a conferência falhar, diz isso sem virar erro da ferramenta
+/// (senão o modelo acha que não agiu e repete o toque).
+fn com_verificacao(
+    feito: String,
+    mut dados: Value,
+    v: Result<Verificacao, ErroFerramenta>,
+    esperar_ver: Option<&Alvo>,
+) -> Result<Saida, ErroFerramenta> {
+    let texto = match v {
+        Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+        Err(e) => format!(
+            "{feito} Não deu para conferir depois ({e}); veja com mobile.captura antes de repetir."
+        ),
+        Ok(v) => {
+            let t = format!("{feito} {}", texto_verificacao(&v, esperar_ver));
+            dados["verificacao"] = json!(v);
+            t
+        }
+    };
+    Ok(Saida::texto(texto).com_dados(dados))
 }
 
 /// Texto curto da verificação para o modelo.
@@ -1832,7 +1878,8 @@ impl Ferramenta for Tocar {
         );
         let c = &ctx.cancelar;
         let (loc, antes) = ap.localizar_alvo(&alvo, espera, c).await?;
-        let png_antes = if loc.fonte == localizar::Fonte::Ocr {
+        // Sem árvore (ou alvo achado pelo OCR), a conferência compara as capturas.
+        let png_antes = if loc.fonte == localizar::Fonte::Ocr || antes.is_empty() {
             Some(ap.captura(c).await?)
         } else {
             None
@@ -1840,6 +1887,12 @@ impl Ferramenta for Tocar {
         let (x, y) = loc.ponto;
         ap.tocar_em(x, y, c).await?;
         let esperar_ver = a.get("esperar_ver").and_then(Alvo::de_json);
+        let feito = format!(
+            "Toquei em {} ({x},{y}) pela {}.",
+            alvo.descrever(),
+            nome_fonte(loc.fonte)
+        );
+        let dados = json!({"ponto": [x, y], "fonte": loc.fonte, "achado": loc.achado});
         let v = verificar_depois(
             ap.as_ref(),
             &antes,
@@ -1847,19 +1900,8 @@ impl Ferramenta for Tocar {
             esperar_ver.as_ref(),
             c,
         )
-        .await?;
-        Ok(Saida::texto(format!(
-            "Toquei em {} ({x},{y}) pela {}. {}",
-            alvo.descrever(),
-            nome_fonte(loc.fonte),
-            texto_verificacao(&v, esperar_ver.as_ref())
-        ))
-        .com_dados(json!({
-            "ponto": [x, y],
-            "fonte": loc.fonte,
-            "achado": loc.achado,
-            "verificacao": v,
-        })))
+        .await;
+        Ok(com_verificacao(feito, dados, v, esperar_ver.as_ref())?)
     }
 }
 
@@ -1880,14 +1922,20 @@ impl Ferramenta for Digitar {
         let antes = match Alvo::de_json(&a) {
             Some(alvo) => {
                 let (loc, tela) = ap.localizar_alvo(&alvo, Duration::from_secs(3), c).await?;
-                if loc.fonte == localizar::Fonte::Ocr {
+                if loc.fonte == localizar::Fonte::Ocr || tela.is_empty() {
                     png_antes = Some(ap.captura(c).await?);
                 }
                 dados["fonte"] = json!(loc.fonte);
                 ap.tocar_em(loc.ponto.0, loc.ponto.1, c).await?;
                 tela
             }
-            None => ap.tela(c).await?,
+            None => {
+                let tela = tela_ou_vazia(ap.as_ref(), c).await?;
+                if tela.is_empty() {
+                    png_antes = Some(ap.captura(c).await?);
+                }
+                tela
+            }
         };
         ap.digitar(texto, c).await?;
         if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
@@ -1901,14 +1949,9 @@ impl Ferramenta for Digitar {
             esperar_ver.as_ref(),
             c,
         )
-        .await?;
-        let t = format!(
-            "Digitei {} caracteres. {}",
-            texto.chars().count(),
-            texto_verificacao(&v, esperar_ver.as_ref())
-        );
-        dados["verificacao"] = json!(v);
-        Ok(Saida::texto(t).com_dados(dados))
+        .await;
+        let feito = format!("Digitei {} caracteres.", texto.chars().count());
+        com_verificacao(feito, dados, v, esperar_ver.as_ref())
     }
 }
 
