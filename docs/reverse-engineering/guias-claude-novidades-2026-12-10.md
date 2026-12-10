@@ -33,3 +33,8 @@ Lista 35 skills/plugins/MCPs/CLIs em 10 funções (engenharia, QA, design, víde
 | 47.10 | P2 | ~1 d | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia, padrão 7 dias), `/vigiar` (só vigia PR aberto) e `/conselheiro <modelo>` sobre 37.1 e 37.9 |
 
 Total ~23 dias. Deixados de fora: planilha, quadro branco e reuniões no Meet (10-25 dias cada, longe do foco), ferramentas de mídia/marketing.
+
+## Depois da aprovação (2026-12-10)
+- **47.11 planilha própria completa** — pedida pelo Victor. Base: IronCalc (motor de planilha em Rust, MIT/Apache-2.0, lê e grava `.xlsx`, roda em wasm). ~12 dias, P2. Detalhes no PLANO-100.
+- Quadro branco: dispensado pelo Victor.
+- Reuniões: viram outra frente (reuniões próprias, com base no crossdesk), fora desta análise.
