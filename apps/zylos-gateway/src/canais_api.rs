@@ -302,6 +302,7 @@ pub async fn receber(
                 ))];
             }
             let inicio = Inicio {
+                profundidade_evento: 0,
                 tarefa: msg.to_string(),
                 historico: c.historico.clone(),
                 conversa_id: Some(chave.clone()),

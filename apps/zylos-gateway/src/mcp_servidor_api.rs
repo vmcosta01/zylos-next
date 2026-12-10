@@ -654,6 +654,7 @@ impl Zylos {
             Err(e) => return Ok(Resultado::falha(e)),
         };
         let inicio = Inicio {
+            profundidade_evento: 0,
             tarefa,
             historico: Vec::new(),
             conversa_id: None,

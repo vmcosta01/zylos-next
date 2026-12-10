@@ -4,8 +4,8 @@
 //! Proteções:
 //! - **Isolamento por tenant**: o evento carrega o tenant na topic ou nos dados; fluxo de
 //!   outro tenant nunca dispara.
-//! - **Sem laço infinito**: cada disparo incrementa a profundidade da cadeia; acima de
-//!   `MAX_PROFUNDIDADE` (3) o gatilho é ignorado. Um bot não é redisparado pelo evento que
+//! - **Sem laço infinito**: cada disparo incrementa a profundidade da cadeia; no máximo
+//!   `MAX_PROFUNDIDADE` (3) disparos encadeados, depois o gatilho é ignorado. Um bot não é redisparado pelo evento que
 //!   ele mesmo gerou.
 //! - **Limite de frequência**: `max_por_minuto` no gatilho descarta excessos com aviso.
 //! - **Chave global**: `ZYLOS_GATILHOS_EVENTO=0` desliga tudo.
@@ -173,7 +173,7 @@ async fn tentar_disparar(
     profundidade: u32,
     origem_execucao: Option<&str>,
 ) -> Result<(), String> {
-    if profundidade > MAX_PROFUNDIDADE {
+    if profundidade >= MAX_PROFUNDIDADE {
         debug!(
             profundidade,
             evento = %env.topic,
@@ -309,7 +309,7 @@ mod tests {
         if !gatilhos.esta_ativo() {
             return false;
         }
-        if profundidade > MAX_PROFUNDIDADE {
+        if profundidade >= MAX_PROFUNDIDADE {
             return false;
         }
         let nome = nome_do_evento(env);
@@ -374,24 +374,24 @@ mod tests {
             bot: String::new(),
             max_por_minuto: 0,
         };
-        // No limite (3) ainda passa.
+        // Evento do 2º disparo encadeado ainda gera o 3º.
         assert!(decidir_disparo(
             &g,
             "local",
             "f1",
             &gat,
             &env,
-            MAX_PROFUNDIDADE,
+            MAX_PROFUNDIDADE - 1,
             None
         ));
-        // Acima do limite bloqueia.
+        // Evento do 3º disparo não gera o 4º.
         assert!(!decidir_disparo(
             &g,
             "local",
             "f1",
             &gat,
             &env,
-            MAX_PROFUNDIDADE + 1,
+            MAX_PROFUNDIDADE,
             None
         ));
     }
@@ -592,8 +592,8 @@ mod tests {
             max_por_minuto: 0,
         };
 
-        // Profundidades 0, 1, 2, 3 passam (dentro do limite).
-        for p in 0..=MAX_PROFUNDIDADE {
+        // Profundidades 0, 1, 2 passam: no máximo 3 disparos encadeados.
+        for p in 0..MAX_PROFUNDIDADE {
             let env = envelope_task_completed("local", "redator");
             assert!(
                 decidir_disparo(&g, "local", "f1", &gat, &env, p, Some("outro")),
@@ -610,7 +610,7 @@ mod tests {
             "f1",
             &gat,
             &env,
-            MAX_PROFUNDIDADE + 1,
+            MAX_PROFUNDIDADE,
             Some("outro")
         ));
 

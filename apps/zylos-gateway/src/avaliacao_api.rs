@@ -486,6 +486,7 @@ pub(crate) async fn rodar_um(
     sistema: Option<String>,
 ) -> Rodada {
     let inicio = Inicio {
+        profundidade_evento: 0,
         tarefa: caso.entrada.clone(),
         historico: Vec::new(),
         conversa_id: None,

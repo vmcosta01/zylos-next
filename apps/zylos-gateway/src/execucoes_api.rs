@@ -987,6 +987,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
         let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
         let inicio = Inicio {
+            profundidade_evento: 0,
             tarefa: p.tarefa,
             historico: Vec::new(),
             conversa_id: None,
@@ -1520,6 +1521,9 @@ pub(crate) struct Inicio {
     pub(crate) id: Option<String>,
     /// Subagente: (execução pai, profundidade).
     pub(crate) pai: Option<(String, u32)>,
+    /// Nível na cadeia de gatilhos por evento (0 = disparo manual, agenda ou webhook).
+    /// Vai no `TaskCompleted` do fim para o limite de profundidade valer.
+    pub(crate) profundidade_evento: u32,
     /// Arquivos já guardados (`/files`) que vão para `anexos/` no espaço da execução.
     pub(crate) anexos: Vec<crate::files_api::Guardado>,
     /// Quem pediu (F16): a execução fica no tenant e no dono dele.
@@ -1565,6 +1569,8 @@ pub(crate) struct DoCliente {
 /// O bot carregado e o agente pronto para uma execução.
 struct Montado {
     agente: Arc<Agente>,
+    /// Nível na cadeia de gatilhos por evento (ver [`Inicio::profundidade_evento`]).
+    profundidade_evento: u32,
     vaga: Arc<Mutex<Option<Arc<Entrada>>>>,
     pronto: zylos_pensar::BotPronto,
 }
@@ -2183,6 +2189,7 @@ async fn montar(
         agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));
     }
     Ok(Montado {
+        profundidade_evento: 0,
         agente: Arc::new(agente),
         vaga,
         pronto,
@@ -2207,6 +2214,7 @@ where
     F: FnOnce(Arc<Agente>, Execucao, CancellationToken) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Execucao> + Send + 'static,
 {
+    let prof_evento = m.profundidade_evento;
     let entrada = Arc::new(Entrada::nova(
         execucao.clone(),
         Some(m.agente.clone()),
@@ -2223,9 +2231,9 @@ where
     let st2 = st.clone();
     // Publicação de TaskCompleted ao fim: clona o que precisa antes do spawn.
     let bus = st.event_bus.clone();
-    // Profundidade calculada aqui (fora do spawn) porque `profundidade()` precisa do
-    // `ExecucoesState`, que não está disponível dentro da tarefa assíncrona.
-    let prof = profundidade(st, &execucao);
+    // Nível da cadeia de gatilhos por evento: o herdado do disparo ou, num subagente,
+    // o número de ancestrais (o maior dos dois).
+    let prof = profundidade(st, &execucao).max(prof_evento);
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
         let t0 = std::time::Instant::now();
@@ -2806,7 +2814,7 @@ pub(crate) async fn iniciar_ajustado(
         }
     }
     let profundidade = pedido.pai.as_ref().map_or(0, |p| p.1);
-    let m = montar(
+    let mut m = montar(
         st,
         &pedido.quem.tenant,
         nome,
@@ -2816,6 +2824,7 @@ pub(crate) async fn iniciar_ajustado(
         pedido.fim.worktree.as_ref(),
     )
     .await?;
+    m.profundidade_evento = pedido.profundidade_evento;
     let mut limites = Limites::default()
         .com_bot(&m.pronto.bot.agente.limites)
         .apertar(&pedido.limites);
@@ -3808,6 +3817,7 @@ async fn post_executar(
         }
     }
     let inicio = Inicio {
+        profundidade_evento: 0,
         tarefa,
         historico,
         // Conversa temporária não fica ligada a uma conversa guardada.

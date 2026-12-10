@@ -511,6 +511,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         ..Default::default()
     };
     let inicio = Inicio {
+        profundidade_evento: 0,
         tarefa,
         historico: Vec::new(),
         conversa_id: None,
@@ -1061,6 +1062,7 @@ async fn lancar_execucao(
         .conversas
         .insert(id_execucao.clone(), (p.clone(), id));
     let inicio = Inicio {
+        profundidade_evento: 0,
         tarefa: pedido,
         historico,
         conversa_id: None,

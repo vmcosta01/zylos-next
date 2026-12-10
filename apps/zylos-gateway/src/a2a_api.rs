@@ -312,6 +312,7 @@ async fn enviar(
         };
     }
     let inicio = Inicio {
+        profundidade_evento: 0,
         tarefa: texto,
         historico: Vec::new(),
         conversa_id: Some(
