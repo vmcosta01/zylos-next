@@ -23,6 +23,10 @@ pub struct Tarefa {
     /// Comandos de `adb shell` que deixam o aparelho num estado conhecido.
     #[serde(default)]
     pub preparar: Vec<String>,
+    /// Checagens de comando que confirmam o preparo antes do agente agir; se uma falha, a
+    /// execução é inválida (não mede o agente), em vez de contar como falha dele.
+    #[serde(default)]
+    pub preparado: Vec<Checagem>,
     /// Todas precisam passar no fim.
     pub conferir: Vec<Checagem>,
     #[serde(default)]

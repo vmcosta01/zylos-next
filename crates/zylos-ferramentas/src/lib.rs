@@ -635,13 +635,14 @@ impl Registro {
     pub async fn chamar(
         &self,
         nome: &str,
-        argumentos: Value,
+        mut argumentos: Value,
         ctx: &Contexto,
     ) -> Result<Saida, ErroFerramenta> {
         let e = self
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
+        booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
         validar_com(&e.validador, &argumentos)?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
@@ -654,6 +655,27 @@ impl Registro {
                 Ok(r) => r,
                 Err(_) => Err(ErroFerramenta::TempoEsgotado(limite.as_secs_f64())),
             },
+        }
+    }
+}
+
+/// Modelos às vezes mandam `"True"`/`"false"` no lugar do booleano; no primeiro nível,
+/// onde o esquema pede `boolean`, o texto vira o valor (sem isso o passo se perde).
+fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
+    let (Some(props), Some(args)) = (
+        esquema.get("properties").and_then(Value::as_object),
+        argumentos.as_object_mut(),
+    ) else {
+        return;
+    };
+    for (k, v) in args.iter_mut() {
+        let pede_bool = props.get(k).and_then(|p| p.get("type")) == Some(&Value::from("boolean"));
+        if let (true, Some(t)) = (pede_bool, v.as_str()) {
+            match t.trim().to_ascii_lowercase().as_str() {
+                "true" => *v = Value::Bool(true),
+                "false" => *v = Value::Bool(false),
+                _ => {}
+            }
         }
     }
 }
@@ -775,6 +797,18 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
+        let esq =
+            json!({"properties": {"enter": {"type": "boolean"}, "texto": {"type": "string"}}});
+        let mut a = json!({"enter": "True", "texto": "true"});
+        booleanos_em_texto(&esq, &mut a);
+        assert_eq!(a, json!({"enter": true, "texto": "true"}));
+        let mut b = json!({"enter": "talvez"});
+        booleanos_em_texto(&esq, &mut b);
+        assert_eq!(b, json!({"enter": "talvez"}));
+    }
 
     struct Lenta;
     #[async_trait]

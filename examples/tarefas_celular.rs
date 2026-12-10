@@ -166,6 +166,19 @@ async fn uma(
         }
     }
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    for c in &t.preparado {
+        if let tarefas_celular::Checagem::Comando { comando, espera } = c {
+            let saida = adb_shell(adb, serial, comando).unwrap_or_else(|e| e);
+            if !saida.contains(espera.as_str()) {
+                return falhou_no_preparo(
+                    t,
+                    modo,
+                    repeticao,
+                    format!("o preparo não pegou: `{comando}` não mostrou {espera:?}"),
+                );
+            }
+        }
+    }
     // Se o aparelho já está como o pedido quer, o preparo falhou e a execução não mede nada.
     let antes: HashMap<String, String> = tarefas_celular::comandos(t)
         .into_iter()
@@ -182,6 +195,18 @@ async fn uma(
 
     let mut registro = zylos_ferramentas::Registro::novo();
     let aparelho = zylos_ferramentas::mobile::Dispositivo::do_ambiente(&|n| std::env::var(n).ok());
+    // Pediu OCR e ele não ligou (feature ausente ou modelos que não carregam): a rodada não
+    // mede o que diz medir, então para aqui em vez de seguir só com a árvore.
+    let pediu_ocr = std::env::var("ZYLOS_OCR_MODELOS").is_ok_and(|v| !v.trim().is_empty());
+    match (pediu_ocr, aparelho.leitor.is_some()) {
+        (true, false) => {
+            eprintln!(
+                "ZYLOS_OCR_MODELOS definido, mas o OCR não ligou: compile com --features ocr e confira os modelos"
+            );
+            std::process::exit(2);
+        }
+        (_, ligado) => eprintln!("OCR: {}", if ligado { "ligado" } else { "desligado" }),
+    }
     for f in zylos_ferramentas::mobile::ferramentas(aparelho) {
         registro
             .registrar_arc(f)
@@ -315,6 +340,13 @@ async fn uma(
 
 #[tokio::main]
 async fn main() {
+    // Avisos das ferramentas (OCR que não carregou, captura que falhou) vão para o log.
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
+        )
+        .with_writer(std::io::stderr)
+        .try_init();
     let yaml = std::fs::read_to_string(YAML).unwrap_or_else(|e| panic!("não leu {YAML}: {e}"));
     let arquivo = tarefas_celular::ler(&yaml).unwrap_or_else(|e| panic!("{YAML}: {e}"));
     if std::env::args().any(|a| a == "--so-validar") {

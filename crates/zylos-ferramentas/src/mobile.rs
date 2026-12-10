@@ -741,18 +741,26 @@ async fn ler_captura<A: Aparelho + ?Sized>(
     ap: &A,
     c: &Cancelamento,
 ) -> Result<Option<Vec<localizar::LinhaLida>>, ErroFerramenta> {
+    Ok(ler_captura_ou_motivo(ap, c).await?.ok())
+}
+
+/// Como [`ler_captura`], mas diz por que não leu (para o erro que o modelo vê).
+async fn ler_captura_ou_motivo<A: Aparelho + ?Sized>(
+    ap: &A,
+    c: &Cancelamento,
+) -> Result<Result<Vec<localizar::LinhaLida>, String>, ErroFerramenta> {
     let Some(l) = ap.leitor() else {
-        return Ok(None);
+        return Ok(Err("OCR desligado neste zylos".into()));
     };
     let png = match ap.captura(c).await {
         Ok(p) => p,
         Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
         Err(e) => {
             tracing::warn!("captura para o OCR falhou: {e}");
-            return Ok(None);
+            return Ok(Err(format!("captura para o OCR falhou: {e}")));
         }
     };
-    Ok(ler_png(l, png).await)
+    Ok(ler_png_ou_motivo(l, png).await)
 }
 
 /// Passa uma captura já tirada pelo OCR (erro do leitor = `None`, com aviso).
@@ -760,17 +768,21 @@ async fn ler_png(
     l: Arc<dyn localizar::LeitorTexto>,
     png: Vec<u8>,
 ) -> Option<Vec<localizar::LinhaLida>> {
-    match tokio::task::spawn_blocking(move || l.ler(&png)).await {
-        Ok(Ok(v)) => Some(v),
-        Ok(Err(m)) => {
-            tracing::warn!("OCR falhou: {m}");
-            None
-        }
-        Err(e) => {
-            tracing::warn!("OCR falhou: {e}");
-            None
-        }
-    }
+    ler_png_ou_motivo(l, png).await.ok()
+}
+
+async fn ler_png_ou_motivo(
+    l: Arc<dyn localizar::LeitorTexto>,
+    png: Vec<u8>,
+) -> Result<Vec<localizar::LinhaLida>, String> {
+    let r = match tokio::task::spawn_blocking(move || l.ler(&png)).await {
+        Ok(r) => r,
+        Err(e) => Err(e.to_string()),
+    };
+    r.map_err(|m| {
+        tracing::warn!("OCR falhou: {m}");
+        format!("OCR falhou: {m}")
+    })
 }
 
 /// Resumo da tela para saber se ela mudou: texto, descrição, id, limites e marcado, em ordem.
@@ -991,19 +1003,44 @@ impl Aparelho for Dispositivo {
                 "{pacote:?} não é um nome de pacote"
             )));
         }
-        self.shell(
-            &[
-                "monkey",
-                "-p",
-                pacote,
-                "-c",
-                "android.intent.category.LAUNCHER",
-                "1",
-            ],
-            c,
-        )
-        .await
-        .map(|_| ())
+        let r = self
+            .shell(
+                &[
+                    "monkey",
+                    "-p",
+                    pacote,
+                    "-c",
+                    "android.intent.category.LAUNCHER",
+                    "1",
+                ],
+                c,
+            )
+            .await
+            .map(|_| ());
+        let Err(e) = r else { return Ok(()) };
+        if matches!(e, ErroFerramenta::Cancelada) {
+            return Err(e);
+        }
+        // O monkey só diz "No activities found": aponta os pacotes de nome parecido.
+        let parte = pacote.rsplit('.').next().unwrap_or(pacote).to_lowercase();
+        let lista = self
+            .shell(&["pm", "list", "packages"], c)
+            .await
+            .unwrap_or_default();
+        let parecidos: Vec<&str> = lista
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("package:"))
+            .filter(|p| *p != pacote && p.to_lowercase().contains(&parte))
+            .take(8)
+            .collect();
+        Err(falha(if parecidos.is_empty() {
+            format!("não abriu {pacote}: o pacote não existe ou não tem tela inicial")
+        } else {
+            format!(
+                "não abriu {pacote}: o pacote não existe ou não tem tela inicial. Parecidos: {}",
+                parecidos.join(", ")
+            )
+        }))
     }
 
     async fn abrir_url(&self, url: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
@@ -1612,11 +1649,12 @@ impl Ferramenta for Tela {
             Ok(t) => t,
             Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
             // Sem árvore (tela que não para de animar): com leitor, o texto vem da captura.
-            Err(e) => match ler_captura(ap.as_ref(), &ctx.cancelar).await? {
-                Some(linhas) => {
+            Err(e) => match ler_captura_ou_motivo(ap.as_ref(), &ctx.cancelar).await? {
+                Ok(linhas) => {
                     return Ok(Saida::texto(tela_por_ocr(&e, &linhas, filtro.as_deref())))
                 }
-                None => return Err(e),
+                // Diz por que o OCR não ajudou: sem isso, leitor desligado parece tela ruim.
+                Err(motivo) => return Err(ErroFerramenta::falhou(format!("{e} ({motivo})"))),
             },
         };
         let linhas: Vec<String> = tela

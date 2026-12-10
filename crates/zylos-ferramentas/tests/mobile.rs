@@ -30,8 +30,11 @@ case "$1 $2" in
   "exec-out screencap")
     printf '\211PNG\r\n\032\nfalso' ;;
   "shell monkey")
+    if [ -f "$D/sem-monkey" ]; then echo "  bash arg: -p"; echo "args: [-p, $4]"; echo "** No activities found to run, monkey aborted."; exit 252; fi
     echo login > "$D/atual" ;;
-  "shell pm"|"shell am")
+  "shell pm")
+    if [ "$3" = "list" ]; then printf 'package:com.google.android.contacts\npackage:com.android.providers.contacts\npackage:com.android.settings\n'; else echo Success; fi ;;
+  "shell am")
     echo Success ;;
   "shell wm")
     echo "Physical size: 1080x1920" ;;
@@ -483,4 +486,33 @@ async fn outro_erro_tenta_de_novo_e_sai_a_tela_nova() {
     );
     let l = log(d.path());
     assert_eq!(l.matches("shell uiautomator dump").count(), 2, "{l}");
+}
+
+#[tokio::test]
+async fn abrir_pacote_que_nao_existe_aponta_os_parecidos() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    std::fs::write(d.path().join("sem-monkey"), "").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    let e = reg
+        .chamar("mobile.abrir", json!({"app": "com.android.contacts"}), &ctx)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("não abriu com.android.contacts"), "{e}");
+    assert!(
+        e.contains("com.google.android.contacts, com.android.providers.contacts"),
+        "{e}"
+    );
+    assert!(!e.contains("settings"), "{e}");
 }

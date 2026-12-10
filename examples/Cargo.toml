@@ -25,6 +25,7 @@ serde_yaml = "0.9"
 tempfile = { workspace = true }
 axum = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
+tracing-subscriber = { workspace = true }
 
 [features]
 # 29.D4: mobile.tela lê a captura pelo OCR quando a árvore não sai (ZYLOS_OCR_MODELOS).
