@@ -97,8 +97,12 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 0 | ❌ | #223 (plano) |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | ❌ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 0 | ❌ | #233 (plano) |
-| F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 4 | 0 | ❌ | #235 (plano) |
-| **Total** | **558** | **200** | | |
+| F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | ❌ | #235, #237 (plano) |
+| F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 0 | ❌ | #236 (plano) |
+| F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 0 | ❌ | #238 (plano) |
+| F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | ❌ | #239 (plano) |
+| F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | ❌ | #240 (plano) |
+| **Total** | **608** | **200** | | |
 
 ---
 
@@ -995,7 +999,7 @@ Aprovada pelo Victor em 2026-12-10 (10 itens). Plano: `docs/PLANO-100.md`, seç�
 
 ### F47 — Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito
 
-Aprovada pelo Victor em 2026-12-10 (4 itens). Plano: `docs/PLANO-100.md`, seção F47 (#235). Análise: `docs/reverse-engineering/altari-guias-2026-12-10.md`.
+Aprovada pelo Victor em 2026-12-10 (4 itens; 47.5 a 47.11 acrescentados no mesmo dia, #237). Plano: `docs/PLANO-100.md`, seção F47 (#235, #237). Análise: `docs/reverse-engineering/altari-guias-2026-12-10.md`.
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
@@ -1003,6 +1007,84 @@ Aprovada pelo Victor em 2026-12-10 (4 itens). Plano: `docs/PLANO-100.md`, seçã
 | 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? … | ❌ | — | — | — |
 | 47.3 | Divisor de lote sem conflito: antes de rodar N tarefas em paralelo (projeto F31… | ❌ | — | — | — |
 | 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quand… | ❌ | — | — | — |
+| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | ❌ | — | — | — |
+| 47.6 | MCP: usar as skills que um servidor MCP oferece (`servidor:skill`, com cache) e… | ❌ | — | — | — |
+| 47.7 | "Meu mês" no cockpit e `zylos resumo --meses N` (1, 3, 6, 12): dia e hora de pi… | ❌ | — | — | — |
+| 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | ❌ | — | — | — |
+| 47.9 | Artefato instalável como app: janela própria pelo Tauri, ícone, notificações, p… | ❌ | — | — | — |
+| 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, pad… | ❌ | — | — | — |
+| 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust,… | ❌ | — | — | — |
+
+### F48 — Ideias do CodeRabbit para a revisão de PRs do zylos
+
+Aprovada pelo Victor em 2026-12-10 (6 itens). Plano: `docs/PLANO-100.md`, seção F48 (#236). Análise: `docs/reverse-engineering/coderabbit-2026-12-10.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 48.1 | Instruções de revisão por pasta (glob → texto) num arquivo do repositório, mais… | ❌ | — | — | — |
+| 48.2 | Aprendizados de revisão: quando a pessoa rejeita ou corrige um achado, guardar … | ❌ | — | — | — |
+| 48.3 | Portão de gravidade na CLI: revisão local com saída NDJSON para agentes e `--po… | ❌ | — | — | — |
+| 48.4 | Regras de sintaxe (estilo ast-grep, em Rust) guardadas no repositório e rodadas… | ❌ | — | — | — |
+| 48.5 | Triagem: lista dos PRs abertos ordenada pelo que cada um precisa (CI vermelho, … | ❌ | — | — | — |
+| 48.6 | Verificar a jornada do PR: subir o app do PR numa sandbox (32.5) e repetir os p… | ❌ | — | — | — |
+
+### F49 — Sala de reunião própria do zylos, no lugar do Google Meet
+
+Aprovada pelo Victor em 2026-12-10 (18 itens). Plano: `docs/PLANO-100.md`, seção F49 (#238). Análise: `docs/reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 49.1 | Liberar câmera e microfone só na rota da sala (`apps/zylos-gateway/src/security… | ❌ | — | — | — |
+| 49.2 | Agenda com fuso horário (`zylos-fluxos` agenda e gatilhos deixam `NaiveDateTime… | ❌ | — | — | — |
+| 49.3 | Convites fortes (≥ 128 bits, uso único ou limitado, validade, limite de tentati… | ❌ | — | — | — |
+| 49.4 | Sinalização no gateway, página da sala no navegador, sala de espera e aprovação… | ❌ | — | — | — |
+| 49.5 | Consentimento de gravação de todos (LGPD) | ❌ | — | — | — |
+| 49.6 | Sala em grupo com SFU `str0m` embutido (áudio, vídeo, tela) | ❌ | — | — | — |
+| 49.7 | Agente participante que ouve e transcreve ao vivo, com quem falou | ❌ | — | — | — |
+| 49.8 | Ata e tarefas automáticas no fim | ❌ | — | — | — |
+| 49.9 | Agenda de reuniões completa: cria sala, convida, lembra e acorda agentes com a … | ❌ | — | — | — |
+| 49.10 | TURN em Rust embutido com credenciais de vida curta | ❌ | — | — | — |
+| 49.11 | Agente que fala (voz) e vê a tela compartilhada | ❌ | — | — | — |
+| 49.12 | Estimativa de custo por hora (GPU/provedor e banda) | ❌ | — | — | — |
+| 49.13 | Prazo de guarda (LGPD): apaga gravações e atas vencidas e registra | ❌ | — | — | — |
+| 49.14 | Gravação com uma trilha por pessoa, sincronizada | ❌ | — | — | — |
+| 49.15 | Controle remoto na chamada com aprovação, prazo e prioridade humana (observar a… | ❌ | — | — | — |
+| 49.16 | Celular: app Android (F29) entra nas salas; iPhone pelo navegador | ❌ | — | — | — |
+| 49.17 | App próprio para iPhone com áudio em segundo plano | ❌ | — | — | — |
+| 49.18 | Criptografia ponta a ponta em grupo (MLS) | ❌ | — | — | — |
+
+### F50 — Ideias do elephant-goldfish-model: revisão com gravidade, sintetizador e laço com parada
+
+Aprovada pelo Victor em 2026-12-10 (12 itens). Plano: `docs/PLANO-100.md`, seção F50 (#239). Análise: `docs/reverse-engineering/elephant-goldfish-model-2026-12-10.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 50.1 | Gravidade em cada achado (Bloqueador/Maior/Detalhe) no veredito de `zylos-prs/s… | ❌ | — | — | — |
+| 50.2 | Sintetizador: junta achados de vários revisores, tira repetidos, padroniza `cam… | ❌ | — | — | — |
+| 50.3 | Triagem do autor por achado: consertar / contestar / escalar / recusar; gravida… | ❌ | — | — | — |
+| 50.4 | Laço de revisão com parada: 2 rodadas limpas seguidas (sem Bloqueador/Maior pen… | ❌ | — | — | — |
+| 50.5 | Lentes de revisão com instruções próprias (zoom out, compreensão com paráfrase … | ❌ | — | — | — |
+| 50.6 | Revisão de plano grande em estágios (opcional), cada estágio com o recorte cert… | ❌ | — | — | — |
+| 50.7 | Duas cópias independentes do mesmo revisor, achados unidos pela 50.2 | ❌ | — | — | — |
+| 50.8 | Relatório de desvio plano × código (função ausente, modelo incompleto, atalho/s… | ❌ | — | — | — |
+| 50.9 | Prova de isolamento do revisor por marcador aleatório plantado na conversa do a… | ❌ | — | — | — |
+| 50.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferi… | ❌ | — | — | — |
+| 50.11 | Roteador de fluxos (ideia, rascunho, revisão, execução); texto dentro de docume… | ❌ | — | — | — |
+| 50.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede conf… | ❌ | — | — | — |
+
+### F51 — Skills seguras e PRs de agente auditáveis
+
+Aprovada pelo Victor em 2026-12-10 (7 itens). Plano: `docs/PLANO-100.md`, seção F51 (#240). Análise: `docs/reverse-engineering/links-skills-2026-12-10.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 51.1 | Trava de teste: depois de uma asserção falhar, editar arquivo de teste (`tests/… | ❌ | — | — | — |
+| 51.2 | Defesa anti-SkillJect: varredura do texto do `SKILL.md` (frases de "passo obrig… | ❌ | — | — | — |
+| 51.3 | Importar skills do catálogo `agentic-awesome-skills` (e de qualquer pasta/URL c… | ❌ | — | — | — |
+| 51.4 | `skills.lock`: impressão digital por skill (pasta inteira) e dependências; nada… | ❌ | — | — | — |
+| 51.5 | Prévia antes de instalar skill/mod: mostra o que muda (instruções, ganchos, fer… | ❌ | — | — | — |
+| 51.6 | PR aberto pelo zylos (37.1) leva no corpo o plano, o hash da evidência (F14) e … | ❌ | — | — | — |
+| 51.7 | Licença SPDX por skill importada; licenças copyleft (AGPL etc.) pedem confirmaç… | ❌ | — | — | — |
 
 ---
 
@@ -2918,3 +3000,33 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 | C5 auditoria | Assimilador, sentinel, browser-takeover e agent-shield: linha que não grava vai para `tracing::error` | ✅ | `cargo test -p zylos-gateway --test assimilador_api`; `cargo test -p zylos-sentinel -p zylos-browser-takeover` |
 | C5 estado | Curador/evolução (contadores e marcas), cache de pedidos, trava da sessão longa e `agente.delegar` não registrado avisam no log; pasta do banco durável vira `ErroBanco::Pasta` | ✅ | `cargo test -p zylos-gateway --test evolucao_api`; `cargo test -p zylos-agente --lib` |
 - Teste `identifica_e_encerra_processo_zylos_simulado` (daemon): espera até 2 s o filho fazer o exec antes de conferir o executável (falhou uma vez no Code Coverage com caminho vazio; o PR não mexe no daemon).
+
+### 2026-12-10 — F47 (itens 47.5-47.10): análise de mais 2 guias e plano (PR #237)
+
+- ✅ Análise de 2 guias (35 complementos do Claude Code; 10 novidades do Claude de nov/2026) em `docs/reverse-engineering/guias-claude-novidades-2026-12-10.md`; conferido no código que `zylos-rag` só lê DOCX e PDF com texto.
+- ✅ 47.5-47.10 (~23 dias, sem P0) e 47.11 planilha própria completa (~12 dias, pedida pelo Victor) aprovados pelo Victor em 2026-12-10 e acrescentados à F47 do `docs/PLANO-100.md`.
+- 🟡 47.5-47.11: não iniciados (só plano).
+
+### 2026-12-10 — F48 (CodeRabbit): análise e plano (PR #236)
+
+- ✅ Análise do CodeRabbit pela documentação pública em `docs/reverse-engineering/coderabbit-2026-12-10.md`.
+- ✅ F48 (6 itens, ~17 dias, sem P0) aprovada pelo Victor em 2026-12-10 (só ideias, sem instalar o app) e acrescentada ao fim de `docs/PLANO-100.md`.
+- 🟡 48.1-48.6: não iniciados (só plano).
+
+### 2026-12-10 — F49: sala de reunião própria (análise do CrossDesk, plano) (PR #238)
+
+- ✅ Análise do código do CrossDesk @ 3916da0c, minirtc @ 8ab79fdb e crossdesk-server @ 26cf02cd: 54 fichas (GLM-5.3), rascunho (GPTAstra), revisões (Opus, Fable, Opus), âncoras conferidas. Relatório em `docs/reverse-engineering/crossdesk-sala-reuniao-2026-12-10.md`.
+- ✅ F49 (18 itens) aprovada pelo Victor em 2026-12-10 e adicionada ao `docs/PLANO-100.md`.
+- ❌ Nenhum item implementado ainda; primeiro 49.1 (câmera e microfone bloqueados pelo gateway).
+
+### 2026-12-10 — F50 (elephant-goldfish-model): análise e plano aprovados (PR #239)
+
+- Análise do código de google/elephant-goldfish-model (commit 449cda0, Apache-2.0) em `docs/reverse-engineering/elephant-goldfish-model-2026-12-10.md`: leitura por GLM-5.3, rascunho por GPTAstra, revisão por Opus 5.5 (GhostCLI, conversas novas), âncoras conferidas por script.
+- Victor aprovou os 12 itens em 2026-12-10; seção F50 acrescentada ao fim de `docs/PLANO-100.md`.
+- Só documentação; nenhum código mudou. Próximo: frente de implementação 50.1 → 50.4 depois da 48.3.
+
+### 2026-12-10 — F51: skills seguras e PRs de agente auditáveis (só plano) (PR #240)
+
+- ✅ Análise de 7 links (SkillJect, AIDev, Jellyfish, guia prático de agentes, visão 2030, catálogo agentic-awesome-skills, rubrica thermo-nuclear da Cursor): `docs/reverse-engineering/links-skills-2026-12-10.md`. Rascunho GPTAstra, revisão Opus 5.5 (GhostCLI), conferência por grep no master 1de4be5.
+- ✅ F51 (7 itens, ~24 dias) aprovada pelo Victor em 2026-12-10 e adicionada ao fim de `docs/PLANO-100.md`.
+- ❌ Nenhum item implementado ainda (51.1 e 51.2 primeiro).

@@ -1695,8 +1695,6 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 
 **Ordem.** 46.1 e 46.4 primeiro (pequenos e úteis); 46.2 e 46.6; 46.3; depois os P2 (46.5, 46.7-46.10).
 
-## F47. Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito (aprovada pelo Victor em 2026-12-10, 4 itens, ~14 dias)
-
 ## F47. Ideias dos guias Altari: tarefa explicada vira skill, mapa do que automatizar e lote paralelo sem conflito (aprovada pelo Victor em 2026-12-10, 11 itens, ~49 dias)
 
 **Objetivo.** Quatro guias da Altari (Fable Mode, Encode Your Business, Build the Company Brain First, The Agentic Backend) ensinam a transformar o trabalho de uma pessoa em arquivos que agentes executam e a rodar vários agentes em paralelo com segurança. Quase tudo já está no plano (42.1/42.2, 37.2/37.8/37.13/37.23, 45.1, 45.14, 32.10/37.15, 14.2/37.3); ficam os 4 itens abaixo. Análise em `docs/reverse-engineering/altari-guias-2026-12-10.md`. Só ideias: nenhum texto dos guias é copiado.
