@@ -619,21 +619,17 @@ pub(crate) async fn rodar_agente(
             .unwrap_or(600)
             .saturating_add(30),
     );
-    // Propaga a profundidade da cadeia de gatilhos por evento: a execução filha
-    // herda N+1 para que o TaskCompleted publicado no fim carregue o nível correto.
-    // Fora de gatilho por evento, profundidade_evento é 0 e pai fica None.
-    let pai = if profundidade_evento > 0 {
-        Some((String::new(), profundidade_evento))
-    } else {
-        None
-    };
+    // A execução herda o nível da cadeia de gatilhos por evento, para o `TaskCompleted`
+    // do fim carregar o nível certo (0 fora de gatilho por evento). Não é subagente:
+    // fica sem pai.
     let inicio = Inicio {
+        profundidade_evento,
         tarefa,
         historico: Vec::new(),
         conversa_id: None,
         limites,
         id: None,
-        pai,
+        pai: None,
         anexos: Vec::new(),
         quem: quem.clone(),
         sistema: None,
