@@ -5051,6 +5051,8 @@ impl Agente {
         // F39.24/25: quanto o resumo preservou; resumo que perdeu demais não entra.
         let mut recusado = false;
         let mut segunda = false;
+        // Com segunda tentativa, `fidelidade` é a dela e `fidelidade_primeira` a da primeira.
+        let mut f_primeira: Option<fidelidade::Fidelidade> = None;
         let mut f_opt: Option<fidelidade::Fidelidade> = None;
         // Camada 2: o que ainda não foi para a memória vai agora (podados já foram).
         let novos: Vec<String> = textos
@@ -5090,7 +5092,7 @@ impl Agente {
                             }
                         }
                         let f2 = fidelidade::medir(&textos.join("\n"), &r2);
-                        f_opt = Some(f2);
+                        f_primeira = f_opt.replace(f2);
                         if !fidelidade::perdeu_demais(&f2, teto, piso) {
                             aceito = Some(r2);
                         }
@@ -5116,7 +5118,7 @@ impl Agente {
                 json!({
                     "removidos": removidos, "resumiu": resumiu, "motivo": motivo, "foco": foco,
                     "fidelidade": f_opt, "resumo_recusado": recusado,
-                    "segunda_tentativa": segunda,
+                    "segunda_tentativa": segunda, "fidelidade_primeira": f_primeira,
                     "ordem": if usar_estimador { "estimador" } else { "posicao" },
                 }),
             );
@@ -5140,6 +5142,7 @@ fn compactar_compensa(e: &Execucao, alvo: usize) -> bool {
         return true;
     }
     let atual = tokens_estimados(e);
+    // Mesmo contador que o laço usa contra `max_passos`.
     let restantes = e
         .limites
         .max_passos
@@ -5244,7 +5247,7 @@ async fn resumir(
     .ok()?
     .ok()?;
     let t = r.texto();
-    let teto = if literal { 3_200 } else { 2_000 };
+    let teto = if literal { 4_000 } else { 2_000 };
     (!t.trim().is_empty()).then(|| (t.trim().chars().take(teto).collect(), r.uso))
 }
 
