@@ -58,12 +58,14 @@ use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
 use zylos_evolucao::cacador;
 use zylos_evolucao::curador::{self, Contadores, Regras};
+use zylos_evolucao::melhorias;
 use zylos_evolucao::minerador::{self, Mineracao};
 use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::{
     memoria, Conversa, ErroEvolucao, Evolucao, LivroEmMemoria, LivroEvolucao, Nivel, Pastas,
     Politica, RegistroEvolucao, ResumoDiario, Revisor, TIPO_EVIDENCIA,
 };
+use zylos_prs::forja::Forja;
 
 use crate::identidade::IdentidadeAdmin;
 use crate::livro::LivroGateway;
@@ -879,6 +881,9 @@ pub async fn cacar_agora(
     if !r.cacou || propostas > 0 {
         crate::canais_api::avisar(&r.linha_de_resumo()).await;
     }
+    if let Err(e) = abrir_melhoria(evo).await {
+        tracing::warn!(erro = %e, "trilha D: não abri o PR da melhoria");
+    }
     r
 }
 
@@ -1220,6 +1225,99 @@ async fn saude(
     }
 }
 
+/// Trilha D (D.7-D.10): põe no backlog os achados confirmados do caçador e abre no máximo um
+/// PR rascunho por chamada, se a fila de PRs estiver configurada e as travas deixarem.
+/// Devolve o número do PR aberto.
+pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, String> {
+    // Uma abertura por vez: a rota e a caçada da noite podem chamar juntas.
+    static TRAVA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _vez = TRAVA.lock().await;
+    let p = evo.ev.pastas();
+    let mut b = melhorias::Backlog::ler(p)?;
+    b.alimentar_do_cacador(p, Utc::now());
+    b.gravar(p)?;
+    let Some(res) = crate::prs_api::forja_e_git() else {
+        return Ok(None);
+    };
+    let (forja, git) = res?;
+    let numeros = forja
+        .prs_abertos()
+        .await
+        .map_err(|e| format!("{e:?}"))?
+        .into_iter()
+        .map(|pr| pr.numero)
+        .collect::<Vec<u64>>();
+    b.fechar_os_que_sairam(&numeros);
+    b.gravar(p)?;
+    let Some(m) = b.escolher(0.0, 0.0).cloned() else {
+        b.gravar(p)?;
+        return Ok(None);
+    };
+    let diff = m
+        .arquivos
+        .iter()
+        .map(|(caminho, _)| zylos_evolucao::trilha_d::ArquivoMudado {
+            caminho: caminho.clone(),
+            alteracao: zylos_evolucao::trilha_d::Alteracao::Novo,
+        })
+        .collect::<Vec<zylos_evolucao::trilha_d::ArquivoMudado>>();
+    let isolada = !zylos_evolucao::trilha_d::revisao_exigida(&diff).aceita_lote();
+    let pasta_capturas = p.estado.join("trilha-d").join("capturas").join(&m.id);
+    let caminhos = m
+        .arquivos
+        .iter()
+        .map(|(c, _)| c.clone())
+        .collect::<Vec<String>>();
+    let faltam = melhorias::capturas_faltando(&caminhos, &pasta_capturas);
+    let ramo = melhorias::ramo_da_melhoria(&m);
+    let titulo = melhorias::titulo_do_pr(&m);
+    let corpo = melhorias::corpo_do_pr(&m, isolada, &faltam);
+    let git2 = git.clone();
+    let ramo2 = ramo.clone();
+    let arquivos = m.arquivos.clone();
+    let titulo2 = titulo.clone();
+    // Se uma tentativa anterior publicou o ramo e o PR não abriu, reaproveita o ramo.
+    tokio::task::spawn_blocking(move || {
+        if !git2.ramo_existe(&ramo2)? {
+            git2.publicar_ramo(&ramo2, &arquivos, &titulo2)?;
+        }
+        Ok::<(), zylos_prs::git::ErroGit>(())
+    })
+    .await
+    .map_err(|e| format!("{e}"))?
+    .map_err(|e| format!("{e}"))?;
+    let n = forja
+        .abrir_pr(&ramo, &titulo, &corpo, true)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    b.marcar(&m.id, melhorias::Situacao::EmPr { numero: n });
+    b.gravar(p)?;
+    crate::canais_api::avisar(&format!("Trilha D: abri o PR rascunho #{n}: {titulo}")).await;
+    Ok(Some(n))
+}
+
+/// Lista o backlog de melhorias da trilha D.
+async fn melhorias_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match melhorias::Backlog::ler(evo.ev.pastas()) {
+        Ok(b) => Json(json!({"itens": b.itens})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
+/// Abre um PR rascunho para a melhoria escolhida do backlog (trilha D).
+async fn abrir_melhoria_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    match abrir_melhoria(&evo).await {
+        Ok(n) => Json(json!({"pr": n})).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
+    }
+}
+
 /// As rotas (estado próprio; vira `Router<()>` para o `.merge`).
 pub fn router(st: Estado) -> Router {
     Router::new()
@@ -1233,6 +1331,8 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/minerar", post(minerar))
         .route("/evolucao/cacar", post(cacar_rota))
         .route("/evolucao/cacador", get(relatorio_cacador))
+        .route("/evolucao/melhorias", get(melhorias_rota))
+        .route("/evolucao/melhorias/abrir", post(abrir_melhoria_rota))
         .route("/evolucao/lacos", get(lacos))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
