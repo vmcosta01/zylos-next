@@ -2,7 +2,7 @@
 //! níveis de raciocínio, divisões das personalidades, ordem dos estados de conversa e os
 //! limites de envio. Antes o cockpit copiava essas listas à mão e elas se desencontravam.
 //!
-//! Carregado uma vez ([`carregar`]) e guardado numa sinal global. Enquanto não chega, as
+//! Carregado uma vez (`carregar`) e guardado numa sinal global. Enquanto não chega, as
 //! listas ficam vazias e os limites ficam de fora: o gateway confere os limites de novo.
 
 use std::sync::Arc;
