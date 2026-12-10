@@ -668,7 +668,9 @@ jobs:
         id: chrome
         uses: browser-actions/setup-chrome@v1
         with:
-          chrome-version: stable
+          # Versão fixa (Chrome for Testing): com "stable", em dia de lançamento o Chrome
+          # vinha 159 e o chromedriver 160, e a sessão não abria (2026-12-09).
+          chrome-version: "159"
           install-chromedriver: true
       - run: cargo build -p zylos-gateway -p zylos-cockpit-navegador
       - name: axe-core (acessibilidade, F23.6), versão e hash fixos

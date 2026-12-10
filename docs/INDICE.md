@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-902 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+903 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 67 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 6, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 570 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 571 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -34,10 +34,10 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: SOAR](#operação-soar) (15)
 - [Guias por tema](#guias-por-tema) (32)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (104)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (312)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (103)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (313)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
-- [Histórico (arquivado)](#histórico-arquivado) (51)
+- [Histórico (arquivado)](#histórico-arquivado) (52)
 - [Outros documentos](#outros-documentos) (18)
 
 ## Manifesto e regras do agente
@@ -579,7 +579,6 @@ README de cada pacote do workspace.
 - [curto.md](../crates/zylos-mods/exemplos/guarda/estilos/curto.md) · `crates/zylos-mods/exemplos/guarda/estilos/curto.md`
 - [zylos-panel](../crates/zylos-panel/README.md) · `crates/zylos-panel/README.md`
 - [zylos-personalities](../crates/zylos-personalities/README.md) · `crates/zylos-personalities/README.md`
-- [zylos-router](../crates/zylos-router/README.md) · `crates/zylos-router/README.md`
 - [zylos-sandbox](../crates/zylos-sandbox/README.md) · `crates/zylos-sandbox/README.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-core/NOTICE.md`
 - [NOTICE.md](../crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md) · `crates/zylos-sandbox/plugins/qwen-mm-edu-render/NOTICE.md`
@@ -836,6 +835,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [herdr: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/herdr-report.md) · `docs/reverse-engineering/herdr-report.md`
 - [Hermes Agent: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-agent-report.md) · `docs/reverse-engineering/hermes-agent-report.md`
 - [hermes-mobile: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-mobile-report.md) · `docs/reverse-engineering/hermes-mobile-report.md`
+- [icm-architect (RinDig): o que é e o que o zylos deve aproveitar](reverse-engineering/icm-architect-2026-12-09.md) · `docs/reverse-engineering/icm-architect-2026-12-09.md`
 - [Relatório de engenharia reversa por leitura: 1jehuang/jcode](reverse-engineering/jcode-report.md) · `docs/reverse-engineering/jcode-report.md`
 - [Engenharia Reversa: LangChain Docs (langchain-ai/docs)](reverse-engineering/langchain-docs-report.md) · `docs/reverse-engineering/langchain-docs-report.md`
 - [Engenharia Reversa: LangChainJS](reverse-engineering/langchainjs-report.md) · `docs/reverse-engineering/langchainjs-report.md`
@@ -969,6 +969,7 @@ Documentos de fases antigas, mantidos para consulta.
 - [zylos-model-config](../arquivo/crates/zylos-model-config/README.md) · `arquivo/crates/zylos-model-config/README.md`
 - [zylos-proof](../arquivo/crates/zylos-proof/README.md) · `arquivo/crates/zylos-proof/README.md`
 - [zylos-resolver](../arquivo/crates/zylos-resolver/README.md) · `arquivo/crates/zylos-resolver/README.md`
+- [zylos-router](../arquivo/crates/zylos-router/README.md) · `arquivo/crates/zylos-router/README.md`
 - [zylos-soar](../arquivo/crates/zylos-soar/README.md) · `arquivo/crates/zylos-soar/README.md`
 - [zylos-spaces](../arquivo/crates/zylos-spaces/README.md) · `arquivo/crates/zylos-spaces/README.md`
 - [zylos-task-durability](../arquivo/crates/zylos-task-durability/README.md) · `arquivo/crates/zylos-task-durability/README.md`

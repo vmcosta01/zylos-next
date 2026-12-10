@@ -295,7 +295,7 @@ This section extends the original gap analysis with module-level documentation c
 ### 7.4 Undocumented Crates (🔴)
 
 15 crates have Cargo.toml but no source code or documentation:
-zylos-live-comm (has lib.rs but 0 docs), zylos-skills, zylos-sandbox, zylos-router, zylos-panel, zylos-learn, zylos-cerebelo, zylos-resolver, zylos-proof, zylos-soar, zylos-vlm-ocr, zylos-search-mcp, zylos-browser, zylos-docker, zylos-core
+zylos-live-comm (has lib.rs but 0 docs), zylos-skills, zylos-sandbox, zylos-panel, zylos-learn, zylos-cerebelo, zylos-resolver, zylos-proof, zylos-soar, zylos-vlm-ocr, zylos-search-mcp, zylos-browser, zylos-docker, zylos-core
 
 ### 7.5 Undocumented Apps (🔴)
 

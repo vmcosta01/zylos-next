@@ -68,7 +68,7 @@ Nenhum gap crítico — todas as features do plano foram implementadas.
 
 ## Runbook SOAR
 
-[`cortex-patterns.runbook.yaml`](../../docs/soar/runbooks/cortex-patterns.runbook.yaml)
+[`cortex-patterns.runbook.yaml`](../../../docs/soar/runbooks/cortex-patterns.runbook.yaml)
 
 ## Fonte Original
 

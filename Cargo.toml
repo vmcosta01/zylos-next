@@ -57,7 +57,6 @@ members = [
     "crates/zylos-risco-comando",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
-    "crates/zylos-router",
     "crates/zylos-sandbox",
     "crates/zylos-search-mcp",
     "crates/zylos-sentinel",
