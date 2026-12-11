@@ -70,6 +70,8 @@ pub struct ApprovalsState {
     /// Nonces já usados e quando: uma assinatura vale uma vez. Os mais velhos que a
     /// validade (com folga do relógio) saem a cada conferência, então não cresce sem fim.
     nonces: Arc<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>>,
+    /// Onde a correção de documento aprovada aqui registra a decisão (F33.15).
+    livro_correcao: crate::correcao_api::LivroDaCorrecao,
 }
 
 impl ApprovalsState {
@@ -81,7 +83,14 @@ impl ApprovalsState {
             sentinela: None,
             assinatura: assinatura_ligada().then(|| Arc::new(chaves_cadastradas())),
             nonces: Arc::default(),
+            livro_correcao: Default::default(),
         }
+    }
+
+    /// A vaga do livro para as correções aprovadas na caixa.
+    pub fn com_livro_correcao(mut self, l: crate::correcao_api::LivroDaCorrecao) -> Self {
+        self.livro_correcao = l;
+        self
     }
 
     /// Liga a exigência de assinatura com estas chaves (testes e configuração explícita).
@@ -643,7 +652,7 @@ async fn aplicar_decisao_com(
     if decision != ApprovalDecision::Refuse {
         if let Ok(pedido) = state.store.get(id).await {
             if pedido.tool_name == crate::correcao_api::FERRAMENTA_CORRECAO {
-                crate::correcao_api::aprovado_na_caixa(&pedido, quem).await;
+                crate::correcao_api::aprovado_na_caixa(&pedido, quem, &state.livro_correcao).await;
             }
         }
     }
