@@ -1814,3 +1814,18 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, como o exemplo 18 da F39 A; nada liga por padrão sem ganho líquido | P0 | Relatório por item com tokens, custo e acerto; decisão de ligar registrada no trackrecord |
 
 **Ordem.** 52.6 + 52.8 (base para medir) → 52.1 + 52.2 → 52.4 + 52.5 → 52.3 → 52.7.
+
+## F55. Google Workspace completo pelos servidores MCP oficiais do Google (aprovada pelo Victor em 2026-12-11, 6 itens, ~3 dias)
+
+**Objetivo.** Hoje o zylos só envia, lista e lê e-mail no Gmail e só lê a Agenda (`crates/zylos-integrations/specs/gmail.yaml`); Drive, Docs, Planilhas e Apresentações não existem. Em 2026 o Google lançou servidores MCP oficiais do Workspace para agentes de IA, e o zylos já tem cliente MCP com login OAuth (`crates/zylos-ferramentas/src/mcp.rs`, `zylos-cli mcp login`). A F55 liga esses servidores, com aprovação em tudo que envia, apaga ou compartilha. Análise em `docs/reverse-engineering/integracoes-google-meta-telegram-2026-12-11.md` (inclui o `googleworkspace/cli`, Apache-2.0, em Rust, como plano B). A parte da Meta (WhatsApp, Instagram, Facebook, Meta Ads) e o Telegram pessoal ficam para depois da F29 (decisão do Victor, 2026-12-11) e não fazem parte desta fase.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 55.1 | Testar o login OAuth do zylos (`zylos-cli mcp login`) contra o Gmail MCP oficial e registrar o resultado (passou / recusou e por quê); se recusar, plano B com o `googleworkspace/cli` rodando ao lado | P0 | Relatório do teste no trackrecord; com recusa, o plano B lista os mesmos recursos |
+| 55.2 | Presets de configuração em `mcp.toml` para Gmail, Agenda, Drive, Docs, Planilhas, Apresentações, Tarefas e Contatos, com escopos mínimos e efeito por ferramenta (leitura / escrita_externa) | P0 | `zylos-cli mcp` lista os servidores do preset; cada ferramenta tem efeito classificado |
+| 55.3 | Política: enviar, apagar, compartilhar e mudar permissão sempre pedem aprovação (somar à confirmação do próprio Google, sem dispensar a do zylos) | P0 | Teste: envio de e-mail e compartilhamento de arquivo param na aprovação; leitura não para |
+| 55.4 | Decidir o destino de `specs/gmail.yaml` (manter como plano B sem MCP ou aposentar), sem quebrar bots que já o usam | P0 | Decisão registrada; testes de integração existentes verdes |
+| 55.5 | Guia em português simples para o Victor criar o projeto e o cliente OAuth no Google Cloud (modo pessoal), com o prazo de expiração do login em modo teste conferido | P0 | Guia em `docs/` seguido do começo ao fim pelo Victor |
+| 55.6 | Teste de aceite real no PC: ler um e-mail, criar um rascunho, ler e criar um evento, buscar um arquivo no Drive, ler uma planilha; dados anonimizados antes de entrar no repositório | P0 | Os 5 passos passam com a conta do Victor; log anonimizado |
+
+**Ordem.** 55.5 (Victor cria o cliente OAuth) → 55.1 → 55.2 + 55.3 → 55.4 → 55.6.
