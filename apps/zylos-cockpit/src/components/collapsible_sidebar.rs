@@ -318,7 +318,15 @@ fn AgentsRail(set_active_tab: WriteSignal<Tab>) -> impl IntoView {
                                     aria-current=move || current().then_some("true")
                                     on:click=move |_| {
                                         chat.selected_bot.set(Some(name_click.clone()));
-                                        set_active_tab.set(Tab::Chat);
+                                        // Já no Chat, regravar a aba recriava o painel inteiro no
+                                        // mesmo instante em que o bot trocava: o seletor de modelo
+                                        // antigo lia sinais já descartados, o wasm entrava em pânico
+                                        // e o chat parava de responder (aceite com modelo real).
+                                        set_active_tab.maybe_update(|t| {
+                                            let muda = *t != Tab::Chat;
+                                            *t = Tab::Chat;
+                                            muda
+                                        });
                                     }
                                 >
                                     <span class="avatar" aria-hidden="true">{super::chat_panel::initials(&bot.display_name)}</span>

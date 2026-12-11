@@ -38,12 +38,31 @@ impl SkinTheme {
                     let style_value: String = self
                         .css_variables
                         .iter()
-                        .map(|(var_name, value)| format!("--{}: {};", var_name, value))
+                        .map(|(var_name, value)| {
+                            format!("--{}: {};", variavel_do_design(var_name), value)
+                        })
                         .collect();
                     let _ = root.set_attribute("style", &style_value);
                 }
             }
         }
+    }
+}
+
+/// O nome do tema (`background`, `--accent`...) na variável que o CSS do cockpit lê de
+/// verdade (`styles/design-tokens.css`). Os temas falavam a língua do shadcn (`--background`,
+/// `--card`), que nenhuma regra usa, e o tema de mod ainda chegava com `--` duplicado:
+/// "Aplicar" não mudava nada na tela (aceite com modelo real, 41.12).
+pub fn variavel_do_design(nome: &str) -> &str {
+    match nome.trim_start_matches("--") {
+        "background" => "paper",
+        "card" => "surface",
+        "foreground" => "ink",
+        "muted-foreground" => "ink-2",
+        "accent" => "color-accent-primary",
+        "destructive" => "err",
+        "success" => "ok",
+        outro => outro,
     }
 }
 
@@ -333,5 +352,19 @@ mod tests {
         let json = serde_json::to_string(&theme).unwrap();
         assert!(json.contains("default"));
         assert!(json.contains("foreground"));
+    }
+}
+
+#[cfg(test)]
+mod testes_variaveis {
+    use super::variavel_do_design;
+
+    #[test]
+    fn nomes_do_tema_viram_os_do_design() {
+        assert_eq!(variavel_do_design("background"), "paper");
+        assert_eq!(variavel_do_design("--background"), "paper");
+        assert_eq!(variavel_do_design("--accent"), "color-accent-primary");
+        assert_eq!(variavel_do_design("border"), "border");
+        assert_eq!(variavel_do_design("foreground"), "ink");
     }
 }
