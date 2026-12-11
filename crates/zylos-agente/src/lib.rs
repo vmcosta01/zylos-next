@@ -3104,9 +3104,11 @@ impl Agente {
                 .chamadas
                 .iter()
                 .filter_map(|c| {
-                    self.ferramentas
-                        .perfil(&c.nome)
-                        .and_then(|p| p.custo())
+                    e.aprovacao
+                        .custo_da(
+                            &c.nome,
+                            self.ferramentas.perfil(&c.nome).and_then(|p| p.custo()),
+                        )
                         .map(|x| (c, x))
                 })
                 .collect();
@@ -3669,13 +3671,17 @@ impl Agente {
         }
         // F35.2: chamada paga que passaria do gasto aprovado não roda (vale em todos os
         // caminhos: depois de aprovação, na retomada de uma queda, junto com uma pergunta).
+        let aprov = e.aprovacao.clone();
         let mut reservado = 0.0;
         let mut custos: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
         for c in &chamadas {
             if prontos.contains_key(&c.id) {
                 continue;
             }
-            let Some(custo) = self.ferramentas.perfil(&c.nome).and_then(|p| p.custo()) else {
+            let Some(custo) = aprov.custo_da(
+                &c.nome,
+                self.ferramentas.perfil(&c.nome).and_then(|p| p.custo()),
+            ) else {
                 continue;
             };
             if e.gasto_aprovado.cabe(reservado, custo) {

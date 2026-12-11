@@ -1868,6 +1868,20 @@ impl Loja {
         )
     }
 
+    /// Le o estado dos check-ins do projeto.
+    pub fn estado_checkins(&self, nome: &str) -> crate::checkins::EstadoCheckins {
+        self.ler_json(nome, "checkins.json")
+    }
+
+    /// Salva o estado dos check-ins do projeto.
+    pub fn gravar_estado_checkins(
+        &self,
+        nome: &str,
+        e: &crate::checkins::EstadoCheckins,
+    ) -> Result<(), String> {
+        self.gravar_json(nome, "checkins.json", e)
+    }
+
     fn arquivo_memoria(&self, nome: &str, assunto: &str) -> Result<PathBuf, String> {
         if !assunto_valido(assunto) {
             return Err(format!("assunto inválido: {assunto}"));

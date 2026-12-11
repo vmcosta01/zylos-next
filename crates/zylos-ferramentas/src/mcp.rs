@@ -23,6 +23,14 @@
 //! nome = "com_login"
 //! url = "https://exemplo.com/mcp"   # pede OAuth: `zylos-cli mcp login com_login`
 //! oauth_client_id = "..."           # só se o servidor não aceitar registro automático
+//!
+//! [[servidor]]
+//! nome = "pago"
+//! url = "https://exemplo.com/mcp"
+//! custo_por_chamada_usd = 0.01      # custo padrão de qualquer ferramenta deste servidor
+//!
+//! [servidor.custos]
+//! buscar = 0.005                    # custo específico por ferramenta (vence o anterior)
 //! ```
 //!
 //! Sem classificação, toda ferramenta MCP é `escrita_externa` (pede aprovação).
@@ -117,6 +125,28 @@ pub struct ConfigServidor {
     /// `client_id` OAuth registrado à mão, para servidores sem registro automático (F37.16).
     #[serde(default)]
     pub oauth_client_id: Option<String>,
+    /// Custo estimado em USD de cada chamada de qualquer ferramenta deste servidor.
+    /// Ferramentas específicas podem sobrescrever este valor no campo `custos`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custo_por_chamada_usd: Option<f64>,
+    /// Custo estimado em USD por ferramenta específica (nome original anunciado pelo servidor).
+    /// Este valor vence o `custo_por_chamada_usd`. Um valor `0.0` indica que a ferramenta é gratuita.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub custos: BTreeMap<String, f64>,
+}
+
+impl ConfigServidor {
+    /// Devolve o custo da ferramenta pelo nome original anunciado pelo servidor.
+    /// Prioriza o mapa `custos`; se ausente, usa `custo_por_chamada_usd`.
+    /// Retorna `None` se o valor não for finito ou não for maior que zero.
+    /// Um valor `0.0` explícito em `custos` significa "grátis" e não cai no custo do servidor.
+    pub fn custo_da_ferramenta(&self, nome_original: &str) -> Option<f64> {
+        if let Some(custo) = self.custos.get(nome_original) {
+            return (custo.is_finite() && *custo > 0.0).then_some(*custo);
+        }
+        self.custo_por_chamada_usd
+            .filter(|c| c.is_finite() && *c > 0.0)
+    }
 }
 
 fn verdadeiro() -> bool {
@@ -1146,6 +1176,7 @@ pub async fn ferramentas_do_servidor(
         if !vistos.insert(nome.clone()) {
             continue;
         }
+        let custo = cfg.custo_da_ferramenta(&a.name);
         let efeito = cfg
             .efeitos
             .get(&a.name)
@@ -1163,19 +1194,22 @@ pub async fn ferramentas_do_servidor(
         if esquema.get("type").is_none() {
             esquema["type"] = json!("object");
         }
+        let mut perfil = Perfil::novo(
+            nome,
+            a.description
+                .unwrap_or_else(|| format!("Ferramenta {} do servidor MCP {}", a.name, cfg.nome)),
+            esquema,
+            efeito,
+        )
+        // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
+        .com_envio_para_fora(true)
+        .com_idempotencia(idempotente)
+        .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5));
+        if let Some(c) = custo {
+            perfil = perfil.com_custo(c);
+        }
         fs.push(Arc::new(FerramentaMcp {
-            perfil: Perfil::novo(
-                nome,
-                a.description.unwrap_or_else(|| {
-                    format!("Ferramenta {} do servidor MCP {}", a.name, cfg.nome)
-                }),
-                esquema,
-                efeito,
-            )
-            // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
-            .com_envio_para_fora(true)
-            .com_idempotencia(idempotente)
-            .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5)),
+            perfil,
             nome_original: a.name,
             cliente: cliente.clone(),
         }));
@@ -2056,5 +2090,70 @@ for linha in sys.stdin:
         }))
         .unwrap();
         assert_eq!(a.annotations.unwrap()["idempotentHint"], true);
+    }
+
+    #[test]
+    fn mcp_toml_le_custo_do_servidor_e_por_ferramenta() {
+        let toml = r#"
+[[servidor]]
+nome = "pago"
+url = "https://exemplo.com/mcp"
+custo_por_chamada_usd = 0.01
+
+[servidor.custos]
+buscar = 0.005
+ajuda = 0.0
+"#;
+        let arquivo = ArquivoMcp::de_toml(toml).expect("falha ao ler toml");
+        assert_eq!(arquivo.servidores.len(), 1);
+        let servidor = &arquivo.servidores[0];
+        assert_eq!(servidor.nome, "pago");
+        assert_eq!(servidor.url.as_deref(), Some("https://exemplo.com/mcp"));
+        assert_eq!(servidor.custo_por_chamada_usd, Some(0.01));
+        assert_eq!(servidor.custos.get("buscar"), Some(&0.005));
+        assert_eq!(servidor.custos.get("ajuda"), Some(&0.0));
+    }
+
+    #[test]
+    fn custo_da_ferramenta_regras() {
+        let mut custos = BTreeMap::new();
+        custos.insert("buscar".to_string(), 0.005);
+        custos.insert("ajuda".to_string(), 0.0);
+        let servidor = ConfigServidor {
+            nome: "pago".to_string(),
+            custo_por_chamada_usd: Some(0.01),
+            custos,
+            ..Default::default()
+        };
+
+        // por ferramenta vence
+        assert_eq!(servidor.custo_da_ferramenta("buscar"), Some(0.005));
+
+        // servidor vale para as outras
+        assert_eq!(servidor.custo_da_ferramenta("outra"), Some(0.01));
+
+        // 0 por ferramenta = grátis (não cai no do servidor)
+        assert_eq!(servidor.custo_da_ferramenta("ajuda"), None);
+
+        // servidor com valor negativo ou NaN e sem entrada -> None
+        let servidor_neg = ConfigServidor {
+            nome: "neg".to_string(),
+            custo_por_chamada_usd: Some(-1.0),
+            custos: BTreeMap::new(),
+            ..Default::default()
+        };
+        assert_eq!(servidor_neg.custo_da_ferramenta("qualquer"), None);
+
+        let servidor_nan = ConfigServidor {
+            nome: "nan".to_string(),
+            custo_por_chamada_usd: Some(f64::NAN),
+            custos: BTreeMap::new(),
+            ..Default::default()
+        };
+        assert_eq!(servidor_nan.custo_da_ferramenta("qualquer"), None);
+
+        // ConfigServidor::default() -> None
+        let servidor_padrao = ConfigServidor::default();
+        assert_eq!(servidor_padrao.custo_da_ferramenta("qualquer"), None);
     }
 }
