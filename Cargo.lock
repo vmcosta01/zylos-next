@@ -17429,6 +17429,7 @@ dependencies = [
  "uuid",
  "zylos-agente",
  "zylos-ferramentas",
+ "zylos-memory-system",
  "zylos-pensar",
  "zylos-regressao",
 ]
