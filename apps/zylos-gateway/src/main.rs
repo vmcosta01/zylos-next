@@ -114,7 +114,9 @@ async fn main() -> anyhow::Result<()> {
         Ok(livro) => {
             zylos_egress::recibo::instalar(Box::new(livro));
         }
-        Err(e) => tracing::error!("livro de recibos de saída não abriu ({e}); recibos só na memória"),
+        Err(e) => {
+            tracing::error!("livro de recibos de saída não abriu ({e}); recibos só na memória")
+        }
     }
     // F37.5: checkpoints dos arquivos que os bots mudam (`ZYLOS_PONTOS=desligado` desliga).
     if std::env::var("ZYLOS_PONTOS").ok().as_deref() != Some("desligado") {

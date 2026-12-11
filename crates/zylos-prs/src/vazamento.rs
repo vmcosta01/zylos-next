@@ -76,13 +76,6 @@ fn eh_sha40(s: &str) -> bool {
     s.len() == 40 && s.as_bytes().iter().all(|&b| eh_hex(b))
 }
 
-fn eh_nome_valido(s: &str) -> bool {
-    !s.is_empty()
-        && s.as_bytes()
-            .iter()
-            .all(|&b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
-}
-
 fn nome_generico(nome: &str) -> bool {
     let lower = nome.to_ascii_lowercase();
     const GENERICOS: &[&str] = &[
@@ -122,68 +115,6 @@ fn mascarar(valor: &str) -> String {
     }
 }
 
-fn igual_ci(a: &str, b: &str) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.as_bytes()
-        .iter()
-        .zip(b.as_bytes().iter())
-        .all(|(x, y)| x.to_ascii_lowercase() == y.to_ascii_lowercase())
-}
-
-fn contem_ci(haystack: &str, needle: &str) -> bool {
-    if needle.is_empty() {
-        return true;
-    }
-    if haystack.len() < needle.len() {
-        return false;
-    }
-    let nb = needle.as_bytes();
-    let hb = haystack.as_bytes();
-    for i in 0..=(hb.len() - nb.len()) {
-        let mut ok = true;
-        for j in 0..nb.len() {
-            if hb[i + j].to_ascii_lowercase() != nb[j].to_ascii_lowercase() {
-                ok = false;
-                break;
-            }
-        }
-        if ok {
-            return true;
-        }
-    }
-    false
-}
-
-fn inicia_ci(haystack: &str, prefixo: &str) -> bool {
-    if haystack.len() < prefixo.len() {
-        return false;
-    }
-    let hb = haystack.as_bytes();
-    let pb = prefixo.as_bytes();
-    for i in 0..pb.len() {
-        if hb[i].to_ascii_lowercase() != pb[i].to_ascii_lowercase() {
-            return false;
-        }
-    }
-    true
-}
-
-fn termina_ci(haystack: &str, sufixo: &str) -> bool {
-    if haystack.len() < sufixo.len() {
-        return false;
-    }
-    let hb = haystack.as_bytes();
-    let sb = sufixo.as_bytes();
-    let offset = hb.len() - sb.len();
-    for i in 0..sb.len() {
-        if hb[offset + i].to_ascii_lowercase() != sb[i].to_ascii_lowercase() {
-            return false;
-        }
-    }
-    true
-}
 
 fn ler_nome(bytes: &[u8], pos: usize) -> (String, usize) {
     let mut fim = pos;
@@ -195,10 +126,7 @@ fn ler_nome(bytes: &[u8], pos: usize) -> (String, usize) {
     {
         fim += 1;
     }
-    (
-        String::from_utf8_lossy(&bytes[pos..fim]).into_owned(),
-        fim,
-    )
+    (String::from_utf8_lossy(&bytes[pos..fim]).into_owned(), fim)
 }
 
 fn ler_segredo(bytes: &[u8], pos: usize) -> (String, usize) {
@@ -208,21 +136,7 @@ fn ler_segredo(bytes: &[u8], pos: usize) -> (String, usize) {
     {
         fim += 1;
     }
-    (
-        String::from_utf8_lossy(&bytes[pos..fim]).into_owned(),
-        fim,
-    )
-}
-
-fn ler_palavra(bytes: &[u8], pos: usize) -> (String, usize) {
-    let mut fim = pos;
-    while fim < bytes.len() && (bytes[fim].is_ascii_alphanumeric() || bytes[fim] == b'_') {
-        fim += 1;
-    }
-    (
-        String::from_utf8_lossy(&bytes[pos..fim]).into_owned(),
-        fim,
-    )
+    (String::from_utf8_lossy(&bytes[pos..fim]).into_owned(), fim)
 }
 
 fn tem_letra_e_digito(s: &str) -> bool {
@@ -232,59 +146,39 @@ fn tem_letra_e_digito(s: &str) -> bool {
 // --- Detectores por tipo ---
 
 fn detectar_caminho_pessoal(texto: &str) -> Vec<String> {
+    // Tudo em bytes: o texto pode ter acentos e um corte em `&str` fora da borda de um
+    // caractere entraria em pânico.
+    let b = texto.as_bytes();
+    let barra = |c: u8| c == b'\\' || c == b'/';
     let mut achados = Vec::new();
-    let bytes = texto.as_bytes();
-    let len = bytes.len();
-    let mut i = 0;
-
-    while i < len {
-        // Padrão X:\Users\NOME ou X:/Users/NOME
-        if i + 7 < len
-            && bytes[i].is_ascii_alphabetic()
-            && bytes[i + 1] == b':'
-            && (bytes[i + 2] == b'\\' || bytes[i + 2] == b'/')
-        {
-            if inicia_ci(&texto[i + 3..], "Users") {
-                let pos_users = i + 3;
-                let sep = bytes[pos_users + 5];
-                if sep == b'\\' || sep == b'/' {
-                    let inicio_nome = pos_users + 6;
-                    // pula \\ adicional
-                    let mut ini = inicio_nome;
-                    while ini < len && bytes[ini] == b'\\' {
-                        ini += 1;
-                    }
-                    let (nome, _) = ler_nome(bytes, ini);
-                    if !nome.is_empty() && !nome_generico(&nome) {
-                        achados.push(format!(
-                            "{}:{}{}{}",
-                            &texto[i..i + 3],
-                            &texto[pos_users..pos_users + 5],
-                            if sep == b'\\' { "\\" } else { "/" },
-                            nome
-                        ));
-                    }
-                }
+    for i in 0..b.len() {
+        // `X:\Users\NOME`, `X:/Users/NOME` ou com `\\`.
+        let windows = b[i].is_ascii_alphabetic()
+            && b.get(i + 1) == Some(&b':')
+            && b.get(i + 2).is_some_and(|c| barra(*c))
+            && b.len() >= i + 9
+            && b[i + 3..i + 8].eq_ignore_ascii_case(b"users")
+            && barra(b[i + 8]);
+        if windows {
+            let mut ini = i + 9;
+            while b.get(ini) == Some(&b'\\') {
+                ini += 1;
+            }
+            let (nome, _) = ler_nome(b, ini);
+            if !nome.is_empty() && !nome_generico(&nome) {
+                achados.push(String::from_utf8_lossy(&b[i..ini]).into_owned() + &nome);
             }
         }
-
-        // Padrão /home/NOME/
-        if i + 6 <= len && &texto[i..i + 6] == "/home/" {
-            let (nome, fim) = ler_nome(bytes, i + 6);
-            if fim < len && bytes[fim] == b'/' && !nome.is_empty() && !nome_generico(&nome) {
-                achados.push(format!("/home/{}/", nome));
+        // `/home/NOME/` e `/Users/NOME/`.
+        for prefixo in [&b"/home/"[..], &b"/Users/"[..]] {
+            if !b[i..].starts_with(prefixo) {
+                continue;
+            }
+            let (nome, fim) = ler_nome(b, i + prefixo.len());
+            if b.get(fim) == Some(&b'/') && !nome.is_empty() && !nome_generico(&nome) {
+                achados.push(String::from_utf8_lossy(&b[i..=fim]).into_owned());
             }
         }
-
-        // Padrão /Users/NOME/
-        if i + 7 <= len && &texto[i..i + 7] == "/Users/" {
-            let (nome, fim) = ler_nome(bytes, i + 7);
-            if fim < len && bytes[fim] == b'/' && !nome.is_empty() && !nome_generico(&nome) {
-                achados.push(format!("/Users/{}/", nome));
-            }
-        }
-
-        i += 1;
     }
     achados
 }
@@ -320,8 +214,17 @@ fn detectar_segredo(texto: &str) -> Vec<String> {
 
     // Tokens com prefixo
     let prefixos = [
-        "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "sk-ant-", "sk-proj-", "glpat-", "xoxb-",
-        "xoxp-", "AKIA",
+        "ghp_",
+        "gho_",
+        "ghs_",
+        "ghu_",
+        "github_pat_",
+        "sk-ant-",
+        "sk-proj-",
+        "glpat-",
+        "xoxb-",
+        "xoxp-",
+        "AKIA",
     ];
     for pref in &prefixos {
         let mut busca = 0;
@@ -350,9 +253,7 @@ fn detectar_segredo(texto: &str) -> Vec<String> {
     }
 
     // Atribuição de segredo
-    let palavras_chave = [
-        "api_key", "apikey", "secret", "token", "password", "senha",
-    ];
+    let palavras_chave = ["api_key", "apikey", "secret", "token", "password", "senha"];
     for pk in &palavras_chave {
         let mut busca = 0;
         while let Some(pos) = texto[busca..].find(pk) {
@@ -443,7 +344,10 @@ fn detectar_email(texto: &str) -> Vec<String> {
             let dom_lower = dominio.to_ascii_lowercase();
             if matches!(
                 dom_lower.as_str(),
-                "example.com" | "example.org" | "example.net" | "localhost"
+                "example.com"
+                    | "example.org"
+                    | "example.net"
+                    | "localhost"
                     | "users.noreply.github.com"
                     | "noreply.github.com"
             ) {
@@ -552,8 +456,8 @@ pub fn varrer_diff(commit: &str, diff: &str) -> Vec<Achado> {
         if l.starts_with("Binary files") {
             continue;
         }
-        if l.starts_with("+++ b/") {
-            arquivo_atual = l[6..].to_string();
+        if let Some(resto) = l.strip_prefix("+++ b/") {
+            arquivo_atual = resto.to_string();
             continue;
         }
         if l.starts_with("+++ /dev/null") {
@@ -748,12 +652,7 @@ pub fn verificar_push(
                 &remotos,
             ]
         } else {
-            vec![
-                "-c",
-                "core.fsmonitor=false",
-                "rev-list",
-                &intervalo,
-            ]
+            vec!["-c", "core.fsmonitor=false", "rev-list", &intervalo]
         };
 
         let rev_saida = Command::new("git")
@@ -821,7 +720,9 @@ pub fn visibilidade(repo: &Path) -> Visibilidade {
 
     match saida {
         Ok(s) if s.status.success() => {
-            let val = String::from_utf8_lossy(&s.stdout).trim().to_ascii_lowercase();
+            let val = String::from_utf8_lossy(&s.stdout)
+                .trim()
+                .to_ascii_lowercase();
             if val == "false" || val == "0" || val == "nao" {
                 Visibilidade::Privado
             } else {
@@ -925,6 +826,17 @@ mod tests {
     }
 
     #[test]
+    fn texto_com_acentos_nao_entra_em_panico() {
+        // Cada detector anda por bytes; um corte fora da borda de um caractere quebraria aqui.
+        let base = "ação é: çã/ü\\Ü@ñ.ê sk-ãé ghp_é password=ç ";
+        for corte in 0..base.len() {
+            if base.is_char_boundary(corte) {
+                let _ = varrer_texto("x", &base[corte..]);
+            }
+        }
+    }
+
+    #[test]
     fn teste_varrer_texto_id_interno() {
         let id = format!("cmsg_{}", "a".repeat(26));
         let achados = varrer_texto("log.txt", &format!("evento {}", id));
@@ -946,13 +858,11 @@ mod tests {
 
     #[test]
     fn teste_varrer_diff_linha_certa() {
-        let diff = "\
---- a/arquivo.txt
-+++ b/arquivo.txt
-+linha normal
-+C:\\Users\\MariaSilva\\docs
-";
-        let achados = varrer_diff("abc123", diff);
+        let caminho = format!("{}:\\Users\\Fulano2\\docs", 'C');
+        let diff = format!(
+            "--- a/arquivo.txt\n+++ b/arquivo.txt\n@@ -0,0 +5,2 @@\n+linha normal\n+{caminho}\n"
+        );
+        let achados = varrer_diff("abc123", &diff);
         assert_eq!(achados.len(), 1);
         assert_eq!(achados[0].linha, 6);
         assert_eq!(achados[0].arquivo, "arquivo.txt");
@@ -1034,7 +944,11 @@ mod tests {
         let clone_dir = dir.path().join("clone");
 
         // Cria repo bare remoto
-        git_cmd(dir.path(), &["init", "--bare", remoto_dir.to_str().unwrap()]).unwrap();
+        git_cmd(
+            dir.path(),
+            &["init", "--bare", remoto_dir.to_str().unwrap()],
+        )
+        .unwrap();
 
         // Clona
         git_cmd(
@@ -1047,36 +961,34 @@ mod tests {
         )
         .unwrap();
 
-        let cfg = &[
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@example.com",
-        ];
+        let cfg = &["-c", "user.name=t", "-c", "user.email=t@example.com"];
 
         // Commit normal
         std::fs::write(clone_dir.join("README.md"), "# Projeto\n").unwrap();
         let mut cmd_add = Command::new("git");
-        cmd_add.args(cfg).args(&["add", "README.md"]).current_dir(&clone_dir);
+        cmd_add
+            .args(cfg)
+            .args(["add", "README.md"])
+            .current_dir(&clone_dir);
         cmd_add.output().unwrap();
 
         let mut cmd_commit = Command::new("git");
         cmd_commit
             .args(cfg)
-            .args(&["commit", "-m", "inicial"])
+            .args(["commit", "-m", "inicial"])
             .current_dir(&clone_dir);
         cmd_commit.output().unwrap();
 
         let mut cmd_push = Command::new("git");
         cmd_push
             .args(cfg)
-            .args(&["push", "origin", "master"])
+            .args(["push", "origin", "master"])
             .current_dir(&clone_dir);
         cmd_push.output().unwrap();
 
         // Verifica push normal (sem vazamento)
         let sha_remoto = git_cmd(&clone_dir, &["rev-parse", "HEAD"]).unwrap();
-        let stdin_normal = format!(
+        let _stdin_normal = format!(
             "refs/heads/master {} refs/heads/master 0000000000000000000000000000000000000000\n",
             sha_remoto
         );
@@ -1101,13 +1013,16 @@ mod tests {
         std::fs::write(clone_dir.join("config.txt"), &caminho_vazado).unwrap();
 
         let mut cmd_add2 = Command::new("git");
-        cmd_add2.args(cfg).args(&["add", "config.txt"]).current_dir(&clone_dir);
+        cmd_add2
+            .args(cfg)
+            .args(["add", "config.txt"])
+            .current_dir(&clone_dir);
         cmd_add2.output().unwrap();
 
         let mut cmd_commit2 = Command::new("git");
         cmd_commit2
             .args(cfg)
-            .args(&["commit", "-m", "adiciona config"])
+            .args(["commit", "-m", "adiciona config"])
             .current_dir(&clone_dir);
         cmd_commit2.output().unwrap();
 
@@ -1153,20 +1068,23 @@ mod tests {
         std::fs::write(clone_dir.join(ARQ_EXCECOES), &exc_content).unwrap();
 
         let mut cmd_add3 = Command::new("git");
-        cmd_add3.args(cfg).args(&["add", ARQ_EXCECOES]).current_dir(&clone_dir);
+        cmd_add3
+            .args(cfg)
+            .args(["add", ARQ_EXCECOES])
+            .current_dir(&clone_dir);
         cmd_add3.output().unwrap();
 
         let mut cmd_commit3 = Command::new("git");
         cmd_commit3
             .args(cfg)
-            .args(&["commit", "-m", "adiciona excecao"])
+            .args(["commit", "-m", "adiciona excecao"])
             .current_dir(&clone_dir);
         cmd_commit3.output().unwrap();
 
         let mut cmd_push2 = Command::new("git");
         cmd_push2
             .args(cfg)
-            .args(&["push", "origin", "master"])
+            .args(["push", "origin", "master"])
             .current_dir(&clone_dir);
         cmd_push2.output().unwrap();
 

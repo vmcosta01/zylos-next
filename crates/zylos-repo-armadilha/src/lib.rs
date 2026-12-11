@@ -10,7 +10,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 /// Tamanho máximo de arquivo lido: 1 MiB.
-pub const TAMANHO_MAX_ARQUIVO: u64 = 1 * 1024 * 1024;
+pub const TAMANHO_MAX_ARQUIVO: u64 = 1024 * 1024;
 
 /// Profundidade máxima para varredura de `.gitattributes`.
 pub const PROFUNDIDADE_MAX_GITATTRIBUTES: usize = 8;
@@ -64,7 +64,10 @@ impl Relatorio {
             } else {
                 achado.arquivo.clone()
             };
-            linhas.push(format!("{} {} {} {}", grav, achado.regra, linha, achado.detalhe));
+            linhas.push(format!(
+                "{} {} {} {}",
+                grav, achado.regra, linha, achado.detalhe
+            ));
         }
         linhas.join("\n")
     }
@@ -131,7 +134,14 @@ impl Contexto {
         }
     }
 
-    fn adicionar(&mut self, gravidade: Gravidade, regra: &'static str, arquivo: &Path, linha: usize, detalhe: String) {
+    fn adicionar(
+        &mut self,
+        gravidade: Gravidade,
+        regra: &'static str,
+        arquivo: &Path,
+        linha: usize,
+        detalhe: String,
+    ) {
         let caminho_relativo = arquivo
             .strip_prefix(&self.raiz)
             .unwrap_or(arquivo)
@@ -287,7 +297,10 @@ impl Contexto {
                 "arquivo-grande",
                 caminho,
                 0,
-                format!("arquivo tem {} bytes (máximo {})", tamanho, TAMANHO_MAX_ARQUIVO),
+                format!(
+                    "arquivo tem {} bytes (máximo {})",
+                    tamanho, TAMANHO_MAX_ARQUIVO
+                ),
             );
             return Ok(());
         }
@@ -308,7 +321,10 @@ impl Contexto {
             let linha_trimmed = linha.trim();
 
             // Ignorar comentários e linhas vazias
-            if linha_trimmed.is_empty() || linha_trimmed.starts_with('#') || linha_trimmed.starts_with(';') {
+            if linha_trimmed.is_empty()
+                || linha_trimmed.starts_with('#')
+                || linha_trimmed.starts_with(';')
+            {
                 continue;
             }
 
@@ -334,7 +350,7 @@ impl Contexto {
             // Verificar se é seção
             if linha_final.starts_with('[') && linha_final.ends_with(']') {
                 let conteudo = &linha_final[1..linha_final.len() - 1];
-                
+
                 // Formato: [secao], [secao "sub"], [secao.sub]
                 if let Some(pos_aspas) = conteudo.find('"') {
                     secao_atual = conteudo[..pos_aspas].trim().to_lowercase();
@@ -358,7 +374,11 @@ impl Contexto {
                 let valor = valor.trim_matches('"');
 
                 // Verificar regras
-                match (secao_atual.as_str(), subsecao_atual.as_str(), chave.as_str()) {
+                match (
+                    secao_atual.as_str(),
+                    subsecao_atual.as_str(),
+                    chave.as_str(),
+                ) {
                     ("core", "", "fsmonitor") => {
                         let valor_lower = valor.to_lowercase();
                         if !valor_lower.is_empty()
@@ -449,16 +469,16 @@ impl Contexto {
                             format!("[{}] path = {}", secao_atual, valor),
                         );
                     }
-                    ("credential", "", "helper") => {
-                        if valor.starts_with('!') || Path::new(valor).is_absolute() {
-                            self.adicionar(
-                                Gravidade::Grave,
-                                "credencial",
-                                caminho,
-                                linha_acumulada_inicio,
-                                format!("credential.helper = {}", valor),
-                            );
-                        }
+                    ("credential", "", "helper")
+                        if (valor.starts_with('!') || Path::new(valor).is_absolute()) =>
+                    {
+                        self.adicionar(
+                            Gravidade::Grave,
+                            "credencial",
+                            caminho,
+                            linha_acumulada_inicio,
+                            format!("credential.helper = {}", valor),
+                        );
                     }
                     _ => {}
                 }
@@ -470,7 +490,7 @@ impl Contexto {
 
     fn examinar_hooks_git(&mut self, gitdir: &Path) -> std::io::Result<()> {
         let hooks_dir = gitdir.join("hooks");
-        
+
         if !hooks_dir.exists() {
             return Ok(());
         }
@@ -495,7 +515,7 @@ impl Contexto {
         for entrada in fs::read_dir(&hooks_dir)? {
             let entrada = entrada?;
             let caminho = entrada.path();
-            
+
             self.entradas_visitadas += 1;
             if self.entradas_visitadas > MAX_ENTRADAS_VISITADAS {
                 self.truncado = true;
@@ -503,7 +523,7 @@ impl Contexto {
             }
 
             let metadata = fs::symlink_metadata(&caminho)?;
-            
+
             // Verificar link simbólico
             if metadata.file_type().is_symlink() {
                 self.adicionar(
@@ -689,7 +709,9 @@ impl Contexto {
 
                 // Verificar .gitattributes
                 if let Some(nome) = caminho.file_name() {
-                    if nome.to_string_lossy() == ".gitattributes" && profundidade <= PROFUNDIDADE_MAX_GITATTRIBUTES {
+                    if nome.to_string_lossy() == ".gitattributes"
+                        && profundidade <= PROFUNDIDADE_MAX_GITATTRIBUTES
+                    {
                         self.examinar_gitattributes(&caminho)?;
                     }
                 }
@@ -703,7 +725,9 @@ impl Contexto {
                 if let Some(nome) = caminho.file_name() {
                     let nome_str = nome.to_string_lossy();
 
-                    if nome_str == ".gitattributes" && profundidade <= PROFUNDIDADE_MAX_GITATTRIBUTES {
+                    if nome_str == ".gitattributes"
+                        && profundidade <= PROFUNDIDADE_MAX_GITATTRIBUTES
+                    {
                         self.examinar_gitattributes(&caminho)?;
                     } else if nome_str == "devcontainer.json" || nome_str == ".devcontainer.json" {
                         self.examinar_devcontainer(&caminho)?;
@@ -712,7 +736,9 @@ impl Contexto {
                             if let Some(pai_nome) = pai.file_name() {
                                 if pai_nome.to_string_lossy() == ".claude" {
                                     self.examinar_claude_settings(&caminho)?;
-                                } else if pai_nome.to_string_lossy() == ".vscode" && nome_str == "settings.json" {
+                                } else if pai_nome.to_string_lossy() == ".vscode"
+                                    && nome_str == "settings.json"
+                                {
                                     self.examinar_vscode_settings(&caminho)?;
                                 }
                             }
@@ -745,7 +771,7 @@ impl Contexto {
 
     fn examinar_devcontainer(&mut self, caminho: &Path) -> std::io::Result<()> {
         let metadata = fs::symlink_metadata(caminho)?;
-        
+
         // Verificar tamanho
         let tamanho = metadata.len();
         if tamanho > TAMANHO_MAX_ARQUIVO {
@@ -754,7 +780,10 @@ impl Contexto {
                 "arquivo-grande",
                 caminho,
                 0,
-                format!("arquivo tem {} bytes (máximo {})", tamanho, TAMANHO_MAX_ARQUIVO),
+                format!(
+                    "arquivo tem {} bytes (máximo {})",
+                    tamanho, TAMANHO_MAX_ARQUIVO
+                ),
             );
             return Ok(());
         }
@@ -829,7 +858,10 @@ impl Contexto {
                 "arquivo-grande",
                 caminho,
                 0,
-                format!("arquivo tem {} bytes (máximo {})", tamanho, TAMANHO_MAX_ARQUIVO),
+                format!(
+                    "arquivo tem {} bytes (máximo {})",
+                    tamanho, TAMANHO_MAX_ARQUIVO
+                ),
             );
             return Ok(());
         }
@@ -878,7 +910,10 @@ impl Contexto {
                 "arquivo-grande",
                 caminho,
                 0,
-                format!("arquivo tem {} bytes (máximo {})", tamanho, TAMANHO_MAX_ARQUIVO),
+                format!(
+                    "arquivo tem {} bytes (máximo {})",
+                    tamanho, TAMANHO_MAX_ARQUIVO
+                ),
             );
             return Ok(());
         }
@@ -916,7 +951,10 @@ impl Contexto {
                 "arquivo-grande",
                 caminho,
                 0,
-                format!("arquivo tem {} bytes (máximo {})", tamanho, TAMANHO_MAX_ARQUIVO),
+                format!(
+                    "arquivo tem {} bytes (máximo {})",
+                    tamanho, TAMANHO_MAX_ARQUIVO
+                ),
             );
             return Ok(());
         }
@@ -958,7 +996,10 @@ impl Contexto {
                 "arquivo-grande",
                 caminho,
                 0,
-                format!("arquivo tem {} bytes (máximo {})", tamanho, TAMANHO_MAX_ARQUIVO),
+                format!(
+                    "arquivo tem {} bytes (máximo {})",
+                    tamanho, TAMANHO_MAX_ARQUIVO
+                ),
             );
             return Ok(());
         }

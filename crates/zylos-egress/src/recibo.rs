@@ -65,8 +65,9 @@ impl Destino {
     /// usuário e senha. Se a URL não for parseável, devolve a string
     /// original — o objetivo é evitar vazamento de credenciais no recibo.
     pub fn de_url(tipo: TipoDestino, url: &str) -> Destino {
-        let re = Regex::new(r"^(?P<esq>[a-zA-Z][a-zA-Z0-9+.\-]*)://(?:[^@/?#]*@)?(?P<host>[^/?#]+)")
-            .expect("regex de URL estática");
+        let re =
+            Regex::new(r"^(?P<esq>[a-zA-Z][a-zA-Z0-9+.\-]*)://(?:[^@/?#]*@)?(?P<host>[^/?#]+)")
+                .expect("regex de URL estática");
         let endereco = if let Some(caps) = re.captures(url) {
             format!("{}://{}", &caps["esq"], &caps["host"])
         } else {
@@ -97,8 +98,8 @@ impl Recibo {
     /// SHA-256 hex da forma canônica:
     /// `seq|quando_ms|tipo|destino|bytes|sha256|consentimento_json|anterior`
     pub fn calcular_hash(&self) -> String {
-        let consentimento_json = serde_json::to_string(&self.consentimento)
-            .expect("Consentimento sempre serializa");
+        let consentimento_json =
+            serde_json::to_string(&self.consentimento).expect("Consentimento sempre serializa");
         let mut linha = String::new();
         write!(
             &mut linha,
