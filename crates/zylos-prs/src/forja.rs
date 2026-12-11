@@ -154,6 +154,18 @@ impl Github {
         mascarar(t, std::slice::from_ref(&self.token))
     }
 
+    /// Grava o recibo de saída antes de enviar dados da pessoa.
+    fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroForja> {
+        let destino =
+            zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::Conector, url);
+        let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+            chave: chave.to_string(),
+        };
+        zylos_egress::recibo::registrar(&destino, corpo, consentimento)
+            .map_err(|b| ErroForja::Rede(format!("saída bloqueada antes do envio: {b:?}")))?;
+        Ok(())
+    }
+
     async fn pedir(
         &self,
         metodo: reqwest::Method,
@@ -162,12 +174,17 @@ impl Github {
     ) -> Result<(u16, Value), ErroForja> {
         let mut r = self
             .cliente
-            .request(metodo, url)
+            .request(metodo.clone(), url)
             .bearer_auth(&self.token)
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28");
-        if let Some(c) = corpo {
-            r = r.json(&c);
+        if let Some(ref c) = corpo {
+            let bytes = serde_json::to_vec(c)
+                .map_err(|e| ErroForja::Rede(format!("falha ao serializar corpo: {e}")))?;
+            Self::recibo_saida(url, &bytes, "integracao:forja")?;
+            r = r.header("content-type", "application/json").body(bytes);
+        } else if metodo == reqwest::Method::GET {
+            Self::recibo_saida(url, url.as_bytes(), "integracao:forja")?;
         }
         let resp = r
             .send()

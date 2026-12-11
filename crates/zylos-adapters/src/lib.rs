@@ -250,6 +250,30 @@ pub trait FrameworkAdapter: Send + Sync {
 // Adapter Registry
 // ---------------------------------------------------------------------------
 
+/// F54.3: grava o recibo de saída do corpo exato antes de mandar ao agente externo.
+fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), AdapterError> {
+    use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+    let destino = Destino::de_url(TipoDestino::ProvedorIa, url);
+    let consentimento = Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    recibo::registrar(&destino, corpo, consentimento)
+        .map_err(|b| AdapterError::Network(format!("saída bloqueada antes do envio: {b:?}")))?;
+    Ok(())
+}
+
+/// Serializa o corpo, grava o recibo e devolve os bytes exatos a enviar.
+fn corpo_com_recibo<T: Serialize + ?Sized>(
+    url: &str,
+    corpo: &T,
+    chave: &str,
+) -> Result<Vec<u8>, AdapterError> {
+    let bytes =
+        serde_json::to_vec(corpo).map_err(|e| AdapterError::InvalidConfig(e.to_string()))?;
+    recibo_saida(url, &bytes, chave)?;
+    Ok(bytes)
+}
+
 /// Central registry that maps each [`Framework`] to its [`FrameworkAdapter`] implementation.
 pub struct AdapterRegistry {
     adapters: HashMap<Framework, Box<dyn FrameworkAdapter>>,
@@ -427,7 +451,12 @@ impl FrameworkAdapter for AdkAdapter {
             "config": request.config,
             "initial_prompt": request.initial_prompt,
         });
-        let mut req = self.client.post(&url).json(&body);
+        let bytes = corpo_com_recibo(&url, &body, "adaptador:adk")?;
+        let mut req = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes);
         if let Some((k, v)) = self.auth_header() {
             req = req.header(k, v);
         }
@@ -449,7 +478,12 @@ impl FrameworkAdapter for AdkAdapter {
     ) -> Result<AgentMessage, AdapterError> {
         let url = format!("{}/agents/{}/messages", self.base_url, agent_id);
         self.check_egress(&url).await?;
-        let mut req = self.client.post(&url).json(message);
+        let bytes = corpo_com_recibo(&url, message, "adaptador:adk")?;
+        let mut req = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes);
         if let Some((k, v)) = self.auth_header() {
             req = req.header(k, v);
         }
@@ -567,7 +601,8 @@ impl FrameworkAdapter for ClaudeSdkAdapter {
             .post(&url)
             .header("x-api-key", &self.api_key)
             .header("anthropic-version", "2023-06-01")
-            .json(&body)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:claude-sdk")?)
             .send()
             .await
         {
@@ -629,7 +664,8 @@ impl FrameworkAdapter for ClaudeSdkAdapter {
             .post(&url)
             .header("x-api-key", &self.api_key)
             .header("anthropic-version", "2023-06-01")
-            .json(&body)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:claude-sdk")?)
             .send()
             .await?;
         if !resp.status().is_success() {
@@ -734,7 +770,13 @@ impl FrameworkAdapter for CrewAiAdapter {
             "name": request.name,
             "config": request.config,
         });
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:crewai")?)
+            .send()
+            .await?;
         if !resp.status().is_success() {
             return Err(AdapterError::Communication(format!(
                 "CrewAI spawn failed: HTTP {}",
@@ -754,7 +796,13 @@ impl FrameworkAdapter for CrewAiAdapter {
         let body = serde_json::json!({
             "inputs": { "message": message.content }
         });
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:crewai")?)
+            .send()
+            .await?;
         if !resp.status().is_success() {
             return Err(AdapterError::Communication(format!(
                 "CrewAI send_message failed: HTTP {}",
@@ -869,7 +917,13 @@ impl FrameworkAdapter for LangGraphAdapter {
         let body = serde_json::json!({
             "metadata": { "name": request.name, "config": request.config }
         });
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:langgraph")?)
+            .send()
+            .await?;
         if !resp.status().is_success() {
             return Err(AdapterError::Communication(format!(
                 "LangGraph spawn failed: HTTP {}",
@@ -900,7 +954,13 @@ impl FrameworkAdapter for LangGraphAdapter {
             "assistant_id": "default",
             "input": { "messages": [{"role": "human", "content": message.content}] }
         });
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:langgraph")?)
+            .send()
+            .await?;
         if !resp.status().is_success() {
             return Err(AdapterError::Communication(format!(
                 "LangGraph send_message failed: HTTP {}",
@@ -1046,7 +1106,13 @@ impl FrameworkAdapter for LlamaIndexAdapter {
             "name": request.name,
             "config": request.config,
         });
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:llamaindex")?)
+            .send()
+            .await?;
         if !resp.status().is_success() {
             return Err(AdapterError::Communication(format!(
                 "LlamaIndex spawn failed: HTTP {}",
@@ -1066,7 +1132,13 @@ impl FrameworkAdapter for LlamaIndexAdapter {
         let body = serde_json::json!({
             "message": message.content
         });
-        let resp = self.client.post(&url).json(&body).send().await?;
+        let resp = self
+            .client
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(corpo_com_recibo(&url, &body, "adaptador:llamaindex")?)
+            .send()
+            .await?;
         if !resp.status().is_success() {
             return Err(AdapterError::Communication(format!(
                 "LlamaIndex send_message failed: HTTP {}",

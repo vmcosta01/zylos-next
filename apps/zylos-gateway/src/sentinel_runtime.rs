@@ -157,15 +157,40 @@ impl AxiomMetricsSink {
         let (tx, mut rx) = tokio::sync::mpsc::channel::<Vec<Value>>(256);
         let url = format!("{}/{}/ingest", cfg.endpoint, cfg.dataset);
         let token = cfg.token.clone();
+        // Função auxiliar para gravar o recibo antes do envio de dados da pessoa.
+        fn recibo(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+            use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+            let destino = Destino::de_url(TipoDestino::Telemetria, url);
+            let consentimento = Consentimento::Configuracao {
+                chave: chave.into(),
+            };
+            recibo::registrar(&destino, corpo, consentimento)
+                .map(|_| ())
+                .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+        }
+
         tokio::spawn(async move {
             while let Some(batch) = rx.recv().await {
                 if batch.is_empty() {
                     continue;
                 }
+                // Serializa os bytes exatos que serão enviados no corpo para o recibo.
+                let body_bytes = match serde_json::to_vec(&batch) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        warn!(error = %e, "falha ao serializar batch Axiom sentinel");
+                        continue;
+                    }
+                };
+                if let Err(msg) = recibo(&url, &body_bytes, "telemetria:axiom") {
+                    warn!(motivo = %msg, "envio de telemetria Axiom bloqueado por recibo");
+                    continue;
+                }
                 match client
                     .post(&url)
                     .bearer_auth(&token)
-                    .json(&batch)
+                    .header("content-type", "application/json")
+                    .body(body_bytes)
                     .send()
                     .await
                 {

@@ -7,6 +7,7 @@ license.workspace = true
 description = "A2A (Agent2Agent) 1.0 no zylos: tipos do protocolo, mapeamento de estados e cliente JSON-RPC com SSE."
 
 [dependencies]
+zylos-egress = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -656,6 +656,18 @@ impl Telegram {
     }
 }
 
+/// Grava o recibo de saída antes do envio. Retorna erro em texto se bloqueado.
+fn recibo(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+    let destino = Destino::de_url(TipoDestino::Conector, url);
+    let consentimento = Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    recibo::registrar(&destino, corpo, consentimento)
+        .map(|_| ())
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+}
+
 /// Partes de até 4000 caracteres (o Telegram aceita 4096).
 fn partir(t: &str) -> Vec<String> {
     let cs: Vec<char> = t.chars().collect();
@@ -672,7 +684,27 @@ pub(crate) async fn enviar_texto(
     let mut ok = true;
     for parte in partir(texto) {
         let corpo = serde_json::json!({"chat_id": chat, "text": parte});
-        match cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+        let url = tg.url("sendMessage");
+        let bytes = match serde_json::to_vec(&corpo) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(erro = %e, "telegram: falha ao serializar corpo");
+                ok = false;
+                continue;
+            }
+        };
+        if let Err(e) = recibo(&url, &bytes, "canal:telegram") {
+            tracing::warn!(erro = %e, "telegram: sendMessage bloqueado");
+            ok = false;
+            continue;
+        }
+        match cli
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+        {
             Ok(r) if r.status().is_success() => {}
             Ok(r) => {
                 tracing::warn!(status = %r.status(), "telegram: sendMessage recusado");
@@ -721,7 +753,25 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
                 corpo["reply_markup"] = k.clone();
             }
         }
-        if let Err(e) = cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+        let url = tg.url("sendMessage");
+        let bytes = match serde_json::to_vec(&corpo) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(erro = %e, "telegram: falha ao serializar corpo");
+                continue;
+            }
+        };
+        if let Err(e) = recibo(&url, &bytes, "canal:telegram") {
+            tracing::warn!(erro = %e, "telegram: sendMessage bloqueado");
+            continue;
+        }
+        if let Err(e) = cli
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+        {
             tracing::warn!(erro = %e.without_url(), "telegram: sendMessage falhou");
         }
     }
@@ -764,11 +814,21 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     let dado = cb["data"].as_str().unwrap_or("");
                     pr_botao = botao_pr(dado);
                     cartao = botao_do_cartao(dado);
-                    let _ = cli
-                        .post(tg.url("answerCallbackQuery"))
-                        .json(&json!({"callback_query_id": cb["id"]}))
-                        .send()
-                        .await;
+                    let acq_url = tg.url("answerCallbackQuery");
+                    let acq_corpo = json!({"callback_query_id": cb["id"]});
+                    if let Ok(acq_bytes) = serde_json::to_vec(&acq_corpo) {
+                        match recibo(&acq_url, &acq_bytes, "canal:telegram") {
+                            Ok(()) => {
+                                let _ = cli
+                                    .post(&acq_url)
+                                    .header("content-type", "application/json")
+                                    .body(acq_bytes)
+                                    .send()
+                                    .await;
+                            }
+                            Err(e) => tracing::warn!("telegram: aviso não enviado: {e}"),
+                        }
+                    }
                     (
                         cb["message"]["chat"]["id"].as_i64(),
                         cb["from"]["id"].to_string(),
@@ -818,11 +878,21 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     continue;
                 }
                 tokio::spawn(async move {
-                    let _ = cli
-                        .post(tg.url("sendChatAction"))
-                        .json(&json!({"chat_id": chat, "action": "typing"}))
-                        .send()
-                        .await;
+                    let sca_url = tg.url("sendChatAction");
+                    let sca_corpo = json!({"chat_id": chat, "action": "typing"});
+                    if let Ok(sca_bytes) = serde_json::to_vec(&sca_corpo) {
+                        match recibo(&sca_url, &sca_bytes, "canal:telegram") {
+                            Ok(()) => {
+                                let _ = cli
+                                    .post(&sca_url)
+                                    .header("content-type", "application/json")
+                                    .body(sca_bytes)
+                                    .send()
+                                    .await;
+                            }
+                            Err(e) => tracing::warn!("telegram: aviso não enviado: {e}"),
+                        }
+                    }
                     let conversa = chat.to_string();
                     let respostas = match botao {
                         Some((aprovar, id)) => {
@@ -1002,7 +1072,25 @@ pub(crate) async fn cartao_no_telegram(
         .unwrap_or_default();
     for chat in chats {
         let corpo = json!({"chat_id": chat, "text": texto, "reply_markup": teclado});
-        if let Err(e) = cli.post(tg.url("sendMessage")).json(&corpo).send().await {
+        let url = tg.url("sendMessage");
+        let bytes = match serde_json::to_vec(&corpo) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(erro = %e, "telegram: falha ao serializar cartão");
+                continue;
+            }
+        };
+        if let Err(e) = recibo(&url, &bytes, "canal:telegram") {
+            tracing::warn!(erro = %e, "telegram: cartão bloqueado");
+            continue;
+        }
+        if let Err(e) = cli
+            .post(&url)
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+        {
             tracing::warn!(erro = %e.without_url(), "telegram: cartão não foi");
         }
     }

@@ -153,6 +153,18 @@ fn evento_nome(entrada: &Entrada) -> String {
         .unwrap_or_default()
 }
 
+// Registra o recibo de saída antes do envio; bloqueia se falhar.
+fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    let destino =
+        zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::Web, url);
+    let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+        chave: chave.to_string(),
+    };
+    zylos_egress::recibo::registrar(&destino, corpo, consentimento)
+        .map(|_| ())
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+}
+
 pub async fn rodar_http(g: &Gancho, entrada: &Entrada) -> Saida {
     let url = g.url.as_deref().unwrap_or_default();
     let cliente = match reqwest::Client::builder()
@@ -163,7 +175,20 @@ pub async fn rodar_http(g: &Gancho, entrada: &Entrada) -> Saida {
         Ok(c) => c,
         Err(e) => return Saida::Falhou(format!("cliente HTTP: {e}")),
     };
-    let r = match cliente.post(url).json(entrada).send().await {
+    let corpo_bytes = match serde_json::to_vec(entrada) {
+        Ok(b) => b,
+        Err(e) => return Saida::Falhou(format!("serializar entrada: {e}")),
+    };
+    if let Err(e) = recibo_saida(url, &corpo_bytes, "gancho:http") {
+        return Saida::Falhou(e);
+    }
+    let r = match cliente
+        .post(url)
+        .header("content-type", "application/json")
+        .body(corpo_bytes)
+        .send()
+        .await
+    {
         Ok(r) => r,
         Err(e) => return Saida::Falhou(format!("POST {url}: {e}")),
     };

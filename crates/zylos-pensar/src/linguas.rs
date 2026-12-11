@@ -222,6 +222,21 @@ pub fn extrair(lingua: Lingua, v: &Value) -> Result<String, ErroProvedor> {
     }
 }
 
+/// Grava o recibo de saída antes do envio. Bloqueia se o registro falhar.
+fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> Result<(), ErroProvedor> {
+    let destino =
+        zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::ProvedorIa, url);
+    let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    if let Err(b) = zylos_egress::recibo::registrar(&destino, corpo, consentimento) {
+        return Err(ErroProvedor::Rede {
+            motivo: format!("saída bloqueada antes do envio: {b:?}"),
+        });
+    }
+    Ok(())
+}
+
 /// Faz a pergunta ao provedor e devolve o texto da resposta.
 pub async fn perguntar(
     cliente: &reqwest::Client,
@@ -229,11 +244,16 @@ pub async fn perguntar(
 ) -> Result<(String, Option<u64>, Option<Uso>), ErroProvedor> {
     let (url, cab, corpo) = montar(&p)?;
     let cliente = cliente_da_ficha(cliente, p.provedor).await?;
+    let bytes = serde_json::to_vec(&corpo).map_err(|e| ErroProvedor::Rede {
+        motivo: e.to_string(),
+    })?;
+    recibo_saida(&url, &bytes, &format!("provedor:{}", p.provedor.nome))?;
     let resp = cliente
         .post(&url)
         .headers(cab)
         .timeout(p.tempo_limite)
-        .json(&corpo)
+        .header("content-type", "application/json")
+        .body(bytes)
         .send()
         .await
         .map_err(|e| erro_de_rede(e, &p))?;

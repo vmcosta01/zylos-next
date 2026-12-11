@@ -24,6 +24,17 @@ use zylos_evidence_ledger::{
 };
 
 /// Nome da chave de assinatura dentro do cofre.
+/// F54.3: arquivo (na pasta de dados) com os recibos de saída gravados antes de cada envio.
+pub const RECIBOS_SAIDA: &str = "recibos-saida.jsonl";
+
+/// Onde o espelhamento dos recibos de saída parou (ver `espelhar_recibos_saida_desde`).
+#[derive(Debug, Default, Clone)]
+pub struct CursorRecibos {
+    /// Último `seq` já copiado; `None` até a primeira passada.
+    pub ultimo_seq: Option<u64>,
+    /// Tamanho do arquivo na última leitura.
+    pub tamanho: u64,
+}
 pub const CHAVE_NO_COFRE: &str = "livro.chave_assinatura";
 /// Tipo das entradas de chamada de ferramenta.
 pub const CHAMADA_FERRAMENTA: &str = "chamada_ferramenta";
@@ -133,6 +144,94 @@ impl LivroGateway {
             .map_err(|e| e.to_string())?;
         self.gravar_cabeca(&chaves, &entrada);
         Ok(entrada)
+    }
+
+    /// F54.3: copia para o livro os recibos de saída do JSONL que ainda não estão nele
+    /// (um por recibo, marcado `recibo:<hash>`). Confere a cadeia antes; cadeia quebrada = erro,
+    /// nada é copiado. Devolve quantos entraram.
+    pub async fn espelhar_recibos_saida(&self, caminho: &std::path::Path) -> Result<usize, String> {
+        self.espelhar_recibos_saida_desde(caminho, &mut CursorRecibos::default())
+            .await
+    }
+
+    /// Igual a [`Self::espelhar_recibos_saida`], mas lembra entre chamadas o tamanho do
+    /// arquivo e o último `seq` copiado: arquivo sem mudança não é relido, e só a primeira
+    /// chamada consulta o livro para saber o que já estava lá.
+    pub async fn espelhar_recibos_saida_desde(
+        &self,
+        caminho: &std::path::Path,
+        cursor: &mut CursorRecibos,
+    ) -> Result<usize, String> {
+        let Ok(meta) = std::fs::metadata(caminho) else {
+            return Ok(0);
+        };
+        if cursor.ultimo_seq.is_some() && meta.len() == cursor.tamanho {
+            return Ok(0);
+        }
+
+        let conteudo =
+            std::fs::read_to_string(caminho).map_err(|e| format!("erro ao ler arquivo: {}", e))?;
+        let recibos = zylos_egress::recibo::ler_jsonl(&conteudo)?;
+        zylos_egress::recibo::verificar_cadeia(&recibos)?;
+
+        // Coletar tags já espelhadas (só na primeira vez; depois vale o cursor)
+        let mut tags_existentes = std::collections::HashSet::new();
+        let mut offset = 0;
+        while cursor.ultimo_seq.is_none() {
+            let entradas = self
+                .ledger
+                .list_by_tag("recibo_saida", offset, 500)
+                .await
+                .map_err(|e| format!("erro ao listar entradas: {}", e))?;
+            if entradas.is_empty() {
+                break;
+            }
+            for entrada in &entradas {
+                for tag in &entrada.tags {
+                    if tag.starts_with("recibo:") {
+                        tags_existentes.insert(tag.clone());
+                    }
+                }
+            }
+            offset += entradas.len() as u64;
+        }
+
+        // Espelhar recibos novos na ordem de seq
+        let mut espelhados = 0;
+        let mut recibos_ordenados = recibos;
+        recibos_ordenados.sort_by_key(|r| r.seq);
+
+        let desde = cursor.ultimo_seq;
+        for recibo in recibos_ordenados {
+            let tag = format!("recibo:{}", recibo.hash);
+            let ja_copiado = match desde {
+                Some(seq) => recibo.seq <= seq,
+                None => tags_existentes.contains(&tag),
+            };
+            if ja_copiado {
+                cursor.ultimo_seq = Some(cursor.ultimo_seq.unwrap_or(0).max(recibo.seq));
+                continue;
+            }
+
+            let payload = serde_json::to_value(&recibo)
+                .map_err(|e| format!("erro ao serializar recibo: {}", e))?;
+
+            let pedido = AppendRequest {
+                evidence_type: "recibo_saida".into(),
+                actor: "zylos-egress".into(),
+                description: format!("saída {} bytes para {}", recibo.bytes, recibo.destino),
+                payload,
+                tags: vec!["recibo_saida".into(), tag],
+            };
+
+            self.anexar(pedido).await?;
+            espelhados += 1;
+            cursor.ultimo_seq = Some(cursor.ultimo_seq.unwrap_or(0).max(recibo.seq));
+        }
+        cursor.ultimo_seq.get_or_insert(0);
+        cursor.tamanho = meta.len();
+
+        Ok(espelhados)
     }
 
     /// Troca a chave de assinatura: a anterior assina a nova, a rotação entra no livro
@@ -460,5 +559,185 @@ mod testes {
             let modo = std::fs::metadata(&caminho).unwrap().permissions().mode() & 0o777;
             assert_eq!(modo, 0o600);
         }
+    }
+
+    use zylos_egress::recibo::{
+        antes_de_enviar, Consentimento, Destino, LivroArquivo, TipoDestino,
+    };
+
+    #[tokio::test]
+    async fn espelhar_com_cursor_so_copia_o_novo() {
+        let dir = tempfile::tempdir().unwrap();
+        let caminho = dir.path().join(RECIBOS_SAIDA);
+        let destino = Destino::de_url(TipoDestino::Conector, "https://conector.exemplo.invalid/x");
+        let cons = Consentimento::Configuracao {
+            chave: "teste".into(),
+        };
+        let mut arq = LivroArquivo::abrir(&caminho).expect("abre o livro de recibos");
+        antes_de_enviar(&mut arq, &destino, b"a", cons.clone()).unwrap();
+        antes_de_enviar(&mut arq, &destino, b"b", cons.clone()).unwrap();
+
+        let livro = LivroGateway::em_memoria().await;
+        let mut cursor = CursorRecibos::default();
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(cursor.ultimo_seq, Some(2));
+        // Arquivo sem mudança: nada a fazer.
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                .await
+                .unwrap(),
+            0
+        );
+
+        antes_de_enviar(&mut arq, &destino, b"c", cons).unwrap();
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                .await
+                .unwrap(),
+            1
+        );
+        // Um cursor novo (gateway reiniciado) confere no livro e não duplica.
+        let mut novo = CursorRecibos::default();
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut novo)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(novo.ultimo_seq, Some(3));
+    }
+
+    #[tokio::test]
+    async fn test_espelhar_recibos_saida_sucesso() {
+        let dir = tempfile::tempdir().unwrap();
+        let caminho_recibos = dir.path().join(RECIBOS_SAIDA);
+
+        let destino = Destino::de_url(TipoDestino::ProvedorIa, "https://api.exemplo.invalid/v1");
+        let consentimento = Consentimento::Configuracao {
+            chave: "teste".into(),
+        };
+
+        // Gravar 3 recibos
+        let mut livro_arquivo = LivroArquivo::abrir(&caminho_recibos).unwrap();
+        antes_de_enviar(
+            &mut livro_arquivo,
+            &destino,
+            b"dados1",
+            consentimento.clone(),
+        )
+        .unwrap();
+        antes_de_enviar(
+            &mut livro_arquivo,
+            &destino,
+            b"dados2",
+            consentimento.clone(),
+        )
+        .unwrap();
+        antes_de_enviar(
+            &mut livro_arquivo,
+            &destino,
+            b"dados3",
+            consentimento.clone(),
+        )
+        .unwrap();
+        drop(livro_arquivo);
+
+        let livro = LivroGateway::em_memoria().await;
+
+        // Primeira espelhagem: 3 recibos
+        let resultado = livro
+            .espelhar_recibos_saida(&caminho_recibos)
+            .await
+            .unwrap();
+        assert_eq!(resultado, 3);
+
+        // Segunda espelhagem: 0 recibos (todos já espelhados)
+        let resultado = livro
+            .espelhar_recibos_saida(&caminho_recibos)
+            .await
+            .unwrap();
+        assert_eq!(resultado, 0);
+
+        // Gravar mais 1 recibo
+        let mut livro_arquivo = LivroArquivo::abrir(&caminho_recibos).unwrap();
+        antes_de_enviar(
+            &mut livro_arquivo,
+            &destino,
+            b"dados4",
+            consentimento.clone(),
+        )
+        .unwrap();
+        drop(livro_arquivo);
+
+        // Terceira espelhagem: 1 recibo
+        let resultado = livro
+            .espelhar_recibos_saida(&caminho_recibos)
+            .await
+            .unwrap();
+        assert_eq!(resultado, 1);
+    }
+
+    #[tokio::test]
+    async fn test_espelhar_recibos_saida_cadeia_quebrada() {
+        let dir = tempfile::tempdir().unwrap();
+        let caminho_recibos = dir.path().join(RECIBOS_SAIDA);
+
+        let destino = Destino::de_url(TipoDestino::ProvedorIa, "https://api.exemplo.invalid/v1");
+        let consentimento = Consentimento::Configuracao {
+            chave: "teste".into(),
+        };
+
+        // Gravar 3 recibos
+        let mut livro_arquivo = LivroArquivo::abrir(&caminho_recibos).unwrap();
+        antes_de_enviar(
+            &mut livro_arquivo,
+            &destino,
+            b"dados1",
+            consentimento.clone(),
+        )
+        .unwrap();
+        antes_de_enviar(
+            &mut livro_arquivo,
+            &destino,
+            b"dados2",
+            consentimento.clone(),
+        )
+        .unwrap();
+        antes_de_enviar(
+            &mut livro_arquivo,
+            &destino,
+            b"dados3",
+            consentimento.clone(),
+        )
+        .unwrap();
+        drop(livro_arquivo);
+
+        // Adulterar o arquivo
+        let mut conteudo = std::fs::read_to_string(&caminho_recibos).unwrap();
+        conteudo = conteudo.replace("\"bytes\":", "\"bytes\":9999");
+        std::fs::write(&caminho_recibos, conteudo).unwrap();
+
+        let livro = LivroGateway::em_memoria().await;
+
+        // Deve retornar erro
+        let resultado = livro.espelhar_recibos_saida(&caminho_recibos).await;
+        assert!(resultado.is_err());
+
+        // Verificar que nada foi copiado
+        let entradas = livro
+            .ledger
+            .list_by_tag("recibo_saida", 0, 500)
+            .await
+            .unwrap();
+        assert_eq!(entradas.len(), 0);
     }
 }

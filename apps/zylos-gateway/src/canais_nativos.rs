@@ -241,6 +241,18 @@ fn recusa(s: StatusCode, msg: &'static str) -> Response {
     (s, msg).into_response()
 }
 
+/// Grava o recibo de saída antes de enviar dados da pessoa.
+fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+    let destino = Destino::de_url(TipoDestino::Conector, url);
+    let consentimento = Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    recibo::registrar(&destino, corpo, consentimento)
+        .map(|_| ())
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+}
+
 fn partir(t: &str, max: usize) -> Vec<String> {
     let cs: Vec<char> = t.chars().collect();
     if cs.is_empty() {
@@ -379,12 +391,30 @@ async fn responder_discord(cli: &reqwest::Client, dc: &Discord, token: &str, rs:
     let msgs: Vec<Value> = rs.iter().flat_map(mensagem_discord).collect();
     let base = dc.webhook(token);
     for (i, m) in msgs.iter().enumerate() {
-        let pedido = if i == 0 {
-            cli.patch(format!("{base}/messages/@original"))
+        let url = if i == 0 {
+            format!("{base}/messages/@original")
         } else {
-            cli.post(&base)
+            base.clone()
         };
-        match pedido.json(m).send().await {
+        let Ok(bytes) = serde_json::to_vec(m) else {
+            tracing::warn!("falha ao serializar mensagem discord");
+            continue;
+        };
+        if let Err(e) = recibo_saida(&url, &bytes, "canal:discord") {
+            tracing::warn!("{e}");
+            continue;
+        }
+        let pedido = if i == 0 {
+            cli.patch(&url)
+        } else {
+            cli.post(&url)
+        };
+        match pedido
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+        {
             Ok(r) if !r.status().is_success() => {
                 tracing::warn!("discord recusou a resposta: {}", r.status())
             }
@@ -478,11 +508,20 @@ async fn post_whatsapp(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: 
             for r in &rs {
                 for m in mensagem_whatsapp(&de, r) {
                     let url = format!("{}/{numero_id}/messages", wa.api.trim_end_matches('/'));
+                    let Ok(bytes) = serde_json::to_vec(&m) else {
+                        tracing::warn!("falha ao serializar mensagem whatsapp");
+                        continue;
+                    };
+                    if let Err(e) = recibo_saida(&url, &bytes, "canal:whatsapp") {
+                        tracing::warn!("{e}");
+                        continue;
+                    }
                     match st
                         .cliente
-                        .post(url)
+                        .post(&url)
                         .bearer_auth(&wa.token)
-                        .json(&m)
+                        .header("content-type", "application/json")
+                        .body(bytes)
                         .send()
                         .await
                     {

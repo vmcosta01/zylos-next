@@ -195,6 +195,18 @@ pub async fn baixar_com_cookies(
         if let Some(c) = crate::roteiro::cabecalho_cookie(cookies, &atual, &host_pedido) {
             pedido = pedido.header(reqwest::header::COOKIE, c);
         }
+        // F54.3: a URL pode levar texto da pessoa (busca, parâmetros): recibo antes de sair.
+        zylos_egress::recibo::registrar(
+            &zylos_egress::recibo::Destino::de_url(
+                zylos_egress::recibo::TipoDestino::Web,
+                atual.as_str(),
+            ),
+            atual.as_str().as_bytes(),
+            zylos_egress::recibo::Consentimento::Configuracao {
+                chave: "ferramenta:web".into(),
+            },
+        )
+        .map_err(|b| falhou(format!("saída bloqueada antes do envio: {b:?}")))?;
         let mut r = pedido
             .send()
             .await

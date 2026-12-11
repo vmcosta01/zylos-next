@@ -7,6 +7,8 @@ license.workspace = true
 description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de efeito, registro com curingas e validação de argumentos."
 
 [dependencies]
+serde_urlencoded = { workspace = true }
+zylos-repo-armadilha = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 zylos-pensar = { workspace = true }

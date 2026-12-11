@@ -179,6 +179,26 @@ pub async fn abrir_bancos() -> anyhow::Result<(
         .await
         .map_err(|e| anyhow::anyhow!("livro de evidências: {}", e))?;
     tracing::info!(chave = %livro.chave_publica(), "livro de evidências aberto");
+    let livro = Arc::new(livro);
+    // F54.3: os recibos de saída (JSONL gravado antes de cada envio) entram no livro na
+    // partida e depois a cada minuto.
+    {
+        let livro = livro.clone();
+        let caminho = caminho(crate::livro::RECIBOS_SAIDA);
+        tokio::spawn(async move {
+            let mut relogio = tokio::time::interval(std::time::Duration::from_secs(60));
+            let mut cursor = crate::livro::CursorRecibos::default();
+            loop {
+                relogio.tick().await;
+                if let Err(e) = livro
+                    .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                    .await
+                {
+                    tracing::error!("recibos de saída não entraram no livro: {e}");
+                }
+            }
+        });
+    }
 
     let handles = crate::ApiHandles {
         goals: Arc::new(crate::goals_api::GoalsHandleInner { store: goals_store }),
@@ -192,7 +212,7 @@ pub async fn abrir_bancos() -> anyhow::Result<(
             shield,
             takeover: takeover_store,
         }),
-        evidence: Arc::new(livro),
+        evidence: livro.clone(),
     };
     Ok((swarm, handles))
 }
