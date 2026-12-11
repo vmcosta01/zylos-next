@@ -2724,7 +2724,13 @@ impl Agente {
                         continue;
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
-                    let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+                    // Pasta sem como rodar testes (sem Cargo.toml, package.json, pyproject.toml,
+                    // go.mod ou Makefile): exigir parava toda tarefa com code mode pedindo
+                    // aprovação de um teste que nem existe (aceite com modelo real).
+                    let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some()
+                        && self.pasta_da(e).is_some_and(|p| {
+                            zylos_ferramentas::programador::corredor(&p, None).is_some()
+                        });
                     // Só a execução principal com poder de delegar pede o simplificador
                     // (senão o próprio simplificador entraria em laço).
                     let pode_simplificar = e.pai_id.is_none()
