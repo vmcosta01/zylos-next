@@ -57,20 +57,17 @@ impl Presenca {
                 .is_some_and(|u| agora.saturating_duration_since(u) <= AUSENTE_APOS)
     }
 
+    /// Guarda se a pessoa está aqui (devolve `None`); senão devolve o aviso para mandar já.
     pub fn guardar(&mut self, aviso: Aviso, agora: Instant) -> Option<Aviso> {
-        if self.presente(agora) {
-            if self.guardados.len() >= MAX_GUARDADOS {
-                self.guardados.pop_front();
-                tracing::warn!(
-                    "limite de {} avisos guardados atingido, descartando o mais antigo",
-                    MAX_GUARDADOS
-                );
-            }
-            self.guardados.push_back(aviso);
-            None
-        } else {
-            Some(aviso)
+        if !self.presente(agora) {
+            return Some(aviso);
         }
+        if self.guardados.len() >= MAX_GUARDADOS {
+            self.guardados.pop_front();
+            tracing::warn!("{MAX_GUARDADOS} avisos guardados: o mais antigo foi descartado");
+        }
+        self.guardados.push_back(aviso);
+        None
     }
 
     pub fn liberar(&mut self, agora: Instant) -> Vec<Aviso> {
@@ -110,13 +107,17 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new().route("/presenca", post(post_presenca))
 }
 
-async fn post_presenca(_quem: Identidade, Json(c): Json<CorpoPresenca>) -> Json<Value> {
+/// Só a presença de quem cuida da instalação conta: os avisos do Telegram são dela, e outro
+/// tenant não pode calar os avisos de ninguém.
+async fn post_presenca(quem: Identidade, Json(c): Json<CorpoPresenca>) -> Json<Value> {
+    let conta = quem.administra_a_instalacao();
     let mut p = global().lock().unwrap_or_else(|e| e.into_inner());
-    p.sinal(c.presente, Instant::now());
-    let guardados = p.guardados.len();
+    if conta {
+        p.sinal(c.presente, Instant::now());
+    }
     Json(json!({
-        "presente": c.presente,
-        "guardados": guardados,
+        "presente": conta && c.presente,
+        "guardados": p.guardados.len(),
     }))
 }
 

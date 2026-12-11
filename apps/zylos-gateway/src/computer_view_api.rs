@@ -659,6 +659,7 @@ fn avisar_agente_que_assumiu(session: &ComputerSession) {
         return;
     };
     let validade = chrono::DateTime::parse_from_rfc3339(&lease.expires_at)
+        .inspect_err(|e| tracing::warn!("concessão com prazo ilegível ({e}): marca sem prazo"))
         .ok()
         .and_then(|ate| {
             (ate.with_timezone(&chrono::Utc) - chrono::Utc::now())

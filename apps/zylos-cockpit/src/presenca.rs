@@ -17,8 +17,9 @@ pub fn deve_mandar(presente: bool, ultimo: Option<(bool, f64)>, agora_ms: f64) -
 /// Liga o laço (uma vez, ao montar o app).
 #[cfg(target_arch = "wasm32")]
 pub fn ligar() {
-    use std::cell::Cell;
-    let ultimo: Cell<Option<(bool, f64)>> = Cell::new(None);
+    use std::{cell::Cell, rc::Rc};
+    // Só anota o sinal que o gateway recebeu: um "saí" que falhou vai de novo em 5 s.
+    let ultimo: Rc<Cell<Option<(bool, f64)>>> = Rc::default();
     gloo_timers::callback::Interval::new(OLHAR_MS, move || {
         let presente = web_sys::window()
             .and_then(|w| w.document())
@@ -27,12 +28,15 @@ pub fn ligar() {
         if !deve_mandar(presente, ultimo.get(), agora) {
             return;
         }
-        ultimo.set(Some((presente, agora)));
+        let ultimo = ultimo.clone();
         wasm_bindgen_futures::spawn_local(async move {
             let corpo = serde_json::json!({ "presente": presente });
-            let _ =
+            let r =
                 crate::gateway_http::post_json::<_, serde_json::Value>("/api/v1/presenca", &corpo)
                     .await;
+            if r.is_ok() {
+                ultimo.set(Some((presente, agora)));
+            }
         });
     })
     .forget();
