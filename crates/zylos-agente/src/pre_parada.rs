@@ -33,31 +33,26 @@ pub const TESTES: &str = "testes.rodar";
 pub const SIMPLIFICADOR: &str = "simplificador-codigo";
 /// Perfil embutido que confere se um teste guarda comportamento (skill prune-tests).
 pub const PODA: &str = "verificador-poda";
-/// Ferramentas que podem mudar arquivos do espaço de trabalho, além das de arquivo
-/// (`ganchos::ESCREVEM_ARQUIVO`): código que roda na sandbox e programas do code mode (que
-/// chamam ferramentas por dentro, sem passar por este ponto do laço).
-pub const TAMBEM_ESCREVEM: &[&str] = &[
-    "codigo.executar",
-    "codigo.executar_wasm",
-    "codigo.executar_wsl",
-    "programa.executar",
-];
-
-/// A chamada `nome` pode ter mudado arquivos?
-pub fn escreve(nome: &str) -> bool {
-    crate::ganchos::ESCREVEM_ARQUIVO.contains(&nome) || TAMBEM_ESCREVEM.contains(&nome)
-}
-
-/// Grupos que escrevem só no controle de versão ou no GitHub, não no conteúdo testado.
+/// Grupos que escrevem só no controle de versão ou no GitHub, não no conteúdo testado, e os
+/// próprios testes (que rodam código mas não contam como mudança).
 const NAO_MUDAM_CONTEUDO: &[&str] = &["git", "prs", "testes"];
 
-/// Como [`escreve`], mas também conta qualquer ferramenta com efeito `escrita_local` (plugins,
-/// MCP, ferramentas novas) fora dos grupos de versão (`git.*`, `prs.*`) e dos próprios testes.
-pub fn escreve_ferramenta(nome: &str, efeito: Option<zylos_ferramentas::Efeito>) -> bool {
-    let grupo = nome.split('.').next().unwrap_or(nome);
-    escreve(nome)
-        || (efeito == Some(zylos_ferramentas::Efeito::EscritaLocal)
-            && !NAO_MUDAM_CONTEUDO.contains(&grupo))
+/// A chamada pode ter mudado arquivos do espaço de trabalho? Vale o que a ferramenta declara
+/// (grava arquivo ou roda código aqui, como `codigo.*` e os programas do code mode, que
+/// chamam ferramentas por dentro) e qualquer outra com efeito `escrita_local` (plugins,
+/// ferramentas novas), fora dos grupos de versão e dos próprios testes. Um servidor MCP roda
+/// em outro processo: conta só pelo efeito que ele anuncia.
+pub fn escreve_ferramenta(perfil: Option<&zylos_ferramentas::Perfil>) -> bool {
+    let Some(p) = perfil else {
+        return false;
+    };
+    if NAO_MUDAM_CONTEUDO.contains(&p.grupo()) {
+        return false;
+    }
+    let c = &p.capacidades;
+    c.grava_arquivos
+        || (c.roda_codigo && !c.conteudo_externo)
+        || p.efeito == zylos_ferramentas::Efeito::EscritaLocal
 }
 
 /// Começo das regras de simplicidade na mensagem de sistema (também marca que já entraram).
@@ -297,20 +292,19 @@ mod tests {
         assert!(e.vazio());
     }
 
+    fn p(nome: &str, efeito: zylos_ferramentas::Efeito) -> zylos_ferramentas::Perfil {
+        zylos_ferramentas::Perfil::novo(nome, "", serde_json::json!({}), efeito)
+    }
+
     #[test]
     fn escrita_local_conta_fora_de_git_e_prs() {
         use zylos_ferramentas::Efeito;
-        assert!(escreve_ferramenta(
-            "plugin.gravar",
-            Some(Efeito::EscritaLocal)
-        ));
-        assert!(!escreve_ferramenta(
-            "git.commit",
-            Some(Efeito::EscritaLocal)
-        ));
-        assert!(!escreve_ferramenta("prs.abrir", Some(Efeito::EscritaLocal)));
-        assert!(!escreve_ferramenta("busca.web", Some(Efeito::Rede)));
-        assert!(escreve_ferramenta("arquivos.escrever", None));
+        let conta = |x: zylos_ferramentas::Perfil| escreve_ferramenta(Some(&x));
+        assert!(conta(p("plugin.gravar", Efeito::EscritaLocal)));
+        assert!(!conta(p("git.commit", Efeito::EscritaLocal)));
+        assert!(!conta(p("prs.abrir", Efeito::EscritaLocal)));
+        assert!(!conta(p("busca.web", Efeito::Rede)));
+        assert!(!escreve_ferramenta(None));
     }
 
     #[test]
@@ -369,11 +363,27 @@ mod tests {
 
     #[test]
     fn codigo_e_programa_contam_como_mudanca() {
-        assert!(escreve("arquivos.editar_varios"));
-        assert!(escreve("codigo.executar"));
-        assert!(escreve("programa.executar"));
-        assert!(!escreve("arquivos.ler"));
-        assert!(!escreve(TESTES));
+        use zylos_ferramentas::Efeito;
+        let conta = |x: zylos_ferramentas::Perfil| escreve_ferramenta(Some(&x));
+        assert!(conta(
+            p("arquivos.editar_varios", Efeito::EscritaLocal).que_grava(&["edicoes"])
+        ));
+        // Declarar que roda código basta, qualquer que seja o efeito.
+        assert!(conta(
+            p("codigo.executar_wsl", Efeito::EscritaExterna).que_roda_codigo()
+        ));
+        assert!(conta(
+            p("programa.executar", Efeito::EscritaLocal).que_roda_codigo()
+        ));
+        assert!(!conta(p("arquivos.ler", Efeito::Leitura)));
+        assert!(!conta(p(TESTES, Efeito::EscritaExterna).que_roda_codigo()));
+        let mcp = |e| {
+            p("mcp.github.criar", e)
+                .que_roda_codigo()
+                .com_conteudo_externo()
+        };
+        assert!(!conta(mcp(Efeito::EscritaExterna)), "MCP conta pelo efeito");
+        assert!(conta(mcp(Efeito::EscritaLocal)));
     }
 
     #[test]

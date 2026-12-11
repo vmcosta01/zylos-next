@@ -37,12 +37,6 @@ use crate::{Cerebro, LimitesPedidos};
 pub const PREFIXO_BLOQUEIO: &str = "gancho:";
 /// Quantas vezes seguidas um gancho de `fim_turno` pode mandar o agente continuar.
 pub const MAX_CONTINUACOES: u32 = 3;
-/// Ferramentas de arquivo que disparam `arquivo_mudou`.
-pub const ESCREVEM_ARQUIVO: &[&str] = &[
-    "arquivos.escrever",
-    "arquivos.editar",
-    "arquivos.editar_varios",
-];
 /// Nome do arquivo de aprovações: o agente nunca pode mexer nele.
 pub const ARQUIVO_APROVACOES: &str = "ganchos-aprovados.json";
 
@@ -204,9 +198,15 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
         let t = t.to_lowercase().replace('\\', "/");
         t.contains(ARQUIVO_APROVACOES) || t.contains("ganchos.toml")
     };
-    if c.nome.starts_with("arquivos.") {
-        // Ferramenta de arquivo: só os caminhos contam (o conteúdo pode citar o nome à vontade).
-        return caminhos_mudados(&c.argumentos).iter().any(|p| protegido(p));
+    if crate::piso_caminhos::caminhos_da_chamada(perfil, &c.argumentos)
+        .iter()
+        .any(|p| protegido(p))
+    {
+        return true;
+    }
+    if perfil.capacidades.grava_arquivos {
+        // Ferramenta que grava: só os caminhos contam (o conteúdo pode citar o nome à vontade).
+        return false;
     }
     // As rotas que aprovam e removem ganchos pelo cockpit (F37.3): nenhuma ferramenta que faz
     // algo (HTTP, navegador, comando, código, MCP...) pode citá-las.
@@ -215,16 +215,7 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
         return true;
     }
     // Quem roda código ou comando: qualquer menção ao arquivo nos argumentos barra.
-    const RODAM: &[&str] = &[
-        "codigo.",
-        "sandbox.",
-        "terminal.",
-        "shell.",
-        "testes.",
-        "programa.",
-        "mcp.",
-    ];
-    if !RODAM.iter().any(|p| c.nome.starts_with(p)) {
+    if !perfil.capacidades.roda_codigo {
         return false;
     }
     protegido(&texto)
@@ -307,12 +298,8 @@ impl Governanca for GovernancaComGanchos {
         // F39.1: piso fixo de caminhos protegidos (sistema, o que executa depois, ganchos do
         // git, CI, programas do zylos). Vale em qualquer modo de permissão e com qualquer regra.
         let amb = crate::piso_caminhos::Ambiente::do_processo(self.pasta.as_deref());
-        if let Some(b) = crate::piso_caminhos::chamada_protegida(
-            &chamada.nome,
-            perfil.efeito.so_le(),
-            &chamada.argumentos,
-            &amb,
-        ) {
+        if let Some(b) = crate::piso_caminhos::chamada_protegida(perfil, &chamada.argumentos, &amb)
+        {
             return Decisao {
                 veredito: Veredito::Bloquear {
                     motivo: crate::piso_caminhos::mensagem(&b),
@@ -350,28 +337,6 @@ impl Governanca for GovernancaComGanchos {
     ) -> Option<Result<Evidencia, String>> {
         self.interna.depois(chamada, feito, ctx).await
     }
-}
-
-/// Os caminhos que uma chamada de arquivo mudou (`caminho`, `destino` e listas de edições).
-pub fn caminhos_mudados(argumentos: &Value) -> Vec<String> {
-    let mut v = Vec::new();
-    for k in ["caminho", "destino"] {
-        if let Some(s) = argumentos[k].as_str() {
-            v.push(s.to_string());
-        }
-    }
-    for k in ["caminhos", "edicoes", "arquivos"] {
-        if let Some(l) = argumentos[k].as_array() {
-            for x in l {
-                if let Some(s) = x.as_str().or_else(|| x["caminho"].as_str()) {
-                    v.push(s.to_string());
-                }
-            }
-        }
-    }
-    v.sort();
-    v.dedup();
-    v
 }
 
 /// Os tipos `modelo` e `verificador` usando o que o agente tem: o cérebro (de preferência o
@@ -527,7 +492,8 @@ mod tests {
             ),
             &p
         ));
-        let t = Perfil::novo("terminal.rodar", "", json!({}), Efeito::EscritaLocal);
+        let t =
+            Perfil::novo("terminal.rodar", "", json!({}), Efeito::EscritaLocal).que_roda_codigo();
         assert!(mexe_nos_ganchos(
             &ch(
                 "terminal.rodar",
@@ -546,7 +512,8 @@ mod tests {
 
     #[test]
     fn agente_nao_mexe_nas_regras() {
-        let p = Perfil::novo("arquivos.escrever", "", json!({}), Efeito::EscritaLocal);
+        let p = Perfil::novo("arquivos.escrever", "", json!({}), Efeito::EscritaLocal)
+            .que_grava(&["caminho"]);
         assert!(mexe_nos_ganchos(
             &ch(
                 "arquivos.escrever",
@@ -579,7 +546,8 @@ mod tests {
             ),
             &p
         ));
-        let cod = Perfil::novo("codigo.executar", "", json!({}), Efeito::EscritaLocal);
+        let cod =
+            Perfil::novo("codigo.executar", "", json!({}), Efeito::EscritaLocal).que_roda_codigo();
         assert!(mexe_nos_ganchos(
             &ch(
                 "codigo.executar",
@@ -599,14 +567,5 @@ mod tests {
             &ch("arquivos.ler", json!({"caminho": ".zylos/ganchos.toml"})),
             &leitura
         ));
-    }
-
-    #[test]
-    fn caminhos_de_edicoes() {
-        let v = caminhos_mudados(&json!({
-            "caminho": "a.rs",
-            "edicoes": [{"caminho": "b.rs"}, {"caminho": "a.rs"}]
-        }));
-        assert_eq!(v, vec!["a.rs", "b.rs"]);
     }
 }

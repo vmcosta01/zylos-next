@@ -603,7 +603,20 @@ pub fn comando_protegido(comando: &str, amb: &Ambiente) -> Option<Bloqueio> {
     None
 }
 
-/// Pega caminhos de ferramentas `arquivos.*` nos argumentos.
+/// Os caminhos que uma chamada grava: os que a ferramenta declara no `Perfil` e, por
+/// precaução, os das chaves de costume (para plugins e ferramentas que não declaram).
+pub(crate) fn caminhos_da_chamada(
+    perfil: &zylos_ferramentas::Perfil,
+    argumentos: &serde_json::Value,
+) -> Vec<String> {
+    let mut v = perfil.capacidades.caminhos(argumentos);
+    v.extend(caminhos_de_arquivos(argumentos));
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Caminhos nas chaves de costume (`caminho`, `destino`, listas `caminhos`/`edicoes`/`arquivos`).
 fn caminhos_de_arquivos(argumentos: &serde_json::Value) -> Vec<String> {
     let mut saida = Vec::new();
     let chaves = ["caminho", "destino"];
@@ -628,30 +641,20 @@ fn caminhos_de_arquivos(argumentos: &serde_json::Value) -> Vec<String> {
     saida
 }
 
-const PREFIXO_COMANDO: &[&str] = &[
-    "terminal.",
-    "shell.",
-    "codigo.",
-    "sandbox.",
-    "testes.",
-    "programa.",
-    "mcp.",
-];
-
-/// A chamada inteira: `nome` da ferramenta, `so_le` = o efeito declarado só lê, `argumentos` JSON.
+/// A chamada inteira, pelo que a ferramenta declara no `Perfil` (desembaraço C1): quem roda
+/// código ou comando tem todas as strings conferidas; quem só lê passa; as outras têm os
+/// caminhos conferidos.
 pub fn chamada_protegida(
-    nome: &str,
-    so_le: bool,
+    perfil: &zylos_ferramentas::Perfil,
     argumentos: &serde_json::Value,
     amb: &Ambiente,
 ) -> Option<Bloqueio> {
-    let eh_comando = PREFIXO_COMANDO.iter().any(|p| nome.starts_with(p));
-    if !eh_comando {
-        if so_le {
+    if !perfil.capacidades.roda_codigo {
+        if perfil.efeito.so_le() {
             return None;
         }
-        // Qualquer ferramenta que declara gravar tem os caminhos conferidos, conhecida ou não.
-        for c in caminhos_de_arquivos(argumentos) {
+        // Qualquer ferramenta que grava tem os caminhos conferidos, conhecida ou não.
+        for c in caminhos_da_chamada(perfil, argumentos) {
             if let Some(b) = caminho_protegido(&c, amb) {
                 return Some(b);
             }
@@ -689,6 +692,22 @@ pub fn mensagem(b: &Bloqueio) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// Um perfil como as ferramentas reais declaram: `terminal.*` e `mcp.*` rodam código.
+    fn perfil(nome: &str, so_le: bool) -> zylos_ferramentas::Perfil {
+        use zylos_ferramentas::{Efeito, Perfil};
+        let efeito = if so_le {
+            Efeito::Leitura
+        } else {
+            Efeito::EscritaLocal
+        };
+        let p = Perfil::novo(nome, "", json!({}), efeito);
+        if nome.starts_with("terminal.") || nome.starts_with("mcp.") {
+            p.que_roda_codigo()
+        } else {
+            p
+        }
+    }
 
     fn amb() -> Ambiente {
         Ambiente {
@@ -877,7 +896,7 @@ mod tests {
         ];
 
         for c in &casos {
-            let r = chamada_protegida(c.nome, c.so_le, &c.argumentos, &a);
+            let r = chamada_protegida(&perfil(c.nome, c.so_le), &c.argumentos, &a);
             assert_eq!(
                 r.is_some(),
                 c.barra,
@@ -972,9 +991,17 @@ mod tests {
     fn ferramenta_com_chave_diferente_tambem_e_conferida() {
         let a = amb();
         let args = json!({"command": "echo x > /etc/cron.d/y"});
-        assert!(chamada_protegida("mcp.shell.run", false, &args, &a).is_some());
+        assert!(chamada_protegida(&perfil("mcp.shell.run", false), &args, &a).is_some());
         let aninhado = json!({"passos": [{"cmd": "cp x .git/hooks/pre-push"}]});
-        assert!(chamada_protegida("terminal.rodar", false, &aninhado, &a).is_some());
+        assert!(chamada_protegida(&perfil("terminal.rodar", false), &aninhado, &a).is_some());
+        // Quem decide é a declaração, não o nome.
+        let sem_declarar = zylos_ferramentas::Perfil::novo(
+            "terminal.rodar",
+            "",
+            json!({}),
+            zylos_ferramentas::Efeito::EscritaLocal,
+        );
+        assert!(chamada_protegida(&sem_declarar, &args, &a).is_none());
     }
 
     #[test]

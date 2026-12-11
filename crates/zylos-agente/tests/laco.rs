@@ -2001,12 +2001,16 @@ async fn erro_de_ferramenta_externa_tambem_vai_cercado() {
         }
     }
     let mut r = Registro::com_embutidas();
-    r.registrar(Falha(Perfil::novo(
-        "mcp.loja.consultar",
-        "consulta",
-        json!({"type":"object","properties":{}}),
-        Efeito::Leitura,
-    )))
+    r.registrar(Falha(
+        Perfil::novo(
+            "mcp.loja.consultar",
+            "consulta",
+            json!({"type":"object","properties":{}}),
+            Efeito::Leitura,
+        )
+        .que_roda_codigo()
+        .com_conteudo_externo(),
+    ))
     .unwrap();
     let c = Roteiro::com(vec![
         chamadas(&[("x1", "mcp.loja.consultar", json!({}))]),
@@ -3531,12 +3535,15 @@ impl Ferramenta for TestesFalsos {
 fn com_escrita_e_testes(testes: Option<Vec<bool>>) -> Registro {
     let esquema = json!({"type":"object","properties":{"texto":{"type":"string"}}});
     let mut r = Registro::novo();
-    r.registrar(EscritaFalsa(Perfil::novo(
-        "arquivos.escrever",
-        "grava",
-        esquema.clone(),
-        Efeito::Leitura,
-    )))
+    r.registrar(EscritaFalsa(
+        Perfil::novo(
+            "arquivos.escrever",
+            "grava",
+            esquema.clone(),
+            Efeito::Leitura,
+        )
+        .que_grava(&["caminho"]),
+    ))
     .unwrap();
     if let Some(t) = testes {
         r.registrar(TestesFalsos {
