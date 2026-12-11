@@ -139,5 +139,12 @@ Mesma montagem. Mais itens de F32, F34, F35 e F40, e os benchmarks do F25 com o 
 | 25.1e | ✅ | `bench_otimizador` (formato-50): validação de 25,0 para 90,0, ganho de 65 pontos (meta: 10) |
 | 25.1i | ✅ | `bench_regras`: 10 de 10 tarefas seguiram a regra do `AGENTS.md` |
 | 25.1l | ✅ | `bench_bugs`: 10 de 10 bugs corrigidos (5 na primeira passada e os 5 restantes depois da correção 19); meta: 7 |
+| 32.3 | ✅ | Visto em várias execuções: o juiz por evidência julgou cada conclusão ("comprovado: 5 chamadas bem-sucedidas sustentam a resposta") e recusou conclusões sem evidência, o que levou às correções 1 e 12 |
+| 32.6 | ✅ | A volta noturna do curador rodou às 03:00 locais (`curador.json`) e acordou o coordenador de aceite2 para revisar a memória; ele respondeu "(sem resposta)" |
+| 33.3 | 🟡 | Os contadores existem (`evolucao/contadores.json`) e `contar_usos` roda no fim de cada execução, mas nos dois testes o Sonnet respondeu só pela descrição da skill, sem chamar `skills.ler`, e os contadores não subiram |
+| 34.8 | 🟡 | `POST /skills/from-cli {binary: ffprobe}` leu o `--help` real e gerou `cli-ffprobe` (538 opções). **Achado:** a skill manda usar a ferramenta de terminal, e neste Windows sem Docker não há executor de Bash |
+| 35.2 | ❌ | Não está ligado: só é paga a ferramenta em que o código chama `Perfil::com_custo`, e nada fora dos testes chama; nenhuma configuração (`bot.toml`, OpenAPI, mod) marca custo por chamada. A regra de saldo aprovado nunca dispara |
+| 35.4 | ✅ | Anti-replay: a cópia do mod assinada de novo com a mesma versão foi recusada ("versão 1 já foi aceita com outra assinatura"); com a versão 2, passou |
+| 41.9 | ✅ | O mod `guarda` em `<projeto>/.zylos/mods` substitui o do usuário (aviso "o mod guarda do projeto substitui o do usuário"; carrega a v2 do projeto). **Achados:** com o do projeto recusado, o do usuário também some, sem aviso na CLI; `mods --projeto ... listar` não mostra os avisos que a API mostra |
 
-**Ainda não testados:** 32.3, 32.5, 32.6; 33.3, 33.4, 33.6, 33.9 a 33.17; 34.3 a 34.10, 34.13 (medição), 34.18, 34.22, 34.23; 35.2, 35.4, 35.8 a 35.10; F40.11 (noturno); 41.9, 41.14, 41.15; 42.9; 37.7 e 37.25 (precisam de chave nativa); celular, macOS/Linux e editores.
+**Ainda não testados:** 32.5; 33.4, 33.6, 33.9 a 33.17; 34.3 a 34.7, 34.9, 34.10, 34.13 (medição), 34.18, 34.22, 34.23; 35.8 a 35.10; F40.11 (noturno); 41.14, 41.15; 42.9; 37.7 e 37.25 (precisam de chave nativa); celular, macOS/Linux e editores.
