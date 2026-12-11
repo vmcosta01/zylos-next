@@ -3001,7 +3001,7 @@ GhostCLI): ✅ as duas metas cumpridas. O sequencial resolveu 5 skills que o par
 - ✅ **Merge com master** (03/12 → 09/12): encaixe com modos de permissão 37.4, índice de skills 37.12, conversa temporária 37.26, gatilhos de projeto 34.12, recibos 35.1.
 - ✅ **Revisão por outro modelo** (claude-fable-5.2 via GhostCLI, memória e skills). Achados reais corrigidos: etiqueta `usuario:` forjada pelo chamador agora é descartada; `programa.executar` com skill respeita o tenant; a versão do tenant vence a global de mesmo nome; propor de novo e publicar nova versão não deixam arquivos órfãos; anexo com `:` recusado; evento de orçamento usa o motivo tipado em vez de procurar "limite" no texto; fatos entram mesmo sem o módulo de perfis. Achados descartados após conferência no código: aprovação obrigatória já vale em `precisa_aprovacao_no` (delegação para `precisa_aprovacao_com_args`); tenant `local` é o dono da instalação por desenho.
 - ✅ **Revisão dos gatilhos** (claude-fable-5.2 via GhostCLI). Achados reais corrigidos: a execução de agente disparada por fluxo de evento ficava marcada como subagente de um pai vazio e publicava sempre profundidade 1, então o limite de cadeia nunca chegava (agora herda o nível do disparo e não tem pai); o limite deixava 4 disparos encadeados em vez de 3 (`>=`). Descartados: gatilho sem filtro de bot fica limitado pela profundidade; rotas HTTP começam cadeia nova por desenho.
-- 🟡 Item 4 (sistema de arquivos virtual) fica para um PR separado.
+- ✅ Item 4 (sistema de arquivos virtual) entrou no PR #248 (ver a entrada de 2026-12-10 mais abaixo).
 
 ### 2026-12-10 — F46 (harness em Rust do openworker): plano aprovado (PR #233)
 
@@ -3105,3 +3105,23 @@ Passada só de documentação, feita depois que a fila de merge esvaziou (master
 - 22.9 aponta o #82 (parte 1); 37.22 tinha uma barra vertical que quebrava a tabela.
 - Os 218 itens ⬜/🔵/❌ foram classificados de novo pelo GLM-5.3 (GhostCLI) contra um índice de todos os `.rs`; os achados foram conferidos no código. Só mudou de status o que o código prova; itens das fases novas que apenas reaproveitam código antigo continuam ⬜.
 - Resumo por fase recontado a partir das linhas, com colunas 🟡 e ⬜ e a linha dos itens do CÓRTEX: 649 tarefas, 255 ✅, 178 🟡, 211 ⬜, 3 🔵, 2 ➖.
+
+### 2026-12-10 — Arquitetura dos bots, melhoria 4: sistema de arquivos virtual (sobreposição) (PR #248)
+
+- ✅ `[espaco] modo` no `bot.toml`: `"disco"` (padrão, comportamento de antes) ou `"sobreposicao"`.
+  Na sobreposição as ferramentas `arquivos.*` escrevem em memória por cima do disco; nada toca o
+  disco até `arquivos.aplicar`, que pede aprovação humana. Limite de 64 MiB por execução.
+- ✅ Defeito corrigido: o que o bot escrevia numa rodada se perdia na seguinte (cada rodada criava
+  um armazém novo). Agora o agente guarda um armazém por execução, reutilizado entre as rodadas e
+  liberado ao terminar; mudanças não aplicadas viram uma nota no rastro.
+  Teste: `laco::sobreposicao_persiste_entre_rodadas_sem_aprovacao`.
+- ✅ Isolamento por tenant: o armazém é indexado por tenant + id da execução (o id pode vir do
+  cliente). Teste: `laco::sobreposicao_isolada_por_tenant`.
+- ✅ Revisão (modelo diferente do que escreveu) achou dois defeitos reais, corrigidos:
+  `aplicar` esvaziava a fila antes de gravar (uma falha no meio perdia o resto; teste
+  `armazem::aplicar_com_falha_preserva_pendentes`) e a prévia do cartão de aprovação lia o disco
+  em vez da sobreposição.
+- ✅ Simplificação: a sobreposição usa o `Disco` por baixo em vez de duplicar listar/procurar.
+- 🟡 Retomada após reinício: a sobreposição vive só em memória; a retomada registra que as mudanças
+  não aplicadas se perderam.
+- Evidência: `cargo test -p zylos-ferramentas -p zylos-pensar -p zylos-agente -p zylos-regressao -p zylos-gateway`.
