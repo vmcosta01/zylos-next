@@ -103,8 +103,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | 0 | 12 | ⬜ | #239 (plano) |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 0 | 7 | ⬜ | #240 (plano) |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 0 | 0 | 8 | ⬜ | #241 (plano) |
+| F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 0 | 17 | ⬜ | #253 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **649** | **255** | **178** | **211** | | |
+| **Total** | **666** | **255** | **178** | **228** | | |
 
 ---
 
@@ -1130,6 +1131,30 @@ Aprovada pelo Victor em 2026-12-10 (8 itens). Plano: `docs/PLANO-100.md`, seçã
 | 52.6 | Modo sombra (calcula e registra sem agir) em 52.1-52.5, uma linha de anúncio po… | ⬜ | — | — | — |
 | 52.7 | Importar rastros antigos (mais antigos primeiro) para aquecer fatos e envelope,… | ⬜ | — | — | — |
 | 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, co… | ⬜ | — | — | — |
+
+### F54 — Ideias do gstack e do pstack
+
+Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seção F54 (#253). Análise: `docs/reverse-engineering/gstack-pstack-2026-12-11.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 54.1 | Scanner de repositório hostil antes de abrir repo de terceiros (`.git/config` f… | ⬜ | — | — | — |
+| 54.2 | Guarda pre-push contra vazamento: só commits não publicados, caminhos de pasta… | ⬜ | — | — | — |
+| 54.3 | Recibo de saída gravado ANTES de cada envio (destino, bytes, hash, consentiment… | ⬜ | — | — | — |
+| 54.4 | Disfarces que faltam em `zylos-risco-comando` (`${IFS}`, `base64 -d | sh`) + ba… | ⬜ | — | — | — |
+| 54.5 | Identidade de processo (id de boot + hora de início + pid + linha de comando) n… | ⬜ | — | — | — |
+| 54.6 | Skill/regra aprendida nasce em quarentena: ativa só após 3 usos sem alerta e no… | ⬜ | — | — | — |
+| 54.7 | Bloqueador de revisão só com evidência literal: `caminho:linha` conferido no ar… | ⬜ | — | — | — |
+| 54.8 | Revisor cola `HEAD^{tree}` na 1ª linha; árvore diferente = revisão inválida e r… | ⬜ | — | — | — |
+| 54.9 | Decisão de gancho lida por JSON estrito; resposta ilegível = negar (37.3) | ⬜ | — | — | — |
+| 54.10 | Cartão de valor de cada teste gerado (protege o quê, que erro quebraria, por qu… | ⬜ | — | — | — |
+| 54.11 | Trem de merge: até 5 PRs dividem 1 rodada de CI pesado no topo, `--match-head-c… | ⬜ | — | — | — |
+| 54.12 | Trem vermelho: testes que falharam rodados por prefixo para apontar o culpado;… | ⬜ | — | — | — |
+| 54.13 | Verde de CI só do commit exato: rodada mais nova vermelha veta; tentativa herda… | ⬜ | — | — | — |
+| 54.14 | Fila congela quando o master fica vermelho e avisa (37.1) | ⬜ | — | — | — |
+| 54.15 | Palavras do Victor como fonte da direção: contrariar pedido ou cortar escopo ex… | ⬜ | — | — | — |
+| 54.16 | Reproduzir o erro 2 vezes pela interface real antes do conserto e 2 vezes sem o… | ⬜ | — | — | — |
+| 54.17 | Subagente começa lendo `worker.md`; veredito sempre de quem não escreveu; liçõe… | ⬜ | — | — | — |
 
 ---
 

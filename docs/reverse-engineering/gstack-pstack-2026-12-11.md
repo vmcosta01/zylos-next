@@ -1,6 +1,6 @@
 # Ideias do gstack e do pstack para o zylos (proposta F54, 2026-12-11)
 
-**Status:** proposta aguardando aprovação do Victor.
+**Status:** aprovada pelo Victor em 2026-12-11 (os 17 itens); seção F54 no `PLANO-100.md`.
 **Créditos:** gstack (Garry Tan, MIT), pstack (Lauren Tan / Cursor, MIT), mattpocock/skills (Matt Pocock, MIT). O zylos só aproveita ideias, reescritas em Rust. Nenhum código é copiado.
 
 ## Como foi feito
