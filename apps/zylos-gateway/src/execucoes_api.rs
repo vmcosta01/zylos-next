@@ -2941,6 +2941,7 @@ pub(crate) async fn iniciar_ajustado(
             a
         },
         conversa_id: pedido.conversa_id,
+        espaco_modo: m.pronto.bot.agente.espaco.modo,
     });
     if let Some(id) = pedido.id {
         execucao.id = id;
@@ -4640,6 +4641,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         let delta =
             serde_json::json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": "m", "delta": "a"});
@@ -4690,6 +4692,7 @@ mod tests {
                 limites: Default::default(),
                 aprovacao: Default::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             });
             e.tenant = tenant.into();
             e.estado = EstadoExecucao::Concluida;
@@ -4730,6 +4733,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         assert_eq!(resumo(&filho)["pai_id"], Value::Null);
         filho.pai_id = Some("exec-pai".into());

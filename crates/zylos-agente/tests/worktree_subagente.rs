@@ -133,6 +133,7 @@ async fn subagente_isolado_trabalha_na_propria_worktree_e_devolve_a_branch() {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     };
     let e = a.executar(p, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
@@ -167,6 +168,7 @@ async fn isolar_sem_repositorio_volta_erro() {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     };
     let e = a.executar(p, CancellationToken::new()).await;
     assert!(texto_do_resultado(&e, "d1").contains("repositório git"));

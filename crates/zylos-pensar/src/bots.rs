@@ -590,6 +590,22 @@ pub struct SecaoEspaco {
     /// `ZYLOS.md` da pasta de dados do zylos).
     #[serde(default)]
     pub ignorar_instrucoes: bool,
+    /// Modo do sistema de arquivos virtual. `"disco"` (padrão) = comportamento atual,
+    /// lê e escreve direto no disco. `"sobreposicao"` = overlay em memória; nada toca
+    /// o disco até `arquivos.aplicar` com aprovação humana.
+    #[serde(default)]
+    pub modo: ModoEspaco,
+}
+
+/// Modo do espaço de trabalho (`[espaco] modo`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModoEspaco {
+    /// Lê e escreve direto no disco (comportamento atual).
+    #[default]
+    Disco,
+    /// Overlay em memória: escritas ficam em RAM até `arquivos.aplicar`.
+    Sobreposicao,
 }
 
 /// `[ferramentas]` do `bot.toml`: quais o bot pode usar. Aceita curinga no fim (`arquivos.*`).

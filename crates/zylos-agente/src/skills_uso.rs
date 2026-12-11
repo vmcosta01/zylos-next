@@ -143,6 +143,7 @@ mod testes {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         for (n, v, erro) in usos {
             let i = e.novo_passo(

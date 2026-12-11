@@ -136,6 +136,7 @@ mod testes {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         for (n, erro) in ferramentas {
             let i = e.novo_passo(TipoPasso::Ferramenta, json!({"nome": n, "erro": erro}));
