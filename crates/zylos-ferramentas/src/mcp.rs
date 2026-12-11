@@ -1174,8 +1174,8 @@ pub async fn ferramentas_do_servidor(
             )
             // Os argumentos vão para outro processo ou servidor, qualquer que seja o efeito.
             .com_envio_para_fora(true)
-            // Roda código de outro processo e devolve conteúdo de fora (desembaraço C1).
-            .que_roda_codigo()
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
             .com_conteudo_externo()
             .com_idempotencia(idempotente)
             .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5)),
@@ -1226,8 +1226,8 @@ pub fn ferramentas_gerais(
                 Efeito::EscritaExterna,
             )
             .com_envio_para_fora(true)
-            // Roda código de outro processo e devolve conteúdo de fora (desembaraço C1).
-            .que_roda_codigo()
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
             .com_conteudo_externo()
             .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5)),
         }),
@@ -1251,8 +1251,8 @@ pub fn ferramentas_gerais(
                 Efeito::Leitura,
             )
             .com_envio_para_fora(true)
-            // Roda código de outro processo e devolve conteúdo de fora (desembaraço C1).
-            .que_roda_codigo()
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
             .com_conteudo_externo()
             .com_tempo_limite(TEMPO_PEDIDO + Duration::from_secs(5)),
         }),
@@ -1277,8 +1277,8 @@ pub fn ferramentas_gerais(
                 Efeito::Leitura,
             )
             .com_envio_para_fora(true)
-            // Roda código de outro processo e devolve conteúdo de fora (desembaraço C1).
-            .que_roda_codigo()
+            // Outro processo recebe os argumentos e devolve conteúdo de fora (C1).
+            .que_usa_outro_processo()
             .com_conteudo_externo()
             .com_tempo_limite(TEMPO_PEDIDO + Duration::from_secs(5)),
         }),

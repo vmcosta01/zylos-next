@@ -123,15 +123,21 @@ pub struct Capacidades {
     /// pelo laço.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub roda_codigo: bool,
+    /// Entrega os argumentos a outro processo (servidor MCP), que pode fazer qualquer coisa
+    /// com eles na máquina: quem protege arquivos confere todo o texto, como em quem roda
+    /// código. Não conta como "roda código" para aprovação nem como mudança de arquivo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outro_processo: bool,
     /// O resultado traz conteúdo de fora (servidor MCP, página), que não é confiável.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub conteudo_externo: bool,
 }
 
 impl Capacidades {
-    /// Pode ter mudado arquivos do espaço de trabalho (grava ou roda código)?
-    pub fn muda_arquivos(&self) -> bool {
-        self.grava_arquivos || self.roda_codigo
+    /// Os argumentos podem virar comando na máquina (roda código ou vão para outro processo)?
+    /// Quem protege arquivos confere então todo o texto, não só os caminhos.
+    pub fn age_pelo_texto(&self) -> bool {
+        self.roda_codigo || self.outro_processo
     }
 
     /// Os caminhos citados nos argumentos de `campos_de_caminho`, ordenados e sem repetição.
@@ -257,6 +263,12 @@ impl Perfil {
     /// Declara que a ferramenta roda código ou comando.
     pub fn que_roda_codigo(mut self) -> Self {
         self.capacidades.roda_codigo = true;
+        self
+    }
+
+    /// Declara que os argumentos vão para outro processo (servidor MCP).
+    pub fn que_usa_outro_processo(mut self) -> Self {
+        self.capacidades.outro_processo = true;
         self
     }
 
@@ -1044,7 +1056,7 @@ mod tests {
         )
         .que_grava(&["caminho", "edicoes"]);
         assert_eq!(p.grupo(), "arquivos");
-        assert!(p.capacidades.muda_arquivos() && !p.capacidades.roda_codigo);
+        assert!(p.capacidades.grava_arquivos && !p.capacidades.age_pelo_texto());
         let args = serde_json::json!({
             "caminho": "b.rs",
             "edicoes": [{"caminho": "a.rs"}, {"caminho": "b.rs"}, "c.rs", 3],
