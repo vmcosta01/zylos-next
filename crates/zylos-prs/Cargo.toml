@@ -7,6 +7,7 @@ license.workspace = true
 description = "37.1: o zylos cuida dos próprios PRs (fila de merge em lotes com divisão ao meio, conflitos simples, vigia de CI, merge só com o sim ou por regra aprovada)."
 
 [dependencies]
+zylos-egress = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

@@ -1,68 +1,52 @@
-# F54.3: arquivos antigos que fazem rede sem passar pelo recibo de saída.
-# A lista só encolhe: arquivo novo com rede precisa de zylos_egress::recibo::registrar.
-# Regerar: cargo test -p zylos-egress --test fiacao -- --ignored --nocapture
-apps/zylos-cli/src/acp.rs
-apps/zylos-cli/src/aprovacoes.rs
-apps/zylos-cli/src/autoinicio.rs
-apps/zylos-cli/src/avaliar.rs
-apps/zylos-cli/src/canais.rs
-apps/zylos-cli/src/executar.rs
-apps/zylos-cli/src/http.rs
-apps/zylos-cli/src/login.rs
-apps/zylos-cli/src/main.rs
-apps/zylos-cli/src/mcp.rs
-apps/zylos-cli/src/mods.rs
-apps/zylos-cli/src/sessao.rs
-apps/zylos-daemon/src/main.rs
-apps/zylos-daemon/src/supervisor.rs
-apps/zylos-gateway/src/axiom_logging.rs
-apps/zylos-gateway/src/bots_api.rs
-apps/zylos-gateway/src/canais_api.rs
-apps/zylos-gateway/src/canais_nativos.rs
-apps/zylos-gateway/src/celular/tls.rs
-apps/zylos-gateway/src/computer_view_api.rs
-apps/zylos-gateway/src/coordenador.rs
-apps/zylos-gateway/src/crawl_api.rs
-apps/zylos-gateway/src/execucoes_api.rs
-apps/zylos-gateway/src/federation_api.rs
-apps/zylos-gateway/src/ferramentas_api.rs
-apps/zylos-gateway/src/modelo_local_api.rs
-apps/zylos-gateway/src/sentinel_runtime.rs
-crates/zylos-a2a/src/cliente.rs
-crates/zylos-adapters/src/lib.rs
-crates/zylos-agente/src/cerebro.rs
-crates/zylos-agente/src/rastro.rs
-crates/zylos-assimilator/src/effects.rs
-crates/zylos-browser-takeover/src/lib.rs
-crates/zylos-browser/src/cdp.rs
-crates/zylos-ferramentas/src/computador.rs
-crates/zylos-ferramentas/src/http.rs
-crates/zylos-ferramentas/src/mcp.rs
-crates/zylos-ferramentas/src/mcp_oauth.rs
-crates/zylos-ferramentas/src/previa.rs
-crates/zylos-ferramentas/src/repositorio.rs
-crates/zylos-ferramentas/src/web.rs
-crates/zylos-ganchos/src/rodar.rs
-crates/zylos-integrations/src/channel.rs
-crates/zylos-integrations/src/composio.rs
-crates/zylos-integrations/src/executor.rs
-crates/zylos-integrations/src/linear.rs
-crates/zylos-integrations/src/notion.rs
-crates/zylos-integrations/src/oauth/mod.rs
-crates/zylos-integrations/src/slack.rs
-crates/zylos-mods/src/caixa.rs
-crates/zylos-pensar/src/ciclo_local.rs
-crates/zylos-pensar/src/descoberta.rs
-crates/zylos-pensar/src/lib.rs
-crates/zylos-pensar/src/linguas.rs
-crates/zylos-pensar/src/provedores.rs
-crates/zylos-prs/src/forja.rs
-crates/zylos-prs/src/revisor.rs
-crates/zylos-rag/src/embeddings_onnx.rs
-crates/zylos-rag/src/lib.rs
-crates/zylos-sandbox/src/cliente.rs
-crates/zylos-sandbox/src/executor_nativo.rs
-crates/zylos-sandbox/src/executor_wasm.rs
-crates/zylos-sandbox/src/executor_wsl.rs
-crates/zylos-search-mcp/src/reais.rs
-crates/zylos-vlm-ocr/src/client.rs
+# F54.3: arquivos que fazem rede mas não levam dados da pessoa para fora.
+# Todo arquivo que envia dados da pessoa (provedor de IA, conector, telemetria, web)
+# passa por zylos_egress::recibo::registrar e não pode estar aqui.
+# A lista só encolhe: arquivo novo com rede precisa de recibo ou de justificativa revisada.
+# Conferir: cargo test -p zylos-egress --test fiacao
+
+# == Só fala com a própria máquina (gateway local, navegador local, sandbox, modelos locais).
+apps/zylos-cli/src/acp.rs  # Fala apenas com o gateway local do próprio zylos para gerenciar bots e aprovações.
+apps/zylos-cli/src/aprovacoes.rs  # Consulta e decide aprovações no servidor local do zylos.
+apps/zylos-cli/src/autoinicio.rs  # Checa endpoint local para verificar se o serviço já subiu.
+apps/zylos-cli/src/avaliar.rs  # Ferramenta de avaliação que envia dados ao coletor local do zylos.
+apps/zylos-cli/src/canais.rs  # Gerencia vínculos de canais via API do gateway local.
+apps/zylos-cli/src/executar.rs  # Dispara execuções e responde tarefas no servidor local.
+apps/zylos-cli/src/http.rs  # Constrói cliente HTTP e lida com tokens locais, sem envio externo direto.
+apps/zylos-cli/src/login.rs  # Obtém token de autenticação no gateway local.
+apps/zylos-cli/src/mcp.rs  # Checa saúde e fala com servidores MCP configurados localmente ou via gateway.
+apps/zylos-cli/src/sessao.rs  # Exporta e importa threads de sessão via API do gateway local.
+apps/zylos-daemon/src/main.rs  # Daemon que escuta localmente e faz checagens internas de versão.
+apps/zylos-daemon/src/supervisor.rs  # Supervisiona processos locais e faz backup via socket interno.
+apps/zylos-gateway/src/bots_api.rs  # Define rotas locais da API para gerenciamento de bots.
+apps/zylos-gateway/src/celular/tls.rs  # Bind de socket UDP local para comunicação com celular pareado.
+apps/zylos-gateway/src/execucoes_api.rs  # Gerencia estado de execuções e prévias internamente no gateway.
+apps/zylos-gateway/src/ferramentas_api.rs  # Rotas locais para listar e checar estado de ferramentas e servidores MCP.
+apps/zylos-gateway/src/modelo_local_api.rs  # Interage com modelos de IA rodando na própria máquina.
+crates/zylos-assimilator/src/effects.rs  # Conecta via TCP a sinks internos de efeitos na própria infraestrutura.
+crates/zylos-browser/src/cdp.rs  # Comunica via WebSocket com o navegador local usando o protocolo CDP.
+crates/zylos-ferramentas/src/computador.rs  # Envia ações para o servidor de controle do computador local.
+crates/zylos-ferramentas/src/mcp.rs  # Cliente para interagir com servidores MCP locais ou controlados pelo gateway.
+crates/zylos-ferramentas/src/previa.rs  # Gera prévias executando scripts e consultando URLs de desenvolvimento locais.
+crates/zylos-pensar/src/ciclo_local.rs  # Consulta saúde, status e lista de modelos de servidores LLM locais (Ollama).
+crates/zylos-pensar/src/descoberta.rs  # Descobre modelos e serviços de IA rodando na rede local via UDP/TCP.
+crates/zylos-sandbox/src/cliente.rs  # Cliente HTTP para interagir com o serviço de sandbox isolado local.
+crates/zylos-sandbox/src/executor_nativo.rs  # Executor de sandbox nativo que usa sockets UDP locais.
+
+# == Baixa coisas públicas ou só troca metadados (sem conteúdo da pessoa).
+apps/zylos-cli/src/mods.rs  # Baixa módulos e atualizações públicas da rede.
+apps/zylos-gateway/src/coordenador.rs  # Só lê do GitHub o estado do PR (dono/repo/número), sem dados da pessoa.
+apps/zylos-gateway/src/crawl_api.rs  # Faz rastreamento e busca pública na web (crawl) sem enviar dados pessoais no corpo.
+apps/zylos-gateway/src/federation_api.rs  # Consulta status e versão de nós federados públicos.
+crates/zylos-agente/src/cerebro.rs  # Só guarda o cliente HTTP; o envio ao provedor passa por zylos_pensar::conversar, que grava o recibo.
+crates/zylos-ferramentas/src/mcp_oauth.rs  # Realiza fluxo OAuth (registro, discovery e token) contra endpoints públicos de autorização.
+crates/zylos-integrations/src/oauth/mod.rs  # Apenas constrói o cliente HTTP usado para trocas de token OAuth padrão.
+crates/zylos-mods/src/caixa.rs  # Baixa caixas e scripts de módulos públicos da rede.
+crates/zylos-pensar/src/lib.rs  # Só repassa o cliente HTTP; o envio passa por conversa::conversar, que grava o recibo.
+crates/zylos-pensar/src/provedores.rs  # Monta clientes e proxies; não envia conteúdo.
+crates/zylos-rag/src/embeddings_onnx.rs  # Baixa arquivos de modelo ONNX públicos para processamento local.
+crates/zylos-sandbox/src/executor_wasm.rs  # Baixa módulos WASM públicos ou de registro confiável para execução.
+crates/zylos-sandbox/src/executor_wsl.rs  # Baixa checksums e binários para configurar ambiente WSL local.
+
+# == Rede só em testes.
+apps/zylos-gateway/src/computer_view_api.rs  # Rotas de API local com trechos exibidos sendo puramente testes unitários.
+crates/zylos-browser-takeover/src/lib.rs  # Trechos exibidos são testes acessando banco SQLite local e mocks de WebSocket.

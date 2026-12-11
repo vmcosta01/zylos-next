@@ -349,18 +349,59 @@ pub async fn enviar(
     for (n, v) in &p.cabecalhos {
         pedido = pedido.header(n.as_str(), trocar(v, &valores, false));
     }
-    pedido = match &p.corpo {
-        Some(Corpo::Json(v)) => pedido.json(&trocar_json(v, &valores)),
+    // Monta o corpo em bytes para gravar o recibo antes do envio.
+    let (pedido, bytes_saida) = match &p.corpo {
+        Some(Corpo::Json(v)) => {
+            let b = serde_json::to_vec(&trocar_json(v, &valores))
+                .map_err(|e| ErroFerramenta::passageiro(e.to_string()))?;
+            (
+                pedido
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body(b.clone()),
+                b,
+            )
+        }
         Some(Corpo::Formulario(f)) => {
             let f: Vec<(String, String)> = f
                 .iter()
                 .map(|(k, v)| (k.clone(), trocar(v, &valores, false)))
                 .collect();
-            pedido.form(&f)
+            let b = serde_urlencoded::to_string(&f)
+                .map_err(|e| ErroFerramenta::passageiro(e.to_string()))?
+                .into_bytes();
+            (
+                pedido
+                    .header(
+                        reqwest::header::CONTENT_TYPE,
+                        "application/x-www-form-urlencoded",
+                    )
+                    .body(b.clone()),
+                b,
+            )
         }
-        Some(Corpo::Texto(t)) => pedido.body(trocar(t, &valores, false)),
-        None => pedido,
+        Some(Corpo::Texto(t)) => {
+            let b = trocar(t, &valores, false).into_bytes();
+            (pedido.body(b.clone()), b)
+        }
+        None => {
+            // Sem corpo: usa os bytes da URL completa (inclui consulta) como dado de saída.
+            let b = url.as_str().as_bytes().to_vec();
+            (pedido, b)
+        }
     };
+
+    // Grava o recibo de saída antes de enviar dados da pessoa.
+    let destino =
+        zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::Web, url.as_str());
+    let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+        chave: format!("canal:http:{host}"),
+    };
+    if let Err(bloqueio) = zylos_egress::recibo::registrar(&destino, &bytes_saida, consentimento) {
+        return Err(ErroFerramenta::passageiro(format!(
+            "saída bloqueada antes do envio: {bloqueio:?}"
+        )));
+    }
+
     let mut r = pedido.send().await.map_err(|e| {
         let m = esconder(&e.to_string(), &valores);
         ErroFerramenta::passageiro(format!("falha ao chamar {host}: {m}"))

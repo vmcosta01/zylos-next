@@ -51,18 +51,30 @@ impl SlackAdapter {
 
     async fn api_get(&self, method: &str, params: &[(&str, &str)]) -> Result<serde_json::Value> {
         let url = format!("{}/{}", self.base_url, method);
-        let resp = self
+        // Monta a URL final com os parâmetros de consulta para registrar o recibo exato
+        let req_builder = self
             .client
             .get(&url)
             .header("Authorization", format!("Bearer {}", self.bot_token))
-            .query(params)
-            .send()
-            .await
+            .query(params);
+        let built = req_builder
+            .build()
             .map_err(|e| IntegrationError::ProviderExecution {
                 provider: "slack".to_string(),
                 action: method.to_string(),
-                detail: format!("HTTP request failed: {}", e),
+                detail: format!("falha ao construir requisição: {}", e),
             })?;
+        let final_url = built.url().to_string();
+        Self::recibo(&final_url, final_url.as_bytes(), "canal:slack")?;
+        let resp =
+            self.client
+                .execute(built)
+                .await
+                .map_err(|e| IntegrationError::ProviderExecution {
+                    provider: "slack".to_string(),
+                    action: method.to_string(),
+                    detail: format!("HTTP request failed: {}", e),
+                })?;
 
         let body: serde_json::Value =
             resp.json()
@@ -88,18 +100,43 @@ impl SlackAdapter {
         Ok(body)
     }
 
+    /// Grava o recibo de saída antes de enviar dados da pessoa.
+    fn recibo(url: &str, corpo: &[u8], chave: &str) -> Result<()> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::Conector, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: chave.into(),
+        };
+        recibo::registrar(&destino, corpo, consentimento).map_err(|b| {
+            IntegrationError::ProviderExecution {
+                provider: "slack".to_string(),
+                action: "egress_recibo".to_string(),
+                detail: format!("saída bloqueada antes do envio: {b:?}"),
+            }
+        })?;
+        Ok(())
+    }
+
     async fn api_post_json(
         &self,
         method: &str,
         payload: &serde_json::Value,
     ) -> Result<serde_json::Value> {
         let url = format!("{}/{}", self.base_url, method);
+        // Serializa o corpo manualmente para que o recibo grave exatamente os bytes enviados
+        let bytes =
+            serde_json::to_vec(payload).map_err(|e| IntegrationError::ProviderExecution {
+                provider: "slack".to_string(),
+                action: method.to_string(),
+                detail: format!("falha ao serializar JSON: {}", e),
+            })?;
+        Self::recibo(&url, &bytes, "canal:slack")?;
         let resp = self
             .client
             .post(&url)
             .header("Authorization", format!("Bearer {}", self.bot_token))
             .header("Content-Type", "application/json; charset=utf-8")
-            .json(payload)
+            .body(bytes)
             .send()
             .await
             .map_err(|e| IntegrationError::ProviderExecution {

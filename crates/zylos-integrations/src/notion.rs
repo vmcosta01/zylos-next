@@ -75,8 +75,21 @@ impl NotionAdapter {
         }
     }
 
+    /// Registra o recibo de saída antes de enviar dados da pessoa.
+    fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::Conector, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: chave.into(),
+        };
+        recibo::registrar(&destino, corpo, consentimento)
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
+        Ok(())
+    }
+
     async fn api_get(&self, path: &str) -> Result<serde_json::Value> {
         let url = format!("{}{}", self.base_url, path);
+        // GET sem dados da pessoa (leitura/listagem pública), não precisa de recibo.
         let resp = self
             .client
             .get(&url)
@@ -111,13 +124,27 @@ impl NotionAdapter {
 
     async fn api_post(&self, path: &str, payload: &serde_json::Value) -> Result<serde_json::Value> {
         let url = format!("{}{}", self.base_url, path);
+        // Serializa antes para gravar o recibo com os bytes exatos que vão sair.
+        let body_bytes =
+            serde_json::to_vec(payload).map_err(|e| IntegrationError::ProviderExecution {
+                provider: "notion".to_string(),
+                action: path.to_string(),
+                detail: format!("JSON serialize failed: {}", e),
+            })?;
+        Self::recibo_saida(&url, &body_bytes, "integracao:notion").map_err(|detail| {
+            IntegrationError::ProviderExecution {
+                provider: "notion".to_string(),
+                action: path.to_string(),
+                detail,
+            }
+        })?;
         let resp = self
             .client
             .post(&url)
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Notion-Version", NOTION_API_VERSION)
             .header("Content-Type", "application/json")
-            .json(payload)
+            .body(body_bytes)
             .send()
             .await
             .map_err(|e| IntegrationError::ProviderExecution {

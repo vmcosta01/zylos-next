@@ -104,6 +104,21 @@ impl RevisorHttp {
     }
 }
 
+/// Grava o recibo de saída antes de enviar dados da pessoa para o provedor.
+fn recibo_saida(url: &str, bytes: &[u8], chave: &str) -> std::result::Result<(), String> {
+    use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+    let destino = Destino::de_url(TipoDestino::ProvedorIa, url);
+    recibo::registrar(
+        &destino,
+        bytes,
+        Consentimento::Configuracao {
+            chave: chave.into(),
+        },
+    )
+    .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
+    Ok(())
+}
+
 #[async_trait]
 impl RevisorConflito for RevisorHttp {
     fn custo_estimado(&self) -> f64 {
@@ -117,11 +132,15 @@ impl RevisorConflito for RevisorHttp {
     async fn revisar(&self, pr: &Pr, trechos: &str) -> Result<(String, f64), String> {
         let url = format!("{}/chat/completions", self.cfg.api.trim_end_matches('/'));
         let corpo = montar_corpo(&self.cfg.modelo, pr, trechos);
+        let bytes =
+            serde_json::to_vec(&corpo).map_err(|e| format!("falha ao serializar o corpo: {e}"))?;
+        recibo_saida(&url, &bytes, &format!("provedor:{}", self.cfg.modelo))?;
         let resposta = self
             .cliente
             .post(&url)
             .bearer_auth(&self.chave)
-            .json(&corpo)
+            .header("content-type", "application/json")
+            .body(bytes)
             .send()
             .await
             .map_err(|e| self.limpar(&format!("falha ao chamar o revisor: {e}")))?;

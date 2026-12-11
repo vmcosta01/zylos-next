@@ -367,10 +367,24 @@ impl ExportadorOtlp {
     }
 
     pub async fn enviar(&self, e: &Execucao) -> Result<(), String> {
+        let corpo =
+            serde_json::to_vec(&otlp_json(e, &self.servico)).map_err(|err| err.to_string())?;
+        let destino = zylos_egress::recibo::Destino::de_url(
+            zylos_egress::recibo::TipoDestino::Telemetria,
+            &self.url,
+        );
+        let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+            chave: "telemetria:otlp".into(),
+        };
+        if let Err(b) = zylos_egress::recibo::registrar(&destino, &corpo, consentimento) {
+            return Err(format!("saída bloqueada antes do envio: {b:?}"));
+        }
+
         let mut r = self
             .cliente
             .post(&self.url)
-            .json(&otlp_json(e, &self.servico));
+            .header("content-type", "application/json")
+            .body(corpo);
         for (k, v) in &self.cabecalhos {
             r = r.header(k, v);
         }

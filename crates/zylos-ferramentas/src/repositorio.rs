@@ -853,6 +853,19 @@ impl AbrirPr {
     }
 }
 
+// Registra o recibo de saída antes de enviar dados da pessoa.
+fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    let destino =
+        zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::Conector, url);
+    let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+        chave: chave.to_string(),
+    };
+    if let Err(b) = zylos_egress::recibo::registrar(&destino, corpo, consentimento) {
+        return Err(format!("saída bloqueada antes do envio: {b:?}"));
+    }
+    Ok(())
+}
+
 #[async_trait]
 impl Ferramenta for AbrirPr {
     fn perfil(&self) -> &Perfil {
@@ -906,14 +919,16 @@ impl Ferramenta for AbrirPr {
             "base": base,
             "draft": a.get("rascunho").and_then(Value::as_bool).unwrap_or(true),
         });
-        let r = pedir(
-            self.cliente
-                .post(format!("{api}/repos/{dono}/{repo}/pulls")),
-        )
-        .json(&corpo)
-        .send()
-        .await
-        .map_err(|e| ErroFerramenta::falhou(self.op.esconder(&e.to_string())))?;
+        let url_pr = format!("{api}/repos/{dono}/{repo}/pulls");
+        let bytes_corpo =
+            serde_json::to_vec(&corpo).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+        recibo_saida(&url_pr, &bytes_corpo, "integracao:github").map_err(ErroFerramenta::falhou)?;
+        let r = pedir(self.cliente.post(&url_pr))
+            .header("content-type", "application/json")
+            .body(bytes_corpo)
+            .send()
+            .await
+            .map_err(|e| ErroFerramenta::falhou(self.op.esconder(&e.to_string())))?;
         let status = r.status();
         let v: Value = r.json().await.unwrap_or(Value::Null);
         if !status.is_success() {
@@ -1092,8 +1107,13 @@ impl Ferramenta for ComentarPr {
                 json!({"event": "COMMENT", "body": corpo, "comments": comentarios}),
             )
         };
+        let bytes_comentario =
+            serde_json::to_vec(&corpo_req).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+        recibo_saida(&rota, &bytes_comentario, "integracao:github")
+            .map_err(ErroFerramenta::falhou)?;
         let r = pedir(self.cliente.post(rota))
-            .json(&corpo_req)
+            .header("content-type", "application/json")
+            .body(bytes_comentario)
             .send()
             .await
             .map_err(erro)?;
@@ -1118,13 +1138,18 @@ impl Ferramenta for ComentarPr {
                 "{}\n{lista}{RODAPE_PR}",
                 a["corpo"].as_str().unwrap_or("").trim()
             );
-            let r = pedir(self.cliente.post(format!(
-                "{api}/repos/{dono}/{repo}/issues/{numero}/comments"
-            )))
-            .json(&json!({"body": texto}))
-            .send()
-            .await
-            .map_err(erro)?;
+            let rota_fallback = format!("{api}/repos/{dono}/{repo}/issues/{numero}/comments");
+            let corpo_fallback = json!({"body": texto});
+            let bytes_fallback = serde_json::to_vec(&corpo_fallback)
+                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
+            recibo_saida(&rota_fallback, &bytes_fallback, "integracao:github")
+                .map_err(ErroFerramenta::falhou)?;
+            let r = pedir(self.cliente.post(rota_fallback))
+                .header("content-type", "application/json")
+                .body(bytes_fallback)
+                .send()
+                .await
+                .map_err(erro)?;
             status = r.status();
             v = r.json().await.unwrap_or(Value::Null);
             em_linha = 0;

@@ -16864,6 +16864,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -16895,6 +16896,7 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-agent-shield",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -17158,6 +17160,7 @@ dependencies = [
  "zylos-approval",
  "zylos-assinatura",
  "zylos-browser",
+ "zylos-egress",
  "zylos-evidence-ledger",
  "zylos-evolucao",
  "zylos-ferramentas",
@@ -17479,6 +17482,7 @@ dependencies = [
  "rten",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "serde_yaml",
  "sha2 0.10.9",
  "tempfile",
@@ -17531,6 +17535,7 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "tracing",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -17719,6 +17724,7 @@ dependencies = [
  "uuid",
  "zeroize",
  "zylos-agent-shield",
+ "zylos-egress",
  "zylos-migracoes",
 ]
 
@@ -17937,6 +17943,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -17959,6 +17966,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tract-onnx",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -18064,6 +18072,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -18182,4 +18191,5 @@ dependencies = [
  "tracing",
  "wiremock",
  "zylos-agent-shield",
+ "zylos-egress",
 ]

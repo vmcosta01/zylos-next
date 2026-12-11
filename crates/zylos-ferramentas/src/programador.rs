@@ -105,7 +105,7 @@ pub(crate) fn conferir_armadilhas(repo: &Path) -> Result<(), ErroFerramenta> {
         std::sync::OnceLock::new();
 
     let cache = SEGUROS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
-    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+    let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
 
     if guard.contains(repo) {
         return Ok(());
