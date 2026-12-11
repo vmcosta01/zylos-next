@@ -96,6 +96,7 @@ fn bot(endereco: &str) -> BotPronto {
         provedor,
         modelo: "pequeno:1b".into(),
         chave: Segredo::nenhum(),
+        chaves_extra: Vec::new(),
         tempo_limite: Duration::from_secs(5),
     }
 }

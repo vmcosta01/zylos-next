@@ -140,6 +140,7 @@ fn bot(endereco: String, lingua: Lingua) -> BotPronto {
         provedor,
         modelo: "m".into(),
         chave,
+        chaves_extra: Vec::new(),
         tempo_limite: Duration::from_secs(5),
     }
 }

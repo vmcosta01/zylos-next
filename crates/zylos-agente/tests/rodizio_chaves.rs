@@ -1,0 +1,120 @@
+//! F56.9: rodízio das chaves de um provedor contra um servidor falso. Quando uma chave bate no
+//! limite, a próxima entra na hora; com todas em espera, nenhum pedido sai e o erro diz até quando.
+//! Cada teste usa chaves próprias: o rodízio vale para o processo inteiro.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::post;
+use axum::{Json, Router};
+use serde_json::{json, Value};
+use zylos_agente::{Cerebro, CerebroProvedor};
+use zylos_pensar::chaves::{ler_chave, Segredo};
+use zylos_pensar::conversa::Mensagem;
+use zylos_pensar::linguas::ErroProvedor;
+use zylos_pensar::provedores::{Lingua, Provedor};
+use zylos_pensar::BotPronto;
+
+/// As chaves que chegaram ao servidor, na ordem.
+#[derive(Clone, Default)]
+struct Vistas(Arc<Mutex<Vec<String>>>);
+
+/// Chave com "limite" no nome recebe 429; as outras, uma resposta normal.
+async fn servidor(State(v): State<Vistas>, cab: HeaderMap) -> (StatusCode, Json<Value>) {
+    let chave = cab
+        .get("authorization")
+        .and_then(|h| h.to_str().ok())
+        .unwrap_or_default()
+        .trim_start_matches("Bearer ")
+        .to_string();
+    let limite = chave.contains("limite");
+    v.0.lock().unwrap().push(chave);
+    if limite {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"error": "devagar"})),
+        );
+    }
+    (
+        StatusCode::OK,
+        Json(json!({
+            "choices": [{"message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1}
+        })),
+    )
+}
+
+async fn subir(v: &Vistas) -> String {
+    let app = Router::new()
+        .route("/v1/chat/completions", post(servidor))
+        .with_state(v.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let end = format!("http://{}/v1", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+    end
+}
+
+fn segredo(v: &str) -> Segredo {
+    ler_chave(Path::new("/nao/existe/.env"), "K", &|_| Some(v.to_string())).unwrap()
+}
+
+fn cerebro(endereco: &str, chaves: &[&str]) -> CerebroProvedor {
+    let mut provedor = Provedor::novo("falso-rodizio", Lingua::OpenaiChat, endereco, Some("K"));
+    provedor.suporta_ferramentas = zylos_pensar::provedores::SuporteFerramentas::Sim;
+    let bot = BotPronto {
+        bot: zylos_pensar::bots::Bot {
+            nome: "rodizio".into(),
+            provedor: "falso-rodizio".into(),
+            modelo: Some("m".into()),
+            nome_exibicao: None,
+            alma: "a".into(),
+            agente: Default::default(),
+        },
+        provedor,
+        modelo: "m".into(),
+        chave: segredo(chaves[0]),
+        chaves_extra: chaves[1..].iter().map(|c| segredo(c)).collect(),
+        tempo_limite: Duration::from_secs(5),
+    };
+    CerebroProvedor::novo(reqwest::Client::new(), &bot)
+}
+
+async fn pensar(c: &CerebroProvedor) -> Result<String, ErroProvedor> {
+    c.pensar("", &[Mensagem::usuario("oi")], &[])
+        .await
+        .map(|r| r.texto())
+}
+
+#[tokio::test]
+async fn limite_na_primeira_chave_passa_a_segunda_sem_erro() {
+    let v = Vistas::default();
+    let end = subir(&v).await;
+    let c = cerebro(&end, &["t1-limite-a", "t1-ok-b", "t1-ok-c"]);
+    assert_eq!(pensar(&c).await.unwrap(), "ok");
+    assert_eq!(*v.0.lock().unwrap(), ["t1-limite-a", "t1-ok-b"]);
+}
+
+#[tokio::test]
+async fn tres_chaves_esgotadas_param_sem_cascata() {
+    let v = Vistas::default();
+    let end = subir(&v).await;
+    let c = cerebro(&end, &["t2-limite-a", "t2-limite-b", "t2-limite-c"]);
+    let Err(ErroProvedor::Recusou {
+        status,
+        trecho,
+        espera_s,
+    }) = pensar(&c).await
+    else {
+        panic!("devia recusar com as 3 chaves em espera");
+    };
+    assert_eq!(status, 429);
+    assert!(trecho.contains("todas as 3 chaves"), "{trecho}");
+    assert!(espera_s.is_some_and(|s| s >= 1));
+    assert_eq!(v.0.lock().unwrap().len(), 3, "um pedido por chave");
+    // De novo, logo em seguida: nenhum pedido sai.
+    assert!(pensar(&c).await.is_err());
+    assert_eq!(v.0.lock().unwrap().len(), 3);
+}
