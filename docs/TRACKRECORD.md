@@ -103,8 +103,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | 0 | 12 | ⬜ | #239 (plano) |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 0 | 7 | ⬜ | #240 (plano) |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 0 | 0 | 8 | ⬜ | #241 (plano) |
+| F56 Ideias da rodada de 40 repositórios | 17 | 0 | 0 | 17 | ⬜ | #265 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **649** | **255** | **178** | **211** | | |
+| **Total** | **666** | **255** | **178** | **228** | | |
 
 ---
 
@@ -1130,6 +1131,30 @@ Aprovada pelo Victor em 2026-12-10 (8 itens). Plano: `docs/PLANO-100.md`, seçã
 | 52.6 | Modo sombra (calcula e registra sem agir) em 52.1-52.5, uma linha de anúncio po… | ⬜ | — | — | — |
 | 52.7 | Importar rastros antigos (mais antigos primeiro) para aquecer fatos e envelope,… | ⬜ | — | — | — |
 | 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, co… | ⬜ | — | — | — |
+
+### F56 — Ideias da rodada de 40 repositórios
+
+Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seção F56 (#265). Análise: `docs/reverse-engineering/rodada-40-repos-2026-12-11.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 56.1 | Site vira conector: gravar as chamadas do site (HAR) navegando uma vez e gerar … | ⬜ | — | — | — |
+| 56.2 | Recibo antes de gravar memória/skill: trecho da conversa (posição + hash) exigi… | ⬜ | — | — | — |
+| 56.3 | Memória com origem (o Victor disse / fonte / deduzido / resumo) e validade; ven… | ⬜ | — | — | — |
+| 56.4 | Turnos dobráveis e reversíveis comandados pelo modelo + grafo de trabalho (obje… | ⬜ | — | — | — |
+| 56.5 | Linha de base congelada antes de reescritas grandes (assimilador, /simplificar,… | ⬜ | — | — | — |
+| 56.6 | Revisão com prova no PR: marcador oculto (veredito, revisores, commit) + check … | ⬜ | — | — | — |
+| 56.7 | Especificação com mudanças revisáveis (acrescenta/altera/remove, cenários quand… | ⬜ | — | — | — |
+| 56.8 | Catálogo único de operações (nome, permissão, risco) gera API HTTP e MCP; MCP r… | ⬜ | — | — | — |
+| 56.9 | Rodízio das 3 chaves GhostCLI em `zylos-pensar`: limite marca espera (pedida ou… | ⬜ | — | — | — |
+| 56.10 | Avisar só quando o Victor está ausente (>90 s sem sinal do cockpit/desktop) ant… | ⬜ | — | — | — |
+| 56.11 | Aprender com sessões de Claude Code/Codex/Cursor do PC: propostas de memória/sk… | ⬜ | — | — | — |
+| 56.12 | Proxy de saída que injeta a credencial real: ligar o cofre de marcadores (`zylo… | ⬜ | — | — | — |
+| 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com … | ⬜ | — | — | — |
+| 56.14 | Testar a chave da integração com chamada grátis antes de salvar; tabela de preç… | ⬜ | — | — | — |
+| 56.15 | Regras de arquitetura (quem pode depender de quem) checadas no CI via `cargo me… | ⬜ | — | — | — |
+| 56.16 | Pacote de reforços do laço: ID inventado encerra o turno; busca sem fato novo e… | ⬜ | — | — | — |
+| 56.17 | Testes de teclado/acessibilidade por padrão (setas, tab, digitar para buscar) n… | ⬜ | — | — | — |
 
 ---
 

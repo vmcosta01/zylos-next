@@ -1,6 +1,6 @@
 # Ideias de 40 repositórios para o zylos (proposta F56, 2026-12-11)
 
-**Status:** proposta, aguardando o Victor.
+**Status:** aprovada pelo Victor em 2026-12-11 (os 17 itens); seção F56 no `PLANO-100.md`.
 **Créditos:** cada item cita o repositório de origem. O zylos só aproveita ideias, reescritas em Rust. Nenhum código é copiado (alguns repositórios são GPL/AGPL: Dulus, itsaplan; deles só a ideia).
 
 ## Como foi feito
