@@ -450,7 +450,6 @@ async fn list_handled(
     )
 }
 
-/// `GET /approvals/rules` — regras permanentes criadas por "Sempre permitir".
 /// `GET /approvals/rules` — rota antiga; use `GET /aprovacoes/regras`.
 async fn list_rules(
     State(state): State<ApprovalsState>,

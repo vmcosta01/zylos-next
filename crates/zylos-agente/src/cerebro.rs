@@ -426,7 +426,7 @@ impl CerebroProvedor {
         };
         let espera = volta.duration_since(agora).unwrap_or_default();
         avisar_espera(espera, "chaves_esgotadas");
-        marcar_sem_cota(&self.provedor.nome, volta);
+        capacidades().marcar_sem_cota(&self.provedor.nome, volta);
         Err(ErroProvedor::Recusou {
             status: 429,
             trecho: format!(
