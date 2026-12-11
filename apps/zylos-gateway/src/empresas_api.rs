@@ -41,11 +41,8 @@ use zylos_empresa::{
 use zylos_fluxos::agenda::Cron;
 
 use crate::execucoes_api::{problema_simples, ExecucoesState};
-use crate::identidade::{pasta_do_tenant, Identidade, Papel};
+use crate::identidade::{raiz_do_tenant, Identidade, Papel, PASTA_TENANTS};
 use crate::orchestrate_api::rodar_agente;
-
-/// Subpasta das empresas dos tenants que não são o local.
-const PASTA_TENANTS: &str = ".tenants";
 
 /// O máximo de rodadas de `pulso` com `ate_acabar`.
 const MAX_RODADAS: usize = 50;
@@ -78,11 +75,7 @@ impl Empresas {
         if tenant == zylos_agente::TENANT_LOCAL {
             return Loja::nova(self.loja.raiz.clone());
         }
-        let raiz = self
-            .loja
-            .raiz
-            .join(PASTA_TENANTS)
-            .join(pasta_do_tenant(tenant));
+        let raiz = raiz_do_tenant(&self.loja.raiz, tenant);
         // O nome do tenant fica guardado para o pulso agendado saber de quem é a pasta.
         if !raiz.join("tenant").is_file() && std::fs::create_dir_all(&raiz).is_ok() {
             let _ = std::fs::write(raiz.join("tenant"), tenant);
@@ -104,9 +97,7 @@ impl Empresas {
             if let Ok(t) = std::fs::read_to_string(e.path().join("tenant")) {
                 let t = t.trim().to_string();
                 // Só a pasta que é mesmo a desse tenant (nada de arquivo `tenant` forjado).
-                if !t.is_empty()
-                    && e.path() == self.loja.raiz.join(PASTA_TENANTS).join(pasta_do_tenant(&t))
-                {
+                if !t.is_empty() && e.path() == raiz_do_tenant(&self.loja.raiz, &t) {
                     v.push((t, Loja::nova(e.path())));
                 }
             }

@@ -58,7 +58,7 @@ impl TokenStore {
     }
 
     fn db_path() -> PathBuf {
-        let data_dir = std::env::var("ZYLOS_DATA_DIR")
+        let data_dir = std::env::var("ZYLOS_DADOS")
             .map(PathBuf::from)
             .unwrap_or_else(|_| {
                 dirs::data_dir()
