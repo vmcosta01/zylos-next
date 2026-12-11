@@ -896,10 +896,21 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
 /// O bloco comum (`REGRAS_DE_TRABALHO` + fuso) anexado ao pedido do coordenador e das conversas.
 fn bloco_regras_de_trabalho(e: &crate::Empresa) -> String {
     let mut s = format!("\n\n{REGRAS_DE_TRABALHO}");
-    if let Some(l) = linha_do_fuso(e, Utc::now()) {
-        s.push_str(&format!("\n\n{l}"));
-    }
+    let agora = Utc::now();
+    let l = linha_do_fuso(e, agora).unwrap_or_else(|| linha_da_hora_utc(agora));
+    s.push_str(&format!("\n\n{l}"));
     s
+}
+
+/// Sem fuso no projeto, a hora em UTC: sem ela o coordenador não sabia que horas eram,
+/// marcava `projeto.acordar_em` "daqui a 2 minutos" para 13 h depois e não respondia "que
+/// horas são" (aceite com modelo real).
+pub fn linha_da_hora_utc(agora: DateTime<Utc>) -> String {
+    format!(
+        "Agora são {} UTC. O projeto não tem fuso: diga horários em UTC e, em datas RFC 3339 \
+         (lembretes, projeto.acordar_em), use Z.",
+        agora.format("%d/%m/%Y %H:%M")
+    )
 }
 
 /// O pedido de uma conversa: o de trabalho da empresa mais as instruções do projeto.
@@ -3403,6 +3414,8 @@ mod tests {
         assert!(e.validar().iter().any(|p| p.starts_with("fuso")));
         e.fuso = None;
         assert!(linha_do_fuso(&e, agora).is_none());
+        assert!(linha_da_hora_utc(agora).contains("08/12/2026 15:30 UTC"));
+        assert!(bloco_regras_de_trabalho(&e).contains(" UTC. O projeto não tem fuso"));
     }
 
     #[test]
