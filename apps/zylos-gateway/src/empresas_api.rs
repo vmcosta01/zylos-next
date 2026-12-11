@@ -1373,7 +1373,7 @@ async fn prontidao_do_bot(
     .await;
     match r {
         Ok(Ok(provedor)) => {
-            let p = match zylos_agente::cerebro::sem_cota_ate(&provedor) {
+            let p = match zylos_agente::cerebro::capacidades().sem_cota_ate(&provedor) {
                 Some(ate) => Prontidao::SemCota {
                     volta_em: Some(
                         chrono::DateTime::<chrono::Local>::from(ate)

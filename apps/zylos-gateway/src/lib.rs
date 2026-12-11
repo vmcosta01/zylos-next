@@ -277,7 +277,9 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let approval_sqlite_store_skills = approval_sqlite_store.clone();
     // F18.8: saúde detalhada (só quem administra a instalação).
     let saude_detalhada = saude::rotas(approval_sqlite_store.clone());
+    let livro_correcao = correcao_api::LivroDaCorrecao::default();
     let approvals_state = approvals_api::ApprovalsState::new(approval_sqlite_store)
+        .com_livro_correcao(livro_correcao.clone())
         .with_event_bus(state.event_bus.clone())
         .with_ponte(ponte_aprovacoes.clone())
         .with_sentinela(sentinel_rt.clone());
@@ -440,7 +442,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // F21: Sentinel e egress (segredo barrado) mandam incidentes para o SOAR.
     let _ = para_soar.0.set(estado_execucoes.clone());
     soar_api::ligar_egress(&estado_execucoes);
-    correcao_api::ligar_livro(&estado_execucoes);
+    livro_correcao.ligar(&estado_execucoes);
     // Servidores MCP do ~/.zylos/mcp.toml conectam em segundo plano. As execuções
     // interrompidas só voltam DEPOIS: uma execução restaurada antes do MCP conectar não
     // enxergava as ferramentas dele e respondia "ferramenta desconhecida" (achado pelos

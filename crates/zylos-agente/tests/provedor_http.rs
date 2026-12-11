@@ -305,7 +305,7 @@ async fn cota_esgotada_nao_martela_o_provedor() {
     assert!(r.is_err());
     assert_eq!(s.vez.load(Ordering::SeqCst), 1, "repetiu a recusa de cota");
     // O conselho (F34.11) vê o provedor como sem cota.
-    assert!(cerebro::sem_cota_ate("falso").is_some());
+    assert!(cerebro::capacidades().sem_cota_ate("falso").is_some());
 }
 
 #[tokio::test]

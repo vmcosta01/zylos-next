@@ -554,7 +554,7 @@ async fn get_fleet_metrics(State(st): State<BotsState>, quem: Identidade) -> Res
 async fn get_provedores(State(st): State<BotsState>, _quem: Identidade) -> Response {
     match zylos_pensar::listar_provedores(&st.cfg, &ambiente) {
         Ok(l) => {
-            let sondagens = zylos_agente::cerebro::sondagens_feitas();
+            let sondagens = zylos_agente::cerebro::capacidades().sondagens_feitas();
             let lista: Vec<serde_json::Value> = l
                 .into_iter()
                 .map(|p| {
