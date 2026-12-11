@@ -4534,3 +4534,100 @@ async fn sobreposicao_isolada_por_tenant() {
     assert!(Arc::ptr_eq(&arm_a, &de_novo));
     assert_eq!(de_novo.ler("x.txt").unwrap(), b"segredo");
 }
+
+// ---------------------------------------------------------------- F56.16: reforços do laço
+
+/// Ferramenta de leitura que devolve sempre o mesmo texto (ou erro, se começa com "erro:").
+struct Fixa(Perfil, String);
+
+#[async_trait]
+impl Ferramenta for Fixa {
+    fn perfil(&self) -> &Perfil {
+        &self.0
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        match self.1.strip_prefix("erro:") {
+            Some(m) => Err(ErroFerramenta::falhou(m)),
+            None => Ok(Saida::texto(self.1.clone())),
+        }
+    }
+}
+
+fn com_fixa(nome: &str, texto: &str) -> Registro {
+    let mut r = Registro::com_embutidas();
+    r.registrar(Fixa(
+        Perfil::novo(
+            nome,
+            "lê",
+            json!({"type":"object","properties":{"n":{"type":"integer"}}}),
+            Efeito::Leitura,
+        ),
+        texto.to_string(),
+    ))
+    .unwrap();
+    r
+}
+
+fn voltas(nome: &str, n: i64) -> Vec<RespostaConversa> {
+    (1..=n)
+        .map(|i| chamadas(&[(&i.to_string(), nome, json!({ "n": i }))]))
+        .collect()
+}
+
+#[tokio::test]
+async fn ids_inventados_encerram_o_turno_com_a_verdade() {
+    let mut roteiro = voltas("x.abrir", 6);
+    roteiro.push(texto("nunca chega aqui"));
+    let a = Agente::novo(
+        Roteiro::com(roteiro),
+        com_fixa("x.abrir", "erro:a tarefa 77 não existe"),
+    );
+    let e = a.executar(pedido("abra"), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::IdsInventados));
+    assert_eq!(e.ids_inventados, 4);
+    assert_eq!(resultados(&e).len(), 4);
+    assert!(e
+        .resposta
+        .as_deref()
+        .is_some_and(|r| r.starts_with("Parei")));
+}
+
+#[tokio::test]
+async fn busca_sem_fato_novo_avisa_e_para() {
+    let mut roteiro = voltas("x.buscar", 7);
+    roteiro.push(texto("nunca chega aqui"));
+    let a = Agente::novo(
+        Roteiro::com(roteiro),
+        com_fixa("x.buscar", "o mesmo resultado"),
+    );
+    let e = a.executar(pedido("busque"), CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemProgresso));
+    let res = resultados(&e);
+    // 1ª volta traz fato novo; 2ª a 5ª, não: aviso na 3ª, parada na 5ª.
+    assert_eq!(res.len(), 5);
+    assert!(
+        res[2].1.contains("não trouxeram nenhum fato novo"),
+        "{:?}",
+        res[2]
+    );
+    assert!(!res[1].1.contains("fato novo"));
+}
+
+#[tokio::test]
+async fn lista_grande_volta_compacta_por_padrao() {
+    let itens: Vec<Value> = (0..40)
+        .map(|i| json!({"id": i, "nome": format!("item número {i} com um nome comprido")}))
+        .collect();
+    let lista = serde_json::to_string(&itens).unwrap();
+    assert!(lista.chars().count() < 12_000);
+    let roteiro = vec![
+        chamadas(&[("1", "x.listar", json!({"n": 1}))]),
+        texto("pronto"),
+    ];
+    let a = Agente::novo(Roteiro::com(roteiro), com_fixa("x.listar", &lista));
+    let e = a.executar(pedido("liste"), CancellationToken::new()).await;
+    let res = resultados(&e);
+    assert!(res[0].1.contains("<<ccr:"), "{}", res[0].1);
+    assert!(res[0].1.chars().count() < lista.chars().count());
+}

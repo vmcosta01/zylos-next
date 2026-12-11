@@ -157,6 +157,10 @@ pub enum MotivoFim {
     /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
     /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
     SemVerificacao,
+    /// F56.16: chamadas demais com identificadores que não existem (o modelo estava chutando).
+    IdsInventados,
+    /// F56.16: voltas de leitura seguidas sem nenhum fato novo.
+    SemProgresso,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -388,6 +392,12 @@ pub struct Execucao {
     /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub erros_seguidos: u32,
+    /// F56.16: chamadas que deram erro de "id que não existe" nesta execução.
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub ids_inventados: u32,
+    /// F56.16: resultados de leitura já vistos, para parar a busca sem fato novo.
+    #[serde(skip)]
+    pub progresso: crate::reforcos::Progresso,
     /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub catalogo_memoria: u32,

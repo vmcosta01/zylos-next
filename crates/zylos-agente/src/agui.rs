@@ -308,6 +308,8 @@ impl Tradutor {
                         Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
                         Some(MotivoFim::Truncada) => "truncada",
                         Some(MotivoFim::SemVerificacao) => "sem_verificacao",
+                        Some(MotivoFim::IdsInventados) => "ids_inventados",
+                        Some(MotivoFim::SemProgresso) => "sem_progresso",
                         _ => "falhou",
                     };
                     v.push(json!({
