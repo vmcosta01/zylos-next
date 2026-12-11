@@ -40,6 +40,8 @@ use zylos_empresa::{Loja, Situacao, Tarefa, TarefaNova};
 use zylos_ferramentas::repositorio::OpcoesGithub;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
+use zylos_empresa::checkins;
+
 use crate::empresas_api::{bots_faltando, mes};
 use crate::execucoes_api::{
     esperar_fim, iniciar_ajustado, iniciar_com, Ajustes, Entrada, ExecucoesState, Inicio,
@@ -58,6 +60,8 @@ use zylos_empresa::projeto::SEM_RESPOSTA;
 /// Fila de eventos e canal ao vivo de cada projeto.
 #[derive(Default)]
 pub struct Coordenacao {
+    /// Última vez que o relógio olhou cada projeto para check-in (`tenant␟projeto`).
+    pub(crate) checkins_olhados: DashMap<String, chrono::DateTime<chrono::Utc>>,
     /// Despertares com volta em andamento (`tenant␟projeto␟id`).
     pub(crate) despertando: DashMap<String, ()>,
     eventos: DashMap<String, broadcast::Sender<Value>>,
@@ -1426,7 +1430,7 @@ async fn guardar_aviso(
 }
 
 // ---------------------------------------------------------------------------
-// Relógio: despertares (32.7), lembretes das conversas e resumo de fora (31.6)
+// Relógio: check-ins (F35.5), despertares (32.7), lembretes das conversas e resumo de fora (31.6)
 // ---------------------------------------------------------------------------
 
 /// Depois de quantos minutos sem aviso novo o resumo de fora vai para o Telegram
@@ -1438,10 +1442,19 @@ fn quieto_min() -> i64 {
         .unwrap_or(10)
 }
 
+/// Se os check-ins automáticos estão ligados (`ZYLOS_CHECKINS`, padrão ligado).
+fn checkins_ligados() -> bool {
+    std::env::var("ZYLOS_CHECKINS")
+        .ok()
+        .map(|v| v != "0")
+        .unwrap_or(true)
+}
+
 /// Uma batida do relógio dos projetos (o agendador chama a cada 20 s): conversas cujo
 /// lembrete venceu voltam e acordam o coordenador; despertares vencidos acordam o
-/// coordenador (com nova tentativa e recuo se ele não puder trabalhar); e o resumo do que
-/// esperou vai para o Telegram de quem está fora. Devolve quantas coisas disparou.
+/// coordenador (com nova tentativa e recuo se ele não puder trabalhar); check-ins diários
+/// vão para o chat principal (F35.5); e o resumo do que esperou vai para o Telegram de quem
+/// está fora. Devolve quantas coisas disparou.
 pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) -> usize {
     let mut n = 0;
     for (tenant, loja) in st.empresas.todos_os_tenants() {
@@ -1455,6 +1468,7 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             n += travadas(st, &loja, &quem, &e.nome, agora);
             n += prs(st, &loja, &quem, &e.nome, agora);
             n += despertares(st, &loja, &tenant, &e.nome, agora).await;
+            n += checkins(st, &loja, &quem, &e.nome, agora).await;
             resumo_de_fora(st, &loja, &quem, &e.nome, agora).await;
         }
     }
@@ -1905,6 +1919,92 @@ async fn aviso_do_projeto(
             }
         }
     }
+}
+
+/// Check-in automático do projeto (F35.5): decide se é hora de mandar um resumo no chat
+/// principal como coordenador. Devolve 1 se mandou, 0 se não.
+async fn checkins(
+    st: &ExecucoesState,
+    loja: &Loja,
+    quem: &Identidade,
+    nome: &str,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> usize {
+    if !checkins_ligados() {
+        return 0;
+    }
+
+    let id = chave(&quem.tenant, nome);
+
+    let (estado, ultimo_original) = {
+        let _g = st.empresas.trava.lock().await;
+        let mut estado = loja.estado_checkins(nome);
+        if estado.primeiro_visto.is_none() {
+            estado.primeiro_visto = Some(agora);
+            if let Err(m) = loja.gravar_estado_checkins(nome, &estado) {
+                tracing::warn!(projeto = %nome, erro = %m, "falha ao gravar primeiro_visto do check-in");
+                return 0;
+            }
+        }
+
+        if let Some(u) = estado.ultimo {
+            if agora - u < chrono::Duration::hours(zylos_empresa::checkins::INTERVALO_MINIMO_H) {
+                return 0;
+            }
+        }
+
+        if let Some(antes) = st.empresas.coordenacao.checkins_olhados.get(&id) {
+            if agora >= *antes && agora - *antes < chrono::Duration::minutes(10) {
+                return 0;
+            }
+        }
+        st.empresas.coordenacao.checkins_olhados.insert(id, agora);
+        let ultimo_original = estado.ultimo;
+        (estado, ultimo_original)
+    };
+
+    let chat = loja.chat(nome, None);
+    let tarefas = loja.quadro(nome).tarefas;
+    let cartoes = loja.cartoes(nome).cartoes;
+    let situacao = checkins::situacao_do_projeto(&estado, &chat, &tarefas, &cartoes, agora);
+    let decisao = checkins::decidir(&situacao, agora);
+    let texto_pendente = checkins::texto(nome, &decisao, &situacao);
+
+    let texto_msg = if texto_pendente.is_some() {
+        let _g = st.empresas.trava.lock().await;
+        let estado_atual = loja.estado_checkins(nome);
+        if estado_atual.ultimo != ultimo_original {
+            None
+        } else {
+            let mut estado = estado_atual;
+            estado.ultimo = Some(agora);
+            if let Err(m) = loja.gravar_estado_checkins(nome, &estado) {
+                tracing::warn!(projeto = %nome, erro = %m, "falha ao gravar ultimo do check-in");
+                None
+            } else {
+                texto_pendente
+            }
+        }
+    } else {
+        None
+    };
+
+    if let Some(t) = texto_msg {
+        if let Err(m) = postar(st, &quem.tenant, nome, Autor::Coordenador, &t, None, None) {
+            tracing::warn!(projeto = %nome, erro = %m, "falha ao postar check-in");
+            return 0;
+        }
+
+        if crate::canais_api::telegram_para_avisos(st, quem)
+            && !crate::projetos_api::pessoa_presente(st, quem, nome)
+        {
+            crate::canais_api::aviso_no_telegram(st, quem, &t).await;
+        }
+
+        return 1;
+    }
+
+    0
 }
 
 async fn resumo_de_fora(

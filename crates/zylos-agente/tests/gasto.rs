@@ -104,16 +104,28 @@ impl Ferramenta for Paga {
 }
 
 fn registro(nome: &str, efeito: Efeito, custo_real: Option<f64>) -> (Registro, Arc<AtomicU32>) {
+    registro_com_custo(nome, efeito, custo_real, Some(0.10))
+}
+
+fn registro_com_custo(
+    nome: &str,
+    efeito: Efeito,
+    custo_real: Option<f64>,
+    custo_perfil: Option<f64>,
+) -> (Registro, Arc<AtomicU32>) {
     let rodou = Arc::new(AtomicU32::new(0));
     let mut r = Registro::com_embutidas();
+    let mut perfil = Perfil::novo(
+        nome,
+        "busca paga",
+        json!({"type": "object", "properties": {"termo": {"type": "string"}}}),
+        efeito,
+    );
+    if let Some(c) = custo_perfil {
+        perfil = perfil.com_custo(c);
+    }
     r.registrar(Paga {
-        perfil: Perfil::novo(
-            nome,
-            "busca paga",
-            json!({"type": "object", "properties": {"termo": {"type": "string"}}}),
-            efeito,
-        )
-        .com_custo(0.10),
+        perfil,
         rodou: rodou.clone(),
         custo_real,
     })
@@ -148,6 +160,37 @@ async fn sem_aprovacao_nenhuma_chamada_paga_roda() {
     let (r, rodou) = registro("busca.paga", Efeito::Rede, None);
     let a = Agente::novo(Insistente::novo("busca.paga", 1), r);
     let mut e = a.executar(pedido(), CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    let p = e.pedido.clone().unwrap();
+    assert_eq!(p.tipo, TipoPedido::Gasto);
+    assert!(p.titulo.contains("US$ 0,10"), "{}", p.titulo);
+    assert_eq!(rodou.load(Ordering::SeqCst), 0);
+
+    // Negar: continua sem rodar nada.
+    a.retomar(
+        &mut e,
+        Decisao {
+            aprovar: false,
+            motivo: Some("caro".into()),
+            ..Default::default()
+        },
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert_eq!(rodou.load(Ordering::SeqCst), 0);
+    assert_eq!(e.gasto_aprovado.gasto_usd, 0.0);
+}
+
+#[tokio::test]
+async fn ferramenta_marcada_paga_no_bot_pede_gasto() {
+    // Ferramenta SEM custo declarado no perfil, marcada como paga no bot.toml.
+    let (r, rodou) = registro_com_custo("busca.web", Efeito::Rede, None, None);
+    let a = Agente::novo(Insistente::novo("busca.web", 1), r);
+    let mut ped = pedido();
+    ped.aprovacao.custos.insert("busca.web".into(), 0.10);
+    let mut e = a.executar(ped, CancellationToken::new()).await;
     assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
     let p = e.pedido.clone().unwrap();
     assert_eq!(p.tipo, TipoPedido::Gasto);

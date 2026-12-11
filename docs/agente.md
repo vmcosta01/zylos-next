@@ -442,6 +442,26 @@ com saldo aprovado por uma pessoa:
 - o custo entra no `gasto.custo_usd` da execução (e no `max_custo_usd`), separado em
   `gasto.custo_ferramentas_usd`; o histórico fica em `gasto_aprovado`.
 
+Você também pode marcar uma ferramenta como paga sem mexer no código. Existem duas formas.
+
+No arquivo `bot.toml`, use a seção `[aprovacao.custos]`. O valor é em dólares por chamada e vence o custo que a ferramenta declara. Use `0` para deixar grátis uma ferramenta que se declara paga.
+
+```toml
+[aprovacao.custos]
+"web.buscar" = 0.005
+```
+
+No arquivo `mcp.toml`, dentro de um `[[servidor]]`, defina `custo_por_chamada_usd` para aplicar o mesmo valor a todas as ferramentas daquele servidor. Para definir por ferramenta, use `[servidor.custos]` com o nome exato que o servidor anuncia. Use `0` para deixar grátis.
+
+```toml
+[[servidor]]
+nome = "web"
+custo_por_chamada_usd = 0.01
+
+[servidor.custos]
+buscar = 0.005
+```
+
 ### Recibos de ferramenta (F35.1)
 
 O gateway assina cada resultado de ferramenta com HMAC-SHA256, com uma chave só daquela
