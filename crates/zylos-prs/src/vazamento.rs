@@ -439,7 +439,7 @@ fn varrer_json_recursivo(arquivo_base: &str, caminho: &str, v: &Value) -> Vec<Ac
     achados
 }
 
-/// Varre um JSON campo a campo (recibos, relatórios): `arquivo` vira "<arquivo>#<caminho.do.campo>" (ex.: "recibo.json#itens[2].saida"), linha 0.
+/// Varre um JSON campo a campo (recibos, relatórios): `arquivo` vira `<arquivo>#<caminho.do.campo>` (ex.: `recibo.json#itens[2].saida`), linha 0.
 pub fn varrer_json(arquivo: &str, v: &serde_json::Value) -> Vec<Achado> {
     varrer_json_recursivo(arquivo, "", v)
 }
@@ -545,7 +545,7 @@ fn parse_tipo(s: &str) -> Option<Tipo> {
 }
 
 impl Excecoes {
-    /// Formato: uma por linha `<sha40> <arquivo> <tipo>` (tipo = caminho-pessoal|id-interno|segredo|email); `#` comenta. SHA que não tenha exatamente 40 hex é ignorado e vira aviso (retornado em Vec<String>).
+    /// Formato: uma por linha `<sha40> <arquivo> <tipo>` (tipo = caminho-pessoal|id-interno|segredo|email); `#` comenta. SHA que não tenha exatamente 40 hex é ignorado e vira aviso (retornado em `Vec<String>`).
     pub fn ler(texto: &str) -> (Excecoes, Vec<String>) {
         let mut entradas = Vec::new();
         let mut avisos = Vec::new();
@@ -591,7 +591,7 @@ impl Excecoes {
     }
 }
 
-/// Roda no repositório `repo`. `linhas_stdin` = o que o git passa ao gancho pre-push: "<ref local> <sha local> <ref remota> <sha remoto>" por linha. `remoto` = nome do remoto (1º argumento do gancho). `base` = ramo base onde as exceções valem (ex.: "master"): exceções lidas SÓ de `git show <remoto>/<base>:.zylos/vazamento-permitido.txt` (nunca do que está sendo enviado; arquivo ausente = sem exceções).
+/// Roda no repositório `repo`. `linhas_stdin` = o que o git passa ao gancho pre-push: `<ref local> <sha local> <ref remota> <sha remoto>` por linha. `remoto` = nome do remoto (1º argumento do gancho). `base` = ramo base onde as exceções valem (ex.: "master"): exceções lidas SÓ de `git show <remoto>/<base>:.zylos/vazamento-permitido.txt` (nunca do que está sendo enviado; arquivo ausente = sem exceções).
 /// Para cada linha: sha local todo zero = apagar ramo, pula. Sha remoto todo zero = ramo novo: commits = `git rev-list <sha local> --not --remotes=<remoto>`; senão `git rev-list <sha remoto>..<sha local>`. Para cada commit: `git show -U0 --format= --no-ext-diff --no-textconv --no-color <commit>` → varrer_diff. Achados permitidos por exceção saem da lista. recusar = Publico && !achados.is_empty(). Privado nunca recusa (só avisa).
 pub fn verificar_push(
     repo: &std::path::Path,
