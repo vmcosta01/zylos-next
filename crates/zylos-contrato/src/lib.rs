@@ -73,12 +73,13 @@ pub mod gateway {
         pub const SHUTDOWN_TIMEOUT_SECS: &str = "ZYLOS_SHUTDOWN_TIMEOUT_SECS";
     }
 
-    /// Rotas do gateway. As relativas são montadas dentro de [`rotas::PREFIXO`].
+    /// Rotas do gateway, todas relativas a [`rotas::PREFIXO`]; o caminho completo sai de
+    /// [`rotas::completa`].
     pub mod rotas {
         /// Prefixo de toda a API.
         pub const PREFIXO: &str = "/api/v1";
-        /// `GET`: o gateway está de pé.
-        pub const SAUDE: &str = "/api/v1/health";
+        /// `GET` (relativa): o gateway está de pé.
+        pub const SAUDE: &str = "/health";
         /// `POST` (relativa): encerra o gateway com calma.
         pub const ENCERRAR: &str = "/sistema/encerrar";
         /// `POST` (relativa): grava um backup dos dados.
@@ -123,7 +124,7 @@ mod testes {
     #[test]
     fn rotas_do_gateway_ficam_sob_o_prefixo() {
         use super::gateway::rotas;
-        assert!(rotas::SAUDE.starts_with(rotas::PREFIXO));
+        assert_eq!(rotas::completa(rotas::SAUDE), "/api/v1/health");
         assert_eq!(rotas::completa(rotas::GANCHOS), "/api/v1/ganchos");
         assert_eq!(
             rotas::captura_computer_view("s1"),

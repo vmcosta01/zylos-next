@@ -456,7 +456,7 @@ async fn subir_gateway(
     let iniciado_em = Utc::now();
     let prazo = Instant::now() + cfg.prazo_subir;
     let http = cliente(Duration::from_secs(3));
-    let url = format!("http://{listen}{}", rotas::SAUDE);
+    let url = format!("http://{listen}{}", rotas::completa(rotas::SAUDE));
     loop {
         if pediram_parar(parar) {
             let _ = filho.kill().await;
@@ -524,7 +524,11 @@ async fn vigiar_gateway(
     contador: &mut ContadorQuedas,
 ) -> Fim {
     let http = cliente(Duration::from_secs(3));
-    let url = format!("http://127.0.0.1:{}{}", gw.porta, rotas::SAUDE);
+    let url = format!(
+        "http://127.0.0.1:{}{}",
+        gw.porta,
+        rotas::completa(rotas::SAUDE)
+    );
     let mut falhas: u32 = 0;
     let mut relogio = tokio::time::interval(cfg.intervalo_saude);
     relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
