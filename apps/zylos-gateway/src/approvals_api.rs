@@ -713,14 +713,27 @@ async fn resolve_approval(
     };
     if decision == ApprovalDecision::AllowAlways {
         // A mesma regra da rota nova: risco alto não vira "sempre permitir".
-        if let Ok(p) = state.store.get(&body.approval_id).await {
-            if !zylos_contrato::aprovacoes::Risco::da_categoria(&p.action_category).permite_regra()
-            {
+        // Sem conseguir ler o pedido, não arrisca criar a regra (falha fechada).
+        let categoria = match state.store.get(&body.approval_id).await {
+            Ok(p) => p.action_category,
+            Err(zylos_approval::ApprovalError::NotFound(_)) => {
                 return depreciada(
-                    axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+                    axum::http::StatusCode::NOT_FOUND.into_response(),
                     &sucessora,
-                );
+                )
             }
+            Err(_) => {
+                return depreciada(
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                    &sucessora,
+                )
+            }
+        };
+        if !zylos_contrato::aprovacoes::Risco::da_categoria(&categoria).permite_regra() {
+            return depreciada(
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+                &sucessora,
+            );
         }
     }
     let resp = match aplicar_decisao(
