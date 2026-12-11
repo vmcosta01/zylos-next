@@ -105,6 +105,16 @@ pub fn marcador(chave: &str, resumo: &str) -> String {
     )
 }
 
+/// O texto é um marcador de dobra (`[dobrado d<n>:` ou `[dobrado d<n>]`)? Uma saída de
+/// ferramenta que só começa com "[dobrado " não conta.
+pub fn e_dobrado(texto: &str) -> bool {
+    let Some(resto) = texto.strip_prefix("[dobrado d") else {
+        return false;
+    };
+    let digitos = resto.chars().take_while(char::is_ascii_digit).count();
+    digitos > 0 && matches!(resto[digitos..].chars().next(), Some(':' | ']'))
+}
+
 /// Gera o marcador curto de uma dobra.
 pub fn marcador_curto(chave: &str) -> String {
     format!("[dobrado {}]", chave)
@@ -158,12 +168,9 @@ impl Dobras {
         if ids.len() > MAX_IDS {
             return Err(format!("mais de {} ids", MAX_IDS));
         }
-        for i in 0..ids.len() {
-            for j in (i + 1)..ids.len() {
-                if ids[i] == ids[j] {
-                    return Err(format!("id repetido: {}", ids[i]));
-                }
-            }
+        let mut vistos = std::collections::HashSet::new();
+        if let Some(repetido) = ids.iter().find(|id| !vistos.insert(id.as_str())) {
+            return Err(format!("id repetido: {repetido}"));
         }
         if self.itens.len() >= MAX_DOBRAS {
             return Err("desdobre ou siga sem dobrar".into());
@@ -182,7 +189,7 @@ impl Dobras {
                         achou = true;
                         for p in partes {
                             if let Parte::Texto { texto } = p {
-                                if texto.starts_with(PREFIXO) {
+                                if e_dobrado(texto) {
                                     return Err(format!("resultado {} já está dobrado", id));
                                 }
                             }
@@ -241,7 +248,7 @@ impl Dobras {
                     let todas_em_ids = chamadas.iter().all(|c| ids.contains(&c.id));
                     let tem_texto_valido = partes.iter().any(|p| {
                         if let Parte::Texto { texto } = p {
-                            !texto.is_empty() && !texto.starts_with(PREFIXO)
+                            !texto.is_empty() && !e_dobrado(texto)
                         } else {
                             false
                         }
@@ -668,6 +675,15 @@ mod tests {
                 chamadas: vec![],
             },
         ]
+    }
+
+    #[test]
+    fn so_o_marcador_conta_como_dobrado() {
+        assert!(e_dobrado("[dobrado d3: resumo | x]"));
+        assert!(e_dobrado("[dobrado d12]"));
+        assert!(!e_dobrado("[dobrado por alguém] saída de um script"));
+        assert!(!e_dobrado("[dobrado d]"));
+        assert!(!e_dobrado("texto qualquer"));
     }
 
     #[test]

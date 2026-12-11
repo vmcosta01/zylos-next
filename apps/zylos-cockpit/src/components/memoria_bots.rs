@@ -54,13 +54,9 @@ pub fn selo_origem(origem: Option<&str>) -> &'static str {
 /// Ordena as memorias: vencidas por ultimo, e dentro dos grupos por data decrescente.
 pub fn ordenar(lista: &mut [MemoriaBot]) {
     lista.sort_by(|a, b| {
-        if a.vencida != b.vencida {
-            // false (nao vencida) vem antes de true (vencida)
-            a.vencida.cmp(&b.vencida)
-        } else {
-            // Mesma situacao de validade: mais nova primeiro (ordem reversa)
-            b.criada_em.cmp(&a.criada_em)
-        }
+        a.vencida
+            .cmp(&b.vencida)
+            .then_with(|| b.criada_em.cmp(&a.criada_em))
     });
 }
 
@@ -187,11 +183,7 @@ pub fn MemoriaBots() -> impl IntoView {
                         let itens = lista.into_iter().map(|m| {
                             let classe = format!("selo-origem {}", classe_origem(m.origem.as_deref()));
                             let selo = selo_origem(m.origem.as_deref());
-                            let data_curta = if m.criada_em.len() >= 10 {
-                                &m.criada_em[..10]
-                            } else {
-                                &m.criada_em
-                            };
+                            let data_curta = m.criada_em.get(..10).unwrap_or(&m.criada_em);
                             let rotulo = m.origem_rotulo.clone();
                             let vencida = m.vencida;
 

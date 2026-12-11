@@ -5154,7 +5154,7 @@ impl Agente {
                     // F56.4: resultado dobrado já é uma linha; o original fica na dobra.
                     let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
                         if texto.starts_with(COMPACTADO) || texto.starts_with(RESUMIDO)
-                            || texto.starts_with(dobras::PREFIXO));
+                            || dobras::e_dobrado(texto));
                     if ja {
                         continue;
                     }
