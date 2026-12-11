@@ -233,23 +233,6 @@ pub fn nota(conselho: &str) -> String {
     format!("{NOTA_CONSELHO} {conselho}")
 }
 
-/// O uso que `conselheiro.perguntar` deixou em `dados` (tokens, custo),
-/// no mesmo jeito de `modelo.perguntar`.
-pub fn uso_de(dados: &Value) -> (UsoConversa, Option<f64>) {
-    let n = |k: &str| dados["uso"][k].as_u64().unwrap_or(0);
-    (
-        UsoConversa {
-            entrada: n("entrada"),
-            saida: n("saida"),
-            cache_lido: n("cache_lido"),
-            cache_escrito: n("cache_escrito"),
-            rapido: dados["uso"]["rapido"].as_bool().unwrap_or(false),
-            cache_fora_da_entrada: false,
-        },
-        dados["custo_usd"].as_f64(),
-    )
-}
-
 /// A ferramenta `conselheiro.perguntar`: o próprio modelo chama quando está em dúvida,
 /// antes de um plano grande ou travado. Efeito Leitura: só consulta um modelo.
 pub struct ConselheiroPerguntar {
@@ -349,20 +332,11 @@ Resolva com o que você já tem e siga com o melhor caminho possível.",
         });
         Ok(Saida::texto(texto).com_dados(json!({
             "modelo": self.conselheiro.alvo,
-            "uso": uso_json(&uso),
+            "uso": uso,
             "custo_usd": custo,
             "consultas_restantes": self.conselheiro.restantes(execucao_id),
         })))
     }
-}
-
-fn uso_json(u: &UsoConversa) -> Value {
-    json!({
-        "entrada": u.entrada,
-        "saida": u.saida,
-        "cache_lido": u.cache_lido,
-        "cache_escrito": u.cache_escrito,
-    })
 }
 
 #[cfg(test)]

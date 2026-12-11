@@ -1049,7 +1049,7 @@ mod tests {
             .executar(json!({"filtro": "test_soma"}), &ctx)
             .await
             .unwrap();
-        assert_eq!(s.dados.unwrap()["passou"], true);
+        assert_eq!(s.comuns().passou, Some(true));
     }
 }
 

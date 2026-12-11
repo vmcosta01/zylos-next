@@ -452,6 +452,68 @@ impl Saida {
         self.dados = Some(d);
         self
     }
+
+    /// Os campos de `dados` que o laço do agente entende em qualquer ferramenta.
+    pub fn comuns(&self) -> Comuns {
+        self.dados.as_ref().map(Comuns::de).unwrap_or_default()
+    }
+}
+
+/// Contrato das chaves de `Saida.dados` que valem para toda ferramenta: quem escreve usa
+/// estes nomes, e o agente lê por aqui em vez de farejar o JSON. Um valor do tipo errado
+/// conta como ausente.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Comuns {
+    /// Veredito de quem roda testes ou código (`false` = falhou).
+    pub passou: Option<bool>,
+    /// A ferramenta rodou, mas o resultado é uma falha (vira erro para o modelo).
+    pub falhou: bool,
+    /// Código de saída do processo, quando a ferramenta roda um.
+    pub codigo_saida: Option<i64>,
+    /// Custo real cobrado pela chamada (modelo ajudante, subagente, API paga).
+    pub custo_usd: Option<f64>,
+    /// O endereço que a ferramenta leu ou criou (página lida, PR aberto).
+    pub url: Option<String>,
+    /// Diferença de arquivos que a ferramenta aplicou.
+    pub diff: Option<String>,
+    /// Endereços que um subagente leu (`agente.delegar`).
+    pub fontes_lidas: Vec<String>,
+    /// Segundos que um subagente ficou parado esperando uma pessoa.
+    pub segundos_parado: Option<f64>,
+    /// Execução filha que a chamada abriu.
+    pub execucao_id: Option<String>,
+    /// Nome e versão da skill usada (`skills.*`).
+    pub skill: Option<(String, String)>,
+}
+
+impl Comuns {
+    pub fn de(d: &Value) -> Self {
+        let texto = |k: &str| d[k].as_str().map(str::to_string);
+        Comuns {
+            passou: d["passou"].as_bool(),
+            falhou: d["falhou"].as_bool().unwrap_or(false),
+            codigo_saida: d["codigo_saida"].as_i64(),
+            custo_usd: d["custo_usd"].as_f64(),
+            url: texto("url"),
+            diff: texto("diff").filter(|x| !x.is_empty()),
+            fontes_lidas: d["fontes_lidas"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|u| u.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            segundos_parado: d["segundos_parado"].as_f64(),
+            execucao_id: texto("execucao_id"),
+            skill: texto("nome").zip(texto("versao")),
+        }
+    }
+
+    /// Rodou e deu errado: testes recusados, falha declarada ou saída diferente de zero.
+    pub fn deu_errado(&self) -> bool {
+        self.passou == Some(false) || self.falhou || self.codigo_saida.is_some_and(|c| c != 0)
+    }
 }
 
 /// Erros de uma chamada. Todos viram texto para o modelo, que pode corrigir e tentar de novo.
@@ -1044,6 +1106,26 @@ mod tests {
         }
         let ler = crate::arquivos::Ler::default();
         assert_eq!(ler.perfil().capacidades, Capacidades::default());
+    }
+
+    #[test]
+    fn comuns_le_o_contrato_e_ignora_tipo_errado() {
+        let s = Saida::texto("x").com_dados(json!({
+            "passou": false, "custo_usd": 0.5, "url": "https://a", "diff": "",
+            "fontes_lidas": ["u", 3], "nome": "s", "versao": "1", "codigo_saida": "0"
+        }));
+        let k = s.comuns();
+        assert_eq!(k.passou, Some(false));
+        assert_eq!(k.custo_usd, Some(0.5));
+        assert_eq!(k.url.as_deref(), Some("https://a"));
+        assert_eq!(k.diff, None);
+        assert_eq!(k.fontes_lidas, vec!["u".to_string()]);
+        assert_eq!(k.skill, Some(("s".into(), "1".into())));
+        assert_eq!(k.codigo_saida, None);
+        assert!(k.deu_errado());
+        assert_eq!(Saida::texto("y").comuns(), Comuns::default());
+        assert!(!Comuns::de(&json!({"codigo_saida": 0})).deu_errado());
+        assert!(Comuns::de(&json!({"codigo_saida": 2})).deu_errado());
     }
 
     #[test]

@@ -484,6 +484,14 @@ impl Ferramenta for Buscar {
     }
 }
 
+/// Os resultados que `web.buscar` deixou em `dados` (o mesmo tipo que ela grava).
+pub fn resultados_da_busca(s: &Saida) -> Vec<zylos_search_mcp::SearchResult> {
+    s.dados
+        .as_ref()
+        .and_then(|d| serde_json::from_value(d["resultados"].clone()).ok())
+        .unwrap_or_default()
+}
+
 /// `web.ler` e `web.buscar` configurados pelo ambiente.
 pub fn todas_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> Vec<Arc<dyn Ferramenta>> {
     vec![

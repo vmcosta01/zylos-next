@@ -238,20 +238,14 @@ impl Buscador for BuscaDoGateway {
             )
             .await
             .map_err(|e| e.to_string())?;
-        Ok(saida
-            .dados
-            .as_ref()
-            .and_then(|d| d["resultados"].as_array())
-            .map(|l| {
-                l.iter()
-                    .map(|r| ResultadoBusca {
-                        titulo: r["title"].as_str().unwrap_or_default().to_string(),
-                        url: r["url"].as_str().unwrap_or_default().to_string(),
-                        trecho: r["snippet"].as_str().unwrap_or_default().to_string(),
-                    })
-                    .collect()
+        Ok(zylos_ferramentas::web::resultados_da_busca(&saida)
+            .into_iter()
+            .map(|r| ResultadoBusca {
+                titulo: r.title,
+                url: r.url,
+                trecho: r.snippet,
             })
-            .unwrap_or_default())
+            .collect())
     }
 }
 

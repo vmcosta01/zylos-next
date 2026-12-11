@@ -719,10 +719,10 @@ mod tests {
         .unwrap();
         let c = ctx(d.path());
         let s = Testes::default().executar(json!({}), &c).await.unwrap();
-        assert_eq!(s.dados.as_ref().unwrap()["passou"], false, "{}", texto(&s));
+        assert_eq!(s.comuns().passou, Some(false), "{}", texto(&s));
         std::fs::write(d.path().join("m.py"), "def dobro(x):\n    return x + x\n").unwrap();
         let s = Testes::default().executar(json!({}), &c).await.unwrap();
-        assert_eq!(s.dados.as_ref().unwrap()["passou"], true, "{}", texto(&s));
+        assert_eq!(s.comuns().passou, Some(true), "{}", texto(&s));
     }
 
     #[test]
@@ -768,7 +768,7 @@ mod tests {
             .executar(json!({}), &ctx(d.path()))
             .await
             .unwrap();
-        assert_eq!(s.dados.clone().unwrap()["passou"], true);
+        assert_eq!(s.comuns().passou, Some(true));
         assert!(texto(&s).contains("tudo certo"));
         std::fs::write(
             d.path().join("Makefile"),
@@ -779,6 +779,6 @@ mod tests {
             .executar(json!({}), &ctx(d.path()))
             .await
             .unwrap();
-        assert_eq!(s.dados.unwrap()["passou"], false);
+        assert_eq!(s.comuns().passou, Some(false));
     }
 }

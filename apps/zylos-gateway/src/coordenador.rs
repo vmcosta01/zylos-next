@@ -1345,7 +1345,7 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
     if t.execucao_id.as_deref() != Some(e.id.as_str()) {
         return None;
     }
-    if let Some(pr) = pr_aberto_na_execucao(&e.mensagens) {
+    if let Some(pr) = pr_aberto_na_execucao(&e.passos) {
         if t.pr.as_ref().map(|x| x.url.as_str()) != Some(pr.url.as_str()) {
             t.pr = Some(pr);
         }
@@ -1386,34 +1386,14 @@ async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tare
     Some(t)
 }
 
-/// O último PR que a execução abriu com `github.abrir_pr` (resultado sem erro).
-pub(crate) fn pr_aberto_na_execucao(
-    mensagens: &[zylos_pensar::conversa::Mensagem],
-) -> Option<PrConversa> {
-    use zylos_pensar::conversa::{Mensagem as M, Parte};
-    let ids: Vec<&str> = mensagens
-        .iter()
-        .flat_map(|m| match m {
-            M::Assistente { chamadas, .. } => chamadas
-                .iter()
-                .filter(|c| c.nome == "github.abrir_pr")
-                .map(|c| c.id.as_str())
-                .collect::<Vec<_>>(),
-            _ => Vec::new(),
-        })
-        .collect();
-    mensagens.iter().rev().find_map(|m| match m {
-        M::ResultadoFerramenta {
-            id_chamada,
-            partes,
-            erro: false,
-        } if ids.contains(&id_chamada.as_str()) => partes.iter().find_map(|p| match p {
-            Parte::Texto { texto } => texto
-                .split_whitespace()
-                .find_map(|w| PrConversa::da_url(w.trim_end_matches(['.', ',', ')']))),
-            _ => None,
-        }),
-        _ => None,
+/// O último PR que a execução abriu com `github.abrir_pr` (resultado sem erro): a URL que a
+/// ferramenta deixou no passo.
+pub(crate) fn pr_aberto_na_execucao(passos: &[zylos_agente::Passo]) -> Option<PrConversa> {
+    passos.iter().rev().find_map(|p| {
+        let d = p.ferramenta()?;
+        (d.nome == "github.abrir_pr" && !d.erro)
+            .then(|| d.url.as_deref().and_then(PrConversa::da_url))
+            .flatten()
     })
 }
 
@@ -3634,35 +3614,33 @@ mod tests {
 
     #[test]
     fn pr_aberto_vem_do_resultado_sem_erro_do_abrir_pr() {
-        use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem as M, Parte};
-        let chamada = |id: &str, nome: &str| M::Assistente {
-            partes: vec![],
-            chamadas: vec![ChamadaFerramenta {
-                id: id.into(),
+        use zylos_agente::{DetalheFerramenta, Passo, TipoPasso};
+        let passo = |nome: &str, url: &str, erro: bool| Passo {
+            numero: 0,
+            tipo: TipoPasso::Ferramenta,
+            inicio: chrono::Utc::now(),
+            fim: None,
+            detalhe: DetalheFerramenta {
                 nome: nome.into(),
-                argumentos: json!({}),
-            }],
+                url: Some(url.into()),
+                erro,
+                ..Default::default()
+            }
+            .json(),
+            uso: None,
+            custo_usd: None,
         };
-        let resultado = |id: &str, texto: &str, erro: bool| M::ResultadoFerramenta {
-            id_chamada: id.into(),
-            partes: vec![Parte::texto(texto)],
-            erro,
-        };
-        let m = vec![
-            chamada("a", "web.ler"),
-            resultado("a", "veja https://github.com/x/y/pull/1", false),
-            chamada("b", "github.abrir_pr"),
-            resultado("b", "o GitHub recusou https://github.com/x/y/pull/2", true),
+        let mut p = vec![
+            passo("web.ler", "https://github.com/x/y/pull/1", false),
+            passo("github.abrir_pr", "https://github.com/x/y/pull/2", true),
         ];
-        assert_eq!(pr_aberto_na_execucao(&m), None);
-        let mut m = m;
-        m.push(chamada("c", "github.abrir_pr"));
-        m.push(resultado(
-            "c",
-            "Abri o pull request #3 (f → main): https://github.com/x/y/pull/3.",
+        assert_eq!(pr_aberto_na_execucao(&p), None);
+        p.push(passo(
+            "github.abrir_pr",
+            "https://github.com/x/y/pull/3",
             false,
         ));
-        assert_eq!(pr_aberto_na_execucao(&m).unwrap().numero, 3);
+        assert_eq!(pr_aberto_na_execucao(&p).unwrap().numero, 3);
     }
 
     #[test]
