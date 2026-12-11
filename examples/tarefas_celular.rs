@@ -158,8 +158,18 @@ async fn uma(
     (teto, teto_seg): (f64, u64),
     verificador: Option<&Arc<dyn Cerebro>>,
 ) -> Execucao {
-    // Começa da tela inicial, mesmo se a execução anterior parou no meio.
-    let _ = adb_shell(adb, serial, "input keyevent KEYCODE_HOME");
+    // Tela acesa e destravada, na tela inicial, mesmo se a execução anterior parou no meio
+    // (rodada 6: a tela apagou e voltou bloqueada, e 49 de 60 execuções mediram tela preta).
+    for cmd in [
+        "input keyevent KEYCODE_WAKEUP",
+        "wm dismiss-keyguard",
+        "input keyevent KEYCODE_HOME",
+    ] {
+        let _ = adb_shell(adb, serial, cmd);
+    }
+    if let Some(motivo) = tela_indisponivel(adb, serial) {
+        return falhou_no_preparo(t, modo, repeticao, motivo);
+    }
     for cmd in &t.preparar {
         if let Err(e) = adb_shell(adb, serial, cmd) {
             return falhou_no_preparo(t, modo, repeticao, e);
@@ -342,6 +352,19 @@ async fn uma(
     r
 }
 
+/// A tela está apagada ou bloqueada? Então a execução não mede o agente.
+fn tela_indisponivel(adb: &str, serial: &str) -> Option<String> {
+    let power = adb_shell(adb, serial, "dumpsys power").unwrap_or_default();
+    if !power.contains("mWakefulness=Awake") {
+        return Some("a tela do aparelho está apagada".into());
+    }
+    let janela = adb_shell(adb, serial, "dumpsys window").unwrap_or_default();
+    if janela.contains("isKeyguardShowing=true") || janela.contains("mShowingLockscreen=true") {
+        return Some("a tela do aparelho está bloqueada".into());
+    }
+    None
+}
+
 #[tokio::main]
 async fn main() {
     // Avisos das ferramentas (OCR que não carregou, captura que falhou) vão para o log.
@@ -420,6 +443,10 @@ async fn main() {
             execucoes.len()
         );
     }
+    // Durante a rodada a tela não apaga nem bloqueia (o tempo de tela é mexido pela tarefa 02).
+    for cmd in ["svc power stayon true", "locksettings set-disabled true"] {
+        let _ = adb_shell(&adb, &serial, cmd);
+    }
     for repeticao in 1..=repeticoes {
         for t in &tarefas {
             for &modo in &modos {
@@ -471,6 +498,7 @@ async fn main() {
             }
         }
     }
+    let _ = adb_shell(&adb, &serial, "svc power stayon false");
     // Só as execuções desta rodada (filtro, modos e repetições pedidos) entram no relatório.
     execucoes.retain(|e| {
         e.repeticao <= repeticoes
