@@ -16,6 +16,7 @@ async fn main() {
     let execucao = agente
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "exemplo".into(),
                 sistema: "Você responde em uma frase.".into(),
                 tarefa: "Qual é a capital do Brasil?".into(),
