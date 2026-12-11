@@ -59,6 +59,20 @@ pub enum Division {
     Custom,
 }
 
+impl Division {
+    /// Todas as divisões, na ordem do seletor do cockpit (`GET /api/v1/contrato`).
+    pub const TODAS: [Division; 8] = [
+        Division::Engineering,
+        Division::Research,
+        Division::Operations,
+        Division::Creative,
+        Division::Security,
+        Division::Management,
+        Division::Support,
+        Division::Custom,
+    ];
+}
+
 impl std::fmt::Display for Division {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

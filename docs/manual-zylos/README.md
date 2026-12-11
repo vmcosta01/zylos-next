@@ -229,7 +229,7 @@ Entradas:
 
 Chamados a 1 passo das entradas:
 
-- `uso_de` — `crates/zylos-agente/src/ajudantes.rs:122`
+- `uso_de` — `crates/zylos-agente/src/ajudantes.rs:114`
 - `antes` — `crates/zylos-agente/src/barreira_memoria.rs:54`
 - `depois` — `crates/zylos-agente/src/barreira_memoria.rs:79`
 - `texto_bloqueio` — `crates/zylos-agente/src/ganchos.rs:158`

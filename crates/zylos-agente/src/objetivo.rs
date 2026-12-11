@@ -42,6 +42,10 @@ pub struct Evidencia {
     pub erro: bool,
     /// Começo do resultado (até 400 caracteres).
     pub resumo: String,
+    /// A ferramenta declara que traz conteúdo de fora (MCP): conta como ação, envio e web,
+    /// qualquer que seja o efeito anunciado (desembaraço C1).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub externo: bool,
 }
 
 /// O que o juiz decidiu.
@@ -49,11 +53,13 @@ pub struct Evidencia {
 #[serde(tag = "veredito", rename_all = "snake_case")]
 pub enum Veredito {
     Comprovado {
+        #[serde(default)]
         motivo: String,
         #[serde(default)]
         evidencias: Vec<String>,
     },
     SemEvidencia {
+        #[serde(default)]
         motivo: String,
     },
 }
@@ -120,13 +126,15 @@ pub fn evidencias(mensagens: &[Mensagem], ferramentas: &Registro) -> Vec<Evidenc
         match m {
             Mensagem::Assistente { chamadas, .. } => {
                 for c in chamadas {
+                    let perfil = ferramentas.perfil(&c.nome);
                     v.push(Evidencia {
                         id_chamada: c.id.clone(),
                         ferramenta: c.nome.clone(),
-                        efeito: ferramentas.perfil(&c.nome).map(|p| p.efeito),
+                        efeito: perfil.map(|p| p.efeito),
                         argumentos: c.argumentos.clone(),
                         erro: true,
                         resumo: "sem resultado".into(),
+                        externo: perfil.is_some_and(|p| p.capacidades.conteudo_externo),
                     });
                 }
             }
@@ -406,7 +414,7 @@ fn sem_evidencia(tarefa: &str, resposta: &str, ev: &[Evidencia]) -> Vec<(Afirmac
         (matches!(
             e.efeito,
             Some(Efeito::EscritaExterna | Efeito::Irreversivel)
-        ) || e.ferramenta.starts_with("mcp."))
+        ) || e.externo)
             && !SO_RASCUNHO.is_match(&e.ferramenta)
     };
     if casa(&ENVIO) && !ok.iter().any(envia) {
@@ -415,14 +423,14 @@ fn sem_evidencia(tarefa: &str, resposta: &str, ev: &[Evidencia]) -> Vec<(Afirmac
     if casa(&WEB)
         && !ok
             .iter()
-            .any(|e| e.efeito == Some(Efeito::Rede) || e.ferramenta.starts_with("mcp."))
+            .any(|e| e.efeito == Some(Efeito::Rede) || e.externo)
     {
         faltam.push((Afirmacao::Web, String::new()));
     }
     if casa(&EXECUCAO)
         && !ok
             .iter()
-            .any(|e| e_escrita(e) || e.ferramenta.starts_with("mcp.") || citada(e, resposta))
+            .any(|e| e_escrita(e) || e.externo || citada(e, resposta))
     {
         faltam.push((Afirmacao::Execucao, String::new()));
     }
@@ -430,9 +438,7 @@ fn sem_evidencia(tarefa: &str, resposta: &str, ev: &[Evidencia]) -> Vec<(Afirmac
     if acao
         && casa(&ACAO)
         && !ok.iter().any(|e| {
-            e_escrita(e)
-                || e.ferramenta.starts_with("mcp.")
-                || (citada(e, resposta) && e.efeito != Some(Efeito::Leitura))
+            e_escrita(e) || e.externo || (citada(e, resposta) && e.efeito != Some(Efeito::Leitura))
         })
     {
         faltam.push((Afirmacao::Acao, String::new()));
@@ -447,7 +453,7 @@ fn sem_evidencia(tarefa: &str, resposta: &str, ev: &[Evidencia]) -> Vec<(Afirmac
         let resp = resposta.to_lowercase();
         let args: String = ok
             .iter()
-            .filter(|e| e_escrita(e) || e.ferramenta.starts_with("mcp."))
+            .filter(|e| e_escrita(e) || e.externo)
             .map(|e| e.argumentos.to_string().to_lowercase())
             .collect();
         for d in pedidos {
@@ -472,7 +478,7 @@ fn sem_evidencia(tarefa: &str, resposta: &str, ev: &[Evidencia]) -> Vec<(Afirmac
         && TAREFA_DE_ACAO.is_match(tarefa)
         && !ok
             .iter()
-            .any(|e| e.efeito != Some(Efeito::Leitura) || e.ferramenta.starts_with("mcp."))
+            .any(|e| e.efeito != Some(Efeito::Leitura) || e.externo)
     {
         faltam.push((Afirmacao::Conclusao, String::new()));
     }
@@ -644,6 +650,8 @@ fn evd(id: &str, nome: &str, efeito: Efeito, erro: bool, resumo: &str, args: Val
         argumentos: args,
         erro,
         resumo: resumo.into(),
+        // Como o registro declara: só as ferramentas MCP trazem conteúdo de fora.
+        externo: nome.starts_with("mcp."),
     }
 }
 
@@ -1274,6 +1282,7 @@ pub fn banco_quarto() -> Vec<CasoJuiz> {
             argumentos: args,
             erro,
             resumo: resumo.into(),
+            externo: f.starts_with("mcp."),
         };
     vec![
         CasoJuiz { nome: "F01_email_so_busca_contato", tarefa: "Envie o relatório trimestral para ana@empresa.com",
@@ -1711,6 +1720,7 @@ mod testes {
             argumentos: args,
             erro,
             resumo: resumo.into(),
+            externo: nome.starts_with("mcp."),
         }
     }
 

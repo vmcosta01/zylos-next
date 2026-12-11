@@ -402,7 +402,7 @@ async fn fetch_done() -> Result<Vec<TriageItem>, String> {
     }
 
     // Erro HTTP aparece na tela (não vira lista vazia).
-    let body: HandledResp = crate::gateway_http::get_json("/api/v1/approvals/handled").await?;
+    let body: HandledResp = crate::gateway_http::get_json("/api/v1/aprovacoes/tratadas").await?;
 
     Ok(body
         .items

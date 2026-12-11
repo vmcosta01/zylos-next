@@ -704,13 +704,7 @@ impl ExecucoesState {
     /// os outros, em `<raiz>/.tenants/<pasta_do_tenant>`, para que o caminho canônico de um
     /// espaço nunca caia na pasta de outro tenant.
     pub fn espacos_do_tenant(&self, tenant: &str) -> std::path::PathBuf {
-        if tenant == zylos_agente::TENANT_LOCAL {
-            self.espacos.clone()
-        } else {
-            self.espacos
-                .join(".tenants")
-                .join(crate::identidade::pasta_do_tenant(tenant))
-        }
+        crate::identidade::raiz_do_tenant(&self.espacos, tenant)
     }
 
     /// Pasta de `/files` (a mesma do roteador de arquivos; os testes usam uma temporária).
@@ -1264,6 +1258,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
+        .merge(crate::presenca::rotas())
         .merge(crate::auditoria::rotas())
         .merge(crate::vinculos::rotas())
         .merge(crate::agui_api::rotas())
@@ -5038,11 +5033,12 @@ fn historico_do_pedido(
             ));
         }
         let parte = zylos_pensar::conversa::Parte::texto(turno.texto.clone());
+        use zylos_contrato::historico::{PAPEL_ASSISTENTE, PAPEL_USUARIO};
         let msg = match turno.papel.as_str() {
-            "usuario" | "user" => zylos_pensar::conversa::Mensagem::Usuario {
+            PAPEL_USUARIO | "user" => zylos_pensar::conversa::Mensagem::Usuario {
                 partes: vec![parte],
             },
-            "assistente" | "assistant" => zylos_pensar::conversa::Mensagem::Assistente {
+            PAPEL_ASSISTENTE | "assistant" => zylos_pensar::conversa::Mensagem::Assistente {
                 partes: vec![parte],
                 chamadas: vec![],
             },

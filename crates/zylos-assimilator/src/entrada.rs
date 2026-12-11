@@ -50,6 +50,8 @@ pub struct Entrada {
 
 /// Lê a pasta sem executar nada.
 pub fn inspecionar(pasta: &Path) -> Res<Entrada> {
+    // F54.1: código de fora com armadilha grave nem é lido.
+    zylos_repo_armadilha::exigir_seguro(pasta).map_err(ErroAssimilador::Entrada)?;
     let mut arquivos = BTreeMap::new();
     let mut textos: Vec<(String, String)> = Vec::new();
     juntar(pasta, pasta, &mut arquivos, &mut textos)?;

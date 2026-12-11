@@ -106,6 +106,60 @@ impl Efeito {
     }
 }
 
+/// O que a ferramenta faz de fato, declarado por ela no [`Perfil`] (desembaraço C1). Quem
+/// precisa decidir (ganchos, piso de caminhos, coordenação, juiz do objetivo) lê daqui, nunca
+/// de listas de nomes ou prefixos: uma ferramenta nova diz o que faz ao se registrar.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capacidades {
+    /// Grava arquivos do espaço de trabalho diretamente. Os caminhos vêm nos argumentos
+    /// listados em `campos_de_caminho`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grava_arquivos: bool,
+    /// Nomes dos argumentos que trazem caminhos de arquivo: texto (`caminho`), lista de
+    /// textos ou lista de objetos com `caminho` (`edicoes`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub campos_de_caminho: Vec<String>,
+    /// Roda código ou comando: pode ler e mudar qualquer arquivo por dentro, sem passar
+    /// pelo laço.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub roda_codigo: bool,
+    /// Entrega os argumentos a outro processo (servidor MCP), que pode fazer qualquer coisa
+    /// com eles na máquina: quem protege arquivos confere todo o texto, como em quem roda
+    /// código. Não conta como "roda código" para aprovação nem como mudança de arquivo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outro_processo: bool,
+    /// O resultado traz conteúdo de fora (servidor MCP, página), que não é confiável.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub conteudo_externo: bool,
+}
+
+impl Capacidades {
+    /// Os argumentos podem virar comando na máquina (roda código ou vão para outro processo)?
+    /// Quem protege arquivos confere então todo o texto, não só os caminhos.
+    pub fn age_pelo_texto(&self) -> bool {
+        self.roda_codigo || self.outro_processo
+    }
+
+    /// Os caminhos citados nos argumentos de `campos_de_caminho`, ordenados e sem repetição.
+    pub fn caminhos(&self, argumentos: &Value) -> Vec<String> {
+        let mut v = Vec::new();
+        for k in &self.campos_de_caminho {
+            match &argumentos[k.as_str()] {
+                Value::String(s) => v.push(s.clone()),
+                Value::Array(l) => v.extend(
+                    l.iter()
+                        .filter_map(|x| x.as_str().or_else(|| x["caminho"].as_str()))
+                        .map(str::to_string),
+                ),
+                _ => {}
+            }
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
 /// Descrição de uma ferramenta.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Perfil {
@@ -151,10 +205,22 @@ pub struct Perfil {
     /// que alteram estado compartilhado ou irreversível (ex.: publicar skill).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub aprovacao_obrigatoria: bool,
+    /// O que a ferramenta faz de fato (ver [`Capacidades`]).
+    #[serde(default, skip_serializing_if = "capacidades_vazias")]
+    pub capacidades: Capacidades,
+}
+
+fn capacidades_vazias(c: &Capacidades) -> bool {
+    *c == Capacidades::default()
 }
 
 fn verdadeiro() -> bool {
     true
+}
+
+/// O grupo de um nome de ferramenta: até o primeiro ponto (`git` em `git.status`).
+pub fn grupo(nome: &str) -> &str {
+    nome.split('.').next().unwrap_or(nome)
 }
 
 impl Perfil {
@@ -177,7 +243,39 @@ impl Perfil {
             custo_por_chamada_usd: None,
             idempotente: false,
             aprovacao_obrigatoria: false,
+            capacidades: Capacidades::default(),
         }
+    }
+
+    /// O grupo da ferramenta: o nome até o primeiro ponto (`arquivos` em `arquivos.ler`).
+    pub fn grupo(&self) -> &str {
+        grupo(&self.nome)
+    }
+
+    /// Declara que a ferramenta grava arquivos, com os caminhos nestes argumentos.
+    pub fn que_grava(mut self, campos_de_caminho: &[&str]) -> Self {
+        self.capacidades.grava_arquivos = true;
+        self.capacidades.campos_de_caminho =
+            campos_de_caminho.iter().map(|c| c.to_string()).collect();
+        self
+    }
+
+    /// Declara que a ferramenta roda código ou comando.
+    pub fn que_roda_codigo(mut self) -> Self {
+        self.capacidades.roda_codigo = true;
+        self
+    }
+
+    /// Declara que os argumentos vão para outro processo (servidor MCP).
+    pub fn que_usa_outro_processo(mut self) -> Self {
+        self.capacidades.outro_processo = true;
+        self
+    }
+
+    /// Declara que o resultado traz conteúdo de fora, não confiável.
+    pub fn com_conteudo_externo(mut self) -> Self {
+        self.capacidades.conteudo_externo = true;
+        self
     }
 
     /// Marca a ferramenta como paga, com o custo estimado de cada chamada (F35.2).
@@ -353,6 +451,68 @@ impl Saida {
     pub fn com_dados(mut self, d: Value) -> Self {
         self.dados = Some(d);
         self
+    }
+
+    /// Os campos de `dados` que o laço do agente entende em qualquer ferramenta.
+    pub fn comuns(&self) -> Comuns {
+        self.dados.as_ref().map(Comuns::de).unwrap_or_default()
+    }
+}
+
+/// Contrato das chaves de `Saida.dados` que valem para toda ferramenta: quem escreve usa
+/// estes nomes, e o agente lê por aqui em vez de farejar o JSON. Um valor do tipo errado
+/// conta como ausente.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Comuns {
+    /// Veredito de quem roda testes ou código (`false` = falhou).
+    pub passou: Option<bool>,
+    /// A ferramenta rodou, mas o resultado é uma falha (vira erro para o modelo).
+    pub falhou: bool,
+    /// Código de saída do processo, quando a ferramenta roda um.
+    pub codigo_saida: Option<i64>,
+    /// Custo real cobrado pela chamada (modelo ajudante, subagente, API paga).
+    pub custo_usd: Option<f64>,
+    /// O endereço que a ferramenta leu ou criou (página lida, PR aberto).
+    pub url: Option<String>,
+    /// Diferença de arquivos que a ferramenta aplicou.
+    pub diff: Option<String>,
+    /// Endereços que um subagente leu (`agente.delegar`).
+    pub fontes_lidas: Vec<String>,
+    /// Segundos que um subagente ficou parado esperando uma pessoa.
+    pub segundos_parado: Option<f64>,
+    /// Execução filha que a chamada abriu.
+    pub execucao_id: Option<String>,
+    /// Nome e versão da skill usada (`skills.*`).
+    pub skill: Option<(String, String)>,
+}
+
+impl Comuns {
+    pub fn de(d: &Value) -> Self {
+        let texto = |k: &str| d[k].as_str().map(str::to_string);
+        Comuns {
+            passou: d["passou"].as_bool(),
+            falhou: d["falhou"].as_bool().unwrap_or(false),
+            codigo_saida: d["codigo_saida"].as_i64(),
+            custo_usd: d["custo_usd"].as_f64(),
+            url: texto("url"),
+            diff: texto("diff").filter(|x| !x.is_empty()),
+            fontes_lidas: d["fontes_lidas"]
+                .as_array()
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|u| u.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            segundos_parado: d["segundos_parado"].as_f64(),
+            execucao_id: texto("execucao_id"),
+            skill: texto("nome").zip(texto("versao")),
+        }
+    }
+
+    /// Rodou e deu errado: testes recusados, falha declarada ou saída diferente de zero.
+    pub fn deu_errado(&self) -> bool {
+        self.passou == Some(false) || self.falhou || self.codigo_saida.is_some_and(|c| c != 0)
     }
 }
 
@@ -900,6 +1060,100 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As ferramentas embutidas declaram o que as listas de nomes do agente diziam (C1).
+    #[cfg(feature = "codigo")]
+    #[test]
+    fn embutidas_declaram_capacidades() {
+        use crate::codigo::{Executar, ExecutarWasm, OpcoesCodigo, TestesIsolados};
+        let op = OpcoesCodigo::default;
+        let gravam: Vec<Perfil> = vec![
+            crate::arquivos::Escrever::default().perfil().clone(),
+            crate::arquivos::Editar::default().perfil().clone(),
+            crate::repositorio::EditarVarios::default().perfil().clone(),
+        ];
+        for p in &gravam {
+            assert!(
+                p.capacidades.grava_arquivos && !p.capacidades.roda_codigo,
+                "{}",
+                p.nome
+            );
+            assert!(
+                !p.capacidades
+                    .caminhos(&serde_json::json!({"caminho": "a", "edicoes": [{"caminho": "a"}]}))
+                    .is_empty(),
+                "{}",
+                p.nome
+            );
+        }
+        let rodam: Vec<Perfil> = vec![
+            Executar::novo(op()).perfil().clone(),
+            Executar::wsl(op()).perfil().clone(),
+            ExecutarWasm::novo(op()).perfil().clone(),
+            TestesIsolados::novo(op()).perfil().clone(),
+            crate::programador::Testes::default().perfil().clone(),
+            crate::programa::perfil(&["javascript"], &[]),
+            crate::programa::SalvarPrograma::novo(Vec::new())
+                .perfil()
+                .clone(),
+        ];
+        for p in &rodam {
+            assert!(
+                p.capacidades.roda_codigo && !p.capacidades.grava_arquivos,
+                "{}",
+                p.nome
+            );
+        }
+        let ler = crate::arquivos::Ler::default();
+        assert_eq!(ler.perfil().capacidades, Capacidades::default());
+    }
+
+    #[test]
+    fn comuns_le_o_contrato_e_ignora_tipo_errado() {
+        let s = Saida::texto("x").com_dados(json!({
+            "passou": false, "custo_usd": 0.5, "url": "https://a", "diff": "",
+            "fontes_lidas": ["u", 3], "nome": "s", "versao": "1", "codigo_saida": "0"
+        }));
+        let k = s.comuns();
+        assert_eq!(k.passou, Some(false));
+        assert_eq!(k.custo_usd, Some(0.5));
+        assert_eq!(k.url.as_deref(), Some("https://a"));
+        assert_eq!(k.diff, None);
+        assert_eq!(k.fontes_lidas, vec!["u".to_string()]);
+        assert_eq!(k.skill, Some(("s".into(), "1".into())));
+        assert_eq!(k.codigo_saida, None);
+        assert!(k.deu_errado());
+        assert_eq!(Saida::texto("y").comuns(), Comuns::default());
+        assert!(!Comuns::de(&json!({"codigo_saida": 0})).deu_errado());
+        assert!(Comuns::de(&json!({"codigo_saida": 2})).deu_errado());
+    }
+
+    #[test]
+    fn capacidades_declaradas_e_caminhos() {
+        let p = Perfil::novo(
+            "arquivos.editar_varios",
+            "",
+            serde_json::json!({}),
+            Efeito::EscritaLocal,
+        )
+        .que_grava(&["caminho", "edicoes"]);
+        assert_eq!(p.grupo(), "arquivos");
+        assert!(p.capacidades.grava_arquivos && !p.capacidades.age_pelo_texto());
+        let args = serde_json::json!({
+            "caminho": "b.rs",
+            "edicoes": [{"caminho": "a.rs"}, {"caminho": "b.rs"}, "c.rs", 3],
+            "outro": "x.rs"
+        });
+        assert_eq!(p.capacidades.caminhos(&args), ["a.rs", "b.rs", "c.rs"]);
+        let ida = serde_json::to_value(&p).unwrap();
+        assert_eq!(serde_json::from_value::<Perfil>(ida).unwrap(), p);
+        let simples = Perfil::novo("relogio.agora", "", serde_json::json!({}), Efeito::Leitura);
+        assert!(serde_json::to_value(&simples)
+            .unwrap()
+            .get("capacidades")
+            .is_none());
+        assert_eq!(grupo("sem_ponto"), "sem_ponto");
+    }
 
     fn png_56() -> String {
         use base64::Engine;

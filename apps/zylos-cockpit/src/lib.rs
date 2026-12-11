@@ -50,6 +50,7 @@ pub mod gateway_config;
 pub mod nativo;
 
 /// HTTP autenticado ao gateway (GET/POST/DELETE JSON).
+pub mod contrato;
 pub mod gateway_http;
 
 /// Traduções pt-BR / en-US.
@@ -65,3 +66,6 @@ pub mod comandos;
 pub mod spring;
 
 pub mod ui_error;
+
+/// Avisa o gateway de que a pessoa está no cockpit (F56.10).
+pub mod presenca;

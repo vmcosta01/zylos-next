@@ -107,6 +107,21 @@ async fn main() -> anyhow::Result<()> {
 
     // F18.1/18.2: bancos na pasta de dados (`ZYLOS_DADOS`, senão ~/.zylos).
     let (swarm, api_handles) = zylos_gateway::dados::abrir_bancos().await?;
+    // F54.3: recibo de cada envio para fora, gravado antes do envio e encadeado.
+    match zylos_egress::recibo::LivroArquivo::abrir(zylos_gateway::dados::caminho(
+        zylos_gateway::livro::RECIBOS_SAIDA,
+    )) {
+        Ok(livro) => {
+            zylos_egress::recibo::instalar(Box::new(livro));
+        }
+        Err(e) => {
+            // Falha fechada: sem livro, nada sensível sai (provedor de IA, conector).
+            tracing::error!(
+                "livro de recibos de saída não abriu ({e}); envios sensíveis bloqueados"
+            );
+            zylos_egress::recibo::instalar(Box::new(zylos_egress::recibo::LivroIndisponivel(e)));
+        }
+    }
     // F37.5: checkpoints dos arquivos que os bots mudam (`ZYLOS_PONTOS=desligado` desliga).
     if std::env::var("ZYLOS_PONTOS").ok().as_deref() != Some("desligado") {
         zylos_ferramentas::pontos::configurar(Some(zylos_gateway::dados::caminho("pontos")));

@@ -14,21 +14,17 @@
 //! execuções do cockpit. Benchmarks e o noturno usam [`falsas_conclusoes`] e [`Placar`]
 //! sobre as execuções que rodaram.
 
-use crate::{Execucao, MotivoFim, TipoPasso};
+use crate::{Execucao, MotivoFim};
 
 /// Quantas falsas conclusões o zylos pegou nesta execução.
 pub fn falsas_conclusoes(e: &Execucao) -> u32 {
-    let mut n = 0u32;
-    for p in e.passos.iter().filter(|p| p.tipo == TipoPasso::Verificacao) {
-        let d = &p.detalhe;
-        let juiz_recusou = d["resultado"]["veredito"]
-            .as_str()
-            .is_some_and(|v| v != "comprovado");
-        if juiz_recusou || !d["antes_de_encerrar"].is_null() {
-            n = n.saturating_add(1);
-        }
-    }
-    n
+    let n = e
+        .passos
+        .iter()
+        .filter_map(crate::Passo::verificacao)
+        .filter(|v| v.recusou())
+        .count();
+    u32::try_from(n).unwrap_or(u32::MAX)
 }
 
 /// A execução terminou por insistir numa conclusão sem evidência ou sem verificação.
@@ -91,7 +87,7 @@ impl Placar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::EstadoExecucao;
+    use crate::{EstadoExecucao, TipoPasso};
     use serde_json::json;
 
     fn exec(estado: EstadoExecucao) -> Execucao {

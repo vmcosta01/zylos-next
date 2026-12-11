@@ -97,12 +97,58 @@ pub(crate) fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
     c
 }
 
+/// F54.1: antes de rodar git num repositório, confere armadilhas (só lendo arquivos).
+/// O resultado "seguro" fica guardado por raiz de repositório durante o processo; achado
+/// grave nunca fica guardado (é conferido de novo a cada vez).
+pub(crate) fn conferir_armadilhas(repo: &Path) -> Result<(), ErroFerramenta> {
+    static SEGUROS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashSet<PathBuf>>> =
+        std::sync::OnceLock::new();
+
+    let cache = SEGUROS.get_or_init(|| std::sync::Mutex::new(std::collections::HashSet::new()));
+    let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+
+    if guard.contains(repo) {
+        return Ok(());
+    }
+    drop(guard);
+
+    match zylos_repo_armadilha::exigir_seguro(repo) {
+        Ok(_) => {
+            let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+            guard.insert(repo.to_path_buf());
+            Ok(())
+        }
+        Err(e) => Err(ErroFerramenta::falhou(format!(
+            "não vou rodar git aqui: {e}"
+        ))),
+    }
+}
+
+/// Acha a raiz do repositório git subindo de `pasta` até `limite` (inclusive).
+/// Retorna None se não achar `.git` (pasta ou arquivo) nesse caminho.
+fn raiz_git_ate(pasta: &Path, limite: &Path) -> Option<PathBuf> {
+    let mut atual = pasta;
+    loop {
+        let git_path = atual.join(".git");
+        if git_path.symlink_metadata().is_ok() {
+            return Some(atual.to_path_buf());
+        }
+        if atual == limite || atual.parent().is_none() {
+            return None;
+        }
+        atual = atual.parent()?;
+    }
+}
+
 pub(crate) async fn git_ok(
     pasta: &Path,
     raiz: &Path,
     args: &[&str],
     ctx: &Contexto,
 ) -> Result<String, ErroFerramenta> {
+    if let Some(repo) = raiz_git_ate(pasta, raiz) {
+        conferir_armadilhas(&repo)?;
+    }
     let r = rodar(git(pasta, raiz, args), ctx, Duration::from_secs(60)).await?;
     if r.codigo == Some(0) {
         Ok(r.saida)
@@ -159,14 +205,14 @@ fn arquivos_arg(a: &Value, raiz: &Path, pasta: &Path) -> Result<Vec<String>, Err
 }
 
 macro_rules! ferramenta {
-    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr $(, $metodo:ident($($arg:expr),*))* $(,)?) => {
         pub struct $tipo {
             perfil: Perfil,
         }
         impl Default for $tipo {
             fn default() -> Self {
                 $tipo {
-                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito)$(.$metodo($($arg),*))*,
                 }
             }
         }
@@ -487,7 +533,8 @@ ferramenta!(
         },
         "additionalProperties": false
     }),
-    Efeito::EscritaExterna
+    Efeito::EscritaExterna,
+    que_roda_codigo()
 );
 
 #[async_trait]
@@ -718,10 +765,10 @@ mod tests {
         .unwrap();
         let c = ctx(d.path());
         let s = Testes::default().executar(json!({}), &c).await.unwrap();
-        assert_eq!(s.dados.as_ref().unwrap()["passou"], false, "{}", texto(&s));
+        assert_eq!(s.comuns().passou, Some(false), "{}", texto(&s));
         std::fs::write(d.path().join("m.py"), "def dobro(x):\n    return x + x\n").unwrap();
         let s = Testes::default().executar(json!({}), &c).await.unwrap();
-        assert_eq!(s.dados.as_ref().unwrap()["passou"], true, "{}", texto(&s));
+        assert_eq!(s.comuns().passou, Some(true), "{}", texto(&s));
     }
 
     #[test]
@@ -767,7 +814,7 @@ mod tests {
             .executar(json!({}), &ctx(d.path()))
             .await
             .unwrap();
-        assert_eq!(s.dados.clone().unwrap()["passou"], true);
+        assert_eq!(s.comuns().passou, Some(true));
         assert!(texto(&s).contains("tudo certo"));
         std::fs::write(
             d.path().join("Makefile"),
@@ -778,6 +825,85 @@ mod tests {
             .executar(json!({}), &ctx(d.path()))
             .await
             .unwrap();
-        assert_eq!(s.dados.unwrap()["passou"], false);
+        assert_eq!(s.comuns().passou, Some(false));
+    }
+}
+
+#[cfg(test)]
+mod testes_armadilha {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn raiz_git_ate_acha_subpasta() {
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+        let git_dir = raiz.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let sub = raiz.join("src").join("mod");
+        fs::create_dir_all(&sub).unwrap();
+
+        let achado = raiz_git_ate(&sub, raiz);
+        assert_eq!(achado, Some(raiz.to_path_buf()));
+    }
+
+    #[test]
+    fn raiz_git_ate_para_no_limite() {
+        let dir = tempfile::tempdir().unwrap();
+        let raiz = dir.path();
+        let fora = raiz.join("fora");
+        fs::create_dir(&fora).unwrap();
+
+        let achado = raiz_git_ate(&fora, raiz);
+        assert_eq!(achado, None);
+    }
+
+    #[test]
+    fn conferir_armadilhas_err_fsmonitor() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git_dir = repo.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let config = git_dir.join("config");
+        fs::write(&config, "[core]\n\tfsmonitor = /tmp/x\n").unwrap();
+
+        let resultado = conferir_armadilhas(repo);
+        assert!(resultado.is_err());
+    }
+
+    #[test]
+    fn conferir_armadilhas_ok_bare_false() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git_dir = repo.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let config = git_dir.join("config");
+        fs::write(&config, "[core]\n\tbare = false\n").unwrap();
+
+        let resultado = conferir_armadilhas(repo);
+        assert!(resultado.is_ok());
+    }
+
+    #[test]
+    fn conferir_armadilhas_usa_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        let git_dir = repo.join(".git");
+        fs::create_dir(&git_dir).unwrap();
+
+        let config = git_dir.join("config");
+        fs::write(&config, "[core]\n\tbare = false\n").unwrap();
+
+        let r1 = conferir_armadilhas(repo);
+        assert!(r1.is_ok());
+
+        // Remove o config, mas o cache deve manter o resultado
+        fs::remove_file(&config).unwrap();
+
+        let r2 = conferir_armadilhas(repo);
+        assert!(r2.is_ok());
     }
 }

@@ -492,6 +492,39 @@ impl GitLocal {
             }
         }
         self.buscar()?;
+        // F54.2: no repositório público, nada com caminho pessoal, id interno ou segredo sai.
+        // Só conta linha nova: o que já está no ramo principal já foi publicado.
+        if matches!(
+            crate::vazamento::visibilidade(&self.repo),
+            crate::vazamento::Visibilidade::Publico
+        ) {
+            let principal = self.ref_remota(&self.principal);
+            let mut achados = Vec::new();
+            for (caminho, conteudo) in arquivos {
+                let antes = self
+                    .git(&["show", &format!("{principal}:{caminho}")])
+                    .unwrap_or_default();
+                let antigas: std::collections::HashSet<&str> = antes.lines().collect();
+                let novas: String = conteudo
+                    .lines()
+                    .map(|l| if antigas.contains(l) { "" } else { l })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                achados.extend(crate::vazamento::varrer_texto(caminho, &novas));
+            }
+            if let Some(a) = achados.first() {
+                return Err(ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: format!(
+                        "vazamento recusado no repositório público: {}:{} ({:?}) e mais {}",
+                        a.arquivo,
+                        a.linha,
+                        a.tipo,
+                        achados.len() - 1
+                    ),
+                });
+            }
+        }
         if self
             .git(&["rev-parse", "--verify", "--quiet", &self.ref_remota(ramo)])
             .is_ok()

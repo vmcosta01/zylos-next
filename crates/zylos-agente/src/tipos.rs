@@ -157,6 +157,12 @@ pub enum MotivoFim {
     /// F40.3: o modelo quis encerrar depois de mudar arquivos sem rodar `testes.rodar` verde
     /// (ou sem mudar nada, com `exigir_mudanca`), mesmo depois dos avisos.
     SemVerificacao,
+    /// F56.16: chamadas demais com identificadores que não existem (o modelo estava chutando).
+    IdsInventados,
+    /// F56.16: voltas de leitura seguidas sem nenhum fato novo.
+    SemProgresso,
+    /// F56.16: a pessoa assumiu a tela (navegador/desktop) que o bot ia usar.
+    HumanoAssumiu,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +194,156 @@ pub struct Passo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custo_usd: Option<f64>,
     pub detalhe: Value,
+}
+
+impl Passo {
+    /// O detalhe tipado, se for passo de ferramenta (ver [`DetalheFerramenta`]).
+    pub fn ferramenta(&self) -> Option<DetalheFerramenta> {
+        (self.tipo == TipoPasso::Ferramenta)
+            .then(|| DetalheFerramenta::de(&self.detalhe))
+            .flatten()
+    }
+
+    /// O detalhe tipado, se for passo de verificação (ver [`DetalheVerificacao`]).
+    pub fn verificacao(&self) -> Option<DetalheVerificacao> {
+        (self.tipo == TipoPasso::Verificacao).then(|| DetalheVerificacao::de(&self.detalhe))
+    }
+}
+
+/// O que outros módulos leem do detalhe de um passo de ferramenta, com tipo (desembaraço C2):
+/// o laço escreve por aqui e quem lê (placares, rastro, skills, gateway) não fareja chaves.
+/// O JSON guardado tem as mesmas chaves de antes; as que só a tela lê seguem soltas no
+/// detalhe. Campo opcional com valor estranho (dado antigo) vira `None`, não erro.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct DetalheFerramenta {
+    #[serde(default)]
+    pub id_chamada: String,
+    pub nome: String,
+    #[serde(default)]
+    pub argumentos: Value,
+    #[serde(default)]
+    pub erro: bool,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub duracao_s: Option<f64>,
+    /// Passo do programa (code mode) que fez esta chamada.
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub pai: Value,
+    /// Qual versão de skill a chamada usou (F40.9).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub skill: Option<SkillUsada>,
+    /// Veredito dos testes, quando a ferramenta roda testes.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub passou: Option<bool>,
+    /// O endereço que a chamada leu ou criou (`Comuns::url`), ex.: o PR de
+    /// `github.abrir_pr`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub url: Option<String>,
+    /// Execução filha que a chamada abriu (`agente.delegar`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub execucao_filha: Option<String>,
+    /// O que a governança decidiu, quando não foi só liberar.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub egress: Option<crate::governanca::Decisao>,
+}
+
+/// Nome e versão de uma skill usada.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkillUsada {
+    pub nome: String,
+    pub versao: String,
+}
+
+impl DetalheFerramenta {
+    /// Lê o detalhe guardado; `None` se nem o nome da ferramenta está lá.
+    pub fn de(detalhe: &Value) -> Option<Self> {
+        serde_json::from_value(detalhe.clone()).ok()
+    }
+
+    /// O JSON do detalhe (base para as chaves que só a tela lê).
+    pub fn json(&self) -> Value {
+        serde_json::to_value(self).unwrap_or(Value::Null)
+    }
+
+    /// A governança barrou a chamada?
+    pub fn barrada(&self) -> bool {
+        self.egress
+            .as_ref()
+            .is_some_and(|d| matches!(d.veredito, crate::governanca::Veredito::Bloquear { .. }))
+    }
+}
+
+/// O que um passo de verificação registrou, com tipo (desembaraço C2).
+#[derive(Debug, Clone, PartialEq)]
+pub enum DetalheVerificacao {
+    /// O juiz de objetivo ou o verificador deu o veredito.
+    Juiz {
+        juiz: String,
+        veredito: Option<crate::objetivo::Veredito>,
+    },
+    /// A verificação antes de encerrar (F40.3) mandou continuar.
+    AntesDeEncerrar,
+    /// Outra conferência (formato, condição de parada...).
+    Outra,
+}
+
+impl DetalheVerificacao {
+    pub fn de(d: &Value) -> Self {
+        if let Some(juiz) = d["juiz"].as_str() {
+            return DetalheVerificacao::Juiz {
+                juiz: juiz.to_string(),
+                veredito: serde_json::from_value(d["resultado"].clone()).ok(),
+            };
+        }
+        if !d["antes_de_encerrar"].is_null() {
+            return DetalheVerificacao::AntesDeEncerrar;
+        }
+        DetalheVerificacao::Outra
+    }
+
+    /// Esta verificação pegou uma conclusão sem evidência?
+    pub fn recusou(&self) -> bool {
+        match self {
+            DetalheVerificacao::Juiz { veredito, .. } => {
+                veredito.as_ref().is_some_and(|v| !v.comprovado())
+            }
+            DetalheVerificacao::AntesDeEncerrar => true,
+            DetalheVerificacao::Outra => false,
+        }
+    }
+}
+
+/// Campo opcional: valor que não casa com o tipo vira `None` (dado antigo não derruba a leitura).
+fn ou_nada<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::de::DeserializeOwned,
+{
+    let v = Value::deserialize(d)?;
+    Ok(serde_json::from_value(v).ok())
 }
 
 /// O que a execução já gastou.
@@ -388,6 +544,12 @@ pub struct Execucao {
     /// F40.1: chamadas de ferramenta seguidas que deram erro (zera no primeiro acerto).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub erros_seguidos: u32,
+    /// F56.16: chamadas que deram erro de "id que não existe" nesta execução.
+    #[serde(default, skip_serializing_if = "contador_zero")]
+    pub ids_inventados: u32,
+    /// F56.16: resultados de leitura já vistos, para parar a busca sem fato novo.
+    #[serde(skip)]
+    pub progresso: crate::reforcos::Progresso,
     /// F40.10: quantas notas o catálogo da memória mostrou no início (0 = sem catálogo).
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub catalogo_memoria: u32,
@@ -697,4 +859,50 @@ pub enum EventoAgente {
 /// Para `skip_serializing_if` de contadores.
 fn contador_zero(n: &u32) -> bool {
     *n == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn detalhe_de_ferramenta_tipado_e_tolerante() {
+        let d = DetalheFerramenta {
+            id_chamada: "c1".into(),
+            nome: "skills.ler".into(),
+            skill: Some(SkillUsada {
+                nome: "s".into(),
+                versao: "2".into(),
+            }),
+            ..Default::default()
+        };
+        let mut v = d.json();
+        assert_eq!(v["skill"]["versao"], "2");
+        assert!(v.get("egress").is_none() && v.get("passou").is_none());
+        v["diff"] = json!("só a tela lê");
+        assert_eq!(DetalheFerramenta::de(&v), Some(d));
+        // Dado antigo com campo estranho: o resto continua legível.
+        let antigo = json!({"nome": "x", "erro": true, "skill": "velho",
+                            "egress": {"veredito": "bloquear"}});
+        let a = DetalheFerramenta::de(&antigo).unwrap();
+        assert!(a.erro && a.skill.is_none() && a.barrada());
+        assert!(DetalheFerramenta::de(&json!({"erro": true})).is_none());
+    }
+
+    #[test]
+    fn verificacao_so_conta_recusa_do_juiz_e_aviso_de_encerrar() {
+        let de = |v: Value| DetalheVerificacao::de(&v).recusou();
+        assert!(de(
+            json!({"juiz": "h", "resultado": {"veredito": "sem_evidencia"}})
+        ));
+        assert!(!de(
+            json!({"juiz": "h", "resultado": {"veredito": "comprovado"}})
+        ));
+        assert!(de(json!({"antes_de_encerrar": {"avisos": 1}})));
+        // A condição de parada também tem `resultado`, mas não é veredito de juiz.
+        assert!(!de(
+            json!({"condicao": "c", "resultado": {"veredito": "sem_evidencia"}})
+        ));
+    }
 }

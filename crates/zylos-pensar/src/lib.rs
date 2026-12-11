@@ -18,6 +18,7 @@ pub mod memoria_prompt;
 pub mod permissoes;
 pub mod provedores;
 pub mod raciocinio;
+pub mod rodizio;
 pub mod sse;
 pub mod texto;
 
@@ -290,10 +291,27 @@ fn chave_do_provedor(
     let Some(nome_chave) = provedor.nome_chave.as_deref() else {
         return Ok(chaves::Segredo::nenhum());
     };
+    let chave = ler_chave_por_nome(cfg, nome_chave, ambiente, cofre)?;
+    if provedor.lingua == Lingua::AnthropicMessages && chave.expor().starts_with("sk-ant-oat") {
+        return Err(ErroPensar::ChaveInvalida {
+            nome: nome_chave.to_string(),
+            motivo: "é um token de assinatura do Claude, não uma chave de API; assinatura fica para outra fatia".into(),
+        });
+    }
+    Ok(chave)
+}
+
+/// Lê uma chave pelo nome: cofre do tenant, depois arquivo de chaves, depois ambiente.
+fn ler_chave_por_nome(
+    cfg: &Config,
+    nome_chave: &str,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    cofre: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Result<chaves::Segredo, ErroPensar> {
     let do_cofre = cofre(nome_chave)
         .map(|v| chaves::Segredo::de_fora(&v))
         .filter(|s| !s.vazio());
-    let chave = match do_cofre {
+    match do_cofre {
         Some(s) if s.expor().contains("${") => {
             return Err(ErroPensar::ChaveInvalida {
                 nome: nome_chave.to_string(),
@@ -316,14 +334,32 @@ fn chave_do_provedor(
             nome: nome_chave.to_string(),
             motivo: format!("arquivo de chaves ilegível: {motivo}"),
         },
-    })?;
-    if provedor.lingua == Lingua::AnthropicMessages && chave.expor().starts_with("sk-ant-oat") {
-        return Err(ErroPensar::ChaveInvalida {
-            nome: nome_chave.to_string(),
-            motivo: "é um token de assinatura do Claude, não uma chave de API; assinatura fica para outra fatia".into(),
-        });
+    })
+}
+
+/// As reservas `{nome}_2` .. `{nome}_9` do provedor (F56.9), na ordem: só as achadas, sem
+/// repetir a principal nem entre si.
+fn chaves_reserva(
+    cfg: &Config,
+    provedor: &Provedor,
+    principal: &chaves::Segredo,
+    ambiente: &(dyn Fn(&str) -> Option<String> + Sync),
+    cofre: &(dyn Fn(&str) -> Option<String> + Sync),
+) -> Vec<chaves::Segredo> {
+    let Some(nome_chave) = provedor.nome_chave.as_deref() else {
+        return Vec::new();
+    };
+    let mut reservas: Vec<chaves::Segredo> = Vec::new();
+    for i in 2..=rodizio::MAX_CHAVES {
+        let nome = rodizio::nome_extra(nome_chave, i);
+        let Ok(chave) = ler_chave_por_nome(cfg, &nome, ambiente, cofre) else {
+            continue;
+        };
+        if !chave.vazio() && chave != *principal && !reservas.contains(&chave) {
+            reservas.push(chave);
+        }
     }
-    Ok(chave)
+    reservas
 }
 
 /// Um provedor como aparece na lista: a ficha + se a chave está pronta para uso.
@@ -478,13 +514,15 @@ pub async fn perguntar(
 }
 
 /// Um bot pronto para conversar: ficha do provedor, modelo e chave já resolvidos.
-/// O `Debug` não mostra a chave.
+/// O `Debug` não mostra a chave. `chaves_extra` traz as reservas `{nome}_2` .. `{nome}_9`
+/// na ordem, só as que foram achadas.
 #[derive(Debug, Clone)]
 pub struct BotPronto {
     pub bot: bots::Bot,
     pub provedor: Provedor,
     pub modelo: String,
     pub chave: chaves::Segredo,
+    pub chaves_extra: Vec<chaves::Segredo>,
     pub tempo_limite: Duration,
 }
 
@@ -521,11 +559,13 @@ pub fn preparar_com_cofre(
     let provedor = provedor.clone();
     conferir_agente_ligado(&bot.nome, &provedor, ambiente)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
+    let chaves_extra = chaves_reserva(cfg, &provedor, &chave, ambiente, cofre);
     Ok(BotPronto {
         bot,
         provedor,
         modelo,
         chave,
+        chaves_extra,
         tempo_limite: cfg.tempo_limite,
     })
 }
@@ -558,11 +598,13 @@ pub fn preparar_alvo_com_cofre(
     let provedor = provedor.clone();
     conferir_agente_ligado(&base.bot.nome, &provedor, ambiente)?;
     let chave = chave_do_provedor(cfg, &provedor, ambiente, cofre)?;
+    let chaves_extra = chaves_reserva(cfg, &provedor, &chave, ambiente, cofre);
     Ok(BotPronto {
         bot: base.bot.clone(),
         provedor,
         modelo,
         chave,
+        chaves_extra,
         tempo_limite: base.tempo_limite,
     })
 }

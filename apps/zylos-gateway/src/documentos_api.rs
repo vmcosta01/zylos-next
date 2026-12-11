@@ -32,7 +32,7 @@ use crate::execucoes_api::{problema_simples, ExecucoesState};
 use crate::identidade::Identidade;
 
 /// O maior documento aceito pela API (depois de decodificar).
-const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
+pub(crate) const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
 /// Quantas páginas de um rastreamento entram de uma vez.
 const MAX_PAGINAS: usize = 5000;
 
@@ -70,13 +70,7 @@ impl Documentos {
 
     /// A pasta do índice de um tenant.
     pub fn pasta_do_tenant(&self, tenant: &str) -> PathBuf {
-        if tenant == zylos_agente::TENANT_LOCAL {
-            self.pasta.clone()
-        } else {
-            self.pasta
-                .join(".tenants")
-                .join(crate::identidade::pasta_do_tenant(tenant))
-        }
+        crate::identidade::raiz_do_tenant(&self.pasta, tenant)
     }
 
     /// O índice do tenant (aberto na primeira vez).

@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-911 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+963 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 67 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 6, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 579 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 631 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (32)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (103)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (321)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (373)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (52)
 - [Outros documentos](#outros-documentos) (18)
@@ -126,7 +126,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F28)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F52)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -801,6 +801,17 @@ Engenharia reversa e comparação com os concorrentes.
 - [topoteretes/cognee-rs — relatório espectro](reverse-engineering/catalogo/topoteretes__cognee-rs-report.md) · `docs/reverse-engineering/catalogo/topoteretes__cognee-rs-report.md`
 - [triggerdotdev/trigger.dev — relatório espectro](reverse-engineering/catalogo/triggerdotdev__trigger.dev-report.md) · `docs/reverse-engineering/catalogo/triggerdotdev__trigger.dev-report.md`
 - [zjunlp/lightrsi (TokenPilot) — relatório espectro](reverse-engineering/catalogo/zjunlp__lightrsi-report.md) · `docs/reverse-engineering/catalogo/zjunlp__lightrsi-report.md`
+- [AppAgent](reverse-engineering/celular/AppAgent.md) · `docs/reverse-engineering/celular/AppAgent.md`
+- [MobileAgent](reverse-engineering/celular/MobileAgent.md) · `docs/reverse-engineering/celular/MobileAgent.md`
+- [Open-AutoGLM](reverse-engineering/celular/Open-AutoGLM.md) · `docs/reverse-engineering/celular/Open-AutoGLM.md`
+- [android_world](reverse-engineering/celular/android_world.md) · `docs/reverse-engineering/celular/android_world.md`
+- [Comparativo dos agentes de celular (2026-12-11)](reverse-engineering/celular/comparativo-agentes-celular-2026-12-11.md) · `docs/reverse-engineering/celular/comparativo-agentes-celular-2026-12-11.md`
+- [midscene](reverse-engineering/celular/midscene.md) · `docs/reverse-engineering/celular/midscene.md`
+- [mobile-mcp](reverse-engineering/celular/mobile-mcp.md) · `docs/reverse-engineering/celular/mobile-mcp.md`
+- [mobile-use](reverse-engineering/celular/mobile-use.md) · `docs/reverse-engineering/celular/mobile-use.md`
+- [mobilerun-portal](reverse-engineering/celular/mobilerun-portal.md) · `docs/reverse-engineering/celular/mobilerun-portal.md`
+- [mobilerun](reverse-engineering/celular/mobilerun.md) · `docs/reverse-engineering/celular/mobilerun.md`
+- [phone-use](reverse-engineering/celular/phone-use.md) · `docs/reverse-engineering/celular/phone-use.md`
 - [Relatório de engenharia reversa por leitura: anthropics/claude-code-action](reverse-engineering/claude-code-action-report.md) · `docs/reverse-engineering/claude-code-action-report.md`
 - [O que o Claude Code faz e o zylos ainda não faz (2026-12-03)](reverse-engineering/claude-code-paridade-2026-12-03.md) · `docs/reverse-engineering/claude-code-paridade-2026-12-03.md`
 - [Relatório de engenharia reversa por leitura: nyldn/claude-octopus](reverse-engineering/claude-octopus-report.md) · `docs/reverse-engineering/claude-octopus-report.md`
@@ -834,6 +845,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [goose / oi-kit: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/goose-report.md) · `docs/reverse-engineering/goose-report.md`
 - [graphify: relatório factual de engenharia reversa](reverse-engineering/graphify-report.md) · `docs/reverse-engineering/graphify-report.md`
 - [grok-build: descrição factual](reverse-engineering/grok-build-report.md) · `docs/reverse-engineering/grok-build-report.md`
+- [Ideias do gstack e do pstack para o zylos (proposta F54, 2026-12-11)](reverse-engineering/gstack-pstack-2026-12-11.md) · `docs/reverse-engineering/gstack-pstack-2026-12-11.md`
 - [PDFs 5 e 6: o que serve para o zylos (2026-12-10)](reverse-engineering/guias-claude-novidades-2026-12-10.md) · `docs/reverse-engineering/guias-claude-novidades-2026-12-10.md`
 - [Engenharia Reversa: Hallmark v2.0.0](reverse-engineering/hallmark-report.md) · `docs/reverse-engineering/hallmark-report.md`
 - [harness2 — relatório de engenharia reversa](reverse-engineering/harness2-report.md) · `docs/reverse-engineering/harness2-report.md`
@@ -841,6 +853,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Hermes Agent: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-agent-report.md) · `docs/reverse-engineering/hermes-agent-report.md`
 - [hermes-mobile: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/hermes-mobile-report.md) · `docs/reverse-engineering/hermes-mobile-report.md`
 - [icm-architect (RinDig): o que é e o que o zylos deve aproveitar](reverse-engineering/icm-architect-2026-12-09.md) · `docs/reverse-engineering/icm-architect-2026-12-09.md`
+- [Integrações com Google, Meta e Telegram — o que existe e o que o zylos deve construir](reverse-engineering/integracoes-google-meta-telegram-2026-12-11.md) · `docs/reverse-engineering/integracoes-google-meta-telegram-2026-12-11.md`
 - [Relatório de engenharia reversa por leitura: 1jehuang/jcode](reverse-engineering/jcode-report.md) · `docs/reverse-engineering/jcode-report.md`
 - [Engenharia Reversa: LangChain Docs (langchain-ai/docs)](reverse-engineering/langchain-docs-report.md) · `docs/reverse-engineering/langchain-docs-report.md`
 - [Engenharia Reversa: LangChainJS](reverse-engineering/langchainjs-report.md) · `docs/reverse-engineering/langchainjs-report.md`
@@ -904,6 +917,45 @@ Engenharia reversa e comparação com os concorrentes.
 - [Raven: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/raven-report.md) · `docs/reverse-engineering/raven-report.md`
 - [Relatório por leitura: rerun-build/rerun (rodada de 2026-12-02)](reverse-engineering/rerun-build-report.md) · `docs/reverse-engineering/rerun-build-report.md`
 - [Rodada de análise de 2026-12-03: comparação com o zylos e proposta F38](reverse-engineering/rodada-2026-12-03.md) · `docs/reverse-engineering/rodada-2026-12-03.md`
+- [Ideias de 40 repositórios para o zylos (proposta F56, 2026-12-11)](reverse-engineering/rodada-40-repos-2026-12-11.md) · `docs/reverse-engineering/rodada-40-repos-2026-12-11.md`
+- [01-StartupHakk_OpenMonoAgent.ai.md](reverse-engineering/rodada-40-repos/01-StartupHakk_OpenMonoAgent.ai.md) · `docs/reverse-engineering/rodada-40-repos/01-StartupHakk_OpenMonoAgent.ai.md`
+- [02-agent-infra_sandbox.md](reverse-engineering/rodada-40-repos/02-agent-infra_sandbox.md) · `docs/reverse-engineering/rodada-40-repos/02-agent-infra_sandbox.md`
+- [03-zed-industries_gpui.md](reverse-engineering/rodada-40-repos/03-zed-industries_gpui.md) · `docs/reverse-engineering/rodada-40-repos/03-zed-industries_gpui.md`
+- [04-vercel-labs_ui.md](reverse-engineering/rodada-40-repos/04-vercel-labs_ui.md) · `docs/reverse-engineering/rodada-40-repos/04-vercel-labs_ui.md`
+- [05-langbot-app_langbot.md](reverse-engineering/rodada-40-repos/05-langbot-app_langbot.md) · `docs/reverse-engineering/rodada-40-repos/05-langbot-app_langbot.md`
+- [06-Dpro-at_Girru.md](reverse-engineering/rodada-40-repos/06-Dpro-at_Girru.md) · `docs/reverse-engineering/rodada-40-repos/06-Dpro-at_Girru.md`
+- [07-agentverse-os_AgentVerse-OS.md](reverse-engineering/rodada-40-repos/07-agentverse-os_AgentVerse-OS.md) · `docs/reverse-engineering/rodada-40-repos/07-agentverse-os_AgentVerse-OS.md`
+- [08-citrolabs_ego-lite.md](reverse-engineering/rodada-40-repos/08-citrolabs_ego-lite.md) · `docs/reverse-engineering/rodada-40-repos/08-citrolabs_ego-lite.md`
+- [09-kalil0321_reverse-api-engineer.md](reverse-engineering/rodada-40-repos/09-kalil0321_reverse-api-engineer.md) · `docs/reverse-engineering/rodada-40-repos/09-kalil0321_reverse-api-engineer.md`
+- [10-andrew-babo_muse4ai.md](reverse-engineering/rodada-40-repos/10-andrew-babo_muse4ai.md) · `docs/reverse-engineering/rodada-40-repos/10-andrew-babo_muse4ai.md`
+- [11-Fission-AI_openspec.md](reverse-engineering/rodada-40-repos/11-Fission-AI_openspec.md) · `docs/reverse-engineering/rodada-40-repos/11-Fission-AI_openspec.md`
+- [12-scoutapp_corral.md](reverse-engineering/rodada-40-repos/12-scoutapp_corral.md) · `docs/reverse-engineering/rodada-40-repos/12-scoutapp_corral.md`
+- [13-keyuraghao_corral.md](reverse-engineering/rodada-40-repos/13-keyuraghao_corral.md) · `docs/reverse-engineering/rodada-40-repos/13-keyuraghao_corral.md`
+- [14-walidboulanouar_loop-engineering.md](reverse-engineering/rodada-40-repos/14-walidboulanouar_loop-engineering.md) · `docs/reverse-engineering/rodada-40-repos/14-walidboulanouar_loop-engineering.md`
+- [15-lamalab-org_corral.md](reverse-engineering/rodada-40-repos/15-lamalab-org_corral.md) · `docs/reverse-engineering/rodada-40-repos/15-lamalab-org_corral.md`
+- [16-hnet-hnetgpt-hcli.md](reverse-engineering/rodada-40-repos/16-hnet-hnetgpt-hcli.md) · `docs/reverse-engineering/rodada-40-repos/16-hnet-hnetgpt-hcli.md`
+- [17-agentscope-ai_QwenPaw.md](reverse-engineering/rodada-40-repos/17-agentscope-ai_QwenPaw.md) · `docs/reverse-engineering/rodada-40-repos/17-agentscope-ai_QwenPaw.md`
+- [18-only-cli_oc.md](reverse-engineering/rodada-40-repos/18-only-cli_oc.md) · `docs/reverse-engineering/rodada-40-repos/18-only-cli_oc.md`
+- [19-voltagent_voltagent.md](reverse-engineering/rodada-40-repos/19-voltagent_voltagent.md) · `docs/reverse-engineering/rodada-40-repos/19-voltagent_voltagent.md`
+- [20-NVlabs_nanolize.md](reverse-engineering/rodada-40-repos/20-NVlabs_nanolize.md) · `docs/reverse-engineering/rodada-40-repos/20-NVlabs_nanolize.md`
+- [21-trailhq_Trail-Code.md](reverse-engineering/rodada-40-repos/21-trailhq_Trail-Code.md) · `docs/reverse-engineering/rodada-40-repos/21-trailhq_Trail-Code.md`
+- [22-microsoft_FreeHand.md](reverse-engineering/rodada-40-repos/22-microsoft_FreeHand.md) · `docs/reverse-engineering/rodada-40-repos/22-microsoft_FreeHand.md`
+- [23-spencermarx_open-code-review.md](reverse-engineering/rodada-40-repos/23-spencermarx_open-code-review.md) · `docs/reverse-engineering/rodada-40-repos/23-spencermarx_open-code-review.md`
+- [24-alibaba_open-code-review.md](reverse-engineering/rodada-40-repos/24-alibaba_open-code-review.md) · `docs/reverse-engineering/rodada-40-repos/24-alibaba_open-code-review.md`
+- [25-crmne_zapfast.md](reverse-engineering/rodada-40-repos/25-crmne_zapfast.md) · `docs/reverse-engineering/rodada-40-repos/25-crmne_zapfast.md`
+- [26-openvetta_open-vetta.md](reverse-engineering/rodada-40-repos/26-openvetta_open-vetta.md) · `docs/reverse-engineering/rodada-40-repos/26-openvetta_open-vetta.md`
+- [27-croffasia_itsaplan.md](reverse-engineering/rodada-40-repos/27-croffasia_itsaplan.md) · `docs/reverse-engineering/rodada-40-repos/27-croffasia_itsaplan.md`
+- [28-bingreeky_JIT.md](reverse-engineering/rodada-40-repos/28-bingreeky_JIT.md) · `docs/reverse-engineering/rodada-40-repos/28-bingreeky_JIT.md`
+- [29-N1nEmAn_sapper-v2.md](reverse-engineering/rodada-40-repos/29-N1nEmAn_sapper-v2.md) · `docs/reverse-engineering/rodada-40-repos/29-N1nEmAn_sapper-v2.md`
+- [30-PawanOsman_OpenCursor.md](reverse-engineering/rodada-40-repos/30-PawanOsman_OpenCursor.md) · `docs/reverse-engineering/rodada-40-repos/30-PawanOsman_OpenCursor.md`
+- [31-KevRojo_Dulus.md](reverse-engineering/rodada-40-repos/31-KevRojo_Dulus.md) · `docs/reverse-engineering/rodada-40-repos/31-KevRojo_Dulus.md`
+- [32-asymptote-labs_agent-beacon.md](reverse-engineering/rodada-40-repos/32-asymptote-labs_agent-beacon.md) · `docs/reverse-engineering/rodada-40-repos/32-asymptote-labs_agent-beacon.md`
+- [33-joacod_self-context.md](reverse-engineering/rodada-40-repos/33-joacod_self-context.md) · `docs/reverse-engineering/rodada-40-repos/33-joacod_self-context.md`
+- [34-XMUDeepLIT_Self-Context.md](reverse-engineering/rodada-40-repos/34-XMUDeepLIT_Self-Context.md) · `docs/reverse-engineering/rodada-40-repos/34-XMUDeepLIT_Self-Context.md`
+- [35-Agoragentic_agoragentic-desktop.md](reverse-engineering/rodada-40-repos/35-Agoragentic_agoragentic-desktop.md) · `docs/reverse-engineering/rodada-40-repos/35-Agoragentic_agoragentic-desktop.md`
+- [36-ai-openshell_openshell.md](reverse-engineering/rodada-40-repos/36-ai-openshell_openshell.md) · `docs/reverse-engineering/rodada-40-repos/36-ai-openshell_openshell.md`
+- [37-joshbotz_contextOS-personal.md](reverse-engineering/rodada-40-repos/37-joshbotz_contextOS-personal.md) · `docs/reverse-engineering/rodada-40-repos/37-joshbotz_contextOS-personal.md`
+- [38-cosmicstack-labs_mercury-agent-skills.md](reverse-engineering/rodada-40-repos/38-cosmicstack-labs_mercury-agent-skills.md) · `docs/reverse-engineering/rodada-40-repos/38-cosmicstack-labs_mercury-agent-skills.md`
 - [Rodada de repositórios urgentes e novos concorrentes (02/12/2026)](reverse-engineering/rodada-urgentes-2026-12-02.md) · `docs/reverse-engineering/rodada-urgentes-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: google-research/rrsi](reverse-engineering/rrsi-report.md) · `docs/reverse-engineering/rrsi-report.md`
 - [ruflo: relatório factual de engenharia reversa](reverse-engineering/ruflo-report.md) · `docs/reverse-engineering/ruflo-report.md`

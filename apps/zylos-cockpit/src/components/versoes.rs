@@ -25,9 +25,10 @@ pub fn historico_ate(msgs: &[ChatMessage], ate: usize) -> Vec<serde_json::Value>
         .take(ate.min(msgs.len()))
         .filter(|m| matches!(m.role, MessageRole::User | MessageRole::Bot))
         .map(|m| {
+            use zylos_contrato::historico::{PAPEL_ASSISTENTE, PAPEL_USUARIO};
             let papel = match m.role {
-                MessageRole::User => "usuario",
-                _ => "assistente",
+                MessageRole::User => PAPEL_USUARIO,
+                _ => PAPEL_ASSISTENTE,
             };
             serde_json::json!({ "papel": papel, "texto": m.content })
         })

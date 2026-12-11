@@ -402,7 +402,7 @@ async fn conselho_multiprovedor_com_quorum() {
     );
 
     // Provedor sem cota fica de fora antes de gastar um pedido: sobra um provedor só.
-    zylos_agente::cerebro::marcar_sem_cota(
+    zylos_agente::cerebro::capacidades().marcar_sem_cota(
         "falso2",
         std::time::SystemTime::now() + Duration::from_secs(600),
     );

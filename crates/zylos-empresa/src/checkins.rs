@@ -19,6 +19,8 @@
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::Situacao as EstadoTarefa;
+
 /// Intervalo mínimo entre dois check-ins.
 pub const INTERVALO_MINIMO_H: i64 = 20;
 /// Pedido ao humano parado há mais que isso pede check-in imediato.
@@ -118,6 +120,114 @@ pub fn texto(projeto: &str, c: &Checkin, s: &Situacao) -> Option<String> {
         Checkin::Imediato { motivo } => Some(format!(
             "Projeto {projeto} precisa de você: {motivo}. ({base})"
         )),
+    }
+}
+
+/// O que o relogio guarda por projeto em `checkins.json`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EstadoCheckins {
+    #[serde(default)]
+    pub primeiro_visto: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub ultimo: Option<DateTime<Utc>>,
+}
+
+/// Tenta ler uma data em RFC 3339; texto invalido e ignorado.
+fn ler_data(texto: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(texto)
+        .ok()
+        .map(|d| d.with_timezone(&Utc))
+}
+
+/// Monta a situacao do projeto a partir do estado salvo, chat, tarefas e cartoes.
+pub fn situacao_do_projeto(
+    estado: &EstadoCheckins,
+    chat: &[crate::projeto::Mensagem],
+    tarefas: &[crate::Tarefa],
+    cartoes: &[crate::projeto::Cartao],
+    agora: DateTime<Utc>,
+) -> Situacao {
+    // criado_em = menor entre primeiro_visto, menor data do chat e menor criada_em das tarefas
+    let mut datas_criacao: Vec<DateTime<Utc>> = Vec::new();
+    if let Some(pv) = estado.primeiro_visto {
+        datas_criacao.push(pv);
+    }
+    if let Some(d) = chat.iter().filter_map(|m| ler_data(&m.em)).min() {
+        datas_criacao.push(d);
+    }
+    for t in tarefas {
+        if let Some(d) = ler_data(&t.criada_em) {
+            datas_criacao.push(d);
+        }
+    }
+    let criado_em = datas_criacao.into_iter().min().unwrap_or(agora);
+
+    // ultimo_checkin = estado.ultimo ou, se nunca houve, Some(criado_em)
+    let ultimo_checkin = estado.ultimo.or(Some(criado_em));
+
+    // ultima_atividade = maior entre maior data do chat, maior atualizada_em das tarefas e criado_em
+    let mut datas_atividade: Vec<DateTime<Utc>> = vec![criado_em];
+    if let Some(d) = chat.iter().filter_map(|m| ler_data(&m.em)).max() {
+        datas_atividade.push(d);
+    }
+    for t in tarefas {
+        if let Some(d) = ler_data(&t.atualizada_em) {
+            datas_atividade.push(d);
+        }
+    }
+    let ultima_atividade = datas_atividade.into_iter().max().unwrap_or(criado_em);
+
+    // falhas_novas = tarefas Falhou com atualizada_em depois de ultimo_checkin
+    let falhas_novas: u32 = tarefas
+        .iter()
+        .filter(|t| t.situacao == EstadoTarefa::Falhou)
+        .filter(|t| {
+            ler_data(&t.atualizada_em)
+                .zip(ultimo_checkin)
+                .is_some_and(|(d, uc)| d > uc)
+        })
+        .count()
+        .try_into()
+        .unwrap_or(u32::MAX);
+
+    // pendencia_mais_antiga = menor entre criado_em dos cartoes abertos e atualizada_em das tarefas Aguardando
+    let mut pendencias: Vec<DateTime<Utc>> = Vec::new();
+    for c in cartoes {
+        if c.aberto() {
+            if let Some(d) = ler_data(&c.criado_em) {
+                pendencias.push(d);
+            }
+        }
+    }
+    for t in tarefas {
+        if t.situacao == EstadoTarefa::Aguardando {
+            if let Some(d) = ler_data(&t.atualizada_em) {
+                pendencias.push(d);
+            }
+        }
+    }
+    let pendencia_mais_antiga = pendencias.into_iter().min();
+
+    // tarefas_abertas = Aberta, Fazendo ou Aguardando
+    let tarefas_abertas: u32 = tarefas
+        .iter()
+        .filter(|t| {
+            matches!(
+                t.situacao,
+                EstadoTarefa::Aberta | EstadoTarefa::Fazendo | EstadoTarefa::Aguardando
+            )
+        })
+        .count()
+        .try_into()
+        .unwrap_or(u32::MAX);
+
+    Situacao {
+        criado_em,
+        ultima_atividade,
+        ultimo_checkin,
+        falhas_novas,
+        pendencia_mais_antiga,
+        tarefas_abertas,
     }
 }
 
@@ -234,5 +344,170 @@ mod testes {
         for par in enviados.windows(2) {
             assert!(par[1] - par[0] >= Duration::hours(INTERVALO_MINIMO_H));
         }
+    }
+
+    #[test]
+    fn situacao_monta_a_partir_do_chat_tarefas_e_cartoes() {
+        let agora = h(20);
+        let estado_vazio = EstadoCheckins {
+            primeiro_visto: None,
+            ultimo: None,
+        };
+        let s = situacao_do_projeto(&estado_vazio, &[], &[], &[], agora);
+        assert_eq!(s.criado_em, agora);
+        assert_eq!(s.ultimo_checkin, Some(agora));
+        assert_eq!(s.falhas_novas, 0);
+        assert_eq!(s.pendencia_mais_antiga, None);
+        assert_eq!(s.tarefas_abertas, 0);
+        assert_eq!(s.ultima_atividade, agora);
+        assert_eq!(decidir(&s, agora), Checkin::Nenhum);
+
+        let estado_primeiro = EstadoCheckins {
+            primeiro_visto: Some(h(15)),
+            ultimo: Some(h(10)),
+        };
+        let msg: crate::projeto::Mensagem = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "autor": {"tipo": "coordenador"},
+            "texto": "ola",
+            "em": h(5).to_rfc3339()
+        }))
+        .unwrap();
+        let s = situacao_do_projeto(
+            &estado_primeiro,
+            std::slice::from_ref(&msg),
+            &[],
+            &[],
+            agora,
+        );
+        assert_eq!(s.criado_em, h(5));
+
+        let tarefa_falhou_antiga: crate::Tarefa = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "titulo": "falha antiga",
+            "cargo": "dev",
+            "situacao": "falhou",
+            "criada_em": h(2).to_rfc3339(),
+            "atualizada_em": h(8).to_rfc3339()
+        }))
+        .unwrap();
+        let tarefa_falhou_nova: crate::Tarefa = serde_json::from_value(serde_json::json!({
+            "id": 2,
+            "titulo": "falha nova",
+            "cargo": "dev",
+            "situacao": "falhou",
+            "criada_em": h(3).to_rfc3339(),
+            "atualizada_em": h(12).to_rfc3339()
+        }))
+        .unwrap();
+        let s = situacao_do_projeto(
+            &estado_primeiro,
+            std::slice::from_ref(&msg),
+            &[tarefa_falhou_antiga, tarefa_falhou_nova],
+            &[],
+            agora,
+        );
+        assert_eq!(s.falhas_novas, 1);
+
+        let cartao_escolhido: crate::projeto::Cartao = serde_json::from_value(serde_json::json!({
+            "id": 1,
+            "pergunta": "ja escolhido?",
+            "opcoes": [{"rotulo": "sim", "consequencia": "ok"}],
+            "recomendada": 0,
+            "criado_em": h(1).to_rfc3339(),
+            "escolha": {"opcao": 0, "por": "p", "em": h(2).to_rfc3339()}
+        }))
+        .unwrap();
+        let cartao_aberto: crate::projeto::Cartao = serde_json::from_value(serde_json::json!({
+            "id": 2,
+            "pergunta": "pendente?",
+            "opcoes": [{"rotulo": "nao", "consequencia": "espera"}],
+            "recomendada": 0,
+            "criado_em": h(10).to_rfc3339()
+        }))
+        .unwrap();
+        let tarefa_aguardando: crate::Tarefa = serde_json::from_value(serde_json::json!({
+            "id": 3,
+            "titulo": "aguardando algo",
+            "cargo": "dev",
+            "situacao": "aguardando",
+            "criada_em": h(4).to_rfc3339(),
+            "atualizada_em": h(5).to_rfc3339()
+        }))
+        .unwrap();
+        let s = situacao_do_projeto(
+            &estado_primeiro,
+            std::slice::from_ref(&msg),
+            std::slice::from_ref(&tarefa_aguardando),
+            &[cartao_escolhido, cartao_aberto],
+            agora,
+        );
+        assert_eq!(s.pendencia_mais_antiga, Some(h(5)));
+
+        let tarefa_aberta: crate::Tarefa = serde_json::from_value(serde_json::json!({
+            "id": 4,
+            "titulo": "aberta",
+            "cargo": "dev",
+            "situacao": "aberta",
+            "criada_em": h(6).to_rfc3339(),
+            "atualizada_em": h(6).to_rfc3339()
+        }))
+        .unwrap();
+        let tarefa_fazendo: crate::Tarefa = serde_json::from_value(serde_json::json!({
+            "id": 5,
+            "titulo": "fazendo",
+            "cargo": "dev",
+            "situacao": "fazendo",
+            "criada_em": h(7).to_rfc3339(),
+            "atualizada_em": h(7).to_rfc3339()
+        }))
+        .unwrap();
+        let tarefa_feita: crate::Tarefa = serde_json::from_value(serde_json::json!({
+            "id": 6,
+            "titulo": "feita",
+            "cargo": "dev",
+            "situacao": "feita",
+            "criada_em": h(8).to_rfc3339(),
+            "atualizada_em": h(9).to_rfc3339()
+        }))
+        .unwrap();
+        let s = situacao_do_projeto(
+            &estado_primeiro,
+            std::slice::from_ref(&msg),
+            &[
+                tarefa_aberta,
+                tarefa_fazendo,
+                tarefa_aguardando.clone(),
+                tarefa_feita,
+            ],
+            &[],
+            agora,
+        );
+        assert_eq!(s.tarefas_abertas, 3);
+
+        let msg_recente: crate::projeto::Mensagem = serde_json::from_value(serde_json::json!({
+            "id": 2,
+            "autor": {"tipo": "coordenador"},
+            "texto": "tarde",
+            "em": h(18).to_rfc3339()
+        }))
+        .unwrap();
+        let tarefa_recente: crate::Tarefa = serde_json::from_value(serde_json::json!({
+            "id": 7,
+            "titulo": "atualizada tarde",
+            "cargo": "dev",
+            "situacao": "aberta",
+            "criada_em": h(1).to_rfc3339(),
+            "atualizada_em": h(19).to_rfc3339()
+        }))
+        .unwrap();
+        let s = situacao_do_projeto(
+            &estado_primeiro,
+            &[msg, msg_recente],
+            &[tarefa_recente],
+            &[],
+            agora,
+        );
+        assert_eq!(s.ultima_atividade, h(19));
     }
 }

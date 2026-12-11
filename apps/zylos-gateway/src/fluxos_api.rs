@@ -69,9 +69,6 @@ pub struct Fluxos {
     gravando: Arc<Mutex<()>>,
 }
 
-/// Pasta dos tenants que não são o local.
-const PASTA_TENANTS: &str = ".tenants";
-
 /// Pasta dos fluxos: `ZYLOS_FLUXOS_DIR`, senão `~/.zylos/fluxos`.
 pub fn pasta_do_ambiente() -> PathBuf {
     crate::bots_api::ambiente("ZYLOS_FLUXOS_DIR")
@@ -113,10 +110,7 @@ impl Fluxos {
         let mut f = self.clone();
         f.tenant = tenant.to_string();
         if tenant != zylos_agente::TENANT_LOCAL {
-            f.dir = self
-                .dir
-                .join(PASTA_TENANTS)
-                .join(crate::identidade::pasta_do_tenant(tenant));
+            f.dir = crate::identidade::raiz_do_tenant(&self.dir, tenant);
             // O nome do tenant fica na pasta para a agenda saber de quem ela é.
             if !f.dir.join("tenant").is_file() && std::fs::create_dir_all(&f.dir).is_ok() {
                 let _ = std::fs::write(f.dir.join("tenant"), tenant);
@@ -140,7 +134,7 @@ impl Fluxos {
     /// A visão de cada tenant que tem fluxos (o local sempre), para a agenda e gatilhos.
     pub(crate) fn todos_os_tenants(&self) -> Vec<Fluxos> {
         let mut v = vec![self.clone()];
-        let outros = std::fs::read_dir(self.dir.join(PASTA_TENANTS))
+        let outros = std::fs::read_dir(self.dir.join(crate::identidade::PASTA_TENANTS))
             .into_iter()
             .flatten()
             .flatten()

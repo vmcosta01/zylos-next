@@ -442,6 +442,26 @@ com saldo aprovado por uma pessoa:
 - o custo entra no `gasto.custo_usd` da execução (e no `max_custo_usd`), separado em
   `gasto.custo_ferramentas_usd`; o histórico fica em `gasto_aprovado`.
 
+Você também pode marcar uma ferramenta como paga sem mexer no código. Existem duas formas.
+
+No arquivo `bot.toml`, use a seção `[aprovacao.custos]`. O valor é em dólares por chamada e vence o custo que a ferramenta declara. Use `0` para deixar grátis uma ferramenta que se declara paga.
+
+```toml
+[aprovacao.custos]
+"web.buscar" = 0.005
+```
+
+No arquivo `mcp.toml`, dentro de um `[[servidor]]`, defina `custo_por_chamada_usd` para aplicar o mesmo valor a todas as ferramentas daquele servidor. Para definir por ferramenta, use `[servidor.custos]` com o nome exato que o servidor anuncia. Use `0` para deixar grátis.
+
+```toml
+[[servidor]]
+nome = "web"
+custo_por_chamada_usd = 0.01
+
+[servidor.custos]
+buscar = 0.005
+```
+
 ### Recibos de ferramenta (F35.1)
 
 O gateway assina cada resultado de ferramenta com HMAC-SHA256, com uma chave só daquela
@@ -695,6 +715,30 @@ Cada vez que uma dessas duas regras (o juiz de objetivo ou a verificação antes
 Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Com isso, `zylos_agente::assinaturas::detectar` acha as assinaturas de falha de uma execução sem chamar modelo: a mesma chamada repetida em seguida, erros seguidos, o mesmo erro várias vezes (números e caminhos viram `#`), os mesmos argumentos repetidos fora de sequência e oscilação entre duas chamadas. `GET /api/v1/custos` traz as 10 assinaturas mais frequentes (`assinaturas`, com exemplos de execuções), para o laço de evolução escolher o que corrigir pelo que mais se repete. No laço, a cada 3 erros de ferramenta seguidos o modelo recebe um aviso para mudar de abordagem.
 
 `GET /api/v1/execucoes/:id/trajetoria?desde=&ate=&tipo=&ferramenta=&so_erros=&limite=` devolve a trajetória crua por fatia: passos com o detalhe inteiro e o texto do resultado de cada ferramenta (até 4.000 caracteres, com chaves, tokens e documentos pessoais mascarados), `proximo` para a fatia seguinte e as assinaturas da execução. É o acesso do otimizador ao que aconteceu, não só à pontuação.
+
+### Reforços do laço (F56.16)
+
+- **ID inventado:** 4 chamadas com erro de "não existe/não encontrado" na mesma execução
+  encerram o turno com uma resposta honesta (`motivo_fim = ids_inventados`), em vez de o
+  modelo continuar chutando identificadores. O aviso de mudar de abordagem (F40.1) vem antes,
+  aos 3 erros seguidos.
+- **Busca sem fato novo:** voltas só de leitura (`Leitura` ou `Rede`) cujo resultado já foi
+  visto (espaços não contam) avisam na 2ª seguida e encerram na 4ª (`sem_progresso`). Uma
+  volta que escreve zera a conta.
+- **Resultado compacto:** um resultado JSON com lista de mais de 30 itens volta compactado
+  (CCR, `contexto.recuperar` traz o resto) mesmo abaixo do limite normal de tamanho.
+- **Humano assumiu:** quando você assume a tela de um bot (`POST
+  /api/v1/computer-view/sessions/:id/control`), a próxima chamada dele que mexe na tela
+  (`navegador.*`, `computador.*`, `tela.*`) não roda: o turno para (`humano_assumiu`) e diz que
+  espera você devolver. A marca vence junto com a concessão.
+- **Só para a tela:** já existia: as ferramentas `interface.*` desenham formulários, tabelas e
+  gráficos no chat e o modelo recebe só um texto curto.
+- **Batimento x cron:** em `.zylos/gatilhos.toml`, `quando = { batimento = 30 }` (5 a 1440
+  minutos) junta todos os batimentos vencidos do mesmo bot num pedido só, uma rodada proativa
+  em lote; `horario` continua sendo o cron de hora exata.
+- **Código com estado:** `codigo.executar` com `"sessao": "analise"` guarda as variáveis entre
+  chamadas da mesma sessão (Python com pickle, módulos reimportados; JavaScript no Node com
+  JSON) em `.zylos/sessoes-codigo/`. Funções e classes definidas na célula não são guardadas.
 
 ## Execução durável
 

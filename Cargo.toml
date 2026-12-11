@@ -51,9 +51,11 @@ members = [
     "crates/zylos-pensar",
     "crates/zylos-prs",
     "crates/zylos-personalities",
+    "crates/zylos-contrato",
     "crates/zylos-rag",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
+    "crates/zylos-repo-armadilha",
     "crates/zylos-risco-comando",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
@@ -85,6 +87,7 @@ zylos-memory-sync = { path = "crates/zylos-memory-sync" }
 zylos-modelo-falso = { path = "crates/zylos-modelo-falso" }
 zylos-agent-shield = { path = "crates/zylos-agent-shield" }
 zylos-personalities = { path = "crates/zylos-personalities" }
+zylos-contrato = { path = "crates/zylos-contrato" }
 zylos-swarm-orchestrator = { path = "crates/zylos-swarm-orchestrator" }
 # Async runtime
 tokio = { version = "1.40", features = ["full"] }
@@ -157,6 +160,7 @@ zylos-a2a = { path = "crates/zylos-a2a" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-browser-persistent = { path = "crates/zylos-browser-persistent" }
 zylos-regressao = { path = "crates/zylos-regressao" }
+zylos-repo-armadilha = { path = "crates/zylos-repo-armadilha" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
 zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-mods = { path = "crates/zylos-mods" }

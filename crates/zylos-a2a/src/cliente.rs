@@ -145,16 +145,33 @@ impl ClienteA2a {
         &self.url
     }
 
-    fn post(&self, metodo: &str, params: Value) -> reqwest::RequestBuilder {
+    // Grava o recibo de saída antes do envio; bloqueia se não puder registrar.
+    fn recibo_egresso(url: &str, corpo: &[u8]) -> Result<(), ErroCliente> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::ProvedorIa, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: "provedor:a2a".into(),
+        };
+        recibo::registrar(&destino, corpo, consentimento)
+            .map_err(|b| ErroCliente::Rede(format!("saída bloqueada antes do envio: {b:?}")))?;
+        Ok(())
+    }
+
+    fn post(&self, metodo: &str, params: Value) -> Result<reqwest::RequestBuilder, ErroCliente> {
+        let corpo_json = json!({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params});
+        let bytes = serde_json::to_vec(&corpo_json)
+            .map_err(|e| ErroCliente::Protocolo(format!("falha ao serializar JSON: {e}")))?;
+        Self::recibo_egresso(&self.url, &bytes)?;
         let mut r = self
             .http
             .post(&self.url)
             .header("A2A-Version", VERSAO)
-            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": metodo, "params": params}));
+            .header("content-type", "application/json")
+            .body(bytes);
         if let Some(t) = &self.token {
             r = r.bearer_auth(t);
         }
-        r
+        Ok(r)
     }
 
     async fn chamar<T: DeserializeOwned>(
@@ -162,7 +179,11 @@ impl ClienteA2a {
         metodo: &str,
         params: Value,
     ) -> Result<T, ErroCliente> {
-        let r = self.post(metodo, params).timeout(self.tempo).send().await?;
+        let r = self
+            .post(metodo, params)?
+            .timeout(self.tempo)
+            .send()
+            .await?;
         let status = r.status();
         let v: Value = r.json().await.map_err(|e| {
             ErroCliente::Protocolo(format!("{metodo}: HTTP {status} sem JSON ({e})"))
@@ -204,7 +225,7 @@ impl ClienteA2a {
         aviso: impl FnMut(&ItemFluxo),
     ) -> Result<RespostaEnvio, ErroCliente> {
         let r = self
-            .post(metodos::ENVIAR_FLUXO, json!(pedido))
+            .post(metodos::ENVIAR_FLUXO, json!(pedido))?
             .header(reqwest::header::ACCEPT, "text/event-stream")
             .send()
             .await?;

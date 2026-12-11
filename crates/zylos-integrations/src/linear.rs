@@ -48,6 +48,18 @@ impl LinearAdapter {
         }
     }
 
+    /// Registra o recibo de saída antes de enviar dados da pessoa.
+    fn recibo_saida(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let destino = Destino::de_url(TipoDestino::Conector, url);
+        let consentimento = Consentimento::Configuracao {
+            chave: chave.to_string(),
+        };
+        recibo::registrar(&destino, corpo, consentimento)
+            .map(|_| ())
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+    }
+
     async fn graphql(
         &self,
         query: &str,
@@ -58,12 +70,28 @@ impl LinearAdapter {
             payload["variables"] = vars.clone();
         }
 
+        // Serializa o corpo para gravar o recibo com os bytes exatos que serão enviados
+        let body_bytes =
+            serde_json::to_vec(&payload).map_err(|e| IntegrationError::ProviderExecution {
+                provider: "linear".to_string(),
+                action: "graphql".to_string(),
+                detail: format!("falha ao serializar payload: {}", e),
+            })?;
+
+        Self::recibo_saida(&self.api_url, &body_bytes, "integracao:linear").map_err(|msg| {
+            IntegrationError::ProviderExecution {
+                provider: "linear".to_string(),
+                action: "graphql".to_string(),
+                detail: msg,
+            }
+        })?;
+
         let resp = self
             .client
             .post(&self.api_url)
             .header("Authorization", &self.token)
-            .header("Content-Type", "application/json")
-            .json(&payload)
+            .header("content-type", "application/json")
+            .body(body_bytes)
             .send()
             .await
             .map_err(|e| IntegrationError::ProviderExecution {

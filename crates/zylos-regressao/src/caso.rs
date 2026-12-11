@@ -99,6 +99,9 @@ pub struct SaidaGravada {
     /// A ferramenta deu erro (com esta mensagem).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub erro: bool,
+    /// Execução filha que a chamada abriu (`agente.delegar`), do passo da ferramenta.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub execucao_filha: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -156,6 +159,12 @@ pub fn caso_de_execucao(
     let mut chamadas: std::collections::HashMap<String, ChamadaFerramenta> = Default::default();
     let mut saidas = Vec::new();
     let mut nomes = std::collections::BTreeSet::new();
+    let filhas: std::collections::HashMap<String, String> = e
+        .passos
+        .iter()
+        .filter_map(|p| p.ferramenta())
+        .filter_map(|d| Some((d.id_chamada, d.execucao_filha?)))
+        .collect();
     for m in &e.mensagens[inicio..] {
         match m {
             Mensagem::Assistente {
@@ -183,6 +192,7 @@ pub fn caso_de_execucao(
                         argumentos: c.argumentos.clone(),
                         texto: texto(partes),
                         erro: *erro,
+                        execucao_filha: filhas.get(id_chamada).cloned(),
                     });
                 }
             }

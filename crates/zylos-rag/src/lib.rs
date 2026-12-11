@@ -207,10 +207,25 @@ impl Embeddings for Remoto {
         let mut out = Vec::with_capacity(textos.len());
         for lote in textos.chunks(self.lote.max(1)) {
             let url = format!("{}/embeddings", self.base.trim_end_matches('/'));
+            let corpo = serde_json::to_vec(&json!({"model": self.modelo, "input": lote}))
+                .map_err(|e| format!("embeddings: serializar: {e}"))?;
+            let destino = zylos_egress::recibo::Destino::de_url(
+                zylos_egress::recibo::TipoDestino::ProvedorIa,
+                &url,
+            );
+            zylos_egress::recibo::registrar(
+                &destino,
+                &corpo,
+                zylos_egress::recibo::Consentimento::Configuracao {
+                    chave: "provedor:embeddings".into(),
+                },
+            )
+            .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
             let mut r = self
                 .cliente
                 .post(&url)
-                .json(&json!({"model": self.modelo, "input": lote}));
+                .header("content-type", "application/json")
+                .body(corpo);
             if let Some(c) = &self.chave {
                 r = r.bearer_auth(c);
             }

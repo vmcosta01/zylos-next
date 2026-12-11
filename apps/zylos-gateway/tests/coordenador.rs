@@ -846,6 +846,70 @@ async fn cartao_vai_para_a_caixa_e_responder_la_ou_no_projeto_fecha_o_outro() {
 /// 32.7: o coordenador marca quando volta; a marca fica gravada no projeto e o relógio o
 /// acorda com o motivo. Sem bot, a volta falha, a pessoa fica sabendo e ele tenta de novo.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn relogio_manda_checkin_diario_uma_vez_e_respeita_o_intervalo() {
+    let (d, app, st) = montar_tudo(false).await;
+    criar(&app).await;
+
+    let agora = chrono::Utc::now();
+
+    // Primeira batida: projeto acabou de nascer, nao manda check-in.
+    zylos_gateway::coordenador::relogio(&st, agora).await;
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/chat?conversa=principal",
+        None,
+    )
+    .await;
+    let t = textos(&v);
+    assert!(
+        !t.iter().any(|m| m.contains("Check-in")),
+        "nao devia ter check-in ainda: {t:#?}"
+    );
+
+    // Depois de 21 h, manda o check-in diario.
+    zylos_gateway::coordenador::relogio(&st, agora + chrono::Duration::hours(21)).await;
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/chat?conversa=principal",
+        None,
+    )
+    .await;
+    let t = textos(&v);
+    let qtd = t.iter().filter(|m| m.contains("Check-in")).count();
+    assert_eq!(qtd, 1, "esperava 1 check-in, achei {qtd}: {t:#?}");
+    assert!(
+        t.iter()
+            .any(|m| m.contains("coordenador") && m.contains("Check-in diário do projeto site")),
+        "faltou mensagem do coordenador: {t:#?}"
+    );
+
+    // Depois de 22 h, nao manda outra (intervalo respeitado).
+    zylos_gateway::coordenador::relogio(&st, agora + chrono::Duration::hours(22)).await;
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/chat?conversa=principal",
+        None,
+    )
+    .await;
+    let t = textos(&v);
+    let qtd = t.iter().filter(|m| m.contains("Check-in")).count();
+    assert_eq!(qtd, 1, "esperava continuar 1 check-in, achei {qtd}: {t:#?}");
+
+    // O arquivo de estado existe e tem `ultimo`.
+    let caminho = d.path().join("empresas/site/checkins.json");
+    assert!(caminho.exists(), "checkins.json nao existe");
+    let estado: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&caminho).unwrap()).unwrap();
+    assert!(
+        estado["ultimo"].is_string(),
+        "faltou campo ultimo: {estado}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn acordar_em_fica_gravado_e_o_relogio_acorda_o_coordenador() {
     let (d, app, st) = montar_tudo(false).await;
     criar(&app).await;

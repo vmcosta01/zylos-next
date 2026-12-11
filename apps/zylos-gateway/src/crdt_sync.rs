@@ -63,8 +63,8 @@ use yrs::{ClientID, GetString, ReadTxn, StateVector, Transact, Update};
 use zylos_auth::crdt_persistence::{text_of_state, CrdtStore, TEXT_ROOT};
 use zylos_auth::TokenService;
 
-/// Tag do `Message::Custom` usado como ping/pong para medir latência.
-pub const PING_TAG: u8 = 100;
+/// Tag do `Message::Custom` usado como ping/pong para medir latência (a mesma do cockpit).
+pub use zylos_contrato::crdt::PING_TAG;
 /// Capacidade do canal broadcast por sala.
 const ROOM_CHANNEL_CAPACITY: usize = 1024;
 /// Após N updates pendentes no log, o servidor gera um snapshot (compactação).

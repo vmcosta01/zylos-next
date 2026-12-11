@@ -47,6 +47,7 @@ pub mod ganchos;
 pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
+pub mod humano;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
@@ -70,6 +71,7 @@ pub mod programa;
 pub mod programa_sob_demanda;
 pub mod rastro;
 pub mod recibos;
+pub mod reforcos;
 pub mod regras;
 mod resumo;
 pub mod retencao;
@@ -197,11 +199,6 @@ fn forca_escrita(e: Efeito) -> Option<u8> {
     }
 }
 
-/// Grupo da ferramenta: o primeiro segmento do nome (`arquivos` em `arquivos.escrever`).
-fn grupo(nome: &str) -> &str {
-    nome.split('.').next().unwrap_or(nome)
-}
-
 /// Uma regra `sempre` cobre `perfil` por ter o mesmo efeito (F32.2, bug do PC do Victor):
 /// `sempre = ["arquivos.escrever"]` também vale para `arquivos.editar_varios`, que grava o
 /// mesmo arquivo por outro caminho. Cobre as ferramentas do mesmo grupo cujo efeito escreve
@@ -210,10 +207,10 @@ pub fn sempre_por_efeito(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Re
     let Some(forca) = forca_escrita(perfil.efeito) else {
         return false;
     };
-    let g = grupo(&perfil.nome);
+    let g = perfil.grupo();
     cfg.sempre.iter().any(|padrao| {
         ferramentas.nomes().any(|n| {
-            grupo(n) == g
+            zylos_ferramentas::grupo(n) == g
                 && casa_padrao(padrao, n)
                 && ferramentas
                     .perfil(n)
@@ -334,7 +331,7 @@ fn cobre_negada(negadas: &[String], perfil: &Perfil, argumentos: &Value) -> Opti
     let codigo = revisor::roda_codigo(perfil, argumentos);
     negadas
         .iter()
-        .find(|n| codigo || grupo(n) == grupo(&perfil.nome))
+        .find(|n| codigo || zylos_ferramentas::grupo(n) == perfil.grupo())
         .cloned()
 }
 
@@ -432,6 +429,8 @@ impl Execucao {
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
+            ids_inventados: 0,
+            progresso: Default::default(),
             catalogo_memoria: 0,
             programa_ligado: false,
         }
@@ -779,13 +778,10 @@ impl Agente {
         let arquivos = chamadas
             .iter()
             .flat_map(|c| {
-                let mut v = coordenacao::caminhos_gravados(&c.nome, &c.argumentos);
-                // A leitura também trava: o quadro registra o que o modelo viu, sem outro
-                // agente gravar entre a leitura e o registro (senão a gravação dele se perde).
-                if c.nome == coordenacao::LE {
-                    v.extend(c.argumentos["caminho"].as_str().map(str::to_string));
-                }
-                v
+                self.ferramentas
+                    .perfil(&c.nome)
+                    .map(|p| coordenacao::caminhos_travados(p, &c.argumentos))
+                    .unwrap_or_default()
             })
             .filter_map(|rel| zylos_ferramentas::arquivos::resolver(&raiz, &rel).ok())
             .collect();
@@ -819,12 +815,15 @@ impl Agente {
             q.entrar(&e.id, &e.bot, &raiz);
         }
         for c in chamadas {
-            if prontos.contains_key(&c.id) || self.ferramentas.perfil(&c.nome).is_none() {
+            let Some(perfil) = self.ferramentas.perfil(&c.nome) else {
+                continue;
+            };
+            if prontos.contains_key(&c.id) {
                 continue;
             }
             let mut alvos = Vec::new();
             let mut negar = None;
-            for rel in coordenacao::caminhos_gravados(&c.nome, &c.argumentos) {
+            for rel in coordenacao::caminhos_gravados(perfil, &c.argumentos) {
                 // Caminho inválido: a própria ferramenta explica o erro.
                 let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, &rel) else {
                     continue;
@@ -877,14 +876,13 @@ impl Agente {
             }
             return;
         }
-        if c.nome != coordenacao::LE {
+        let Some(rel) = coordenacao::caminho_lido(&c.nome, &c.argumentos) else {
             return;
-        }
+        };
         let Some(raiz) = self.raiz_canonica(e) else {
             return;
         };
-        let rel = c.argumentos["caminho"].as_str().unwrap_or_default();
-        if let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, rel) {
+        if let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, &rel) {
             if let Ok(conteudo) = std::fs::read(&abs) {
                 q.registrar_leitura(&e.id, &abs, &conteudo);
             }
@@ -1267,11 +1265,13 @@ impl Agente {
             }
             contexto.extend(r.contexto);
         }
-        if !*erro
-            && ganchos::ESCREVEM_ARQUIVO.contains(&c.nome.as_str())
-            && g.tem(zylos_ganchos::Evento::ArquivoMudou)
-        {
-            for caminho in ganchos::caminhos_mudados(&c.argumentos) {
+        let grava = self
+            .ferramentas
+            .perfil(&c.nome)
+            .map(|p| &p.capacidades)
+            .filter(|cap| cap.grava_arquivos);
+        if let Some(cap) = grava.filter(|_| !*erro && g.tem(zylos_ganchos::Evento::ArquivoMudou)) {
+            for caminho in cap.caminhos(&c.argumentos) {
                 let entrada = zylos_ganchos::Entrada {
                     ferramenta: Some(c.nome.clone()),
                     caminho: Some(caminho),
@@ -2188,6 +2188,14 @@ impl Agente {
                 MotivoFim::Repeticao => {
                     format!("repetiu a mesma chamada {LIMITE_REPETICAO} vezes seguidas")
                 }
+                MotivoFim::IdsInventados => format!(
+                    "{} chamadas usaram identificadores que não existem",
+                    e.ids_inventados
+                ),
+                MotivoFim::SemProgresso => format!(
+                    "{} voltas de leitura seguidas sem nenhum fato novo",
+                    reforcos::LIMITE_SEM_PROGRESSO
+                ),
                 MotivoFim::RespostaVazia => {
                     "o modelo terminou sem escrever uma resposta".to_string()
                 }
@@ -2207,6 +2215,7 @@ impl Agente {
                 | MotivoFim::Repeticao
                 | MotivoFim::RespostaVazia
                 | MotivoFim::Truncada
+                | MotivoFim::SemProgresso
         ) && e.resposta.as_deref().is_none_or(|r| r.trim().is_empty())
         {
             e.resposta = Some(resumo::parcial(e));
@@ -3104,9 +3113,11 @@ impl Agente {
                 .chamadas
                 .iter()
                 .filter_map(|c| {
-                    self.ferramentas
-                        .perfil(&c.nome)
-                        .and_then(|p| p.custo())
+                    e.aprovacao
+                        .custo_da(
+                            &c.nome,
+                            self.ferramentas.perfil(&c.nome).and_then(|p| p.custo()),
+                        )
                         .map(|x| (c, x))
                 })
                 .collect();
@@ -3527,6 +3538,15 @@ impl Agente {
             }
         }
 
+        // F56.16: a pessoa assumiu a tela que o bot usa: para na hora, sem clicar por cima.
+        if chamadas.iter().any(|c| humano::mexe_na_tela(&c.nome)) {
+            if let Some(quem) = humano::quem_assumiu(&e.bot) {
+                e.resposta = Some(humano::texto_parada(&quem));
+                self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::HumanoAssumiu)
+                    .await;
+                return Fim::Para;
+            }
+        }
         for c in &chamadas {
             self.emitir(&EventoAgente::ChamadaFerramenta { chamada: c.clone() }, e)
                 .await;
@@ -3669,13 +3689,17 @@ impl Agente {
         }
         // F35.2: chamada paga que passaria do gasto aprovado não roda (vale em todos os
         // caminhos: depois de aprovação, na retomada de uma queda, junto com uma pergunta).
+        let aprov = e.aprovacao.clone();
         let mut reservado = 0.0;
         let mut custos: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
         for c in &chamadas {
             if prontos.contains_key(&c.id) {
                 continue;
             }
-            let Some(custo) = self.ferramentas.perfil(&c.nome).and_then(|p| p.custo()) else {
+            let Some(custo) = aprov.custo_da(
+                &c.nome,
+                self.ferramentas.perfil(&c.nome).and_then(|p| p.custo()),
+            ) else {
                 continue;
             };
             if e.gasto_aprovado.cabe(reservado, custo) {
@@ -3884,15 +3908,27 @@ impl Agente {
             .await;
 
         let mut cancelada = false;
-        for ((c, r, duracao), vezes) in resultados.into_iter().zip(avisos) {
+        // F56.16: volta só de leitura que não traz nada novo conta para parar a busca.
+        let so_leitura = !resultados.is_empty()
+            && resultados.iter().all(|(c, _, _)| {
+                self.ferramentas
+                    .perfil(&c.nome)
+                    .is_some_and(|p| matches!(p.efeito, Efeito::Leitura | Efeito::Rede))
+            });
+        let total = resultados.len();
+        let mut lidos: Vec<String> = Vec::new();
+        let mut sinal_volta = reforcos::Sinal::Seguir;
+        for (n, ((c, r, duracao), vezes)) in resultados.into_iter().zip(avisos).enumerate() {
             e.gasto.chamadas_ferramenta += 1;
-            let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
+            let perfil_c = self.ferramentas.perfil(&c.nome);
+            let efeito = perfil_c.map(|p| p.efeito);
+            let declara_externo = perfil_c.is_some_and(|p| p.capacidades.conteudo_externo);
             let mut custo_filho = None;
             let mut custo_real = None;
             let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
             let mut passou_teste = None;
-            let mut skill_usada: Option<Value> = None;
+            let mut skill_usada: Option<SkillUsada> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
@@ -3901,6 +3937,7 @@ impl Agente {
             let mut passou = None;
             let mut diff = None;
             let mut lida = None;
+            let mut filha = None;
             let mut lidas_filha: Vec<String> = Vec::new();
             let mut cartao = None;
             // Code mode: as chamadas de dentro do programa viram passos filhos.
@@ -3908,30 +3945,18 @@ impl Agente {
             let mut externo_no_programa = false;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
-                    passou = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
-                    lida = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["url"].as_str())
-                        .map(str::to_string);
-                    if c.nome == zylos_ferramentas::DELEGAR {
-                        lidas_filha = s
-                            .dados
-                            .as_ref()
-                            .and_then(|d| d["fontes_lidas"].as_array())
-                            .map(|l| {
-                                l.iter()
-                                    .filter_map(|u| u.as_str().map(str::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
+                    let k = s.comuns();
+                    passou = k.passou;
+                    lida = k.url;
+                    filha = k.execucao_id;
+                    let filho = c.nome == zylos_ferramentas::DELEGAR;
+                    // Modelo consultado pela ferramenta: tokens e custo entram no pai.
+                    let consulta =
+                        c.nome == ajudantes::PERGUNTAR || c.nome == conselheiro::PERGUNTAR;
+                    if filho {
+                        lidas_filha = k.fontes_lidas;
                     }
-                    diff = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["diff"].as_str())
-                        .filter(|d| !d.is_empty())
-                        .map(str::to_string);
+                    diff = k.diff;
                     cartao = s
                         .dados
                         .as_ref()
@@ -3959,50 +3984,25 @@ impl Agente {
                         .as_ref()
                         .and_then(|d| d["fontes"].as_array().cloned())
                         .unwrap_or_default();
-                    custo_filho = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["custo_usd"].as_f64())
-                        .filter(|_| {
-                            c.nome == zylos_ferramentas::DELEGAR || c.nome == ajudantes::PERGUNTAR
-                        });
+                    custo_filho = k.custo_usd.filter(|_| filho || consulta);
                     // F35.2: custo real informado por ferramenta paga (subagente e modelo
-                    // ajudante já entram por `custo_filho`).
-                    custo_real = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["custo_usd"].as_f64())
-                        .filter(|x| {
-                            x.is_finite()
-                                && *x >= 0.0
-                                && c.nome != zylos_ferramentas::DELEGAR
-                                && c.nome != ajudantes::PERGUNTAR
-                        });
-                    if c.nome == zylos_ferramentas::DELEGAR {
-                        parado_filho = s
-                            .dados
-                            .as_ref()
-                            .and_then(|d| d["segundos_parado"].as_f64())
-                            .unwrap_or(0.0)
-                            .max(0.0);
+                    // consultado já entram por `custo_filho`).
+                    custo_real = k
+                        .custo_usd
+                        .filter(|x| x.is_finite() && *x >= 0.0 && !filho && !consulta);
+                    if filho {
+                        parado_filho = k.segundos_parado.unwrap_or(0.0).max(0.0);
                     }
-                    if c.nome == ajudantes::PERGUNTAR {
+                    if consulta {
                         uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
                     }
-                    let erro = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["falhou"].as_bool())
-                        .unwrap_or(false);
+                    let erro = k.falhou;
                     if c.nome == pre_parada::TESTES {
-                        passou_teste = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                        passou_teste = k.passou;
                     }
                     // F40.9: qual versão da skill a execução usou.
                     if c.nome.starts_with("skills.") {
-                        skill_usada = s.dados.as_ref().and_then(|d| {
-                            let (n, v) = (d["nome"].as_str()?, d["versao"].as_str()?);
-                            Some(json!({ "nome": n, "versao": v }))
-                        });
+                        skill_usada = k.skill.map(|(nome, versao)| SkillUsada { nome, versao });
                     }
                     (s.partes, erro)
                 }
@@ -4045,10 +4045,7 @@ impl Agente {
             if !cancelada {
                 e.pre_parada.registrar(
                     &c.nome,
-                    pre_parada::escreve_ferramenta(
-                        &c.nome,
-                        self.ferramentas.perfil(&c.nome).map(|p| p.efeito),
-                    ),
+                    pre_parada::escreve_ferramenta(self.ferramentas.perfil(&c.nome)),
                     rodou,
                     erro,
                     passou_teste,
@@ -4077,11 +4074,26 @@ impl Agente {
                     .is_some()
                 && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
             {
-                compactar_partes(&mut partes, pol.limite, &*self.deposito_ccr)
+                // F56.16: lista grande vai compactada mesmo abaixo do limite; inteira só por
+                // `contexto.recuperar`.
+                let limite = if reforcos::lista_grande(&texto_de(&partes)).is_some() {
+                    pol.limite.min(reforcos::LIMITE_LISTA)
+                } else {
+                    pol.limite
+                };
+                compactar_partes(&mut partes, limite, &*self.deposito_ccr)
             } else {
                 Vec::new()
             };
             cortar_partes(&mut partes, corte_de(pol, max));
+            // F56.16: ids inventados e resultados de leitura (antes de cercas e recibos, que
+            // mudam a cada chamada).
+            if rodou && erro && reforcos::erro_de_id_inexistente(&texto_de(&partes)) {
+                e.ids_inventados += 1;
+            }
+            if rodou && !erro {
+                lidos.push(texto_de(&partes));
+            }
             // F25.1h: ganchos depois da ferramenta (só se ela rodou).
             let mut ganchos_registro = ganchos_do_passo.remove(&c.id).unwrap_or_default();
             let mut notas = notas_dos_ganchos.remove(&c.id).unwrap_or_default();
@@ -4135,8 +4147,7 @@ impl Agente {
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
             // Code mode: programa que leu rede ou MCP por dentro também traz conteúdo de terceiros.
-            let externo =
-                externo_no_programa || efeito == Some(Efeito::Rede) || c.nome.starts_with("mcp.");
+            let externo = externo_no_programa || efeito == Some(Efeito::Rede) || declara_externo;
             let injecao =
                 (!erro || externo).then(|| zylos_egress::injecao::avaliar(&texto_de(&partes)));
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
@@ -4184,18 +4195,33 @@ impl Agente {
                 partes.push(Parte::texto(t));
             }
             let resumo = resumo(&partes);
-            let mut detalhe = json!({
-                "id_chamada": c.id,
-                "nome": c.nome,
-                "argumentos": c.argumentos,
-                "erro": erro,
-                "duracao_s": duracao,
-            });
+            let decisao = decisoes
+                .remove(&c.id)
+                .unwrap_or_else(governanca::Decisao::liberar);
+            let mut detalhe = DetalheFerramenta {
+                id_chamada: c.id.clone(),
+                nome: c.nome.clone(),
+                // O rastro vai para a tela e para o OTLP: o segredo da chamada barrada não vai.
+                argumentos: if matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }) {
+                    governanca::redigir(&c.argumentos, &decisao.achados)
+                } else {
+                    c.argumentos.clone()
+                },
+                erro,
+                duracao_s: Some(duracao),
+                skill: skill_usada.filter(|_| !erro),
+                passou,
+                url: lida.clone(),
+                execucao_filha: filha,
+                egress: (decisao.veredito != governanca::Veredito::Liberar
+                    || !decisao.achados.is_empty()
+                    || decisao.risco.is_some())
+                .then(|| decisao.clone()),
+                ..Default::default()
+            }
+            .json();
             if let Some(t) = erro_texto {
                 detalhe["erro_texto"] = t;
-            }
-            if let (Some(sk), false) = (skill_usada, erro) {
-                detalhe["skill"] = sk;
             }
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
@@ -4233,7 +4259,6 @@ impl Agente {
                 e.fontes_lidas.extend(lidas_filha.drain(..));
             }
             if let Some(p) = passou {
-                detalhe["passou"] = Value::Bool(p);
                 if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
                 {
                     e.laco_testes.pendente = !p;
@@ -4259,19 +4284,6 @@ impl Agente {
                 if let Ok(valor) = serde_json::to_value(&leitura) {
                     detalhe["leitura"] = valor;
                 }
-            }
-            let decisao = decisoes
-                .remove(&c.id)
-                .unwrap_or_else(governanca::Decisao::liberar);
-            if decisao.veredito != governanca::Veredito::Liberar
-                || !decisao.achados.is_empty()
-                || decisao.risco.is_some()
-            {
-                if matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }) {
-                    // O rastro vai para a tela e para o OTLP: o segredo não vai junto.
-                    detalhe["argumentos"] = governanca::redigir(&c.argumentos, &decisao.achados);
-                }
-                detalhe["egress"] = serde_json::to_value(&decisao).unwrap_or(Value::Null);
             }
             if let Some(a) = injecao.as_ref().filter(|a| !a.sinais.is_empty()) {
                 detalhe["injecao"] = json!({
@@ -4345,6 +4357,15 @@ impl Agente {
                     partes.push(Parte::texto(cuidadoso::texto_para_conversa(&conf)));
                 }
             }
+            // F56.16: no último resultado da volta, o aviso de busca sem fato novo (antes do
+            // recibo, que assina o que o modelo vê).
+            if n + 1 == total {
+                let lidos: Vec<&str> = lidos.iter().map(String::as_str).collect();
+                sinal_volta = e.progresso.registrar_volta(so_leitura, &lidos);
+                if let reforcos::Sinal::Avisar(voltas) = sinal_volta {
+                    partes.push(Parte::texto(reforcos::aviso_sem_progresso(voltas)));
+                }
+            }
             if let Some(k) = &self.recibos {
                 // F35.1: o recibo assina o resultado exatamente como o modelo vai vê-lo.
                 let r = recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
@@ -4416,6 +4437,18 @@ impl Agente {
                 .await;
             return Fim::Para;
         }
+        // F56.16: chutar ids que não existem não vira insistência: o turno para com a verdade.
+        if e.ids_inventados >= reforcos::LIMITE_IDS_INVENTADOS {
+            e.resposta = Some(reforcos::texto_ids_inventados(e.ids_inventados));
+            self.terminar(e, EstadoExecucao::Falhou, MotivoFim::IdsInventados)
+                .await;
+            return Fim::Para;
+        }
+        if let reforcos::Sinal::Parar(_) = sinal_volta {
+            self.terminar(e, EstadoExecucao::Falhou, MotivoFim::SemProgresso)
+                .await;
+            return Fim::Para;
+        }
         Fim::Continua
     }
 
@@ -4463,11 +4496,7 @@ impl Agente {
             }
             match self.ferramentas.chamar(&nome, args, ctx).await {
                 Ok(s) => {
-                    let d = s.dados.as_ref();
-                    let falhou = d.and_then(|d| d["passou"].as_bool()) == Some(false)
-                        || d.and_then(|d| d["falhou"].as_bool()) == Some(true)
-                        || d.and_then(|d| d["codigo_saida"].as_i64()).is_some_and(|c| c != 0);
-                    Ok((falhou, texto_de(&s.partes)))
+                    Ok((s.comuns().deu_errado(), texto_de(&s.partes)))
                 }
                 Err(err) => Err(err.to_string()),
             }
@@ -4623,34 +4652,35 @@ impl Agente {
         let (id, bot) = (e.id.clone(), e.bot.clone());
         for f in filhos {
             e.gasto.chamadas_ferramenta += 1;
-            let mut detalhe = json!({
-                "id_chamada": f.chamada.id,
-                "nome": f.chamada.nome,
-                "argumentos": f.chamada.argumentos,
-                "erro": f.erro,
-                "duracao_s": f.duracao_s,
-                "pai": pai,
-            });
-            if f.decisao.veredito != governanca::Veredito::Liberar || !f.decisao.achados.is_empty()
-            {
-                if matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. }) {
-                    detalhe["argumentos"] =
-                        governanca::redigir(&f.chamada.argumentos, &f.decisao.achados);
-                }
-                detalhe["egress"] = serde_json::to_value(&f.decisao).unwrap_or(Value::Null);
-            }
-            let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
-            if let Some(id) = f.dados.as_ref().and_then(|d| d["execucao_id"].as_str()) {
-                detalhe["execucao_filha"] = json!(id);
-            }
-            let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
-            // Subagente aberto pelo programa (F37.15): o custo dele entra no do pai.
-            if let Some(cf) = f
+            let barrada = matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. });
+            let k = f
                 .dados
                 .as_ref()
-                .filter(|_| delegou)
-                .and_then(|d| d["custo_usd"].as_f64())
-            {
+                .map(zylos_ferramentas::Comuns::de)
+                .unwrap_or_default();
+            let detalhe = DetalheFerramenta {
+                id_chamada: f.chamada.id.clone(),
+                nome: f.chamada.nome.clone(),
+                argumentos: if barrada {
+                    governanca::redigir(&f.chamada.argumentos, &f.decisao.achados)
+                } else {
+                    f.chamada.argumentos.clone()
+                },
+                erro: f.erro,
+                duracao_s: Some(f.duracao_s),
+                pai: json!(pai),
+                egress: (f.decisao.veredito != governanca::Veredito::Liberar
+                    || !f.decisao.achados.is_empty())
+                .then(|| f.decisao.clone()),
+                url: k.url.clone(),
+                execucao_filha: k.execucao_id.clone(),
+                ..Default::default()
+            }
+            .json();
+            let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
+            let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
+            // Subagente aberto pelo programa (F37.15): o custo dele entra no do pai.
+            if let Some(cf) = k.custo_usd.filter(|_| delegou) {
                 e.passos[j].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
             } else if let Some(d) = &f.dados {
@@ -4893,7 +4923,7 @@ impl Agente {
         let fatos = limites_ambiente::Fatos {
             pasta_fixa,
             somente_leitura,
-            roda_codigo: tem(&|p| p.nome.starts_with("codigo.")),
+            roda_codigo: tem(&|p| p.grupo() == "codigo"),
             sai_da_maquina: tem(&|p| {
                 matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel)
             }),

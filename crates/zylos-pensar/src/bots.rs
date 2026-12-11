@@ -633,7 +633,7 @@ pub struct SecaoLimites {
 }
 
 /// `[aprovacao]` do `bot.toml`: ferramentas que sempre ou nunca pedem aprovação humana.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SecaoAprovacao {
     #[serde(default)]
@@ -667,6 +667,34 @@ pub struct SecaoAprovacao {
     /// O juiz nunca libera: nega com o motivo ou manda para a pessoa. Desligado por padrão.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub juiz_risco: bool,
+    /// Sobrescreve o custo declarado pela ferramenta (F35.2).
+    /// Nome da ferramenta -> dólares por chamada; vence o custo declarado pela própria
+    /// ferramenta; `0` marca como grátis uma ferramenta que se declara paga.
+    ///
+    /// Exemplo no `bot.toml`:
+    /// ```toml
+    /// [aprovacao.custos]
+    /// "web.buscar" = 0.005
+    /// ```
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub custos: std::collections::BTreeMap<String, f64>,
+}
+
+impl SecaoAprovacao {
+    /// Retorna o custo efetivo de uma ferramenta.
+    ///
+    /// Se há entrada em `custos`, usa ela (só se finita e > 0; 0 ou inválido = grátis, `None`).
+    /// Senão devolve `declarado` filtrado (finito e > 0).
+    #[must_use]
+    pub fn custo_da(&self, ferramenta: &str, declarado: Option<f64>) -> Option<f64> {
+        if let Some(&c) = self.custos.get(ferramenta) {
+            if c.is_finite() && c > 0.0 {
+                return Some(c);
+            }
+            return None;
+        }
+        declarado.filter(|c| c.is_finite() && *c > 0.0)
+    }
 }
 
 /// `[aprovacao] ao_expirar`.
@@ -1446,5 +1474,39 @@ mod testes_legendas {
         let modelos: SecaoModelos =
             toml::from_str("legendas = \"openai/gpt-4o-mini\"").expect("parse");
         assert_eq!(modelos.legendas.as_deref(), Some("openai/gpt-4o-mini"));
+    }
+}
+
+#[cfg(test)]
+mod testes_custos {
+    use super::SecaoAprovacao;
+
+    #[test]
+    fn bot_vence_declarado() {
+        let s: SecaoAprovacao =
+            toml::from_str("[custos]\n\"web.buscar\" = 0.005").expect("toml valido");
+        assert_eq!(s.custo_da("web.buscar", Some(1.0)), Some(0.005));
+    }
+
+    #[test]
+    fn zero_no_bot_eh_gratis() {
+        let s: SecaoAprovacao =
+            toml::from_str("[custos]\n\"web.buscar\" = 0.0").expect("toml valido");
+        assert_eq!(s.custo_da("web.buscar", Some(1.0)), None);
+    }
+
+    #[test]
+    fn sem_entrada_usa_declarado() {
+        let s: SecaoAprovacao = toml::from_str("[custos]\n\"outra\" = 0.1").expect("toml valido");
+        assert_eq!(s.custo_da("web.buscar", Some(0.5)), Some(0.5));
+    }
+
+    #[test]
+    fn declarado_invalido_retorna_none() {
+        let s = SecaoAprovacao::default();
+        assert_eq!(s.custo_da("web.buscar", Some(f64::NAN)), None);
+        assert_eq!(s.custo_da("web.buscar", Some(f64::INFINITY)), None);
+        assert_eq!(s.custo_da("web.buscar", Some(-1.0)), None);
+        assert_eq!(s.custo_da("web.buscar", Some(0.0)), None);
     }
 }

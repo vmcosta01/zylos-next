@@ -670,6 +670,19 @@ async fn cmd_provedores(base: &str, caminho: &str, formatar: fn(&Value) -> Strin
 }
 
 /// O assistente de provedores locais: procura, mostra e (com `adicionar`) grava as fichas.
+/// Grava o recibo de saída antes de enviar dados da pessoa.
+/// Retorna `Ok(())` se liberou, ou erro formatado se bloqueou.
+fn recibo_egress(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), String> {
+    use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+    let destino = Destino::de_url(TipoDestino::Web, url);
+    let consentimento = Consentimento::Configuracao {
+        chave: chave.into(),
+    };
+    recibo::registrar(&destino, corpo, consentimento)
+        .map(|_| ())
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))
+}
+
 async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
     let client = http::cliente(TEMPO_BOT)?;
     let base = base.trim_end_matches('/');
@@ -695,9 +708,14 @@ async fn cmd_descobrir(base: &str, rede: bool, adicionar: bool) -> Result<()> {
         if a["ja_cadastrado"] == true {
             continue;
         }
+        let url_provedor = format!("{base}/api/v1/provedores");
+        let bytes_ficha = serde_json::to_vec(&a["ficha"]).context("falha ao serializar ficha")?;
+        recibo_egress(&url_provedor, &bytes_ficha, "provedor:descobrir")
+            .map_err(anyhow::Error::msg)?;
         let r = client
-            .post(format!("{base}/api/v1/provedores"))
-            .json(&a["ficha"])
+            .post(&url_provedor)
+            .header("content-type", "application/json")
+            .body(bytes_ficha)
             .send()
             .await
             .context("não deu para falar com o gateway")?;
@@ -802,9 +820,13 @@ async fn cmd_bot_perguntar(base: &str, nome: &str, pergunta: &str) -> Result<()>
         base.trim_end_matches('/'),
         nome
     );
+    let corpo = serde_json::json!({ "pergunta": pergunta });
+    let bytes = serde_json::to_vec(&corpo).context("falha ao serializar pergunta")?;
+    recibo_egress(&url, &bytes, &format!("canal:bot:{nome}")).map_err(anyhow::Error::msg)?;
     let resp = client
         .post(&url)
-        .json(&serde_json::json!({ "pergunta": pergunta }))
+        .header("content-type", "application/json")
+        .body(bytes)
         .send()
         .await
         .context("não deu para falar com o gateway")?;
@@ -966,9 +988,13 @@ async fn enviar_dag(
     base: &str,
     payload: &Value,
 ) -> Result<reqwest::Response> {
+    let url = format!("{base}/api/v1/orchestrate");
+    let bytes = serde_json::to_vec(payload).context("falha ao serializar DAG")?;
+    recibo_egress(&url, &bytes, "orquestracao:dag").map_err(anyhow::Error::msg)?;
     client
-        .post(format!("{base}/api/v1/orchestrate"))
-        .json(payload)
+        .post(&url)
+        .header("content-type", "application/json")
+        .body(bytes)
         .send()
         .await
         .context("Failed to submit task")
@@ -1119,9 +1145,13 @@ async fn cmd_soar_submit_event(
         .or_else(|_| serde_yaml::from_str(&content))
         .context("Event must be valid JSON or YAML")?;
 
+    let url = format!("{base}/api/v1/soar/events");
+    let bytes = serde_json::to_vec(&payload).context("falha ao serializar evento SOAR")?;
+    recibo_egress(&url, &bytes, "integracao:soar:evento").map_err(anyhow::Error::msg)?;
     let resp = client
-        .post(format!("{base}/api/v1/soar/events"))
-        .json(&payload)
+        .post(&url)
+        .header("content-type", "application/json")
+        .body(bytes)
         .send()
         .await
         .context("Failed to submit SOAR event")?;

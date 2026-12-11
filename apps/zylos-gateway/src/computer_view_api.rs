@@ -29,7 +29,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use zylos_computer_view::{
-    schema::{CreateSessionRequest, SessionState, TakeControlRequest},
+    schema::{ComputerSession, CreateSessionRequest, SessionState, TakeControlRequest},
     session::ComputerSessionManager,
 };
 
@@ -638,15 +638,35 @@ async fn take_control(
         return tela_da_maquina();
     }
     match handle.manager.take_control(&id, req) {
-        Ok(session) => (
-            StatusCode::OK,
-            Json(serde_json::json!({ "session": session })),
-        )
-            .into_response(),
+        Ok(session) => {
+            avisar_agente_que_assumiu(&session);
+            (
+                StatusCode::OK,
+                Json(serde_json::json!({ "session": session })),
+            )
+                .into_response()
+        }
         Err(e) => {
             error_response(StatusCode::CONFLICT, "control_unavailable", Some(e)).into_response()
         }
     }
+}
+
+/// F56.16: o bot da sessão para de mexer na tela enquanto a pessoa estiver no controle
+/// (a marca vence junto com a concessão).
+fn avisar_agente_que_assumiu(session: &ComputerSession) {
+    let Some(lease) = &session.control_lease else {
+        return;
+    };
+    let validade = chrono::DateTime::parse_from_rfc3339(&lease.expires_at)
+        .inspect_err(|e| tracing::warn!("concessão com prazo ilegível ({e}): marca sem prazo"))
+        .ok()
+        .and_then(|ate| {
+            (ate.with_timezone(&chrono::Utc) - chrono::Utc::now())
+                .to_std()
+                .ok()
+        });
+    zylos_agente::humano::assumiu(&session.bot_id, &lease.user_id, validade);
 }
 
 /// Body para liberar controle.
@@ -666,7 +686,10 @@ async fn release_control(
         return nao_encontrada(&id);
     }
     match handle.manager.release_control(&id, &body.user_id) {
-        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Ok(session) => {
+            zylos_agente::humano::devolveu(&session.bot_id);
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(e) => error_response(StatusCode::CONFLICT, "release_failed", Some(e)).into_response(),
     }
 }

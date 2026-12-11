@@ -1,7 +1,7 @@
 //! Anexos soltos no chat e na pergunta rápida (F19.B7).
 //!
-//! Soltar arquivos na janela envia cada um para `POST /api/v1/files` na pasta `anexos` (até
-//! 10 MB cada, com aviso para o que passar) e mostra uma etiqueta por arquivo acima do campo.
+//! Soltar arquivos na janela envia cada um para `POST /api/v1/files` na pasta `anexos` (até o
+//! limite que o gateway manda no contrato, com aviso para o que passar) e mostra uma etiqueta por arquivo acima do campo.
 //! Ao mandar a mensagem, a lista vai junto em `executar` (`anexos`), e o gateway copia os
 //! arquivos para `anexos/` no espaço da execução. Funciona igual no navegador e no desktop
 //! (no desktop o arrastar nativo do Tauri fica desligado para o soltar chegar à página).
@@ -16,19 +16,15 @@
 use leptos::prelude::*;
 use serde::Serialize;
 
+use crate::contrato::Limites;
+
 /// Pasta de `/files` onde os anexos ficam.
 pub const PASTA: &str = "anexos";
-/// Maior arquivo aceito (o mesmo limite do gateway).
-pub const MAX_BYTES: f64 = 10.0 * 1024.0 * 1024.0;
-/// Mais anexos numa mensagem (o mesmo limite do gateway).
-pub const MAX_ANEXOS: usize = 20;
 const MAX_NOME: usize = 80;
 /// Pasta com até tantos arquivos vira anexos; mais que isso pergunta se indexa.
 pub const PASTA_PEQUENA: usize = 5;
 /// Mais entradas lidas de uma pasta solta (o resto fica de fora, com aviso).
 pub const MAX_ITENS_PASTA: usize = 2000;
-/// Maior documento que o índice aceita (o mesmo limite do gateway).
-pub const MAX_DOC_BYTES: f64 = 30.0 * 1024.0 * 1024.0;
 
 /// Um arquivo já guardado no gateway, pronto para ir com a mensagem.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -208,7 +204,7 @@ pub enum Decisao {
     Nada(String),
 }
 
-pub fn decidir(pasta: &str, arquivos: &[(String, f64)], ja_tem: usize) -> Decisao {
+pub fn decidir(lim: &Limites, pasta: &str, arquivos: &[(String, f64)], ja_tem: usize) -> Decisao {
     if arquivos.is_empty() {
         return Decisao::Nada(crate::tf!(
             "a pasta {pasta} está vazia",
@@ -216,14 +212,14 @@ pub fn decidir(pasta: &str, arquivos: &[(String, f64)], ja_tem: usize) -> Decisa
         ));
     }
     if arquivos.len() <= PASTA_PEQUENA
-        && ja_tem + arquivos.len() <= MAX_ANEXOS
-        && arquivos.iter().all(|(_, b)| *b <= MAX_BYTES)
+        && ja_tem + arquivos.len() <= lim.anexos_max
+        && arquivos.iter().all(|(_, b)| *b <= lim.anexo_max_bytes)
     {
         return Decisao::Anexar;
     }
     let indexaveis = arquivos
         .iter()
-        .filter(|(n, b)| indexavel(n) && *b <= MAX_DOC_BYTES)
+        .filter(|(n, b)| indexavel(n) && *b <= lim.documento_max_bytes)
         .count();
     if indexaveis == 0 {
         return Decisao::Nada(crate::tf!("a pasta {pasta} tem {} arquivos, mas nenhum que o índice de documentos leia (texto, Markdown, HTML, DOCX, PDF ou código)", "the folder {pasta} has {} files, but none that the document index reads (text, Markdown, HTML, DOCX, PDF or code)",
@@ -305,17 +301,19 @@ fn sem_acento(c: char) -> char {
 }
 
 /// O arquivo pode ir? `Err` traz o aviso em palavras.
-pub fn checar(nome: &str, bytes: f64, ja_tem: usize) -> Result<(), String> {
-    if ja_tem >= MAX_ANEXOS {
+pub fn checar(lim: &Limites, nome: &str, bytes: f64, ja_tem: usize) -> Result<(), String> {
+    if ja_tem >= lim.anexos_max {
+        let max = lim.anexos_max;
         return Err(crate::tf!(
-            "{nome}: no máximo {MAX_ANEXOS} anexos por mensagem",
-            "{nome}: at most {MAX_ANEXOS} attachments per message"
+            "{nome}: no máximo {max} anexos por mensagem",
+            "{nome}: at most {max} attachments per message"
         ));
     }
-    if bytes > MAX_BYTES {
+    if bytes > lim.anexo_max_bytes {
+        let max = crate::contrato::mb(lim.anexo_max_bytes);
         return Err(crate::tf!(
-            "{nome} tem {:.1} MB; o limite é 10 MB por arquivo",
-            "{nome} has {:.1} MB; the limit is 10 MB per file",
+            "{nome} tem {:.1} MB; o limite é {max} por arquivo",
+            "{nome} has {:.1} MB; the limit is {max} per file",
             bytes / (1024.0 * 1024.0)
         ));
     }
@@ -472,7 +470,7 @@ impl Anexos {
         let mut fila = 0;
         for (nome, f) in arquivos {
             let ja = self.lista.with_untracked(Vec::len) + self.enviando.get_untracked() + fila;
-            if let Err(a) = checar(&nome, f.size(), ja) {
+            if let Err(a) = checar(&crate::contrato::limites(), &nome, f.size(), ja) {
                 avisos.push(a);
                 continue;
             }
@@ -511,7 +509,7 @@ impl Anexos {
             .map(|(n, f)| (n.clone(), f.size()))
             .collect();
         let ja = self.lista.with_untracked(Vec::len);
-        match decidir(&nome, &tamanhos, ja) {
+        match decidir(&crate::contrato::limites(), &nome, &tamanhos, ja) {
             Decisao::Anexar => {
                 let com_pasta = arquivos
                     .into_iter()
@@ -550,7 +548,9 @@ impl Anexos {
                 .try_update_value(std::mem::take)
                 .unwrap_or_default()
                 .into_iter()
-                .filter(|(n, f)| indexavel(n) && f.size() <= MAX_DOC_BYTES)
+                .filter(|(n, f)| {
+                    indexavel(n) && f.size() <= crate::contrato::limites().documento_max_bytes
+                })
                 .collect();
             let me = *self;
             let col = nome_colecao(&p.nome);
@@ -723,7 +723,7 @@ async fn enviar(f: web_sys::File, original: String) -> Result<Anexo, String> {
         })?;
     match resp.status() {
         201 => Ok(Anexo::arquivo(name, original)),
-        413 => Err(crate::t!("passa de 10 MB", "over 10 MB").into()),
+        413 => Err(crate::contrato::passa_do_limite_do_anexo()),
         401 | 403 => Err(crate::t!(
             "sem permissão: entre de novo no cockpit",
             "no permission: sign in to the cockpit again"
@@ -864,11 +864,14 @@ mod tests {
 
     #[test]
     fn checar_tamanho_e_quantidade() {
-        assert!(checar("a", 1024.0, 0).is_ok());
-        assert!(checar("a", MAX_BYTES + 1.0, 0)
+        let lim = crate::contrato::exemplo().limites.unwrap();
+        assert!(checar(&lim, "a", 1024.0, 0).is_ok());
+        assert!(checar(&lim, "a", lim.anexo_max_bytes + 1.0, 0)
             .unwrap_err()
             .contains("10 MB"));
-        assert!(checar("a", 1.0, MAX_ANEXOS).unwrap_err().contains("20"));
+        assert!(checar(&lim, "a", 1.0, 20).unwrap_err().contains("20"));
+        // Sem contrato o cockpit não barra: o gateway confere.
+        assert!(checar(&Limites::ABERTOS, "a", 1e12, 1000).is_ok());
     }
 
     #[test]
@@ -900,30 +903,36 @@ mod tests {
 
     #[test]
     fn pasta_pequena_anexa_grande_pergunta_e_sem_texto_avisa() {
+        let lim = crate::contrato::exemplo().limites.unwrap();
         let f = |n: &str, b: f64| (n.to_string(), b);
         let pequena = [f("a.csv", 10.0), f("sub/b.png", 20.0)];
-        assert_eq!(decidir("p", &pequena, 0), Decisao::Anexar);
+        assert_eq!(decidir(&lim, "p", &pequena, 0), Decisao::Anexar);
         // Pequena, mas não cabe com o que já está anexado: vira pergunta.
         assert_eq!(
-            decidir("p", &pequena, MAX_ANEXOS - 1),
+            decidir(&lim, "p", &pequena, lim.anexos_max - 1),
             Decisao::Perguntar { indexaveis: 1 }
         );
         // Pequena com um arquivo grande demais para anexo.
         assert_eq!(
-            decidir("p", &[f("manual.pdf", MAX_BYTES + 1.0)], 0),
+            decidir(&lim, "p", &[f("manual.pdf", lim.anexo_max_bytes + 1.0)], 0),
             Decisao::Perguntar { indexaveis: 1 }
         );
         let grande: Vec<(String, f64)> = (0..8)
             .map(|i| f(&format!("docs/{i}.md"), 100.0))
-            .chain([f("foto.jpg", 100.0), f("enorme.txt", MAX_DOC_BYTES + 1.0)])
+            .chain([
+                f("foto.jpg", 100.0),
+                f("enorme.txt", lim.documento_max_bytes + 1.0),
+            ])
             .collect();
         assert_eq!(
-            decidir("p", &grande, 0),
+            decidir(&lim, "p", &grande, 0),
             Decisao::Perguntar { indexaveis: 8 }
         );
         let fotos: Vec<(String, f64)> = (0..9).map(|i| f(&format!("{i}.jpg"), 1.0)).collect();
-        assert!(matches!(decidir("fotos", &fotos, 0), Decisao::Nada(a) if a.contains("nenhum")));
-        assert!(matches!(decidir("vazia", &[], 0), Decisao::Nada(a) if a.contains("vazia")));
+        assert!(
+            matches!(decidir(&lim, "fotos", &fotos, 0), Decisao::Nada(a) if a.contains("nenhum"))
+        );
+        assert!(matches!(decidir(&lim, "vazia", &[], 0), Decisao::Nada(a) if a.contains("vazia")));
     }
 
     #[test]

@@ -28,6 +28,7 @@ pub mod regras;
 pub mod revisao;
 pub mod revisor;
 pub mod seguranca;
+pub mod vazamento;
 
 pub use aviso::Aviso;
 pub use ciclo::{rodar, Ambiente, Config, Relatorio};

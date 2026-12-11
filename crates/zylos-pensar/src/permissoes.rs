@@ -66,6 +66,17 @@ impl ModoPermissao {
         })
     }
 
+    /// Nome curto para a tela (o seletor do cockpit usa este, vindo de `GET /api/v1/contrato`).
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            ModoPermissao::Manual => "Perguntar antes de mudar",
+            ModoPermissao::AceitarEdicoes => "Aceitar edições",
+            ModoPermissao::Plano => "Só planejar",
+            ModoPermissao::Automatico => "Automático",
+            ModoPermissao::SemPerguntar => "Sem perguntar",
+        }
+    }
+
     /// Uma frase, para quem não programa, sobre o que o modo faz.
     pub fn descricao(self) -> &'static str {
         match self {

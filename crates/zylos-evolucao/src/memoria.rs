@@ -1,17 +1,36 @@
 //! 33.2 — Memórias por tenant em `memoria/<tenant>/memorias.md` e o trecho que entra no
 //! começo de cada conversa.
 //!
-//! Formato: uma linha por memória, `- [tipo] texto (AAAA-MM-DD)`. O arquivo é texto puro de
+//! Formato: uma linha por memória, `- [tipo] texto (AAAA-MM-DD)` e, quando o revisor a tirou de
+//! uma conversa, ` ‹recibo SESSAO#POSICAO:HASH›` no fim (F56.2). O arquivo é texto puro de
 //! propósito: a pessoa pode ler e corrigir no cockpit, e o diff no git é legível.
+//!
+//! O recibo aponta a fala da pessoa que justifica a memória. Na leitura ([`para_prompt`]) ele é
+//! conferido de novo contra o rastro bruto da conversa: recibo que não bate deixa a linha fora do
+//! prompt. Linha sem recibo (escrita pela pessoa no cockpit, ou de antes da 56.2) continua valendo.
 //!
 //! Só a camada de memória vai para o prompt do executor; a wiki fica com quem propõe
 //! (34.20, refinamento §4.12: o executor não lê a wiki).
 
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
+use zylos_memory_system::write_gate::ReciboDeTrecho;
 
 use crate::conhecimento::Conhecimento;
 use crate::erro::Resultado;
-use crate::revisor::MemoriaAchada;
+use crate::revisor::{Conversa, MemoriaAchada};
+
+/// Começo do sufixo do recibo numa linha de memória.
+const MARCA_RECIBO: &str = " ‹recibo ";
+
+/// A linha sem o sufixo do recibo, e o recibo (texto entre a marca e `›`), se houver.
+fn separar_recibo(linha: &str) -> (&str, Option<&str>) {
+    match linha.rsplit_once(MARCA_RECIBO) {
+        Some((resto, r)) => (resto, Some(r.strip_suffix('›').unwrap_or(r))),
+        None => (linha, None),
+    }
+}
 
 /// Teto do trecho de memória no prompt, em caracteres.
 pub const LIMITE_PROMPT: usize = 4_000;
@@ -95,6 +114,7 @@ pub fn juntar(atual: &str, novas: &[MemoriaAchada], dia: NaiveDate) -> String {
         .filter_map(|l| l.strip_prefix("- "))
         .map(|l| {
             let sem_tipo = l.split_once("] ").map_or(l, |(_, r)| r);
+            let sem_tipo = separar_recibo(sem_tipo).0;
             let sem_data = sem_tipo.rsplit_once(" (").map_or(sem_tipo, |(t, _)| t);
             normal(sem_data)
         })
@@ -110,10 +130,14 @@ pub fn juntar(atual: &str, novas: &[MemoriaAchada], dia: NaiveDate) -> String {
             _ => "fato",
         };
         s.push_str(&format!(
-            "- [{tipo}] {} ({})\n",
+            "- [{tipo}] {} ({})",
             m.texto.trim(),
             dia.format("%Y-%m-%d")
         ));
+        if let Some(r) = &m.recibo {
+            s.push_str(&format!("{MARCA_RECIBO}{r}›"));
+        }
+        s.push('\n');
         vistas.push(n);
     }
     s
@@ -131,18 +155,64 @@ pub fn para_prompt(c: &Conhecimento, tenant: &str) -> Resultado<Option<String>> 
     }
     let mut escolhidas: Vec<&str> = Vec::new();
     let mut total = 0;
+    let mut brutos = HashMap::new();
     for l in linhas.iter().rev() {
+        if let Err(motivo) = recibo_confere(c, tenant, l, &mut brutos) {
+            tracing::warn!(%motivo, "memória com recibo que não confere fica fora do prompt");
+            continue;
+        }
+        let l = separar_recibo(l).0;
         if total + l.len() + 1 > LIMITE_PROMPT {
             break;
         }
         total += l.len() + 1;
         escolhidas.push(l);
     }
+    if escolhidas.is_empty() {
+        return Ok(None);
+    }
     escolhidas.reverse();
     Ok(Some(format!(
         "\n\n## O que você já aprendeu com esta pessoa\n\nMemórias de conversas anteriores (as mais novas valem mais; a pessoa pode corrigi-las):\n{}\n",
         escolhidas.join("\n")
     )))
+}
+
+/// Confere o recibo de uma linha contra o rastro bruto da conversa (F56.2). Sem recibo = Ok.
+/// `brutos` guarda as conversas já lidas nesta chamada (várias memórias da mesma execução).
+fn recibo_confere(
+    c: &Conhecimento,
+    tenant: &str,
+    linha: &str,
+    brutos: &mut HashMap<String, Result<Conversa, String>>,
+) -> Result<(), String> {
+    let (sem_recibo, Some(texto)) = separar_recibo(linha) else {
+        return Ok(());
+    };
+    let recibo = ReciboDeTrecho::de_texto(texto).ok_or("recibo ilegível")?;
+    let mes = sem_recibo
+        .rsplit_once(" (")
+        .and_then(|(_, d)| d.get(..7))
+        .ok_or("linha sem data")?;
+    let bruto = format!(
+        "bruto/{}/{mes}/{}.json",
+        seguro(tenant),
+        seguro(&recibo.sessao)
+    );
+    let conversa = brutos
+        .entry(bruto)
+        .or_insert_with_key(|caminho| ler_bruto(c, caminho))
+        .as_ref()
+        .map_err(Clone::clone)?;
+    conversa.conferir_recibo(Some(&recibo))
+}
+
+fn ler_bruto(c: &Conhecimento, caminho: &str) -> Result<Conversa, String> {
+    let json = c
+        .ler(caminho)
+        .map_err(|e| format!("rastro bruto ilegível: {e}"))?
+        .ok_or("rastro bruto ausente")?;
+    serde_json::from_str(&json).map_err(|e| format!("rastro bruto ilegível: {e}"))
 }
 
 #[cfg(test)]
@@ -153,7 +223,24 @@ mod testes {
         MemoriaAchada {
             tipo: "correcao".into(),
             texto: t.into(),
+            fala: None,
+            recibo: None,
         }
+    }
+
+    #[test]
+    fn junta_grava_o_recibo_sem_duplicar() {
+        let dia = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap_or_default();
+        let com = |r: &str| MemoriaAchada {
+            recibo: Some(r.into()),
+            ..m("A pessoa prefere respostas curtas")
+        };
+        let a = juntar("", &[com("s1#0:abcdef0123456789")], dia);
+        assert!(a.contains(
+            "- [correcao] A pessoa prefere respostas curtas (2026-12-02) ‹recibo s1#0:abcdef0123456789›"
+        ));
+        let b = juntar(&a, &[com("s2#1:1234567890abcdef")], dia);
+        assert_eq!(b, a);
     }
 
     #[test]

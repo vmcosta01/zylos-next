@@ -38,6 +38,14 @@ as contas e `zylos canais desvincular telegram <id>` desfaz.
   mensagem é a resposta.
 - Cada chat guarda as últimas 20 mensagens como histórico. `/esquecer` limpa a conversa.
 
+**Avisos só quando você não está no cockpit (F56.10).** Os avisos do gateway (resumo do laço
+de evolução, fila de PRs, resumo de quem está fora) não vão ao Telegram enquanto você usa o
+cockpit ou o app desktop: a aba visível e com foco manda `POST /api/v1/presenca`
+(`{"presente": true}`) a cada 30 s e `false` assim que você sai. Os avisos ficam guardados (até
+200) e vão todos de uma vez em até 10 s depois que você sai; sem sinal há mais de 90 s (aba
+fechada, PC dormindo) também conta como fora. As respostas a conversas no Telegram não
+esperam. `ZYLOS_AVISOS_PRESENCA=desligado` manda tudo na hora, como antes.
+
 ## Webhook (Feishu, Slack e afins)
 
 Para ligar outro serviço, uma ponte pequena repassa as mensagens:

@@ -195,6 +195,18 @@ pub async fn baixar_com_cookies(
         if let Some(c) = crate::roteiro::cabecalho_cookie(cookies, &atual, &host_pedido) {
             pedido = pedido.header(reqwest::header::COOKIE, c);
         }
+        // F54.3: a URL pode levar texto da pessoa (busca, parâmetros): recibo antes de sair.
+        zylos_egress::recibo::registrar(
+            &zylos_egress::recibo::Destino::de_url(
+                zylos_egress::recibo::TipoDestino::Web,
+                atual.as_str(),
+            ),
+            atual.as_str().as_bytes(),
+            zylos_egress::recibo::Consentimento::Configuracao {
+                chave: "ferramenta:web".into(),
+            },
+        )
+        .map_err(|b| falhou(format!("saída bloqueada antes do envio: {b:?}")))?;
         let mut r = pedido
             .send()
             .await
@@ -482,6 +494,14 @@ impl Ferramenta for Buscar {
             .join("\n");
         Ok(Saida::texto(texto).com_dados(json!({ "resultados": itens })))
     }
+}
+
+/// Os resultados que `web.buscar` deixou em `dados` (o mesmo tipo que ela grava).
+pub fn resultados_da_busca(s: &Saida) -> Vec<zylos_search_mcp::SearchResult> {
+    s.dados
+        .as_ref()
+        .and_then(|d| serde_json::from_value(d["resultados"].clone()).ok())
+        .unwrap_or_default()
 }
 
 /// `web.ler` e `web.buscar` configurados pelo ambiente.

@@ -18,7 +18,22 @@ pub struct Nota {
 pub trait Avaliador: Send + Sync {
     fn nome(&self) -> &'static str;
     fn avaliar(&self, e: &Execucao) -> Nota;
+    /// A falha tipada quando a nota `n` (deste avaliador) fica abaixo do piso.
+    fn falha(&self, e: &Execucao, n: &Nota, piso: f64) -> FalhaGate {
+        FalhaGate::NotaBaixa {
+            execucao: e.id.clone(),
+            avaliador: self.nome().to_string(),
+            valor: n.valor,
+            piso,
+        }
+    }
 }
+
+/// Nomes dos avaliadores padrão (os mesmos da [`Politica`]).
+pub const CUSTO: &str = "custo";
+pub const TRABALHO_REPETIDO: &str = "trabalho_repetido";
+pub const SEM_PROGRESSO: &str = "sem_progresso";
+pub const SUCESSO_FERRAMENTAS: &str = "sucesso_ferramentas";
 
 /// Custo da execução: 1.0 até o teto, cai linear até 0 em 2x o teto.
 pub struct Custo {
@@ -28,7 +43,17 @@ pub struct Custo {
 
 impl Avaliador for Custo {
     fn nome(&self) -> &'static str {
-        "custo"
+        CUSTO
+    }
+
+    fn falha(&self, e: &Execucao, _: &Nota, _: f64) -> FalhaGate {
+        FalhaGate::CustoAlto {
+            execucao: e.id.clone(),
+            usd: e.gasto.custo_usd,
+            tokens: e.gasto.tokens_entrada + e.gasto.tokens_saida,
+            teto_usd: self.teto_usd,
+            teto_tokens: self.teto_tokens,
+        }
     }
 
     fn avaliar(&self, e: &Execucao) -> Nota {
@@ -134,7 +159,15 @@ fn escrever_canonico(v: &serde_json::Value, saida: &mut String) {
 
 impl Avaliador for TrabalhoRepetido {
     fn nome(&self) -> &'static str {
-        "trabalho_repetido"
+        TRABALHO_REPETIDO
+    }
+
+    fn falha(&self, e: &Execucao, n: &Nota, _: f64) -> FalhaGate {
+        FalhaGate::TrabalhoRepetido {
+            execucao: e.id.clone(),
+            repeticoes: n.medido["repeticoes"].as_u64().unwrap_or(0) as u32,
+            exemplo: n.medido["exemplo"].as_str().unwrap_or("").to_string(),
+        }
     }
 
     fn avaliar(&self, e: &Execucao) -> Nota {
@@ -190,7 +223,15 @@ pub struct SemProgresso {
 
 impl Avaliador for SemProgresso {
     fn nome(&self) -> &'static str {
-        "sem_progresso"
+        SEM_PROGRESSO
+    }
+
+    fn falha(&self, e: &Execucao, n: &Nota, _: f64) -> FalhaGate {
+        FalhaGate::SemProgresso {
+            execucao: e.id.clone(),
+            chamadas_seguidas: n.medido["chamadas_seguidas"].as_u64().unwrap_or(0) as usize,
+            janela: self.janela,
+        }
     }
 
     fn avaliar(&self, e: &Execucao) -> Nota {
@@ -252,7 +293,14 @@ pub struct SucessoFerramentas {
 
 impl Avaliador for SucessoFerramentas {
     fn nome(&self) -> &'static str {
-        "sucesso_ferramentas"
+        SUCESSO_FERRAMENTAS
+    }
+
+    fn falha(&self, e: &Execucao, n: &Nota, _: f64) -> FalhaGate {
+        FalhaGate::FerramentasFalhando {
+            execucao: e.id.clone(),
+            fracao_sucesso: n.valor,
+        }
     }
 
     fn avaliar(&self, e: &Execucao) -> Nota {
@@ -295,10 +343,10 @@ impl Default for Politica {
     fn default() -> Self {
         Politica {
             pisos: vec![
-                ("custo", 0.5),
-                ("trabalho_repetido", 0.5),
-                ("sem_progresso", 0.5),
-                ("sucesso_ferramentas", 0.5),
+                (CUSTO, 0.5),
+                (TRABALHO_REPETIDO, 0.5),
+                (SEM_PROGRESSO, 0.5),
+                (SUCESSO_FERRAMENTAS, 0.5),
             ],
         }
     }
@@ -454,7 +502,7 @@ pub fn avaliar_portao(
     let mut falhas = Vec::new();
     for e in execs {
         let notas_exec: Vec<Nota> = avaliadores.iter().map(|a| a.avaliar(e)).collect();
-        for n in &notas_exec {
+        for (a, n) in avaliadores.iter().zip(&notas_exec) {
             let nome = n.avaliador;
             if let Some((_, piso)) = politica.pisos.iter().find(|(k, _)| *k == nome) {
                 // O avaliador pode subir o piso (campo "minimo" do medido), nunca baixar.
@@ -465,7 +513,7 @@ pub fn avaliar_portao(
                     .map_or(*piso, |m| m.max(*piso));
                 // Nota NaN/infinita conta como falha.
                 if !n.valor.is_finite() || n.valor < piso {
-                    falhas.push(falha_para(nome, e, n, piso));
+                    falhas.push(a.falha(e, n, piso));
                 }
             }
         }
@@ -478,52 +526,6 @@ pub fn avaliar_portao(
         notas.push((e.id.clone(), notas_exec));
     }
     Veredito { notas, falhas }
-}
-
-/// Converte uma nota abaixo do piso na falha tipada correspondente.
-fn falha_para(avaliador: &str, e: &Execucao, n: &Nota, piso: f64) -> FalhaGate {
-    match avaliador {
-        "custo" => FalhaGate::CustoAlto {
-            execucao: e.id.clone(),
-            usd: e.gasto.custo_usd,
-            tokens: e.gasto.tokens_entrada + e.gasto.tokens_saida,
-            teto_usd: n.medido["teto_usd"].as_f64().unwrap_or(0.50),
-            teto_tokens: n.medido["teto_tokens"].as_u64().unwrap_or(200_000),
-        },
-        "trabalho_repetido" => FalhaGate::TrabalhoRepetido {
-            execucao: e.id.clone(),
-            repeticoes: n
-                .medido
-                .get("repeticoes")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as u32,
-            exemplo: n
-                .medido
-                .get("exemplo")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
-        },
-        "sem_progresso" => FalhaGate::SemProgresso {
-            execucao: e.id.clone(),
-            chamadas_seguidas: n
-                .medido
-                .get("chamadas_seguidas")
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0) as usize,
-            janela: n.medido.get("janela").and_then(|v| v.as_u64()).unwrap_or(0) as usize,
-        },
-        "sucesso_ferramentas" => FalhaGate::FerramentasFalhando {
-            execucao: e.id.clone(),
-            fracao_sucesso: n.valor,
-        },
-        _ => FalhaGate::NotaBaixa {
-            execucao: e.id.clone(),
-            avaliador: avaliador.to_string(),
-            valor: n.valor,
-            piso,
-        },
-    }
 }
 
 /// Lê todos os `*.json` de uma pasta como `Execucao`.

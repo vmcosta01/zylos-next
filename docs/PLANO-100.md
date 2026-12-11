@@ -1814,3 +1814,95 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, como o exemplo 18 da F39 A; nada liga por padrão sem ganho líquido | P0 | Relatório por item com tokens, custo e acerto; decisão de ligar registrada no trackrecord |
 
 **Ordem.** 52.6 + 52.8 (base para medir) → 52.1 + 52.2 → 52.4 + 52.5 → 52.3 → 52.7.
+
+## F53. Celular com o maior acerto: ideias dos agentes de celular abertos (aprovada pelo Victor em 2026-12-11, 15 itens)
+
+**Objetivo.** Na D4 (PR #217) o zylos acertou 27 de 60 execuções nas 10 tarefas do emulador, e o modo rápido do Artemis, também só pela tela, acertou 8 de 10. Quatro falhas pesam mais: (a) a árvore da tela não sai em telas que não param de animar ("could not get idle state"); (b) pergunta respondida pela imagem (versão "16" em vez de 14); (c) interruptor que só existe no painel rápido; (d) campo que não é apagado e segundo diálogo ignorado; (e) "pronto" sem ter feito. A análise pelo código de 10 agentes abertos (mobile-use, mobilerun e o app Portal, Mobile-Agent, Open-AutoGLM, AppAgent, android_world, midscene, mobile-mcp, phone-use) está em `docs/reverse-engineering/celular/comparativo-agentes-celular-2026-12-11.md`, um arquivo por projeto na mesma pasta. Só ideias: nada de código copiado (o Portal é AGPL-3.0). Tudo em Rust; o Kotlin mínimo do 53.1 e do 53.4 é a exceção já aprovada para o celular (F29 etapa F). O placar das 116 tarefas do android_world (53.14) é a medida comparável com os outros projetos.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 53.1 | Serviço de acessibilidade mínimo (Kotlin) que entrega a árvore sem `uiautomator`, com tempo-limite por leitura e o último retrato bom marcado como degradado; o Rust lê por loopback | P0 | Numa tela que anima (Configurações > Sobre), a árvore sai sem "idle state" |
+| 53.2 | Enquanto o 53.1 não chega: dump repetido com XML validado (até 3 tentativas curtas) | P0 | Falha transitória não derruba a leitura; falha persistente cai no OCR como hoje |
+| 53.3 | Cache da última árvore válida (menos de 750 ms, mesmo app e tela), marcado como degradado | P0 | Dump que falha logo após um bom devolve o anterior com o aviso |
+| 53.4 | Teclado próprio (IME, Kotlin mínimo) que limpa e digita (com acentos) e confere o texto antes e depois | P0 | Tarefa 05 troca "Android" por "Zylos de Ana" exato nas 3 repetições |
+| 53.5 | Modo cuidadoso só aceita "concluído" com prova lida na tela (árvore ou OCR) depois da última ação, sem shell livre e sem oráculo por tarefa | P0 | Tarefa 02: resposta "já ajustado" sem a tela mostrar 2 minutos vira falha explícita |
+| 53.6 | Esperar a tela assentar antes de ler: lista de elementos igual 3 vezes seguidas, a cada 0,5 s, até 6 s | P0 | Transições não geram mais toque em coordenada velha |
+| 53.7 | Responder pergunta pelo par rótulo-valor (texto da árvore ou do OCR), sem depender da imagem; `mobile.tela contendo` devolve também o valor junto do rótulo | P1 | Tarefa 09 responde 14 sem mandar captura ao modelo |
+| 53.8 | Grade numerada sobre a captura quando não há árvore nem OCR útil | P1 | Com a árvore desligada, uma ação passa pela grade |
+| 53.9 | Detectar árvore "cega" (só contêineres sem texto) e mandar captura anotada | P1 | App com WebView opaca troca para a captura sozinho |
+| 53.10 | Gesto pronto para abrir o painel rápido (`mobile.deslizar painel_rapido`) | P1 | Tarefa 03 acha o interruptor de rotação no painel |
+| 53.11 | Tocar interruptores (Switch/Toggle) pela borda direita, não pelo centro da linha | P1 | Interruptor muda no primeiro toque |
+| 53.12 | Reler a tela depois de tocar OK/Salvar/Confirmar antes de aceitar conclusão | P1 | Tarefa 05 fecha o segundo diálogo |
+| 53.13 | Bloquear a mesma ação repetida (mesma ferramenta e argumentos mais de 2 vezes nas últimas 6) com erro que pede outro caminho | P1 | Terceiro toque inútil é recusado |
+| 53.14 | Rodar as 116 tarefas do android_world contra o zylos, pontuadas pelos avaliadores originais (script do benchmark é exceção (c) da regra Rust) | P2 | Placar agregado das 116 tarefas no PC, sem intervenção |
+| 53.15 | Ações em lote com espera interna (no `mobile.fluxo`), sem o modelo entre passos previsíveis | P2 | Chamadas ao modelo por tarefa caem à metade em fluxos lineares |
+
+**Ordem.** 53.6 + 53.2 + 53.3 (rápidos, sem app) → 53.7 + 53.10 + 53.11 + 53.12 + 53.13 → 53.5 → 53.1 + 53.4 (com a etapa F da F29) → 53.8 + 53.9 → 53.14 (medida final) → 53.15. Cada bloco mede de novo as 10 tarefas da D4.
+
+## F54. Ideias do gstack e do pstack: segurança de repositório, revisão com prova e fila em trem (aprovada pelo Victor em 2026-12-11, 17 itens, ~49 dias)
+
+**Objetivo.** O `garrytan/gstack` (Garry Tan, MIT) é a "fábrica" de PRs de agentes do presidente da Y Combinator e mede tudo em público: o guarda pegou 98,1% de 948 comandos destrutivos repassando 254 mil comandos reais, e o painel de revisão achou 78,9% dos bugs plantados contra 42,2% de uma leitura simples. O `cursor/plugins/pstack` (Lauren Tan / Cursor, MIT) é um método de trabalho para agentes. A F54 traz o que o zylos ainda não tem, conferido no código (master 5417c3d): proteção contra repositórios hostis e vazamentos (o repo é público), revisão que só aceita achado com prova e uma fila de merge mais barata e honesta. Análise em `docs/reverse-engineering/gstack-pstack-2026-12-11.md`. Só ideias: nenhum código copiado.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 54.1 | Scanner de repositório hostil antes de abrir repo de terceiros (`.git/config` fsmonitor/filter/alias `!`, hooks, `.gitattributes`, devcontainer privileged/docker.sock, settings com bypassPermissions); usado pelo assimilador e por `worktree.rs` | P0 | 6 repos-armadilha de teste barrados antes de qualquer comando git que rode código; 6 repos normais passam |
+| 54.2 | Guarda pre-push contra vazamento: só commits não publicados, caminhos de pasta pessoal, ids internos e segredos; repo público recusa, privado avisa; exceção só na base com SHA completo; recibos/relatórios varridos campo a campo (reusa gitleaks #208 e `zylos-egress/mascara.rs`) | P0 | Push com caminho de pasta pessoal num arquivo rastreado é recusado no repo público apontando a linha; passa com aviso no privado |
+| 54.3 | Recibo de saída gravado ANTES de cada envio (destino, bytes, hash, consentimento real), encadeado ao anterior, no `zylos-evidence-ledger`; destino sensível sem recibo não envia; teste de CI contra destino de rede novo sem recibo (completa 14.3/35.1) | P0 | Teste de 3 envios confere o encadeamento; CI falha ao adicionar chamada de rede sem recibo |
+| 54.4 | Disfarces que faltam em `zylos-risco-comando` (`${IFS}`, `base64 -d | sh`) + bancada que repassa comandos reais anonimizados e publica a taxa de acerto do guarda (reforça 34.1) | P1 | Os dois disfarces exigem aprovação; bancada publica a taxa |
+| 54.5 | Identidade de processo (id de boot + hora de início + pid + linha de comando) no supervisor do daemon; ocupado ≠ morto, nunca mata sozinho processo lento (F20, 37.15) | P1 | Processo novo que herdou o PID de um agente encerrado não é morto |
+| 54.6 | Skill/regra aprendida nasce em quarentena: ativa só após 3 usos sem alerta e nota positiva de verificador; host sempre derivado do contexto real, nunca do argumento do agente (F33 A, 34.8, 52.1) | P1 | Skill aprendida de página com instrução maliciosa nunca sai da quarentena no teste |
+| 54.7 | Bloqueador de revisão só com evidência literal: `caminho:linha` conferido no arquivo, citação exata, gatilho; recusa tipada (speculative_what_if, style_or_nit, defensive_null_paranoia, low_confidence); depende de 50.2 | P1 | Achado com âncora falsa ou citação inexistente é descartado automaticamente |
+| 54.8 | Revisor cola `HEAD^{tree}` na 1ª linha; árvore diferente = revisão inválida e refeita (37.17) | P1 | Revisão com árvore errada é marcada inválida |
+| 54.9 | Decisão de gancho lida por JSON estrito; resposta ilegível = negar (37.3) | P1 | 10 respostas malformadas de teste resultam todas em negar |
+| 54.10 | Cartão de valor de cada teste gerado (protege o quê, que erro quebraria, por que os atuais não bastam, o que um verde NÃO prova); sem cartão ou repetido = podado (34.2) | P1 | Teste gerado sem o campo "não prova" é rejeitado |
+| 54.11 | Trem de merge: até 5 PRs dividem 1 rodada de CI pesado no topo, `--match-head-commit`, merge em memória (`git merge-tree`), regra da árvore (só carimbo de versão/CHANGELOG reusa o verde) e carimbo só na hora do merge (estende 37.1) | P1 | Trem de 4 PRs roda o CI pesado 1 vez; PR que só mudou CHANGELOG não dispara CI novo |
+| 54.12 | Trem vermelho: testes que falharam rodados por prefixo para apontar o culpado; teste instável ganha exatamente 1 nova tentativa e vai para registro de instáveis; passada diária corrige a pior causa (37.1) | P1 | Num trem de teste em que o 3º PR quebra, o 3º é apontado e os outros seguem |
+| 54.13 | Verde de CI só do commit exato: rodada mais nova vermelha veta; tentativa herdada não conta; 0 testes executados = falha (ZERO-RUN); falha do ambiente separada da falha do código (37.1) | P1 | Job verde com contador de testes zerado bloqueia o merge com aviso ZERO-RUN |
+| 54.14 | Fila congela quando o master fica vermelho e avisa (37.1) | P2 | Master vermelho pausa a fila no teste |
+| 54.15 | Palavras do Victor como fonte da direção: contrariar pedido ou cortar escopo exige citar a frase exata dele (casar ≥60% dos termos com mensagem gravada); "faça" só cobre itens automáticos (37.8, F42) | P1 | Agente que corta escopo sem citar o Victor é barrado e segue com a tarefa inteira |
+| 54.16 | Reproduzir o erro 2 vezes pela interface real antes do conserto e 2 vezes sem o erro depois (33.15, 42.12) | P1 | PR de conserto sem as 4 rodadas registradas é bloqueado |
+| 54.17 | Subagente começa lendo `worker.md`; veredito sempre de quem não escreveu; lições do mattpocock (entrevista só termina com fatos conferidos, não perguntar com subagentes explorando, passagem de bastão com data/hora e conferência de branches/PRs, pai delega até a depuração) (37.13, 34.9) | P2 | Subagente obedece uma regra que existe só no `worker.md` |
+
+**Ordem.** 54.1 + 54.2 + 54.3 (urgentes) → 54.13 + 54.11 + 54.12 + 54.14 (fila) → 54.7 + 54.8 + 54.9 + 54.10 (revisão; 54.7 depois da 50.2) → 54.4 + 54.5 + 54.6 → 54.15 + 54.16 + 54.17.
+
+## F55. Google Workspace completo pelos servidores MCP oficiais do Google (aprovada pelo Victor em 2026-12-11, 6 itens, ~3 dias)
+
+**Objetivo.** Hoje o zylos só envia, lista e lê e-mail no Gmail e só lê a Agenda (`crates/zylos-integrations/specs/gmail.yaml`); Drive, Docs, Planilhas e Apresentações não existem. Em 2026 o Google lançou servidores MCP oficiais do Workspace para agentes de IA, e o zylos já tem cliente MCP com login OAuth (`crates/zylos-ferramentas/src/mcp.rs`, `zylos-cli mcp login`). A F55 liga esses servidores, com aprovação em tudo que envia, apaga ou compartilha. Análise em `docs/reverse-engineering/integracoes-google-meta-telegram-2026-12-11.md` (inclui o `googleworkspace/cli`, Apache-2.0, em Rust, como plano B). A parte da Meta (WhatsApp, Instagram, Facebook, Meta Ads) e o Telegram pessoal ficam para depois da F29 (decisão do Victor, 2026-12-11) e não fazem parte desta fase.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 55.1 | Testar o login OAuth do zylos (`zylos-cli mcp login`) contra o Gmail MCP oficial e registrar o resultado (passou / recusou e por quê); se recusar, plano B com o `googleworkspace/cli` rodando ao lado | P0 | Relatório do teste no trackrecord; com recusa, o plano B lista os mesmos recursos |
+| 55.2 | Presets de configuração em `mcp.toml` para Gmail, Agenda, Drive, Docs, Planilhas, Apresentações, Tarefas e Contatos, com escopos mínimos e efeito por ferramenta (leitura / escrita_externa) | P0 | `zylos-cli mcp` lista os servidores do preset; cada ferramenta tem efeito classificado |
+| 55.3 | Política: enviar, apagar, compartilhar e mudar permissão sempre pedem aprovação (somar à confirmação do próprio Google, sem dispensar a do zylos) | P0 | Teste: envio de e-mail e compartilhamento de arquivo param na aprovação; leitura não para |
+| 55.4 | Decidir o destino de `specs/gmail.yaml` (manter como plano B sem MCP ou aposentar), sem quebrar bots que já o usam | P0 | Decisão registrada; testes de integração existentes verdes |
+| 55.5 | Guia em português simples para o Victor criar o projeto e o cliente OAuth no Google Cloud (modo pessoal), com o prazo de expiração do login em modo teste conferido | P0 | Guia em `docs/` seguido do começo ao fim pelo Victor |
+| 55.6 | Teste de aceite real no PC: ler um e-mail, criar um rascunho, ler e criar um evento, buscar um arquivo no Drive, ler uma planilha; dados anonimizados antes de entrar no repositório | P0 | Os 5 passos passam com a conta do Victor; log anonimizado |
+
+**Ordem.** 55.5 (Victor cria o cliente OAuth) → 55.1 → 55.2 + 55.3 → 55.4 → 55.6.
+
+
+## F56. Ideias da rodada de 40 repositórios: memória confiável, menos tokens, site vira conector, revisão com prova (aprovada pelo Victor em 2026-12-11, 17 itens, ~58 dias)
+
+**Objetivo.** Aproveitar o que 40 repositórios (lidos no código em 2026-12-11) fazem melhor que o zylos, sem repetir o que o plano já tem. A conferência no código mostrou que o laço já detecta repetição (F40.1) e conserta JSON de ferramenta (F39.13), e que o cofre de marcadores de segredo do sandbox existe mas não está ligado a nenhum executor nem a um proxy de saída. Análise e créditos em `docs/reverse-engineering/rodada-40-repos-2026-12-11.md` e fichas em `docs/reverse-engineering/rodada-40-repos/`. Só ideias: nenhum código copiado (Dulus é GPL e itsaplan é AGPL). Numeração F56 porque F53-F55 já foram usadas em outros PRs.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 56.1 | Site vira conector: gravar as chamadas do site (HAR) navegando uma vez e gerar ferramenta tipada como mod (F41), aceita só após verificação explícita (reverse-api-engineer) | P1 | Em 3 sites de teste (≥2 simulados localmente) a ferramenta repete a ação sem navegador e o registro de verificação existe |
+| 56.2 | Recibo antes de gravar memória/skill: trecho da conversa (posição + hash) exigido pelo `write_gate.rs` e pelo curador da F33; estende o recibo da 35.1 (Trail-Code) | P0 | Gravação sem recibo, com recibo de outra sessão ou com hash errado falha; legítima passa |
+| 56.3 | Memória com origem (o Victor disse / fonte / deduzido / resumo) e validade; vencida volta com aviso; cockpit mostra a origem (self-context, Dulus) | P1 | Memória de 1 dia volta com aviso após 25 h; origem visível no cockpit |
+| 56.4 | Turnos dobráveis e reversíveis comandados pelo modelo + grafo de trabalho (objetivo/achado/hipótese) no estado da 44.5/35.8; cada mecanismo desligável para A/B (XMU Self-Context) | P1 | Em 20 tarefas longas, ≥20% menos tokens sem queda de acerto; desdobrar devolve o texto exato |
+| 56.5 | Linha de base congelada antes de reescritas grandes (assimilador, /simplificar, 39.109): estado + testes gravados, candidato conferido, sugestão de manter arquivo que falha repetido, imports quebrados apontados (nanolize, lamalab corral) | P1 | Reescrita que muda comportamento testado é barrada; import quebrado entre mantido e reescrito é apontado |
+| 56.6 | Revisão com prova no PR: marcador oculto (veredito, revisores, commit) + check de CI que barra commit não revisado, revisor único ou "precisa discutir"; diff agrupado por assunto; motivo de cada arquivo ignorado (open-code-review x2) | P1 | PR sem marcador ou com commit antigo fica vermelho; 2 modelos no commit atual fica verde |
+| 56.7 | Especificação com mudanças revisáveis (acrescenta/altera/remove, cenários quando/então) aprovadas antes do código e conferidas depois, junto de 37.4/45.1 (OpenSpec) | P2 | Mudança de teste passa por proposta → aprovação → código → verificação, com especificação atualizada |
+| 56.8 | Catálogo único de operações (nome, permissão, risco) gera API HTTP e MCP; MCP repassa à API; execução fixa a versão do mod/skill usado (LangBot, itsaplan) | P2 | Operação nova no catálogo aparece na API e no MCP com o mesmo teste |
+| 56.9 | Rodízio das 3 chaves GhostCLI em `zylos-pensar`: limite marca espera (pedida ou crescente) e passa à próxima; todas esgotadas = cartão (sapper-v2, OpenCursor) | P1 | Limite simulado na chave 1 passa à 2 sem erro; 3 esgotadas geram cartão, não cascata |
+| 56.10 | Avisar só quando o Victor está ausente (>90 s sem sinal do cockpit/desktop) antes de mandar ao Telegram/celular (AgentVerse-OS) | P1 | Com cockpit ativo, nenhum aviso no Telegram por 5 min; ao sair, o próximo chega em ≤10 s |
+| 56.11 | Aprender com sessões de Claude Code/Codex/Cursor do PC: propostas de memória/skill com origem e recibo, só local, chaves mascaradas, aprovação item a item (agent-beacon, Girru) | P2 | 10 sessões com chaves falsas plantadas: nenhuma chave sai do PC; nada gravado sem aprovação |
+| 56.12 | Proxy de saída que injeta a credencial real: ligar o cofre de marcadores (`zylos-sandbox/src/segredos.rs`) aos executores e a um proxy no `zylos-egress`; regras de negar, política testada antes de valer, log por versão da política, aviso de credencial em tráfego não inspecionado (scoutapp corral, openshell) | P1 | No sandbox só aparece o marcador; API permitida funciona; outro site sai sem a chave e fica no log |
+| 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com rastro sem perda que reconstrói cada pedido (FreeHand) | P2 | Relatório A/B de custo e acerto dos dois modos nas tarefas padrão |
+| 56.14 | Testar a chave da integração com chamada grátis antes de salvar; tabela de preços de modelos atualizada toda semana (itsaplan) | P2 | Chave errada recusada na hora; tabela com data de atualização |
+| 56.15 | Regras de arquitetura (quem pode depender de quem) checadas no CI via `cargo metadata` (open-vetta) | P2 | PR com dependência proibida falha citando a regra |
+| 56.16 | Pacote de reforços do laço: ID inventado encerra o turno; busca sem fato novo encerra; humano assumiu = parada; ferramenta só para a tela; resultado compacto por padrão; heartbeat separado de cron; sessão de código com estado (OpenMono, OpenCursor, ego-lite, Dulus, itsaplan, QwenPaw, agent-infra) | P1 | Cada um com teste que falha antes e passa depois |
+| 56.17 | Testes de teclado/acessibilidade por padrão (setas, tab, digitar para buscar) nos componentes do cockpit (vercel-labs/ui) | P2 | Cada componente interativo passa no teste do seu padrão |
+
+**Ordem.** 56.2 primeiro (protege o autoaprendizado); depois 56.9, 56.16, 56.10 (rápidos e baratos); 56.4 e 56.3; 56.12; 56.6 e 56.5; 56.1; o resto quando couber.

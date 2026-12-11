@@ -306,7 +306,9 @@ const TEMPO_PARADO: Duration = Duration::from_secs(12);
 /// Consultas do próprio app, não de uma aba: valem em qualquer tela.
 /// `GET /api/v1/bots` é a reconciliação da lista de bots a cada 30 s (`provide_chat`); cair ou
 /// não dentro da janela parada depende só de quanto tempo levou a volta pelas abas.
-const GLOBAIS: &[&str] = &["GET /api/v1/bots"];
+/// `POST /api/v1/presenca` é o sinal de presença do app inteiro (F56.10, `presenca::ligar`):
+/// sai quando a aba ganha ou perde o foco e a cada 30 s, em qualquer tela.
+const GLOBAIS: &[&str] = &["GET /api/v1/bots", "POST /api/v1/presenca"];
 
 /// Depois de passar por todas as abas, volta ao Chat e fica parado: só podem aparecer as
 /// rotas que o próprio Chat consulta. Outra rota é um painel fechado que continuou

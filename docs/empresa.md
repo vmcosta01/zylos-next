@@ -236,6 +236,7 @@ A cada 20 segundos o gateway confere os projetos:
   falhou, CI que voltou a passar, mudanças pedidas, aprovação, fundido e fechado viram uma
   linha no chat da conversa e acordam o coordenador, que manda consertar ou conclui. A
   conversa mostra o selo do PR na aba Projetos.
+- **Check-ins**: o coordenador manda um check-in curto no chat principal sem gastar modelo. Ele segue a tabela de `zylos_empresa::checkins` (F35.5). Nunca saem dois em menos de 20 horas. Sai imediato quando há falha nova desde o último ou um pedido esperando a pessoa há mais de 4 horas. Fica em silêncio em projeto sem tarefa aberta e parado há 7 dias. É diário nos 3 primeiros dias. Passa a ser semanal depois disso. O primeiro sai 20 horas depois de o projeto nascer. Com o Telegram ligado e a pessoa fora do projeto, o check-in vai também para o Telegram. O estado fica em `checkins.json`. Desliga tudo com `ZYLOS_CHECKINS=0`.
 - **Resumo de quem está fora**: com o Telegram ligado (`ZYLOS_TELEGRAM_CHATS` listando os
   chats), os avisos que esperam viram um resumo no Telegram depois de 10 minutos sem aviso
   novo (`ZYLOS_RESUMO_QUIETO_MIN`). Cada aviso vai uma vez; quando você volta ao projeto, o

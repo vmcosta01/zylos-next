@@ -28,7 +28,7 @@ use zylos_a2a::{
     ErroRpc, EstadoTarefa, Habilidade, Interface, ItemFluxo, Mensagem, Papel, Parte, PedidoEnvio,
     PedidoTarefa, StatusTarefa, Tarefa,
 };
-use zylos_agente::{EstadoExecucao, Execucao, LimitesPedidos, TipoPasso};
+use zylos_agente::{EstadoExecucao, Execucao, LimitesPedidos};
 
 use crate::execucoes_api::{self, Entrada, ExecucoesState, Inicio};
 use crate::identidade::Identidade;
@@ -537,9 +537,8 @@ fn fluxo(entrada: Arc<Entrada>, id: Value) -> impl IntoResponse {
         while !fim {
             let mudou = tokio::time::timeout(Duration::from_millis(500), rx.changed()).await;
             let Some(e) = foto(&entrada) else { break };
-            for p in e.passos.iter().skip(passos).filter(|p| p.tipo == TipoPasso::Ferramenta) {
-                let nome = p.detalhe["nome"].as_str().unwrap_or("ferramenta");
-                let falhou = p.detalhe["erro"].as_bool().unwrap_or(false);
+            for d in e.passos.iter().skip(passos).filter_map(zylos_agente::Passo::ferramenta) {
+                let (nome, falhou) = (d.nome.as_str(), d.erro);
                 let item = ItemFluxo::StatusUpdate(AtualizacaoStatus {
                     task_id: e.id.clone(),
                     context_id: contexto(&e),

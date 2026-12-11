@@ -165,11 +165,16 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
                 if let Some(id) = d["evidencia"]["id"].as_str() {
                     atr.insert("zylos.evidencia_id".into(), json!(id));
                 }
-                let veredito = d["egress"]["veredito"].as_str().unwrap_or("liberar");
+                let egress = crate::DetalheFerramenta::de(d).and_then(|f| f.egress);
+                let veredito = egress.as_ref().map_or("liberar", |e| e.veredito.nome());
                 atr.insert("zylos.egress.veredito".into(), json!(veredito));
-                if let Some(a) = d["egress"]["achados"].as_array().filter(|a| !a.is_empty()) {
+                if let Some(a) = egress
+                    .as_ref()
+                    .map(|e| &e.achados)
+                    .filter(|a| !a.is_empty())
+                {
                     let tipos: std::collections::BTreeSet<&str> =
-                        a.iter().filter_map(|x| x["tipo"].as_str()).collect();
+                        a.iter().map(|x| x.tipo.nome()).collect();
                     atr.insert("zylos.egress.achados".into(), json!(tipos));
                 }
                 if d["injecao"]["suspeita"] == true {
@@ -367,10 +372,24 @@ impl ExportadorOtlp {
     }
 
     pub async fn enviar(&self, e: &Execucao) -> Result<(), String> {
+        let corpo =
+            serde_json::to_vec(&otlp_json(e, &self.servico)).map_err(|err| err.to_string())?;
+        let destino = zylos_egress::recibo::Destino::de_url(
+            zylos_egress::recibo::TipoDestino::Telemetria,
+            &self.url,
+        );
+        let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
+            chave: "telemetria:otlp".into(),
+        };
+        if let Err(b) = zylos_egress::recibo::registrar(&destino, &corpo, consentimento) {
+            return Err(format!("saída bloqueada antes do envio: {b:?}"));
+        }
+
         let mut r = self
             .cliente
             .post(&self.url)
-            .json(&otlp_json(e, &self.servico));
+            .header("content-type", "application/json")
+            .body(corpo);
         for (k, v) in &self.cabecalhos {
             r = r.header(k, v);
         }

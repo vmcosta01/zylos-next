@@ -123,6 +123,8 @@ pub fn nome_seguro(s: &str) -> String {
 /// um repositório git com ao menos um commit.
 pub fn criar(raiz: &Path, nome: &str) -> Result<Worktree, String> {
     let raiz = canonica(raiz).map_err(|e| format!("a pasta {} não abre: {e}", raiz.display()))?;
+    // F54.1: armadilha grave no repositório (fsmonitor, filtro, hook...) = nenhum git roda.
+    zylos_repo_armadilha::exigir_seguro(&raiz)?;
     let topo = git(&raiz, &["rev-parse", "--show-toplevel"]).map_err(|_| {
         "isolar precisa que a pasta de trabalho seja um repositório git".to_string()
     })?;

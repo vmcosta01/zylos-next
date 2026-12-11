@@ -1,0 +1,11 @@
+[package]
+name = "zylos-contrato"
+version = "0.1.0"
+license.workspace = true
+edition = "2021"
+description = "Vocabulário que o gateway e o cockpit (wasm) compartilham: constantes de protocolo e convenções, sem dependências"
+
+[dependencies]
+
+[lints]
+workspace = true

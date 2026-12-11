@@ -16864,6 +16864,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -16895,6 +16896,7 @@ dependencies = [
  "tokio",
  "uuid",
  "zylos-agent-shield",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -16947,6 +16949,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-pensar",
+ "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",
 ]
@@ -16994,6 +16997,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",
+ "zylos-repo-armadilha",
  "zylos-sandbox",
 ]
 
@@ -17047,6 +17051,7 @@ dependencies = [
  "tracing",
  "uuid",
  "yrs",
+ "zylos-contrato",
  "zylos-migracoes",
 ]
 
@@ -17156,6 +17161,7 @@ dependencies = [
  "zylos-approval",
  "zylos-assinatura",
  "zylos-browser",
+ "zylos-egress",
  "zylos-evidence-ledger",
  "zylos-evolucao",
  "zylos-ferramentas",
@@ -17166,6 +17172,7 @@ dependencies = [
  "zylos-rag",
  "zylos-rastreador",
  "zylos-regressao",
+ "zylos-repo-armadilha",
  "zylos-sandbox",
 ]
 
@@ -17200,6 +17207,7 @@ dependencies = [
  "wasm-bindgen-test",
  "web-sys",
  "yrs",
+ "zylos-contrato",
 ]
 
 [[package]]
@@ -17232,6 +17240,10 @@ dependencies = [
  "uuid",
  "xcap",
 ]
+
+[[package]]
+name = "zylos-contrato"
+version = "0.1.0"
 
 [[package]]
 name = "zylos-daemon"
@@ -17429,6 +17441,7 @@ dependencies = [
  "uuid",
  "zylos-agente",
  "zylos-ferramentas",
+ "zylos-memory-system",
  "zylos-pensar",
  "zylos-regressao",
 ]
@@ -17477,6 +17490,7 @@ dependencies = [
  "rten",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "serde_yaml",
  "sha2 0.10.9",
  "tempfile",
@@ -17498,6 +17512,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",
  "zylos-search-mcp",
@@ -17528,6 +17543,7 @@ dependencies = [
  "tokio",
  "toml 0.8.23",
  "tracing",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -17589,6 +17605,7 @@ dependencies = [
  "zylos-channels",
  "zylos-cli-skill-gen",
  "zylos-computer-view",
+ "zylos-contrato",
  "zylos-documentos",
  "zylos-egress",
  "zylos-empresa",
@@ -17716,6 +17733,7 @@ dependencies = [
  "uuid",
  "zeroize",
  "zylos-agent-shield",
+ "zylos-egress",
  "zylos-migracoes",
 ]
 
@@ -17899,6 +17917,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "url",
+ "zylos-egress",
  "zylos-modelo-falso",
 ]
 
@@ -17933,6 +17952,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -17955,6 +17975,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tract-onnx",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -17996,6 +18017,13 @@ dependencies = [
  "zylos-agente",
  "zylos-ferramentas",
  "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-repo-armadilha"
+version = "1.0.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]
@@ -18053,6 +18081,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -18171,4 +18200,5 @@ dependencies = [
  "tracing",
  "wiremock",
  "zylos-agent-shield",
+ "zylos-egress",
 ]
