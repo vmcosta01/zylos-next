@@ -3899,6 +3899,7 @@ impl Agente {
             let mut passou = None;
             let mut diff = None;
             let mut lida = None;
+            let mut filha = None;
             let mut lidas_filha: Vec<String> = Vec::new();
             let mut cartao = None;
             // Code mode: as chamadas de dentro do programa viram passos filhos.
@@ -3909,6 +3910,7 @@ impl Agente {
                     let k = s.comuns();
                     passou = k.passou;
                     lida = k.url;
+                    filha = k.execucao_id;
                     let filho = c.nome == zylos_ferramentas::DELEGAR;
                     // Modelo consultado pela ferramenta: tokens e custo entram no pai.
                     let consulta =
@@ -4157,6 +4159,7 @@ impl Agente {
                 skill: skill_usada.filter(|_| !erro),
                 passou,
                 url: lida.clone(),
+                execucao_filha: filha,
                 egress: (decisao.veredito != governanca::Veredito::Liberar
                     || !decisao.achados.is_empty()
                     || decisao.risco.is_some())
@@ -4576,7 +4579,12 @@ impl Agente {
         for f in filhos {
             e.gasto.chamadas_ferramenta += 1;
             let barrada = matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. });
-            let mut detalhe = DetalheFerramenta {
+            let k = f
+                .dados
+                .as_ref()
+                .map(zylos_ferramentas::Comuns::de)
+                .unwrap_or_default();
+            let detalhe = DetalheFerramenta {
                 id_chamada: f.chamada.id.clone(),
                 nome: f.chamada.nome.clone(),
                 argumentos: if barrada {
@@ -4590,18 +4598,12 @@ impl Agente {
                 egress: (f.decisao.veredito != governanca::Veredito::Liberar
                     || !f.decisao.achados.is_empty())
                 .then(|| f.decisao.clone()),
+                url: k.url.clone(),
+                execucao_filha: k.execucao_id.clone(),
                 ..Default::default()
             }
             .json();
             let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
-            let k = f
-                .dados
-                .as_ref()
-                .map(zylos_ferramentas::Comuns::de)
-                .unwrap_or_default();
-            if let Some(id) = &k.execucao_id {
-                detalhe["execucao_filha"] = json!(id);
-            }
             let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
             // Subagente aberto pelo programa (F37.15): o custo dele entra no do pai.
             if let Some(cf) = k.custo_usd.filter(|_| delegou) {

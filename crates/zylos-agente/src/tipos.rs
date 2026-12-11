@@ -248,6 +248,13 @@ pub struct DetalheFerramenta {
         deserialize_with = "ou_nada"
     )]
     pub url: Option<String>,
+    /// Execução filha que a chamada abriu (`agente.delegar`).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub execucao_filha: Option<String>,
     /// O que a governança decidiu, quando não foi só liberar.
     #[serde(
         default,
