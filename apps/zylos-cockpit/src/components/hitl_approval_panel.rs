@@ -1,7 +1,7 @@
 //! HITL Approval Panel — Inline approval cards with real API integration (ADR-001)
 //!
 //! Features:
-//! - Lists pending approvals from GET /api/v1/approvals
+//! - Lists pending approvals from GET /api/v1/aprovacoes?estado=pendente
 //! - Inline cards with Approve/Reject/Escalate buttons
 //! - Optimistic UI with spring animations (Fase 3)
 //! - Receipt persistence in localStorage
@@ -76,42 +76,23 @@ struct ApprovalReceipt {
     summary: String,
 }
 
-/// Nível de risco mostrado no cartão, derivado da categoria da ação.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Risk {
-    Alto,
-    Medio,
-    Baixo,
+/// Nível de risco do cartão: a regra (categoria → risco, e se pode virar "sempre permitir")
+/// é a mesma do gateway, em `zylos_contrato`; aqui ficam só o rótulo e a cor.
+use zylos_contrato::aprovacoes::Risco as Risk;
+
+fn rotulo_risco(r: Risk) -> &'static str {
+    match r {
+        Risk::Alto => crate::t!("Risco alto", "High risk"),
+        Risk::Medio => crate::t!("Risco médio", "Medium risk"),
+        Risk::Baixo => crate::t!("Risco baixo", "Low risk"),
+    }
 }
 
-impl Risk {
-    fn from_category(category: &str) -> Self {
-        match category {
-            "deploy" | "payment" | "sign_document" => Risk::Alto,
-            "send_message" | "delete_resource" | "read_sensitive" => Risk::Medio,
-            _ => Risk::Baixo,
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            Risk::Alto => crate::t!("Risco alto", "High risk"),
-            Risk::Medio => crate::t!("Risco médio", "Medium risk"),
-            Risk::Baixo => crate::t!("Risco baixo", "Low risk"),
-        }
-    }
-
-    fn css(self) -> &'static str {
-        match self {
-            Risk::Alto => "risk-alto",
-            Risk::Medio => "risk-medio",
-            Risk::Baixo => "risk-baixo",
-        }
-    }
-
-    /// "Sempre permitir" não existe para risco alto (DESIGN_SYSTEM v2.1, decisão D1).
-    fn allows_always(self) -> bool {
-        self != Risk::Alto
+fn css_risco(r: Risk) -> &'static str {
+    match r {
+        Risk::Alto => "risk-alto",
+        Risk::Medio => "risk-medio",
+        Risk::Baixo => "risk-baixo",
     }
 }
 
@@ -248,12 +229,12 @@ struct ApprovalRuleView {
 
 #[derive(Debug, Clone, Deserialize)]
 struct RulesResponse {
-    rules: Vec<ApprovalRuleView>,
+    regras: Vec<ApprovalRuleView>,
 }
 
 async fn fetch_rules() -> Result<Vec<ApprovalRuleView>, String> {
     let base = crate::gateway_config::gateway_base().ok_or("Gateway não configurado")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/approvals/rules");
+    let url = crate::gateway_config::join_url(&base, "/api/v1/aprovacoes/regras");
     let resp = crate::auth::authed(gloo_net::http::Request::get(&url))
         .send()
         .await
@@ -262,15 +243,19 @@ async fn fetch_rules() -> Result<Vec<ApprovalRuleView>, String> {
         return Err(crate::auth::approval_error(resp.status()));
     }
     let data: RulesResponse = resp.json().await.map_err(|e| e.to_string())?;
-    Ok(data.rules)
+    Ok(data.regras)
 }
 
 pub(crate) async fn revoke_rule(rule_id: &str) -> Result<(), String> {
     let base = crate::gateway_config::gateway_base().ok_or("Gateway não configurado")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/approvals/rules/revoke");
+    let url = crate::gateway_config::join_url(
+        &base,
+        &format!(
+            "/api/v1/aprovacoes/regras/{}/revogar",
+            crate::auth::url_encode(rule_id)
+        ),
+    );
     let resp = crate::auth::authed(gloo_net::http::Request::post(&url))
-        .json(&serde_json::json!({ "rule_id": rule_id }))
-        .map_err(|e| e.to_string())?
         .send()
         .await
         .map_err(|e| e.to_string())?;
@@ -296,10 +281,10 @@ struct HandledResponse {
     items: Vec<HandledRow>,
 }
 
-/// `GET /api/v1/approvals/handled`.
+/// `GET /api/v1/aprovacoes/tratadas`.
 pub async fn fetch_handled() -> Result<Vec<HandledRow>, String> {
     let base = crate::gateway_config::gateway_base().ok_or("Gateway não configurado")?;
-    let url = crate::gateway_config::join_url(&base, "/api/v1/approvals/handled");
+    let url = crate::gateway_config::join_url(&base, "/api/v1/aprovacoes/tratadas");
     let resp = crate::auth::authed(gloo_net::http::Request::get(&url))
         .send()
         .await
@@ -419,7 +404,7 @@ fn InlineApprovalCard(
     let on_resolve_approve = on_resolve.clone();
     let on_resolve_reject = on_resolve.clone();
     let on_resolve_always = on_resolve.clone();
-    let risk = Risk::from_category(&approval.action_category);
+    let risk = Risk::da_categoria(&approval.action_category);
     let (show_always_confirm, set_show_always_confirm) = signal(false);
     let always_scope = format!("{} · {}", approval.bot_id, approval.tool_name);
 
@@ -432,9 +417,9 @@ fn InlineApprovalCard(
                         {format!("{} · {}", approval.bot_id, approval.tool_name)}
                     </span>
                 </div>
-                <span class=format!("approval-risk {}", risk.css())>
+                <span class=format!("approval-risk {}", css_risco(risk))>
                     <i class="ph ph-shield-warning" aria-hidden="true"></i>
-                    {risk.label()}
+                    {rotulo_risco(risk)}
                 </span>
             </div>
 
@@ -561,8 +546,8 @@ fn InlineApprovalCard(
                                 <button
                                     class="cta-secondary approval-btn-always"
                                     aria-label={crate::t!("Sempre permitir ações como esta", "Always allow actions like this")}
-                                    disabled=!risk.allows_always()
-                                    title=if risk.allows_always() { "" } else { {crate::t!("Indisponível para risco alto", "Unavailable for high risk")} }
+                                    disabled=!risk.permite_regra()
+                                    title=if risk.permite_regra() { "" } else { {crate::t!("Indisponível para risco alto", "Unavailable for high risk")} }
                                     on:click=move |_| set_show_always_confirm.set(true)
                                 >
                                     <i class="ph ph-shield-check" aria-hidden="true"></i>
@@ -582,7 +567,7 @@ fn InlineApprovalCard(
                                 } else {
                                     ().into_any()
                                 }}
-                                {if risk.allows_always() {
+                                {if risk.permite_regra() {
                                     ().into_any()
                                 } else {
                                     view! { <p class="approval-hint">{crate::t!("\"Sempre permitir\" fica indisponível para risco alto.", "\"Always allow\" is unavailable for high risk.")}</p> }.into_any()
@@ -1165,18 +1150,19 @@ mod risk_tests {
 
     #[test]
     fn risco_por_categoria() {
-        assert_eq!(Risk::from_category("deploy"), Risk::Alto);
-        assert_eq!(Risk::from_category("payment"), Risk::Alto);
-        assert_eq!(Risk::from_category("send_message"), Risk::Medio);
-        assert_eq!(Risk::from_category("low_risk"), Risk::Baixo);
-        assert_eq!(Risk::from_category("desconhecida"), Risk::Baixo);
+        assert_eq!(Risk::da_categoria("deploy"), Risk::Alto);
+        assert_eq!(Risk::da_categoria("payment"), Risk::Alto);
+        assert_eq!(Risk::da_categoria("send_message"), Risk::Medio);
+        assert_eq!(Risk::da_categoria("low_risk"), Risk::Baixo);
+        assert_eq!(Risk::da_categoria("desconhecida"), Risk::Baixo);
     }
 
     #[test]
     fn sempre_permitir_so_fora_do_risco_alto() {
-        assert!(!Risk::Alto.allows_always());
-        assert!(Risk::Medio.allows_always());
-        assert!(Risk::Baixo.allows_always());
+        assert!(!Risk::Alto.permite_regra());
+        assert!(Risk::Medio.permite_regra());
+        assert_eq!(css_risco(Risk::Alto), "risk-alto");
+        assert_eq!(rotulo_risco(Risk::Baixo), "Risco baixo");
     }
 }
 
