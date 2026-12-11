@@ -305,12 +305,27 @@ fn partes_anthropic(partes: &[Parte]) -> Vec<Value> {
         .collect()
 }
 
+/// Imagens de resultados de ferramenta à espera de sair numa mensagem `user` (OpenAI).
+fn soltar_imagens(msgs: &mut Vec<Value>, pendentes: &mut Vec<Value>) {
+    if !pendentes.is_empty() {
+        msgs.push(json!({"role": "user", "content": std::mem::take(pendentes)}));
+    }
+}
+
 fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
     let mut msgs = Vec::new();
     if !p.sistema.trim().is_empty() {
         msgs.push(json!({"role": "system", "content": p.sistema}));
     }
+    // O papel `tool` do Chat Completions só leva texto: as imagens de um resultado (quadros de
+    // vídeo, capturas de tela) iam embora como "[imagem]" e o modelo inventava o que havia
+    // nelas (aceite com modelo real). Elas saem numa mensagem `user` logo depois da última
+    // `tool` da sequência, nunca entre duas `tool`.
+    let mut imagens: Vec<Value> = Vec::new();
     for m in p.mensagens {
+        if !matches!(m, Mensagem::ResultadoFerramenta { .. }) {
+            soltar_imagens(&mut msgs, &mut imagens);
+        }
         match m {
             Mensagem::Usuario { partes } => {
                 msgs.push(json!({"role": "user", "content": partes_openai(partes)}))
@@ -353,9 +368,19 @@ fn corpo_openai(p: &PedidoConversa<'_>) -> Value {
                     t = format!("ERRO: {t}");
                 }
                 msgs.push(json!({"role": "tool", "tool_call_id": id_chamada, "content": t}));
+                if partes.iter().any(|x| matches!(x, Parte::Imagem { .. })) {
+                    imagens.push(json!({
+                        "type": "text",
+                        "text": format!("Imagens do resultado de {id_chamada}:")
+                    }));
+                    if let Value::Array(itens) = partes_openai(partes) {
+                        imagens.extend(itens.into_iter().filter(|i| i["type"] == "image_url"));
+                    }
+                }
             }
         }
     }
+    soltar_imagens(&mut msgs, &mut imagens);
     let mut corpo = json!({"model": p.modelo, "messages": msgs});
     if !p.ferramentas.is_empty() {
         corpo["tools"] = Value::Array(
@@ -872,6 +897,65 @@ mod tests {
             assert!(!nome_ferramenta_valido(ruim), "{ruim:?}");
         }
         assert!(!nome_ferramenta_valido(&"a".repeat(65)));
+    }
+
+    /// Aceite com modelo real: os quadros de `video.quadros` saíam como "[imagem]" no papel
+    /// `tool` e o modelo inventava as cores. Agora vão numa mensagem `user` depois das `tool`.
+    #[test]
+    fn openai_imagens_de_resultado_vao_depois_das_tools() {
+        let p = prov(Lingua::OpenaiChat);
+        let c = tests_segredo("sk-x");
+        let chamada = |id: &str| ChamadaFerramenta {
+            id: id.into(),
+            nome: "video.quadros".into(),
+            argumentos: json!({}),
+        };
+        let m = vec![
+            Mensagem::usuario("que cor tem o vídeo?"),
+            Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![chamada("c1"), chamada("c2")],
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c1".into(),
+                partes: vec![
+                    Parte::texto("[00:00:00.000]"),
+                    Parte::Imagem {
+                        mime: "image/png".into(),
+                        base64: "AAAA".into(),
+                    },
+                ],
+                erro: false,
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c2".into(),
+                partes: vec![Parte::texto("sem quadro")],
+                erro: false,
+            },
+            Mensagem::usuario("e então?"),
+        ];
+        let f = ferramentas();
+        let (_, _, corpo) = montar_conversa(&pedido(&p, &c, &m, &f)).unwrap();
+        let msgs = corpo["messages"].as_array().unwrap();
+        let papeis: Vec<&str> = msgs.iter().filter_map(|x| x["role"].as_str()).collect();
+        assert_eq!(
+            papeis,
+            [
+                "system",
+                "user",
+                "assistant",
+                "tool",
+                "tool",
+                "user",
+                "user"
+            ]
+        );
+        assert_eq!(msgs[3]["content"], "[00:00:00.000]\n[imagem]");
+        let imagens = msgs[5]["content"].as_array().unwrap();
+        assert_eq!(imagens[0]["text"], "Imagens do resultado de c1:");
+        assert_eq!(imagens[1]["image_url"]["url"], "data:image/png;base64,AAAA");
+        assert_eq!(imagens.len(), 2);
+        assert_eq!(msgs[6]["content"], "e então?");
     }
 
     #[test]
