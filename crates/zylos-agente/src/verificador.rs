@@ -141,7 +141,11 @@ impl VerificadorFinal for VerificadorSubagente {
                 max_passos: Some(20),
                 max_segundos: Some(self.tempo_s),
                 max_custo_usd: None,
-                sem_juiz_objetivo: false,
+                // O verificador só lê e responde um veredito em JSON: o juiz de objetivo
+                // (32.3) recusava a conclusão dele ("diz que fez uma ação, mas nenhuma
+                // ferramenta mudou algo"), a execução falhava e a verificação do coordenador
+                // era pulada em silêncio (aceite com modelo real).
+                sem_juiz_objetivo: true,
             },
             // O verificador não cria outros subagentes.
             profundidade: MAX_PROFUNDIDADE,
@@ -182,6 +186,47 @@ mod tests {
             "argumentos": {}, "erro": erro, "resumo": ""
         }))
         .unwrap()
+    }
+
+    /// Delegador que guarda o pedido e devolve um veredito aprovado.
+    struct Captura(std::sync::Mutex<Option<PedidoDelegacao>>);
+
+    #[async_trait]
+    impl Delegador for Captura {
+        async fn iniciar(&self, p: PedidoDelegacao) -> Result<String, String> {
+            *self.0.lock().unwrap() = Some(p);
+            Ok("v1".into())
+        }
+        async fn esperar(&self, id: &str, _: CancellationToken) -> crate::subagentes::Delegado {
+            serde_json::from_value(json!({
+                "execucao_id": id, "estado": "concluida",
+                "resposta": "{\"comprovado\": true, \"motivo\": \"ok\"}",
+                "erro": null,
+                "gasto": serde_json::to_value(crate::Gasto::default()).unwrap()
+            }))
+            .unwrap()
+        }
+    }
+
+    /// Aceite com modelo real: com o juiz de objetivo ligado, o verificador (que só lê)
+    /// falhava por "não mudou nada" e a verificação era pulada.
+    #[tokio::test]
+    async fn verificador_roda_sem_juiz_de_objetivo() {
+        let d = Arc::new(Captura(std::sync::Mutex::new(None)));
+        let v = VerificadorSubagente::novo(d.clone(), 0);
+        let e = Execucao::nova(
+            serde_json::from_value(json!({
+                "bot": "coord", "sistema": "", "tarefa": "t", "historico": [],
+                "limites": {}, "aprovacao": {}
+            }))
+            .unwrap(),
+        );
+        let r = v
+            .verificar(&e, "feito", &[], &CancellationToken::new())
+            .await;
+        assert!(r.is_some());
+        let p = d.0.lock().unwrap().take().unwrap();
+        assert!(p.limites.sem_juiz_objetivo);
     }
 
     #[test]
