@@ -149,7 +149,8 @@ impl Renderizador for NavegadorFalso {
     }
     async fn renderizar_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, String> {
         self.0.lock().unwrap().push((url.to_string(), r.clone()));
-        let logado = r.perfil.is_some() || r.cookies.iter().any(|c| c.valor == "biscoito-secreto-7q");
+        let logado =
+            r.perfil.is_some() || r.cookies.iter().any(|c| c.valor == "biscoito-secreto-7q");
         Ok(if logado {
             pagina(
                 "Minha conta (navegador)",
