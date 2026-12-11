@@ -114,3 +114,30 @@ Mesma montagem da parte 1. Esta parte cobre economia de contexto, mais itens de 
 - O revisor de memória gravou como preferência da pessoa regras que vêm do prompt de design.
 
 **Ainda não testados:** 34.3 a 34.10, 34.13 (medição de RAM), 34.18, 34.19, 34.22, 34.23; F40.8 e F40.11; 35.2 a 35.5, 35.8 a 35.10; 32.2, 32.3, 32.5, 32.6, 32.10, 32.11; 33.3, 33.4, 33.6, 33.9 a 33.17; 25.1d/e/i/l (benchmarks); 41.9, 41.14, 41.15 (Telegram); 37.7 e 37.25 (precisam de chave nativa); celular, macOS/Linux, editores e os noturnos.
+
+### 2026-12-11 — Aceite com modelo real, rodada 2 (parte 3)
+
+Mesma montagem. Mais itens de F32, F34, F35 e F40, e os benchmarks do F25 com o modelo de verdade (`ghostcli/claude-sonnet-5-5`).
+
+**Correções desta parte**
+
+18. `fix(pensar)`, regressão da correção 2: `sempre_pasta_real` era gravado no checkpoint e recusado na leitura (`deny_unknown_fields`). Bifurcar uma execução de bot com pasta real dava 500 "não leu o checkpoint", e restaurar depois de reiniciar falharia igual. Agora o campo não vai ao JSON; restaurada, a execução volta a pedir aprovação. Mordida: sha `4952a061` → `aa52dab4` (falha) → `4952a061`. Refeito: bifurcar no passo 4 → nova execução com os 2 resultados copiados, resposta "BIFURCADO".
+19. `fix(e2e)`, `bench_bugs`: os bugs com `_` no id viravam o bot `bug-soma_lista`, recusado com 422, e contavam como não corrigidos sem rodar (5 de 10). Agora o `_` vira `-`.
+
+**Itens**
+
+| Item | Resultado | Evidência |
+|---|---|---|
+| 32.2 | ✅ | `[aprovacao] revisor = "ghostcli/claude-sonnet-5-5"`: `navegador.digitar` (risco baixo) foi aprovado pelo revisor, com o motivo no passo; `api.petstore.delete_pet` (irreversível, piso fixo) ficou esperando a pessoa |
+| 32.10 | ❌ → corrigido | ver correção 18 |
+| 32.11 | ✅ | `POST /execucoes/:id/orientar` no meio de 4 leituras ("termine com ORIENTADO"): a execução não parou e a resposta terminou com ORIENTADO |
+| 34.19 | ✅ | `.zylos/sessao/funcionalidades.json` com f1 e f2: `sessao.iniciar` → implementa → lê → `sessao.marcar_pronta(f1)` → `sessao.encerrar`. Só `passa` de f1 mudou, `progresso.md` ganhou "1 de 2 passam" e houve commit |
+| 35.3 | ✅ | `humano.perguntar` (azul/verde) aparece tipado em `GET /pedidos`; sobrevive a matar o gateway (`taskkill /F`); `POST /responder "verde"` → "A COR É verde." |
+| 35.5 | ❌ | `zylos-empresa/src/checkins.rs` tem a regra, mas nada a chama (o grep só acha `pub mod checkins`). Nenhum check-in saiu num projeto com menos de 3 dias e com falha nova |
+| F40.8 | ✅ | `manual_do_zylos` gera o manual: 12 comportamentos, 0 âncora faltando. **Achado:** o README gerado difere do que está no repositório além dos números de linha (as tabelas de campos mudam); não foi regravado aqui |
+| 25.1d | 🟡 | `bench_pesquisa medir`: 23 fontes lidas e citadas (mínimo 20), 7 execuções, 139.876 tokens, 242 s. A comparação com o deepagents não foi rodada |
+| 25.1e | ✅ | `bench_otimizador` (formato-50): validação de 25,0 para 90,0, ganho de 65 pontos (meta: 10) |
+| 25.1i | ✅ | `bench_regras`: 10 de 10 tarefas seguiram a regra do `AGENTS.md` |
+| 25.1l | ✅ | `bench_bugs`: 10 de 10 bugs corrigidos (5 na primeira passada e os 5 restantes depois da correção 19); meta: 7 |
+
+**Ainda não testados:** 32.3, 32.5, 32.6; 33.3, 33.4, 33.6, 33.9 a 33.17; 34.3 a 34.10, 34.13 (medição), 34.18, 34.22, 34.23; 35.2, 35.4, 35.8 a 35.10; F40.11 (noturno); 41.9, 41.14, 41.15; 42.9; 37.7 e 37.25 (precisam de chave nativa); celular, macOS/Linux e editores.
