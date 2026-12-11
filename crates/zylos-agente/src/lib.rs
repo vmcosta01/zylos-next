@@ -2267,6 +2267,10 @@ impl Agente {
                 .await;
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             economia::encurtar_resultados_antigos(&mut e.mensagens);
+            economia::abrir_contexto_se_arquivado(
+                &mut e.categorias_abertas,
+                !e.arquivo_contexto.vazio(),
+            );
             let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
