@@ -26,10 +26,12 @@ pub enum Veredito {
     Liberar,
     /// Precisa de uma pessoa, com estes motivos (vão para o cartão de aprovação).
     ExigirAprovacao {
+        #[serde(default)]
         motivos: Vec<String>,
     },
     /// Não roda, nem com aprovação.
     Bloquear {
+        #[serde(default)]
         motivo: String,
     },
 }
