@@ -645,6 +645,13 @@ pub struct SecaoAprovacao {
     /// `arquivos.escrever(caminho: src/**)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub negar: Vec<String>,
+    /// Entradas de `sempre` que o gateway acrescentou sozinho por causa da pasta real (19.B8),
+    /// não pela pessoa. Elas não barram o atalho de comando só de leitura (F39.2). Não é para
+    /// escrever no `bot.toml`: o campo nunca é lido de fora (nem do `bot.toml` nem de uma
+    /// execução restaurada), só preenchido pelo gateway; sem ele, a leitura volta a pedir
+    /// aprovação.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub sempre_pasta_real: Vec<String>,
     /// F40.7: chamadas que saem da máquina, não têm volta ou pedem aprovação por padrão
     /// exigem que o agente declare `arriscada` (true/false) e por quê; as declaradas
     /// arriscadas passam por um juiz limpo (o mesmo modelo, sem a conversa) antes da pessoa.

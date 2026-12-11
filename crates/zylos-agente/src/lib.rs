@@ -285,6 +285,7 @@ pub fn escolha_da_chamada(
         && !cfg
             .sempre
             .iter()
+            .filter(|r| !cfg.sempre_pasta_real.contains(*r))
             .any(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
         && governanca::leitura_da_chamada(&perfil.nome, argumentos).is_some()
     {
@@ -5552,6 +5553,23 @@ mod testes_leitura {
         let reg = Registro::default();
         let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
         assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    /// Aceite com modelo real: na pasta real o gateway põe `terminal` em `sempre`; o comando
+    /// só de leitura roda mesmo assim, mas o `sempre` escrito pela pessoa continua vencendo.
+    #[test]
+    fn pasta_real_nao_barra_leitura_mas_sempre_da_pessoa_barra() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let reg = Registro::default();
+        let mut cfg = cfg_base(modos::ModoPermissao::AceitarEdicoes);
+        cfg.sempre = vec!["terminal".into()];
+        cfg.sempre_pasta_real = vec!["terminal".into()];
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_eq!(escolha, modos::Escolha::Rodar);
+        cfg.sempre_pasta_real.clear();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_ne!(escolha, modos::Escolha::Rodar);
     }
 
     #[test]

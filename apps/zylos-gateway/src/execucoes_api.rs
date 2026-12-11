@@ -1639,7 +1639,8 @@ pub fn ajustar_para_pasta_real(
         .collect();
     for n in locais {
         if !aprovacao.sempre.contains(&n) {
-            aprovacao.sempre.push(n);
+            aprovacao.sempre.push(n.clone());
+            aprovacao.sempre_pasta_real.push(n);
         }
     }
     ferramentas
