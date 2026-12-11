@@ -96,7 +96,7 @@ use zylos_egress::cerca;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Perfil, Registro, Saida};
 pub use zylos_pensar::bots::ModoPermissao;
 use zylos_pensar::bots::{
-    casa_padrao, casa_regra, casa_regra_restritiva, regra_cita, SecaoAprovacao,
+    casa_padrao, casa_regra, casa_regra_restritiva, regra_cita, ModoEspaco, SecaoAprovacao,
 };
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, MotivoParada, Parte, UsoConversa};
 
@@ -384,6 +384,7 @@ impl Execucao {
             pendentes: Vec::new(),
             limites: p.limites,
             aprovacao: p.aprovacao,
+            espaco_modo: p.espaco_modo,
             gasto: Gasto::default(),
             criada_em: agora,
             atualizada_em: agora,
@@ -577,6 +578,12 @@ pub struct Agente {
     verificador: Option<Arc<dyn verificador::VerificadorFinal>>,
     /// F29 D3: verificador das ações no celular (modo cuidadoso; `None` no modo rápido).
     verificador_acao: Option<Arc<dyn cuidadoso::VerificadorAcao>>,
+    /// Armazéns virtuais por execução (`[espaco] modo = sobreposicao`). A mesma instância
+    /// vale para todas as rodadas da execução; removida quando a execução termina. Subagentes
+    /// que compartilham o espaço do pai usam a mesma instância (herdada via `Contexto`).
+    armazens: std::sync::Mutex<
+        std::collections::HashMap<String, Arc<dyn zylos_ferramentas::armazem::Armazem>>,
+    >,
 }
 
 enum Fim {
@@ -633,6 +640,7 @@ impl Agente {
             limites_ambiente: None,
             verificador: None,
             verificador_acao: None,
+            armazens: Default::default(),
         }
     }
 
@@ -664,6 +672,40 @@ impl Agente {
     pub fn com_coordenacao(mut self, q: Arc<coordenacao::QuadroCoordenacao>) -> Self {
         self.coordenacao = Some(q);
         self
+    }
+
+    /// Se ainda há armazém virtual registrado para uma execução (usado em testes para
+    /// confirmar que `terminar` limpou a instância).
+    pub fn tem_armazem(&self, e: &Execucao) -> bool {
+        self.armazens
+            .lock()
+            .expect("mutex envenenado")
+            .contains_key(&Self::chave_armazem(e))
+    }
+
+    /// Chave do armazém no mapa: tenant + id. O id pode vir do cliente (`pedido.id`), então
+    /// só o id não basta para isolar tenants.
+    fn chave_armazem(e: &Execucao) -> String {
+        format!("{}\u{0}{}", e.tenant, e.id)
+    }
+
+    /// O armazém virtual da execução, criado na primeira chamada em modo sobreposição e
+    /// reutilizado nas rodadas seguintes (removido em `terminar`). `None` em modo disco ou
+    /// sem pasta.
+    pub fn armazem_da(&self, e: &Execucao) -> Option<Arc<dyn zylos_ferramentas::armazem::Armazem>> {
+        if e.espaco_modo != ModoEspaco::Sobreposicao {
+            return None;
+        }
+        let chave = Self::chave_armazem(e);
+        let mut mapa = self.armazens.lock().expect("mutex envenenado");
+        if let Some(a) = mapa.get(&chave) {
+            return Some(Arc::clone(a));
+        }
+        let a: Arc<dyn zylos_ferramentas::armazem::Armazem> = Arc::new(
+            zylos_ferramentas::armazem::Sobreposicao::novo(self.pasta_da(e)?),
+        );
+        mapa.insert(chave, Arc::clone(&a));
+        Some(a)
     }
 
     /// A pasta da execução, canônica, se já existe.
@@ -2095,6 +2137,27 @@ impl Agente {
         }
         // F37.14: nada fica rodando depois que a execução acaba.
         zylos_ferramentas::fundo::parar_todos(&e.id);
+        // Libera o armazém da execução e registra mudanças pendentes (sobreposição não aplicada).
+        let arm = (self.armazens.lock().expect("mutex envenenado")).remove(&Self::chave_armazem(e));
+        if let Some(sob) = arm.as_ref().and_then(|a| {
+            a.as_any()
+                .downcast_ref::<zylos_ferramentas::armazem::Sobreposicao>()
+        }) {
+            let resumo = sob.resumo();
+            if !resumo.is_empty() {
+                let linhas: Vec<String> = resumo
+                    .iter()
+                    .map(|(c, a)| format!(" - {c} ({a})"))
+                    .collect();
+                let nota = format!(
+                    "Mudanças na sobreposição não aplicadas ({} arquivo(s) descartado(s)):\n{}",
+                    resumo.len(),
+                    linhas.join("\n")
+                );
+                tracing::warn!(execucao = %e.id, %nota);
+                e.novo_passo(TipoPasso::Coordenacao, json!({"texto": nota}));
+            }
+        }
         // F39.12: o que sobrou na fila de uma execução que acabou não fica na memória.
         let sobras = self.orientacoes.pendentes(&e.id).len();
         if sobras > 0 {
@@ -2658,6 +2721,7 @@ impl Agente {
                     http: self.politica_http.clone(),
                     tenant: Some(e.tenant.clone()),
                     dono: Some(e.dono.clone()),
+                    armazem: None,
                 };
                 let ganchos: Vec<_> = e
                     .ganchos
@@ -3476,6 +3540,11 @@ impl Agente {
         if escreve {
             self.instantaneo(e, 0, true).await;
         }
+        // Reutiliza o armazém da execução: em modo sobreposição, o que uma rodada escreve
+        // precisa ser visível na seguinte. Cria na primeira chamada; remove em `terminar`.
+        // Modo `Disco` continua sem armazém (caminho direto com `std::fs`), preservando o
+        // comportamento anterior e os hooks de coordenação/pontos/lsp/previa.
+        let armazem = self.armazem_da(e);
         let ctx = Contexto {
             id_execucao: e.id.clone(),
             cancelar: cancelar.clone(),
@@ -3486,6 +3555,7 @@ impl Agente {
             http: self.politica_http.clone(),
             tenant: Some(e.tenant.clone()),
             dono: Some(e.dono.clone()),
+            armazem,
         };
         // O plano muda aqui mesmo (é estado da execução); o resultado já fica pronto.
         let mut prontos: std::collections::HashMap<String, Result<Saida, ErroFerramenta>> =
@@ -5642,6 +5712,7 @@ mod testes_break_even {
             limites: Limites::default(),
             aprovacao: SecaoAprovacao::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         e.limites.max_passos = 40;
         e.gasto.chamadas_modelo = passos_feitos;

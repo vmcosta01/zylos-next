@@ -93,6 +93,7 @@ async fn main() {
     let e = agente
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "tempo".into(),
                 sistema: "Você responde perguntas sobre o tempo usando as ferramentas.".into(),
                 tarefa: "Leia a previsão de Recife e me diga, numa frase, como vai estar o tempo."

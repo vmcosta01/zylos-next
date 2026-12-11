@@ -180,6 +180,7 @@ async fn le_as_regras_da_raiz_e_da_subpasta_e_o_pre_commit_barra() {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     });
     let prog = SecaoProgramador {
         regras: true,
@@ -236,6 +237,7 @@ async fn sem_regras_ligadas_nada_entra() {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     });
     a.executar_existente(&mut e, CancellationToken::new()).await;
     assert!(!c.sistemas.lock().unwrap()[0].contains("Regra secreta"));

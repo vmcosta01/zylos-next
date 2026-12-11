@@ -226,6 +226,8 @@ impl Buscador for BuscaDoGateway {
             pasta_trabalho: None,
             bot: None,
             tenant: None,
+            dono: None,
+            armazem: None,
             ..Default::default()
         };
         let saida = reg
@@ -1445,6 +1447,7 @@ mod testes_pendente {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         e.tenant = tenant.into();
         e.mensagens = vec![

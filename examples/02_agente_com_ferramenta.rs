@@ -23,6 +23,7 @@ async fn main() {
     let e = agente
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "calculadora".into(),
                 sistema: "Use as ferramentas para contas.".into(),
                 tarefa: "Quanto é 17 * 23?".into(),

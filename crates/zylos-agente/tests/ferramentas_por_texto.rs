@@ -118,6 +118,7 @@ async fn modelo_sem_tool_calling_usa_matematica_por_texto() {
                 limites: Limites::default(),
                 aprovacao: SecaoAprovacao::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )
@@ -158,6 +159,7 @@ async fn bot_toml_forca_modo_texto_sem_sondar() {
                 limites: Limites::default(),
                 aprovacao: SecaoAprovacao::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )
@@ -215,6 +217,7 @@ async fn sondagem_aceita_chamada_nativa_de_outra_ferramenta() {
                 limites: Limites::default(),
                 aprovacao: SecaoAprovacao::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )

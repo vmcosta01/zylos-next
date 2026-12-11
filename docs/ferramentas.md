@@ -9,7 +9,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Família | Ferramentas |
 | --- | --- |
 | [`agente`](#agente) | 2 |
-| [`arquivos`](#arquivos) | 6 |
+| [`arquivos`](#arquivos) | 7 |
 | [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
 | [`contexto`](#contexto) | 2 |
@@ -47,6 +47,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `arquivos.aplicar` | escrita local, aprovação obrigatória | — | Aplica as mudanças pendentes da sobreposição ao disco. Só funciona quando [espaco] modo = "sobreposicao". Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). Devolve o resumo das mudanças antes de gravar. |
 | `arquivos.editar` | escrita local | `antigo`*, `caminho`*, `novo`*, `todas` | Troca um trecho exato de um arquivo por outro. O trecho precisa aparecer uma vez só, a não ser que todas = true. |
 | `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
 | `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |

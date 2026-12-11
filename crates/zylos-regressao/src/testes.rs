@@ -100,6 +100,7 @@ fn contrato_vazio_passa_e_cada_item_reprova() {
         limites: Default::default(),
         aprovacao: Default::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     });
     assert!(avaliar_contrato(&Contrato::default(), &e).passou);
     let c = Contrato {

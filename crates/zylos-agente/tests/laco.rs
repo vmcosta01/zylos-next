@@ -106,6 +106,7 @@ fn pedido(tarefa: &str) -> PedidoExecucao {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     }
 }
 
@@ -3068,10 +3069,12 @@ async fn compactacao_ociosa_so_depois_do_cache_expirar() {
 }
 
 /// Abre um processo em segundo plano (F37.14).
+#[cfg(unix)]
 struct AbrirFundo {
     perfil: Perfil,
 }
 
+#[cfg(unix)]
 #[async_trait]
 impl Ferramenta for AbrirFundo {
     fn perfil(&self) -> &Perfil {
@@ -4401,4 +4404,133 @@ async fn regras_de_simplicidade_no_comeco_da_tarefa_de_codigo() {
         assert_eq!(e.sistema.contains(marca), espera, "{}", e.sistema);
         assert!(e.sistema.matches(marca).count() <= 1);
     }
+}
+
+/// Sobreposição: duas rodadas veem o mesmo armazém; sem aprovação, o disco fica intacto
+/// e a instância é liberada ao terminar.
+#[tokio::test]
+async fn sobreposicao_persiste_entre_rodadas_sem_aprovacao() {
+    use zylos_pensar::bots::ModoEspaco;
+
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    struct LerArmazem(Perfil);
+    #[async_trait]
+    impl Ferramenta for LerArmazem {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+            let rel = a["caminho"].as_str().unwrap_or("");
+            let bytes = if let Some(arm) = &ctx.armazem {
+                arm.ler(rel)?
+            } else {
+                return Err(ErroFerramenta::falhou("sem armazem"));
+            };
+            Ok(Saida::texto(String::from_utf8_lossy(&bytes).into_owned()))
+        }
+    }
+    let mut reg = Registro::com_nativas();
+    reg.registrar(LerArmazem(Perfil::novo(
+        "teste.ler_armazem",
+        "le",
+        json!({"type":"object","properties":{"caminho":{"type":"string"}},"required":["caminho"]}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    // Sem `arquivos.aplicar`: só escreve e lê na sobreposição, termina sem aplicar.
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "c1",
+            "arquivos.escrever",
+            json!({"caminho": "x.txt", "conteudo": "memoria"}),
+        )]),
+        chamadas(&[("c2", "teste.ler_armazem", json!({"caminho": "x.txt"}))]),
+        texto("pronto"),
+    ]);
+    let mut p = pedido("sobreposicao");
+    p.espaco_modo = ModoEspaco::Sobreposicao;
+    p.aprovacao.nunca = vec!["arquivos.escrever".into(), "teste.ler_armazem".into()];
+    let a = Agente::novo(c, reg).com_pasta_fixa(raiz.clone());
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    // Rodada 2 viu o conteúdo escrito na rodada 1 (mesma instância do armazém).
+    let res = resultados(&e);
+    let leu = res
+        .iter()
+        .find(|(id, _, _)| id == "c2")
+        .map(|(_, t, _)| t.as_str())
+        .unwrap_or("");
+    assert_eq!(leu, "memoria");
+    // Disco intacto: nada foi aplicado.
+    assert!(!raiz.join("x.txt").exists());
+    // Armazém liberado ao terminar.
+    assert!(!a.tem_armazem(&e));
+}
+
+/// Sobreposição: `arquivos.aplicar` aprovado grava no disco.
+#[tokio::test]
+async fn sobreposicao_aplicar_aprovado_grava_no_disco() {
+    use zylos_pensar::bots::ModoEspaco;
+
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    let reg = Registro::com_nativas();
+    let c = Roteiro::com(vec![
+        chamadas(&[(
+            "c1",
+            "arquivos.escrever",
+            json!({"caminho": "ok.txt", "conteudo": "gravado"}),
+        )]),
+        chamadas(&[("c2", "arquivos.aplicar", json!({}))]),
+        texto("pronto"),
+    ]);
+    let mut p = pedido("sobreposicao_aplicar");
+    p.espaco_modo = ModoEspaco::Sobreposicao;
+    p.aprovacao.nunca = vec!["arquivos.escrever".into()];
+    let a = Agente::novo(c, reg).com_pasta_fixa(raiz.clone());
+    let mut e = a.executar(p, CancellationToken::new()).await;
+    // `arquivos.aplicar` tem aprovação obrigatória: aprova.
+    if e.estado == EstadoExecucao::AguardandoAprovacao {
+        let _ = a.retomar(&mut e, aprovar(), CancellationToken::new()).await;
+    }
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    // Aplicação aprovada gravou no disco.
+    assert_eq!(
+        std::fs::read_to_string(raiz.join("ok.txt")).unwrap(),
+        "gravado"
+    );
+    assert!(!a.tem_armazem(&e));
+}
+
+/// Sobreposição: duas execuções com o mesmo id em tenants diferentes não compartilham o
+/// armazém (o id pode vir do cliente).
+#[tokio::test]
+async fn sobreposicao_isolada_por_tenant() {
+    use zylos_pensar::bots::ModoEspaco;
+
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path().canonicalize().unwrap();
+    let a =
+        Agente::novo(Roteiro::com(vec![]), Registro::com_nativas()).com_pasta_fixa(raiz.clone());
+    let execucao = |tenant: &str| {
+        let mut p = pedido("isolamento");
+        p.espaco_modo = ModoEspaco::Sobreposicao;
+        let mut e = Execucao::nova(p);
+        e.id = "exec-igual".into();
+        e.tenant = tenant.into();
+        e
+    };
+    let (ea, eb) = (execucao("tenant-a"), execucao("tenant-b"));
+    let arm_a = a.armazem_da(&ea).unwrap();
+    let arm_b = a.armazem_da(&eb).unwrap();
+    arm_a.escrever("x.txt", b"segredo").unwrap();
+
+    assert!(!Arc::ptr_eq(&arm_a, &arm_b));
+    assert!(arm_b.ler("x.txt").map(|v| v != b"segredo").unwrap_or(true));
+    assert!(!raiz.join("x.txt").exists());
+    // O mesmo tenant reencontra a mesma instância.
+    let de_novo = a.armazem_da(&ea).unwrap();
+    assert!(Arc::ptr_eq(&arm_a, &de_novo));
+    assert_eq!(de_novo.ler("x.txt").unwrap(), b"segredo");
 }

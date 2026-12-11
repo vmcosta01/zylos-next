@@ -115,6 +115,7 @@ fn pedido(aprovacao: SecaoAprovacao) -> PedidoExecucao {
         limites: Limites::default(),
         aprovacao,
         conversa_id: None,
+        espaco_modo: Default::default(),
     }
 }
 

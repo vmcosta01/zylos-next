@@ -79,6 +79,7 @@ async fn execucao_que_deu_certo_nao_vira_caso() {
                 limites: Default::default(),
                 aprovacao: Default::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             })
         })
         .collect();

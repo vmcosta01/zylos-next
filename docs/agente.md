@@ -63,6 +63,27 @@ Os padrões usam pontos como separador: `*` casa um segmento (`integracoes.*.env
 
 Sem regra em `[aprovacao]`, decide o efeito da ferramenta: leitura, rede e escrita dentro do espaço de trabalho não pedem aprovação; o que muda algo fora da máquina (`escrita_externa`) ou não tem volta (`irreversivel`) pede.
 
+### Espaço de trabalho virtual (`[espaco]`)
+
+```toml
+[espaco]
+modo = "disco"           # "disco" (padrão) ou "sobreposicao"
+```
+
+- **`disco`** (padrão): lê e escreve direto no disco. Comportamento atual.
+- **`sobreposicao`**: overlay em memória. Escritas ficam em RAM e nada toca o disco até
+  `arquivos.aplicar` com aprovação humana. Útil para rascunhos que só viram realidade
+  quando a pessoa confirma. A mesma instância vale para todas as rodadas da execução;
+  subagentes que compartilham o espaço do pai usam a mesma instância.
+
+Limitações:
+
+- **Sandbox de código**: ferramentas que rodam código (`programa.executar`, `testes.rodar`)
+  leem o disco real, não a sobreposição. O código executado não vê as mudanças pendentes.
+- **Retomada durável**: a sobreposição vive só em memória. Se o zylos reiniciar durante uma
+  execução em modo `sobreposicao`, as mudanças não aplicadas se perdem. A retomada avisa
+  isso no rastro.
+
 ### Revisor automático de aprovações (F32.2)
 
 Desligado por padrão. Com `[aprovacao] revisor = "provedor/modelo"` (de preferência outro modelo, não o que age), cada pedido de aprovação passa antes por `zylos_agente::revisor`:

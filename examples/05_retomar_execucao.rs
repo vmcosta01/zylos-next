@@ -32,6 +32,7 @@ async fn main() {
         let e = montar()
             .executar(
                 PedidoExecucao {
+                    espaco_modo: Default::default(),
                     bot: "duravel".into(),
                     sistema: "Faça contas.".into(),
                     tarefa: "Quanto é 2 elevado a 10?".into(),
