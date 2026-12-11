@@ -31,6 +31,15 @@ pub enum PrsAcao {
     Nao { numero: u64 },
     /// Mostra sims, merges conferidos e gasto do dia
     Estado,
+    /// Gancho pre-push (F54.2): recusa push com caminho pessoal, id interno ou segredo
+    PrePush {
+        /// Nome do remoto (o git passa como 1º argumento)
+        remoto: String,
+        /// URL do remoto (2º argumento do git; não usado)
+        url: Option<String>,
+    },
+    /// Instala o gancho pre-push da F54.2 no repositório da pasta atual
+    InstalarGuarda,
 }
 
 fn pasta() -> PathBuf {
@@ -49,6 +58,14 @@ fn ler_config() -> Result<ConfigArquivo> {
 pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
     let estado_arq = pasta().join("estado.json");
     match acao {
+        PrsAcao::PrePush { remoto, .. } => {
+            std::process::exit(zylos_prs::vazamento::pre_push(&remoto));
+        }
+        PrsAcao::InstalarGuarda => {
+            let msg = zylos_prs::vazamento::instalar_guarda().map_err(anyhow::Error::msg)?;
+            println!("{msg}");
+            return Ok(());
+        }
         PrsAcao::Preparar { url } => {
             let destino = pasta().join("repo");
             if destino.join(".git").exists() {

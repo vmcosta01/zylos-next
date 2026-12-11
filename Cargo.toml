@@ -54,6 +54,7 @@ members = [
     "crates/zylos-rag",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
+    "crates/zylos-repo-armadilha",
     "crates/zylos-risco-comando",
     "crates/zylos-ganchos",
     "crates/zylos-mods",
@@ -157,6 +158,7 @@ zylos-a2a = { path = "crates/zylos-a2a" }
 zylos-rastreador = { path = "crates/zylos-rastreador" }
 zylos-browser-persistent = { path = "crates/zylos-browser-persistent" }
 zylos-regressao = { path = "crates/zylos-regressao" }
+zylos-repo-armadilha = { path = "crates/zylos-repo-armadilha" }
 zylos-risco-comando = { path = "crates/zylos-risco-comando" }
 zylos-ganchos = { path = "crates/zylos-ganchos" }
 zylos-mods = { path = "crates/zylos-mods" }

@@ -17,6 +17,7 @@ toml_edit = "0.22"
 reqwest = { version = "0.12", features = ["json"] }
 tokio = { workspace = true }
 url = "2.5"
+zylos-egress = { workspace = true }
 chrono = { workspace = true }
 
 [dev-dependencies]

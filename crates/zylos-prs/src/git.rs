@@ -491,6 +491,28 @@ impl GitLocal {
                 });
             }
         }
+        // F54.2: no repositório público, nada com caminho pessoal, id interno ou segredo sai.
+        if matches!(
+            crate::vazamento::visibilidade(&self.repo),
+            crate::vazamento::Visibilidade::Publico
+        ) {
+            let achados: Vec<_> = arquivos
+                .iter()
+                .flat_map(|(c, t)| crate::vazamento::varrer_texto(c, t))
+                .collect();
+            if let Some(a) = achados.first() {
+                return Err(ErroGit::Falhou {
+                    args: "publicar_ramo".into(),
+                    saida: format!(
+                        "vazamento recusado no repositório público: {}:{} ({:?}) e mais {}",
+                        a.arquivo,
+                        a.linha,
+                        a.tipo,
+                        achados.len() - 1
+                    ),
+                });
+            }
+        }
         self.buscar()?;
         if self
             .git(&["rev-parse", "--verify", "--quiet", &self.ref_remota(ramo)])

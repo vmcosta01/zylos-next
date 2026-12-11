@@ -13,6 +13,7 @@ use std::time::Duration;
 use reqwest::header::{HeaderMap, HeaderValue, CONTENT_TYPE};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
 
 use crate::chaves::Segredo;
 use crate::linguas::{
@@ -768,6 +769,19 @@ pub async fn conversar(
         corpo["stream_options"] = json!({"include_usage": true});
     }
     let cliente = cliente_da_ficha(cliente, p.provedor).await?;
+    // F54.3: o recibo de saída é gravado antes de o pedido sair; sem recibo, não sai.
+    let bytes = serde_json::to_vec(&corpo).map_err(|e| estranha(e.to_string()))?;
+    let destino = Destino::de_url(TipoDestino::ProvedorIa, &url);
+    let consentimento = Consentimento::Configuracao {
+        chave: format!("provedor:{}", p.provedor.nome),
+    };
+    if let Err(e) = recibo::registrar(&destino, &bytes, consentimento) {
+        return Err(ErroProvedor::Recusou {
+            status: 0,
+            trecho: format!("saída bloqueada antes do envio: {e:?}"),
+            espera_s: None,
+        });
+    }
     let resp = cliente
         .post(&url)
         .headers(cab)
