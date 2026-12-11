@@ -1148,6 +1148,8 @@ mod tests {
     fn rodar(programa: &str, flag: &str, codigo: &str, pasta: &Path) -> Option<String> {
         let saida = std::process::Command::new(programa)
             .args([flag, codigo])
+            // Windows: a saída do Python sai em cp1252 sem isto.
+            .env("PYTHONIOENCODING", "utf-8")
             .current_dir(pasta)
             .output()
             .ok()?;
