@@ -704,13 +704,7 @@ impl ExecucoesState {
     /// os outros, em `<raiz>/.tenants/<pasta_do_tenant>`, para que o caminho canônico de um
     /// espaço nunca caia na pasta de outro tenant.
     pub fn espacos_do_tenant(&self, tenant: &str) -> std::path::PathBuf {
-        if tenant == zylos_agente::TENANT_LOCAL {
-            self.espacos.clone()
-        } else {
-            self.espacos
-                .join(".tenants")
-                .join(crate::identidade::pasta_do_tenant(tenant))
-        }
+        crate::identidade::raiz_do_tenant(&self.espacos, tenant)
     }
 
     /// Pasta de `/files` (a mesma do roteador de arquivos; os testes usam uma temporária).

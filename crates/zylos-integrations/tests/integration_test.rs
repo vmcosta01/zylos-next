@@ -171,7 +171,7 @@ fn test_token_bundle_expires_within_buffer() {
 async fn test_token_store_encrypt_decrypt_round_trip() {
     // Use a temp dir so we don't pollute the real data dir
     let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("ZYLOS_DATA_DIR", tmp.path());
+    std::env::set_var("ZYLOS_DADOS", tmp.path());
     // Use a known test key
     std::env::set_var(
         "ZYLOS_VAULT_KEY",
@@ -204,14 +204,14 @@ async fn test_token_store_encrypt_decrypt_round_trip() {
     assert_eq!(retrieved.token_type, bundle.token_type);
 
     // Cleanup env vars
-    std::env::remove_var("ZYLOS_DATA_DIR");
+    std::env::remove_var("ZYLOS_DADOS");
     std::env::remove_var("ZYLOS_VAULT_KEY");
 }
 
 #[tokio::test]
 async fn test_token_store_overwrite_on_duplicate() {
     let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("ZYLOS_DATA_DIR", tmp.path());
+    std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
         "ZYLOS_VAULT_KEY",
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -244,14 +244,14 @@ async fn test_token_store_overwrite_on_duplicate() {
     assert_eq!(retrieved.refresh_token, Some("new-refresh".into()));
     assert_eq!(retrieved.scopes, vec!["admin".to_string()]);
 
-    std::env::remove_var("ZYLOS_DATA_DIR");
+    std::env::remove_var("ZYLOS_DADOS");
     std::env::remove_var("ZYLOS_VAULT_KEY");
 }
 
 #[tokio::test]
 async fn test_token_store_delete_tokens() {
     let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("ZYLOS_DATA_DIR", tmp.path());
+    std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
         "ZYLOS_VAULT_KEY",
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -281,14 +281,14 @@ async fn test_token_store_delete_tokens() {
         .unwrap()
         .is_none());
 
-    std::env::remove_var("ZYLOS_DATA_DIR");
+    std::env::remove_var("ZYLOS_DADOS");
     std::env::remove_var("ZYLOS_VAULT_KEY");
 }
 
 #[tokio::test]
 async fn test_token_store_get_nonexistent_returns_none() {
     let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("ZYLOS_DATA_DIR", tmp.path());
+    std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
         "ZYLOS_VAULT_KEY",
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -298,7 +298,7 @@ async fn test_token_store_get_nonexistent_returns_none() {
     let result = store.get_tokens("no-user", "no-provider").await.unwrap();
     assert!(result.is_none());
 
-    std::env::remove_var("ZYLOS_DATA_DIR");
+    std::env::remove_var("ZYLOS_DADOS");
     std::env::remove_var("ZYLOS_VAULT_KEY");
 }
 
@@ -309,7 +309,7 @@ async fn test_token_store_get_nonexistent_returns_none() {
 #[tokio::test]
 async fn test_audit_log_records_action() {
     let tmp = tempfile::tempdir().unwrap();
-    std::env::set_var("ZYLOS_DATA_DIR", tmp.path());
+    std::env::set_var("ZYLOS_DADOS", tmp.path());
     std::env::set_var(
         "ZYLOS_VAULT_KEY",
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -337,7 +337,7 @@ async fn test_audit_log_records_action() {
     assert_eq!(rows[0].2, "send_email");
     assert_eq!(rows[0].3, "auto");
 
-    std::env::remove_var("ZYLOS_DATA_DIR");
+    std::env::remove_var("ZYLOS_DADOS");
     std::env::remove_var("ZYLOS_VAULT_KEY");
 }
 

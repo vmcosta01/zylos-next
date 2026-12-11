@@ -29,7 +29,7 @@ use zylos_agente::avaliacao::{self, Caso, Criterio, Dataset, Juiz, JuizModelo, N
 use zylos_agente::LimitesPedidos;
 
 use crate::execucoes_api::{cancelar, iniciar, problema_simples, ExecucoesState, Inicio};
-use crate::identidade::{pasta_do_tenant, Identidade};
+use crate::identidade::Identidade;
 
 /// Casos rodando ao mesmo tempo num experimento.
 const PARALELO: usize = 3;
@@ -51,14 +51,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 }
 
 pub(crate) fn pasta(st: &ExecucoesState, tenant: &str, tipo: &str) -> PathBuf {
-    if tenant == zylos_agente::TENANT_LOCAL {
-        st.avaliacoes.join(tipo)
-    } else {
-        st.avaliacoes
-            .join(".tenants")
-            .join(pasta_do_tenant(tenant))
-            .join(tipo)
-    }
+    crate::identidade::raiz_do_tenant(&st.avaliacoes, tenant).join(tipo)
 }
 
 pub(crate) fn sem_permissao() -> Response {
