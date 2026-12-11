@@ -334,3 +334,16 @@ Nada disto foi implementado.
   `grammers` não está parado, mudou de endereço).
 - Páginas oficiais lidas em 11/12/2026: configuração dos MCP do Google Workspace, lista dos MCP do
   Google Cloud e página "Connect AI agents to Meta with MCP" (atualizada em 12 de novembro de 2026).
+
+---
+
+## 7. Decisões do Victor (11/12/2026, depois do relatório)
+
+- **WhatsApp pessoal:** em vez de whatsmeow ou WAHA, a opção preferida é o zylos **conduzir o
+  aplicativo oficial num celular Android físico** (número secundário), usando as ferramentas de
+  celular que já existem (`crates/zylos-ferramentas/src/mobile.rs`), com as travas de comportamento:
+  responder só a quem escreveu, limite por hora e por dia, "digitando…" natural, parar ao receber
+  aviso de suspensão. Falta antes resolver a digitação com acentos (hoje o `input text` do Android
+  só aceita ASCII).
+- **Ordem:** esperar terminar a parte do celular e **só depois voltar à parte da Meta**
+  (itens 8 a 12 da Fase I e o WhatsApp pessoal).
