@@ -66,3 +66,6 @@ pub mod comandos;
 pub mod spring;
 
 pub mod ui_error;
+
+/// Avisa o gateway de que a pessoa está no cockpit (F56.10).
+pub mod presenca;

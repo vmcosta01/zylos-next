@@ -47,6 +47,7 @@ pub mod ganchos;
 pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
+pub mod humano;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
@@ -70,6 +71,7 @@ pub mod programa;
 pub mod programa_sob_demanda;
 pub mod rastro;
 pub mod recibos;
+pub mod reforcos;
 pub mod regras;
 mod resumo;
 pub mod retencao;
@@ -427,6 +429,8 @@ impl Execucao {
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
+            ids_inventados: 0,
+            progresso: Default::default(),
             catalogo_memoria: 0,
             programa_ligado: false,
         }
@@ -2184,6 +2188,14 @@ impl Agente {
                 MotivoFim::Repeticao => {
                     format!("repetiu a mesma chamada {LIMITE_REPETICAO} vezes seguidas")
                 }
+                MotivoFim::IdsInventados => format!(
+                    "{} chamadas usaram identificadores que não existem",
+                    e.ids_inventados
+                ),
+                MotivoFim::SemProgresso => format!(
+                    "{} voltas de leitura seguidas sem nenhum fato novo",
+                    reforcos::LIMITE_SEM_PROGRESSO
+                ),
                 MotivoFim::RespostaVazia => {
                     "o modelo terminou sem escrever uma resposta".to_string()
                 }
@@ -2203,6 +2215,7 @@ impl Agente {
                 | MotivoFim::Repeticao
                 | MotivoFim::RespostaVazia
                 | MotivoFim::Truncada
+                | MotivoFim::SemProgresso
         ) && e.resposta.as_deref().is_none_or(|r| r.trim().is_empty())
         {
             e.resposta = Some(resumo::parcial(e));
@@ -3523,6 +3536,15 @@ impl Agente {
             }
         }
 
+        // F56.16: a pessoa assumiu a tela que o bot usa: para na hora, sem clicar por cima.
+        if chamadas.iter().any(|c| humano::mexe_na_tela(&c.nome)) {
+            if let Some(quem) = humano::quem_assumiu(&e.bot) {
+                e.resposta = Some(humano::texto_parada(&quem));
+                self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::HumanoAssumiu)
+                    .await;
+                return Fim::Para;
+            }
+        }
         for c in &chamadas {
             self.emitir(&EventoAgente::ChamadaFerramenta { chamada: c.clone() }, e)
                 .await;
@@ -3880,7 +3902,17 @@ impl Agente {
             .await;
 
         let mut cancelada = false;
-        for ((c, r, duracao), vezes) in resultados.into_iter().zip(avisos) {
+        // F56.16: volta só de leitura que não traz nada novo conta para parar a busca.
+        let so_leitura = !resultados.is_empty()
+            && resultados.iter().all(|(c, _, _)| {
+                self.ferramentas
+                    .perfil(&c.nome)
+                    .is_some_and(|p| matches!(p.efeito, Efeito::Leitura | Efeito::Rede))
+            });
+        let total = resultados.len();
+        let mut lidos: Vec<String> = Vec::new();
+        let mut sinal_volta = reforcos::Sinal::Seguir;
+        for (n, ((c, r, duracao), vezes)) in resultados.into_iter().zip(avisos).enumerate() {
             e.gasto.chamadas_ferramenta += 1;
             let perfil_c = self.ferramentas.perfil(&c.nome);
             let efeito = perfil_c.map(|p| p.efeito);
@@ -4036,11 +4068,26 @@ impl Agente {
                     .is_some()
                 && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
             {
-                compactar_partes(&mut partes, pol.limite, &*self.deposito_ccr)
+                // F56.16: lista grande vai compactada mesmo abaixo do limite; inteira só por
+                // `contexto.recuperar`.
+                let limite = if reforcos::lista_grande(&texto_de(&partes)).is_some() {
+                    pol.limite.min(reforcos::LIMITE_LISTA)
+                } else {
+                    pol.limite
+                };
+                compactar_partes(&mut partes, limite, &*self.deposito_ccr)
             } else {
                 Vec::new()
             };
             cortar_partes(&mut partes, corte_de(pol, max));
+            // F56.16: ids inventados e resultados de leitura (antes de cercas e recibos, que
+            // mudam a cada chamada).
+            if rodou && erro && reforcos::erro_de_id_inexistente(&texto_de(&partes)) {
+                e.ids_inventados += 1;
+            }
+            if rodou && !erro {
+                lidos.push(texto_de(&partes));
+            }
             // F25.1h: ganchos depois da ferramenta (só se ela rodou).
             let mut ganchos_registro = ganchos_do_passo.remove(&c.id).unwrap_or_default();
             let mut notas = notas_dos_ganchos.remove(&c.id).unwrap_or_default();
@@ -4304,6 +4351,15 @@ impl Agente {
                     partes.push(Parte::texto(cuidadoso::texto_para_conversa(&conf)));
                 }
             }
+            // F56.16: no último resultado da volta, o aviso de busca sem fato novo (antes do
+            // recibo, que assina o que o modelo vê).
+            if n + 1 == total {
+                let lidos: Vec<&str> = lidos.iter().map(String::as_str).collect();
+                sinal_volta = e.progresso.registrar_volta(so_leitura, &lidos);
+                if let reforcos::Sinal::Avisar(voltas) = sinal_volta {
+                    partes.push(Parte::texto(reforcos::aviso_sem_progresso(voltas)));
+                }
+            }
             if let Some(k) = &self.recibos {
                 // F35.1: o recibo assina o resultado exatamente como o modelo vai vê-lo.
                 let r = recibos::assinar(k, &e.id, &c.id, &c.nome, &c.argumentos, &partes, erro);
@@ -4372,6 +4428,18 @@ impl Agente {
         }
         if cancelada || cancelar.is_cancelled() {
             self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::Cancelada)
+                .await;
+            return Fim::Para;
+        }
+        // F56.16: chutar ids que não existem não vira insistência: o turno para com a verdade.
+        if e.ids_inventados >= reforcos::LIMITE_IDS_INVENTADOS {
+            e.resposta = Some(reforcos::texto_ids_inventados(e.ids_inventados));
+            self.terminar(e, EstadoExecucao::Falhou, MotivoFim::IdsInventados)
+                .await;
+            return Fim::Para;
+        }
+        if let reforcos::Sinal::Parar(_) = sinal_volta {
+            self.terminar(e, EstadoExecucao::Falhou, MotivoFim::SemProgresso)
                 .await;
             return Fim::Para;
         }

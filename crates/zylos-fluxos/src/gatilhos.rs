@@ -59,6 +59,9 @@ pub enum Quando {
     Webhook(bool),
     /// Disparo após conclusão de outro bot.
     BotTerminou(String),
+    /// F56.16: rodada periódica a cada N minutos (5 a 1440), em lote por bot; não é hora
+    /// exata como o cron.
+    Batimento(u32),
 }
 
 /// Definição de um gatilho individual.
@@ -151,6 +154,11 @@ pub fn ler(texto: &str) -> Result<ArquivoGatilhos, Vec<String>> {
                         "{prefixo}: bot_terminou não pode referenciar o próprio bot '{}' (laço infinito)",
                         g.bot
                     ));
+                }
+            }
+            Quando::Batimento(n) => {
+                if !(5..=1440).contains(n) {
+                    erros.push(format!("{prefixo}: batimento deve ser de 5 a 1440 minutos"));
                 }
             }
         }
@@ -484,7 +492,46 @@ pub fn disparos(arq: &ArquivoGatilhos, ev: &Evento) -> Vec<Disparo> {
             prompt,
         });
     }
+    if let Evento::Minuto(agora) = ev {
+        saida.extend(batimentos(arq, ev, agora.and_utc().timestamp() / 60));
+    }
     saida
+}
+
+/// F56.16: os batimentos vencidos neste minuto, um disparo em lote por bot (na ordem do
+/// arquivo), separados do cron de hora exata.
+fn batimentos(arq: &ArquivoGatilhos, ev: &Evento, minuto: i64) -> Vec<Disparo> {
+    let mut lotes: Vec<(&str, Vec<String>)> = Vec::new();
+    for g in arq.gatilhos.iter().filter(|g| g.ligado) {
+        let Quando::Batimento(n) = g.quando else {
+            continue;
+        };
+        if n == 0 || minuto % i64::from(n) != 0 {
+            continue;
+        }
+        let item = montar_prompt(g, ev);
+        match lotes.iter_mut().find(|(bot, _)| *bot == g.bot) {
+            Some((_, itens)) => itens.push(item),
+            None => lotes.push((&g.bot, vec![item])),
+        }
+    }
+    lotes
+        .into_iter()
+        .map(|(bot, itens)| {
+            let mut prompt = String::from(
+                "Rodada periódica (batimento). Confira em lote os itens abaixo e só aja no que \
+                 precisar de ação; se nada precisar, responda só \"nada a fazer\".\n",
+            );
+            for (i, item) in itens.iter().enumerate() {
+                prompt.push_str(&format!("{}. {item}\n", i + 1));
+            }
+            Disparo {
+                gatilho: format!("batimento:{bot}"),
+                bot: bot.to_string(),
+                prompt,
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -702,5 +749,86 @@ ligado = false
             corpo: "x",
         };
         assert!(disparos(&arq, &ev).is_empty());
+    }
+
+    // ------------------------------------------------------------ F56.16: batimento
+
+    fn minuto(h: u32, m: u32) -> NaiveDateTime {
+        NaiveDate::from_ymd_opt(2026, 12, 11)
+            .unwrap()
+            .and_hms_opt(h, m, 0)
+            .unwrap()
+    }
+
+    fn com_batimentos(extra: &str) -> ArquivoGatilhos {
+        ler(&format!(
+            r#"
+[[gatilho]]
+id = "caixa"
+quando = {{ batimento = 30 }}
+bot = "plantao"
+prompt = "Olhe a caixa de entrada."
+
+[[gatilho]]
+id = "prs"
+quando = {{ batimento = 60 }}
+bot = "plantao"
+prompt = "Veja os PRs parados."
+{extra}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn ler_aceita_batimento_e_recusa_fora_da_faixa() {
+        assert_eq!(com_batimentos("").gatilhos[0].quando, Quando::Batimento(30));
+        for n in [2, 2000] {
+            let erros = ler(&format!(
+                "[[gatilho]]\nid = \"b\"\nquando = {{ batimento = {n} }}\nbot = \"x\"\nprompt = \"p\"\n"
+            ))
+            .unwrap_err();
+            assert!(
+                erros[0].contains("batimento deve ser de 5 a 1440"),
+                "{erros:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn batimentos_do_mesmo_bot_viram_um_lote() {
+        let d = disparos(&com_batimentos(""), &Evento::Minuto(minuto(11, 0)));
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].gatilho, "batimento:plantao");
+        assert_eq!(d[0].bot, "plantao");
+        assert!(d[0].prompt.starts_with("Rodada periódica (batimento)."));
+        assert!(d[0]
+            .prompt
+            .contains("1. Olhe a caixa de entrada.\n2. Veja os PRs parados."));
+    }
+
+    #[test]
+    fn batimento_de_60_so_vence_na_hora_cheia() {
+        let arq = com_batimentos("");
+        let d = disparos(&arq, &Evento::Minuto(minuto(10, 30)));
+        assert_eq!(d.len(), 1);
+        assert!(!d[0].prompt.contains("PRs"), "o de 60 não vence às 10:30");
+        assert!(disparos(&arq, &Evento::Minuto(minuto(10, 31))).is_empty());
+    }
+
+    #[test]
+    fn cron_continua_separado_do_batimento() {
+        let arq = com_batimentos(
+            r#"
+[[gatilho]]
+id = "bom-dia"
+quando = { horario = "0 11 * * *" }
+bot = "plantao"
+prompt = "Bom dia."
+"#,
+        );
+        let d = disparos(&arq, &Evento::Minuto(minuto(11, 0)));
+        let ids: Vec<&str> = d.iter().map(|x| x.gatilho.as_str()).collect();
+        assert_eq!(ids, ["bom-dia", "batimento:plantao"]);
+        assert!(!d[1].prompt.contains("Bom dia"));
     }
 }

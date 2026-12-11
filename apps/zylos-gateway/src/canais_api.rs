@@ -913,28 +913,34 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
 /// Manda um aviso (sem conversa) aos chats do Telegram listados em `ZYLOS_TELEGRAM_CHATS`.
 /// Com `*` (todos) não manda: não há lista de quem recebe. Devolve para quantos chats foi.
 pub async fn avisar(texto: &str) -> usize {
-    let Some(tg) = Telegram::do_ambiente() else {
-        return 0;
-    };
-    let Some(chats) = tg.chats.clone() else {
-        return 0;
-    };
-    let cli = reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .build()
-        .unwrap_or_default();
-    let r = Resposta::Texto {
-        texto: texto.to_string(),
-    };
-    for chat in &chats {
-        enviar(&cli, &tg, *chat, &r).await;
-    }
-    chats.len()
+    entregar(crate::presenca::Aviso::Texto(texto.to_string())).await
 }
 
 /// F37.1: manda um pedido de sim da fila de PRs, com os botões, aos chats listados. Com `*`
 /// não manda (não há lista de quem pode aprovar). Devolve para quantos chats foi.
 pub async fn avisar_pr(texto: &str, numero: u64, sha: &str) -> usize {
+    entregar(crate::presenca::Aviso::Pr {
+        texto: texto.to_string(),
+        numero,
+        sha: sha.to_string(),
+    })
+    .await
+}
+
+/// F56.10: com a pessoa no cockpit, o aviso fica guardado (o liberador manda quando ela sai);
+/// conta os chats do mesmo jeito, para quem chamou saber que vai chegar.
+async fn entregar(aviso: crate::presenca::Aviso) -> usize {
+    let Some(chats) = Telegram::do_ambiente().and_then(|tg| tg.chats) else {
+        return 0;
+    };
+    match crate::presenca::guardar_se_presente(aviso) {
+        Some(aviso) => enviar_agora(aviso).await,
+        None => chats.len(),
+    }
+}
+
+/// Manda o aviso já, a todos os chats listados. Devolve para quantos foi.
+pub async fn enviar_agora(aviso: crate::presenca::Aviso) -> usize {
     let Some(tg) = Telegram::do_ambiente() else {
         return 0;
     };
@@ -945,10 +951,11 @@ pub async fn avisar_pr(texto: &str, numero: u64, sha: &str) -> usize {
         .timeout(Duration::from_secs(30))
         .build()
         .unwrap_or_default();
-    let r = Resposta::PedidoPr {
-        texto: texto.to_string(),
-        numero,
-        sha: sha.to_string(),
+    let r = match aviso {
+        crate::presenca::Aviso::Texto(texto) => Resposta::Texto { texto },
+        crate::presenca::Aviso::Pr { texto, numero, sha } => {
+            Resposta::PedidoPr { texto, numero, sha }
+        }
     };
     for chat in &chats {
         enviar(&cli, &tg, *chat, &r).await;
@@ -994,6 +1001,10 @@ fn botao(dado: &str) -> Option<(bool, String)> {
 pub fn ligar(st: &ExecucoesState) {
     if let Some(tg) = Telegram::do_ambiente() {
         telegram(st.clone(), tg);
+        // F56.10: os avisos guardados enquanto a pessoa estava no cockpit.
+        crate::presenca::ligar_liberador(|aviso| async move {
+            enviar_agora(aviso).await;
+        });
     }
 }
 

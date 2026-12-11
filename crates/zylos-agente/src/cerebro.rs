@@ -11,6 +11,7 @@ use zylos_pensar::conversa::{
 use zylos_pensar::linguas::ErroProvedor;
 use zylos_pensar::provedores::{Provedor, SuporteFerramentas};
 use zylos_pensar::raciocinio::NivelRaciocinio;
+use zylos_pensar::rodizio;
 use zylos_pensar::BotPronto;
 
 use crate::ferramentas_texto;
@@ -204,6 +205,24 @@ pub fn proxima_espera(
     (espera <= r.espera_maxima).then_some((espera, motivo))
 }
 
+/// Recusa por limite de taxa ou cota (F56.9): `Some(espera pedida pelo provedor)`.
+fn limite_da_chave(e: &ErroProvedor) -> Option<Option<Duration>> {
+    use zylos_pensar::espera::{classificar, TipoRecusa};
+    let ErroProvedor::Recusou {
+        status,
+        trecho,
+        espera_s,
+    } = e
+    else {
+        return None;
+    };
+    matches!(
+        classificar(*status, trecho),
+        TipoRecusa::LimiteDeTaxa | TipoRecusa::CotaEsgotada
+    )
+    .then(|| espera_s.map(Duration::from_secs))
+}
+
 /// Erro que vale tentar de novo.
 pub fn passageiro(e: &ErroProvedor) -> bool {
     match e {
@@ -218,7 +237,10 @@ pub struct CerebroProvedor {
     cliente: reqwest::Client,
     provedor: Provedor,
     modelo: String,
-    chave: Segredo,
+    /// A principal primeiro, depois as reservas (F56.9).
+    chaves: Vec<Segredo>,
+    /// [`rodizio::impressao`] de cada chave, na mesma ordem.
+    impressoes: Vec<u64>,
     tempo_limite: Duration,
     max_tokens: Option<u32>,
     temperatura: Option<f32>,
@@ -326,11 +348,15 @@ fn somar_uso(
 
 impl CerebroProvedor {
     pub fn novo(cliente: reqwest::Client, bot: &BotPronto) -> Self {
+        let chaves: Vec<Segredo> = std::iter::once(bot.chave.clone())
+            .chain(bot.chaves_extra.iter().cloned())
+            .collect();
         CerebroProvedor {
             cliente,
             provedor: bot.provedor.clone(),
             modelo: bot.modelo.clone(),
-            chave: bot.chave.clone(),
+            chaves: chaves.clone(),
+            impressoes: chaves.iter().map(rodizio::impressao).collect(),
             tempo_limite: bot.tempo_limite,
             max_tokens: None,
             temperatura: None,
@@ -386,6 +412,32 @@ impl CerebroProvedor {
         }
     }
 
+    /// A chave da vez (F56.9). Com uma chave só, sempre ela. Com reservas, a primeira que não
+    /// está em espera; todas em espera = nenhum pedido sai: a pessoa vê o cartão de espera e o
+    /// provedor fica marcado sem cota até a primeira voltar (sem cascata de pedidos recusados).
+    fn escolher_chave(&self) -> Result<usize, ErroProvedor> {
+        if self.chaves.len() == 1 {
+            return Ok(0);
+        }
+        let agora = std::time::SystemTime::now();
+        let volta = match rodizio::global().escolher(&self.impressoes, agora) {
+            Ok(i) => return Ok(i),
+            Err(volta) => volta,
+        };
+        let espera = volta.duration_since(agora).unwrap_or_default();
+        avisar_espera(espera, "chaves_esgotadas");
+        marcar_sem_cota(&self.provedor.nome, volta);
+        Err(ErroProvedor::Recusou {
+            status: 429,
+            trecho: format!(
+                "todas as {} chaves de {} estão em espera",
+                self.chaves.len(),
+                self.provedor.nome
+            ),
+            espera_s: Some(espera.as_secs().max(1)),
+        })
+    }
+
     /// Uma chamada, com as repetições para erro passageiro.
     async fn chamar(
         &self,
@@ -404,10 +456,11 @@ impl CerebroProvedor {
             .filter(|_| cap.aceita_raciocinio(endereco, modelo));
         let mut rapido = self.rapido && cap.aceita_rapido(endereco, modelo);
         loop {
+            let indice = self.escolher_chave()?;
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
                 modelo: &self.modelo,
-                chave: &self.chave,
+                chave: &self.chaves[indice],
                 sistema,
                 mensagens,
                 ferramentas,
@@ -418,8 +471,27 @@ impl CerebroProvedor {
                 raciocinio,
                 rapido,
             };
-            match conversar(&self.cliente, pedido).await {
-                Ok(r) => return Ok(r),
+            let resposta = conversar(&self.cliente, pedido).await;
+            // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
+            if let Err(e) = &resposta {
+                if let Some(pedida) = limite_da_chave(e).filter(|_| self.chaves.len() > 1) {
+                    let agora = std::time::SystemTime::now();
+                    rodizio::global().marcar_limite(self.impressoes[indice], pedida, agora);
+                    tracing::info!(
+                        provedor = %self.provedor.nome,
+                        chave = indice + 1,
+                        "a chave bateu no limite; passando à próxima"
+                    );
+                    continue;
+                }
+            }
+            match resposta {
+                Ok(r) => {
+                    if self.chaves.len() > 1 {
+                        rodizio::global().marcar_ok(self.impressoes[indice]);
+                    }
+                    return Ok(r);
+                }
                 // Modelo ou conta sem modo rápido: lembra e segue no normal.
                 Err(e) if rapido && recusa_por_rapido(&e) => {
                     tracing::warn!(modelo = %self.modelo, "o provedor recusou o modo rápido; seguindo sem ele");
