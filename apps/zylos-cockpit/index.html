@@ -100,7 +100,7 @@
         <div class="error-banner" role="alert" id="splash-error">
             <span class="error-title">Conectando ao gateway…</span>
             <p>Aguardando resposta do Zylos Gateway. Se esta mensagem persistir, verifique a conexão.</p>
-            <button class="cta-retry" onclick="location.reload()">Tentar novamente</button>
+            <button class="cta-retry" id="splash-retry" type="button">Tentar novamente</button>
         </div>
         <noscript>
             <div class="error-banner" role="alert">
@@ -114,6 +114,10 @@
             // Fallback JS para esconder splash quando body:has() não é suportado.
             // O Leptos 0.7 CSR monta .shell-layout fora do #app, direto no body.
             (function() {
+                // Sem onclick no HTML: a CSP do gateway (18.6) bloqueia manipulador inline,
+                // e o botão não fazia nada (aceite com modelo real, erro no console).
+                var retry = document.getElementById('splash-retry');
+                if (retry) retry.addEventListener('click', function() { location.reload(); });
                 var checkInterval = setInterval(function() {
                     if (document.querySelector('.shell-layout')) {
                         var splash = document.getElementById('app-splash');
