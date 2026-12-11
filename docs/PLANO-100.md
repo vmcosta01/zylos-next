@@ -1814,3 +1814,27 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 52.8 | Benchmark A/B real (custo e acerto) com e sem cada item, no PC via GhostCLI, como o exemplo 18 da F39 A; nada liga por padrão sem ganho líquido | P0 | Relatório por item com tokens, custo e acerto; decisão de ligar registrada no trackrecord |
 
 **Ordem.** 52.6 + 52.8 (base para medir) → 52.1 + 52.2 → 52.4 + 52.5 → 52.3 → 52.7.
+
+## F53. Celular com o maior acerto: ideias dos agentes de celular abertos (aprovada pelo Victor em 2026-12-11, 15 itens)
+
+**Objetivo.** Na D4 (PR #217) o zylos acertou 27 de 60 execuções nas 10 tarefas do emulador, e o modo rápido do Artemis, também só pela tela, acertou 8 de 10. Quatro falhas pesam mais: (a) a árvore da tela não sai em telas que não param de animar ("could not get idle state"); (b) pergunta respondida pela imagem (versão "16" em vez de 14); (c) interruptor que só existe no painel rápido; (d) campo que não é apagado e segundo diálogo ignorado; (e) "pronto" sem ter feito. A análise pelo código de 10 agentes abertos (mobile-use, mobilerun e o app Portal, Mobile-Agent, Open-AutoGLM, AppAgent, android_world, midscene, mobile-mcp, phone-use) está em `docs/reverse-engineering/celular/comparativo-agentes-celular-2026-12-11.md`, um arquivo por projeto na mesma pasta. Só ideias: nada de código copiado (o Portal é AGPL-3.0). Tudo em Rust; o Kotlin mínimo do 53.1 e do 53.4 é a exceção já aprovada para o celular (F29 etapa F). O placar das 116 tarefas do android_world (53.14) é a medida comparável com os outros projetos.
+
+| # | Tarefa | Prioridade | Aceite |
+|---|---|---|---|
+| 53.1 | Serviço de acessibilidade mínimo (Kotlin) que entrega a árvore sem `uiautomator`, com tempo-limite por leitura e o último retrato bom marcado como degradado; o Rust lê por loopback | P0 | Numa tela que anima (Configurações > Sobre), a árvore sai sem "idle state" |
+| 53.2 | Enquanto o 53.1 não chega: dump repetido com XML validado (até 3 tentativas curtas) | P0 | Falha transitória não derruba a leitura; falha persistente cai no OCR como hoje |
+| 53.3 | Cache da última árvore válida (menos de 750 ms, mesmo app e tela), marcado como degradado | P0 | Dump que falha logo após um bom devolve o anterior com o aviso |
+| 53.4 | Teclado próprio (IME, Kotlin mínimo) que limpa e digita (com acentos) e confere o texto antes e depois | P0 | Tarefa 05 troca "Android" por "Zylos de Ana" exato nas 3 repetições |
+| 53.5 | Modo cuidadoso só aceita "concluído" com prova lida na tela (árvore ou OCR) depois da última ação, sem shell livre e sem oráculo por tarefa | P0 | Tarefa 02: resposta "já ajustado" sem a tela mostrar 2 minutos vira falha explícita |
+| 53.6 | Esperar a tela assentar antes de ler: lista de elementos igual 3 vezes seguidas, a cada 0,5 s, até 6 s | P0 | Transições não geram mais toque em coordenada velha |
+| 53.7 | Responder pergunta pelo par rótulo-valor (texto da árvore ou do OCR), sem depender da imagem; `mobile.tela contendo` devolve também o valor junto do rótulo | P1 | Tarefa 09 responde 14 sem mandar captura ao modelo |
+| 53.8 | Grade numerada sobre a captura quando não há árvore nem OCR útil | P1 | Com a árvore desligada, uma ação passa pela grade |
+| 53.9 | Detectar árvore "cega" (só contêineres sem texto) e mandar captura anotada | P1 | App com WebView opaca troca para a captura sozinho |
+| 53.10 | Gesto pronto para abrir o painel rápido (`mobile.deslizar painel_rapido`) | P1 | Tarefa 03 acha o interruptor de rotação no painel |
+| 53.11 | Tocar interruptores (Switch/Toggle) pela borda direita, não pelo centro da linha | P1 | Interruptor muda no primeiro toque |
+| 53.12 | Reler a tela depois de tocar OK/Salvar/Confirmar antes de aceitar conclusão | P1 | Tarefa 05 fecha o segundo diálogo |
+| 53.13 | Bloquear a mesma ação repetida (mesma ferramenta e argumentos mais de 2 vezes nas últimas 6) com erro que pede outro caminho | P1 | Terceiro toque inútil é recusado |
+| 53.14 | Rodar as 116 tarefas do android_world contra o zylos, pontuadas pelos avaliadores originais (script do benchmark é exceção (c) da regra Rust) | P2 | Placar agregado das 116 tarefas no PC, sem intervenção |
+| 53.15 | Ações em lote com espera interna (no `mobile.fluxo`), sem o modelo entre passos previsíveis | P2 | Chamadas ao modelo por tarefa caem à metade em fluxos lineares |
+
+**Ordem.** 53.6 + 53.2 + 53.3 (rápidos, sem app) → 53.7 + 53.10 + 53.11 + 53.12 + 53.13 → 53.5 → 53.1 + 53.4 (com a etapa F da F29) → 53.8 + 53.9 → 53.14 (medida final) → 53.15. Cada bloco mede de novo as 10 tarefas da D4.
