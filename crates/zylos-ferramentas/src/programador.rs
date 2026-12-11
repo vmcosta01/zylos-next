@@ -159,14 +159,14 @@ fn arquivos_arg(a: &Value, raiz: &Path, pasta: &Path) -> Result<Vec<String>, Err
 }
 
 macro_rules! ferramenta {
-    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr $(, $metodo:ident($($arg:expr),*))* $(,)?) => {
         pub struct $tipo {
             perfil: Perfil,
         }
         impl Default for $tipo {
             fn default() -> Self {
                 $tipo {
-                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito)$(.$metodo($($arg),*))*,
                 }
             }
         }
@@ -487,7 +487,8 @@ ferramenta!(
         },
         "additionalProperties": false
     }),
-    Efeito::EscritaExterna
+    Efeito::EscritaExterna,
+    que_roda_codigo()
 );
 
 #[async_trait]

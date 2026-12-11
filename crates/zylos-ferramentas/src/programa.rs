@@ -173,6 +173,7 @@ pub fn perfil(linguagens: &[&str], namespaces: &[(String, usize)]) -> Perfil {
         // O programa só escreve em /work; o que ele chamar passa pelas regras de cada ferramenta.
         Efeito::EscritaLocal,
     )
+    .que_roda_codigo()
     .com_tempo_limite(Duration::from_secs(330))
 }
 
@@ -271,6 +272,9 @@ impl SalvarPrograma {
         perfil.aprovacao_por_padrao = Some(true);
         perfil.aprovacao_obrigatoria = true;
         perfil.envia_para_fora = false;
+        // O código salvo roda depois só pelo nome (`programa.executar {skill}`): para os
+        // ganchos e o piso de caminhos ele conta como código que roda já ao ser salvo.
+        let perfil = perfil.que_roda_codigo();
         SalvarPrograma { perfil, raizes }
     }
 }

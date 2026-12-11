@@ -151,14 +151,14 @@ fn io(e: std::io::Error) -> ErroFerramenta {
 }
 
 macro_rules! ferramenta {
-    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr $(, $metodo:ident($($arg:expr),*))* $(,)?) => {
         pub struct $tipo {
             perfil: Perfil,
         }
         impl Default for $tipo {
             fn default() -> Self {
                 $tipo {
-                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito)$(.$metodo($($arg),*))*,
                 }
             }
         }
@@ -358,7 +358,8 @@ ferramenta!(
         "required": ["caminho", "conteudo"],
         "additionalProperties": false
     }),
-    Efeito::EscritaLocal
+    Efeito::EscritaLocal,
+    que_grava(&["caminho"])
 );
 
 #[async_trait]
@@ -500,7 +501,8 @@ ferramenta!(
         "required": ["caminho", "antigo", "novo"],
         "additionalProperties": false
     }),
-    Efeito::EscritaLocal
+    Efeito::EscritaLocal,
+    que_grava(&["caminho"])
 );
 
 #[async_trait]

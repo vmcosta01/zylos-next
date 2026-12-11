@@ -171,14 +171,14 @@ fn ignorada(nome: &str) -> bool {
 }
 
 macro_rules! ferramenta {
-    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr) => {
+    ($tipo:ident, $nome:expr, $desc:expr, $esquema:expr, $efeito:expr $(, $metodo:ident($($arg:expr),*))* $(,)?) => {
         pub struct $tipo {
             perfil: Perfil,
         }
         impl Default for $tipo {
             fn default() -> Self {
                 $tipo {
-                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito),
+                    perfil: Perfil::novo($nome, $desc, $esquema, $efeito)$(.$metodo($($arg),*))*,
                 }
             }
         }
@@ -337,7 +337,8 @@ ferramenta!(
         "required": ["edicoes"],
         "additionalProperties": false
     }),
-    Efeito::EscritaLocal
+    Efeito::EscritaLocal,
+    que_grava(&["edicoes"])
 );
 
 #[async_trait]

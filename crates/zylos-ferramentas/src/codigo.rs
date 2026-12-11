@@ -390,7 +390,7 @@ impl Executar {
 
     fn com(perfil: Perfil, op: OpcoesCodigo, escada: Escada) -> Self {
         Executar {
-            perfil,
+            perfil: perfil.que_roda_codigo(),
             vagas: Arc::new(Semaphore::new(op.max_simultaneos.max(1))),
             escada,
             op,
@@ -492,6 +492,7 @@ impl ExecutarWasm {
                 }),
                 Efeito::EscritaLocal,
             )
+            .que_roda_codigo()
             .com_tempo_limite(Duration::from_secs(op.tempo_maximo_s + 60)),
             op,
         }
@@ -617,6 +618,7 @@ impl TestesIsolados {
             }),
             Efeito::EscritaLocal,
         )
+        .que_roda_codigo()
         .com_tempo_limite(Duration::from_secs(1800 + 240));
         TestesIsolados { perfil, op, escada }
     }
