@@ -23,6 +23,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
 use tokio::sync::{watch, RwLock};
 use tracing::{error, info, warn};
+use zylos_contrato::gateway::{env, rotas};
 
 /// Configuração do supervisor.
 #[derive(Debug, Clone)]
@@ -60,7 +61,7 @@ impl ConfigSupervisor {
     pub fn padrao(binario: PathBuf, dados: PathBuf) -> Self {
         Self {
             binario,
-            porta_preferida: 3917,
+            porta_preferida: zylos_contrato::gateway::PORTA_PADRAO,
             intervalo_saude: Duration::from_secs(10),
             prazo_subir: Duration::from_secs(30),
             prazo_encerrar: Duration::from_secs(10),
@@ -428,9 +429,9 @@ async fn subir_gateway(
     let listen = format!("127.0.0.1:{porta}");
     let mut cmd = Command::new(&cfg.binario);
     cmd.current_dir(&cfg.dados)
-        .env("ZYLOS_LISTEN", &listen)
-        .env("ZYLOS_DADOS", &cfg.dados)
-        .env("ZYLOS_SHUTDOWN_TIMEOUT_SECS", "8")
+        .env(env::LISTEN, &listen)
+        .env(env::DADOS, &cfg.dados)
+        .env(env::SHUTDOWN_TIMEOUT_SECS, "8")
         .args(&cfg.args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -455,7 +456,7 @@ async fn subir_gateway(
     let iniciado_em = Utc::now();
     let prazo = Instant::now() + cfg.prazo_subir;
     let http = cliente(Duration::from_secs(3));
-    let url = format!("http://{listen}/api/v1/health");
+    let url = format!("http://{listen}{}", rotas::SAUDE);
     loop {
         if pediram_parar(parar) {
             let _ = filho.kill().await;
@@ -523,7 +524,7 @@ async fn vigiar_gateway(
     contador: &mut ContadorQuedas,
 ) -> Fim {
     let http = cliente(Duration::from_secs(3));
-    let url = format!("http://127.0.0.1:{}/api/v1/health", gw.porta);
+    let url = format!("http://127.0.0.1:{}{}", gw.porta, rotas::SAUDE);
     let mut falhas: u32 = 0;
     let mut relogio = tokio::time::interval(cfg.intervalo_saude);
     relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -570,7 +571,11 @@ async fn vigiar_gateway(
 
 /// `POST /api/v1/sistema/encerrar` (F18.7), espera sair; passou do prazo, mata.
 async fn encerrar_gateway_limpo(cfg: &ConfigSupervisor, gw: &mut Gateway) {
-    let url = format!("http://127.0.0.1:{}/api/v1/sistema/encerrar", gw.porta);
+    let url = format!(
+        "http://127.0.0.1:{}{}",
+        gw.porta,
+        rotas::completa(rotas::ENCERRAR)
+    );
     let pediu = matches!(
         cliente(Duration::from_secs(3)).post(&url).send().await,
         Ok(r) if r.status().is_success()
@@ -614,7 +619,11 @@ async fn atualizar_gateway(
     info!("binário novo do gateway em {}; atualizando", novo.display());
 
     // 1. Backup (F18.4). Sem backup, não troca.
-    let url = format!("http://127.0.0.1:{}/api/v1/sistema/backup", gw.porta);
+    let url = format!(
+        "http://127.0.0.1:{}{}",
+        gw.porta,
+        rotas::completa(rotas::BACKUP)
+    );
     let backup = match cliente(Duration::from_secs(120)).post(&url).send().await {
         Ok(r) if r.status().is_success() => Ok(()),
         Ok(r) => Err(format!("o backup respondeu {}", r.status())),

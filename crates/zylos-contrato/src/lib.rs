@@ -57,6 +57,52 @@ pub mod historico {
     pub const PAPEL_ASSISTENTE: &str = "assistente";
 }
 
+/// Como subir e falar com o gateway: porta, variáveis de ambiente e rotas que o daemon, a CLI,
+/// o app desktop e os crates usam de fora (desembaraço C7). O gateway lê os mesmos nomes.
+pub mod gateway {
+    /// Porta que o daemon tenta primeiro em 127.0.0.1.
+    pub const PORTA_PADRAO: u16 = 3917;
+
+    /// Variáveis de ambiente que o gateway lê ao subir.
+    pub mod env {
+        /// Endereço de escuta (`127.0.0.1:3917`).
+        pub const LISTEN: &str = "ZYLOS_LISTEN";
+        /// Pasta de dados.
+        pub const DADOS: &str = "ZYLOS_DADOS";
+        /// Segundos que o encerramento espera as requisições em andamento.
+        pub const SHUTDOWN_TIMEOUT_SECS: &str = "ZYLOS_SHUTDOWN_TIMEOUT_SECS";
+    }
+
+    /// Rotas do gateway. As relativas são montadas dentro de [`rotas::PREFIXO`].
+    pub mod rotas {
+        /// Prefixo de toda a API.
+        pub const PREFIXO: &str = "/api/v1";
+        /// `GET`: o gateway está de pé.
+        pub const SAUDE: &str = "/api/v1/health";
+        /// `POST` (relativa): encerra o gateway com calma.
+        pub const ENCERRAR: &str = "/sistema/encerrar";
+        /// `POST` (relativa): grava um backup dos dados.
+        pub const BACKUP: &str = "/sistema/backup";
+        /// Ganchos (relativa). A defesa do agente recusa comandos que a chamem.
+        pub const GANCHOS: &str = "/ganchos";
+
+        /// Caminho completo de uma rota relativa.
+        ///
+        /// ```
+        /// use zylos_contrato::gateway::rotas;
+        /// assert_eq!(rotas::completa(rotas::ENCERRAR), "/api/v1/sistema/encerrar");
+        /// ```
+        pub fn completa(relativa: &str) -> String {
+            format!("{PREFIXO}{relativa}")
+        }
+
+        /// Captura de tela de uma sessão do computer view.
+        pub fn captura_computer_view(sessao: &str) -> String {
+            format!("{PREFIXO}/computer-view/sessions/{sessao}/screenshot")
+        }
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::aprovacoes::Risco;
@@ -72,5 +118,16 @@ mod testes {
         }
         assert_eq!(Risco::da_categoria("low_risk"), Risco::Baixo);
         assert!(Risco::da_categoria("inventada").permite_regra());
+    }
+
+    #[test]
+    fn rotas_do_gateway_ficam_sob_o_prefixo() {
+        use super::gateway::rotas;
+        assert!(rotas::SAUDE.starts_with(rotas::PREFIXO));
+        assert_eq!(rotas::completa(rotas::GANCHOS), "/api/v1/ganchos");
+        assert_eq!(
+            rotas::captura_computer_view("s1"),
+            "/api/v1/computer-view/sessions/s1/screenshot"
+        );
     }
 }
