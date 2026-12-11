@@ -13,7 +13,7 @@ use zylos_cockpit::components::analytics_panel::AnalyticsPanel;
 use zylos_cockpit::components::{
     provide_theme, provide_toast_store, AgentAvatarsGrid, AgentAwarenessPanel, ApisOpenApiPanel,
     ChannelPanel, CollabPanel, EmployeeGovernancePanel, EvidenceLedgerPanel, FederationDashboard,
-    FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoryTimeline,
+    FileManager, FleetAuditorPanel, GoalsPanel, IntegrationsPanel, MemoriaBots, MemoryTimeline,
     PersonalitiesPanel, PhoneRelayPanel, SecurityPanel, SentinelPanel, SkillEditorPanel,
     SkillEvolutionPanel, SkinThemesPanel, SoarDashboard, SubagentStatusCards, SwarmDagPanel,
     SwarmTopologyPanel, TaskTriagePanel, TasksDag, ThreadManager, ToastContainer, VoicePanel,
@@ -83,6 +83,7 @@ fn panel_for(key: &str) -> AnyView {
         "tab-memory" => view! {
             <div class="tab-panel tab-panel-memory">
                 <MemoryTimeline />
+                <MemoriaBots />
             </div>
         }
         .into_any(),

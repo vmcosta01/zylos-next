@@ -1,0 +1,1081 @@
+//! Turnos dobráveis e grafo de trabalho (F56.4, ideia do XMU Self-Context): o próprio modelo
+//! dobra resultados antigos numa linha e desdobra sem perda, e anota objetivo, achados,
+//! hipóteses e pendências num grafo pequeno que atravessa a compactação. Cada mecanismo
+//! desliga sozinho (`ZYLOS_DOBRAS=0`, `ZYLOS_GRAFO_TRABALHO=0`) para medir em A/B.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use zylos_pensar::conversa::{DefinicaoFerramenta, Mensagem, Parte};
+
+/// Limite maximo de caracteres para o resumo da dobra.
+pub const MAX_RESUMO: usize = 300;
+/// Limite maximo de ids por dobra.
+pub const MAX_IDS: usize = 50;
+/// Limite maximo de dobras armazenadas.
+pub const MAX_DOBRAS: usize = 100;
+/// As ultimas mensagens da conversa nunca dobram (o passo em curso).
+pub const PROTEGIDAS: usize = 2;
+/// Prefixo usado para identificar texto ja dobrado.
+pub const PREFIXO: &str = "[dobrado ";
+
+/// Papel da mensagem original guardada na dobra.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Papel {
+    Resultado,
+    Assistente,
+}
+
+/// Representa uma mensagem original antes de ser dobrada.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Original {
+    pub id_chamada: String,
+    pub papel: Papel,
+    pub partes: Vec<Parte>,
+}
+
+/// Uma dobra contendo um resumo e as mensagens originais.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Dobra {
+    pub chave: String,
+    pub resumo: String,
+    pub originais: Vec<Original>,
+}
+
+/// Colecao de todas as dobras ativas.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Dobras {
+    #[serde(default)]
+    pub itens: Vec<Dobra>,
+    #[serde(default)]
+    pub proxima: u32,
+}
+
+/// Tipo de no no grafo de trabalho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TipoNo {
+    Objetivo,
+    Achado,
+    Hipotese,
+    Pendencia,
+}
+
+/// Estado de um no no grafo de trabalho.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EstadoNo {
+    Aberto,
+    Confirmado,
+    Descartado,
+    Feito,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct No {
+    pub id: String,
+    pub tipo: TipoNo,
+    pub texto: String,
+    pub estado: EstadoNo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub liga_a: Option<String>,
+}
+
+/// Grafo de trabalho que acompanha a sessao do agente.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct GrafoTrabalho {
+    #[serde(default)]
+    pub nos: Vec<No>,
+    #[serde(default)]
+    pub proximo: u32,
+}
+
+/// Limite maximo de nos no grafo.
+pub const MAX_NOS: usize = 40;
+/// Limite maximo de caracteres para o texto de um no.
+pub const MAX_TEXTO_NO: usize = 300;
+/// Limite maximo de bytes para o bloco de texto do grafo.
+pub const MAX_BLOCO: usize = 2048;
+
+/// Gera o marcador completo de uma dobra.
+pub fn marcador(chave: &str, resumo: &str) -> String {
+    format!(
+        "[dobrado {}: {} | contexto.desdobrar chave={} devolve o texto exato]",
+        chave, resumo, chave
+    )
+}
+
+/// Gera o marcador curto de uma dobra.
+pub fn marcador_curto(chave: &str) -> String {
+    format!("[dobrado {}]", chave)
+}
+
+/// Conta os caracteres de texto (Texto + Raciocinio) em uma fatia de mensagens.
+fn contar_chars(msgs: &[Mensagem]) -> usize {
+    let mut total = 0usize;
+    for msg in msgs {
+        let partes = match msg {
+            Mensagem::Usuario { partes } => partes,
+            Mensagem::Assistente { partes, .. } => partes,
+            Mensagem::ResultadoFerramenta { partes, .. } => partes,
+        };
+        for p in partes {
+            match p {
+                Parte::Texto { texto } => total += texto.chars().count(),
+                Parte::Raciocinio { texto, .. } => total += texto.chars().count(),
+                _ => {}
+            }
+        }
+    }
+    total
+}
+
+impl Dobras {
+    /// Dobra mensagens antigas substituindo seu conteudo por marcadores.
+    pub fn dobrar(
+        &mut self,
+        msgs: &mut [Mensagem],
+        ids: &[String],
+        resumo: &str,
+    ) -> Result<String, String> {
+        // 1. Validar resumo
+        let resumo_limpo = resumo.trim().replace(['\n', '\r'], " ");
+        if resumo_limpo.is_empty() {
+            return Err("resumo vazio".into());
+        }
+        let chars_resumo = resumo_limpo.chars().count();
+        if chars_resumo > MAX_RESUMO {
+            return Err(format!(
+                "resumo com {} caracteres excede o limite de {}",
+                chars_resumo, MAX_RESUMO
+            ));
+        }
+
+        // 2. Validar ids
+        if ids.is_empty() {
+            return Err("lista de ids vazia".into());
+        }
+        if ids.len() > MAX_IDS {
+            return Err(format!("mais de {} ids", MAX_IDS));
+        }
+        for i in 0..ids.len() {
+            for j in (i + 1)..ids.len() {
+                if ids[i] == ids[j] {
+                    return Err(format!("id repetido: {}", ids[i]));
+                }
+            }
+        }
+        if self.itens.len() >= MAX_DOBRAS {
+            return Err("desdobre ou siga sem dobrar".into());
+        }
+
+        // 3. Validar tudo antes de mexer (atomico)
+        let limite = msgs.len().saturating_sub(PROTEGIDAS);
+        for id in ids {
+            let mut achou = false;
+            for m in &msgs[..limite] {
+                if let Mensagem::ResultadoFerramenta {
+                    id_chamada, partes, ..
+                } = m
+                {
+                    if id_chamada == id {
+                        achou = true;
+                        for p in partes {
+                            if let Parte::Texto { texto } = p {
+                                if texto.starts_with(PREFIXO) {
+                                    return Err(format!("resultado {} já está dobrado", id));
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            if !achou {
+                return Err(format!(
+                    "id {} não existe ou é do passo atual (que não dobra)",
+                    id
+                ));
+            }
+        }
+
+        let antes = contar_chars(msgs);
+
+        // 4. Gerar chave
+        let chave = format!("d{}", self.proxima + 1);
+        self.proxima += 1;
+
+        let mut originais = Vec::new();
+
+        // 5. Processar resultados
+        for (ordem, id) in ids.iter().enumerate() {
+            for m in msgs[..limite].iter_mut() {
+                if let Mensagem::ResultadoFerramenta {
+                    id_chamada, partes, ..
+                } = m
+                {
+                    if id_chamada == id {
+                        originais.push(Original {
+                            id_chamada: id.clone(),
+                            papel: Papel::Resultado,
+                            partes: partes.clone(),
+                        });
+                        let marca = if ordem == 0 {
+                            marcador(&chave, &resumo_limpo)
+                        } else {
+                            marcador_curto(&chave)
+                        };
+                        *partes = vec![Parte::texto(marca)];
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 6. Processar assistentes
+        for m in msgs[..limite].iter_mut() {
+            let deve_dobrar = if let Mensagem::Assistente { chamadas, partes } = &*m {
+                if chamadas.is_empty() {
+                    false
+                } else {
+                    let todas_em_ids = chamadas.iter().all(|c| ids.contains(&c.id));
+                    let tem_texto_valido = partes.iter().any(|p| {
+                        if let Parte::Texto { texto } = p {
+                            !texto.is_empty() && !texto.starts_with(PREFIXO)
+                        } else {
+                            false
+                        }
+                    });
+                    todas_em_ids && tem_texto_valido
+                }
+            } else {
+                false
+            };
+
+            if deve_dobrar {
+                if let Mensagem::Assistente { chamadas, partes } = m {
+                    let primeiro_id = chamadas[0].id.clone();
+                    originais.push(Original {
+                        id_chamada: primeiro_id,
+                        papel: Papel::Assistente,
+                        partes: partes.clone(),
+                    });
+                    let mut novas_partes: Vec<Parte> = partes
+                        .iter()
+                        .filter(|p| matches!(p, Parte::Raciocinio { .. }))
+                        .cloned()
+                        .collect();
+                    novas_partes.push(Parte::texto(marcador_curto(&chave)));
+                    *partes = novas_partes;
+                }
+            }
+        }
+
+        // 7. Empilhar dobra e devolver resumo
+        let n = originais.len();
+        self.itens.push(Dobra {
+            chave: chave.clone(),
+            resumo: resumo_limpo,
+            originais,
+        });
+
+        let depois = contar_chars(msgs);
+        Ok(format!(
+            "Dobrado {}: {} mensagens, {} → {} caracteres.",
+            chave, n, antes, depois
+        ))
+    }
+
+    /// Restaura as mensagens originais de uma dobra.
+    pub fn desdobrar(&mut self, msgs: &mut [Mensagem], chave: &str) -> Result<String, String> {
+        let pos = self
+            .itens
+            .iter()
+            .position(|d| d.chave == chave)
+            .ok_or_else(|| {
+                let chaves: Vec<&str> = self
+                    .itens
+                    .iter()
+                    .take(5)
+                    .map(|d| d.chave.as_str())
+                    .collect();
+                format!(
+                    "chave desconhecida: {}. Chaves existentes: {:?}",
+                    chave, chaves
+                )
+            })?;
+
+        let dobra = self.itens[pos].clone();
+        let marcador_busca = format!("[dobrado {}", chave);
+        let mut restauradas = 0usize;
+        let mut fora = Vec::new();
+
+        for original in &dobra.originais {
+            let mut achou = false;
+            match original.papel {
+                Papel::Resultado => {
+                    for msg in msgs.iter_mut() {
+                        if let Mensagem::ResultadoFerramenta {
+                            id_chamada,
+                            partes,
+                            erro: _,
+                        } = msg
+                        {
+                            if id_chamada == &original.id_chamada {
+                                let contem = partes.iter().any(|p| {
+                                    if let Parte::Texto { texto } = p {
+                                        texto.contains(&marcador_busca)
+                                    } else {
+                                        false
+                                    }
+                                });
+                                if contem {
+                                    *partes = original.partes.clone();
+                                    achou = true;
+                                    restauradas += 1;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                Papel::Assistente => {
+                    for msg in msgs.iter_mut() {
+                        if let Mensagem::Assistente { chamadas, partes } = msg {
+                            if let Some(primeira) = chamadas.first() {
+                                if primeira.id == original.id_chamada {
+                                    let contem = partes.iter().any(|p| {
+                                        if let Parte::Texto { texto } = p {
+                                            texto.contains(&marcador_busca)
+                                        } else {
+                                            false
+                                        }
+                                    });
+                                    if contem {
+                                        *partes = original.partes.clone();
+                                        achou = true;
+                                        restauradas += 1;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !achou {
+                let mut textos = Vec::new();
+                for p in &original.partes {
+                    if let Parte::Texto { texto } = p {
+                        textos.push(texto.as_str());
+                    }
+                }
+                if !textos.is_empty() {
+                    fora.push(textos.join("\n"));
+                }
+            }
+        }
+
+        self.itens.remove(pos);
+
+        let mut resultado = format!(
+            "Desdobrado {}: {} mensagens restauradas.",
+            chave, restauradas
+        );
+        if !fora.is_empty() {
+            resultado.push_str("\nTrechos que já saíram da conversa (texto exato):\n");
+            resultado.push_str(&fora.join("\n---\n"));
+        }
+        Ok(resultado)
+    }
+
+    /// Retorna referencia para a dobra com a chave informada.
+    pub fn originais(&self, chave: &str) -> Option<&Dobra> {
+        self.itens.iter().find(|d| d.chave == chave)
+    }
+
+    /// Verifica se nao ha dobras.
+    pub fn vazio(&self) -> bool {
+        self.itens.is_empty()
+    }
+}
+
+/// Converte string para TipoNo.
+fn parse_tipo(s: &str) -> Result<TipoNo, String> {
+    match s {
+        "objetivo" => Ok(TipoNo::Objetivo),
+        "achado" => Ok(TipoNo::Achado),
+        "hipotese" => Ok(TipoNo::Hipotese),
+        "pendencia" => Ok(TipoNo::Pendencia),
+        _ => Err(format!(
+            "tipo inválido '{}'. válidos: objetivo, achado, hipotese, pendencia",
+            s
+        )),
+    }
+}
+
+/// Converte string para EstadoNo.
+fn parse_estado(s: &str) -> Result<EstadoNo, String> {
+    match s {
+        "aberto" => Ok(EstadoNo::Aberto),
+        "confirmado" => Ok(EstadoNo::Confirmado),
+        "descartado" => Ok(EstadoNo::Descartado),
+        "feito" => Ok(EstadoNo::Feito),
+        _ => Err(format!(
+            "estado inválido '{}'. válidos: aberto, confirmado, descartado, feito",
+            s
+        )),
+    }
+}
+
+/// Nome minusculo do tipo de no.
+fn nome_tipo(t: TipoNo) -> &'static str {
+    match t {
+        TipoNo::Objetivo => "objetivo",
+        TipoNo::Achado => "achado",
+        TipoNo::Hipotese => "hipotese",
+        TipoNo::Pendencia => "pendencia",
+    }
+}
+
+/// Nome minusculo do estado do no.
+fn nome_estado(e: EstadoNo) -> &'static str {
+    match e {
+        EstadoNo::Aberto => "aberto",
+        EstadoNo::Confirmado => "confirmado",
+        EstadoNo::Descartado => "descartado",
+        EstadoNo::Feito => "feito",
+    }
+}
+
+impl GrafoTrabalho {
+    /// Cria ou atualiza um no no grafo de trabalho.
+    pub fn anotar(&mut self, args: &serde_json::Value) -> Result<String, String> {
+        let id_opt = args.get("id").and_then(|v| v.as_str());
+
+        if let Some(id) = id_opt {
+            let pos = self
+                .nos
+                .iter()
+                .position(|n| n.id == id)
+                .ok_or_else(|| format!("nó {} não existe", id))?;
+
+            if let Some(texto) = args.get("texto").and_then(|v| v.as_str()) {
+                let limpo = texto.trim().replace('\n', " ");
+                if limpo.is_empty() {
+                    return Err("texto vazio".into());
+                }
+                if limpo.chars().count() > MAX_TEXTO_NO {
+                    return Err(format!("texto excede {} caracteres", MAX_TEXTO_NO));
+                }
+                self.nos[pos].texto = limpo;
+            }
+
+            if let Some(estado) = args.get("estado").and_then(|v| v.as_str()) {
+                self.nos[pos].estado = parse_estado(estado)?;
+            }
+
+            if let Some(liga) = args.get("liga_a").and_then(|v| v.as_str()) {
+                if liga == id {
+                    return Err("liga_a não pode apontar para o próprio nó".into());
+                }
+                if !self.nos.iter().any(|n| n.id == liga) {
+                    return Err(format!("liga_a aponta para no inexistente: {}", liga));
+                }
+                self.nos[pos].liga_a = Some(liga.to_string());
+            }
+        } else {
+            let tipo_str = args
+                .get("tipo")
+                .and_then(|v| v.as_str())
+                .ok_or("tipo é obrigatório para um nó novo")?;
+            let texto_str = args
+                .get("texto")
+                .and_then(|v| v.as_str())
+                .ok_or("texto é obrigatório para um nó novo")?;
+
+            let tipo = parse_tipo(tipo_str)?;
+            let texto = texto_str.trim().replace('\n', " ");
+            if texto.is_empty() {
+                return Err("texto vazio".into());
+            }
+            if texto.chars().count() > MAX_TEXTO_NO {
+                return Err(format!("texto excede {} caracteres", MAX_TEXTO_NO));
+            }
+
+            let liga_a = if let Some(liga) = args.get("liga_a").and_then(|v| v.as_str()) {
+                if !self.nos.iter().any(|n| n.id == liga) {
+                    return Err(format!("liga_a aponta para no inexistente: {}", liga));
+                }
+                Some(liga.to_string())
+            } else {
+                None
+            };
+
+            if self.nos.len() >= MAX_NOS {
+                if let Some(idx) = self
+                    .nos
+                    .iter()
+                    .position(|n| n.estado == EstadoNo::Descartado || n.estado == EstadoNo::Feito)
+                {
+                    self.nos.remove(idx);
+                } else {
+                    return Err(format!(
+                        "grafo cheio ({} nós abertos); marque algum como feito ou descartado",
+                        MAX_NOS
+                    ));
+                }
+            }
+
+            let novo_id = format!("g{}", self.proximo + 1);
+            self.proximo += 1;
+            self.nos.push(No {
+                id: novo_id,
+                tipo,
+                texto,
+                estado: EstadoNo::Aberto,
+                liga_a,
+            });
+        }
+
+        Ok(self.bloco())
+    }
+
+    /// Gera o bloco de texto representando o grafo de trabalho.
+    pub fn bloco(&self) -> String {
+        if self.nos.is_empty() {
+            return String::new();
+        }
+
+        let mut ativos = Vec::new();
+        let mut finalizados = Vec::new();
+        for no in &self.nos {
+            match no.estado {
+                EstadoNo::Descartado | EstadoNo::Feito => finalizados.push(no),
+                _ => ativos.push(no),
+            }
+        }
+
+        let ordem_tipos = [
+            TipoNo::Objetivo,
+            TipoNo::Hipotese,
+            TipoNo::Pendencia,
+            TipoNo::Achado,
+        ];
+
+        let mut linhas = Vec::new();
+        for &tipo in &ordem_tipos {
+            for no in &ativos {
+                if no.tipo == tipo {
+                    linhas.push(no);
+                }
+            }
+            for no in &finalizados {
+                if no.tipo == tipo {
+                    linhas.push(no);
+                }
+            }
+        }
+
+        let mut saida = String::from("## Grafo de trabalho\n");
+        for (incluidas, no) in linhas.iter().enumerate() {
+            let liga = match &no.liga_a {
+                Some(alvo) => format!(" ← {alvo}"),
+                None => String::new(),
+            };
+            let linha = format!(
+                "- {} {} [{}]{}: {}\n",
+                no.id,
+                nome_tipo(no.tipo),
+                nome_estado(no.estado),
+                liga,
+                no.texto
+            );
+            if saida.len() + linha.len() > MAX_BLOCO {
+                saida.push_str(&format!("… (+{} nós)\n", linhas.len() - incluidas));
+                break;
+            }
+            saida.push_str(&linha);
+        }
+
+        saida
+    }
+
+    /// O grafo está vazio?
+    pub fn vazio(&self) -> bool {
+        self.nos.is_empty()
+    }
+}
+
+/// Indica se o sistema de dobras esta ativado via variavel de ambiente.
+pub fn dobras_ligadas() -> bool {
+    std::env::var("ZYLOS_DOBRAS").unwrap_or_default() != "0"
+}
+
+/// Indica se o grafo de trabalho esta ativado via variavel de ambiente.
+pub fn grafo_ligado() -> bool {
+    std::env::var("ZYLOS_GRAFO_TRABALHO").unwrap_or_default() != "0"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zylos_pensar::conversa::ChamadaFerramenta;
+
+    fn msgs_base() -> Vec<Mensagem> {
+        vec![
+            Mensagem::Usuario {
+                partes: vec![Parte::texto("pergunta inicial")],
+            },
+            Mensagem::Assistente {
+                partes: vec![
+                    Parte::Raciocinio {
+                        texto: "pensando sobre isso".into(),
+                        assinatura: None,
+                        cifrado: None,
+                    },
+                    Parte::texto("resposta do assistente"),
+                ],
+                chamadas: vec![
+                    ChamadaFerramenta {
+                        id: "c1".into(),
+                        nome: "buscar".into(),
+                        argumentos: json!({"q": "teste"}),
+                    },
+                    ChamadaFerramenta {
+                        id: "c2".into(),
+                        nome: "ler".into(),
+                        argumentos: json!({"arquivo": "x.txt"}),
+                    },
+                ],
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c1".into(),
+                partes: vec![Parte::texto("resultado da busca ".repeat(40))],
+                erro: false,
+            },
+            Mensagem::ResultadoFerramenta {
+                id_chamada: "c2".into(),
+                partes: vec![Parte::texto("conteudo do arquivo ".repeat(40))],
+                erro: false,
+            },
+            // Duas ultimas protegidas
+            Mensagem::Usuario {
+                partes: vec![Parte::texto("pergunta atual")],
+            },
+            Mensagem::Assistente {
+                partes: vec![Parte::texto("resposta atual")],
+                chamadas: vec![],
+            },
+        ]
+    }
+
+    #[test]
+    fn dobrar_e_desdobrar_restaura_tudo() {
+        let mut msgs = msgs_base();
+        let original = msgs.clone();
+        let mut dobras = Dobras::default();
+        let ids = vec!["c1".into(), "c2".into()];
+        let res = dobras.dobrar(&mut msgs, &ids, "resumo rapido").unwrap();
+        assert!(res.contains("Dobrado d1"));
+        assert_ne!(msgs, original);
+
+        let res2 = dobras.desdobrar(&mut msgs, "d1").unwrap();
+        assert!(res2.contains("restauradas"));
+        assert_eq!(msgs, original);
+    }
+
+    #[test]
+    fn dobrar_reduz_caracteres() {
+        let mut msgs = msgs_base();
+        let antes = contar_chars(&msgs);
+        let mut dobras = Dobras::default();
+        dobras
+            .dobrar(&mut msgs, &["c1".into(), "c2".into()], "resumo")
+            .unwrap();
+        let depois = contar_chars(&msgs);
+        assert!(depois < antes);
+    }
+
+    #[test]
+    fn dobrar_erros_validacao() {
+        let mut msgs = msgs_base();
+        let mut dobras = Dobras::default();
+        let backup = msgs.clone();
+
+        // Id do passo atual (protegido)
+        let err = dobras.dobrar(&mut msgs, &["c_protegido".into()], "resumo");
+        assert!(err.is_err());
+        assert_eq!(msgs, backup);
+
+        // Id inexistente
+        let err = dobras.dobrar(&mut msgs, &["nao_existe".into()], "resumo");
+        assert!(err.is_err());
+        assert_eq!(msgs, backup);
+
+        // Id repetido
+        let err = dobras.dobrar(&mut msgs, &["c1".into(), "c1".into()], "resumo");
+        assert!(err.is_err());
+        assert_eq!(msgs, backup);
+
+        // Resumo vazio
+        let err = dobras.dobrar(&mut msgs, &["c1".into()], "   ");
+        assert!(err.is_err());
+        assert_eq!(msgs, backup);
+
+        // Resumo com 301 caracteres
+        let longo: String = "a".repeat(301);
+        let err = dobras.dobrar(&mut msgs, &["c1".into()], &longo);
+        assert!(err.is_err());
+        assert!(err.unwrap_err().contains("300"));
+        assert_eq!(msgs, backup);
+    }
+
+    #[test]
+    fn dobrar_mesmo_id_duas_vezes() {
+        let mut msgs = msgs_base();
+        let mut dobras = Dobras::default();
+        dobras
+            .dobrar(&mut msgs, &["c1".into()], "primeiro")
+            .unwrap();
+        let err = dobras.dobrar(&mut msgs, &["c1".into()], "segundo");
+        assert!(err.is_err());
+        assert!(err.unwrap_err().contains("já está dobrado"));
+    }
+
+    #[test]
+    fn assistente_com_chamada_fora_nao_dobra() {
+        let mut msgs = msgs_base();
+        let mut dobras = Dobras::default();
+        // Dobrar apenas c1, mas o assistente tem c1 e c2
+        dobras.dobrar(&mut msgs, &["c1".into()], "parcial").unwrap();
+        // O assistente nao deve ter sido dobrado porque nem todas as chamadas estao em ids
+        if let Mensagem::Assistente { partes, .. } = &msgs[1] {
+            let tem_marcador = partes.iter().any(|p| {
+                if let Parte::Texto { texto } = p {
+                    texto.starts_with(PREFIXO)
+                } else {
+                    false
+                }
+            });
+            assert!(!tem_marcador);
+        } else {
+            panic!("esperado Assistente");
+        }
+    }
+
+    #[test]
+    fn desdobrar_mensagem_sumiu() {
+        let mut msgs = msgs_base();
+        let mut dobras = Dobras::default();
+        dobras
+            .dobrar(&mut msgs, &["c1".into(), "c2".into()], "sumiu")
+            .unwrap();
+        // Remover a mensagem c1
+        msgs.retain(|m| {
+            if let Mensagem::ResultadoFerramenta { id_chamada, .. } = m {
+                id_chamada != "c1"
+            } else {
+                true
+            }
+        });
+        let res = dobras.desdobrar(&mut msgs, "d1").unwrap();
+        assert!(res.contains("Trechos que já saíram da conversa"));
+        assert!(res.contains("resultado da busca"));
+    }
+
+    #[test]
+    fn desdobrar_chave_desconhecida() {
+        let mut msgs = msgs_base();
+        let mut dobras = Dobras::default();
+        let err = dobras.desdobrar(&mut msgs, "d999");
+        assert!(err.is_err());
+        assert!(err.unwrap_err().contains("chave desconhecida"));
+    }
+
+    #[test]
+    fn serde_ida_volta() {
+        let mut dobras = Dobras::default();
+        dobras.itens.push(Dobra {
+            chave: "d1".into(),
+            resumo: "teste".into(),
+            originais: vec![Original {
+                id_chamada: "c1".into(),
+                papel: Papel::Resultado,
+                partes: vec![Parte::texto("ola")],
+            }],
+        });
+        dobras.proxima = 1;
+        let json = serde_json::to_string(&dobras).unwrap();
+        let volta: Dobras = serde_json::from_str(&json).unwrap();
+        assert_eq!(dobras, volta);
+
+        let mut grafo = GrafoTrabalho::default();
+        grafo.nos.push(No {
+            id: "g1".into(),
+            tipo: TipoNo::Objetivo,
+            texto: "fazer algo".into(),
+            estado: EstadoNo::Aberto,
+            liga_a: None,
+        });
+        grafo.proximo = 1;
+        let json_g = serde_json::to_string(&grafo).unwrap();
+        let volta_g: GrafoTrabalho = serde_json::from_str(&json_g).unwrap();
+        assert_eq!(grafo, volta_g);
+    }
+
+    #[test]
+    fn grafo_criar_ligar_atualizar() {
+        let mut g = GrafoTrabalho::default();
+        g.anotar(&json!({"tipo": "objetivo", "texto": "resolver bug"}))
+            .unwrap();
+        g.anotar(&json!({"tipo": "hipotese", "texto": "erro de null", "liga_a": "g1"}))
+            .unwrap();
+        g.anotar(&json!({"id": "g2", "estado": "descartado"}))
+            .unwrap();
+
+        let b = g.bloco();
+        assert!(b.contains("g2 hipotese [descartado] ← g1"));
+    }
+
+    #[test]
+    fn grafo_tipo_invalido_e_liga_inexistente() {
+        let mut g = GrafoTrabalho::default();
+        let err = g.anotar(&json!({"tipo": "magico", "texto": "x"}));
+        assert!(err.is_err());
+        assert!(err.unwrap_err().contains("tipo inválido"));
+
+        let err2 = g.anotar(&json!({"tipo": "achado", "texto": "x", "liga_a": "g99"}));
+        assert!(err2.is_err());
+        assert!(err2.unwrap_err().contains("inexistente"));
+    }
+
+    #[test]
+    fn grafo_limite_nos() {
+        let mut g = GrafoTrabalho::default();
+        for i in 0..40 {
+            g.anotar(&json!({"tipo": "achado", "texto": format!("no {}", i)}))
+                .unwrap();
+        }
+        // 41o com todos abertos = Err
+        let err = g.anotar(&json!({"tipo": "achado", "texto": "extra"}));
+        assert!(err.is_err());
+        assert!(err.unwrap_err().contains("cheio"));
+
+        // Marcar um como feito e tentar de novo
+        g.anotar(&json!({"id": "g1", "estado": "feito"})).unwrap();
+        let res = g.anotar(&json!({"tipo": "achado", "texto": "substituto"}));
+        assert!(res.is_ok());
+        assert_eq!(g.nos.len(), 40);
+    }
+
+    #[test]
+    fn grafo_bloco_truncado() {
+        let mut g = GrafoTrabalho::default();
+        let texto_longo: String = "x".repeat(300);
+        for _ in 0..40 {
+            g.anotar(&json!({"tipo": "pendencia", "texto": texto_longo}))
+                .unwrap();
+        }
+        let b = g.bloco();
+        assert!(b.len() <= MAX_BLOCO + 40);
+        assert!(b.ends_with("nós)\n"));
+    }
+
+    #[test]
+    fn grafo_bloco_deterministico() {
+        let mut g = GrafoTrabalho::default();
+        g.anotar(&json!({"tipo": "objetivo", "texto": "alfa"}))
+            .unwrap();
+        g.anotar(&json!({"tipo": "achado", "texto": "beta"}))
+            .unwrap();
+        let b1 = g.bloco();
+        let b2 = g.bloco();
+        assert_eq!(b1, b2);
+    }
+}
+
+// --- Ligação com o laço do agente ---
+
+pub const DOBRAR: &str = "contexto.dobrar";
+pub const DESDOBRAR: &str = "contexto.desdobrar";
+pub const ANOTAR: &str = "trabalho.anotar";
+/// As ferramentas só aparecem com a conversa acima disto (% do limite de contexto): conversa
+/// curta não ganha nada e não paga as definições.
+pub const A_PARTIR_DE_PCT: usize = 30;
+
+/// O laço trata este nome por dentro?
+pub fn trata(nome: &str) -> bool {
+    matches!(nome, DOBRAR | DESDOBRAR | ANOTAR)
+}
+
+/// Definições oferecidas ao modelo nesta volta: só com a conversa longa (ou já com dobras ou
+/// grafo) e cada mecanismo desligável (`ZYLOS_DOBRAS=0`, `ZYLOS_GRAFO_TRABALHO=0`) para A/B.
+pub fn definicoes(e: &crate::Execucao, tokens: usize) -> Vec<DefinicaoFerramenta> {
+    let max = e.limites.max_tokens_contexto as usize;
+    let longa = max > 0 && tokens * 100 > max * A_PARTIR_DE_PCT;
+    let mut v = Vec::new();
+    if dobras_ligadas() && (longa || !e.dobras.vazio()) {
+        v.push(DefinicaoFerramenta {
+            nome: DOBRAR.into(),
+            descricao: format!("Dobra resultados de ferramenta antigos (e a sua fala que os pediu) numa linha escrita por você, para economizar contexto. Nada se perde: {DESDOBRAR} devolve o texto exato. Dobre o que já usou e não precisa reler; o passo atual não dobra."),
+            esquema: json!({
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": MAX_IDS},
+                    "resumo": {"type": "string", "minLength": 1, "maxLength": MAX_RESUMO}
+                },
+                "required": ["ids", "resumo"],
+                "additionalProperties": false
+            }),
+        });
+        v.push(DefinicaoFerramenta {
+            nome: DESDOBRAR.into(),
+            descricao: "Desfaz uma dobra ([dobrado dN]): o texto exato volta para a conversa."
+                .into(),
+            esquema: json!({
+                "type": "object",
+                "properties": {"chave": {"type": "string", "pattern": "^d[0-9]+$"}},
+                "required": ["chave"],
+                "additionalProperties": false
+            }),
+        });
+    }
+    if grafo_ligado() && (longa || !e.grafo_trabalho.vazio()) {
+        v.push(DefinicaoFerramenta {
+            nome: ANOTAR.into(),
+            descricao: "Anota no grafo de trabalho desta tarefa: objetivo, achado, hipótese ou pendência (curto). Com `id`, muda o texto, o estado (aberto, confirmado, descartado, feito) ou a ligação. O grafo sobrevive à compactação; a resposta é o grafo inteiro.".into(),
+            esquema: json!({
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "pattern": "^g[0-9]+$"},
+                    "tipo": {"enum": ["objetivo", "achado", "hipotese", "pendencia"]},
+                    "texto": {"type": "string", "minLength": 1, "maxLength": MAX_TEXTO_NO},
+                    "estado": {"enum": ["aberto", "confirmado", "descartado", "feito"]},
+                    "liga_a": {"type": "string", "pattern": "^g[0-9]+$"}
+                },
+                "additionalProperties": false
+            }),
+        });
+    }
+    v
+}
+
+/// Executa uma das três na execução `e`.
+pub fn executar(e: &mut crate::Execucao, nome: &str, args: &Value) -> Result<String, String> {
+    match nome {
+        DOBRAR if dobras_ligadas() => {
+            let ids: Vec<String> = args
+                .get("ids")
+                .and_then(Value::as_array)
+                .map(|l| {
+                    l.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let resumo = args
+                .get("resumo")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            e.dobras.dobrar(&mut e.mensagens, &ids, resumo)
+        }
+        DESDOBRAR if dobras_ligadas() => {
+            let chave = args
+                .get("chave")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            e.dobras.desdobrar(&mut e.mensagens, chave)
+        }
+        ANOTAR if grafo_ligado() => e.grafo_trabalho.anotar(args),
+        _ => Err(format!("{nome} está desligada nesta instalação")),
+    }
+}
+
+/// Começo da nota com o grafo que vai na conversa depois da compactação.
+pub const NOTA_GRAFO: &str = "[estado do trabalho, mantido na compactação]";
+
+/// Depois da compactação: troca a nota antiga do grafo pela atual, no fim da conversa (uma
+/// só, para não acumular). Grafo vazio ou desligado = nada muda.
+pub fn renovar_nota_do_grafo(e: &mut crate::Execucao) {
+    if !grafo_ligado() || e.grafo_trabalho.vazio() {
+        return;
+    }
+    e.mensagens.retain(|m| {
+        !matches!(m, Mensagem::Usuario { partes }
+            if matches!(partes.as_slice(), [Parte::Texto { texto }] if texto.starts_with(NOTA_GRAFO)))
+    });
+    let nota = format!("{NOTA_GRAFO}\n{}", e.grafo_trabalho.bloco());
+    e.mensagens.push(Mensagem::usuario(nota));
+}
+
+#[cfg(test)]
+mod testes_laco {
+    use super::*;
+    use crate::{Execucao, PedidoExecucao};
+
+    fn execucao(max: u32) -> Execucao {
+        let mut e = Execucao::nova(PedidoExecucao {
+            bot: "t".into(),
+            sistema: String::new(),
+            tarefa: "x".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        e.limites.max_tokens_contexto = max;
+        e
+    }
+
+    #[test]
+    fn ferramentas_so_aparecem_em_conversa_longa() {
+        let e = execucao(1_000);
+        assert!(definicoes(&e, 200).is_empty(), "20% não oferece");
+        let nomes: Vec<String> = definicoes(&e, 400).into_iter().map(|d| d.nome).collect();
+        assert_eq!(nomes, [DOBRAR, DESDOBRAR, ANOTAR]);
+        assert!(
+            definicoes(&execucao(0), 10_000).is_empty(),
+            "sem limite não oferece"
+        );
+        // Com dobra pendente, desdobrar continua visível mesmo com a conversa curta.
+        let mut e = execucao(1_000);
+        e.dobras.itens.push(Dobra {
+            chave: "d1".into(),
+            resumo: "r".into(),
+            originais: vec![],
+        });
+        let nomes: Vec<String> = definicoes(&e, 0).into_iter().map(|d| d.nome).collect();
+        assert_eq!(nomes, [DOBRAR, DESDOBRAR]);
+    }
+
+    #[test]
+    fn nota_do_grafo_fica_uma_so() {
+        let mut e = execucao(1_000);
+        let base = e.mensagens.len();
+        renovar_nota_do_grafo(&mut e);
+        assert_eq!(e.mensagens.len(), base, "grafo vazio não gera nota");
+        e.grafo_trabalho
+            .anotar(&json!({"tipo": "objetivo", "texto": "terminar"}))
+            .unwrap();
+        renovar_nota_do_grafo(&mut e);
+        e.mensagens.push(Mensagem::usuario("outra"));
+        renovar_nota_do_grafo(&mut e);
+        let notas = e
+            .mensagens
+            .iter()
+            .filter(|m| matches!(m, Mensagem::Usuario { partes }
+                if matches!(partes.as_slice(), [Parte::Texto { texto }] if texto.starts_with(NOTA_GRAFO))))
+            .count();
+        assert_eq!(notas, 1);
+        assert_eq!(e.mensagens.len(), base + 2);
+    }
+
+    #[test]
+    fn executar_recusa_ferramenta_desconhecida() {
+        let mut e = execucao(1_000);
+        assert!(executar(&mut e, "contexto.outra", &json!({})).is_err());
+    }
+}

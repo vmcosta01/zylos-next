@@ -34,6 +34,7 @@ pub mod conselheiro;
 pub mod contexto;
 pub mod coordenacao;
 pub mod cuidadoso;
+pub mod dobras;
 pub mod duravel;
 pub mod economia;
 pub mod efeitos;
@@ -425,6 +426,8 @@ impl Execucao {
             voltas_condicao: 0,
             ultima_chamada_modelo: None,
             arquivo_contexto: Default::default(),
+            dobras: Default::default(),
+            grafo_trabalho: Default::default(),
             cache_prompt: Default::default(),
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
@@ -2342,6 +2345,8 @@ impl Agente {
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
             definicoes.extend(cliente::definicoes(e));
+            // F56.4: dobrar/desdobrar turnos e o grafo de trabalho, só em conversa longa.
+            definicoes.extend(dobras::definicoes(e, tokens_estimados(e)));
 
             // F30: code mode sob demanda. Até a execução pedir, `programa.*` fica de fora.
             let definicoes_volta: std::borrow::Cow<'_, [_]> = match &self.programa_sob_demanda {
@@ -3759,6 +3764,15 @@ impl Agente {
                         .map_err(ErroFerramenta::falhou)
                     });
                 prontos.insert(c.id.clone(), r);
+            } else if dobras::trata(&c.nome)
+                && self.ferramentas.perfil(&c.nome).is_none()
+                && !prontos.contains_key(&c.id)
+            {
+                // F56.4: o modelo dobra turnos antigos, desdobra sem perda e anota o grafo.
+                let r = dobras::executar(e, &c.nome, &c.argumentos)
+                    .map(Saida::texto)
+                    .map_err(ErroFerramenta::falhou);
+                prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR_FAIXA
                 && !prontos.contains_key(&c.id)
             {
@@ -5015,7 +5029,7 @@ impl Agente {
                 }
                 let args = barreira_memoria::antes(
                     LEMBRAR,
-                    &json!({ "texto": nota, "etiquetas": ["contexto"] }),
+                    &json!({ "texto": nota, "etiquetas": ["contexto"], "origem": "fonte" }),
                     e.conversa_id.as_deref(),
                 );
                 if let Err(err) = self.ferramentas.chamar(LEMBRAR, args, &ctx).await {
@@ -5137,8 +5151,10 @@ impl Agente {
                 Mensagem::ResultadoFerramenta {
                     partes, id_chamada, ..
                 } => {
+                    // F56.4: resultado dobrado já é uma linha; o original fica na dobra.
                     let ja = matches!(partes.as_slice(), [Parte::Texto { texto }]
-                        if texto.starts_with(COMPACTADO) || texto.starts_with(RESUMIDO));
+                        if texto.starts_with(COMPACTADO) || texto.starts_with(RESUMIDO)
+                            || texto.starts_with(dobras::PREFIXO));
                     if ja {
                         continue;
                     }
@@ -5229,6 +5245,8 @@ impl Agente {
         }
         if removidos > 0 {
             tirar_raciocinio(e);
+            // F56.4: o grafo de trabalho atravessa a compactação inteiro.
+            dobras::renovar_nota_do_grafo(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
                 json!({
