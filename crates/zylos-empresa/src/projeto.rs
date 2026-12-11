@@ -810,7 +810,10 @@ pub fn pedido_do_coordenador(
         s.push_str("\n\nFim do chat do projeto:");
         for m in &chat[inicio..] {
             let texto: String = m.texto.chars().take(2_000).collect();
-            s.push_str(&format!("\n[{}] {texto}", quem_falou(&m.autor)));
+            // O número vai junto: projeto.reagir e projeto.editar_mensagem pedem a mensagem
+            // pelo número, e sem ele o coordenador editou a mensagem errada (aceite com
+            // modelo real).
+            s.push_str(&format!("\n#{} [{}] {texto}", m.id, quem_falou(&m.autor)));
         }
     }
     if let Some(regra) = regra_de_silencio(chat, chrono::Utc::now()) {
@@ -2746,6 +2749,7 @@ mod tests {
         // Só as últimas mensagens do chat entram.
         assert!(p.contains("[ana (pessoa)] msg 29"));
         assert!(p.contains("[você (coordenador)] msg 30"));
+        assert!(p.contains("\n#29 [ana (pessoa)] msg 29"), "{p}");
         assert!(!p.contains("] msg 10\n"));
         assert!(p.ends_with("- ana escreveu no chat: e o post?"));
         // Os cargos abaixo do topo aparecem para abrir conversa.
