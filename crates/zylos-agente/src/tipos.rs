@@ -240,6 +240,14 @@ pub struct DetalheFerramenta {
         deserialize_with = "ou_nada"
     )]
     pub passou: Option<bool>,
+    /// O endereço que a chamada leu ou criou (`Comuns::url`), ex.: o PR de
+    /// `github.abrir_pr`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub url: Option<String>,
     /// O que a governança decidiu, quando não foi só liberar.
     #[serde(
         default,

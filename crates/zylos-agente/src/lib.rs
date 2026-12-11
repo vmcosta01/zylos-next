@@ -3906,30 +3906,17 @@ impl Agente {
             let mut externo_no_programa = false;
             let (mut partes, mut erro) = match r {
                 Ok(s) => {
-                    passou = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
-                    lida = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["url"].as_str())
-                        .map(str::to_string);
-                    if c.nome == zylos_ferramentas::DELEGAR {
-                        lidas_filha = s
-                            .dados
-                            .as_ref()
-                            .and_then(|d| d["fontes_lidas"].as_array())
-                            .map(|l| {
-                                l.iter()
-                                    .filter_map(|u| u.as_str().map(str::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
+                    let k = s.comuns();
+                    passou = k.passou;
+                    lida = k.url;
+                    let filho = c.nome == zylos_ferramentas::DELEGAR;
+                    // Modelo consultado pela ferramenta: tokens e custo entram no pai.
+                    let consulta =
+                        c.nome == ajudantes::PERGUNTAR || c.nome == conselheiro::PERGUNTAR;
+                    if filho {
+                        lidas_filha = k.fontes_lidas;
                     }
-                    diff = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["diff"].as_str())
-                        .filter(|d| !d.is_empty())
-                        .map(str::to_string);
+                    diff = k.diff;
                     cartao = s
                         .dados
                         .as_ref()
@@ -3957,53 +3944,25 @@ impl Agente {
                         .as_ref()
                         .and_then(|d| d["fontes"].as_array().cloned())
                         .unwrap_or_default();
-                    custo_filho = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["custo_usd"].as_f64())
-                        .filter(|_| {
-                            c.nome == zylos_ferramentas::DELEGAR || c.nome == ajudantes::PERGUNTAR
-                        });
+                    custo_filho = k.custo_usd.filter(|_| filho || consulta);
                     // F35.2: custo real informado por ferramenta paga (subagente e modelo
-                    // ajudante já entram por `custo_filho`).
-                    custo_real = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["custo_usd"].as_f64())
-                        .filter(|x| {
-                            x.is_finite()
-                                && *x >= 0.0
-                                && c.nome != zylos_ferramentas::DELEGAR
-                                && c.nome != ajudantes::PERGUNTAR
-                        });
-                    if c.nome == zylos_ferramentas::DELEGAR {
-                        parado_filho = s
-                            .dados
-                            .as_ref()
-                            .and_then(|d| d["segundos_parado"].as_f64())
-                            .unwrap_or(0.0)
-                            .max(0.0);
+                    // consultado já entram por `custo_filho`).
+                    custo_real = k
+                        .custo_usd
+                        .filter(|x| x.is_finite() && *x >= 0.0 && !filho && !consulta);
+                    if filho {
+                        parado_filho = k.segundos_parado.unwrap_or(0.0).max(0.0);
                     }
-                    if c.nome == ajudantes::PERGUNTAR {
+                    if consulta {
                         uso_ajudante = s.dados.as_ref().map(|d| ajudantes::uso_de(d).0);
                     }
-                    let erro = s
-                        .dados
-                        .as_ref()
-                        .and_then(|d| d["falhou"].as_bool())
-                        .unwrap_or(false);
+                    let erro = k.falhou;
                     if c.nome == pre_parada::TESTES {
-                        passou_teste = s.dados.as_ref().and_then(|d| d["passou"].as_bool());
+                        passou_teste = k.passou;
                     }
                     // F40.9: qual versão da skill a execução usou.
                     if c.nome.starts_with("skills.") {
-                        skill_usada = s.dados.as_ref().and_then(|d| {
-                            let (n, v) = (d["nome"].as_str()?, d["versao"].as_str()?);
-                            Some(SkillUsada {
-                                nome: n.into(),
-                                versao: v.into(),
-                            })
-                        });
+                        skill_usada = k.skill.map(|(nome, versao)| SkillUsada { nome, versao });
                     }
                     (s.partes, erro)
                 }
@@ -4197,6 +4156,7 @@ impl Agente {
                 duracao_s: Some(duracao),
                 skill: skill_usada.filter(|_| !erro),
                 passou,
+                url: lida.clone(),
                 egress: (decisao.veredito != governanca::Veredito::Liberar
                     || !decisao.achados.is_empty()
                     || decisao.risco.is_some())
@@ -4459,11 +4419,7 @@ impl Agente {
             }
             match self.ferramentas.chamar(&nome, args, ctx).await {
                 Ok(s) => {
-                    let d = s.dados.as_ref();
-                    let falhou = d.and_then(|d| d["passou"].as_bool()) == Some(false)
-                        || d.and_then(|d| d["falhou"].as_bool()) == Some(true)
-                        || d.and_then(|d| d["codigo_saida"].as_i64()).is_some_and(|c| c != 0);
-                    Ok((falhou, texto_de(&s.partes)))
+                    Ok((s.comuns().deu_errado(), texto_de(&s.partes)))
                 }
                 Err(err) => Err(err.to_string()),
             }
@@ -4638,17 +4594,17 @@ impl Agente {
             }
             .json();
             let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
-            if let Some(id) = f.dados.as_ref().and_then(|d| d["execucao_id"].as_str()) {
+            let k = f
+                .dados
+                .as_ref()
+                .map(zylos_ferramentas::Comuns::de)
+                .unwrap_or_default();
+            if let Some(id) = &k.execucao_id {
                 detalhe["execucao_filha"] = json!(id);
             }
             let j = e.novo_passo(TipoPasso::Ferramenta, detalhe);
             // Subagente aberto pelo programa (F37.15): o custo dele entra no do pai.
-            if let Some(cf) = f
-                .dados
-                .as_ref()
-                .filter(|_| delegou)
-                .and_then(|d| d["custo_usd"].as_f64())
-            {
+            if let Some(cf) = k.custo_usd.filter(|_| delegou) {
                 e.passos[j].custo_usd = Some(cf);
                 e.gasto.somar_custo(cf);
             } else if let Some(d) = &f.dados {

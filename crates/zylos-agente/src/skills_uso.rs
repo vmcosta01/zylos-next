@@ -129,8 +129,8 @@ impl Placar {
 #[cfg(test)]
 mod testes {
     use super::*;
-    use crate::TipoPasso;
     use crate::PedidoExecucao;
+    use crate::TipoPasso;
     use chrono::Duration;
 
     fn exec(usos: &[(&str, &str, bool)], estado: EstadoExecucao, dia: i64) -> Execucao {
