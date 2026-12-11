@@ -208,7 +208,8 @@ pub async fn gravar_modelo_padrao(provedor: &str, modelo: &str) -> Result<Modelo
 pub fn corpo_padrao(provedor: &str, modelo: &str) -> serde_json::Value {
     let campo = |x: &str| Some(x.trim().to_string()).filter(|x| !x.is_empty());
     let provedor = campo(provedor);
-    let modelo = provedor.as_ref().and_then(|_| campo(modelo));
+    // Modelo sem provedor não vale nada: o gateway recusaria.
+    let modelo = if provedor.is_some() { campo(modelo) } else { None };
     serde_json::json!({ "provedor": provedor, "modelo": modelo })
 }
 
