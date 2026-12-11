@@ -14,33 +14,25 @@ use serde_json::{json, Value};
 /// De quanto em quanto tempo o painel aberto se atualiza.
 const PERIODO_SEGUNDOS: u64 = 3;
 
-/// Ordem da barra de conversas: primeiro o que espera a pessoa, por último o que acabou.
-pub const ORDEM_ESTADOS: [&str; 6] = [
-    "precisa_de_voce",
-    "pronta_para_revisao",
-    "trabalhando",
-    "falhou",
-    "parada",
-    "concluida",
-];
-
 fn txt(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-fn posicao_do_estado(e: &str) -> usize {
-    ORDEM_ESTADOS
-        .iter()
-        .position(|x| *x == e)
-        .unwrap_or(ORDEM_ESTADOS.len())
+fn posicao_do_estado(ordem: &[String], e: &str) -> usize {
+    ordem.iter().position(|x| x == e).unwrap_or(ordem.len())
 }
 
-/// As conversas na ordem da barra: por estado e, dentro dele, a mais recente primeiro.
-pub fn ordenar_conversas(cs: &[Value]) -> Vec<Value> {
+/// As conversas na ordem da barra: por estado, na ordem que o gateway manda no contrato
+/// (primeiro o que espera a pessoa, por último o que acabou) e, dentro dele, a mais recente
+/// primeiro.
+pub fn ordenar_conversas(ordem: &[String], cs: &[Value]) -> Vec<Value> {
     let mut v = cs.to_vec();
     v.sort_by(|a, b| {
-        posicao_do_estado(a["estado"].as_str().unwrap_or_default())
-            .cmp(&posicao_do_estado(b["estado"].as_str().unwrap_or_default()))
+        posicao_do_estado(ordem, a["estado"].as_str().unwrap_or_default())
+            .cmp(&posicao_do_estado(
+                ordem,
+                b["estado"].as_str().unwrap_or_default(),
+            ))
             .then_with(|| txt(&b["atualizada_em"]).cmp(&txt(&a["atualizada_em"])))
     });
     v
@@ -464,6 +456,7 @@ pub fn PainelProjetos() -> impl IntoView {
     let barra = move || {
         let d = detalhe.get()?;
         let todas = ordenar_conversas(
+            &crate::contrato::atual().estados_conversa,
             d["conversas"]
                 .as_array()
                 .map(Vec::as_slice)
@@ -918,7 +911,7 @@ mod tests {
             json!({"id": 3, "estado": "precisa_de_voce", "atualizada_em": "2026-12-02T08:00:00Z"}),
             json!({"id": 4, "estado": "trabalhando", "atualizada_em": "2026-12-02T11:00:00Z"}),
         ];
-        let ids: Vec<u64> = ordenar_conversas(&cs)
+        let ids: Vec<u64> = ordenar_conversas(&crate::contrato::exemplo().estados_conversa, &cs)
             .iter()
             .map(|c| c["id"].as_u64().unwrap())
             .collect();

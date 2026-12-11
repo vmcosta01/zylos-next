@@ -306,7 +306,11 @@ fn erro_de_status(status: u16, acao: &str) -> String {
             "A file with this name already exists in this folder."
         )
         .to_string(),
-        413 => crate::t!("O arquivo passa de 10 MB.", "The file is over 10 MB.").to_string(),
+        413 => crate::tf!(
+            "O arquivo {}.",
+            "The file is {}.",
+            crate::contrato::passa_do_limite_do_anexo()
+        ),
         422 => crate::t!(
             "Nome inválido: use letras sem acento, dígitos, ponto, hífen, sublinhado e espaço.",
             "Invalid name: use letters without accents, digits, dot, hyphen, underscore and space."
@@ -382,6 +386,8 @@ mod tests {
     #[test]
     fn mensagens_de_erro_dizem_o_que_fazer() {
         assert!(erro_de_status(409, "x").contains("Já existe"));
+        assert!(erro_de_status(413, "x").contains("limite do gateway"));
+        crate::contrato::definir(crate::contrato::exemplo());
         assert!(erro_de_status(413, "x").contains("10 MB"));
         assert!(erro_de_status(422, "x").contains("Nome inválido"));
         assert_eq!(

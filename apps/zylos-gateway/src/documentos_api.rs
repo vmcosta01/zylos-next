@@ -32,7 +32,7 @@ use crate::execucoes_api::{problema_simples, ExecucoesState};
 use crate::identidade::Identidade;
 
 /// O maior documento aceito pela API (depois de decodificar).
-const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
+pub(crate) const MAX_DOCUMENTO: usize = 30 * 1024 * 1024;
 /// Quantas páginas de um rastreamento entram de uma vez.
 const MAX_PAGINAS: usize = 5000;
 
