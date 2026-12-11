@@ -25,6 +25,15 @@
 //! oauth_client_id = "..."           # só se o servidor não aceitar registro automático
 //!
 //! [[servidor]]
+//! nome = "gmail"                    # servidores MCP do Google: `zylos-cli mcp preset google`
+//! url = "https://gmailmcp.googleapis.com/mcp/v1"
+//! oauth_grupo = "google"            # um login para o grupo: `zylos-cli mcp login google`
+//! oauth_cliente_arquivo = "~/.zylos/google-cliente.json" # id e segredo ficam só nesse arquivo
+//! oauth_escopos = ["https://www.googleapis.com/auth/gmail.readonly"]
+//! oauth_extras = { access_type = "offline", prompt = "consent" }
+//! sempre_aprovar = ["send_message"] # aprovação que nem `[aprovacao] nunca` nem modo dispensa
+//!
+//! [[servidor]]
 //! nome = "pago"
 //! url = "https://exemplo.com/mcp"
 //! custo_por_chamada_usd = 0.01      # custo padrão de qualquer ferramenta deste servidor
@@ -133,9 +142,58 @@ pub struct ConfigServidor {
     /// Este valor vence o `custo_por_chamada_usd`. Um valor `0.0` indica que a ferramenta é gratuita.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub custos: BTreeMap<String, f64>,
+    /// JSON do cliente OAuth no formato baixado do Google Cloud (`installed` ou `web`): o
+    /// segredo fica nesse arquivo, nunca no `mcp.toml`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_cliente_arquivo: Option<String>,
+    /// Escopos pedidos no login; vazio = os que o servidor anuncia.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub oauth_escopos: Vec<String>,
+    /// Parâmetros a mais na URL de autorização (ex.: `access_type = "offline"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub oauth_extras: BTreeMap<String, String>,
+    /// Servidores do mesmo grupo dividem um só login (tokens com o nome do grupo).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth_grupo: Option<String>,
+    /// Ferramentas (nome original) que sempre pedem aprovação: nem `[aprovacao] nunca` nem
+    /// modo algum dispensam.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sempre_aprovar: Vec<String>,
+}
+
+/// Parâmetros da URL de autorização que o próprio login define.
+const EXTRAS_RESERVADOS: [&str; 8] = [
+    "response_type",
+    "client_id",
+    "redirect_uri",
+    "code_challenge",
+    "code_challenge_method",
+    "state",
+    "resource",
+    "scope",
+];
+
+fn nome_valido(nome: &str) -> bool {
+    !nome.is_empty()
+        && nome
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
 impl ConfigServidor {
+    /// Nome do login guardado: o grupo, se houver, senão o próprio servidor.
+    pub fn nome_login(&self) -> &str {
+        self.oauth_grupo.as_deref().unwrap_or(&self.nome)
+    }
+
+    fn tem_oauth(&self) -> bool {
+        self.oauth_client_id.is_some()
+            || self.oauth_cliente_arquivo.is_some()
+            || !self.oauth_escopos.is_empty()
+            || !self.oauth_extras.is_empty()
+            || self.oauth_grupo.is_some()
+    }
+
     /// Devolve o custo da ferramenta pelo nome original anunciado pelo servidor.
     /// Prioriza o mapa `custos`; se ausente, usa `custo_por_chamada_usd`.
     /// Retorna `None` se o valor não for finito ou não for maior que zero.
@@ -165,12 +223,7 @@ impl ArquivoMcp {
     pub fn de_toml(t: &str) -> Result<Self, String> {
         let a: ArquivoMcp = toml::from_str(t).map_err(|e| format!("mcp.toml inválido: {e}"))?;
         for s in &a.servidores {
-            if !s
-                .nome
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-                || s.nome.is_empty()
-            {
+            if !nome_valido(&s.nome) {
                 return Err(format!(
                     "nome de servidor MCP inválido: {:?} (use minúsculas, números e _)",
                     s.nome
@@ -182,10 +235,35 @@ impl ArquivoMcp {
                     s.nome
                 ));
             }
+            if let Some(g) = s.oauth_grupo.as_deref().filter(|g| !nome_valido(g)) {
+                return Err(format!(
+                    "servidor {}: oauth_grupo inválido: {g:?} (use minúsculas, números e _)",
+                    s.nome
+                ));
+            }
+            if s.comando.is_some() && s.tem_oauth() {
+                return Err(format!(
+                    "servidor {}: os campos oauth_* só valem com `url`",
+                    s.nome
+                ));
+            }
+            if let Some(k) = s
+                .oauth_extras
+                .keys()
+                .find(|k| EXTRAS_RESERVADOS.contains(&k.as_str()))
+            {
+                return Err(format!(
+                    "servidor {}: oauth_extras não pode ter {k:?}, que o login já define",
+                    s.nome
+                ));
+            }
         }
         Ok(a)
     }
 }
+
+/// Servidores MCP oficiais do Google Workspace (F55), prontos para `zylos-cli mcp preset google`.
+pub const PRESET_GOOGLE: &str = include_str!("presets/google.toml");
 
 /// `nome-Da Ferramenta` → `nome_da_ferramenta`.
 pub fn nome_interno(nome: &str) -> String {
@@ -260,6 +338,8 @@ enum Transporte {
 /// Conexão com um servidor MCP.
 pub struct ClienteMcp {
     pub nome: String,
+    /// Nome do login OAuth guardado (o grupo, se houver).
+    login: String,
     transporte: Transporte,
     proximo: AtomicU64,
     /// O servidor avisou que a lista de ferramentas mudou (`notifications/tools/list_changed`).
@@ -693,6 +773,7 @@ impl ClienteMcp {
         };
         let c = ClienteMcp {
             nome: cfg.nome.clone(),
+            login: cfg.nome_login().to_string(),
             transporte,
             proximo: AtomicU64::new(1),
             lista_mudou,
@@ -813,8 +894,8 @@ impl ClienteMcp {
             return None;
         }
         match recusado {
-            None => crate::mcp_oauth::token_valido(&self.nome, cliente).await,
-            Some(_) => crate::mcp_oauth::renovar_agora(&self.nome, cliente).await,
+            None => crate::mcp_oauth::token_valido(&self.login, cliente).await,
+            Some(_) => crate::mcp_oauth::renovar_agora(&self.login, cliente).await,
         }
     }
 
@@ -1183,6 +1264,7 @@ pub async fn ferramentas_do_servidor(
             .copied()
             .or(cfg.efeito)
             .unwrap_or(Efeito::EscritaExterna);
+        let obrigatoria = cfg.sempre_aprovar.contains(&a.name);
         let idempotente = a
             .annotations
             .as_ref()
@@ -1207,6 +1289,7 @@ pub async fn ferramentas_do_servidor(
         .que_usa_outro_processo()
         .com_conteudo_externo()
         .com_idempotencia(idempotente)
+        .com_aprovacao_obrigatoria(obrigatoria)
         .com_tempo_limite(TEMPO_LONGO + Duration::from_secs(5));
         if let Some(c) = custo {
             perfil = perfil.com_custo(c);
@@ -1516,6 +1599,63 @@ pub fn caminho_do_ambiente(ambiente: &dyn Fn(&str) -> Option<String>) -> std::pa
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preset_google_le_com_grupo_e_nome_login() {
+        let a = ArquivoMcp::de_toml(PRESET_GOOGLE).unwrap();
+        let nomes: Vec<_> = a.servidores.iter().map(|s| s.nome.as_str()).collect();
+        assert_eq!(
+            nomes,
+            [
+                "gmail",
+                "agenda",
+                "drive",
+                "docs",
+                "planilhas",
+                "apresentacoes",
+                "tarefas",
+                "contatos"
+            ]
+        );
+        for s in &a.servidores {
+            assert_eq!(s.nome_login(), "google");
+            assert_eq!(s.oauth_extras["access_type"], "offline");
+            assert!(!s
+                .oauth_escopos
+                .iter()
+                .any(|e| e == "https://mail.google.com/"));
+        }
+        let gmail = &a.servidores[0];
+        assert!(gmail.sempre_aprovar.iter().any(|n| n == "send_message"));
+        assert_eq!(gmail.efeitos["search_threads"], Efeito::Leitura);
+        let sem_grupo = ConfigServidor {
+            nome: "x".into(),
+            ..Default::default()
+        };
+        assert_eq!(sem_grupo.nome_login(), "x");
+    }
+
+    #[test]
+    fn oauth_mal_configurado_e_recusado() {
+        for (trecho, erro) in [
+            (
+                "url = \"https://e/mcp\"\noauth_extras = { state = \"x\" }",
+                "\"state\"",
+            ),
+            (
+                "url = \"https://e/mcp\"\noauth_grupo = \"Google\"",
+                "oauth_grupo inválido",
+            ),
+            (
+                "comando = \"npx\"\noauth_escopos = [\"e\"]",
+                "só valem com `url`",
+            ),
+        ] {
+            let e = ArquivoMcp::de_toml(&format!("[[servidor]]\nnome = \"x\"\n{trecho}\n"))
+                .unwrap_err();
+            assert!(e.contains(erro), "{trecho}: {e}");
+        }
+    }
     use crate::Registro;
 
     /// Servidor MCP mínimo em Python (stdio).
@@ -1861,6 +2001,7 @@ for linha in sys.stdin:
             comando: Some(py),
             args: vec![script.to_string_lossy().into_owned()],
             efeitos: [("somar".to_string(), Efeito::Leitura)].into(),
+            sempre_aprovar: vec!["Falhar-Sempre".into()],
             ligado: true,
             ..Default::default()
         };
@@ -1889,6 +2030,12 @@ for linha in sys.stdin:
             r.perfil("mcp.teste.falhar_sempre").unwrap().efeito,
             Efeito::EscritaExterna
         );
+        assert!(
+            r.perfil("mcp.teste.falhar_sempre")
+                .unwrap()
+                .aprovacao_obrigatoria
+        );
+        assert!(!r.perfil("mcp.teste.somar").unwrap().aprovacao_obrigatoria);
         let s = r
             .chamar(
                 "mcp.teste.somar",

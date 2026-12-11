@@ -1,35 +1,49 @@
-//! `zylos-cli mcp login <servidor>` e `mcp logout <servidor>` (F37.16): login OAuth num
-//! servidor MCP remoto do `mcp.toml`. Abre o navegador (e mostra o endereço, caso não abra),
-//! espera a volta no próprio computador e guarda os tokens só para o usuário.
+//! `zylos-cli mcp login <servidor|grupo>`, `mcp logout`, `mcp listar` e `mcp preset` (F37.16,
+//! F55): login OAuth nos servidores MCP remotos do `mcp.toml`. Abre o navegador (e mostra o
+//! endereço, caso não abra), espera a volta no próprio computador e guarda os tokens só para o
+//! usuário. Servidores do mesmo `oauth_grupo` (ex.: os do Google) dividem um só login.
+
+use std::collections::BTreeMap;
+use std::path::Path;
 
 use anyhow::{anyhow, bail, Result};
 use clap::Subcommand;
-use zylos_ferramentas::mcp::{caminho_do_ambiente, ArquivoMcp, ConfigServidor};
-use zylos_ferramentas::mcp_oauth;
+use zylos_ferramentas::mcp::{caminho_do_ambiente, ArquivoMcp, ConfigServidor, PRESET_GOOGLE};
+use zylos_ferramentas::mcp_oauth::{self, OpcoesLogin};
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum McpAcao {
-    /// Faz login OAuth num servidor MCP remoto do mcp.toml
+    /// Faz login OAuth num servidor MCP remoto do mcp.toml, ou em todos de um grupo (google)
     Login { nome: String },
-    /// Esquece o login de um servidor MCP
+    /// Esquece o login de um servidor ou grupo MCP
     Logout { nome: String },
+    /// Lista os servidores MCP do mcp.toml e se há login guardado
+    Listar,
+    /// Acrescenta ao mcp.toml um conjunto pronto de servidores (google)
+    Preset {
+        nome: String,
+        /// JSON do cliente OAuth (padrão: ~/.zylos/google-cliente.json)
+        #[arg(long)]
+        cliente: Option<String>,
+    },
 }
 
 pub async fn rodar(acao: McpAcao) -> Result<()> {
     match acao {
         McpAcao::Login { nome } => login(&nome).await,
         McpAcao::Logout { nome } => logout(&nome),
+        McpAcao::Listar => listar(),
+        McpAcao::Preset { nome, cliente } => preset(&nome, cliente.as_deref()),
     }
 }
 
-fn servidor(nome: &str) -> Result<ConfigServidor> {
-    let caminho = caminho_do_ambiente(&|k| std::env::var(k).ok());
-    let arquivo = ArquivoMcp::ler(&caminho).map_err(|e| anyhow!(e))?;
-    arquivo
-        .servidores
-        .into_iter()
-        .find(|s| s.nome == nome)
-        .ok_or_else(|| anyhow!("não há servidor MCP {nome:?} em {}", caminho.display()))
+fn caminho_mcp() -> std::path::PathBuf {
+    caminho_do_ambiente(&|k| std::env::var(k).ok())
+}
+
+fn servidores() -> Result<Vec<ConfigServidor>> {
+    let arquivo = ArquivoMcp::ler(&caminho_mcp()).map_err(|e| anyhow!(e))?;
+    Ok(arquivo.servidores)
 }
 
 /// Abre o endereço no navegador padrão, sem passar por um shell.
@@ -48,15 +62,65 @@ fn abrir_navegador(url: &str) {
     }
 }
 
+/// Opções de um login para os servidores dados (um servidor ou um grupo): o primeiro arquivo
+/// de cliente (id e segredo) ou o primeiro `oauth_client_id`, a união dos escopos na ordem em
+/// que aparecem e os parâmetros a mais (o primeiro valor de cada chave vence).
+fn opcoes_do_grupo(servidores: &[&ConfigServidor]) -> Result<OpcoesLogin> {
+    let mut opcoes = OpcoesLogin::default();
+    let mut extras = BTreeMap::new();
+    for s in servidores {
+        for e in &s.oauth_escopos {
+            if !opcoes.escopos.contains(e) {
+                opcoes.escopos.push(e.clone());
+            }
+        }
+        for (k, v) in &s.oauth_extras {
+            extras.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+    opcoes.extras = extras.into_iter().collect();
+    if let Some(a) = servidores
+        .iter()
+        .find_map(|s| s.oauth_cliente_arquivo.as_deref())
+    {
+        let (id, segredo) =
+            mcp_oauth::ler_cliente_arquivo(&mcp_oauth::expandir_casa(a)).map_err(|e| anyhow!(e))?;
+        opcoes.client_id = Some(id);
+        opcoes.client_secret = segredo;
+    } else {
+        opcoes.client_id = servidores.iter().find_map(|s| s.oauth_client_id.clone());
+    }
+    Ok(opcoes)
+}
+
 pub async fn login(nome: &str) -> Result<()> {
-    let s = servidor(nome)?;
-    let Some(url) = s.url.as_deref() else {
-        bail!("o servidor MCP {nome} roda no computador (comando), não pede login");
+    let todos = servidores()?;
+    let grupo: Vec<&ConfigServidor> = todos
+        .iter()
+        .filter(|s| s.nome == nome || s.oauth_grupo.as_deref() == Some(nome))
+        .collect();
+    let Some(primeiro) = grupo.first() else {
+        bail!(
+            "não há servidor nem grupo MCP {nome:?} em {}",
+            caminho_mcp().display()
+        );
     };
-    mcp_oauth::entrar(nome, url, s.oauth_client_id.as_deref(), abrir_navegador)
+    if let Some(s) = grupo.iter().find(|s| s.url.is_none()) {
+        bail!(
+            "o servidor MCP {} roda no computador (comando), não pede login",
+            s.nome
+        );
+    }
+    let url = primeiro.url.as_deref().unwrap_or_default();
+    let opcoes = opcoes_do_grupo(&grupo)?;
+    let login = primeiro.nome_login();
+    mcp_oauth::entrar(login, url, &opcoes, abrir_navegador)
         .await
         .map_err(|e| anyhow!(e))?;
-    eprintln!("Login feito em {nome}. Recarregue os servidores MCP do gateway para usar.");
+    eprintln!(
+        "Login feito em {login} ({} servidor(es) usam este login). Recarregue os servidores MCP do gateway para usar.",
+        grupo.len()
+    );
     Ok(())
 }
 
@@ -67,4 +131,153 @@ pub fn logout(nome: &str) -> Result<()> {
         eprintln!("Não havia login guardado para {nome}.");
     }
     Ok(())
+}
+
+fn listar() -> Result<()> {
+    for s in servidores()? {
+        let mut partes = vec![s.nome.clone()];
+        partes.extend(s.url.clone().or_else(|| s.comando.clone()));
+        if let Some(g) = &s.oauth_grupo {
+            partes.push(format!("grupo={g}"));
+        }
+        if s.url.is_some() {
+            let tem = mcp_oauth::ler(s.nome_login()).is_some();
+            partes.push(format!("login: {}", if tem { "sim" } else { "não" }));
+        }
+        if !s.sempre_aprovar.is_empty() {
+            partes.push(format!("sempre aprovar: {}", s.sempre_aprovar.len()));
+        }
+        if !s.ligado {
+            partes.push("desligado".into());
+        }
+        println!("{}", partes.join("  "));
+    }
+    Ok(())
+}
+
+#[derive(serde::Serialize)]
+struct Novos<'a> {
+    servidor: Vec<&'a ConfigServidor>,
+}
+
+/// O `mcp.toml` com os servidores do preset que ainda não existem acrescentados no fim:
+/// (texto novo, acrescentados, já existentes). O texto antigo fica intacto.
+fn texto_com_preset(
+    atual: &str,
+    preset: &ArquivoMcp,
+) -> Result<(String, Vec<String>, Vec<String>)> {
+    let existentes_antes = ArquivoMcp::de_toml(atual).map_err(|e| anyhow!(e))?;
+    let (ja, novos): (Vec<&ConfigServidor>, Vec<&ConfigServidor>) = preset
+        .servidores
+        .iter()
+        .partition(|p| existentes_antes.servidores.iter().any(|s| s.nome == p.nome));
+    let nomes = |l: &[&ConfigServidor]| l.iter().map(|s| s.nome.clone()).collect::<Vec<_>>();
+    let mut texto = atual.to_string();
+    if !novos.is_empty() {
+        if !texto.is_empty() && !texto.ends_with('\n') {
+            texto.push('\n');
+        }
+        texto.push_str("\n# Preset google (F55)\n");
+        texto.push_str(&toml::to_string(&Novos {
+            servidor: novos.clone(),
+        })?);
+        ArquivoMcp::de_toml(&texto).map_err(|e| anyhow!(e))?;
+    }
+    Ok((texto, nomes(&novos), nomes(&ja)))
+}
+
+fn preset(nome: &str, cliente: Option<&str>) -> Result<()> {
+    if nome != "google" {
+        bail!("não há preset {nome:?}; os que existem: google");
+    }
+    let mut preset = ArquivoMcp::de_toml(PRESET_GOOGLE).map_err(|e| anyhow!(e))?;
+    if let Some(c) = cliente {
+        for s in &mut preset.servidores {
+            s.oauth_cliente_arquivo = Some(c.to_string());
+        }
+    }
+    let caminho = caminho_mcp();
+    let atual = match std::fs::read_to_string(&caminho) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => bail!("não li {}: {e}", caminho.display()),
+    };
+    let (texto, novos, ja) = texto_com_preset(&atual, &preset)?;
+    if !novos.is_empty() {
+        gravar(&caminho, &texto)?;
+        println!(
+            "Acrescentados em {}: {}",
+            caminho.display(),
+            novos.join(", ")
+        );
+    }
+    if !ja.is_empty() {
+        println!("Já existiam (sem mudança): {}", ja.join(", "));
+    }
+    println!("Próximo passo: zylos-cli mcp login google");
+    Ok(())
+}
+
+fn gravar(caminho: &Path, texto: &str) -> Result<()> {
+    if let Some(pasta) = caminho.parent() {
+        std::fs::create_dir_all(pasta)?;
+    }
+    std::fs::write(caminho, texto).map_err(|e| anyhow!("não gravei {}: {e}", caminho.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preset() -> ArquivoMcp {
+        ArquivoMcp::de_toml(PRESET_GOOGLE).unwrap()
+    }
+
+    #[test]
+    fn preset_entra_so_com_o_que_falta() {
+        let (texto, novos, ja) = texto_com_preset("", &preset()).unwrap();
+        assert_eq!(novos.len(), 8);
+        assert!(ja.is_empty());
+        assert_eq!(ArquivoMcp::de_toml(&texto).unwrap().servidores.len(), 8);
+
+        let antigo = "[[servidor]]\nnome = \"gmail\"\ncomando = \"x\"\n";
+        let (texto, novos, ja) = texto_com_preset(antigo, &preset()).unwrap();
+        assert!(texto.starts_with(antigo));
+        assert_eq!(novos.len(), 7);
+        assert_eq!(ja, ["gmail"]);
+        let a = ArquivoMcp::de_toml(&texto).unwrap();
+        assert_eq!(a.servidores.len(), 8);
+        assert_eq!(a.servidores[0].comando.as_deref(), Some("x"));
+    }
+
+    #[test]
+    fn grupo_junta_escopos_extras_e_cliente() {
+        let d = tempfile::tempdir().unwrap();
+        let arq = d.path().join("cliente.json");
+        std::fs::write(
+            &arq,
+            r#"{"installed":{"client_id":"id1","client_secret":"s1"}}"#,
+        )
+        .unwrap();
+        let um = ConfigServidor {
+            nome: "a".into(),
+            oauth_escopos: vec!["a".into(), "b".into()],
+            oauth_extras: [("access_type".to_string(), "offline".to_string())].into(),
+            ..Default::default()
+        };
+        let dois = ConfigServidor {
+            nome: "b".into(),
+            oauth_escopos: vec!["b".into(), "c".into()],
+            oauth_cliente_arquivo: Some(arq.to_string_lossy().into_owned()),
+            ..Default::default()
+        };
+        let o = opcoes_do_grupo(&[&um, &dois]).unwrap();
+        assert_eq!(o.escopos, ["a", "b", "c"]);
+        assert_eq!(o.client_id.as_deref(), Some("id1"));
+        assert_eq!(o.client_secret.as_deref(), Some("s1"));
+        assert_eq!(
+            o.extras,
+            [("access_type".to_string(), "offline".to_string())]
+        );
+    }
 }
