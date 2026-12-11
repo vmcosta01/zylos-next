@@ -70,7 +70,10 @@ async fn main() {
         for outro in carregar(&repo).iter().filter(|o| o.id != b.id) {
             corrigir(&pasta, outro);
         }
-        let bot = p.join("bots").join(format!("bug-{}", b.id));
+        // Nome de bot só aceita minúsculas, números e "-": os bugs com "_" no id davam 422 e
+        // contavam como não corrigidos sem rodar (5 de 10, aceite com modelo real).
+        let nome_bot = format!("bug-{}", b.id.replace('_', "-"));
+        let bot = p.join("bots").join(&nome_bot);
         std::fs::create_dir_all(&bot).unwrap();
         let caminho = pasta.canonicalize().unwrap().display().to_string();
         std::fs::write(
@@ -108,6 +111,7 @@ async fn main() {
     let mut por_bug = Vec::new();
     let (mut corrigidos, mut tokens_entrada, mut tokens_saida) = (0, 0u64, 0u64);
     for b in &bugs {
+        let nome_bot = format!("bug-{}", b.id.replace('_', "-"));
         let pasta = copias.join(&b.id);
         let antes = testes(&pasta);
         let ini = Instant::now();
@@ -117,7 +121,7 @@ async fn main() {
             b.teste, b.arquivo
         );
         let r: Value = http
-            .post(format!("{url}/bots/bug-{}/executar", b.id))
+            .post(format!("{url}/bots/{nome_bot}/executar"))
             .json(&json!({"tarefa": tarefa}))
             .send()
             .await
