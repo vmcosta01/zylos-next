@@ -394,11 +394,11 @@ struct HandledItem {
     rule_id: Option<String>,
 }
 
-/// `GET /approvals/handled` — pedidos que uma regra "sempre permitir" resolveu sem perguntar.
-async fn list_handled(
+/// `GET /aprovacoes/tratadas` — pedidos que uma regra "sempre permitir" resolveu sem perguntar.
+async fn listar_tratadas(
     State(state): State<ApprovalsState>,
     identidade: Identidade,
-) -> impl IntoResponse {
+) -> axum::response::Response {
     let state = state.do_tenant(&identidade.tenant);
 
     match state.store.list_auto_resolved(50).await {
@@ -428,6 +428,17 @@ async fn list_handled(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response()
         }
     }
+}
+
+/// `GET /approvals/handled` — rota antiga; use `GET /aprovacoes/tratadas`.
+async fn list_handled(
+    state: State<ApprovalsState>,
+    identidade: Identidade,
+) -> axum::response::Response {
+    depreciada(
+        listar_tratadas(state, identidade).await,
+        "/aprovacoes/tratadas",
+    )
 }
 
 /// `GET /approvals/rules` — regras permanentes criadas por "Sempre permitir".
@@ -700,6 +711,31 @@ async fn resolve_approval(
             &sucessora,
         );
     };
+    if decision == ApprovalDecision::AllowAlways {
+        // A mesma regra da rota nova: risco alto não vira "sempre permitir".
+        // Sem conseguir ler o pedido, não arrisca criar a regra (falha fechada).
+        let categoria = match state.store.get(&body.approval_id).await {
+            Ok(p) => p.action_category,
+            Err(zylos_approval::ApprovalError::NotFound(_)) => {
+                return depreciada(
+                    axum::http::StatusCode::NOT_FOUND.into_response(),
+                    &sucessora,
+                )
+            }
+            Err(_) => {
+                return depreciada(
+                    axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+                    &sucessora,
+                )
+            }
+        };
+        if !zylos_contrato::aprovacoes::Risco::da_categoria(&categoria).permite_regra() {
+            return depreciada(
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+                &sucessora,
+            );
+        }
+    }
     let resp = match aplicar_decisao(
         &state,
         &identidade,
@@ -1131,6 +1167,12 @@ fn decisao_do_corpo(
     Ok((decision, regra))
 }
 
+/// Risco alto (pagamento, deploy, assinatura) nunca vira regra "sempre permitir": sempre
+/// pergunta (decisão D1). Antes só o cockpit escondia o botão; agora o gateway recusa (422).
+fn regra_proibida(categoria: &str, regra: &Option<zylos_approval::regras::NovaRegra>) -> bool {
+    regra.is_some() && !zylos_contrato::aprovacoes::Risco::da_categoria(categoria).permite_regra()
+}
+
 /// `POST /aprovacoes/:id/decidir {decisao, motivo, lembrar}` — a rota única de decisão.
 async fn decidir_aprovacao(
     State(state): State<ApprovalsState>,
@@ -1154,6 +1196,9 @@ async fn decidir_aprovacao(
         Ok(d) => d,
         Err(st) => return st.into_response(),
     };
+    if regra_proibida(&pedido.action_category, &regra) {
+        return axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
     if crate::caixa_aprovacoes::cartao_do_pedido(&pedido).is_some() {
         // Cartão não vira regra "sempre permitir", e a opção precisa existir.
         regra = None;
@@ -1227,6 +1272,12 @@ async fn decidir_grupo(
         Ok(d) => d,
         Err(st) => return st.into_response(),
     };
+    if pendentes
+        .iter()
+        .any(|p| regra_proibida(&p.action_category, &regra))
+    {
+        return axum::http::StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    }
     let (mut decididos, mut falhas) = (Vec::new(), Vec::new());
     for p in pendentes {
         match aplicar_decisao(
@@ -1322,6 +1373,7 @@ pub fn create_approvals_router(state: ApprovalsState) -> Router {
         .route("/aprovacoes/grupos", get(listar_grupos))
         .route("/aprovacoes/grupos/:hash/decidir", post(decidir_grupo))
         .route("/aprovacoes/regras", get(listar_regras))
+        .route("/aprovacoes/tratadas", get(listar_tratadas))
         .route("/aprovacoes/regras/:id/revogar", post(revogar_regra))
         .route("/aprovacoes/:id", get(obter_aprovacao))
         .route("/aprovacoes/:id/decidir", post(decidir_aprovacao))
@@ -2075,6 +2127,42 @@ mod tests {
         .await;
         assert_eq!(st, StatusCode::CREATED);
         assert_eq!(v["status"], "pending", "{v}");
+    }
+
+    #[tokio::test]
+    async fn risco_alto_nao_vira_regra_e_tratadas_tem_rota_unica() {
+        let (state, _store) = setup().await;
+        let app = create_approvals_router(state);
+        let (st, _, v) = pedir_json(
+            &app,
+            "POST",
+            "/approvals",
+            Some(serde_json::json!({
+                "bot_id": "b1", "tool_name": "pagar",
+                "action_category": "payment", "summary": "Pagar",
+                "arguments_json": "{}"
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED, "{v}");
+        let id = v["id"].as_str().unwrap().to_string();
+        let decidir = format!("/aprovacoes/{id}/decidir");
+        for lembrar in ["bot", "sempre"] {
+            let corpo = serde_json::json!({"decisao": "aprovar", "lembrar": lembrar});
+            let (st, _, _) = pedir_json(&app, "POST", &decidir, Some(corpo)).await;
+            assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{lembrar}");
+        }
+        // Aprovar só desta vez continua valendo.
+        let corpo = serde_json::json!({"decisao": "aprovar", "lembrar": "nunca"});
+        let (st, _, _) = pedir_json(&app, "POST", &decidir, Some(corpo)).await;
+        assert_eq!(st, StatusCode::OK);
+
+        let (st, h, v) = pedir_json(&app, "GET", "/aprovacoes/tratadas", None).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(h.get("deprecation").is_none());
+        assert!(v["items"].is_array(), "{v}");
+        let (_, h, _) = pedir_json(&app, "GET", "/approvals/handled", None).await;
+        assert!(h.get("deprecation").is_some());
     }
 
     #[tokio::test]

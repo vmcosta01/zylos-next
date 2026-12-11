@@ -17047,6 +17047,7 @@ dependencies = [
  "tracing",
  "uuid",
  "yrs",
+ "zylos-contrato",
  "zylos-migracoes",
 ]
 
@@ -17200,6 +17201,7 @@ dependencies = [
  "wasm-bindgen-test",
  "web-sys",
  "yrs",
+ "zylos-contrato",
 ]
 
 [[package]]
@@ -17232,6 +17234,10 @@ dependencies = [
  "uuid",
  "xcap",
 ]
+
+[[package]]
+name = "zylos-contrato"
+version = "0.1.0"
 
 [[package]]
 name = "zylos-daemon"
@@ -17589,6 +17595,7 @@ dependencies = [
  "zylos-channels",
  "zylos-cli-skill-gen",
  "zylos-computer-view",
+ "zylos-contrato",
  "zylos-documentos",
  "zylos-egress",
  "zylos-empresa",

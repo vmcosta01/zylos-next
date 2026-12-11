@@ -5038,11 +5038,12 @@ fn historico_do_pedido(
             ));
         }
         let parte = zylos_pensar::conversa::Parte::texto(turno.texto.clone());
+        use zylos_contrato::historico::{PAPEL_ASSISTENTE, PAPEL_USUARIO};
         let msg = match turno.papel.as_str() {
-            "usuario" | "user" => zylos_pensar::conversa::Mensagem::Usuario {
+            PAPEL_USUARIO | "user" => zylos_pensar::conversa::Mensagem::Usuario {
                 partes: vec![parte],
             },
-            "assistente" | "assistant" => zylos_pensar::conversa::Mensagem::Assistente {
+            PAPEL_ASSISTENTE | "assistant" => zylos_pensar::conversa::Mensagem::Assistente {
                 partes: vec![parte],
                 chamadas: vec![],
             },

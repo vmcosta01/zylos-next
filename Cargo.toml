@@ -51,6 +51,7 @@ members = [
     "crates/zylos-pensar",
     "crates/zylos-prs",
     "crates/zylos-personalities",
+    "crates/zylos-contrato",
     "crates/zylos-rag",
     "crates/zylos-rastreador",
     "crates/zylos-regressao",
@@ -85,6 +86,7 @@ zylos-memory-sync = { path = "crates/zylos-memory-sync" }
 zylos-modelo-falso = { path = "crates/zylos-modelo-falso" }
 zylos-agent-shield = { path = "crates/zylos-agent-shield" }
 zylos-personalities = { path = "crates/zylos-personalities" }
+zylos-contrato = { path = "crates/zylos-contrato" }
 zylos-swarm-orchestrator = { path = "crates/zylos-swarm-orchestrator" }
 # Async runtime
 tokio = { version = "1.40", features = ["full"] }
