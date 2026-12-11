@@ -139,6 +139,7 @@ async fn um(arquivo: PathBuf, saida: PathBuf) -> bool {
                 limites,
                 aprovacao: Default::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )

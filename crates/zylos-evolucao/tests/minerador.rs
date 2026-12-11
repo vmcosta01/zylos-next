@@ -72,6 +72,7 @@ async fn execucao_que_deu_certo_nao_vira_caso() {
     let ok: Vec<_> = (0..3)
         .map(|_| {
             zylos_agente::Execucao::nova(zylos_agente::PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "b".into(),
                 sistema: String::new(),
                 tarefa: "t".into(),

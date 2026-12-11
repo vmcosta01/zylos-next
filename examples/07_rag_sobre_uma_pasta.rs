@@ -75,6 +75,7 @@ async fn main() {
                 limites: limites(),
                 aprovacao: Default::default(),
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )

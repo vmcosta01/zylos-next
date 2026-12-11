@@ -35,6 +35,7 @@ impl Delegador for DelegadorLocal {
         });
         let filha = agente(roteiro, Registro::com_embutidas());
         let pedido = PedidoExecucao {
+            espaco_modo: Default::default(),
             bot: p.perfil.unwrap_or(p.bot_pai),
             sistema: "Você é um subagente que faz contas.".into(),
             tarefa: p.tarefa,
@@ -81,6 +82,7 @@ async fn main() {
     let e = chefe
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "chefe".into(),
                 sistema: "Delegue contas a um subagente.".into(),
                 tarefa: "Descubra quantas horas tem um ano.".into(),

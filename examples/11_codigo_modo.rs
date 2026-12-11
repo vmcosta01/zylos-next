@@ -291,6 +291,7 @@ async fn rodar(a: &Agente, tarefa: &str) -> (Execucao, f64) {
     let e = a
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "benchmark".into(),
                 sistema: SISTEMA.into(),
                 tarefa: tarefa.into(),
