@@ -80,6 +80,13 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             if !s.success() {
                 bail!("git clone falhou");
             }
+            // F54.1: o clone não roda nada, mas as próximas etapas rodam git nele.
+            if let Err(motivo) = zylos_repo_armadilha::exigir_seguro(&destino) {
+                bail!(
+                    "o repositório clonado em {} tem armadilhas e não será usado:\n{motivo}",
+                    destino.display()
+                );
+            }
             println!("Clone da fila pronto em {}.", destino.display());
         }
         PrsAcao::Rodar { simular } => {
