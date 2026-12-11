@@ -321,7 +321,10 @@ mod tests {
         let r = std::path::Path::new("/r");
         assert_eq!(raiz_do_tenant(r, zylos_agente::TENANT_LOCAL), r);
         assert_eq!(raiz_do_tenant(r, "acme"), r.join(".tenants").join("acme"));
-        assert_eq!(raiz_do_tenant(r, "a/b"), r.join(".tenants").join("x.612f62"));
+        assert_eq!(
+            raiz_do_tenant(r, "a/b"),
+            r.join(".tenants").join("x.612f62")
+        );
     }
 
     #[test]
