@@ -93,7 +93,7 @@ Apresentações (muda o arquivo):
 Tarefas (apaga a tarefa):
 - delete_task
 
-## 8. E o Gmail antigo (`specs/gmail.yaml`)?
+## 8. E o Gmail antigo (`crates/zylos-integrations/specs/gmail.yaml`)?
 Ele fica como plano B, sem nenhuma mudança.
 É a integração antiga que envia com aprovação, lista e lê e-mail, e lê a agenda.
 Ele usa as variáveis GMAIL_CLIENT_ID e GMAIL_CLIENT_SECRET e não depende dos servidores MCP.
