@@ -187,9 +187,13 @@ pub async fn abrir_bancos() -> anyhow::Result<(
         let caminho = caminho(crate::livro::RECIBOS_SAIDA);
         tokio::spawn(async move {
             let mut relogio = tokio::time::interval(std::time::Duration::from_secs(60));
+            let mut cursor = crate::livro::CursorRecibos::default();
             loop {
                 relogio.tick().await;
-                if let Err(e) = livro.espelhar_recibos_saida(&caminho).await {
+                if let Err(e) = livro
+                    .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                    .await
+                {
                     tracing::error!("recibos de saída não entraram no livro: {e}");
                 }
             }

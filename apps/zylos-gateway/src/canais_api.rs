@@ -817,13 +817,16 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     let acq_url = tg.url("answerCallbackQuery");
                     let acq_corpo = json!({"callback_query_id": cb["id"]});
                     if let Ok(acq_bytes) = serde_json::to_vec(&acq_corpo) {
-                        if recibo(&acq_url, &acq_bytes, "canal:telegram").is_ok() {
-                            let _ = cli
-                                .post(&acq_url)
-                                .header("content-type", "application/json")
-                                .body(acq_bytes)
-                                .send()
-                                .await;
+                        match recibo(&acq_url, &acq_bytes, "canal:telegram") {
+                            Ok(()) => {
+                                let _ = cli
+                                    .post(&acq_url)
+                                    .header("content-type", "application/json")
+                                    .body(acq_bytes)
+                                    .send()
+                                    .await;
+                            }
+                            Err(e) => tracing::warn!("telegram: aviso não enviado: {e}"),
                         }
                     }
                     (
@@ -878,13 +881,16 @@ pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()>
                     let sca_url = tg.url("sendChatAction");
                     let sca_corpo = json!({"chat_id": chat, "action": "typing"});
                     if let Ok(sca_bytes) = serde_json::to_vec(&sca_corpo) {
-                        if recibo(&sca_url, &sca_bytes, "canal:telegram").is_ok() {
-                            let _ = cli
-                                .post(&sca_url)
-                                .header("content-type", "application/json")
-                                .body(sca_bytes)
-                                .send()
-                                .await;
+                        match recibo(&sca_url, &sca_bytes, "canal:telegram") {
+                            Ok(()) => {
+                                let _ = cli
+                                    .post(&sca_url)
+                                    .header("content-type", "application/json")
+                                    .body(sca_bytes)
+                                    .send()
+                                    .await;
+                            }
+                            Err(e) => tracing::warn!("telegram: aviso não enviado: {e}"),
                         }
                     }
                     let conversa = chat.to_string();

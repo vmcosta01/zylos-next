@@ -26,6 +26,15 @@ use zylos_evidence_ledger::{
 /// Nome da chave de assinatura dentro do cofre.
 /// F54.3: arquivo (na pasta de dados) com os recibos de saída gravados antes de cada envio.
 pub const RECIBOS_SAIDA: &str = "recibos-saida.jsonl";
+
+/// Onde o espelhamento dos recibos de saída parou (ver `espelhar_recibos_saida_desde`).
+#[derive(Debug, Default, Clone)]
+pub struct CursorRecibos {
+    /// Último `seq` já copiado; `None` até a primeira passada.
+    pub ultimo_seq: Option<u64>,
+    /// Tamanho do arquivo na última leitura.
+    pub tamanho: u64,
+}
 pub const CHAVE_NO_COFRE: &str = "livro.chave_assinatura";
 /// Tipo das entradas de chamada de ferramenta.
 pub const CHAMADA_FERRAMENTA: &str = "chamada_ferramenta";
@@ -141,7 +150,22 @@ impl LivroGateway {
     /// (um por recibo, marcado `recibo:<hash>`). Confere a cadeia antes; cadeia quebrada = erro,
     /// nada é copiado. Devolve quantos entraram.
     pub async fn espelhar_recibos_saida(&self, caminho: &std::path::Path) -> Result<usize, String> {
-        if !caminho.exists() {
+        self.espelhar_recibos_saida_desde(caminho, &mut CursorRecibos::default())
+            .await
+    }
+
+    /// Igual a [`Self::espelhar_recibos_saida`], mas lembra entre chamadas o tamanho do
+    /// arquivo e o último `seq` copiado: arquivo sem mudança não é relido, e só a primeira
+    /// chamada consulta o livro para saber o que já estava lá.
+    pub async fn espelhar_recibos_saida_desde(
+        &self,
+        caminho: &std::path::Path,
+        cursor: &mut CursorRecibos,
+    ) -> Result<usize, String> {
+        let Ok(meta) = std::fs::metadata(caminho) else {
+            return Ok(0);
+        };
+        if cursor.ultimo_seq.is_some() && meta.len() == cursor.tamanho {
             return Ok(0);
         }
 
@@ -150,10 +174,10 @@ impl LivroGateway {
         let recibos = zylos_egress::recibo::ler_jsonl(&conteudo)?;
         zylos_egress::recibo::verificar_cadeia(&recibos)?;
 
-        // Coletar tags já espelhadas
+        // Coletar tags já espelhadas (só na primeira vez; depois vale o cursor)
         let mut tags_existentes = std::collections::HashSet::new();
         let mut offset = 0;
-        loop {
+        while cursor.ultimo_seq.is_none() {
             let entradas = self
                 .ledger
                 .list_by_tag("recibo_saida", offset, 500)
@@ -177,9 +201,15 @@ impl LivroGateway {
         let mut recibos_ordenados = recibos;
         recibos_ordenados.sort_by_key(|r| r.seq);
 
+        let desde = cursor.ultimo_seq;
         for recibo in recibos_ordenados {
             let tag = format!("recibo:{}", recibo.hash);
-            if tags_existentes.contains(&tag) {
+            let ja_copiado = match desde {
+                Some(seq) => recibo.seq <= seq,
+                None => tags_existentes.contains(&tag),
+            };
+            if ja_copiado {
+                cursor.ultimo_seq = Some(cursor.ultimo_seq.unwrap_or(0).max(recibo.seq));
                 continue;
             }
 
@@ -196,7 +226,10 @@ impl LivroGateway {
 
             self.anexar(pedido).await?;
             espelhados += 1;
+            cursor.ultimo_seq = Some(cursor.ultimo_seq.unwrap_or(0).max(recibo.seq));
         }
+        cursor.ultimo_seq.get_or_insert(0);
+        cursor.tamanho = meta.len();
 
         Ok(espelhados)
     }
@@ -531,6 +564,57 @@ mod testes {
     use zylos_egress::recibo::{
         antes_de_enviar, Consentimento, Destino, LivroArquivo, TipoDestino,
     };
+
+    #[tokio::test]
+    async fn espelhar_com_cursor_so_copia_o_novo() {
+        let dir = tempfile::tempdir().unwrap();
+        let caminho = dir.path().join(RECIBOS_SAIDA);
+        let destino = Destino::de_url(TipoDestino::Conector, "https://conector.exemplo.invalid/x");
+        let cons = Consentimento::Configuracao {
+            chave: "teste".into(),
+        };
+        let mut arq = LivroArquivo::abrir(&caminho).expect("abre o livro de recibos");
+        antes_de_enviar(&mut arq, &destino, b"a", cons.clone()).unwrap();
+        antes_de_enviar(&mut arq, &destino, b"b", cons.clone()).unwrap();
+
+        let livro = LivroGateway::em_memoria().await;
+        let mut cursor = CursorRecibos::default();
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                .await
+                .unwrap(),
+            2
+        );
+        assert_eq!(cursor.ultimo_seq, Some(2));
+        // Arquivo sem mudança: nada a fazer.
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                .await
+                .unwrap(),
+            0
+        );
+
+        antes_de_enviar(&mut arq, &destino, b"c", cons).unwrap();
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut cursor)
+                .await
+                .unwrap(),
+            1
+        );
+        // Um cursor novo (gateway reiniciado) confere no livro e não duplica.
+        let mut novo = CursorRecibos::default();
+        assert_eq!(
+            livro
+                .espelhar_recibos_saida_desde(&caminho, &mut novo)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(novo.ultimo_seq, Some(3));
+    }
 
     #[tokio::test]
     async fn test_espelhar_recibos_saida_sucesso() {

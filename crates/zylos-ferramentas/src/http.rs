@@ -394,7 +394,7 @@ pub async fn enviar(
     let destino =
         zylos_egress::recibo::Destino::de_url(zylos_egress::recibo::TipoDestino::Web, url.as_str());
     let consentimento = zylos_egress::recibo::Consentimento::Configuracao {
-        chave: format!("canal:http:{host}"),
+        chave: format!("ferramenta:http:{host}"),
     };
     if let Err(bloqueio) = zylos_egress::recibo::registrar(&destino, &bytes_saida, consentimento) {
         return Err(ErroFerramenta::passageiro(format!(

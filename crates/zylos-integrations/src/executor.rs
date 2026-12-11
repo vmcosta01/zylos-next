@@ -310,7 +310,16 @@ impl ActionExecutor {
 
         // Grava o recibo de saída com os dados que serão enviados (params).
         // A chave do consentimento identifica a integração/conector configurado pela pessoa.
-        let bytes_saida = serde_json::to_vec(params).unwrap_or_default();
+        // GET não leva corpo: o que sai é a própria URL.
+        let bytes_saida = if method.to_uppercase() == "GET" || params.is_null() {
+            url.as_bytes().to_vec()
+        } else {
+            serde_json::to_vec(params).map_err(|e| IntegrationError::ProviderExecution {
+                provider: "unknown".into(),
+                action: "egress_recibo".into(),
+                detail: format!("corpo não serializa: {e}"),
+            })?
+        };
         self.recibo_saida(url, &bytes_saida, "integracao:conector")?;
 
         builder = builder.bearer_auth(access_token);

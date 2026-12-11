@@ -186,12 +186,19 @@ impl AxiomClient {
             Ok(b) => b,
             Err(e) => {
                 warn!(error = %e, "Falha ao serializar batch para recibo");
+                *batch = events;
                 return;
             }
         };
 
         if let Err(e) = Self::recibo_egresso(url, &body_bytes, "telemetria:axiom") {
+            // Livro de recibos fora: guarda o lote para a próxima vez, mas com teto, para a
+            // memória não crescer sem fim enquanto o livro não volta.
             warn!(error = %e, "Envio de telemetria bloqueado");
+            let mut events = events;
+            if events.len() > 1000 {
+                events.drain(..events.len() - 1000);
+            }
             *batch = events;
             return;
         }
