@@ -197,11 +197,6 @@ fn forca_escrita(e: Efeito) -> Option<u8> {
     }
 }
 
-/// Grupo da ferramenta: o primeiro segmento do nome (`arquivos` em `arquivos.escrever`).
-fn grupo(nome: &str) -> &str {
-    nome.split('.').next().unwrap_or(nome)
-}
-
 /// Uma regra `sempre` cobre `perfil` por ter o mesmo efeito (F32.2, bug do PC do Victor):
 /// `sempre = ["arquivos.escrever"]` também vale para `arquivos.editar_varios`, que grava o
 /// mesmo arquivo por outro caminho. Cobre as ferramentas do mesmo grupo cujo efeito escreve
@@ -210,10 +205,10 @@ pub fn sempre_por_efeito(perfil: &Perfil, cfg: &SecaoAprovacao, ferramentas: &Re
     let Some(forca) = forca_escrita(perfil.efeito) else {
         return false;
     };
-    let g = grupo(&perfil.nome);
+    let g = perfil.grupo();
     cfg.sempre.iter().any(|padrao| {
         ferramentas.nomes().any(|n| {
-            grupo(n) == g
+            zylos_ferramentas::grupo(n) == g
                 && casa_padrao(padrao, n)
                 && ferramentas
                     .perfil(n)
@@ -334,7 +329,7 @@ fn cobre_negada(negadas: &[String], perfil: &Perfil, argumentos: &Value) -> Opti
     let codigo = revisor::roda_codigo(perfil, argumentos);
     negadas
         .iter()
-        .find(|n| codigo || grupo(n) == grupo(&perfil.nome))
+        .find(|n| codigo || zylos_ferramentas::grupo(n) == perfil.grupo())
         .cloned()
 }
 
@@ -779,13 +774,10 @@ impl Agente {
         let arquivos = chamadas
             .iter()
             .flat_map(|c| {
-                let mut v = coordenacao::caminhos_gravados(&c.nome, &c.argumentos);
-                // A leitura também trava: o quadro registra o que o modelo viu, sem outro
-                // agente gravar entre a leitura e o registro (senão a gravação dele se perde).
-                if c.nome == coordenacao::LE {
-                    v.extend(c.argumentos["caminho"].as_str().map(str::to_string));
-                }
-                v
+                self.ferramentas
+                    .perfil(&c.nome)
+                    .map(|p| coordenacao::caminhos_travados(p, &c.argumentos))
+                    .unwrap_or_default()
             })
             .filter_map(|rel| zylos_ferramentas::arquivos::resolver(&raiz, &rel).ok())
             .collect();
@@ -819,12 +811,15 @@ impl Agente {
             q.entrar(&e.id, &e.bot, &raiz);
         }
         for c in chamadas {
-            if prontos.contains_key(&c.id) || self.ferramentas.perfil(&c.nome).is_none() {
+            let Some(perfil) = self.ferramentas.perfil(&c.nome) else {
+                continue;
+            };
+            if prontos.contains_key(&c.id) {
                 continue;
             }
             let mut alvos = Vec::new();
             let mut negar = None;
-            for rel in coordenacao::caminhos_gravados(&c.nome, &c.argumentos) {
+            for rel in coordenacao::caminhos_gravados(perfil, &c.argumentos) {
                 // Caminho inválido: a própria ferramenta explica o erro.
                 let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, &rel) else {
                     continue;
@@ -877,14 +872,13 @@ impl Agente {
             }
             return;
         }
-        if c.nome != coordenacao::LE {
+        let Some(rel) = coordenacao::caminho_lido(&c.nome, &c.argumentos) else {
             return;
-        }
+        };
         let Some(raiz) = self.raiz_canonica(e) else {
             return;
         };
-        let rel = c.argumentos["caminho"].as_str().unwrap_or_default();
-        if let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, rel) {
+        if let Ok(abs) = zylos_ferramentas::arquivos::resolver(&raiz, &rel) {
             if let Ok(conteudo) = std::fs::read(&abs) {
                 q.registrar_leitura(&e.id, &abs, &conteudo);
             }
@@ -1267,11 +1261,13 @@ impl Agente {
             }
             contexto.extend(r.contexto);
         }
-        if !*erro
-            && ganchos::ESCREVEM_ARQUIVO.contains(&c.nome.as_str())
-            && g.tem(zylos_ganchos::Evento::ArquivoMudou)
-        {
-            for caminho in ganchos::caminhos_mudados(&c.argumentos) {
+        let grava = self
+            .ferramentas
+            .perfil(&c.nome)
+            .map(|p| &p.capacidades)
+            .filter(|cap| cap.grava_arquivos);
+        if let Some(cap) = grava.filter(|_| !*erro && g.tem(zylos_ganchos::Evento::ArquivoMudou)) {
+            for caminho in cap.caminhos(&c.argumentos) {
                 let entrada = zylos_ganchos::Entrada {
                     ferramenta: Some(c.nome.clone()),
                     caminho: Some(caminho),
@@ -3886,7 +3882,9 @@ impl Agente {
         let mut cancelada = false;
         for ((c, r, duracao), vezes) in resultados.into_iter().zip(avisos) {
             e.gasto.chamadas_ferramenta += 1;
-            let efeito = self.ferramentas.perfil(&c.nome).map(|p| p.efeito);
+            let perfil_c = self.ferramentas.perfil(&c.nome);
+            let efeito = perfil_c.map(|p| p.efeito);
+            let declara_externo = perfil_c.is_some_and(|p| p.capacidades.conteudo_externo);
             let mut custo_filho = None;
             let mut custo_real = None;
             let mut parado_filho = 0.0;
@@ -4045,10 +4043,7 @@ impl Agente {
             if !cancelada {
                 e.pre_parada.registrar(
                     &c.nome,
-                    pre_parada::escreve_ferramenta(
-                        &c.nome,
-                        self.ferramentas.perfil(&c.nome).map(|p| p.efeito),
-                    ),
+                    pre_parada::escreve_ferramenta(self.ferramentas.perfil(&c.nome)),
                     rodou,
                     erro,
                     passou_teste,
@@ -4135,8 +4130,7 @@ impl Agente {
             // F32.1: resultado de rede e de servidor MCP é conteúdo de terceiros, inclusive a
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
             // Code mode: programa que leu rede ou MCP por dentro também traz conteúdo de terceiros.
-            let externo =
-                externo_no_programa || efeito == Some(Efeito::Rede) || c.nome.starts_with("mcp.");
+            let externo = externo_no_programa || efeito == Some(Efeito::Rede) || declara_externo;
             let injecao =
                 (!erro || externo).then(|| zylos_egress::injecao::avaliar(&texto_de(&partes)));
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
@@ -4893,7 +4887,7 @@ impl Agente {
         let fatos = limites_ambiente::Fatos {
             pasta_fixa,
             somente_leitura,
-            roda_codigo: tem(&|p| p.nome.starts_with("codigo.")),
+            roda_codigo: tem(&|p| p.grupo() == "codigo"),
             sai_da_maquina: tem(&|p| {
                 matches!(p.efeito, Efeito::EscritaExterna | Efeito::Irreversivel)
             }),

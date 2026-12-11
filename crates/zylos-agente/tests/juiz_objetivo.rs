@@ -17,6 +17,7 @@ fn ev(nome: &str, efeito: Efeito, erro: bool, resumo: &str, args: Value) -> Evid
         argumentos: args,
         erro,
         resumo: resumo.into(),
+        externo: nome.starts_with("mcp."),
     }
 }
 
