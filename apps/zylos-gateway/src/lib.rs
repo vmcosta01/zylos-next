@@ -89,6 +89,7 @@ pub mod phase2_integration;
 pub mod planos_api;
 pub mod podar_testes;
 pub mod precos;
+pub mod presenca;
 pub mod projetos_api;
 pub mod prs_api;
 pub mod prs_investigador;

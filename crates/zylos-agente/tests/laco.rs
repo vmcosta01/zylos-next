@@ -4631,3 +4631,28 @@ async fn lista_grande_volta_compacta_por_padrao() {
     assert!(res[0].1.contains("<<ccr:"), "{}", res[0].1);
     assert!(res[0].1.chars().count() < lista.chars().count());
 }
+
+#[tokio::test]
+async fn humano_assumiu_a_tela_o_agente_para_na_hora() {
+    let mut p = pedido("clique no botão");
+    p.bot = "teste-humano-assumiu".into();
+    let mut roteiro = voltas("navegador.clicar", 1);
+    roteiro.push(texto("nunca chega aqui"));
+    let a = Agente::novo(
+        Roteiro::com(roteiro),
+        com_fixa("navegador.clicar", "cliquei"),
+    );
+    humano::assumiu("teste-humano-assumiu", "a pessoa", None);
+    let e = a.executar(p, CancellationToken::new()).await;
+    humano::devolveu("teste-humano-assumiu");
+    assert_eq!(e.estado, EstadoExecucao::Cancelada);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::HumanoAssumiu));
+    assert!(
+        resultados(&e).is_empty(),
+        "nenhum clique por cima da pessoa"
+    );
+    assert!(e
+        .resposta
+        .as_deref()
+        .is_some_and(|r| r.starts_with("Parei: a pessoa assumiu")));
+}

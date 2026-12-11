@@ -161,6 +161,8 @@ pub enum MotivoFim {
     IdsInventados,
     /// F56.16: voltas de leitura seguidas sem nenhum fato novo.
     SemProgresso,
+    /// F56.16: a pessoa assumiu a tela (navegador/desktop) que o bot ia usar.
+    HumanoAssumiu,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

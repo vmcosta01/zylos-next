@@ -47,6 +47,7 @@ pub mod ganchos;
 pub mod gasto_aprovado;
 pub mod governanca;
 pub mod hibernacao;
+pub mod humano;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
@@ -3539,6 +3540,15 @@ impl Agente {
             }
         }
 
+        // F56.16: a pessoa assumiu a tela que o bot usa: para na hora, sem clicar por cima.
+        if chamadas.iter().any(|c| humano::mexe_na_tela(&c.nome)) {
+            if let Some(quem) = humano::quem_assumiu(&e.bot) {
+                e.resposta = Some(humano::texto_parada(&quem));
+                self.terminar(e, EstadoExecucao::Cancelada, MotivoFim::HumanoAssumiu)
+                    .await;
+                return Fim::Para;
+            }
+        }
         for c in &chamadas {
             self.emitir(&EventoAgente::ChamadaFerramenta { chamada: c.clone() }, e)
                 .await;
@@ -3897,11 +3907,12 @@ impl Agente {
 
         let mut cancelada = false;
         // F56.16: volta só de leitura que não traz nada novo conta para parar a busca.
-        let so_leitura = resultados.iter().all(|(c, _, _)| {
-            self.ferramentas
-                .perfil(&c.nome)
-                .is_some_and(|p| matches!(p.efeito, Efeito::Leitura | Efeito::Rede))
-        });
+        let so_leitura = !resultados.is_empty()
+            && resultados.iter().all(|(c, _, _)| {
+                self.ferramentas
+                    .perfil(&c.nome)
+                    .is_some_and(|p| matches!(p.efeito, Efeito::Leitura | Efeito::Rede))
+            });
         let total = resultados.len();
         let mut lidos: Vec<String> = Vec::new();
         let mut sinal_volta = reforcos::Sinal::Seguir;

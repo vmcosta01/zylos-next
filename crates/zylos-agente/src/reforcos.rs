@@ -37,13 +37,7 @@ pub fn erro_de_id_inexistente(texto: &str) -> bool {
         "id invalido",
     ];
 
-    for marcador in marcadores {
-        if baixo.contains(marcador) {
-            return true;
-        }
-    }
-
-    false
+    marcadores.iter().any(|marcador| baixo.contains(marcador))
 }
 
 /// Quantos itens tem a maior lista do resultado, se for JSON e passar de LISTA_MAXIMA:
@@ -136,26 +130,7 @@ impl Progresso {
 }
 
 fn normalizar(texto: &str) -> String {
-    let mut resultado = String::with_capacity(texto.len());
-    let mut ultimo_foi_espaco = false;
-
-    for c in texto.chars() {
-        if c.is_whitespace() {
-            if !ultimo_foi_espaco && !resultado.is_empty() {
-                resultado.push(' ');
-                ultimo_foi_espaco = true;
-            }
-        } else {
-            resultado.push(c);
-            ultimo_foi_espaco = false;
-        }
-    }
-
-    while resultado.ends_with(' ') {
-        resultado.pop();
-    }
-
-    resultado
+    texto.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn hash_normalizado(texto: &str) -> u64 {

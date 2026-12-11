@@ -62,6 +62,8 @@ pub fn App() -> impl IntoView {
     let _i18n_ctx = provide_i18n(Locale::salvo());
     let stream_ctx = provide_stream(StreamConfig::default());
     stream_ctx.connect(); // abre o SSE em /api/v1/events
+    #[cfg(target_arch = "wasm32")]
+    zylos_cockpit::presenca::ligar(); // F56.10: segura o Telegram enquanto há gente aqui
     let _spaces_ctx = crate::spaces::provide_spaces();
     let chat_ctx = provide_chat();
     let _assistente = crate::components::assistente_inicial::provide_assistente();

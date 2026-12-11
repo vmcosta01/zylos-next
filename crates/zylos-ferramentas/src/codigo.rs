@@ -346,7 +346,8 @@ fn esquema_codigo() -> Value {
         "properties": {
             "linguagem": {"type": "string", "enum": ["python", "node", "javascript", "bash"]},
             "codigo": {"type": "string", "minLength": 1, "maxLength": 200000},
-            "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300}
+            "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300},
+            "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}
         },
         "required": ["linguagem", "codigo"],
         "additionalProperties": false
@@ -364,7 +365,8 @@ impl Executar {
              dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão \
              WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do \
              Node, sem Bash). Devolve o executor usado, a saída, \
-             o código de saída e os arquivos criados.",
+             o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para \
+             salvar) ficam entre chamadas da mesma sessão.",
             esquema_codigo(),
             Efeito::EscritaLocal,
         )
@@ -410,7 +412,8 @@ impl Ferramenta for Executar {
         let linguagem = Linguagem::de_nome(nome_ling).ok_or_else(|| {
             ErroFerramenta::ArgumentosInvalidos(format!("linguagem desconhecida: {nome_ling}"))
         })?;
-        let codigo = a["codigo"].as_str().unwrap_or_default().to_string();
+        let mut codigo = a["codigo"].as_str().unwrap_or_default().to_string();
+        let sessao = a["sessao"].as_str();
         // 34.1: piso que vale em todo caminho (laço do agente, servidor MCP, code mode). O
         // catastrófico nunca roda; o "confirmar" é decidido antes, pela governança do laço.
         let risco = zylos_risco_comando::avaliar_codigo(
@@ -442,6 +445,9 @@ impl Ferramenta for Executar {
             .acquire_owned()
             .await
             .map_err(|_| ErroFerramenta::falhou("fila de execução fechada"))?;
+        if let Some(id) = sessao {
+            codigo = com_sessao(linguagem, &codigo, id)?;
+        }
         let antes = retrato(&raiz);
         let pedido = PedidoExecucao {
             linguagem,
@@ -459,7 +465,94 @@ impl Ferramenta for Executar {
             "artefatos": arts,
             "morto": r.morto,
             "falhou": falhou(&r),
+            "sessao": sessao,
         })))
+    }
+}
+
+/// F56.16 (ideia do agent-infra/sandbox): embrulha o código para guardar as variáveis entre
+/// chamadas da mesma sessão em `.zylos/sessoes-codigo/` (fica fora dos artefatos). Vale em
+/// qualquer executor, porque o espaço de trabalho persiste: Python guarda com pickle (módulos
+/// são reimportados; funções e o que não dá para salvar ficam de fora), JavaScript com JSON
+/// (só no Node; sem `require`, roda sem sessão e avisa).
+fn com_sessao(linguagem: Linguagem, codigo: &str, sessao: &str) -> Result<String, ErroFerramenta> {
+    let valido = (1..=64).contains(&sessao.len())
+        && sessao
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if !valido {
+        return Err(ErroFerramenta::ArgumentosInvalidos(
+            "sessao inválida: use letras, números, _ ou - (até 64)".into(),
+        ));
+    }
+    // Uma string JSON também é literal válido em Python e em JavaScript.
+    let literal = serde_json::to_string(codigo)
+        .map_err(|e| ErroFerramenta::falhou(format!("código ilegível: {e}")))?;
+    match linguagem {
+        Linguagem::Python => Ok(format!(
+            r#"import os as _zo, pickle as _zp, importlib as _zi, types as _zt
+_zc = ".zylos/sessoes-codigo/{sessao}.pkl"
+if _zo.path.exists(_zc):
+    try:
+        with open(_zc, "rb") as _zf:
+            _zd = _zp.load(_zf)
+        for _zk, _zn in _zd.pop("__zylos_modulos__", {{}}).items():
+            globals()[_zk] = _zi.import_module(_zn)
+        globals().update(_zd)
+    except Exception as _ze:
+        import sys as _zs
+        print(f"aviso: a sessão não pôde ser recarregada ({{_ze}}); começando do zero", file=_zs.stderr)
+try:
+    exec(compile({literal}, "<celula>", "exec"), globals())
+finally:
+    _zd, _zm = {{}}, {{}}
+    for _zk, _zv in list(globals().items()):
+        if _zk.startswith("_"):
+            continue
+        if isinstance(_zv, _zt.ModuleType):
+            _zm[_zk] = _zv.__name__
+            continue
+        # O que foi definido na própria célula (funções, classes e seus objetos) não volta.
+        if "__main__" in (getattr(_zv, "__module__", None), type(_zv).__module__):
+            continue
+        try:
+            _zp.dumps(_zv)
+            _zd[_zk] = _zv
+        except Exception:
+            pass
+    _zd["__zylos_modulos__"] = _zm
+    _zo.makedirs(".zylos/sessoes-codigo", exist_ok=True)
+    with open(_zc, "wb") as _zf:
+        _zp.dump(_zd, _zf)
+"#
+        )),
+        Linguagem::Javascript => Ok(format!(
+            r#"if (typeof require !== "function") {{
+  console.error("aviso: sessão só funciona no Node; rodando sem sessão");
+  (0, eval)({literal});
+}} else {{
+  const _zfs = require("fs");
+  const _zc = ".zylos/sessoes-codigo/{sessao}.json";
+  if (_zfs.existsSync(_zc)) Object.assign(globalThis, JSON.parse(_zfs.readFileSync(_zc, "utf8")));
+  const _zantes = new Set(Object.keys(globalThis));
+  const _zsalvas = new Set(_zfs.existsSync(_zc) ? Object.keys(JSON.parse(_zfs.readFileSync(_zc, "utf8"))) : []);
+  try {{
+    require("vm").runInThisContext({literal});
+  }} finally {{
+    const _zd = {{}};
+    for (const k of Object.keys(globalThis)) {{
+      if (_zantes.has(k) && !_zsalvas.has(k)) continue;
+      try {{ JSON.stringify(globalThis[k]); _zd[k] = globalThis[k]; }} catch (e) {{}}
+    }}
+    _zfs.mkdirSync(".zylos/sessoes-codigo", {{ recursive: true }});
+    _zfs.writeFileSync(_zc, JSON.stringify(_zd));
+  }}
+}}
+"#
+        )),
+        Linguagem::Bash => Err(ErroFerramenta::ArgumentosInvalidos(
+            "sessao só vale para python e javascript".into(),
+        )),
     }
 }
 
@@ -1048,6 +1141,80 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(s.dados.unwrap()["passou"], true);
+    }
+
+    // ------------------------------------------------------------ F56.16: sessão com estado
+
+    fn rodar(programa: &str, flag: &str, codigo: &str, pasta: &Path) -> Option<String> {
+        let saida = std::process::Command::new(programa)
+            .args([flag, codigo])
+            .current_dir(pasta)
+            .output()
+            .ok()?;
+        assert!(
+            saida.status.success(),
+            "{}",
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        Some(String::from_utf8_lossy(&saida.stdout).into_owned())
+    }
+
+    #[test]
+    fn sessao_recusa_id_invalido_e_bash() {
+        for id in ["", "com espaço", "../fora", &"x".repeat(65)] {
+            let e = com_sessao(Linguagem::Python, "x = 1", id).unwrap_err();
+            assert!(e.to_string().contains("sessao inválida"), "{id}: {e}");
+        }
+        let e = com_sessao(Linguagem::Bash, "echo 1", "s1").unwrap_err();
+        assert!(e.to_string().contains("só vale para python e javascript"));
+    }
+
+    #[test]
+    fn sessao_python_guarda_variaveis_e_modulos() {
+        let d = tempfile::tempdir().unwrap();
+        let um = com_sessao(Linguagem::Python, "x = 41\nimport math as m", "s1").unwrap();
+        if rodar("python3", "-c", &um, d.path()).is_none() {
+            return; // sem python3 nesta máquina
+        }
+        // Função e objeto de classe da célula não são guardados (não voltariam) e não quebram.
+        let defs = "def f():\n    return 1\nclass C:\n    pass\nc = C()";
+        let defs = com_sessao(Linguagem::Python, defs, "s1").unwrap();
+        rodar("python3", "-c", &defs, d.path()).unwrap();
+        let dois = com_sessao(
+            Linguagem::Python,
+            "print(x + 1, m.floor(2.5), 'ação')",
+            "s1",
+        )
+        .unwrap();
+        let saida = rodar("python3", "-c", &dois, d.path()).unwrap();
+        assert_eq!(saida.trim(), "42 2 ação");
+        // Outra sessão não enxerga as variáveis.
+        let outra = com_sessao(Linguagem::Python, "print('x' in globals())", "s2").unwrap();
+        assert_eq!(
+            rodar("python3", "-c", &outra, d.path()).unwrap().trim(),
+            "False"
+        );
+    }
+
+    #[test]
+    fn sessao_node_guarda_variaveis() {
+        let d = tempfile::tempdir().unwrap();
+        let um = com_sessao(
+            Linguagem::Javascript,
+            "globalThis.y = 41; var z = 'ação'",
+            "s1",
+        )
+        .unwrap();
+        if rodar("node", "-e", &um, d.path()).is_none() {
+            return; // sem node nesta máquina
+        }
+        let dois = com_sessao(Linguagem::Javascript, "y = y + 1; console.log(y, z)", "s1").unwrap();
+        assert_eq!(
+            rodar("node", "-e", &dois, d.path()).unwrap().trim(),
+            "42 ação"
+        );
+        let tres = com_sessao(Linguagem::Javascript, "console.log(y)", "s1").unwrap();
+        assert_eq!(rodar("node", "-e", &tres, d.path()).unwrap().trim(), "42");
     }
 }
 
