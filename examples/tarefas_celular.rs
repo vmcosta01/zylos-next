@@ -306,14 +306,18 @@ async fn uma(
             .map(|(n, a)| format!("{n} {a}").chars().take(200).collect())
             .chain(e.mensagens.iter().filter_map(|m| {
                 match m {
-                    // Os erros das ferramentas também, para entender uma falha.
-                    Mensagem::ResultadoFerramenta {
-                        partes, erro: true, ..
-                    } => Some(
-                        format!("ERRO: {}", zylos_agente::cuidadoso::texto_partes(partes))
-                            .chars()
-                            .take(300)
-                            .collect(),
+                    // Os erros das ferramentas, para entender uma falha.
+                    // E as saídas (o texto do OCR, por exemplo): sem elas não dá para saber
+                    // se um valor errado veio da leitura ou do modelo.
+                    Mensagem::ResultadoFerramenta { partes, erro, .. } => Some(
+                        format!(
+                            "{}: {}",
+                            if *erro { "ERRO" } else { "SAIDA" },
+                            zylos_agente::cuidadoso::texto_partes(partes)
+                        )
+                        .chars()
+                        .take(1200)
+                        .collect(),
                     ),
                     _ => None,
                 }

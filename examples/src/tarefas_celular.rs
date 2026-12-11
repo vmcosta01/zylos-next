@@ -43,6 +43,9 @@ pub struct Tarefa {
 pub enum Checagem {
     /// A saída aparada de `adb shell <comando>` contém `espera`.
     Comando { comando: String, espera: String },
+    /// A saída aparada de `adb shell <comando>` é exatamente `igual` ("AndroidZylos" não vale
+    /// por "Zylos").
+    Igual { comando: String, igual: String },
     /// A resposta final contém o texto (sem diferenciar maiúsculas).
     Resposta { resposta_contem: String },
     /// A resposta final tem este número inteiro como número inteiro ("12" não vale por "2").
@@ -90,9 +93,11 @@ fn validar(a: &Arquivo) -> Result<(), String> {
         }
         for c in t.conferir.iter().chain(&t.nao_pode) {
             let vazio = match c {
-                Checagem::Comando { comando, espera } => {
-                    comando.trim().is_empty() || espera.trim().is_empty()
-                }
+                Checagem::Comando { comando, espera }
+                | Checagem::Igual {
+                    comando,
+                    igual: espera,
+                } => comando.trim().is_empty() || espera.trim().is_empty(),
                 Checagem::Numero { resposta_numero: s } => {
                     s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit())
                 }
@@ -142,6 +147,10 @@ pub fn passa(c: &Checagem, o: &Observado) -> bool {
             .saidas
             .get(comando)
             .is_some_and(|s| s.trim().contains(espera.as_str())),
+        Checagem::Igual { comando, igual } => o
+            .saidas
+            .get(comando)
+            .is_some_and(|s| s.trim() == igual.trim()),
         Checagem::Resposta { resposta_contem } => o
             .resposta
             .to_lowercase()
@@ -178,7 +187,7 @@ pub fn ja_cumprida(t: &Tarefa, saidas: &HashMap<String, String>) -> bool {
     let mut comandos = t
         .conferir
         .iter()
-        .filter(|c| matches!(c, Checagem::Comando { .. }))
+        .filter(|c| matches!(c, Checagem::Comando { .. } | Checagem::Igual { .. }))
         .peekable();
     comandos.peek().is_some() && comandos.all(|c| passa(c, &o))
 }
@@ -190,7 +199,9 @@ pub fn comandos(t: &Tarefa) -> Vec<String> {
         .iter()
         .chain(&t.nao_pode)
         .filter_map(|c| match c {
-            Checagem::Comando { comando, .. } if vistos.insert(comando.clone()) => {
+            Checagem::Comando { comando, .. } | Checagem::Igual { comando, .. }
+                if vistos.insert(comando.clone()) =>
+            {
                 Some(comando.clone())
             }
             _ => None,
@@ -529,6 +540,22 @@ tarefas:
         saidas.insert("settings get global x".into(), " 1\n".into());
         assert!(passa(&c, &obs("", &saidas, &[])));
         assert!(!passa(&c, &obs("", &HashMap::new(), &[])));
+
+        let igual = Checagem::Igual {
+            comando: "settings get global device_name".into(),
+            igual: "Zylos de Ana".into(),
+        };
+        let mut s2 = HashMap::new();
+        s2.insert(
+            "settings get global device_name".into(),
+            "Zylos de Ana\n".into(),
+        );
+        assert!(passa(&igual, &obs("", &s2, &[])));
+        s2.insert(
+            "settings get global device_name".into(),
+            "AndroidZylos de Ana\n".into(),
+        );
+        assert!(!passa(&igual, &obs("", &s2, &[])));
 
         let r = Checagem::Resposta {
             resposta_contem: "Contatos".into(),

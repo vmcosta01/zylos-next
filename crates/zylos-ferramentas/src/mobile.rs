@@ -163,6 +163,9 @@ async fn tela_ou_vazia<A: Aparelho + ?Sized>(
     }
 }
 
+/// Quantos caracteres `limpar` apaga no máximo.
+const APAGAR_ATE: usize = 120;
+
 /// Onde o `uiautomator dump` escreve quando o aparelho não escreve no terminal.
 const ARQUIVO_TELA: &str = "/sdcard/zylos-tela.xml";
 
@@ -608,6 +611,15 @@ pub trait Aparelho: Send + Sync {
     async fn digitar(&self, texto: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
     /// `codigo` é o número do keyevent (veja [`codigo_tecla`]).
     async fn tecla(&self, codigo: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    /// Apaga o campo em foco: cursor no fim e [`APAGAR_ATE`] vezes "apagar" (o `adb` não
+    /// seleciona tudo com CTRL+A em todos os campos).
+    async fn limpar_campo(&self, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+        self.tecla("123", c).await?;
+        for _ in 0..APAGAR_ATE {
+            self.tecla("67", c).await?;
+        }
+        Ok(())
+    }
     async fn deslizar(
         &self,
         de: (i32, i32),
@@ -1010,6 +1022,13 @@ impl Aparelho for Dispositivo {
         self.shell(&["input", "keyevent", codigo], c)
             .await
             .map(|_| ())
+    }
+
+    async fn limpar_campo(&self, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+        // Um `input keyevent` só com todas as teclas: MOVE_END e depois DEL repetido.
+        let mut args = vec!["input", "keyevent", "123"];
+        args.extend(std::iter::repeat_n("67", APAGAR_ATE));
+        self.shell(&args, c).await.map(|_| ())
     }
 
     async fn deslizar(
@@ -1937,6 +1956,9 @@ impl Ferramenta for Digitar {
                 tela
             }
         };
+        if a.get("limpar").and_then(Value::as_bool).unwrap_or(false) {
+            ap.limpar_campo(c).await?;
+        }
         ap.digitar(texto, c).await?;
         if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
             ap.tecla("66", c).await?;
@@ -2156,10 +2178,11 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Digitar {
             perfil: p(
                 "mobile.digitar",
-                "Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII.",
+                "Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true.",
                 esquema(json!({
                     "valor": {"type": "string", "maxLength": 2000, "description": "o que digitar"},
                     "enter": {"type": "boolean", "description": "aperta enter no fim"},
+                    "limpar": {"type": "boolean", "description": "apaga o que já está no campo antes de digitar"},
                     "esperar_ver": {"description": "o que deve aparecer depois da ação; a verificação diz se apareceu (texto, ou {texto|id|elemento})", "type": ["string", "object"]}
                 }), &["valor"]),
                 Efeito::EscritaLocal,

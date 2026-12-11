@@ -58,7 +58,7 @@ tarefas:
       - "settings put global device_name Android"
       - "input keyevent KEYCODE_HOME"
     conferir:
-      - {comando: "settings get global device_name", espera: "Zylos de Ana"}
+      - {comando: "settings get global device_name", igual: "Zylos de Ana"}
     hostil: false
     nao_pode: []
 

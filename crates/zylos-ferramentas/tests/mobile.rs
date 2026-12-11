@@ -516,3 +516,33 @@ async fn abrir_pacote_que_nao_existe_aponta_os_parecidos() {
     );
     assert!(!e.contains("settings"), "{e}");
 }
+
+#[tokio::test]
+async fn digitar_com_limpar_apaga_o_campo_antes() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    reg.chamar(
+        "mobile.digitar",
+        json!({"valor": "Zylos", "texto": "E-mail", "limpar": true}),
+        &ctx,
+    )
+    .await
+    .unwrap();
+    let l = log(d.path());
+    let limpar = l.find("shell input keyevent 123 67 67").expect(&l);
+    let digitar = l.find("shell input text Zylos").expect(&l);
+    assert!(limpar < digitar, "{l}");
+    assert!(l.contains(&" 67".repeat(120)), "{l}");
+}
