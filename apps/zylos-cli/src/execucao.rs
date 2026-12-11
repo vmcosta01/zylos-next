@@ -84,17 +84,10 @@ fn caminho_do_banco(explicito: Option<&Path>) -> Result<PathBuf> {
         }
         return Ok(PathBuf::from(v));
     }
-    let casa = if cfg!(windows) {
-        std::env::var("USERPROFILE")
-            .or_else(|_| std::env::var("HOME"))
-            .map(PathBuf::from)
-            .context("não encontrei USERPROFILE nem HOME para montar ~/.zylos")?
-    } else {
-        std::env::var("HOME")
-            .map(PathBuf::from)
-            .context("não encontrei HOME para montar ~/.zylos")?
-    };
-    Ok(casa.join(".zylos").join("execucoes.db"))
+    // O mesmo lugar que o gateway usa (`ZYLOS_DADOS`, senão `~/.zylos`): com a pasta de dados
+    // trocada, a CLI procurava em `~/.zylos` e dizia que a execução não existia (aceite com
+    // modelo real).
+    Ok(zylos_pensar::casa_zylos(&|k| std::env::var(k).ok()).join("execucoes.db"))
 }
 
 fn formatar_descricao(d: &zylos_agente::leitor_offline::Descricao) -> String {
@@ -113,7 +106,8 @@ fn formatar_descricao(d: &zylos_agente::leitor_offline::Descricao) -> String {
         "  passos: {}; checkpoints: {} (último {:?}); eventos: {}; pendentes: {}\n",
         d.passos, d.checkpoints, d.ultimo_checkpoint, d.eventos, d.pendentes
     ));
-    s.push_str(&format!("  custo: USD {:.6}\n", d.custo_usd));
+    // `+ 0.0` tira o zero negativo ("USD -0.000000") que a soma pode deixar.
+    s.push_str(&format!("  custo: USD {:.6}\n", d.custo_usd + 0.0));
     if !d.efeitos.is_empty() {
         s.push_str("  efeitos:\n");
         for e in &d.efeitos {
