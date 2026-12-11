@@ -443,7 +443,7 @@ fn InlineApprovalCard(
                     <summary>{crate::t!("Ver argumentos", "See arguments")}</summary>
                     <pre class="approval-args">{approval.arguments_json.clone()}</pre>
                 </details>
-                <p class="approval-time">{crate::tf!("Criado: {}", "Created: {}", approval.created_at)}</p>
+                <p class="approval-time" title={approval.created_at.clone()}>{crate::tf!("Criado: {}", "Created: {}", data_local(&approval.created_at))}</p>
             </div>
 
             {move || {
@@ -699,6 +699,25 @@ fn schedule_expiry_refresh(list: &[PedidoNaTela], tick: Option<RwSignal<u32>>) {
     let _ = (list, tick);
 }
 
+/// "dd/mm HH:MM" de um instante RFC 3339, deslocado `minutos` de UTC. Texto que não é data
+/// volta como veio.
+pub fn data_no_deslocamento(em: &str, minutos: i64) -> String {
+    chrono::DateTime::parse_from_rfc3339(em)
+        .map(|t| {
+            (t.with_timezone(&chrono::Utc) + chrono::Duration::minutes(minutos))
+                .format("%d/%m %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| em.to_string())
+}
+
+/// A data no fuso do navegador. Antes o cartão mostrava o instante cru
+/// ("2026-12-11T01:54:03.057167300+00:00"), em UTC (aceite com modelo real).
+fn data_local(em: &str) -> String {
+    let minutos = -(js_sys::Date::new_0().get_timezone_offset() as i64);
+    data_no_deslocamento(em, minutos)
+}
+
 /// Aprovações pendentes dentro do chat (ADR-001): os mesmos cartões do painel HITL, sem métricas.
 #[component]
 pub fn InlineApprovals() -> impl IntoView {
@@ -722,10 +741,15 @@ pub fn InlineApprovals() -> impl IntoView {
         <div class="chat-inline-approvals" role="region" aria-label={crate::t!("Aprovações pendentes", "Pending approvals")}>
             {move || {
                 let spaces = crate::spaces::use_spaces();
+                // Só as do bot desta conversa: antes cada chat abria com os pedidos pendentes de
+                // todos os bots (26 cartões de outros bots empurravam a conversa para fora da
+                // tela; aceite com modelo real). Os de todos ficam na Caixa de entrada.
+                let bot = super::chat_panel::use_chat().and_then(|c| c.selected_bot.get());
                 approvals
                     .get()
                     .into_iter()
                     .filter(|a| spaces.map(|s| s.allows(&a.bot_id)).unwrap_or(true))
+                    .filter(|a| bot.as_deref().is_none_or(|b| b == a.bot_id))
                     .map(|approval| {
                         let summary = approval.summary.clone();
                         let on_resolve: Arc<dyn Fn(String, String) + Send + Sync> =
@@ -1135,6 +1159,14 @@ fn save_receipt(id: &str, decision: &str, summary: &str) {
 #[cfg(test)]
 mod expiry_tests {
     use super::*;
+
+    #[test]
+    fn data_do_cartao_sai_legivel_no_fuso() {
+        let em = "2026-12-11T01:54:03.057167300+00:00";
+        assert_eq!(data_no_deslocamento(em, -180), "10/12 22:54");
+        assert_eq!(data_no_deslocamento(em, 0), "11/12 01:54");
+        assert_eq!(data_no_deslocamento("ontem", 0), "ontem");
+    }
     use chrono::TimeZone;
 
     fn now() -> chrono::DateTime<chrono::Utc> {
