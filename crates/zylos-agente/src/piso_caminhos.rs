@@ -642,14 +642,14 @@ fn caminhos_de_arquivos(argumentos: &serde_json::Value) -> Vec<String> {
 }
 
 /// A chamada inteira, pelo que a ferramenta declara no `Perfil` (desembaraço C1): quem roda
-/// código ou comando tem todas as strings conferidas; quem só lê passa; as outras têm os
+/// código ou entrega os argumentos a outro processo (MCP) tem todas as strings conferidas; quem só lê passa; as outras têm os
 /// caminhos conferidos.
 pub fn chamada_protegida(
     perfil: &zylos_ferramentas::Perfil,
     argumentos: &serde_json::Value,
     amb: &Ambiente,
 ) -> Option<Bloqueio> {
-    if !perfil.capacidades.roda_codigo {
+    if !perfil.capacidades.age_pelo_texto() {
         if perfil.efeito.so_le() {
             return None;
         }
@@ -693,7 +693,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    /// Um perfil como as ferramentas reais declaram: `terminal.*` e `mcp.*` rodam código.
+    /// Um perfil como as ferramentas reais declaram: `terminal.*` roda código, `mcp.*` usa
+    /// outro processo.
     fn perfil(nome: &str, so_le: bool) -> zylos_ferramentas::Perfil {
         use zylos_ferramentas::{Efeito, Perfil};
         let efeito = if so_le {
@@ -702,8 +703,10 @@ mod tests {
             Efeito::EscritaLocal
         };
         let p = Perfil::novo(nome, "", json!({}), efeito);
-        if nome.starts_with("terminal.") || nome.starts_with("mcp.") {
+        if nome.starts_with("terminal.") {
             p.que_roda_codigo()
+        } else if nome.starts_with("mcp.") {
+            p.que_usa_outro_processo()
         } else {
             p
         }

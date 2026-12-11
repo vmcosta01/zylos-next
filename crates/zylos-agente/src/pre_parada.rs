@@ -41,7 +41,7 @@ const NAO_MUDAM_CONTEUDO: &[&str] = &["git", "prs", "testes"];
 /// (grava arquivo ou roda código aqui, como `codigo.*` e os programas do code mode, que
 /// chamam ferramentas por dentro) e qualquer outra com efeito `escrita_local` (plugins,
 /// ferramentas novas), fora dos grupos de versão e dos próprios testes. Um servidor MCP roda
-/// em outro processo: conta só pelo efeito que ele anuncia.
+/// em outro processo (não declara rodar código aqui): conta só pelo efeito que anuncia.
 pub fn escreve_ferramenta(perfil: Option<&zylos_ferramentas::Perfil>) -> bool {
     let Some(p) = perfil else {
         return false;
@@ -50,9 +50,7 @@ pub fn escreve_ferramenta(perfil: Option<&zylos_ferramentas::Perfil>) -> bool {
         return false;
     }
     let c = &p.capacidades;
-    c.grava_arquivos
-        || (c.roda_codigo && !c.conteudo_externo)
-        || p.efeito == zylos_ferramentas::Efeito::EscritaLocal
+    c.grava_arquivos || c.roda_codigo || p.efeito == zylos_ferramentas::Efeito::EscritaLocal
 }
 
 /// Começo das regras de simplicidade na mensagem de sistema (também marca que já entraram).
@@ -379,7 +377,7 @@ mod tests {
         assert!(!conta(p(TESTES, Efeito::EscritaExterna).que_roda_codigo()));
         let mcp = |e| {
             p("mcp.github.criar", e)
-                .que_roda_codigo()
+                .que_usa_outro_processo()
                 .com_conteudo_externo()
         };
         assert!(!conta(mcp(Efeito::EscritaExterna)), "MCP conta pelo efeito");

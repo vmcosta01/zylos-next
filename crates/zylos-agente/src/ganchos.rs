@@ -214,8 +214,9 @@ pub fn mexe_nos_ganchos(c: &ChamadaFerramenta, perfil: &Perfil) -> bool {
     if cita_rota_de_ganchos(&texto) {
         return true;
     }
-    // Quem roda código ou comando: qualquer menção ao arquivo nos argumentos barra.
-    if !perfil.capacidades.roda_codigo {
+    // Quem roda código ou entrega os argumentos a outro processo (MCP): qualquer menção ao
+    // arquivo nos argumentos barra.
+    if !perfil.capacidades.age_pelo_texto() {
         return false;
     }
     protegido(&texto)

@@ -1321,7 +1321,12 @@ mod testes {
         ));
         // A declaração basta, mesmo com nome que não diz nada.
         assert!(roda_codigo(
-            &p("mcp.fs.mexer", Efeito::EscritaExterna).que_roda_codigo(),
+            &p("plugin.mexer", Efeito::EscritaExterna).que_roda_codigo(),
+            &json!({})
+        ));
+        // MCP entrega a outro processo, mas não "roda código" para aprovação e modos.
+        assert!(!roda_codigo(
+            &p("mcp.banco.ler", Efeito::Leitura).que_usa_outro_processo(),
             &json!({})
         ));
     }

@@ -2008,7 +2008,7 @@ async fn erro_de_ferramenta_externa_tambem_vai_cercado() {
             json!({"type":"object","properties":{}}),
             Efeito::Leitura,
         )
-        .que_roda_codigo()
+        .que_usa_outro_processo()
         .com_conteudo_externo(),
     ))
     .unwrap();
