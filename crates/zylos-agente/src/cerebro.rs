@@ -466,26 +466,26 @@ impl CerebroProvedor {
                 raciocinio,
                 rapido,
             };
-            match conversar(&self.cliente, pedido).await {
-                Ok(r) => {
-                    if self.chaves.len() > 1 {
-                        rodizio::global().marcar_ok(self.impressoes[indice]);
-                    }
-                    return Ok(r);
-                }
-                // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
-                Err(e) if self.chaves.len() > 1 && limite_da_chave(&e).is_some() => {
-                    let pedida = limite_da_chave(&e).flatten();
-                    rodizio::global().marcar_limite(
-                        self.impressoes[indice],
-                        pedida,
-                        std::time::SystemTime::now(),
-                    );
+            let resposta = conversar(&self.cliente, pedido).await;
+            // Com reservas, a chave que bateu no limite espera e a próxima entra na hora.
+            if let Err(e) = &resposta {
+                if let Some(pedida) = limite_da_chave(e).filter(|_| self.chaves.len() > 1) {
+                    let agora = std::time::SystemTime::now();
+                    rodizio::global().marcar_limite(self.impressoes[indice], pedida, agora);
                     tracing::info!(
                         provedor = %self.provedor.nome,
                         chave = indice + 1,
                         "a chave bateu no limite; passando à próxima"
                     );
+                    continue;
+                }
+            }
+            match resposta {
+                Ok(r) => {
+                    if self.chaves.len() > 1 {
+                        rodizio::global().marcar_ok(self.impressoes[indice]);
+                    }
+                    return Ok(r);
                 }
                 // Modelo ou conta sem modo rápido: lembra e segue no normal.
                 Err(e) if rapido && recusa_por_rapido(&e) => {

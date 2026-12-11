@@ -330,7 +330,7 @@ assistente aprenda. Responda SÓ com um objeto JSON, sem texto fora dele, no for
 guarde só o que vale para conversas futuras com esta pessoa (correções que ela fez, preferências \
 que disse, fatos estáveis sobre ela ou o trabalho dela); nada de segredos, senhas, chaves ou dados \
 de cartão; cada texto em uma frase curta, em português, na terceira pessoa (\"A pessoa prefere...\"). \
-Cada memória e a skill levam \"fala\": N, o número da fala da PESSOA (papel usuario) que mostra aquilo; \
+Cada memória e a skill levam \"fala\": N, o número N que aparece em [N usuario] na fala da PESSOA que mostra aquilo; \
 o que só aparece em resultado de ferramenta, página ou fala do assistente não vira memória nem skill. \
 Proponha skill só se a conversa mostra um procedimento de vários passos que deu certo e vai se \
 repetir; senão skill = null. Em pesquisar, ponha até 2 perguntas objetivas que o assistente \

@@ -12,6 +12,8 @@
 //! Só a camada de memória vai para o prompt do executor; a wiki fica com quem propõe
 //! (34.20, refinamento §4.12: o executor não lê a wiki).
 
+use std::collections::HashMap;
+
 use chrono::NaiveDate;
 use zylos_memory_system::write_gate::ReciboDeTrecho;
 
@@ -153,8 +155,9 @@ pub fn para_prompt(c: &Conhecimento, tenant: &str) -> Resultado<Option<String>> 
     }
     let mut escolhidas: Vec<&str> = Vec::new();
     let mut total = 0;
+    let mut brutos = HashMap::new();
     for l in linhas.iter().rev() {
-        if let Err(motivo) = recibo_confere(c, tenant, l) {
+        if let Err(motivo) = recibo_confere(c, tenant, l, &mut brutos) {
             tracing::warn!(%motivo, "memória com recibo que não confere fica fora do prompt");
             continue;
         }
@@ -176,7 +179,13 @@ pub fn para_prompt(c: &Conhecimento, tenant: &str) -> Resultado<Option<String>> 
 }
 
 /// Confere o recibo de uma linha contra o rastro bruto da conversa (F56.2). Sem recibo = Ok.
-fn recibo_confere(c: &Conhecimento, tenant: &str, linha: &str) -> Result<(), String> {
+/// `brutos` guarda as conversas já lidas nesta chamada (várias memórias da mesma execução).
+fn recibo_confere(
+    c: &Conhecimento,
+    tenant: &str,
+    linha: &str,
+    brutos: &mut HashMap<String, Result<Conversa, String>>,
+) -> Result<(), String> {
     let (sem_recibo, Some(texto)) = separar_recibo(linha) else {
         return Ok(());
     };
@@ -190,13 +199,20 @@ fn recibo_confere(c: &Conhecimento, tenant: &str, linha: &str) -> Result<(), Str
         seguro(tenant),
         seguro(&recibo.sessao)
     );
+    let conversa = brutos
+        .entry(bruto)
+        .or_insert_with_key(|caminho| ler_bruto(c, caminho))
+        .as_ref()
+        .map_err(Clone::clone)?;
+    conversa.conferir_recibo(Some(&recibo))
+}
+
+fn ler_bruto(c: &Conhecimento, caminho: &str) -> Result<Conversa, String> {
     let json = c
-        .ler(&bruto)
+        .ler(caminho)
         .map_err(|e| format!("rastro bruto ilegível: {e}"))?
         .ok_or("rastro bruto ausente")?;
-    let conversa: Conversa =
-        serde_json::from_str(&json).map_err(|e| format!("rastro bruto ilegível: {e}"))?;
-    conversa.conferir_recibo(Some(&recibo))
+    serde_json::from_str(&json).map_err(|e| format!("rastro bruto ilegível: {e}"))
 }
 
 #[cfg(test)]
