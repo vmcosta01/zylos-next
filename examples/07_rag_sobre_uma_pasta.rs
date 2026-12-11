@@ -68,6 +68,7 @@ async fn main() {
     let e = agente
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "suporte".into(),
                 sistema: "Responda só com o que está nos documentos.".into(),
                 tarefa: "Quanto tempo de garantia tem o aparelho?".into(),

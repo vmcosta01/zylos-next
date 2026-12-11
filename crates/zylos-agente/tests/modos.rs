@@ -128,6 +128,7 @@ fn pedido(modo: ModoPermissao) -> PedidoExecucao {
             ..Default::default()
         },
         conversa_id: None,
+        espaco_modo: Default::default(),
     }
 }
 

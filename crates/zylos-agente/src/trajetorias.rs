@@ -215,6 +215,7 @@ mod tests {
             limites: Limites::default(),
             aprovacao: SecaoAprovacao::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         e.id = id.into();
         e.mensagens = vec![

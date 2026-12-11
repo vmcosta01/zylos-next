@@ -564,6 +564,14 @@ pub fn preparar_retomada(
     ferramentas: &Registro,
     livro: Option<&dyn LivroEfeitos>,
 ) -> Retomada {
+    // A sobreposição vive só em memória; ao reiniciar, as mudanças não aplicadas se perdem.
+    if e.espaco_modo == zylos_pensar::bots::ModoEspaco::Sobreposicao {
+        let nota = "Retomada em modo sobreposição: as mudanças não aplicadas na execução \
+                    anterior se perderam (a sobreposição vive só em memória).";
+        tracing::warn!(execucao = %e.id, %nota);
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({"texto": nota}));
+        e.fechar_passo(i);
+    }
     let faltam = sem_resultado(e);
     let situacoes: Vec<(&'static str, bool)> = faltam
         .iter()
@@ -619,6 +627,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         })
     }
 

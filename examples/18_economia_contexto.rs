@@ -188,6 +188,7 @@ async fn main() {
                 let e = agente(CerebroRoteiro::novo(roteiro), reg)
                     .executar(
                         PedidoExecucao {
+                            espaco_modo: Default::default(),
                             bot: "economia".into(),
                             sistema: "Use as ferramentas para responder. Se um resultado vier \
                                       compactado com um marcador <<ccr:...>>, use \

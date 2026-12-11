@@ -132,6 +132,7 @@ async fn um(arquivo: PathBuf, saida: PathBuf) -> bool {
     let e = agente(roteiro, Registro::novo())
         .executar(
             PedidoExecucao {
+                espaco_modo: Default::default(),
                 bot: "delegar".into(),
                 sistema: SISTEMA.into(),
                 tarefa,
