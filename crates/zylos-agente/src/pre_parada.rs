@@ -48,8 +48,14 @@ pub fn escreve(nome: &str) -> bool {
     crate::ganchos::ESCREVEM_ARQUIVO.contains(&nome) || TAMBEM_ESCREVEM.contains(&nome)
 }
 
-/// Grupos que escrevem só no controle de versão ou no GitHub, não no conteúdo testado.
-const NAO_MUDAM_CONTEUDO: &[&str] = &["git", "prs", "testes"];
+/// Grupos que escrevem fora do conteúdo testado do espaço de trabalho: controle de versão,
+/// GitHub, coordenador de projeto (chat, reações, registro), memória do bot, recados entre
+/// agentes e o celular. Antes só os três primeiros contavam, e o coordenador que só registrou
+/// ou reagiu tinha de rodar os testes para encerrar (aceite com modelo real). `skills`,
+/// `sessao` e `documentos` ficam de fora: podem gravar arquivos na pasta de trabalho.
+const NAO_MUDAM_CONTEUDO: &[&str] = &[
+    "git", "prs", "testes", "projeto", "memoria", "agentes", "mobile",
+];
 
 /// Como [`escreve`], mas também conta qualquer ferramenta com efeito `escrita_local` (plugins,
 /// MCP, ferramentas novas) fora dos grupos de versão (`git.*`, `prs.*`) e dos próprios testes.
@@ -309,6 +315,23 @@ mod tests {
             Some(Efeito::EscritaLocal)
         ));
         assert!(!escreve_ferramenta("prs.abrir", Some(Efeito::EscritaLocal)));
+        for nome in [
+            "projeto.registrar",
+            "memoria.lembrar",
+            "agentes.mensagem",
+            "mobile.tocar",
+        ] {
+            assert!(
+                !escreve_ferramenta(nome, Some(Efeito::EscritaLocal)),
+                "{nome}"
+            );
+        }
+        for nome in ["mcp.servidor.gravar", "skills.copiar", "sessao.iniciar"] {
+            assert!(
+                escreve_ferramenta(nome, Some(Efeito::EscritaLocal)),
+                "{nome}"
+            );
+        }
         assert!(!escreve_ferramenta("busca.web", Some(Efeito::Rede)));
         assert!(escreve_ferramenta("arquivos.escrever", None));
     }

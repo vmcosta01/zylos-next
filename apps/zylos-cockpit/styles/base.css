@@ -2307,7 +2307,9 @@ body {
   gap: var(--space-1);
   max-width: 100%;
 }
-.model-picker-item select {
+/* `.input.input-sm` (max 6rem) vencia esta regra e cortava "Só planejar" em "Só plane". */
+.model-picker-item select,
+.model-picker-item select.input.input-sm {
   max-width: 22rem;
 }
 .model-picker-warning {

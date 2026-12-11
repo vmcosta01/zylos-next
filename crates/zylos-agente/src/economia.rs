@@ -206,6 +206,16 @@ pub fn definicoes_da_volta(
     out
 }
 
+/// Com texto arquivado pela compactação, a categoria de `contexto.recuperar_faixa` fica
+/// aberta: o marcador do resultado arquivado manda usá-la e, com a categoria fechada, o
+/// modelo concluía que não havia como recuperar o texto (aceite com modelo real, F39.18).
+pub fn abrir_contexto_se_arquivado(abertas: &mut Vec<String>, arquivado: bool) {
+    let c = categoria(crate::arquivo_contexto::NOME_FERRAMENTA);
+    if arquivado && !abertas.iter().any(|a| a == c) {
+        abertas.push(c.to_string());
+    }
+}
+
 /// Executa [`ABRIR`]: soma as categorias pedidas às abertas e diz o que abriu.
 pub fn abrir(
     todas: &[DefinicaoFerramenta],
@@ -383,6 +393,16 @@ pub fn encurtar_resultados_antigos(mensagens: &mut [Mensagem]) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn texto_arquivado_abre_a_categoria_de_recuperar() {
+        let mut abertas = vec!["arquivos".to_string()];
+        abrir_contexto_se_arquivado(&mut abertas, false);
+        assert_eq!(abertas, ["arquivos"]);
+        abrir_contexto_se_arquivado(&mut abertas, true);
+        abrir_contexto_se_arquivado(&mut abertas, true);
+        assert_eq!(abertas, ["arquivos", "contexto"]);
+    }
 
     fn def(nome: &str) -> DefinicaoFerramenta {
         DefinicaoFerramenta {

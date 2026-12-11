@@ -661,6 +661,14 @@ pub struct SecaoAprovacao {
     /// `arquivos.escrever(caminho: src/**)`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub negar: Vec<String>,
+    /// Entradas de `sempre` que o gateway acrescentou sozinho por causa da pasta real (19.B8),
+    /// não pela pessoa. Elas não barram o atalho de comando só de leitura (F39.2). Não é para
+    /// escrever no `bot.toml`: o campo nunca é lido nem gravado (nem no `bot.toml` nem no
+    /// checkpoint da execução), só preenchido pelo gateway; sem ele, a leitura volta a pedir
+    /// aprovação. Gravado e não lido, ele quebrava o checkpoint (`deny_unknown_fields`):
+    /// bifurcar e restaurar execução de bot com pasta real davam erro.
+    #[serde(skip)]
+    pub sempre_pasta_real: Vec<String>,
     /// F40.7: chamadas que saem da máquina, não têm volta ou pedem aprovação por padrão
     /// exigem que o agente declare `arriscada` (true/false) e por quê; as declaradas
     /// arriscadas passam por um juiz limpo (o mesmo modelo, sem a conversa) antes da pessoa.
@@ -1446,5 +1454,22 @@ mod testes_legendas {
         let modelos: SecaoModelos =
             toml::from_str("legendas = \"openai/gpt-4o-mini\"").expect("parse");
         assert_eq!(modelos.legendas.as_deref(), Some("openai/gpt-4o-mini"));
+    }
+
+    /// Aceite com modelo real: o campo ia para o checkpoint e não voltava (`deny_unknown_fields`),
+    /// e bifurcar uma execução de bot com pasta real dava "não leu o checkpoint".
+    #[test]
+    fn sempre_pasta_real_nao_vai_ao_checkpoint_nem_vem_do_bot_toml() {
+        let a = SecaoAprovacao {
+            sempre: vec!["codigo.executar".into()],
+            sempre_pasta_real: vec!["codigo.executar".into()],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&a).unwrap();
+        assert!(!json.contains("sempre_pasta_real"), "{json}");
+        let volta: SecaoAprovacao = serde_json::from_str(&json).unwrap();
+        assert!(volta.sempre_pasta_real.is_empty());
+        assert_eq!(volta.sempre, a.sempre);
+        assert!(toml::from_str::<SecaoAprovacao>("sempre_pasta_real = [\"x\"]").is_err());
     }
 }

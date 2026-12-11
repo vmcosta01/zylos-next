@@ -3548,6 +3548,14 @@ fn com_escrita_e_testes(testes: Option<Vec<bool>>) -> Registro {
     r
 }
 
+/// Pasta com `Cargo.toml`: a verificação antes de encerrar só exige testes onde há como
+/// rodá-los.
+fn pasta_com_testes() -> tempfile::TempDir {
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join("Cargo.toml"), "").unwrap();
+    d
+}
+
 fn notas_de_verificacao(c: &Roteiro) -> Vec<String> {
     let vistos = c.vistos.lock().unwrap();
     vistos
@@ -3576,7 +3584,9 @@ async fn mudou_arquivo_so_encerra_depois_de_testes_verdes() {
         chamadas(&[("t2", "testes.rodar", json!({}))]),
         texto("Pronto, testes verdes."),
     ]);
-    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![false, true])));
+    let d = pasta_com_testes();
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![false, true])))
+        .com_pasta_fixa(d.path());
     let e = a
         .executar(pedido("mude a.rs"), CancellationToken::new())
         .await;
@@ -3607,13 +3617,31 @@ async fn insistir_em_encerrar_sem_testar_falha_sem_verificacao() {
         roteiro.push(texto("Pronto."));
     }
     let c = Roteiro::com(roteiro);
-    let a = Agente::novo(c, com_escrita_e_testes(Some(vec![])));
+    let d = pasta_com_testes();
+    let a = Agente::novo(c, com_escrita_e_testes(Some(vec![]))).com_pasta_fixa(d.path());
     let e = a
         .executar(pedido("mude a.rs"), CancellationToken::new())
         .await;
     assert_eq!(e.estado, EstadoExecucao::Falhou);
     assert_eq!(e.motivo_fim, Some(MotivoFim::SemVerificacao));
     assert!(e.erro.unwrap().starts_with("encerrou sem verificação"));
+}
+
+/// Aceite com modelo real: na pasta sem como rodar testes, mudar um arquivo não obriga
+/// `testes.rodar` (antes, toda tarefa com code mode parava pedindo essa aprovação).
+#[tokio::test]
+async fn pasta_sem_testes_encerra_sem_exigir_testes() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "notas.md"}))]),
+        texto("Pronto."),
+    ]);
+    let d = tempfile::tempdir().unwrap();
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![]))).com_pasta_fixa(d.path());
+    let e = a
+        .executar(pedido("escreva notas.md"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert!(notas_de_verificacao(&c).is_empty());
 }
 
 #[tokio::test]

@@ -285,6 +285,7 @@ pub fn escolha_da_chamada(
         && !cfg
             .sempre
             .iter()
+            .filter(|r| !cfg.sempre_pasta_real.contains(*r))
             .any(|r| casa_regra_restritiva(r, &perfil.nome, argumentos))
         && governanca::leitura_da_chamada(&perfil.nome, argumentos).is_some()
     {
@@ -1222,7 +1223,7 @@ impl Agente {
         let entrada = self.entrada_gancho(e, ev);
         if let Some(r) = self.disparar_gancho(e, entrada).await {
             if !r.contexto.is_empty() {
-                e.mensagens.push(Mensagem::usuario(r.contexto.join("\n")));
+                inserir_contexto_de_gancho(&mut e.mensagens, &r.contexto.join("\n"));
             }
         }
     }
@@ -2329,6 +2330,10 @@ impl Agente {
                 .await;
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             economia::encurtar_resultados_antigos(&mut e.mensagens);
+            economia::abrir_contexto_se_arquivado(
+                &mut e.categorias_abertas,
+                !e.arquivo_contexto.vazio(),
+            );
             let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
@@ -2783,7 +2788,13 @@ impl Agente {
                         continue;
                     }
                     // F40.3: mudou arquivos? Só encerra com `testes.rodar` verde depois disso.
-                    let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+                    // Pasta sem como rodar testes (sem Cargo.toml, package.json, pyproject.toml,
+                    // go.mod ou Makefile): exigir parava toda tarefa com code mode pedindo
+                    // aprovação de um teste que nem existe (aceite com modelo real).
+                    let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some()
+                        && self.pasta_da(e).is_some_and(|p| {
+                            zylos_ferramentas::programador::corredor(&p, None).is_some()
+                        });
                     // Só a execução principal com poder de delegar pede o simplificador
                     // (senão o próprio simplificador entraria em laço).
                     let pode_simplificar = e.pai_id.is_none()
@@ -5597,6 +5608,20 @@ fn resumo(partes: &[Parte]) -> String {
     r
 }
 
+/// Contexto de gancho (`inicio_turno`, compactação) entra ANTES do pedido mais novo, marcado
+/// como contexto: no fim, o modelo tomava o texto do gancho pelo pedido (um mod que conta
+/// eventos fez o Sonnet responder "12" a "quanto é 3+3"; aceite com modelo real).
+pub(crate) fn inserir_contexto_de_gancho(mensagens: &mut Vec<Mensagem>, texto: &str) {
+    let nota = Mensagem::usuario(format!("[contexto de um gancho; não é o pedido]\n{texto}"));
+    match mensagens.last() {
+        Some(Mensagem::Usuario { .. }) => {
+            let i = mensagens.len() - 1;
+            mensagens.insert(i, nota);
+        }
+        _ => mensagens.push(nota),
+    }
+}
+
 #[cfg(test)]
 mod testes_leitura {
     use super::*;
@@ -5622,6 +5647,42 @@ mod testes_leitura {
         let reg = Registro::default();
         let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
         assert_eq!(escolha, modos::Escolha::Rodar);
+    }
+
+    #[test]
+    fn contexto_de_gancho_vai_antes_do_pedido() {
+        let mut m = vec![Mensagem::usuario("quanto é 3+3?")];
+        super::inserir_contexto_de_gancho(&mut m, "eventos vistos: 12");
+        let textos: Vec<String> = m
+            .iter()
+            .map(|x| match x {
+                Mensagem::Usuario { partes } => match &partes[0] {
+                    Parte::Texto { texto } => texto.clone(),
+                    _ => String::new(),
+                },
+                _ => String::new(),
+            })
+            .collect();
+        assert!(textos[0].contains("eventos vistos: 12"));
+        assert!(textos[0].starts_with("[contexto de um gancho"));
+        assert_eq!(textos[1], "quanto é 3+3?");
+    }
+
+    /// Aceite com modelo real: na pasta real o gateway põe `terminal` em `sempre`; o comando
+    /// só de leitura roda mesmo assim, mas o `sempre` escrito pela pessoa continua vencendo.
+    #[test]
+    fn pasta_real_nao_barra_leitura_mas_sempre_da_pessoa_barra() {
+        let perfil = perfil_terminal();
+        let args = json!({"comando": "git status"});
+        let reg = Registro::default();
+        let mut cfg = cfg_base(modos::ModoPermissao::AceitarEdicoes);
+        cfg.sempre = vec!["terminal".into()];
+        cfg.sempre_pasta_real = vec!["terminal".into()];
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_eq!(escolha, modos::Escolha::Rodar);
+        cfg.sempre_pasta_real.clear();
+        let escolha = escolha_da_chamada(&perfil, &args, &cfg, &reg, false);
+        assert_ne!(escolha, modos::Escolha::Rodar);
     }
 
     #[test]

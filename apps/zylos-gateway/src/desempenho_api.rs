@@ -58,24 +58,27 @@ impl Hibernavel for FonteNavegador {
 static MONITOR: OnceLock<Arc<Monitor>> = OnceLock::new();
 static PARAR_TX: OnceLock<watch::Sender<bool>> = OnceLock::new();
 
+/// Metas do ambiente; o que não vier vale o padrão de [`Metas`]. Antes, sem as variáveis,
+/// tudo virava 0: aba do navegador ociosa há 0 s já hibernava, e a varredura de 10 s fechava
+/// a página entre um `navegador.abrir` e o `navegador.retrato` seguinte (aceite com modelo
+/// real: "nenhuma página aberta" cinco vezes seguidas).
+fn metas_do_ambiente(get: &dyn Fn(&str) -> Option<String>) -> Metas {
+    let padrao = Metas::default();
+    let numero = |nome: &str| get(nome).and_then(|v| v.trim().parse::<u64>().ok());
+    Metas {
+        ocioso_s: numero("ZYLOS_HIBERNAR_OCIOSO_S").unwrap_or(padrao.ocioso_s),
+        sessao_bytes: numero("ZYLOS_META_SESSAO_MB")
+            .map(|mb| mb.saturating_mul(1024 * 1024))
+            .unwrap_or(padrao.sessao_bytes),
+        primeira_tecla_ms: numero("ZYLOS_META_TECLA_MS").unwrap_or(padrao.primeira_tecla_ms),
+    }
+}
+
 /// Obtém ou cria o monitor global com metas vindas do ambiente.
 pub fn monitor() -> Arc<Monitor> {
     MONITOR
         .get_or_init(|| {
-            let metas = Metas {
-                ocioso_s: std::env::var("ZYLOS_HIBERNAR_OCIOSO_S")
-                    .ok()
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or_default(),
-                sessao_bytes: std::env::var("ZYLOS_META_SESSAO_MB")
-                    .ok()
-                    .and_then(|v| v.parse::<u64>().ok().map(|mb| mb * 1024 * 1024))
-                    .unwrap_or_default(),
-                primeira_tecla_ms: std::env::var("ZYLOS_META_TECLA_MS")
-                    .ok()
-                    .and_then(|v| v.parse().ok())
-                    .unwrap_or_default(),
-            };
+            let metas = metas_do_ambiente(&|k| std::env::var(k).ok());
             Arc::new(Monitor::novo(metas).com_fonte(Arc::new(FonteNavegador)))
         })
         .clone()
@@ -184,6 +187,16 @@ fn percentis(v: &mut [u64]) -> (u64, u64) {
 mod testes {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn sem_variaveis_vale_o_padrao_e_nao_zero() {
+        let m = metas_do_ambiente(&|_| None);
+        assert_eq!(m, Metas::default());
+        assert_eq!(m.ocioso_s, 300);
+        let m = metas_do_ambiente(&|k| (k == "ZYLOS_HIBERNAR_OCIOSO_S").then(|| "60".into()));
+        assert_eq!(m.ocioso_s, 60);
+        assert_eq!(m.sessao_bytes, Metas::default().sessao_bytes);
+    }
     use zylos_agente::hibernacao::{Guardas, Hibernavel, InfoSessao, Metas, Monitor};
 
     struct FonteFalsa {
