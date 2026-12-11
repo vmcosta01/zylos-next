@@ -109,7 +109,7 @@ async fn main() -> anyhow::Result<()> {
     let (swarm, api_handles) = zylos_gateway::dados::abrir_bancos().await?;
     // F54.3: recibo de cada envio para fora, gravado antes do envio e encadeado.
     match zylos_egress::recibo::LivroArquivo::abrir(zylos_gateway::dados::caminho(
-        "recibos-saida.jsonl",
+        zylos_gateway::livro::RECIBOS_SAIDA,
     )) {
         Ok(livro) => {
             zylos_egress::recibo::instalar(Box::new(livro));
