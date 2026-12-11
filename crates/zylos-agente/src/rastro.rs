@@ -509,6 +509,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: Some("conv".into()),
+            espaco_modo: Default::default(),
         });
         e.id = "6f1c2a3b-0000-4000-8000-00000000abcd".into();
         let i = e.novo_passo(
@@ -630,6 +631,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         for k in 0..5 {
             let id = format!("c{k}");

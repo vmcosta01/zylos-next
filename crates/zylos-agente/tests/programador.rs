@@ -187,6 +187,7 @@ async fn corrige_bug_semeado_testa_e_abre_pr() {
             ..Default::default()
         },
         conversa_id: None,
+        espaco_modo: Default::default(),
     };
     let e = agente.executar(pedido, CancellationToken::new()).await;
     let resultados: Vec<(String, bool)> = e

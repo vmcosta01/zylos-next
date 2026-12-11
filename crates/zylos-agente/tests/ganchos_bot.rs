@@ -121,6 +121,7 @@ fn execucao(ganchos: Vec<Gancho>) -> Execucao {
         limites: Limites::default(),
         aprovacao: SecaoAprovacao::default(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     });
     e.ganchos = ganchos;
     e

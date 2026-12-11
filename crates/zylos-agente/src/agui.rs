@@ -348,6 +348,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: Some("conv".into()),
+            espaco_modo: Default::default(),
         })
     }
 

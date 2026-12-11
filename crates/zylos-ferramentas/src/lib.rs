@@ -10,6 +10,7 @@
 pub mod a2a;
 pub mod agentes_externos;
 pub mod ambiente;
+pub mod armazem;
 pub mod arquivos;
 pub mod auditoria_externa;
 #[cfg(feature = "codigo")]
@@ -276,7 +277,7 @@ mod segundos {
 }
 
 /// O que uma chamada recebe além dos argumentos.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct Contexto {
     pub id_execucao: String,
     /// Disparado quando a execução é cancelada.
@@ -299,6 +300,9 @@ pub struct Contexto {
     /// Avisos de progresso de uma chamada longa (ex.: os passos de um agente remoto), que o
     /// laço mostra ao vivo no chat. `None` fora do laço.
     pub progresso: Option<Progresso>,
+    /// Armazém virtual de arquivos. Quando presente, as ferramentas `arquivos.*` usam
+    /// esta camada em vez de tocar o disco direto. `None` = disco direto (padrão).
+    pub armazem: Option<std::sync::Arc<dyn armazem::Armazem>>,
 }
 
 /// Canal de progresso de uma chamada (texto curto por aviso).
@@ -311,6 +315,21 @@ impl Contexto {
         if let Some(p) = &self.progresso {
             let _ = p.0.send(texto.into());
         }
+    }
+}
+
+impl std::fmt::Debug for Contexto {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Contexto")
+            .field("id_execucao", &self.id_execucao)
+            .field("cancelar", &self.cancelar)
+            .field("pasta_trabalho", &self.pasta_trabalho)
+            .field("bot", &self.bot)
+            .field("tenant", &self.tenant)
+            .field("dono", &self.dono)
+            .field("progresso", &self.progresso.as_ref().map(|_| "<Progresso>"))
+            .field("armazem", &self.armazem.as_ref().map(|_| "<dyn Armazem>"))
+            .finish()
     }
 }
 

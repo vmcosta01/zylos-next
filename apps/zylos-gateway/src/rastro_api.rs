@@ -257,6 +257,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         e.criada_em = quando;
         e.gasto.custo_usd = Some(custo);

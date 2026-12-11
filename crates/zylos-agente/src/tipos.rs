@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use zylos_pensar::bots::{SecaoAprovacao, SecaoLimites};
+use zylos_pensar::bots::{ModoEspaco, SecaoAprovacao, SecaoLimites};
 use zylos_pensar::conversa::{ChamadaFerramenta, Mensagem, UsoConversa};
 
 /// Limites de uma execução.
@@ -305,6 +305,10 @@ pub struct PedidoExecucao {
     pub aprovacao: SecaoAprovacao,
     #[serde(default)]
     pub conversa_id: Option<String>,
+    /// Modo do espaço de trabalho (`[espaco] modo`). Propagado do bot.toml para que o
+    /// agente monte o armazém virtual correto sem precisar da definição completa do bot.
+    #[serde(default)]
+    pub espaco_modo: ModoEspaco,
 }
 
 /// De onde veio uma execução bifurcada.
@@ -360,6 +364,10 @@ pub struct Execucao {
     pub pendentes: Vec<ChamadaFerramenta>,
     pub limites: Limites,
     pub aprovacao: SecaoAprovacao,
+    /// Modo do espaço de trabalho (`[espaco] modo`). Propagado do pedido para que o
+    /// agente monte o armazém virtual correto sem precisar da definição completa do bot.
+    #[serde(default)]
+    pub espaco_modo: ModoEspaco,
     pub gasto: Gasto,
     pub criada_em: DateTime<Utc>,
     pub atualizada_em: DateTime<Utc>,

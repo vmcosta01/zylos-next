@@ -265,6 +265,7 @@ pub async fn repetir(caso: &Caso) -> Execucao {
         limites: caso.pedido.limites.clone().unwrap_or_default(),
         aprovacao: caso.pedido.aprovacao.clone(),
         conversa_id: None,
+        espaco_modo: Default::default(),
     };
     let cancelar = CancellationToken::new();
     let mut e = agente.executar(pedido, cancelar.clone()).await;

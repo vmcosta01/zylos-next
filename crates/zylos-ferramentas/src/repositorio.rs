@@ -346,9 +346,128 @@ impl Ferramenta for EditarVarios {
         &self.perfil
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
-        let raiz = raiz(ctx)?;
         let edicoes = a["edicoes"].as_array().cloned().unwrap_or_default();
-        // caminho absoluto → (relativo, texto original, texto novo)
+        // Via armazém: lê/escreve pela camada virtual (sobreposição ou disco).
+        if let Some(arm) = &ctx.armazem {
+            // rel → (original opcional, texto atual)
+            let mut arquivos: BTreeMap<String, (Option<String>, String)> = BTreeMap::new();
+            let mut erros = Vec::new();
+            let mut trocas: BTreeMap<String, usize> = BTreeMap::new();
+            for (i, e) in edicoes.iter().enumerate() {
+                let n = i + 1;
+                let rel = e["caminho"].as_str().unwrap_or("");
+                // Validação de caminho via armazém.
+                if let Err(err) = arm.metadados(rel) {
+                    erros.push(format!("edição {n}: {err}"));
+                    continue;
+                }
+                if !arquivos.contains_key(rel) {
+                    let bytes: Vec<u8> = arm.ler(rel).unwrap_or_default();
+                    let texto = match String::from_utf8(bytes) {
+                        Ok(t) => t,
+                        Err(_) => {
+                            erros.push(format!("edição {n}: {rel} não é texto UTF-8"));
+                            continue;
+                        }
+                    };
+                    let original = if texto.is_empty() {
+                        None
+                    } else {
+                        Some(texto.clone())
+                    };
+                    arquivos.insert(rel.to_string(), (original, texto));
+                }
+                let Some(entrada) = arquivos.get_mut(rel) else {
+                    continue;
+                };
+                let texto = &mut entrada.1;
+                if let Some(c) = e.get("conteudo").and_then(Value::as_str) {
+                    if e.get("antigo").is_some() {
+                        erros.push(format!(
+                            "edição {n}: use 'conteudo' ou 'antigo'/'novo', não os dois"
+                        ));
+                        continue;
+                    }
+                    *texto = c.to_string();
+                    *trocas.entry(rel.to_string()).or_default() += 1;
+                    continue;
+                }
+                let (Some(antigo), Some(novo)) = (
+                    e.get("antigo").and_then(Value::as_str),
+                    e.get("novo").and_then(Value::as_str),
+                ) else {
+                    erros.push(format!(
+                        "edição {n}: falta 'antigo' e 'novo' (ou 'conteudo')"
+                    ));
+                    continue;
+                };
+                let todas = e.get("todas").and_then(Value::as_bool).unwrap_or(false);
+                let vezes = texto.matches(antigo).count();
+                if vezes == 0 {
+                    erros.push(format!(
+                        "edição {n}: o trecho antigo não aparece em {rel} (confira espaços e quebras de linha)"
+                    ));
+                    continue;
+                }
+                if vezes > 1 && !todas {
+                    erros.push(format!(
+                        "edição {n}: o trecho aparece {vezes} vezes em {rel}; inclua mais contexto ou use todas = true"
+                    ));
+                    continue;
+                }
+                *texto = if todas {
+                    texto.replace(antigo, novo)
+                } else {
+                    texto.replacen(antigo, novo, 1)
+                };
+                *trocas.entry(rel.to_string()).or_default() += if todas { vezes } else { 1 };
+            }
+            if !erros.is_empty() {
+                return Err(ErroFerramenta::falhou(format!(
+                    "nada foi alterado. {}",
+                    erros.join("; ")
+                )));
+            }
+            // Grava tudo ou nada via armazém. Se uma escrita falhar, reverte as anteriores.
+            let mut escritos: Vec<(String, Option<String>)> = Vec::new();
+            for (rel, (original, novo)) in &arquivos {
+                if let Err(err) = arm.escrever(rel, novo.as_bytes()) {
+                    for (r, o) in &escritos {
+                        let _ = match o {
+                            Some(t) => arm.escrever(r, t.as_bytes()),
+                            None => arm.apagar(r).map(|_| ()),
+                        };
+                    }
+                    return Err(ErroFerramenta::falhou(format!(
+                        "não deu para gravar {rel}: {err}; nada foi alterado"
+                    )));
+                }
+                escritos.push((rel.clone(), original.clone()));
+            }
+            let lista: Vec<String> = trocas
+                .iter()
+                .map(|(a, n)| format!("{a} ({n} troca(s))"))
+                .collect();
+            let novos: Vec<&str> = arquivos
+                .values()
+                .filter(|v| v.0.is_none())
+                .map(|(_, _)| "")
+                .collect();
+            let novos_rel: Vec<&str> = arquivos
+                .iter()
+                .filter(|(_, (o, _))| o.is_none())
+                .map(|(r, _)| r.as_str())
+                .collect();
+            let _ = novos;
+            return Ok(Saida::texto(format!(
+                "Editei {} arquivo(s): {}.",
+                arquivos.len(),
+                lista.join(", ")
+            ))
+            .com_dados(json!({"arquivos": trocas, "criados": novos_rel})));
+        }
+        // Fallback: disco direto (comportamento anterior).
+        let raiz = raiz(ctx)?;
         let mut arquivos: BTreeMap<std::path::PathBuf, (String, Option<String>, String)> =
             BTreeMap::new();
         let mut erros = Vec::new();
@@ -427,7 +546,6 @@ impl Ferramenta for EditarVarios {
                 erros.join("; ")
             )));
         }
-        // Grava; se uma gravação falhar, desfaz as anteriores.
         let mut feitos: Vec<(&std::path::PathBuf, &Option<String>)> = Vec::new();
         for (p, (rel, original, novo)) in &arquivos {
             crate::pontos::guardar_antes(&ctx.id_execucao, &raiz, p);

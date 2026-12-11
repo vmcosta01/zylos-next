@@ -195,6 +195,7 @@ mod tests {
             limites: Default::default(),
             aprovacao: Default::default(),
             conversa_id: None,
+            espaco_modo: Default::default(),
         });
         e.sistema = "s".repeat(400);
         e.limites.max_tokens_contexto = 1_000;
