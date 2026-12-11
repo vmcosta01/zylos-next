@@ -209,7 +209,11 @@ pub fn corpo_padrao(provedor: &str, modelo: &str) -> serde_json::Value {
     let campo = |x: &str| Some(x.trim().to_string()).filter(|x| !x.is_empty());
     let provedor = campo(provedor);
     // Modelo sem provedor não vale nada: o gateway recusaria.
-    let modelo = if provedor.is_some() { campo(modelo) } else { None };
+    let modelo = if provedor.is_some() {
+        campo(modelo)
+    } else {
+        None
+    };
     serde_json::json!({ "provedor": provedor, "modelo": modelo })
 }
 
