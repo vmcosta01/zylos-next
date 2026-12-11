@@ -113,7 +113,8 @@ fn contem_algum(texto: &str, marcadores: &[&str]) -> bool {
 }
 
 fn classificar(p: &Path) -> (bool, bool) {
-    let texto = fs::read_to_string(p).unwrap_or_default();
+    let texto =
+        fs::read_to_string(p).unwrap_or_else(|e| panic!("não consegui ler {}: {e}", p.display()));
     (
         contem_algum(&texto, MARCADORES_REDE),
         contem_algum(&texto, MARCADORES_RECIBO),

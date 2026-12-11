@@ -115,7 +115,11 @@ async fn main() -> anyhow::Result<()> {
             zylos_egress::recibo::instalar(Box::new(livro));
         }
         Err(e) => {
-            tracing::error!("livro de recibos de saída não abriu ({e}); recibos só na memória")
+            // Falha fechada: sem livro, nada sensível sai (provedor de IA, conector).
+            tracing::error!(
+                "livro de recibos de saída não abriu ({e}); envios sensíveis bloqueados"
+            );
+            zylos_egress::recibo::instalar(Box::new(zylos_egress::recibo::LivroIndisponivel(e)));
         }
     }
     // F37.5: checkpoints dos arquivos que os bots mudam (`ZYLOS_PONTOS=desligado` desliga).

@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{LazyLock, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 // ---------------------------------------------------------------------------
@@ -62,16 +62,16 @@ pub struct Destino {
 
 impl Destino {
     /// Guarda apenas `esquema://host[:porta]`, descartando caminho, query,
-    /// usuário e senha. Se a URL não for parseável, devolve a string
-    /// original — o objetivo é evitar vazamento de credenciais no recibo.
+    /// usuário e senha. URL que não se reconhece vira `<endereço inválido>`: o
+    /// texto original poderia levar credencial para o recibo.
     pub fn de_url(tipo: TipoDestino, url: &str) -> Destino {
-        let re =
+        static URL: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(r"^(?P<esq>[a-zA-Z][a-zA-Z0-9+.\-]*)://(?:[^@/?#]*@)?(?P<host>[^/?#]+)")
-                .expect("regex de URL estática");
-        let endereco = if let Some(caps) = re.captures(url) {
-            format!("{}://{}", &caps["esq"], &caps["host"])
-        } else {
-            url.to_string()
+                .expect("regex de URL estática")
+        });
+        let endereco = match URL.captures(url) {
+            Some(caps) => format!("{}://{}", &caps["esq"], &caps["host"]),
+            None => "<endereço inválido>".to_string(),
         };
         Destino { tipo, endereco }
     }
@@ -333,6 +333,20 @@ pub fn antes_de_enviar(
 
 static LIVRO_INSTALADO: OnceLock<Mutex<Box<dyn Livro>>> = OnceLock::new();
 static LIVRO_MEMORIA_PADRAO: OnceLock<Mutex<LivroMemoria>> = OnceLock::new();
+
+/// Livro que nunca grava: o gateway instala este quando o livro em disco não abre (cadeia
+/// adulterada, disco sem acesso). Destino sensível fica sem envio até alguém olhar.
+#[derive(Debug)]
+pub struct LivroIndisponivel(pub String);
+
+impl Livro for LivroIndisponivel {
+    fn gravar(&mut self, _r: &Recibo) -> Result<(), String> {
+        Err(format!("livro de recibos indisponível: {}", self.0))
+    }
+    fn ultimo(&self) -> Option<(u64, String)> {
+        None
+    }
+}
 
 /// Instala o livro global do processo (uma vez só). Devolve `false` se já
 /// havia um livro instalado — a instalação é idempotente no efeito de não

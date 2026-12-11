@@ -142,11 +142,12 @@ impl Contexto {
         linha: usize,
         detalhe: String,
     ) {
-        let caminho_relativo = arquivo
-            .strip_prefix(&self.raiz)
-            .unwrap_or(arquivo)
-            .to_string_lossy()
-            .replace('\\', "/");
+        // Caminho fora da raiz (gitdir/commondir apontando para fora) não vai para o relatório:
+        // seria um caminho do computador.
+        let caminho_relativo = match arquivo.strip_prefix(&self.raiz) {
+            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+            Err(_) => "<fora-da-raiz>".to_string(),
+        };
         self.achados.push(Achado {
             gravidade,
             regra,
@@ -653,7 +654,16 @@ impl Contexto {
 
         let entries = match fs::read_dir(diretorio) {
             Ok(e) => e,
-            Err(_) => return Ok(()),
+            Err(e) => {
+                self.adicionar(
+                    Gravidade::Leve,
+                    "pasta-ilegivel",
+                    diretorio,
+                    0,
+                    format!("não consegui ler a pasta: {e}"),
+                );
+                return Ok(());
+            }
         };
 
         for entrada in entries {

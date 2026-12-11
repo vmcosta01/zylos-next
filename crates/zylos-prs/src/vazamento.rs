@@ -106,15 +106,14 @@ fn nome_generico(nome: &str) -> bool {
     GENERICOS.contains(&lower.as_str())
 }
 
-fn mascarar(valor: &str) -> String {
-    let chars: Vec<char> = valor.chars().collect();
-    if chars.len() <= 4 {
-        format!("{}…", valor)
-    } else {
-        format!("{}…", chars[..4].iter().collect::<String>())
+/// Mostra só o começo do valor. Segredo não mostra nada: o relatório vai para o terminal e
+/// pode ir para um log.
+fn mascarar(tipo: Tipo, valor: &str) -> String {
+    if tipo == Tipo::Segredo {
+        return "[segredo]".to_string();
     }
+    format!("{}…", valor.chars().take(4).collect::<String>())
 }
-
 
 fn ler_nome(bytes: &[u8], pos: usize) -> (String, usize) {
     let mut fim = pos;
@@ -393,7 +392,7 @@ pub fn varrer_texto(arquivo: &str, texto: &str) -> Vec<Achado> {
                 commit: String::new(),
                 arquivo: arquivo.to_string(),
                 linha: idx + 1,
-                trecho: mascarar(&valor),
+                trecho: mascarar(tipo, &valor),
             });
         }
     }
@@ -415,7 +414,7 @@ fn varrer_json_recursivo(arquivo_base: &str, caminho: &str, v: &Value) -> Vec<Ac
                     commit: String::new(),
                     arquivo: alvo.clone(),
                     linha: 0,
-                    trecho: mascarar(&valor),
+                    trecho: mascarar(tipo, &valor),
                 });
             }
         }
@@ -489,7 +488,7 @@ pub fn varrer_diff(commit: &str, diff: &str) -> Vec<Achado> {
                     commit: commit.to_string(),
                     arquivo: arquivo_atual.clone(),
                     linha: linha_atual,
-                    trecho: mascarar(&valor),
+                    trecho: mascarar(tipo, &valor),
                 });
             }
             linha_atual += 1;
@@ -707,6 +706,28 @@ pub fn verificar_push(
     })
 }
 
+/// O ramo principal do remoto (`refs/remotes/<remoto>/HEAD`); sem ele, `master`.
+fn ramo_padrao(repo: &Path, remoto: &str) -> String {
+    let alvo = format!("refs/remotes/{remoto}/HEAD");
+    Command::new("git")
+        .args([
+            "-c",
+            "core.fsmonitor=false",
+            "symbolic-ref",
+            "--short",
+            &alvo,
+        ])
+        .current_dir(repo)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| {
+            let nome = String::from_utf8_lossy(&o.stdout).trim().to_string();
+            nome.strip_prefix(&format!("{remoto}/")).map(str::to_string)
+        })
+        .unwrap_or_else(|| "master".to_string())
+}
+
 /// Visibilidade pela config `zylos.repoPublico` do repositório (`git config --get zylos.repoPublico`): "false"/"0"/"nao" = Privado; ausente ou qualquer outro = Publico (falha fechada).
 pub fn visibilidade(repo: &Path) -> Visibilidade {
     let saida = Command::new("git")
@@ -754,7 +775,7 @@ pub fn pre_push(remoto: &str) -> i32 {
         }
     };
 
-    let base = std::env::var("ZYLOS_PRS_BASE").unwrap_or_else(|_| "master".to_string());
+    let base = std::env::var("ZYLOS_PRS_BASE").unwrap_or_else(|_| ramo_padrao(&repo, remoto));
     let vis = visibilidade(&repo);
 
     match verificar_push(&repo, remoto, &base, &stdin_buf, vis) {
@@ -970,21 +991,30 @@ mod tests {
             .args(cfg)
             .args(["add", "README.md"])
             .current_dir(&clone_dir);
-        cmd_add.output().unwrap();
+        assert!(
+            cmd_add.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         let mut cmd_commit = Command::new("git");
         cmd_commit
             .args(cfg)
             .args(["commit", "-m", "inicial"])
             .current_dir(&clone_dir);
-        cmd_commit.output().unwrap();
+        assert!(
+            cmd_commit.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         let mut cmd_push = Command::new("git");
         cmd_push
             .args(cfg)
             .args(["push", "origin", "master"])
             .current_dir(&clone_dir);
-        cmd_push.output().unwrap();
+        assert!(
+            cmd_push.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         // Verifica push normal (sem vazamento)
         let sha_remoto = git_cmd(&clone_dir, &["rev-parse", "HEAD"]).unwrap();
@@ -1017,14 +1047,20 @@ mod tests {
             .args(cfg)
             .args(["add", "config.txt"])
             .current_dir(&clone_dir);
-        cmd_add2.output().unwrap();
+        assert!(
+            cmd_add2.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         let mut cmd_commit2 = Command::new("git");
         cmd_commit2
             .args(cfg)
             .args(["commit", "-m", "adiciona config"])
             .current_dir(&clone_dir);
-        cmd_commit2.output().unwrap();
+        assert!(
+            cmd_commit2.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         let sha_novo = git_cmd(&clone_dir, &["rev-parse", "HEAD"]).unwrap();
         let stdin_vazado = format!(
@@ -1072,21 +1108,30 @@ mod tests {
             .args(cfg)
             .args(["add", ARQ_EXCECOES])
             .current_dir(&clone_dir);
-        cmd_add3.output().unwrap();
+        assert!(
+            cmd_add3.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         let mut cmd_commit3 = Command::new("git");
         cmd_commit3
             .args(cfg)
             .args(["commit", "-m", "adiciona excecao"])
             .current_dir(&clone_dir);
-        cmd_commit3.output().unwrap();
+        assert!(
+            cmd_commit3.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         let mut cmd_push2 = Command::new("git");
         cmd_push2
             .args(cfg)
             .args(["push", "origin", "master"])
             .current_dir(&clone_dir);
-        cmd_push2.output().unwrap();
+        assert!(
+            cmd_push2.output().unwrap().status.success(),
+            "git falhou no teste"
+        );
 
         // Agora verifica novamente com exceção no remoto
         let veredito_exc = verificar_push(

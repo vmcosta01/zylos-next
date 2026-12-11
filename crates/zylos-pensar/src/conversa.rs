@@ -786,7 +786,8 @@ pub async fn conversar(
         .post(&url)
         .headers(cab)
         .timeout(p.tempo_limite)
-        .json(&corpo)
+        // Exatamente os bytes do recibo (o cabeçalho JSON já vem de `montar_conversa`).
+        .body(bytes)
         .send()
         .await
         .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
