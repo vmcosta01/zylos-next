@@ -275,7 +275,6 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
         let id = persona.get_untracked();
         // O modelo escolhido vira o modelo padrão global e o bot segue o padrão
         // (`provedor = "padrao"`): trocar o padrão nas preferências muda o bot junto.
-        let padrao = format!("{prov}/{m}");
         let corpo = serde_json::json!({
             "nome": nome,
             "provedor": "padrao",
@@ -284,7 +283,7 @@ pub fn AssistenteInicial(ao_terminar: Callback<Option<(String, String)>>) -> imp
         });
         erro.set(None);
         leptos::task::spawn_local(async move {
-            if let Err(e) = super::configuracao::gravar_modelo_padrao(Some(padrao)).await {
+            if let Err(e) = super::configuracao::gravar_modelo_padrao(&prov, &m).await {
                 erro.set(Some(crate::tf!(
                     "não deu para gravar o modelo padrão: {e}",
                     "could not save the default model: {e}"

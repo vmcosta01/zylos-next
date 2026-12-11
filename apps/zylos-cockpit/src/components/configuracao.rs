@@ -179,29 +179,39 @@ pub async fn guardar_chave(nome: &str, valor: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Deserialize)]
-struct RespPadrao {
-    padrao: Option<String>,
+/// O modelo padrão global como o gateway devolve: `padrao` é o texto inteiro
+/// (`"provedor/modelo"`), `provedor` e `modelo` já separados (`modelo` vazio = o da ficha).
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct ModeloPadrao {
+    pub padrao: Option<String>,
+    #[serde(default)]
+    pub provedor: Option<String>,
+    #[serde(default)]
+    pub modelo: Option<String>,
 }
 
-/// O modelo padrão global (`"provedor/modelo"`) que o gateway guarda.
-pub async fn ler_modelo_padrao() -> Result<Option<String>, String> {
-    get_json_detalhado::<RespPadrao>("/api/v1/provedores/padrao")
-        .await
-        .map(|r| r.padrao)
+/// O modelo padrão global que o gateway guarda.
+pub async fn ler_modelo_padrao() -> Result<ModeloPadrao, String> {
+    get_json_detalhado::<ModeloPadrao>("/api/v1/provedores/padrao").await
 }
 
-/// Troca o modelo padrão global (`None` tira).
-pub async fn gravar_modelo_padrao(alvo: Option<String>) -> Result<Option<String>, String> {
-    put_json_detalhado::<_, RespPadrao>(
+/// Troca o modelo padrão global; `provedor` vazio tira o padrão, `modelo` vazio usa o da ficha.
+pub async fn gravar_modelo_padrao(provedor: &str, modelo: &str) -> Result<ModeloPadrao, String> {
+    put_json_detalhado::<_, ModeloPadrao>(
         "/api/v1/provedores/padrao",
-        &serde_json::json!({ "padrao": alvo }),
+        &corpo_padrao(provedor, modelo),
     )
     .await
-    .map(|r| r.padrao)
 }
 
-/// `"provedor/modelo"` → (provedor, modelo). Só a primeira barra separa.
+/// O corpo do `PUT /api/v1/provedores/padrao` (campos vazios viram `null`).
+pub fn corpo_padrao(provedor: &str, modelo: &str) -> serde_json::Value {
+    let campo = |x: &str| Some(x.trim().to_string()).filter(|x| !x.is_empty());
+    let provedor = campo(provedor);
+    let modelo = provedor.as_ref().and_then(|_| campo(modelo));
+    serde_json::json!({ "provedor": provedor, "modelo": modelo })
+}
+
 /// Lista digitada (vírgula ou linha) → itens sem espaços, vazios e repetidos.
 pub fn separar_lista(texto: &str) -> Vec<String> {
     let mut v: Vec<String> = Vec::new();
@@ -211,24 +221,6 @@ pub fn separar_lista(texto: &str) -> Vec<String> {
         }
     }
     v
-}
-
-pub fn separar_padrao(alvo: &str) -> (String, String) {
-    match alvo.split_once('/') {
-        Some((p, m)) => (p.trim().to_string(), m.trim().to_string()),
-        None => (alvo.trim().to_string(), String::new()),
-    }
-}
-
-/// O texto que vai para o gateway: `"provedor/modelo"`, ou só `"provedor"` sem modelo
-/// (vale o modelo da ficha). `None` sem provedor.
-pub fn juntar_padrao(provedor: &str, modelo: &str) -> Option<String> {
-    let (p, m) = (provedor.trim(), modelo.trim());
-    match (p.is_empty(), m.is_empty()) {
-        (true, _) => None,
-        (false, true) => Some(p.to_string()),
-        (false, false) => Some(format!("{p}/{m}")),
-    }
 }
 
 /// Preferências → Modelo padrão: o modelo que os bots que "seguem o padrão"
@@ -248,12 +240,9 @@ pub fn ModeloPadrao() -> impl IntoView {
         }
         match ler_modelo_padrao().await {
             Ok(a) => {
-                if let Some(a) = &a {
-                    let (p, m) = separar_padrao(a);
-                    provedor.set(p);
-                    modelo.set(m);
-                }
-                atual.set(a);
+                provedor.set(a.provedor.unwrap_or_default());
+                modelo.set(a.modelo.unwrap_or_default());
+                atual.set(a.padrao);
             }
             Err(e) => msg.set(Some((
                 false,
@@ -281,10 +270,10 @@ pub fn ModeloPadrao() -> impl IntoView {
         });
     });
 
-    let salvar = move |alvo: Option<String>| {
+    let salvar = move |p: String, m: String| {
         msg.set(None);
         leptos::task::spawn_local(async move {
-            match gravar_modelo_padrao(alvo).await {
+            match gravar_modelo_padrao(&p, &m).await.map(|r| r.padrao) {
                 Ok(a) => {
                     msg.set(Some((
                         true,
@@ -323,11 +312,11 @@ pub fn ModeloPadrao() -> impl IntoView {
                 </datalist>
                 <button class="btn btn-sm btn-primary" data-teste="salvar-padrao"
                     disabled=move || provedor.get().is_empty()
-                    on:click=move |_| salvar(juntar_padrao(&provedor.get_untracked(), &modelo.get_untracked()))>
+                    on:click=move |_| salvar(provedor.get_untracked(), modelo.get_untracked())>
                     {crate::t!("Salvar", "Save")}</button>
                 <button class="btn btn-sm" data-teste="tirar-padrao"
                     disabled=move || atual.get().is_none()
-                    on:click=move |_| salvar(None)>{crate::t!("Tirar", "Remove")}</button>
+                    on:click=move |_| salvar(String::new(), String::new())>{crate::t!("Tirar", "Remove")}</button>
             </div>
             {move || msg.get().map(|(ok, t)| view! {
                 <small role="status" style=if ok { "color:var(--ok)" } else { "color:var(--err)" }>{t}</small>
@@ -784,18 +773,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn modelo_padrao_ida_e_volta() {
+    fn corpo_do_modelo_padrao() {
         assert_eq!(
-            separar_padrao("openrouter/meta/llama-3"),
-            ("openrouter".into(), "meta/llama-3".into())
+            corpo_padrao(" lmstudio ", "qwen"),
+            serde_json::json!({"provedor": "lmstudio", "modelo": "qwen"})
         );
-        assert_eq!(separar_padrao("ollama"), ("ollama".into(), String::new()));
-        assert_eq!(juntar_padrao("ollama", " "), Some("ollama".into()));
         assert_eq!(
-            juntar_padrao(" lmstudio ", "qwen"),
-            Some("lmstudio/qwen".into())
+            corpo_padrao("ollama", " "),
+            serde_json::json!({"provedor": "ollama", "modelo": null})
         );
-        assert_eq!(juntar_padrao("", "qwen"), None);
+        assert_eq!(
+            corpo_padrao("", "qwen"),
+            serde_json::json!({"provedor": null, "modelo": null})
+        );
+        let r: ModeloPadrao = serde_json::from_value(serde_json::json!({
+            "padrao": "openrouter/meta/llama-3", "provedor": "openrouter", "modelo": "meta/llama-3"
+        }))
+        .unwrap();
+        assert_eq!(r.modelo.as_deref(), Some("meta/llama-3"));
     }
 
     fn p(nome: &str, chave: Option<&str>, pronta: bool) -> Provedor {

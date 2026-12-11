@@ -37,7 +37,8 @@ pub fn classe_severidade(s: &str) -> &'static str {
         "critica" => "severity-critical",
         "alta" => "severity-high",
         "media" => "severity-medium",
-        _ => "severity-low",
+        "baixa" | "info" => "severity-low",
+        _ => "severity-unknown",
     }
 }
 
@@ -52,7 +53,12 @@ pub fn resumo_nos(nos: &Value) -> Vec<(String, String)> {
     nos.as_object()
         .map(|o| {
             o.iter()
-                .map(|(k, v)| (k.clone(), v["estado"].as_str().unwrap_or("?").to_string()))
+                .map(|(k, v)| {
+                    (
+                        k.clone(),
+                        v["estado"].as_str().unwrap_or("sem estado").to_string(),
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -281,7 +287,7 @@ fn Incidentes(incidentes: Vec<Value>) -> impl IntoView {
             <h2>{crate::t!("Incidentes", "Incidents")}</h2>
             <div class="event-list">
                 {incidentes.into_iter().map(|i| {
-                    let sev = i["severidade"].as_str().unwrap_or("media").to_string();
+                    let sev = i["severidade"].as_str().unwrap_or("sem severidade").to_string();
                     let execs = i["execucoes"].as_array().cloned().unwrap_or_default();
                     view! {
                         <div class="event-row">
@@ -410,6 +416,7 @@ mod tests {
         assert_eq!(classe_severidade("critica"), "severity-critical");
         assert_eq!(classe_severidade("alta"), "severity-high");
         assert_eq!(classe_severidade("info"), "severity-low");
+        assert_eq!(classe_severidade("urgente"), "severity-unknown");
     }
 
     #[test]

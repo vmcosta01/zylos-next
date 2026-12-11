@@ -119,11 +119,14 @@ pub struct AoVivo {
 /// O texto do cartão de espera para um `zylos.esperando_provedor`.
 pub fn texto_espera(v: &Value) -> String {
     let ate = s(v, "ate");
-    let por = match v["motivo"].as_str().unwrap_or_default() {
-        "cota_esgotada" => "a cota do provedor acabou",
-        "limite_de_taxa" => "o provedor pediu para ir mais devagar",
-        "rede" => "a rede falhou",
-        _ => "o provedor está sobrecarregado",
+    let motivo = v["motivo"].as_str().unwrap_or_default();
+    let por = match motivo {
+        "sobrecarga" => "o provedor está sobrecarregado".to_string(),
+        "cota_esgotada" => "a cota do provedor acabou".to_string(),
+        "limite_de_taxa" => "o provedor pediu para ir mais devagar".to_string(),
+        "rede" => "a rede falhou".to_string(),
+        "" => "motivo não informado".to_string(),
+        outro => format!("motivo desconhecido \"{outro}\""),
     };
     format!("Esperando o provedor até {ate}: {por}. O pedido continua sozinho.")
 }
@@ -847,6 +850,15 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motivo_da_espera_desconhecido_aparece_cru() {
+        let t = |m: Value| texto_espera(&serde_json::json!({"ate": "10:00", "motivo": m}));
+        assert!(t("sobrecarga".into()).contains("sobrecarregado"));
+        assert!(t("rede".into()).contains("a rede falhou"));
+        assert!(t("manutencao".into()).contains("motivo desconhecido \"manutencao\""));
+        assert!(t(Value::Null).contains("motivo não informado"));
+    }
 
     #[test]
     fn reconexao_espera_cada_vez_mais_ate_30_s() {

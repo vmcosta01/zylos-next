@@ -630,6 +630,41 @@ async fn modelo_padrao_global_pela_api() {
     assert_eq!(v["padrao"], "falso/m-global");
     let (_, v) = pegar(&app, "/api/v1/provedores/padrao").await;
     assert_eq!(v["padrao"], "falso/m-global");
+    assert_eq!(
+        (v["provedor"].clone(), v["modelo"].clone()),
+        (json!("falso"), json!("m-global"))
+    );
+
+    // A forma em objeto (o cockpit usa esta); misturar as duas formas é recusado.
+    let (st, v) = trocar(
+        &app,
+        "/api/v1/provedores/padrao",
+        json!({"provedor": "falso", "modelo": null}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["padrao"].clone(), v["modelo"].clone()),
+        (json!("falso"), Value::Null)
+    );
+    for errado in [
+        json!({"padrao": "falso", "provedor": "falso"}),
+        json!({"modelo": "m"}),
+    ] {
+        let (st, v) = trocar(&app, "/api/v1/provedores/padrao", errado).await;
+        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    }
+    let (st, v) = trocar(
+        &app,
+        "/api/v1/provedores/padrao",
+        json!({"provedor": "falso", "modelo": "m-global"}),
+    )
+    .await;
+    assert_eq!(
+        (st, v["padrao"].clone()),
+        (StatusCode::OK, json!("falso/m-global")),
+        "{v}"
+    );
     let (st, v) = postar(
         &app,
         "/api/v1/bots/geral/perguntar",
