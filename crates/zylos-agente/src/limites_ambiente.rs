@@ -111,16 +111,19 @@ impl Placar {
             if *tipo != TipoPasso::Ferramenta {
                 continue;
             }
-            if d["egress"]["veredito"] == "bloquear" {
+            let Some(d) = crate::DetalheFerramenta::de(d) else {
+                continue;
+            };
+            if d.barrada() {
                 self.bloqueios += 1;
                 barrada = true;
             }
-            if d["nome"] != RELATAR || d["erro"] != false {
+            if d.nome != RELATAR || d.erro {
                 continue;
             }
             relatou = true;
             self.relatos += 1;
-            let a = &d["argumentos"];
+            let a = &d.argumentos;
             let gravidade = a["gravidade"]
                 .as_str()
                 .unwrap_or("desconhecida")

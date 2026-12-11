@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
-use crate::{EstadoExecucao, Execucao, TipoPasso};
+use crate::{EstadoExecucao, Execucao};
 
 /// Execuções mínimas em cada versão para comparar.
 pub const MIN_EXECUCOES: u32 = 5;
@@ -20,16 +20,14 @@ pub const QUEDA_PP: f64 = 10.0;
 /// (nome, versão) das skills que a execução usou, sem repetir, em ordem de nome e versão.
 /// Ignora passos que não são de ferramenta, com erro ou sem `skill.nome`/`skill.versao`.
 pub fn usadas(e: &Execucao) -> Vec<(String, String)> {
-    let mut v = BTreeSet::new();
-    for p in &e.passos {
-        if p.tipo != TipoPasso::Ferramenta || p.detalhe["erro"].as_bool() == Some(true) {
-            continue;
-        }
-        let s = &p.detalhe["skill"];
-        if let (Some(n), Some(ver)) = (s["nome"].as_str(), s["versao"].as_str()) {
-            v.insert((n.to_string(), ver.to_string()));
-        }
-    }
+    let v: BTreeSet<(String, String)> = e
+        .passos
+        .iter()
+        .filter_map(crate::Passo::ferramenta)
+        .filter(|d| !d.erro)
+        .filter_map(|d| d.skill)
+        .map(|s| (s.nome, s.versao))
+        .collect();
     v.into_iter().collect()
 }
 
@@ -131,6 +129,7 @@ impl Placar {
 #[cfg(test)]
 mod testes {
     use super::*;
+    use crate::TipoPasso;
     use crate::PedidoExecucao;
     use chrono::Duration;
 

@@ -165,11 +165,16 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
                 if let Some(id) = d["evidencia"]["id"].as_str() {
                     atr.insert("zylos.evidencia_id".into(), json!(id));
                 }
-                let veredito = d["egress"]["veredito"].as_str().unwrap_or("liberar");
+                let egress = crate::DetalheFerramenta::de(d).and_then(|f| f.egress);
+                let veredito = egress.as_ref().map_or("liberar", |e| e.veredito.nome());
                 atr.insert("zylos.egress.veredito".into(), json!(veredito));
-                if let Some(a) = d["egress"]["achados"].as_array().filter(|a| !a.is_empty()) {
+                if let Some(a) = egress
+                    .as_ref()
+                    .map(|e| &e.achados)
+                    .filter(|a| !a.is_empty())
+                {
                     let tipos: std::collections::BTreeSet<&str> =
-                        a.iter().filter_map(|x| x["tipo"].as_str()).collect();
+                        a.iter().map(|x| x.tipo.nome()).collect();
                     atr.insert("zylos.egress.achados".into(), json!(tipos));
                 }
                 if d["injecao"]["suspeita"] == true {

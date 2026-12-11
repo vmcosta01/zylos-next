@@ -53,11 +53,13 @@ pub struct Evidencia {
 #[serde(tag = "veredito", rename_all = "snake_case")]
 pub enum Veredito {
     Comprovado {
+        #[serde(default)]
         motivo: String,
         #[serde(default)]
         evidencias: Vec<String>,
     },
     SemEvidencia {
+        #[serde(default)]
         motivo: String,
     },
 }

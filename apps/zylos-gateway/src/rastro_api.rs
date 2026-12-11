@@ -164,13 +164,18 @@ pub fn custos(execucoes: &[Execucao], desde: DateTime<Utc>) -> Value {
                     }
                 }
                 TipoPasso::Ferramenta => {
-                    let nome = p.detalhe["nome"].as_str().unwrap_or("desconhecida");
-                    let s = por_ferramenta.entry(nome.to_string()).or_default();
+                    let d = p
+                        .ferramenta()
+                        .unwrap_or_else(|| zylos_agente::DetalheFerramenta {
+                            nome: "desconhecida".into(),
+                            ..Default::default()
+                        });
+                    let s = por_ferramenta.entry(d.nome).or_default();
                     s.chamadas += 1;
-                    if p.detalhe["erro"].as_bool().unwrap_or(false) {
+                    if d.erro {
                         s.erros += 1;
                     }
-                    s.segundos += p.detalhe["duracao_s"].as_f64().unwrap_or(0.0);
+                    s.segundos += d.duracao_s.unwrap_or(0.0);
                 }
                 _ => {}
             }

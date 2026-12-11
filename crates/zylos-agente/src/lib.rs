@@ -3890,7 +3890,7 @@ impl Agente {
             let mut parado_filho = 0.0;
             let mut uso_ajudante = None;
             let mut passou_teste = None;
-            let mut skill_usada: Option<Value> = None;
+            let mut skill_usada: Option<SkillUsada> = None;
             let mut interface = None;
             let mut fontes = Vec::new();
             // `dados.rastro` da ferramenta vai para o passo (ex.: o print de cada ação de
@@ -3999,7 +3999,10 @@ impl Agente {
                     if c.nome.starts_with("skills.") {
                         skill_usada = s.dados.as_ref().and_then(|d| {
                             let (n, v) = (d["nome"].as_str()?, d["versao"].as_str()?);
-                            Some(json!({ "nome": n, "versao": v }))
+                            Some(SkillUsada {
+                                nome: n.into(),
+                                versao: v.into(),
+                            })
                         });
                     }
                     (s.partes, erro)
@@ -4178,18 +4181,31 @@ impl Agente {
                 partes.push(Parte::texto(t));
             }
             let resumo = resumo(&partes);
-            let mut detalhe = json!({
-                "id_chamada": c.id,
-                "nome": c.nome,
-                "argumentos": c.argumentos,
-                "erro": erro,
-                "duracao_s": duracao,
-            });
+            let decisao = decisoes
+                .remove(&c.id)
+                .unwrap_or_else(governanca::Decisao::liberar);
+            let mut detalhe = DetalheFerramenta {
+                id_chamada: c.id.clone(),
+                nome: c.nome.clone(),
+                // O rastro vai para a tela e para o OTLP: o segredo da chamada barrada não vai.
+                argumentos: if matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }) {
+                    governanca::redigir(&c.argumentos, &decisao.achados)
+                } else {
+                    c.argumentos.clone()
+                },
+                erro,
+                duracao_s: Some(duracao),
+                skill: skill_usada.filter(|_| !erro),
+                passou,
+                egress: (decisao.veredito != governanca::Veredito::Liberar
+                    || !decisao.achados.is_empty()
+                    || decisao.risco.is_some())
+                .then(|| decisao.clone()),
+                ..Default::default()
+            }
+            .json();
             if let Some(t) = erro_texto {
                 detalhe["erro_texto"] = t;
-            }
-            if let (Some(sk), false) = (skill_usada, erro) {
-                detalhe["skill"] = sk;
             }
             if let Some(r) = extra_rastro {
                 detalhe["rastro"] = r;
@@ -4227,7 +4243,6 @@ impl Agente {
                 e.fontes_lidas.extend(lidas_filha.drain(..));
             }
             if let Some(p) = passou {
-                detalhe["passou"] = Value::Bool(p);
                 if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
                 {
                     e.laco_testes.pendente = !p;
@@ -4253,19 +4268,6 @@ impl Agente {
                 if let Ok(valor) = serde_json::to_value(&leitura) {
                     detalhe["leitura"] = valor;
                 }
-            }
-            let decisao = decisoes
-                .remove(&c.id)
-                .unwrap_or_else(governanca::Decisao::liberar);
-            if decisao.veredito != governanca::Veredito::Liberar
-                || !decisao.achados.is_empty()
-                || decisao.risco.is_some()
-            {
-                if matches!(decisao.veredito, governanca::Veredito::Bloquear { .. }) {
-                    // O rastro vai para a tela e para o OTLP: o segredo não vai junto.
-                    detalhe["argumentos"] = governanca::redigir(&c.argumentos, &decisao.achados);
-                }
-                detalhe["egress"] = serde_json::to_value(&decisao).unwrap_or(Value::Null);
             }
             if let Some(a) = injecao.as_ref().filter(|a| !a.sinais.is_empty()) {
                 detalhe["injecao"] = json!({
@@ -4617,22 +4619,24 @@ impl Agente {
         let (id, bot) = (e.id.clone(), e.bot.clone());
         for f in filhos {
             e.gasto.chamadas_ferramenta += 1;
-            let mut detalhe = json!({
-                "id_chamada": f.chamada.id,
-                "nome": f.chamada.nome,
-                "argumentos": f.chamada.argumentos,
-                "erro": f.erro,
-                "duracao_s": f.duracao_s,
-                "pai": pai,
-            });
-            if f.decisao.veredito != governanca::Veredito::Liberar || !f.decisao.achados.is_empty()
-            {
-                if matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. }) {
-                    detalhe["argumentos"] =
-                        governanca::redigir(&f.chamada.argumentos, &f.decisao.achados);
-                }
-                detalhe["egress"] = serde_json::to_value(&f.decisao).unwrap_or(Value::Null);
+            let barrada = matches!(f.decisao.veredito, governanca::Veredito::Bloquear { .. });
+            let mut detalhe = DetalheFerramenta {
+                id_chamada: f.chamada.id.clone(),
+                nome: f.chamada.nome.clone(),
+                argumentos: if barrada {
+                    governanca::redigir(&f.chamada.argumentos, &f.decisao.achados)
+                } else {
+                    f.chamada.argumentos.clone()
+                },
+                erro: f.erro,
+                duracao_s: Some(f.duracao_s),
+                pai: json!(pai),
+                egress: (f.decisao.veredito != governanca::Veredito::Liberar
+                    || !f.decisao.achados.is_empty())
+                .then(|| f.decisao.clone()),
+                ..Default::default()
             }
+            .json();
             let delegou = f.chamada.nome == zylos_ferramentas::DELEGAR;
             if let Some(id) = f.dados.as_ref().and_then(|d| d["execucao_id"].as_str()) {
                 detalhe["execucao_filha"] = json!(id);
