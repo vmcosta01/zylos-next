@@ -57,28 +57,22 @@ use serde::Deserialize;
 use serde_json::json;
 use zylos_evidence_ledger::AppendRequest;
 use zylos_evolucao::cacador;
-use zylos_evolucao::curador::{self, Contadores, Regras};
+use zylos_evolucao::curador::Regras;
 use zylos_evolucao::melhorias;
 use zylos_evolucao::minerador::{self, Mineracao};
-use zylos_evolucao::pesquisador::{Buscador, Pauta, Pesquisador, ResultadoBusca, Rodada};
+use zylos_evolucao::pesquisador::{Buscador, Pesquisador, ResultadoBusca, Rodada};
 use zylos_evolucao::{
-    memoria, Conversa, ErroEvolucao, Evolucao, LivroEmMemoria, LivroEvolucao, Nivel, Pastas,
-    Politica, RegistroEvolucao, ResumoDiario, Revisor, TIPO_EVIDENCIA,
+    Conversa, ErroEvolucao, LivroEmMemoria, LivroEvolucao, Motor, Nivel, Pastas, RegistroEvolucao,
+    ResumoDiario, Revisor, TIPO_EVIDENCIA,
 };
 use zylos_prs::forja::Forja;
 
 use crate::identidade::IdentidadeAdmin;
 use crate::livro::LivroGateway;
 
-/// A evolução do gateway.
-pub struct EvolucaoGateway {
-    pub ev: Evolucao,
-    pub contadores: Mutex<Contadores>,
-    /// Pauta do pesquisador (33.6); uma tarefa mexe por vez.
-    pub pauta: tokio::sync::Mutex<Pauta>,
-    /// Quando o curador rodou pela última vez (`estado/curador.json`).
-    pub curador_rodou: Mutex<Option<DateTime<Utc>>>,
-}
+/// A evolução do gateway: a fachada da zylos-evolucao, que guarda contadores, pauta e a
+/// marca do curador.
+pub type EvolucaoGateway = Motor;
 
 /// O livro de evidências do gateway visto pela evolução.
 struct LivroDoGateway(Arc<LivroGateway>);
@@ -101,32 +95,17 @@ impl LivroEvolucao for LivroDoGateway {
     }
 }
 
-impl EvolucaoGateway {
-    /// Abre na casa dada.
-    pub fn abrir(
-        casa: &Path,
-        nivel: Nivel,
-        livro: Option<Arc<LivroGateway>>,
-    ) -> Result<Self, ErroEvolucao> {
-        let livro: Arc<dyn LivroEvolucao> = match livro {
-            Some(l) => Arc::new(LivroDoGateway(l)),
-            None => Arc::new(LivroEmMemoria::default()),
-        };
-        let pastas = Pastas::na_casa(casa);
-        let contadores = Contadores::abrir(pastas.contadores())?;
-        let pauta = Pauta::abrir(pastas.pauta())?;
-        let curador_rodou = std::fs::read_to_string(pastas.estado.join("curador.txt"))
-            .ok()
-            .and_then(|t| DateTime::parse_from_rfc3339(t.trim()).ok())
-            .map(|d| d.with_timezone(&Utc));
-        let ev = Evolucao::abrir(pastas, Politica { nivel }, livro)?;
-        Ok(Self {
-            ev,
-            contadores: Mutex::new(contadores),
-            pauta: tokio::sync::Mutex::new(pauta),
-            curador_rodou: Mutex::new(curador_rodou),
-        })
-    }
+/// Abre a evolução na casa dada, gravando no livro do gateway (ou só em memória).
+pub fn abrir(
+    casa: &Path,
+    nivel: Nivel,
+    livro: Option<Arc<LivroGateway>>,
+) -> Result<EvolucaoGateway, ErroEvolucao> {
+    let livro: Arc<dyn LivroEvolucao> = match livro {
+        Some(l) => Arc::new(LivroDoGateway(l)),
+        None => Arc::new(LivroEmMemoria::default()),
+    };
+    Motor::abrir(casa, nivel, livro)
 }
 
 /// Liga a evolução conforme `ZYLOS_EVOLUCAO`. Falha (sem `git`, pasta sem permissão) não
@@ -142,7 +121,7 @@ pub fn do_ambiente(
         _ => Nivel::Sozinho,
     };
     let casa = zylos_pensar::casa_zylos(ambiente);
-    match EvolucaoGateway::abrir(&casa, nivel, livro) {
+    match abrir(&casa, nivel, livro) {
         Ok(e) => {
             tracing::info!(nivel = ?nivel, pasta = %casa.join("conhecimento").display(), "evolução ligada");
             Some(Arc::new(e))
@@ -156,7 +135,7 @@ pub fn do_ambiente(
 
 /// O trecho de memória do tenant para o fim da mensagem de sistema.
 pub fn trecho_de_memoria(evo: &EvolucaoGateway, tenant: &str) -> Option<String> {
-    match memoria::para_prompt(evo.ev.conhecimento(), tenant) {
+    match evo.memoria_para_prompt(tenant) {
         Ok(t) => t,
         Err(e) => {
             tracing::warn!(erro = %e, "memória da evolução ilegível");
@@ -180,24 +159,11 @@ pub fn revisar_em_segundo_plano(
             cerebro,
             tarifa: Arc::new(move |p, m, e, s| precos.custo_usd(p, m, e, s)),
         };
-        match revisor
-            .revisar(&evo.ev, Some(&evo.contadores), &conversa)
-            .await
-        {
+        match evo.revisar(&revisor, &conversa).await {
             Ok(rel) => {
-                if !rel.pesquisar.is_empty() {
-                    let mut p = evo.pauta.lock().await;
-                    let origem = format!("{}#{}", conversa.bot, conversa.execucao_id);
-                    for q in &rel.pesquisar {
-                        p.anotar(q, &origem, Utc::now());
-                    }
-                    if let Err(e) = p.salvar() {
-                        tracing::warn!(erro = %e, "pauta do pesquisador não gravada");
-                    }
-                }
                 if rel.esgotou_agora {
                     tracing::warn!(
-                        teto = evo.ev.orcamento().teto_usd(),
+                        teto = evo.evolucao().orcamento().teto_usd(),
                         "evolução bateu o teto do dia e parou até amanhã"
                     );
                 }
@@ -265,34 +231,7 @@ pub async fn volta_ociosa(
     if rodando || agora - ultima < regras.ocioso_minimo {
         return None;
     }
-    let rodou = *evo.curador_rodou.lock().unwrap_or_else(|e| e.into_inner());
-    if curador::deve_rodar(agora, rodou, ultima, &regras) {
-        let plano = {
-            let g = evo.contadores.lock().unwrap_or_else(|e| e.into_inner());
-            curador::planejar(&g, evo.ev.conhecimento(), agora, &regras)
-        };
-        let (rel, mudanca) = plano;
-        if let Some(m) = mudanca {
-            match evo.ev.propor(zylos_evolucao::Acao::Arquivar, m).await {
-                Ok(zylos_evolucao::Desfecho::Aplicada { .. }) => {
-                    let mut g = evo.contadores.lock().unwrap_or_else(|e| e.into_inner());
-                    curador::marcar_arquivadas(&mut g, &rel);
-                    if let Err(e) = g.salvar() {
-                        tracing::warn!(erro = %e, "curador: contadores não gravaram");
-                    }
-                }
-                Ok(_) => {}
-                Err(e) => tracing::warn!(erro = %e, "curador falhou"),
-            }
-        }
-        *evo.curador_rodou.lock().unwrap_or_else(|e| e.into_inner()) = Some(agora);
-        if let Err(e) = std::fs::write(
-            evo.ev.pastas().estado.join("curador.txt"),
-            agora.to_rfc3339(),
-        ) {
-            // Sem a marca o curador roda de novo antes das 24 h.
-            tracing::warn!(erro = %e, "curador: marca de 24 h não gravou");
-        }
+    if let Some(rel) = evo.curar_se_preciso(agora, ultima, &regras).await {
         tracing::info!(
             paradas = rel.paradas.len(),
             arquivadas = rel.arquivadas.len(),
@@ -308,27 +247,31 @@ pub async fn volta_ociosa(
             "laço de melhoria rodou"
         );
     }
-    let mut pauta = evo.pauta.lock().await;
-    let item = pauta.proximo(agora)?;
-    let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
-        .ok()
-        .filter(|b| !b.trim().is_empty())
-        .or_else(|| item.origem.split_once('#').map(|(b, _)| b.to_string()))?;
-    let cerebro =
-        match crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot).await {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::debug!(erro = %e, bot, "pesquisador sem modelo");
-                return None;
-            }
-        };
-    let precos = st.precos.clone();
-    let p = Pesquisador {
-        cerebro,
-        tarifa: Arc::new(move |pr, m, e, s| precos.custo_usd(pr, m, e, s)),
-        buscador: Arc::new(BuscaDoGateway(st.clone())),
-    };
-    match p.rodar_uma(&evo.ev, &mut pauta, agora).await {
+    let rodada = evo
+        .pesquisar_proximo(agora, |item| async move {
+            let bot = std::env::var("ZYLOS_EVOLUCAO_BOT")
+                .ok()
+                .filter(|b| !b.trim().is_empty())
+                .or_else(|| item.origem.split_once('#').map(|(b, _)| b.to_string()))?;
+            let cerebro =
+                match crate::execucoes_api::cerebro_do_bot(st, zylos_agente::TENANT_LOCAL, &bot)
+                    .await
+                {
+                    Ok(c) => c,
+                    Err(e) => {
+                        tracing::debug!(erro = %e, bot, "pesquisador sem modelo");
+                        return None;
+                    }
+                };
+            let precos = st.precos.clone();
+            Some(Pesquisador {
+                cerebro,
+                tarifa: Arc::new(move |pr, m, e, s| precos.custo_usd(pr, m, e, s)),
+                buscador: Arc::new(BuscaDoGateway(st.clone())),
+            })
+        })
+        .await?;
+    match rodada {
         Ok(r) => Some(r),
         Err(e) => {
             tracing::warn!(erro = %e, "pesquisador falhou");
@@ -382,7 +325,7 @@ async fn aplicar_pendente(
     evo: &Arc<EvolucaoGateway>,
     alvo: &zylos_evolucao::proponente::Alvo,
 ) -> bool {
-    let arquivo = caminho_pendente(&evo.ev.pastas().estado, &alvo.skill);
+    let arquivo = caminho_pendente(&evo.evolucao().pastas().estado, &alvo.skill);
     let Ok(texto) = std::fs::read_to_string(&arquivo) else {
         return false;
     };
@@ -396,7 +339,7 @@ async fn aplicar_pendente(
         texto,
         motivo,
     );
-    match evo.ev.propor(acao, m).await {
+    match evo.evolucao().propor(acao, m).await {
         Ok(_) => {
             if let Err(e) = std::fs::remove_file(&arquivo) {
                 tracing::warn!(erro = %e, "melhoria gravada, mas o pendente não foi apagado");
@@ -452,7 +395,7 @@ fn skill_e_texto(pastas: &Pastas, nome: &str) -> Option<(bool, String)> {
 
 /// Regrava as melhorias automáticas que não puderam ser gravadas antes (custo zero).
 async fn aplicar_pendentes_auto(evo: &Arc<EvolucaoGateway>, exceto: Option<&str>) {
-    let pasta = evo.ev.pastas().estado.join("laco-pendente");
+    let pasta = evo.evolucao().pastas().estado.join("laco-pendente");
     let Ok(it) = std::fs::read_dir(&pasta) else {
         return;
     };
@@ -465,7 +408,7 @@ async fn aplicar_pendentes_auto(evo: &Arc<EvolucaoGateway>, exceto: Option<&str>
         else {
             continue;
         };
-        if let Some((propria, _)) = skill_e_texto(evo.ev.pastas(), skill) {
+        if let Some((propria, _)) = skill_e_texto(evo.evolucao().pastas(), skill) {
             let alvo = zylos_evolucao::casos_auto::alvo_auto(skill, propria, Vec::new());
             aplicar_pendente(evo, &alvo).await;
         }
@@ -479,11 +422,11 @@ async fn preparo_manual(
     alvo: zylos_evolucao::proponente::Alvo,
     agora: DateTime<Utc>,
 ) -> Result<Preparo, ()> {
-    if caminho_pendente(&evo.ev.pastas().estado, &alvo.skill).exists() {
+    if caminho_pendente(&evo.evolucao().pastas().estado, &alvo.skill).exists() {
         aplicar_pendente(evo, &alvo).await;
         return Err(());
     }
-    let marca = evo.ev.pastas().estado.join("laco-ultimo.txt");
+    let marca = evo.evolucao().pastas().estado.join("laco-ultimo.txt");
     let ultimo = std::fs::read_to_string(&marca)
         .ok()
         .and_then(|s| DateTime::parse_from_rfc3339(s.trim()).ok())
@@ -491,14 +434,14 @@ async fn preparo_manual(
     if ultimo.is_some_and(|u| agora - u < INTERVALO_LACO) {
         return Err(());
     }
-    let casos =
-        zylos_evolucao::proponente::ler_casos(&evo.ev.pastas().heldout()).map_err(|_| ())?;
+    let casos = zylos_evolucao::proponente::ler_casos(&evo.evolucao().pastas().heldout())
+        .map_err(|_| ())?;
     if casos.is_empty() {
         return Err(());
     }
     let caminho = format!("skills/{}/SKILL.md", alvo.skill);
     let atual = evo
-        .ev
+        .evolucao()
         .conhecimento()
         .ler(&caminho)
         .ok()
@@ -522,7 +465,7 @@ fn preparo_auto(evo: &Arc<EvolucaoGateway>, agora: DateTime<Utc>) -> Option<Prep
     use zylos_evolucao::falhas::RegistroFalhas;
     use zylos_evolucao::orquestrador::{escolher, EstadoOrquestrador};
 
-    let pastas = evo.ev.pastas();
+    let pastas = evo.evolucao().pastas();
     let reg = RegistroFalhas::abrir(pastas.falhas());
     let mut estado = EstadoOrquestrador::abrir(pastas.estado.join("orquestrador.json"));
     let tipo = |nome: &str| skill_e_texto(pastas, nome).map(|(p, _)| p);
@@ -593,7 +536,7 @@ pub async fn laco_ocioso(
     if std::env::var("ZYLOS_EVOLUCAO_LACO").is_ok_and(|v| v.trim() == "desligado") {
         return None;
     }
-    let manual = ler_alvo(&evo.ev.pastas().heldout()).ok().flatten();
+    let manual = ler_alvo(&evo.evolucao().pastas().heldout()).ok().flatten();
     // Regravar o que ficou pendente não custa modelo: roda nos dois modos (o pendente do alvo
     // manual é tratado em `preparo_manual`).
     aplicar_pendentes_auto(evo, manual.as_ref().map(|a| a.skill.as_str())).await;
@@ -672,7 +615,7 @@ pub async fn laco_ocioso(
         *adotado.lock().unwrap_or_else(|e| e.into_inner()) = c.texto.clone();
     };
     let hoje = zylos_evolucao::orcamento::hoje_local();
-    let rel = match rodar_laco(&evo.ev, &cfg, &prop, &av, &aval, hoje, &mut adotar).await {
+    let rel = match rodar_laco(evo.evolucao(), &cfg, &prop, &av, &aval, hoje, &mut adotar).await {
         Ok(r) => r,
         Err(e) => {
             tracing::warn!(erro = %e, "laço de melhoria falhou");
@@ -687,10 +630,10 @@ pub async fn laco_ocioso(
             rel.aceitos.len()
         );
         let (acao, m) = mudanca_da_skill(&alvo, caminho, novo.clone(), motivo);
-        if let Err(e) = evo.ev.propor(acao, m).await {
+        if let Err(e) = evo.evolucao().propor(acao, m).await {
             tracing::warn!(erro = %e, "laço não conseguiu gravar a skill; fica pendente");
             // Guarda o texto para regravar na próxima volta sem gastar com modelo de novo.
-            if let Err(e) = guardar_pendente(&evo.ev.pastas().estado, &alvo.skill, &novo) {
+            if let Err(e) = guardar_pendente(&evo.evolucao().pastas().estado, &alvo.skill, &novo) {
                 tracing::error!(erro = %e, "nem a melhoria pendente pôde ser guardada");
             }
         }
@@ -711,7 +654,7 @@ pub fn dia_a_resumir(ultimo: Option<NaiveDate>, hoje: NaiveDate) -> (Option<Naiv
 /// Resumo diário (33.7): quando o dia vira, grava `estado/resumos/<dia>.md` e, se algo mudou
 /// ou espera aprovação, manda pelo Telegram (`ZYLOS_TELEGRAM_CHATS` com ids).
 pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Option<String> {
-    let estado = evo.ev.pastas().estado.clone();
+    let estado = evo.evolucao().pastas().estado.clone();
     let marca = estado.join("resumo.txt");
     let ultimo = std::fs::read_to_string(&marca)
         .ok()
@@ -722,17 +665,19 @@ pub async fn resumo_do_dia(evo: &Arc<EvolucaoGateway>, hoje: NaiveDate) -> Optio
     }
     let dia = dia?;
     let e = Arc::clone(evo);
-    let r = tokio::task::spawn_blocking(move || ResumoDiario::montar(&e.ev, dia, &chrono::Local))
-        .await
-        .ok()?
-        .map_err(|x| tracing::warn!(erro = %x, "resumo diário falhou"))
-        .ok()?;
+    let r = tokio::task::spawn_blocking(move || {
+        ResumoDiario::montar(e.evolucao(), dia, &chrono::Local)
+    })
+    .await
+    .ok()?
+    .map_err(|x| tracing::warn!(erro = %x, "resumo diário falhou"))
+    .ok()?;
     let mut md = r.para_markdown();
     let mut avisar_mesmo_assim = false;
     if raiz_do_cacador().is_some() {
-        let linha = cacador::situacao_da_noite(evo.ev.pastas(), dia);
+        let linha = cacador::situacao_da_noite(evo.evolucao().pastas(), dia);
         avisar_mesmo_assim = linha.starts_with("FALHA")
-            || cacador::ler_relatorio(evo.ev.pastas(), dia)
+            || cacador::ler_relatorio(evo.evolucao().pastas(), dia)
                 .is_some_and(|c| c.confirmados().next().is_some());
         md.push_str(&format!("\n## Caçador de falhas\n\n{linha}\n"));
     }
@@ -761,7 +706,7 @@ pub async fn minerar_agora(
     minerador::minerar(
         &execucoes,
         &perfis,
-        evo.ev.pastas(),
+        evo.evolucao().pastas(),
         &zylos_evolucao::portao::Regras::default(),
     )
     .await
@@ -773,7 +718,7 @@ pub async fn minerar_do_dia(
     st: &crate::execucoes_api::ExecucoesState,
     hoje: NaiveDate,
 ) -> Option<Mineracao> {
-    let marca = evo.ev.pastas().estado.join("minerador.txt");
+    let marca = evo.evolucao().pastas().estado.join("minerador.txt");
     let ultimo = std::fs::read_to_string(&marca)
         .ok()
         .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
@@ -866,16 +811,16 @@ pub async fn cacar_agora(
         Err(motivo) => cacador::RelatorioCacada::sem_cacada(dia, &cfg, motivo),
         Ok((raiz, c, j)) => {
             let candidatos = cacador::crates_com_testes(&raiz);
-            let ordem = ordem_da_cacada(evo.ev.pastas(), &candidatos);
+            let ordem = ordem_da_cacada(evo.evolucao().pastas(), &candidatos);
             cacador::cacar(dia, &cfg, &raiz, &ordem, &*c, &*j, &CargoNoFundo).await
         }
     };
-    if let Err(e) = cacador::gravar_relatorio(evo.ev.pastas(), &r) {
+    if let Err(e) = cacador::gravar_relatorio(evo.evolucao().pastas(), &r) {
         tracing::warn!(erro = %e, "não gravei o relatório do caçador");
     }
     let mut propostas = 0;
     for j in r.confirmados() {
-        match cacador::gravar_proposta(evo.ev.pastas(), j) {
+        match cacador::gravar_proposta(evo.evolucao().pastas(), j) {
             Ok(_) => propostas += 1,
             Err(e) => tracing::warn!(erro = %e, "não gravei a proposta do caçador"),
         }
@@ -926,7 +871,7 @@ pub async fn cacar_da_noite(
     hoje: NaiveDate,
 ) -> Option<cacador::RelatorioCacada> {
     raiz_do_cacador()?;
-    let marca = evo.ev.pastas().estado.join("cacador.txt");
+    let marca = evo.evolucao().pastas().estado.join("cacador.txt");
     let ultimo = std::fs::read_to_string(&marca)
         .ok()
         .and_then(|t| NaiveDate::parse_from_str(t.trim(), "%Y-%m-%d").ok());
@@ -993,8 +938,10 @@ async fn resumo(
         return desligada();
     };
     let dia = q.dia.unwrap_or_else(zylos_evolucao::orcamento::hoje_local);
-    let r = tokio::task::spawn_blocking(move || ResumoDiario::montar(&evo.ev, dia, &chrono::Local))
-        .await;
+    let r = tokio::task::spawn_blocking(move || {
+        ResumoDiario::montar(evo.evolucao(), dia, &chrono::Local)
+    })
+    .await;
     match r {
         Ok(Ok(r)) => Json(json!({"resumo": r, "markdown": r.para_markdown()})).into_response(),
         Ok(Err(e)) => erro(e),
@@ -1016,7 +963,8 @@ async fn historico(
         return desligada();
     };
     let limite = q.limite.unwrap_or(50).clamp(1, 500);
-    match tokio::task::spawn_blocking(move || evo.ev.conhecimento().historico(limite)).await {
+    match tokio::task::spawn_blocking(move || evo.evolucao().conhecimento().historico(limite)).await
+    {
         Ok(Ok(v)) => Json(json!({"commits": v})).into_response(),
         Ok(Err(e)) => erro(e),
         Err(e) => erro(ErroEvolucao::Livro(e.to_string())),
@@ -1027,7 +975,7 @@ async fn propostas(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response
     let Some(evo) = st else {
         return desligada();
     };
-    match evo.ev.propostas() {
+    match evo.evolucao().propostas() {
         Ok(mut v) => {
             v.sort_by_key(|p| p.estado != zylos_evolucao::EstadoProposta::Pendente);
             Json(json!({"propostas": v})).into_response()
@@ -1044,7 +992,7 @@ async fn aprovar(
     let Some(evo) = st else {
         return desligada();
     };
-    match evo.ev.aprovar(&id, &quem.dono).await {
+    match evo.evolucao().aprovar(&id, &quem.dono).await {
         Ok(d) => Json(json!({"desfecho": d})).into_response(),
         Err(e) => erro(e),
     }
@@ -1058,7 +1006,7 @@ async fn rejeitar(
     let Some(evo) = st else {
         return desligada();
     };
-    match evo.ev.rejeitar(&id, &quem.dono) {
+    match evo.evolucao().rejeitar(&id, &quem.dono) {
         Ok(p) => Json(json!({"proposta": p})).into_response(),
         Err(e) => erro(e),
     }
@@ -1080,7 +1028,7 @@ async fn desfazer(
     };
     let p = corpo.map(|Json(p)| p).unwrap_or_default();
     let r = match p.commit {
-        Some(c) => evo.ev.desfazer(&c).await.map(|c| vec![c]),
+        Some(c) => evo.evolucao().desfazer(&c).await.map(|c| vec![c]),
         None => {
             let desde = p.desde.unwrap_or_else(|| {
                 zylos_evolucao::resumo::limites_do_dia(
@@ -1089,7 +1037,7 @@ async fn desfazer(
                 )
                 .0
             });
-            evo.ev.desfazer_automaticas(desde).await
+            evo.evolucao().desfazer_automaticas(desde).await
         }
     };
     match r {
@@ -1102,7 +1050,7 @@ async fn lacos(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Response {
     let Some(evo) = st else {
         return desligada();
     };
-    let pasta = evo.ev.pastas().lacos();
+    let pasta = evo.evolucao().pastas().lacos();
     match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::listar(&pasta)).await {
         Ok(Ok(v)) => {
             let lacos: Vec<_> = v
@@ -1140,7 +1088,7 @@ async fn descartar_laco(
     {
         return (StatusCode::BAD_REQUEST, "id de laço inválido").into_response();
     }
-    let pasta = evo.ev.pastas().lacos();
+    let pasta = evo.evolucao().pastas().lacos();
     let alvo = id.clone();
     match tokio::task::spawn_blocking(move || zylos_evolucao::retomada::encerrar(&pasta, &alvo))
         .await
@@ -1208,8 +1156,8 @@ async fn relatorio_cacador(
         return desligada();
     };
     let dia = q.dia.unwrap_or_else(zylos_evolucao::orcamento::hoje_local);
-    let linha = cacador::situacao_da_noite(evo.ev.pastas(), dia);
-    let r = cacador::ler_relatorio(evo.ev.pastas(), dia);
+    let linha = cacador::situacao_da_noite(evo.evolucao().pastas(), dia);
+    let r = cacador::ler_relatorio(evo.evolucao().pastas(), dia);
     Json(json!({"relatorio": r, "linha": linha})).into_response()
 }
 
@@ -1222,7 +1170,7 @@ async fn saude(
     let Some(evo) = st else {
         return desligada();
     };
-    match minerador::saude(evo.ev.pastas(), q.k.unwrap_or(1).clamp(1, 5)).await {
+    match minerador::saude(evo.evolucao().pastas(), q.k.unwrap_or(1).clamp(1, 5)).await {
         Ok(s) => Json(json!({"saude": s})).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
     }
@@ -1235,7 +1183,7 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
     // Uma abertura por vez: a rota e a caçada da noite podem chamar juntas.
     static TRAVA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _vez = TRAVA.lock().await;
-    let p = evo.ev.pastas();
+    let p = evo.evolucao().pastas();
     let mut b = melhorias::Backlog::ler(p)?;
     b.alimentar_do_cacador(p, Utc::now());
     b.gravar(p)?;
@@ -1304,7 +1252,7 @@ async fn melhorias_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -> Res
     let Some(evo) = st else {
         return desligada();
     };
-    match melhorias::Backlog::ler(evo.ev.pastas()) {
+    match melhorias::Backlog::ler(evo.evolucao().pastas()) {
         Ok(b) => Json(json!({"itens": b.itens})).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": e}))).into_response(),
     }
@@ -1389,7 +1337,7 @@ pub fn anotar_falhas(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
     ] {
         *t = zylos_egress::varredura::mascarar(t, &segredos).0;
     }
-    let reg = zylos_evolucao::falhas::RegistroFalhas::abrir(evo.ev.pastas().falhas());
+    let reg = zylos_evolucao::falhas::RegistroFalhas::abrir(evo.evolucao().pastas().falhas());
     if let Err(x) = reg.anotar(&skill, &falha) {
         tracing::warn!(erro = %x, skill, "falha da skill não anotada");
     }
@@ -1398,21 +1346,7 @@ pub fn anotar_falhas(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
 /// O curador conta cada `skills.ler` (vista e uso) e `skills.copiar` (uso) que o agente chamou.
 /// Chamada uma vez por execução, quando ela para (termina ou espera alguém).
 pub fn contar_usos(evo: &EvolucaoGateway, e: &zylos_agente::tipos::Execucao) {
-    let chamadas = skills_chamadas(e);
-    if chamadas.is_empty() {
-        return;
-    }
-    let mut g = evo.contadores.lock().unwrap_or_else(|x| x.into_inner());
-    for (leu, n) in &chamadas {
-        // Ler a skill é vê-la e segui-la; copiar é usá-la noutro lugar.
-        if *leu {
-            g.vista(n, e.atualizada_em);
-        }
-        g.uso(n, e.atualizada_em);
-    }
-    if let Err(x) = g.salvar() {
-        tracing::warn!(erro = %x, "contadores das skills não gravados");
-    }
+    evo.contar_usos(&skills_chamadas(e), e.atualizada_em);
 }
 
 /// A conversa de uma execução terminada, para o revisor.
@@ -1473,8 +1407,8 @@ mod testes_pendente {
     #[test]
     fn anota_falha_so_do_tenant_local_e_de_skill_valida() {
         let casa = tempfile::tempdir().expect("tempdir");
-        let evo = EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).expect("evo");
-        let reg = zylos_evolucao::falhas::RegistroFalhas::abrir(evo.ev.pastas().falhas());
+        let evo = abrir(casa.path(), Nivel::Sozinho, None).expect("evo");
+        let reg = zylos_evolucao::falhas::RegistroFalhas::abrir(evo.evolucao().pastas().falhas());
         anotar_falhas(
             &evo,
             &exec_com_skill("outro", "está errado, é semana que vem"),

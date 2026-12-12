@@ -132,7 +132,7 @@ impl Modelo for ModeloGateway {
             .custo_usd(&provedor, &modelo, entrada, SAIDA_MAXIMA)
             .unwrap_or(CUSTO_SEM_PRECO_USD);
         let hoje = zylos_evolucao::orcamento::hoje_local();
-        let orc = self.evo.ev.orcamento();
+        let orc = self.evo.evolucao().orcamento();
         let reserva = orc
             .reservar(estimativa, hoje)
             .map_err(|e| format!("teto diário da evolução: {e}"))?;
