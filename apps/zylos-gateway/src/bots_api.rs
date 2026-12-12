@@ -255,7 +255,10 @@ pub fn create_bots_router_with_precos(
             post(crate::modelo_local_api::post_acordar),
         )
         // F37.3: ver e aprovar ganchos pelo cockpit (só dono/admin da instalação).
-        .route("/ganchos", get(crate::ganchos_api::get_ganchos))
+        .route(
+            zylos_contrato::gateway::rotas::GANCHOS,
+            get(crate::ganchos_api::get_ganchos),
+        )
         // F37.11: comandos com barra do usuário e do bot.
         .route("/comandos", get(crate::comandos_api::get_comandos))
         // F37.14: processos em segundo plano das execuções.

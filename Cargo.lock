@@ -16945,6 +16945,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "zylos-contrato",
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-ganchos",
@@ -17239,6 +17240,7 @@ dependencies = [
  "tracing",
  "uuid",
  "xcap",
+ "zylos-contrato",
 ]
 
 [[package]]
@@ -17267,6 +17269,7 @@ dependencies = [
  "tracing-subscriber",
  "windows-service",
  "windows-sys 0.59.0",
+ "zylos-contrato",
 ]
 
 [[package]]

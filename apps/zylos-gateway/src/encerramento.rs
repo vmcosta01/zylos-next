@@ -91,8 +91,8 @@ async fn backup(_quem: crate::identidade::Identidade) -> impl IntoResponse {
 /// `POST /sistema/encerrar` e `POST /sistema/backup` (aninhar em `/api/v1`).
 pub fn rotas() -> Router {
     Router::new()
-        .route("/sistema/encerrar", post(encerrar))
-        .route("/sistema/backup", post(backup))
+        .route(zylos_contrato::gateway::rotas::ENCERRAR, post(encerrar))
+        .route(zylos_contrato::gateway::rotas::BACKUP, post(backup))
         .route_layer(axum::middleware::from_fn(
             crate::identidade::so_admin_da_instalacao,
         ))
