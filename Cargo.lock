@@ -17060,11 +17060,13 @@ dependencies = [
 name = "zylos-avaliacao"
 version = "1.0.0"
 dependencies = [
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "zylos-agente",
+ "zylos-pensar",
 ]
 
 [[package]]
@@ -17463,6 +17465,7 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "zylos-agente",
+ "zylos-avaliacao",
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
