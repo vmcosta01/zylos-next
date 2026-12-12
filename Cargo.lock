@@ -17169,6 +17169,7 @@ dependencies = [
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
+ "zylos-migracoes",
  "zylos-mods",
  "zylos-pensar",
  "zylos-prs",

@@ -99,7 +99,76 @@ pub fn formatar(v: &Value) -> String {
     s
 }
 
-pub async fn doutor(json: bool) -> anyhow::Result<()> {
+/// F57.2: confere cada banco do zylos e, com `curar`, conserta. Devolve o JSON da seção.
+fn bancos(curar: bool) -> Value {
+    use zylos_migracoes::saude::{self, Cura, Estado};
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    let carimbo = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+    let mut v = serde_json::Map::new();
+    if curar {
+        match saude::guardar_orfaos(&casa, &carimbo) {
+            Ok(movidos) if !movidos.is_empty() => {
+                v.insert("orfaos_guardados".into(), movidos.len().into());
+            }
+            Ok(_) => {}
+            Err(e) => {
+                v.insert("erro_orfaos".into(), e.to_string().into());
+            }
+        }
+    }
+    let mut lista = Vec::new();
+    for banco in saude::bancos(&casa) {
+        let estado = match saude::conferir(&banco) {
+            Estado::Ok => "ok".to_string(),
+            Estado::Corrompido(l) => format!("com defeito: {}", l.join("; ")),
+            Estado::Ilegivel(e) => format!("ilegível: {e}"),
+        };
+        let mut item = serde_json::json!({"banco": banco.display().to_string(), "estado": estado});
+        if curar && estado != "ok" {
+            item["cura"] = match saude::curar(&banco, &carimbo) {
+                Ok(Cura::Nada) => "nada a fazer".into(),
+                Ok(Cura::Copiado { backup }) => {
+                    format!("curado; original em {}", backup.display()).into()
+                }
+                Ok(Cura::Recriar { backup }) => format!(
+                    "não deu para copiar; original em {} e o zylos recria vazio",
+                    backup.display()
+                )
+                .into(),
+                Ok(Cura::EmUso) => "em uso: feche o zylos e rode de novo".into(),
+                Err(e) => format!("falhou: {e}").into(),
+            };
+        }
+        lista.push(item);
+    }
+    v.insert("bancos".into(), lista.into());
+    Value::Object(v)
+}
+
+fn formatar_bancos(v: &Value) -> String {
+    let mut s = String::from("\nBancos do zylos\n");
+    for b in v["bancos"].as_array().into_iter().flatten() {
+        let estado = b["estado"].as_str().unwrap_or("?");
+        let marca = if estado == "ok" { "ok" } else { "!!" };
+        s.push_str(&format!(
+            "  [{marca}] {}: {estado}\n",
+            b["banco"].as_str().unwrap_or("?")
+        ));
+        if let Some(c) = b["cura"].as_str() {
+            s.push_str(&format!("       cura: {c}\n"));
+        } else if estado != "ok" {
+            s.push_str("       rode: zylos-cli doutor --curar (com o zylos fechado)\n");
+        }
+    }
+    if let Some(n) = v["orfaos_guardados"].as_u64() {
+        s.push_str(&format!(
+            "  {n} arquivos -wal/-shm sem banco guardados em orfao-<data>\n"
+        ));
+    }
+    s
+}
+
+pub async fn doutor(json: bool, curar: bool) -> anyhow::Result<()> {
     let mut v = codigo::diagnostico(&opcoes()).await;
     let ambiente = |n: &str| std::env::var(n).ok();
     let agentes =
@@ -114,12 +183,14 @@ pub async fn doutor(json: bool) -> anyhow::Result<()> {
         let ffmpeg = verificar_programa("ffmpeg");
         let ffprobe = verificar_programa("ffprobe");
         mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
+        mapa.insert("saude_bancos".into(), bancos(curar));
         println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
         let ffmpeg = verificar_programa("ffmpeg");
         let ffprobe = verificar_programa("ffprobe");
         print!("{}", formatar(&v));
         print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
+        print!("{}", formatar_bancos(&bancos(curar)));
     }
     Ok(())
 }

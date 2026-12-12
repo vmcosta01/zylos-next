@@ -216,8 +216,14 @@ enum Commands {
         #[command(subcommand)]
         action: ModelosAcao,
     },
-    /// Diagnóstico desta máquina: executores de código e agentes de código externos
-    Doutor,
+    /// Diagnóstico desta máquina: executores de código, agentes de código externos e a
+    /// integridade dos bancos do zylos
+    Doutor {
+        /// Cura os bancos com defeito (copia, refaz índices e troca, guardando o original) e
+        /// guarda os `-wal`/`-shm` sem banco numa pasta `orfao-<data>`. Feche o zylos antes.
+        #[arg(long)]
+        curar: bool,
+    },
     /// Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains,
     /// Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
     Acp {
@@ -356,7 +362,7 @@ fn precisa_gateway(c: &Commands) -> bool {
         c,
         Commands::Login
             | Commands::Logout
-            | Commands::Doutor
+            | Commands::Doutor { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
@@ -600,7 +606,7 @@ async fn main() -> Result<()> {
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
-        Commands::Doutor => doutor::doutor(cli.format == "json").await?,
+        Commands::Doutor { curar } => doutor::doutor(cli.format == "json", curar).await?,
         Commands::Acp { bot } => acp::acp(&gateway_url, &bot).await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
         Commands::Execucao { acao } => execucao::rodar(acao, cli.format == "json")?,
@@ -618,7 +624,7 @@ mod testes_gateway {
     fn comandos_locais_nao_precisam_de_gateway() {
         assert!(!precisa_gateway(&Commands::Login));
         assert!(!precisa_gateway(&Commands::Logout));
-        assert!(!precisa_gateway(&Commands::Doutor));
+        assert!(!precisa_gateway(&Commands::Doutor { curar: false }));
         assert!(!precisa_gateway(&Commands::Sandbox {
             action: doutor::SandboxAcao::BaixarRuntimes
         }));
