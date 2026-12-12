@@ -583,7 +583,7 @@ fn partir_recuado(b: &str, max: usize) -> Vec<String> {
     let tamanho = |v: &[&str]| v.iter().map(|l| l.chars().count() + 1).sum::<usize>();
     for l in linhas {
         let r = recuo(l);
-        let cabe = tamanho(&pais_da_parte) + tamanho(&atual) + l.chars().count() + 1 <= max;
+        let cabe = tamanho(&pais_da_parte) + tamanho(&atual) + l.chars().count() < max;
         if !atual.is_empty() && !cabe {
             out.push(
                 [pais_da_parte.as_slice(), atual.as_slice()]
