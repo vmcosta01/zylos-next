@@ -26,6 +26,8 @@ axum = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 zylos-egress = { workspace = true }
 zylos-sandbox = { workspace = true }
+zylos-browser = { workspace = true }
+anyhow = { workspace = true }
 
 [[example]]
 name = "01_pergunta_simples"
@@ -116,3 +118,7 @@ path = "19_dobras_turnos.rs"
 [[example]]
 name = "20_proxy_saida"
 path = "20_proxy_saida.rs"
+
+[[example]]
+name = "21_conector_site_real"
+path = "21_conector_site_real.rs"
