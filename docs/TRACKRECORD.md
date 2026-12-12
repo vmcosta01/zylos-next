@@ -107,7 +107,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 3 | 14 | 🟡 | #253 (plano), #257 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
 | F56 Ideias da rodada de 40 repositórios | 17 | 4 | 0 | 13 | 🟡 | #265 (plano), #266 |
-| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 0 | 0 | 16 | ⬜ | #PR (plano) |
+| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 0 | 0 | 16 | ⬜ | #272 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
 | **Total** | **720** | **259** | **181** | **275** | | |
 
@@ -1221,7 +1221,7 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 ### F57 — context-mode por completo
 
-Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seção F57 (#PR). Análise: `docs/reverse-engineering/context-mode-completo-2026-12-12.md`.
+Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seção F57 (#272). Análise: `docs/reverse-engineering/context-mode-completo-2026-12-12.md`.
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
@@ -3377,7 +3377,7 @@ Escrita por GPTAstra (GhostCLI), simplificador GPTAstra e revisão Opus 5.5 (Gho
 - ✅ **56.10 avisos só fora do cockpit.** Gateway `presenca.rs` (`POST /api/v1/presenca`, ausente após 90 s sem sinal, liberador a cada 5 s, até 200 guardados, `ZYLOS_AVISOS_PRESENCA=desligado`), `canais_api::avisar`/`avisar_pr` passam por ela; cockpit `presenca.rs` manda o sinal a cada 30 s com a aba visível e com foco e na hora em que sai. Testes: `-p zylos-gateway --lib presenca` (inclui o aceite: 5 min no cockpit sem aviso, 10 guardados saem em ≤ 10 s ao sair), `-p zylos-cockpit --lib presenca`.
 - 🟡 Pendente: aceite com modelo real no PC (rodada de aceite 2) e conferir o peso do WASM do cockpit no CI (mudança de poucas linhas).
 
-### 2026-12-12 — F57 (context-mode por completo): análise e plano aprovados (PR #PR)
+### 2026-12-12 — F57 (context-mode por completo): análise e plano aprovados (PR #272)
 - ✅ Lido além do que a F44 cobriu: 27 ADRs, especificação, 19 documentos de módulo, doutor e operação, processo de issues e release, medições e 33 commits desde 09/12. 6 pacotes lidos pelo GLM-5.3 (GhostCLI, conversa nova cada), achados conferidos no código do context-mode e no master 0cea186, revisão Opus 5.5 (2 itens fundidos em itens existentes, 2 cortados).
 - ✅ 2026-12-12 08:22Z: Victor aprovou os 16 itens; F57 adicionada ao fim do PLANO-100 e ao TRACKRECORD (total 720, 275 ⬜).
 - Conflito esperado no fim de `docs/PLANO-100.md` e `docs/TRACKRECORD.md` com outros PRs de plano: manter as fases em ordem numérica e recalcular o total.
