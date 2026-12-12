@@ -365,6 +365,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         teto_dia_usd: 2.0,
         checks_de_teste: vec!["test".into()],
         arquivos_carimbo: vec![],
+        carimbar_no_merge: true,
         simular: false,
         revisor: None,
     };
@@ -438,6 +439,8 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
     // (54.12): a nova tentativa só com ele falha de novo, o prefixo [6] já fica vermelho e o
     // resto [7, 8, 9] passa em cima do lote 1.
     assert_eq!(r.testes, 5);
+    // 54.11: depois do lote, o PR de carimbo põe uma linha de cada PR no CHANGELOG.
+    assert!(r.carimbo.is_some(), "{:?}", r.erros);
     // O 6 recebeu o motivo e o 10 gerou aviso pedindo sim.
     assert!(forja
         .comentarios
@@ -667,6 +670,7 @@ async fn revisor_bloqueia_e_libera() {
         teto_dia_usd: 2.0,
         checks_de_teste: vec!["test".into()],
         arquivos_carimbo: vec![],
+        carimbar_no_merge: false,
         simular: false,
         revisor: None,
     };

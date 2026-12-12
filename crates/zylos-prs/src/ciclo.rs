@@ -22,6 +22,12 @@ pub trait Repositorio: Bancada {
     fn reverter(&self, sha: &str, numero: u64) -> Result<String, ErroGit>;
     /// Trechos em conflito entre o master e o PR (vazio se não conflitam).
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit>;
+    /// 54.11: publica o ramo de carimbo dos PRs que entraram (número, título). `Ok(None)`
+    /// quando não há nada a carimbar.
+    fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+        let _ = prs;
+        Ok(None)
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -33,6 +39,9 @@ impl Repositorio for GitLocal {
     }
     fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         GitLocal::trechos_conflito(self, pr)
+    }
+    fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+        GitLocal::carimbar(self, prs)
     }
 }
 
@@ -131,10 +140,17 @@ pub struct Config {
     /// Item que termina em `/` vale para a pasta inteira.
     #[serde(default = "padrao_carimbo")]
     pub arquivos_carimbo: Vec<String>,
+    /// 54.11: depois de cada lote, abrir o PR de carimbo (TRACKRECORD + CHANGELOG).
+    #[serde(default = "padrao_sim")]
+    pub carimbar_no_merge: bool,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
     vec!["test".into(), "teste".into()]
+}
+
+fn padrao_sim() -> bool {
+    true
 }
 
 fn padrao_carimbo() -> Vec<String> {
@@ -232,6 +248,14 @@ pub struct Relatorio {
     /// Testes que falharam e passaram na única nova tentativa desta rodada (54.12).
     #[serde(default)]
     pub instaveis: Vec<String>,
+    /// Número do PR de carimbo aberto depois do lote (54.11).
+    #[serde(default)]
+    pub carimbo: Option<u64>,
+    /// 54.12: o pior teste instável do registro, quando foi avisado nesta rodada (uma vez por
+    /// dia), com quantas vezes falhou e passou na nova tentativa. O gateway leva para a lista
+    /// de melhorias da trilha D.
+    #[serde(default)]
+    pub pior_instavel: Option<(String, u32)>,
 }
 
 impl Relatorio {
@@ -281,6 +305,11 @@ impl Relatorio {
         for (orig, rev) in &self.reversoes {
             l.push(format!(
                 "O master ficou vermelho depois do #{orig}; abri a reversão #{rev}."
+            ));
+        }
+        if let Some(n) = self.carimbo {
+            l.push(format!(
+                "Abri o PR de carimbo #{n} (registro e CHANGELOG do lote)."
             ));
         }
         if !self.instaveis.is_empty() {
@@ -737,7 +766,7 @@ async fn rodar_dentro(
     for t in &saida.instaveis {
         *estado.instaveis.entry(t.clone()).or_default() += 1;
     }
-    avisar_pior_instavel(avisos, estado, cfg, agora).await;
+    r.pior_instavel = avisar_pior_instavel(avisos, estado, cfg, agora).await;
     r.adiados = saida.adiados.iter().map(|p| p.numero).collect();
 
     for (pr, motivo) in &saida.culpados {
@@ -864,6 +893,9 @@ async fn rodar_dentro(
         }
     }
 
+    if cfg.carimbar_no_merge {
+        abrir_carimbo(forja, &*repo, &saida.aprovados, &mut r).await;
+    }
     if !r.mesclados.is_empty() {
         let texto = r.texto();
         avisos.avisar(&Aviso::texto(texto)).await;
@@ -911,24 +943,65 @@ async fn zero_run(
     None
 }
 
+/// 54.11: abre o PR de carimbo dos PRs que entraram nesta rodada (menos os próprios carimbos).
+async fn abrir_carimbo(
+    forja: &dyn Forja,
+    repo: &dyn Repositorio,
+    aprovados: &[Pr],
+    r: &mut Relatorio,
+) {
+    let prs: Vec<(u64, String)> = aprovados
+        .iter()
+        .filter(|p| r.mesclados.contains(&p.numero) && !crate::carimbo::e_carimbo(&p.ramo))
+        .map(|p| (p.numero, p.titulo.clone()))
+        .collect();
+    if prs.is_empty() {
+        return;
+    }
+    let ramo = match repo.carimbar(&prs) {
+        Ok(Some(ramo)) => ramo,
+        Ok(None) => return,
+        Err(e) => {
+            r.erros.push(format!("não publiquei o carimbo: {e}"));
+            return;
+        }
+    };
+    let numeros: Vec<u64> = prs.iter().map(|p| p.0).collect();
+    let corpo = format!(
+        "Carimbo da fila (54.11): junta no fim do `docs/TRACKRECORD.md` os registros de `docs/trackrecord.d/` dos PRs {} e põe uma linha para cada um na seção \"Não lançado\" do `CHANGELOG.md`. Só mexe nesses arquivos.",
+        numeros.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ")
+    );
+    match forja
+        .abrir_pr(&ramo, &crate::carimbo::titulo(&numeros), &corpo, false)
+        .await
+    {
+        Ok(n) => r.carimbo = Some(n),
+        Err(e) => r.erros.push(format!("não abri o PR de carimbo: {e}")),
+    }
+}
+
 /// 54.12: uma vez por dia, avisa o teste mais instável do registro, para alguém corrigir a
 /// causa em vez de contar com a nova tentativa para sempre.
-async fn avisar_pior_instavel(avisos: &dyn Avisos, estado: &mut Estado, cfg: &Config, agora: &str) {
-    let Some((nome, vezes)) = estado
+async fn avisar_pior_instavel(
+    avisos: &dyn Avisos,
+    estado: &mut Estado,
+    cfg: &Config,
+    agora: &str,
+) -> Option<(String, u32)> {
+    let (nome, vezes) = estado
         .instaveis
         .iter()
         .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
-        .map(|(n, v)| (n.clone(), *v))
-    else {
-        return;
-    };
-    if estado.avisar_uma_vez(format!("instaveis:{}", dia(agora))) && !cfg.simular {
-        avisos
-            .avisar(&Aviso::texto(format!(
-                "Teste mais instável da fila: {nome} (falhou e passou na nova tentativa {vezes} vez(es)). Vale corrigir a causa: a fila só dá uma nova tentativa."
-            )))
-            .await;
+        .map(|(n, v)| (n.clone(), *v))?;
+    if !estado.avisar_uma_vez(format!("instaveis:{}", dia(agora))) || cfg.simular {
+        return None;
     }
+    avisos
+        .avisar(&Aviso::texto(format!(
+            "Teste mais instável da fila: {nome} (falhou e passou na nova tentativa {vezes} vez(es)). Vale corrigir a causa: a fila só dá uma nova tentativa."
+        )))
+        .await;
+    Some((nome, vezes))
 }
 
 /// Regra da árvore (54.11): o PR tinha um commit verde e o commit novo, feito em cima dele, só
@@ -1163,6 +1236,7 @@ mod tests {
             revisor: None,
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
+            carimbar_no_merge: false,
         }
     }
 
@@ -1463,6 +1537,7 @@ mod testes_trem {
             revisor: None,
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
+            carimbar_no_merge: false,
         }
     }
 
