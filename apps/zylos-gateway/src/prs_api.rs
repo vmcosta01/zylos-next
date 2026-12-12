@@ -162,7 +162,8 @@ async fn rodada(g: &PrsGateway, simular: bool) -> Result<Relatorio, String> {
             // 54.12: o pior teste instável do dia vira pedido de conserto na trilha D.
             if let Some((nome, vezes)) = r.pior_instavel.clone().filter(|(_, v)| *v >= 2) {
                 if let Err(e) = anotar_instavel(&nome, vezes) {
-                    r.erros.push(format!("não anotei o teste instável {nome}: {e}"));
+                    r.erros
+                        .push(format!("não anotei o teste instável {nome}: {e}"));
                 }
             }
         }
@@ -178,7 +179,11 @@ fn anotar_instavel(nome: &str, vezes: u32) -> Result<(), String> {
     use zylos_evolucao::melhorias;
     let p = zylos_evolucao::Pastas::na_casa(&zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
     let mut b = melhorias::Backlog::ler(&p)?;
-    if b.adicionar(melhorias::de_teste_instavel(nome, vezes, chrono::Utc::now())) {
+    if b.adicionar(melhorias::de_teste_instavel(
+        nome,
+        vezes,
+        chrono::Utc::now(),
+    )) {
         b.gravar(&p)?;
     }
     Ok(())
