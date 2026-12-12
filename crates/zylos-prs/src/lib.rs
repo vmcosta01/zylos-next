@@ -25,6 +25,7 @@ pub mod forja;
 pub mod git;
 pub mod licoes;
 pub mod modelo;
+pub mod olhar;
 pub mod regras;
 pub mod revisao;
 pub mod revisor;

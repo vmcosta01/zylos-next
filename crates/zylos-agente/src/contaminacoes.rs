@@ -245,7 +245,9 @@ mod testes {
             move |n: &str| (n == nome).then(|| valor.to_string())
         };
         assert!(Ambiente::do_processo(&com("ZYLOS_CODIGO_EXECUTORES", "docker, WSL")).sem_sandbox);
-        assert!(!Ambiente::do_processo(&com("ZYLOS_CODIGO_EXECUTORES", "docker,nativo")).sem_sandbox);
+        assert!(
+            !Ambiente::do_processo(&com("ZYLOS_CODIGO_EXECUTORES", "docker,nativo")).sem_sandbox
+        );
         assert!(Ambiente::do_processo(&com("ZYLOS_WEB_PERMITIR_PRIVADOS", "1")).rede_liberada);
         assert!(!Ambiente::do_processo(&com("ZYLOS_WEB_PERMITIR_PRIVADOS", "0")).rede_liberada);
         assert_eq!(Ambiente::do_processo(&|_| None), Ambiente::default());

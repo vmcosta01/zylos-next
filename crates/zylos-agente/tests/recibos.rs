@@ -423,7 +423,10 @@ async fn contaminacoes_ligadas_entram_no_recibo_e_tiram_o_selo_verde() {
         }
     };
     let limpo = roda(SecaoAprovacao::default(), Ambiente::default()).await;
-    assert!(limpo.contaminacoes.is_empty() && limpo.selo_verde(), "{limpo:?}");
+    assert!(
+        limpo.contaminacoes.is_empty() && limpo.selo_verde(),
+        "{limpo:?}"
+    );
     let ambiente = Ambiente {
         sem_sandbox: true,
         rede_liberada: true,
