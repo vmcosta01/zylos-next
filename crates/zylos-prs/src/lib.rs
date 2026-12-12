@@ -11,6 +11,8 @@
 //! - [`git`]: clone dedicado e worktree da fila; nunca força push.
 //! - [`forja`]: GitHub (REST) atrás de um trait.
 //! - [`ciclo`]: a rodada completa que o daemon chama.
+//! - [`pedido`] e [`quem_pode`]: a porta do GitHub (F43): texto citado não pede nada e só
+//!   quem está na lista do lugar gera tarefa.
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 pub mod arquivo;
@@ -25,6 +27,8 @@ pub mod forja;
 pub mod git;
 pub mod licoes;
 pub mod modelo;
+pub mod pedido;
+pub mod quem_pode;
 pub mod regras;
 pub mod revisao;
 pub mod revisor;

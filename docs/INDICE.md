@@ -438,6 +438,7 @@ Documentação de referência de cada área do produto.
 - [F39: os 7 itens urgentes (P0)](f39-urgentes.md) · `docs/f39-urgentes.md`
 - [Referência das ferramentas](ferramentas.md) · `docs/ferramentas.md`
 - [Fila de PRs do zylos (37.1)](fila-de-prs.md) · `docs/fila-de-prs.md`
+- [Porta do GitHub: pedidos por issue/PR, quem pode pedir, vaga da pessoa (F43)](porta-github.md) · `docs/porta-github.md`
 - [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
 - [Ganchos: regras que rodam sozinhas no laço do agente (F37.3)](ganchos.md) · `docs/ganchos.md`
 - [Grafos (F25.1c)](grafos.md) · `docs/grafos.md`
