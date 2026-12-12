@@ -95,6 +95,11 @@ fn cobre(item: &str, arquivo: &str) -> bool {
 pub fn conferir(corpo: &str, mudados: &[String], exigir_bloco: bool) -> Vec<String> {
     let superficie: Vec<&String> = mudados.iter().filter(|m| e_superficie(m)).collect();
     let Some(bloco) = ler(corpo) else {
+        if corpo.contains(INICIO) {
+            return vec![format!(
+                "o bloco \"o que olhar\" abre mas não fecha (falta {FIM})"
+            )];
+        }
         if exigir_bloco || !superficie.is_empty() {
             return vec![format!(
                 "falta o bloco \"o que o Victor precisa olhar\" ({INICIO})"
@@ -193,6 +198,9 @@ mod testes {
         let p = conferir("só um PR", &v(&["AGENTS.md"]), false);
         assert_eq!(p.len(), 1);
         assert!(p[0].contains("falta o bloco"), "{p:?}");
+        let aberto = format!("{INICIO}\n- `AGENTS.md`: muda a regra de revisão");
+        let p = conferir(&aberto, &["AGENTS.md".to_string()], false);
+        assert!(p[0].contains("não fecha"), "{p:?}");
         let p = conferir(
             &bloco("- `deny.toml`: libera uma licença nova"),
             &v(&["AGENTS.md", "deny.toml"]),

@@ -98,12 +98,10 @@ pub fn da_execucao(
             Contaminacao::RevisorMesmoModelo,
         ),
     ];
-    let mut lista = vec![];
-    for (ligada, c) in ligadas {
-        if ligada {
-            lista.push(c);
-        }
-    }
+    let mut lista: Vec<_> = ligadas
+        .into_iter()
+        .filter_map(|(ligada, c)| ligada.then_some(c))
+        .collect();
     lista.sort();
     lista
 }
