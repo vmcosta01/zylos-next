@@ -633,7 +633,11 @@ impl Ferramenta for Executar {
             (ErroExecucao::Indisponivel { .. }, Some(_)) => ErroFerramenta::falhou(format!(
                 "{e}; rede pelo proxy de saída só existe no sandbox nativo do Linux (kernel 6.7+)"
             )),
-            _ => erro_ferramenta(e),
+            _ => match &registros {
+                // O log da rede explica muitas falhas (um 403 de host fora da lista).
+                Some(regs) => ErroFerramenta::falhou(format!("{e}{}", rede::resumo(regs))),
+                None => erro_ferramenta(e),
+            },
         })?;
         let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
         let mut texto = texto_resultado(&r, &arts);
