@@ -17472,12 +17472,14 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "zylos-agente",
+ "zylos-egress",
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-gateway",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-sandbox",
 ]
 
 [[package]]
