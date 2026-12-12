@@ -5172,7 +5172,8 @@ impl Agente {
                     let mut inteiro: Vec<&str> = Vec::new();
                     for p in partes.iter() {
                         if let Parte::Texto { texto } = p {
-                            textos.push(texto.chars().take(4_000).collect());
+                            // Corta na linha inteira e avisa: o resumo literal copia este texto (57.7).
+                            textos.push(cortar_resumo(texto, 4_000));
                             inteiro.push(texto);
                         }
                     }
