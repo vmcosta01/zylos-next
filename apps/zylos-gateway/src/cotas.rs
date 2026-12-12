@@ -180,7 +180,7 @@ pub fn uso(st: &ExecucoesState, tenant: &str) -> Uso {
     u
 }
 
-/// Que vaga a execução ocupa (43.7): a pessoa tem uma vaga a mais que o trabalho automático.
+/// Que vaga a execução ocupa (43.7): o trabalho automático deixa a última vaga da cota para a pessoa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Vaga {
     /// Pedido de uma pessoa (chat, API, coordenador respondendo).
@@ -195,16 +195,19 @@ pub enum Vaga {
 /// sem teto do tenant; `Err`: o motivo.
 pub fn conferir(cota: Cota, uso: Uso, subagente: bool, vaga: Vaga) -> Result<Option<f64>, String> {
     if let Some(m) = cota.max_simultaneas {
-        if !subagente && vaga == Vaga::Automatica && uso.simultaneas >= m {
+        // O automático deixa a última vaga livre para a pessoa (com cota 1 não há o que reservar).
+        let limite = match vaga {
+            Vaga::Pessoa => m,
+            Vaga::Automatica => m.saturating_sub(1).max(1),
+        };
+        if !subagente && uso.simultaneas >= limite {
+            let reserva = if limite < m {
+                "; a última vaga fica para pedido de pessoa"
+            } else {
+                ""
+            };
             return Err(format!(
-                "o tenant já tem {} execuções rodando (cota: {m}); o trabalho automático espera \
-                 vaga, a que sobra é só para pedido de pessoa",
-                uso.simultaneas
-            ));
-        }
-        if !subagente && uso.simultaneas >= m.saturating_add(1) {
-            return Err(format!(
-                "o tenant já tem {} execuções rodando (cota: {m}, mais uma vaga para pessoa)",
+                "o tenant já tem {} execuções rodando (cota: {m}){reserva}",
                 uso.simultaneas
             ));
         }
@@ -279,11 +282,23 @@ mod tests {
             custo_hoje_usd: c,
         };
         let (p, a) = (Vaga::Pessoa, Vaga::Automatica);
-        assert_eq!(conferir(cota, u(1, 0.25), false, a), Ok(Some(0.75)));
-        // 43.7: com as 2 vagas ocupadas, o automático espera e a pessoa ainda começa.
-        assert!(conferir(cota, u(2, 0.0), false, a).is_err());
-        assert_eq!(conferir(cota, u(2, 0.0), false, p), Ok(Some(1.0)));
-        assert!(conferir(cota, u(3, 0.0), false, p).is_err());
+        assert_eq!(conferir(cota, u(0, 0.25), false, a), Ok(Some(0.75)));
+        // 43.7: com 1 das 2 vagas ocupada, o automático espera e a pessoa ainda começa.
+        assert!(conferir(cota, u(1, 0.0), false, a).is_err());
+        assert_eq!(conferir(cota, u(1, 0.0), false, p), Ok(Some(1.0)));
+        assert!(
+            conferir(cota, u(2, 0.0), false, p).is_err(),
+            "a cota vale para todos"
+        );
+        let uma = Cota {
+            max_simultaneas: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(
+            conferir(uma, u(0, 0.0), false, a),
+            Ok(None),
+            "cota 1 não reserva"
+        );
         assert_eq!(
             conferir(cota, u(3, 0.0), true, a),
             Ok(Some(1.0)),

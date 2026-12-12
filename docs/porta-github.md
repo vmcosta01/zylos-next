@@ -59,9 +59,9 @@ próprio (e só `https://`).
 ## Vaga da pessoa (43.7)
 
 Com `max_simultaneas` na cota do tenant, o trabalho automático (conversas abertas pelo
-coordenador, avaliação, pedidos da porta) só começa até a cota; pedido de pessoa (chat, API,
-coordenador respondendo) tem uma vaga a mais. Com todas as vagas ocupadas por trabalho
-automático, uma mensagem da pessoa começa sem esperar.
+coordenador, avaliação, pedidos da porta) para uma vaga antes da cota; a última vaga fica
+para pedido de pessoa (chat, API, coordenador respondendo). A cota continua sendo o teto de
+todos. Com cota 1 não há o que reservar: a única vaga é de quem chegar primeiro.
 
 ## Código
 
