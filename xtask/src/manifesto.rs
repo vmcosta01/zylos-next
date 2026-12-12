@@ -184,8 +184,16 @@ pub(crate) fn acoes_soltas(nome: &str, yml: &str) -> Vec<String> {
             let l = linha.trim();
             let l = l.strip_prefix("- ").map_or(l, str::trim_start);
             let valor = l.strip_prefix("uses:")?.trim().trim_matches(['"', '\'']);
-            let local = valor.starts_with("./") || valor.starts_with("docker://");
-            (!local && !preso_por_sha(valor)).then(|| {
+            // Imagem docker só passa presa por digest; ação local (./) é do próprio repositório.
+            let preso = match valor.strip_prefix("docker://") {
+                Some(img) => img
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .contains("@sha256:"),
+                None => valor.starts_with("./") || preso_por_sha(valor),
+            };
+            (!preso).then(|| {
                 format!(
                     "`{nome}`:{}: `{valor}` não está preso por SHA (jobs do PC recebem chaves)",
                     i + 1
@@ -269,5 +277,9 @@ mod testes {
         assert!(v[1].contains("x/y@main"));
         assert!(acoes_soltas("w.yml", "runs-on: ubuntu-latest\n- uses: a/b@v4\n").is_empty());
         assert!(acoes_soltas("w.yml", &format!("self-hosted\nuses: @{sha}\n")).len() == 1);
+        let docker = "self-hosted\n- uses: docker://alpine:3\n- uses: docker://alpine@sha256:abc\n";
+        let v = acoes_soltas("w.yml", docker);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!(v[0].contains("alpine:3"));
     }
 }

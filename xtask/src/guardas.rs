@@ -146,8 +146,15 @@ fn conferir(raiz: &Path, guardas: &[Guarda]) -> Vec<String> {
             Ok(t) => match t.matches(g.antes.as_str()).count() {
                 1 => {}
                 0 => problemas.push(format!(
-                    "`{}`: o trecho `antes` sumiu de {} (o código mudou: atualize o catálogo)",
-                    g.nome, g.arquivo
+                    "`{}`: o trecho `antes` sumiu de {}{}",
+                    g.nome,
+                    g.arquivo,
+                    if t.contains(g.depois.as_str()) {
+                        " e a mutação está lá: uma rodada interrompida deixou o arquivo mutado \
+                         (desfaça com git checkout)"
+                    } else {
+                        " (o código mudou: atualize o catálogo)"
+                    }
                 )),
                 n => problemas.push(format!(
                     "`{}`: o trecho `antes` aparece {n} vezes em {}",
