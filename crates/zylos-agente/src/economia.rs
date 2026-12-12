@@ -340,6 +340,12 @@ pub fn ajuda_completa(d: &DefinicaoFerramenta) -> String {
 /// Encurta resultados de ferramenta grandes que ficaram duas voltas do modelo para trás.
 /// Devolve quantos encurtou.
 pub fn encurtar_resultados_antigos(mensagens: &mut [Mensagem]) -> usize {
+    encurtar_resultados_antigos_exceto(mensagens, &[])
+}
+
+/// Como [`encurtar_resultados_antigos`], sem tocar nos resultados de `poupar` (ids de
+/// chamada que o modelo pediu inteiros de volta, F56.4).
+pub fn encurtar_resultados_antigos_exceto(mensagens: &mut [Mensagem], poupar: &[String]) -> usize {
     if !ligada() {
         return 0;
     }
@@ -348,7 +354,13 @@ pub fn encurtar_resultados_antigos(mensagens: &mut [Mensagem]) -> usize {
     };
     let mut n = 0;
     for m in &mut mensagens[..limite] {
-        if let Mensagem::ResultadoFerramenta { partes, .. } = m {
+        if let Mensagem::ResultadoFerramenta {
+            partes, id_chamada, ..
+        } = m
+        {
+            if poupar.contains(id_chamada) {
+                continue;
+            }
             for p in partes.iter_mut() {
                 if let Parte::Texto { texto } = p {
                     if let Some(curto) = encurtar_texto(texto) {

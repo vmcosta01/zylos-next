@@ -2342,7 +2342,7 @@ impl Agente {
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
             dobras::encurtar_reversivel(e);
-            economia::encurtar_resultados_antigos(&mut e.mensagens);
+            economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos);
             let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
