@@ -49,9 +49,12 @@ fn servidores() -> Result<Vec<ConfigServidor>> {
 /// Abre o endereço no navegador padrão, sem passar por um shell.
 fn abrir_navegador(url: &str) {
     eprintln!("Abra este endereço no navegador para fazer o login:\n{url}");
+    // O `rundll32 url.dll` não abria o endereço do Google (longo, com `&`) no teste de
+    // 2026-12-11; o `Start-Process` do PowerShell abre. Aspas simples dobradas = literal.
     #[cfg(windows)]
-    let r = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", url])
+    let r = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command"])
+        .arg(format!("Start-Process '{}'", url.replace('\'', "''")))
         .spawn();
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg(url).spawn();
