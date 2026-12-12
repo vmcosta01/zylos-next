@@ -488,8 +488,8 @@ async fn filho_que_sai_do_grupo_tambem_morre() {
     );
 }
 
-/// F56.12: com `rede`, o código só conecta na porta do proxy (Linux, Landlock ABI 4).
-#[cfg(target_os = "linux")]
+/// F56.12: com `rede`, o código só conecta na porta do proxy (Linux com Landlock ABI 4; macOS com Seatbelt).
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn rede_so_pela_porta_do_proxy() {
     let Some((e, _vez)) = nativo("rede_so_pela_porta_do_proxy").await else {
@@ -522,6 +522,7 @@ async fn rede_so_pela_porta_do_proxy() {
             }),
         })
         .await;
+    #[cfg(target_os = "linux")]
     if zylos_sandbox::executor_nativo::abi_landlock() < 4 {
         assert!(r.is_err(), "sem ABI 4 precisa recusar: {r:?}");
         eprintln!("pulando o resto: Landlock ABI < 4");
@@ -532,9 +533,14 @@ async fn rede_so_pela_porta_do_proxy() {
     let partes: Vec<&str> = linha.split(' ').collect();
     assert_eq!(partes[0], "ok", "porta do proxy: {r:?}");
     assert!(partes[1].starts_with("nao"), "outra porta conectou: {r:?}");
-    assert_eq!(partes[2], "nao", "UDP abriu: {r:?}");
     assert_eq!(partes[3], format!("http://127.0.0.1:{pp}"));
-    assert_eq!(partes[4], "nao", "listen sem bind abriu uma porta: {r:?}");
+    // No Linux o seccomp nem cria socket UDP nem deixa `listen`; no macOS o Seatbelt
+    // barra o envio e o bind, então só a conexão conta.
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(partes[2], "nao", "UDP abriu: {r:?}");
+        assert_eq!(partes[4], "nao", "listen sem bind abriu uma porta: {r:?}");
+    }
     // Sem `rede`, nem a porta do proxy.
     let r = py(&e, pasta.path(), &format!("import socket\ntry:\n    socket.socket().connect(('127.0.0.1', {pp})); print('ok')\nexcept OSError:\n    print('nao')\n"), 20).await;
     assert_eq!(r.saida.trim(), "nao", "{r:?}");

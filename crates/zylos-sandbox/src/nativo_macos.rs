@@ -71,7 +71,12 @@ pub fn perfil(l: &Lancamento) -> String {
          (literal \"/dev/urandom\") (literal \"/dev/random\") (literal \"/dev/dtracehelper\"))\n\
          (allow file-write* (subpath {pasta}) (subpath {tmp}) (literal \"/dev/null\"))\n\
          (allow file-ioctl (literal \"/dev/null\"))\n\
-         (deny network*)\n",
+         (deny network*)\n{rede}",
+        // F56.12: só o proxy de saída, por TCP em 127.0.0.1 (a regra posterior vale).
+        rede = l
+            .porta_proxy
+            .map(|p| format!("(allow network-outbound (remote ip \"localhost:{p}\"))\n"))
+            .unwrap_or_default(),
         le = le.join(" "),
         pasta = aspas(&l.pasta),
         tmp = aspas(&l.temporaria),

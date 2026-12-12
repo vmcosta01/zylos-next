@@ -79,9 +79,9 @@ pub(crate) struct Lancamento {
     /// precisam dela.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub reserva_virtual_bytes: u64,
-    /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Só o
-    /// Linux sabe prender a rede assim; os outros recusam o pedido com rede.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Linux
+    /// (Landlock) e macOS (Seatbelt) prendem a rede assim; o Windows recusa o pedido.
+    #[cfg_attr(windows, allow(dead_code))]
     pub porta_proxy: Option<u16>,
 }
 
@@ -592,9 +592,9 @@ async fn rodar_com(
             p.pasta_trabalho.display()
         ))
     })?;
-    if p.rede.is_some() && !cfg!(target_os = "linux") {
+    if p.rede.is_some() && cfg!(windows) {
         return Err(ErroExecucao::Falha(
-            "rede pelo proxy de saída ainda só existe no sandbox nativo do Linux".into(),
+            "rede pelo proxy de saída ainda não existe no sandbox nativo do Windows".into(),
         ));
     }
     let id = id_curto();
