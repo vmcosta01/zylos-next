@@ -108,7 +108,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
 | F56 Ideias da rodada de 40 repositórios | 17 | 5 | 1 | 11 | 🟡 | #265 (plano), #266, #269 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 0 | 0 | 16 | ⬜ | #272 (plano) |
-| F58 Confiança verificável (ideias do anneal do Google) | 15 | 0 | 0 | 15 | ⬜ | #PRN (plano) |
+| F58 Confiança verificável (ideias do anneal do Google) | 15 | 0 | 0 | 15 | ⬜ | #277 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
 | **Total** | **735** | **260** | **186** | **284** | | |
 
@@ -1245,7 +1245,7 @@ Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 
 ### F58 — Confiança verificável (anneal)
 
-Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seção F58 (#PRN). Análise: `docs/reverse-engineering/anneal-2026-12-12.md`.
+Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seção F58 (#277). Análise: `docs/reverse-engineering/anneal-2026-12-12.md`.
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
@@ -3443,7 +3443,7 @@ Escrita por GPTAstra (GhostCLI), simplificador GPTAstra e revisão Opus 5.5 (Gho
 
 - 2026-12-12: análise completa do context-mode além da F44; 16 itens aprovados pelo Victor; F57 no PLANO-100 e no TRACKRECORD (total 720, 275 ⬜). Só documentação.
 
-### 2026-12-12 — F58: confiança verificável, ideias do anneal do Google (PR #PRN)
+### 2026-12-12 — F58: confiança verificável, ideias do anneal do Google (PR #277)
 
 - ✅ Análise de código do google/anneal @514b6ef (verificador formal de Rust, repositório escrito em boa parte por agentes): 6 pacotes lidos pelo GLM-5.3 (GhostCLI, conversa nova cada), achados conferidos no master e66717e, revisão Opus 5.5 (6 correções: estimativas, 58.6 subiu para P0, plataformas).
 - ✅ 2026-12-12 19:05Z: Victor aprovou os 15 itens; F58 no fim do PLANO-100 e no TRACKRECORD (total 735, 284 ⬜). Só documentação.
