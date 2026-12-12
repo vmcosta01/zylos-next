@@ -246,9 +246,21 @@ async fn uma(t: u64, p: Ponta) -> (Rodada, Value) {
         "estado": format!("{:?}", e.estado),
         "tokens_entrada_total": g.tokens_entrada_total.max(g.tokens_entrada),
         "voltas": g.chamadas_modelo,
-        "resposta": resposta.chars().take(160).collect::<String>(),
+        "resposta": resposta,
+        // Para achar por que o modelo errou: os passos das duas voltas (ferramentas com
+        // argumentos e resultado) e a conversa como ela ficou depois da compactação.
+        "passos_leitura": passos(&leitura),
+        "passos": passos(&e),
+        "mensagens_finais": e.mensagens,
     });
     (rodada, linha)
+}
+
+fn passos(e: &Execucao) -> Vec<serde_json::Value> {
+    e.passos
+        .iter()
+        .map(|p| json!({"tipo": p.tipo, "detalhe": p.detalhe}))
+        .collect()
 }
 
 fn numero_env(nome: &str, padrao: usize) -> usize {

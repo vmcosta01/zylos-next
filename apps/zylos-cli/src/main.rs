@@ -30,6 +30,7 @@ mod http;
 mod instrucoes;
 mod login;
 mod mcp;
+mod mcp_inscrever;
 mod mcp_login;
 mod mobile;
 mod mods;

@@ -589,6 +589,46 @@ fn em_texto(valor: &serde_json::Value, recuo: &str) -> Result<String, ErroEscrit
     Ok(bonito.replace('\n', &format!("\n{recuo}")))
 }
 
+/// Tira a chave final de `chaves` do texto JSONC, com a vírgula que a separava, sem mexer
+/// no resto. Devolve o texto igual se a chave (ou um objeto do caminho) não existe.
+pub fn jsonc_tirar(texto: &str, chaves: &[&str]) -> Result<String, ErroEscrita> {
+    let Some((ultima, caminho)) = chaves.split_last() else {
+        return Err(ErroEscrita::Jsonc("caminho vazio".to_string()));
+    };
+    let mut parser = Parser::novo(texto);
+    parser.pular_espacos();
+    let mut inicio = parser.pos;
+    for chave in caminho {
+        let (lista, _, _) = membros(texto, inicio)?;
+        match lista.iter().find(|m| m.chave == *chave) {
+            Some(m) if texto.as_bytes()[m.valor_inicio] == b'{' => inicio = m.valor_inicio,
+            _ => return Ok(texto.to_string()),
+        }
+    }
+    let (lista, _, _) = membros(texto, inicio)?;
+    let Some(i) = lista.iter().position(|m| m.chave == *ultima) else {
+        return Ok(texto.to_string());
+    };
+    // Do fim do membro anterior (ou do `{`) até o fim deste: leva a vírgula de antes e a
+    // quebra de linha, e o próximo membro fica no lugar.
+    let corte_ini = match i {
+        0 => inicio + 1,
+        _ => lista[i - 1].valor_fim,
+    };
+    let mut corte_fim = lista[i].valor_fim;
+    if i == 0 {
+        // Primeiro membro: leva a vírgula de depois, se houver, em vez da de antes.
+        let resto = &texto[corte_fim..];
+        let espacos = resto.len() - resto.trim_start_matches([' ', '\t']).len();
+        if resto[espacos..].starts_with(',') {
+            corte_fim += espacos + 1;
+        }
+    }
+    let resultado = format!("{}{}", &texto[..corte_ini], &texto[corte_fim..]);
+    jsonc_valido(&resultado)?;
+    Ok(resultado)
+}
+
 /// Os espaços e tabs no começo da linha onde fica `pos`.
 fn recuo_da_linha(texto: &str, pos: usize) -> &str {
     let comeco = texto[..pos].rfind('\n').map_or(0, |i| i + 1);
@@ -674,6 +714,30 @@ mod testes {
             "{de_novo}"
         );
         assert!(resultado.contains("\"command\": \"zylos\""));
+    }
+
+    #[test]
+    fn jsonc_tirar_leva_a_virgula_certa() {
+        let texto = "{\n  // c\n  \"a\": 1,\n  \"b\": {\"x\": 2},\n  \"c\": 3,\n}\n";
+        assert_eq!(
+            jsonc_tirar(texto, &["a"]).unwrap(),
+            // O comentário logo acima da chave sai com ela.
+            "{\n  \"b\": {\"x\": 2},\n  \"c\": 3,\n}\n"
+        );
+        assert_eq!(
+            jsonc_tirar(texto, &["b"]).unwrap(),
+            "{\n  // c\n  \"a\": 1,\n  \"c\": 3,\n}\n"
+        );
+        assert_eq!(
+            jsonc_tirar(texto, &["c"]).unwrap(),
+            "{\n  // c\n  \"a\": 1,\n  \"b\": {\"x\": 2},\n}\n"
+        );
+        assert_eq!(
+            jsonc_tirar(texto, &["b", "x"]).unwrap(),
+            "{\n  // c\n  \"a\": 1,\n  \"b\": {},\n  \"c\": 3,\n}\n"
+        );
+        assert_eq!(jsonc_tirar(texto, &["z"]).unwrap(), texto);
+        assert_eq!(jsonc_tirar(texto, &["a", "q"]).unwrap(), texto);
     }
 
     #[test]
