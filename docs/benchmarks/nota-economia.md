@@ -38,3 +38,13 @@ teste `regua_travada` falhar até alguém revisar a mudança e gravar o hash nov
 impressa traz o hash da régua que a calculou.
 
 Saída do comando: 0 sem trava violada, 1 com trava violada, 2 em erro de uso ou leitura.
+
+## Cache de prompt (F57.11)
+
+`zylos-nota-economia cache <pasta|execucoes.db> [--ultimas N]` mede, sem gastar modelo, o acerto
+do cache e as quebras nas execuções gravadas. "Prefixo reescrito" de cada chamada =
+(escrito + lido da chamada anterior) − lido da atual; passou de 1.024 tokens é quebra (a primeira
+chamada depois de uma compactação não conta). Sai com 1 se houver quebra. O teste
+`crates/zylos-agente/tests/cache_estavel.rs` confere que cinco inícios mandam sistema e lista
+de ferramentas iguais byte a byte e sem data, hora, caminho de usuário ou id
+(`zylos_pensar::cache::valores_variaveis`).

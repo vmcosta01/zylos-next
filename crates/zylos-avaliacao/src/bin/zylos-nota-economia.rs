@@ -53,7 +53,8 @@ fn sair(msg: &str) -> ! {
 fn uso() -> ! {
     sair(
         "uso: zylos-nota-economia m1 <pasta|execucoes.db> [--regra ccr|encurtar] [--limite N] [--ultimas N]\n\
-         \x20    zylos-nota-economia m2 <arquivo.jsonl>...",
+         \x20    zylos-nota-economia m2 <arquivo.jsonl>...\n\
+         \x20    zylos-nota-economia cache <pasta|execucoes.db> [--ultimas N]",
     )
 }
 
@@ -196,11 +197,70 @@ fn rodar_m2(args: impl Iterator<Item = String>) -> bool {
     nota.travas.is_empty()
 }
 
+/// F57.11 d: acerto do cache e quebras ("prefixo reescrito" > 1.024 tokens) nas execuções
+/// gravadas. Falha (saída 1) se alguma execução quebrou o cache.
+fn rodar_cache(mut args: impl Iterator<Item = String>) -> bool {
+    let Some(origem) = args.next() else { uso() };
+    let mut ultimas = 30;
+    while let Some(a) = args.next() {
+        match a.as_str() {
+            "--ultimas" => ultimas = numero(args.next(), "--ultimas"),
+            _ => uso(),
+        }
+    }
+    let origem = Path::new(&origem);
+    let execucoes = if origem.is_dir() {
+        ler_pasta(origem)
+    } else {
+        ler_banco(origem, ultimas)
+    }
+    .unwrap_or_else(|e| sair(&e));
+    let mut total = zylos_agente::cache_prefixo::MedidaCache::default();
+    println!("execução  chamadas  acerto  quebras");
+    for e in &execucoes {
+        let m = zylos_agente::cache_prefixo::medir(&e.passos);
+        if m.chamadas == 0 {
+            continue;
+        }
+        let acerto = m
+            .acerto()
+            .map_or("-".into(), |a| format!("{:.1}%", a * 100.0));
+        let quebras: Vec<String> = m
+            .quebras
+            .iter()
+            .map(|q| format!("passo {}: {} tokens", q.passo, q.tokens))
+            .collect();
+        println!("{}  {}  {acerto}  {}", e.id, m.chamadas, quebras.join("; "));
+        total.chamadas += m.chamadas;
+        total.comparadas += m.comparadas;
+        total.entrada_total += m.entrada_total;
+        total.cache_lido_total += m.cache_lido_total;
+        total.cache_escrito_total += m.cache_escrito_total;
+        total.quebras.extend(m.quebras);
+    }
+    let acerto = total.acerto();
+    println!(
+        "{} execuções, {} chamadas: acerto do cache {}, {} quebras em {} comparações",
+        execucoes.len(),
+        total.chamadas,
+        acerto.map_or("-".into(), |a| format!("{:.1}%", a * 100.0)),
+        total.quebras.len(),
+        total.comparadas
+    );
+    println!(
+        "{}",
+        serde_json::json!({"medida": "cache", "acerto": acerto, "chamadas": total.chamadas,
+            "comparadas": total.comparadas, "quebras": total.quebras.len()})
+    );
+    total.quebras.is_empty()
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let passou = match args.next().as_deref() {
         Some("m1") => rodar_m1(args),
         Some("m2") => rodar_m2(args),
+        Some("cache") => rodar_cache(args),
         _ => uso(),
     };
     if !passou {
