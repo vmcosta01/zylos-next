@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-963 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+964 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 67 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 6, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 631 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 632 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,7 +35,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (32)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (103)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (373)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (374)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (52)
 - [Outros documentos](#outros-documentos) (18)
@@ -823,6 +823,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Comparação do zylos com a nova leva de concorrentes (2026-12-01)](reverse-engineering/comparacao-zylos-2026-12-01.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-01.md`
 - [Comparação do zylos com a rodada de concorrentes de 2026-12-02](reverse-engineering/comparacao-zylos-2026-12-02.md) · `docs/reverse-engineering/comparacao-zylos-2026-12-02.md`
 - [Achados do código do context-mode (mksglu/context-mode @143b33c, 2026-12-09, Elastic-2.0)](reverse-engineering/context-mode-achados-2026-12-09.md) · `docs/reverse-engineering/context-mode-achados-2026-12-09.md`
+- [context-mode por completo: o que ainda falta no zylos depois da F44](reverse-engineering/context-mode-completo-2026-12-12.md) · `docs/reverse-engineering/context-mode-completo-2026-12-12.md`
 - [context-mode, skills de prompt, guias do Notion e checklist dos 7 testes — o que o zylos deve aproveitar](reverse-engineering/context-mode-skills-guias-2026-12-09.md) · `docs/reverse-engineering/context-mode-skills-guias-2026-12-09.md`
 - [Projetos do Claude × zylos (2026-12-08)](reverse-engineering/conversas-claude-2026-12-08.md) · `docs/reverse-engineering/conversas-claude-2026-12-08.md`
 - [crewAI: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/crewai-report.md) · `docs/reverse-engineering/crewai-report.md`

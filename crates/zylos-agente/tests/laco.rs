@@ -4663,3 +4663,83 @@ async fn humano_assumiu_a_tela_o_agente_para_na_hora() {
         .as_deref()
         .is_some_and(|r| r.starts_with("Parei: a pessoa assumiu")));
 }
+
+/// F56.4: o modelo dobra dois resultados antigos numa linha, anota o grafo de trabalho e, ao
+/// desdobrar, o texto volta exato.
+#[tokio::test]
+async fn dobrar_e_desdobrar_turnos_devolve_o_texto_exato() {
+    struct Dados(Perfil);
+    #[async_trait]
+    impl Ferramenta for Dados {
+        fn perfil(&self) -> &Perfil {
+            &self.0
+        }
+        async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+            Ok(Saida::texto(format!("conteudo-{} ", a["i"]).repeat(100)))
+        }
+    }
+    let rodar = |desdobrar: bool| async move {
+        let mut r = Registro::novo();
+        r.registrar(Dados(Perfil::novo(
+            "dados.ler",
+            "",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        )))
+        .unwrap();
+        let mut rs = vec![
+            chamadas(&[("a0", "dados.ler", json!({"i": 0}))]),
+            chamadas(&[("a1", "dados.ler", json!({"i": 1}))]),
+            chamadas(&[(
+                "g",
+                "trabalho.anotar",
+                json!({"tipo": "objetivo", "texto": "ler os dois blocos"}),
+            )]),
+            chamadas(&[(
+                "f",
+                "contexto.dobrar",
+                json!({"ids": ["a0", "a1"], "resumo": "dois blocos de dados lidos"}),
+            )]),
+        ];
+        if desdobrar {
+            rs.push(chamadas(&[(
+                "u",
+                "contexto.desdobrar",
+                json!({"chave": "d1"}),
+            )]));
+        }
+        rs.push(texto("fim"));
+        let a = Agente::novo(Roteiro::com(rs), r);
+        let e = a.executar(pedido("x"), CancellationToken::new()).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+        e
+    };
+    let dobrada = rodar(false).await;
+    let rs = resultados(&dobrada);
+    let a0 = rs.iter().find(|r| r.0 == "a0").unwrap();
+    assert!(
+        a0.1.starts_with("[dobrado d1: dois blocos de dados lidos"),
+        "{}",
+        a0.1
+    );
+    let f = rs.iter().find(|r| r.0 == "f").unwrap();
+    assert!(f.1.contains("Dobrado d1") && !f.2, "{}", f.1);
+    let g = rs.iter().find(|r| r.0 == "g").unwrap();
+    assert!(
+        g.1.contains("g1 objetivo [aberto]: ler os dois blocos"),
+        "{}",
+        g.1
+    );
+    assert_eq!(dobrada.grafo_trabalho.nos.len(), 1);
+    let original = match &dobrada.dobras.itens[0].originais[0].partes[..] {
+        [Parte::Texto { texto }] => texto.clone(),
+        outro => panic!("partes inesperadas: {outro:?}"),
+    };
+    assert!(original.contains("conteudo-0"));
+
+    let desdobrada = rodar(true).await;
+    let rs = resultados(&desdobrada);
+    let a0 = rs.iter().find(|r| r.0 == "a0").unwrap();
+    assert_eq!(a0.1, original, "desdobrar devolve o texto exato");
+    assert!(desdobrada.dobras.vazio());
+}

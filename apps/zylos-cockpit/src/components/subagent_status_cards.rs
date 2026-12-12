@@ -22,6 +22,8 @@ pub enum SubagentState {
     Completed,
     Failed,
     Cancelled,
+    /// O gateway mandou um estado que o cockpit não conhece: o cartão mostra o texto cru.
+    Desconhecido,
 }
 
 impl SubagentState {
@@ -34,6 +36,7 @@ impl SubagentState {
             Self::Completed => "completed",
             Self::Failed => "failed",
             Self::Cancelled => "cancelled",
+            Self::Desconhecido => "desconhecido",
         }
     }
 
@@ -45,6 +48,7 @@ impl SubagentState {
             Self::Completed => "✅",
             Self::Failed => "❌",
             Self::Cancelled => "🚫",
+            Self::Desconhecido => "❓",
         }
     }
 
@@ -56,6 +60,7 @@ impl SubagentState {
             Self::Completed => "subagent-completed",
             Self::Failed => "subagent-failed",
             Self::Cancelled => "subagent-cancelled",
+            Self::Desconhecido => "subagent-unknown",
         }
     }
 }
@@ -99,7 +104,7 @@ impl SubagentInfo {
             "completed" => SubagentState::Completed,
             "failed" => SubagentState::Failed,
             "cancelled" => SubagentState::Cancelled,
-            _ => SubagentState::Queued,
+            _ => SubagentState::Desconhecido,
         }
     }
 
@@ -213,6 +218,9 @@ fn subagent_card(agent: SubagentInfo) -> impl IntoView {
                 <span class="subagent-name">{agent.name.clone()}</span>
                 <span class="subagent-model">{agent.formatted_model()}</span>
             </div>
+            {(state == SubagentState::Desconhecido).then(|| view! {
+                <div class="subagent-error">{crate::tf!("estado desconhecido: \"{}\"", "unknown state: \"{}\"", agent.state.clone())}</div>
+            })}
 
             <p class="subagent-goal">{agent.goal.clone()}</p>
 
@@ -264,6 +272,13 @@ mod tests {
         .unwrap();
         let a = &r.subagents[0];
         assert_eq!(a.state_enum(), SubagentState::Running);
+        let mut b = a.clone();
+        b.state = "pausado".into();
+        assert_eq!(
+            b.state_enum(),
+            SubagentState::Desconhecido,
+            "não vira \"na fila\""
+        );
         assert_eq!(a.formatted_steps(), MISSING);
         assert_eq!(a.formatted_tokens(), MISSING);
         assert_eq!(a.formatted_duration(), MISSING);

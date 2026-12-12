@@ -612,10 +612,12 @@ async fn rodar_com(
     #[cfg(windows)]
     let _ponte = match &p.rede {
         Some(r) => {
-            let (ponte, local) =
-                ponte::abrir(&id, &pasta, &temporaria, p.linguagem, r.porta)
-                    .map_err(ErroExecucao::Falha)?;
-            let (de, para) = (format!("127.0.0.1:{}", r.porta), format!("127.0.0.1:{local}"));
+            let (ponte, local) = ponte::abrir(&id, &pasta, &temporaria, p.linguagem, r.porta)
+                .map_err(ErroExecucao::Falha)?;
+            let (de, para) = (
+                format!("127.0.0.1:{}", r.porta),
+                format!("127.0.0.1:{local}"),
+            );
             amb.extend(
                 r.ambiente
                     .iter()

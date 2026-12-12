@@ -45,6 +45,7 @@ pub mod comandos_contexto;
 pub mod evolucao_panel;
 pub mod ganchos_painel;
 pub mod lazy_roster;
+pub mod memoria_bots;
 pub mod memory_timeline;
 pub mod mods_painel;
 pub mod mods_telas;
@@ -127,6 +128,7 @@ pub use hitl_approval_panel::{
 pub use inbox_panel::{ActivityPanel, InboxPanel};
 pub use inline_computer::InlineComputers;
 pub use lazy_roster::LazyRoster;
+pub use memoria_bots::MemoriaBots;
 pub use memory_timeline::MemoryTimeline;
 pub use personalities_panel::PersonalitiesPanel;
 pub use security_panel::SecurityPanel;

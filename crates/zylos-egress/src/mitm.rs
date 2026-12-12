@@ -30,11 +30,7 @@ impl Autoridade {
             .distinguished_name
             .push(DnType::CommonName, "zylos proxy de saida (efemera)");
         params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-        params.key_usages = vec![
-            KeyUsagePurpose::KeyCertSign,
-            KeyUsagePurpose::CrlSign,
-            KeyUsagePurpose::DigitalSignature,
-        ];
+        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
 
         let agora = SystemTime::now();
         let (ano_antes, mes_antes, dia_antes) = data_offset_dias(agora, -1)?;

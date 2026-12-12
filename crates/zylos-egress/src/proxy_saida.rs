@@ -157,7 +157,10 @@ impl ProxySaida {
             s.push('\n');
         }
         for c in webpki_root_certs::TLS_SERVER_ROOT_CERTS {
-            s.push_str(&pem::encode(&pem::Pem::new("CERTIFICATE", c.as_ref().to_vec())));
+            s.push_str(&pem::encode(&pem::Pem::new(
+                "CERTIFICATE",
+                c.as_ref().to_vec(),
+            )));
         }
         s
     }

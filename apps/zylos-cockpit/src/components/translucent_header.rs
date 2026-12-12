@@ -137,7 +137,6 @@ fn PrimaryTabs(
     set_active_tab: WriteSignal<Tab>,
     pending: ReadSignal<usize>,
 ) -> impl IntoView {
-    let i18n = crate::i18n::use_i18n();
     [(Tab::Chat, "chats-circle"), (Tab::Inbox, "tray"), (Tab::Activity, "pulse")]
         .into_iter()
         .map(|(tab, icon)| {
@@ -149,7 +148,7 @@ fn PrimaryTabs(
                     on:click=move |_| set_active_tab.set(tab)
                 >
                     <i class=format!("ph ph-{}", icon) aria-hidden="true"></i>
-                    <span>{move || i18n.t(tab.i18n_key())}</span>
+                    <span>{tab.nome()}</span>
                     {move || (tab == Tab::Inbox && pending.get() > 0).then(|| view! {
                         <span class="tab-badge" aria-label=crate::tf!("{} pendentes", "{} pending", pending.get())>{pending.get().to_string()}</span>
                     })}

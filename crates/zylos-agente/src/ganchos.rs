@@ -244,6 +244,10 @@ fn cita_rota_de_ganchos(texto: &str) -> bool {
         }
         String::from_utf8_lossy(&out).to_lowercase()
     }
+    use zylos_contrato::gateway::rotas;
+    let prefixo = rotas::PREFIXO.trim_start_matches('/');
+    let rota = format!("{prefixo}{}", rotas::GANCHOS);
+    let rota_com_ponto = format!("{prefixo}/.{}", rotas::GANCHOS);
     let mut t = texto.replace("\\/", "/");
     for _ in 0..3 {
         let limpo: String = {
@@ -262,7 +266,7 @@ fn cita_rota_de_ganchos(texto: &str) -> bool {
             }
             s
         };
-        if limpo.contains("api/v1/ganchos") || limpo.contains("api/v1/./ganchos") {
+        if limpo.contains(&rota) || limpo.contains(&rota_com_ponto) {
             return true;
         }
         let d = decodificar(&limpo);

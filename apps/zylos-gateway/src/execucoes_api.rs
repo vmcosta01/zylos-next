@@ -94,6 +94,8 @@ impl FonteMemoria for FonteMemoriaGateway {
                         String::new()
                     }
                 };
+                // F56.3: a origem e o prazo vão junto; vencida volta com aviso.
+                let texto = anotar_origem(texto, &n.content, chrono::Utc::now());
                 Fato {
                     texto,
                     relevancia: None,
@@ -1283,6 +1285,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::grafos_api::rotas())
         .merge(crate::telemetria_api::rotas())
         .route("/bots/:nome/executar", post(post_executar))
+        .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
         .route("/execucoes/:id", get(get_execucao))
@@ -4152,6 +4155,78 @@ async fn post_compactar(
 
 /// `GET /execucoes/:id/recibos`: confere de novo, agora, os recibos de ferramenta da
 /// execução (F35.1). Pega também o que mudou no banco depois que ela terminou.
+/// F56.3: texto do fato com a origem e o prazo; memória antiga (sem os dois) fica igual.
+fn anotar_origem(
+    texto: String,
+    content: &serde_json::Value,
+    agora: chrono::DateTime<chrono::Utc>,
+) -> String {
+    use zylos_memory_system::origem;
+    if texto.is_empty()
+        || (origem::origem_de(content).is_none() && origem::valida_ate(content).is_none())
+    {
+        return texto;
+    }
+    format!("{texto} [{}]", origem::descrever(content, agora))
+}
+
+/// F56.3: `GET /bots/:nome/memorias` — os fatos que o bot guardou para quem pergunta, com
+/// origem e validade, para o cockpit mostrar de onde veio cada um.
+async fn get_memorias(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    use zylos_memory_system::origem;
+    let Some(grafo) = &st.memoria_grafo else {
+        return Json(json!({ "memorias": [] })).into_response();
+    };
+    let owner = match quem.tenant.as_str() {
+        "local" | "" => nome.clone(),
+        t => format!("t:{}/{nome}", t.escape_default()),
+    };
+    let tag = format!(
+        "usuario:{}",
+        zylos_ferramentas::memoria::normalizar(&quem.dono)
+    );
+    let nos = match grafo
+        .query(ContextQuery {
+            scope: Some(MemoryScope::Agent),
+            owner_id: Some(owner),
+            tags: vec![tag],
+            limit: Some(200),
+            ..Default::default()
+        })
+        .await
+    {
+        Ok(n) => n,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "erro": e.to_string() })),
+            )
+                .into_response()
+        }
+    };
+    let agora = chrono::Utc::now();
+    let memorias: Vec<serde_json::Value> = nos
+        .iter()
+        .filter_map(|n| {
+            let texto = n.content.get("texto").and_then(serde_json::Value::as_str)?;
+            Some(json!({
+                "id": n.id.as_str(),
+                "texto": zylos_ferramentas::memoria::mascarar_texto(texto),
+                "criada_em": n.created_at,
+                "origem": origem::origem_de(&n.content).map(origem::Origem::como_texto),
+                "origem_rotulo": origem::descrever(&n.content, agora),
+                "valida_ate": origem::valida_ate(&n.content).map(|d| d.to_rfc3339()),
+                "vencida": origem::vencida(&n.content, agora),
+            }))
+        })
+        .collect();
+    Json(json!({ "memorias": memorias })).into_response()
+}
+
 async fn get_recibos(
     State(st): State<ExecucoesState>,
     quem: Identidade,
@@ -4770,6 +4845,50 @@ mod tests {
         assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
     }
 
+    /// F56.3: o cockpit lê os fatos do bot com origem e validade, só os de quem pergunta.
+    #[tokio::test]
+    async fn memorias_do_bot_trazem_origem_e_so_de_quem_pergunta() {
+        use zylos_memory_system::origem::{self, Origem};
+        let d = tempfile::tempdir().unwrap();
+        let grafo = Arc::new(ContextGraph::open(":memory:").unwrap());
+        let reg = zylos_personalities::PersonalityRegistry::open("sqlite://:memory:")
+            .await
+            .unwrap();
+        let st = estado(d.path()).com_memoria_prompt(
+            grafo.clone(),
+            Arc::new(crate::personalities_api::PersonalitiesHandleInner { registry: reg }),
+        );
+        let eu = zylos_ferramentas::memoria::normalizar(zylos_agente::DONO_LOCAL);
+        for (texto, usuario, o) in [
+            ("meu fato", eu.as_str(), Some(Origem::Pessoa)),
+            ("fato antigo", eu.as_str(), None),
+            ("fato de outra pessoa", "beto", Some(Origem::Pessoa)),
+        ] {
+            let mut no = zylos_memory_system::ContextNode::new(
+                json!({"texto": texto}),
+                MemoryScope::Agent,
+                "calc",
+            );
+            if let Some(o) = o {
+                origem::marcar(&mut no.content, o, None);
+            }
+            no.tags = vec![format!("usuario:{usuario}")];
+            grafo.add_node(no).await.unwrap();
+        }
+        let app = create_execucoes_router(st)
+            .layer(axum::middleware::from_fn(crate::identidade::modo_local));
+        let (s, v) = pedir(&app, "GET", "/bots/calc/memorias", Value::Null).await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let lista = v["memorias"].as_array().unwrap();
+        assert_eq!(lista.len(), 2, "{v}");
+        let meu = lista.iter().find(|m| m["texto"] == "meu fato").unwrap();
+        assert_eq!(meu["origem"], "pessoa");
+        assert_eq!(meu["origem_rotulo"], "a pessoa disse");
+        assert_eq!(meu["vencida"], false);
+        let antigo = lista.iter().find(|m| m["texto"] == "fato antigo").unwrap();
+        assert_eq!(antigo["origem"], Value::Null);
+    }
+
     #[tokio::test]
     async fn tarefa_vazia_da_422() {
         let d = tempfile::tempdir().unwrap();
@@ -4830,6 +4949,41 @@ mod tests {
         );
         no.tags = vec![tag];
         grafo.add_node(no).await.expect("add_node");
+    }
+
+    /// F56.3: o fato vai para o prompt com a origem; vencido, com o aviso; antigo, igual.
+    #[tokio::test]
+    async fn buscar_fatos_leva_origem_e_aviso_de_vencida() {
+        use zylos_memory_system::origem::{self, Origem};
+        let (fonte, grafo) = fonte_com_grafo_em_memoria().await;
+        gravar_fato(&grafo, "local", "calc", "alice", "fato antigo sem origem").await;
+        let agora = chrono::Utc::now();
+        let mut no = zylos_memory_system::ContextNode::new(
+            serde_json::json!({"texto": "promoção do dia"}),
+            MemoryScope::Agent,
+            "calc",
+        );
+        origem::marcar(
+            &mut no.content,
+            Origem::Fonte,
+            Some(origem::prazo(agora - chrono::Duration::hours(25), 24)),
+        );
+        no.tags = vec!["usuario:alice".into()];
+        grafo.add_node(no).await.unwrap();
+        let fatos = fonte
+            .buscar_fatos("local", "calc", "alice", "", 10)
+            .await
+            .unwrap();
+        let textos: Vec<&str> = fatos.iter().map(|f| f.texto.as_str()).collect();
+        assert!(textos.contains(&"fato antigo sem origem"), "{textos:?}");
+        let promo = textos
+            .iter()
+            .find(|t| t.starts_with("promoção do dia"))
+            .unwrap();
+        assert!(
+            promo.contains("de uma fonte; vencida em") && promo.contains("confira antes de usar"),
+            "{promo}"
+        );
     }
 
     #[tokio::test]

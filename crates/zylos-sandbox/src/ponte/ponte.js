@@ -20,6 +20,8 @@
     s.on('close', fim);
     c.on('close', fim);
   });
+  // Porta tomada (corrida rara): o bot fica sem rede, mas não cai.
+  srv.on('error', (e) => { process.stderr.write(`zylos: ponte da rede falhou: ${e.message}\n`); });
   srv.listen(Number(porta), '127.0.0.1');
   // Não segura o processo vivo depois que o código do bot termina.
   srv.unref();

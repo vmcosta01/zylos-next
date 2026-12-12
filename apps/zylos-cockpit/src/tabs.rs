@@ -55,106 +55,106 @@ pub enum Tab {
     Preferencias,
 }
 
+/// Tudo o que identifica e nomeia uma aba, num lugar só (desembaraço C3): a classe CSS (que
+/// também é o id em `abas_rotas.txt` e nos testes de navegador), a chave dos pedidos de abrir
+/// tela, o nome na barra e a descrição da paleta de comandos, em português e inglês.
+/// Na mesma ordem do `enum Tab` (o teste confere).
+struct InfoAba {
+    tab: Tab,
+    css: &'static str,
+    chave: &'static str,
+    nome: (&'static str, &'static str),
+    descricao: (&'static str, &'static str),
+}
+
+#[rustfmt::skip]
+const INFO: [InfoAba; 46] = [
+    InfoAba { tab: Tab::Agents, css: "tab-agents", chave: "tab.agents", nome: ("Agentes", "Agents"), descricao: ("Agentes", "Agents") },
+    InfoAba { tab: Tab::Tasks, css: "tab-tasks", chave: "tab.tasks", nome: ("Tarefas", "Tasks"), descricao: ("Tarefas", "Tasks") },
+    InfoAba { tab: Tab::Memory, css: "tab-memory", chave: "tab.memory", nome: ("Memória", "Memory"), descricao: ("Memória", "Memory") },
+    InfoAba { tab: Tab::Goals, css: "tab-goals", chave: "tab.goals", nome: ("Metas", "Goals"), descricao: ("Metas", "Goals") },
+    InfoAba { tab: Tab::Personalities, css: "tab-personalities", chave: "tab.personalities", nome: ("Personalidades", "Personalities"), descricao: ("Personalidades", "Personalities") },
+    InfoAba { tab: Tab::SwarmDag, css: "tab-swarm-dag", chave: "tab.swarm_dag", nome: ("DAG do Swarm", "Swarm DAG"), descricao: ("DAG do Swarm", "Swarm DAG") },
+    InfoAba { tab: Tab::Sentinel, css: "tab-sentinel", chave: "tab.sentinel", nome: ("Sentinela", "Sentinel"), descricao: ("Sentinela", "Sentinel") },
+    InfoAba { tab: Tab::EvidenceLedger, css: "tab-evidence-ledger", chave: "tab.evidence_ledger", nome: ("Livro de Evidências", "Evidence Ledger"), descricao: ("Registro de evidências", "Evidence ledger") },
+    InfoAba { tab: Tab::HitlApproval, css: "tab-hitl", chave: "tab.hitl_approval", nome: ("Aprovações HITL", "HITL Approvals"), descricao: ("Aprovações", "Approvals") },
+    InfoAba { tab: Tab::Skills, css: "tab-skills", chave: "tab.skills", nome: ("Skills", "Skills"), descricao: ("Skills instaladas", "Installed skills") },
+    InfoAba { tab: Tab::Logs, css: "tab-logs", chave: "tab.logs", nome: ("Logs", "Logs"), descricao: ("Logs (eventos)", "Logs (event feed)") },
+    InfoAba { tab: Tab::Soar, css: "tab-soar", chave: "tab.soar", nome: ("SOAR", "SOAR"), descricao: ("Painel SOAR", "SOAR dashboard") },
+    InfoAba { tab: Tab::Security, css: "tab-security", chave: "tab.security", nome: ("Segurança", "Security"), descricao: ("Segurança", "Security") },
+    InfoAba { tab: Tab::Awareness, css: "tab-awareness", chave: "tab.awareness", nome: ("Consciência", "Awareness"), descricao: ("Consciência dos agentes", "Agent awareness") },
+    InfoAba { tab: Tab::SkillEvolution, css: "tab-skill-evolution", chave: "tab.skill_evolution", nome: ("Evolução de Skills", "Skill Evolution"), descricao: ("Evolução de skills", "Skill evolution") },
+    InfoAba { tab: Tab::Evolucao, css: "tab-evolucao", chave: "tab.evolucao", nome: ("Evolução", "Evolution"), descricao: ("Evolução: o que o zylos aprendeu", "Evolution: what zylos learned") },
+    InfoAba { tab: Tab::EmployeeGovernance, css: "tab-employee-governance", chave: "tab.employee_governance", nome: ("Governança", "Governance"), descricao: ("Governança de funcionários", "Employee governance") },
+    InfoAba { tab: Tab::TaskTriage, css: "tab-task-triage", chave: "tab.task_triage", nome: ("Triagem", "Triage"), descricao: ("Triagem de tarefas", "Task triage") },
+    InfoAba { tab: Tab::Threads, css: "tab-threads", chave: "tab.threads", nome: ("Threads", "Threads"), descricao: ("Threads", "Threads") },
+    InfoAba { tab: Tab::Subagents, css: "tab-subagents", chave: "tab.subagents", nome: ("Subagentes", "Subagents"), descricao: ("Subagentes", "Subagents") },
+    InfoAba { tab: Tab::Files, css: "tab-files", chave: "tab.files", nome: ("Arquivos", "Files"), descricao: ("Arquivos", "Files") },
+    InfoAba { tab: Tab::Voice, css: "tab-voice", chave: "tab.voice", nome: ("Voz", "Voice"), descricao: ("Voz", "Voice") },
+    InfoAba { tab: Tab::Reactions, css: "tab-reactions", chave: "tab.reactions", nome: ("Reações", "Reactions"), descricao: ("Reações", "Reactions") },
+    InfoAba { tab: Tab::Avatars, css: "tab-avatars", chave: "tab.avatars", nome: ("Avatares", "Avatars"), descricao: ("Avatares", "Avatars") },
+    InfoAba { tab: Tab::Skins, css: "tab-skins", chave: "tab.skins", nome: ("Temas", "Skins"), descricao: ("Temas / Skins", "Themes / Skins") },
+    InfoAba { tab: Tab::Fleet, css: "tab-fleet", chave: "tab.fleet", nome: ("Frota", "Fleet"), descricao: ("Auditor da frota", "Fleet auditor") },
+    InfoAba { tab: Tab::Federation, css: "tab-federation", chave: "tab.federation", nome: ("Federação", "Federation"), descricao: ("Federação", "Federation") },
+    InfoAba { tab: Tab::Chat, css: "tab-chat", chave: "tab.chat", nome: ("Chat", "Chat"), descricao: ("Chat", "Chat") },
+    InfoAba { tab: Tab::Channels, css: "tab-channels", chave: "tab.channels", nome: ("Canais", "Channels"), descricao: ("Canais", "Channels") },
+    InfoAba { tab: Tab::PhoneRelay, css: "tab-phone-relay", chave: "tab.phone_relay", nome: ("Phone Relay", "Phone Relay"), descricao: ("Celular (VNC)", "Phone relay (VNC)") },
+    InfoAba { tab: Tab::Integrations, css: "tab-integrations", chave: "tab.integrations", nome: ("Integrações", "Integrations"), descricao: ("Integrações", "Integrations") },
+    InfoAba { tab: Tab::SwarmTopology, css: "tab-swarm-topology", chave: "tab.swarm_topology", nome: ("Topologia Swarm", "Swarm Topology"), descricao: ("Topologia do Swarm", "Swarm topology") },
+    InfoAba { tab: Tab::SkillEditor, css: "tab-skill-editor", chave: "tab.skill_editor", nome: ("Editor de Skills", "Skill Editor"), descricao: ("Editor de Skills", "Skill editor") },
+    InfoAba { tab: Tab::Analytics, css: "tab-analytics", chave: "tab.analytics", nome: ("Analytics", "Analytics"), descricao: ("Analytics", "Analytics") },
+    InfoAba { tab: Tab::Collab, css: "tab-collab", chave: "tab.collab", nome: ("Colaboração", "Collaboration"), descricao: ("Colaboração", "Collaboration") },
+    InfoAba { tab: Tab::Inbox, css: "tab-inbox", chave: "tab.inbox", nome: ("Inbox", "Inbox"), descricao: ("Inbox", "Inbox") },
+    InfoAba { tab: Tab::Activity, css: "tab-activity", chave: "tab.activity", nome: ("Activity", "Activity"), descricao: ("Atividade", "Activity") },
+    InfoAba { tab: Tab::Execucoes, css: "tab-execucoes", chave: "tab.execucoes", nome: ("Execuções", "Agent runs"), descricao: ("Execuções do agente", "Agent runs") },
+    InfoAba { tab: Tab::Avaliacoes, css: "tab-avaliacoes", chave: "tab.avaliacoes", nome: ("Avaliações", "Evaluations"), descricao: ("Avaliações (datasets e experimentos)", "Evaluations (datasets and experiments)") },
+    InfoAba { tab: Tab::Rastreios, css: "tab-rastreios", chave: "tab.rastreios", nome: ("Rastreamentos", "Crawls"), descricao: ("Rastreamento de sites (crawler)", "Website crawling (crawler)") },
+    InfoAba { tab: Tab::Fluxos, css: "tab-fluxos", chave: "tab.fluxos", nome: ("Fluxos", "Flows"), descricao: ("Editor visual de fluxos", "Visual flow editor") },
+    InfoAba { tab: Tab::Grafos, css: "tab-grafos", chave: "tab.grafos", nome: ("Grafos", "Graphs"), descricao: ("Grafos com time-travel (voltar a um passo, editar e seguir)", "Graphs with time travel (go back to a step, edit and continue)") },
+    InfoAba { tab: Tab::Empresas, css: "tab-empresas", chave: "tab.empresas", nome: ("Projetos", "Projects"), descricao: ("Empresa de agentes: organograma, quadro e orçamento", "Agent company: org chart, board and budget") },
+    InfoAba { tab: Tab::Documentos, css: "tab-documentos", chave: "tab.documentos", nome: ("Documentos", "Documents"), descricao: ("Documentos e busca por significado (RAG)", "Documents and search by meaning (RAG)") },
+    InfoAba { tab: Tab::Tokens, css: "tab-tokens", chave: "tab.tokens", nome: ("Tokens e cofre", "Tokens and vault"), descricao: ("Tokens pessoais e cofre do tenant", "Personal tokens and tenant vault") },
+    InfoAba { tab: Tab::Preferencias, css: "tab-preferencias", chave: "tab.preferencias", nome: ("Preferências", "Preferences"), descricao: ("Provedores, chaves, busca, atalho, notificações e assistente inicial", "Providers, keys, search, shortcut, notifications and setup wizard") },
+];
+
 impl Tab {
-    /// Todas as abas, na ordem exibida na barra de navegação.
-    pub const ALL: [Tab; 46] = [
-        Tab::Agents,
-        Tab::Tasks,
-        Tab::Memory,
-        Tab::Goals,
-        Tab::Personalities,
-        Tab::SwarmDag,
-        Tab::Sentinel,
-        Tab::EvidenceLedger,
-        Tab::HitlApproval,
-        Tab::Skills,
-        Tab::Logs,
-        Tab::Soar,
-        Tab::Security,
-        Tab::Awareness,
-        Tab::SkillEvolution,
-        Tab::Evolucao,
-        Tab::EmployeeGovernance,
-        Tab::TaskTriage,
-        Tab::Threads,
-        Tab::Subagents,
-        Tab::Files,
-        Tab::Voice,
-        Tab::Reactions,
-        Tab::Avatars,
-        Tab::Skins,
-        Tab::Fleet,
-        Tab::Federation,
-        Tab::Chat,
-        Tab::Channels,
-        Tab::PhoneRelay,
-        Tab::Integrations,
-        Tab::SwarmTopology,
-        Tab::SkillEditor,
-        Tab::Analytics,
-        Tab::Collab,
-        Tab::Inbox,
-        Tab::Activity,
-        Tab::Execucoes,
-        Tab::Avaliacoes,
-        Tab::Rastreios,
-        Tab::Fluxos,
-        Tab::Grafos,
-        Tab::Empresas,
-        Tab::Documentos,
-        Tab::Tokens,
-        Tab::Preferencias,
-    ];
+    /// Todas as abas, na ordem exibida na barra de navegação (a do `enum` e de `INFO`).
+    pub const ALL: [Tab; 46] = {
+        let mut todas = [Tab::Agents; 46];
+        let mut i = 0;
+        while i < todas.len() {
+            todas[i] = INFO[i].tab;
+            i += 1;
+        }
+        todas
+    };
+
+    fn info(self) -> &'static InfoAba {
+        &INFO[self as usize]
+    }
+
+    /// Nome da aba na barra de navegação.
+    pub fn nome(self) -> &'static str {
+        let (pt, en) = self.info().nome;
+        if crate::i18n::ingles() {
+            en
+        } else {
+            pt
+        }
+    }
+
+    /// Descrição mais longa, a que aparece na paleta de comandos.
+    pub fn descricao(self) -> &'static str {
+        let (pt, en) = self.info().descricao;
+        if crate::i18n::ingles() {
+            en
+        } else {
+            pt
+        }
+    }
 
     pub fn css_class(&self) -> &'static str {
-        match self {
-            Tab::Agents => "tab-agents",
-            Tab::Tasks => "tab-tasks",
-            Tab::Memory => "tab-memory",
-            Tab::Goals => "tab-goals",
-            Tab::Personalities => "tab-personalities",
-            Tab::SwarmDag => "tab-swarm-dag",
-            Tab::Sentinel => "tab-sentinel",
-            Tab::EvidenceLedger => "tab-evidence-ledger",
-            Tab::HitlApproval => "tab-hitl",
-            Tab::Skills => "tab-skills",
-            Tab::Logs => "tab-logs",
-            Tab::Soar => "tab-soar",
-            Tab::Security => "tab-security",
-            Tab::Awareness => "tab-awareness",
-            Tab::SkillEvolution => "tab-skill-evolution",
-            Tab::Evolucao => "tab-evolucao",
-            Tab::EmployeeGovernance => "tab-employee-governance",
-            Tab::TaskTriage => "tab-task-triage",
-            Tab::Threads => "tab-threads",
-            Tab::Subagents => "tab-subagents",
-            Tab::Files => "tab-files",
-            Tab::Voice => "tab-voice",
-            Tab::Reactions => "tab-reactions",
-            Tab::Avatars => "tab-avatars",
-            Tab::Skins => "tab-skins",
-            Tab::Fleet => "tab-fleet",
-            Tab::Federation => "tab-federation",
-            Tab::Chat => "tab-chat",
-            Tab::Channels => "tab-channels",
-            Tab::PhoneRelay => "tab-phone-relay",
-            Tab::Integrations => "tab-integrations",
-            Tab::SwarmTopology => "tab-swarm-topology",
-            Tab::SkillEditor => "tab-skill-editor",
-            Tab::Analytics => "tab-analytics",
-            Tab::Collab => "tab-collab",
-            Tab::Inbox => "tab-inbox",
-            Tab::Activity => "tab-activity",
-            Tab::Execucoes => "tab-execucoes",
-            Tab::Avaliacoes => "tab-avaliacoes",
-            Tab::Rastreios => "tab-rastreios",
-            Tab::Fluxos => "tab-fluxos",
-            Tab::Grafos => "tab-grafos",
-            Tab::Empresas => "tab-empresas",
-            Tab::Documentos => "tab-documentos",
-            Tab::Tokens => "tab-tokens",
-            Tab::Preferencias => "tab-preferencias",
-        }
+        self.info().css
     }
 
     /// A aba cuja [`Tab::i18n_key`] é `chave` (pedidos de abrir tela vindos dos comandos).
@@ -163,54 +163,7 @@ impl Tab {
     }
 
     pub fn i18n_key(&self) -> &'static str {
-        match self {
-            Tab::Agents => "tab.agents",
-            Tab::Tasks => "tab.tasks",
-            Tab::Memory => "tab.memory",
-            Tab::Goals => "tab.goals",
-            Tab::Personalities => "tab.personalities",
-            Tab::SwarmDag => "tab.swarm_dag",
-            Tab::Sentinel => "tab.sentinel",
-            Tab::EvidenceLedger => "tab.evidence_ledger",
-            Tab::HitlApproval => "tab.hitl_approval",
-            Tab::Skills => "tab.skills",
-            Tab::Logs => "tab.logs",
-            Tab::Soar => "tab.soar",
-            Tab::Security => "tab.security",
-            Tab::Awareness => "tab.awareness",
-            Tab::SkillEvolution => "tab.skill_evolution",
-            Tab::Evolucao => "tab.evolucao",
-            Tab::EmployeeGovernance => "tab.employee_governance",
-            Tab::TaskTriage => "tab.task_triage",
-            Tab::Threads => "tab.threads",
-            Tab::Subagents => "tab.subagents",
-            Tab::Files => "tab.files",
-            Tab::Voice => "tab.voice",
-            Tab::Reactions => "tab.reactions",
-            Tab::Avatars => "tab.avatars",
-            Tab::Skins => "tab.skins",
-            Tab::Fleet => "tab.fleet",
-            Tab::Federation => "tab.federation",
-            Tab::Chat => "tab.chat",
-            Tab::Channels => "tab.channels",
-            Tab::PhoneRelay => "tab.phone_relay",
-            Tab::Integrations => "tab.integrations",
-            Tab::SwarmTopology => "tab.swarm_topology",
-            Tab::SkillEditor => "tab.skill_editor",
-            Tab::Analytics => "tab.analytics",
-            Tab::Collab => "tab.collab",
-            Tab::Inbox => "tab.inbox",
-            Tab::Activity => "tab.activity",
-            Tab::Execucoes => "tab.execucoes",
-            Tab::Avaliacoes => "tab.avaliacoes",
-            Tab::Rastreios => "tab.rastreios",
-            Tab::Fluxos => "tab.fluxos",
-            Tab::Grafos => "tab.grafos",
-            Tab::Empresas => "tab.empresas",
-            Tab::Documentos => "tab.documentos",
-            Tab::Tokens => "tab.tokens",
-            Tab::Preferencias => "tab.preferencias",
-        }
+        self.info().chave
     }
 }
 
@@ -445,6 +398,17 @@ pub fn shortcut_for(
 #[cfg(test)]
 mod shortcut_tests {
     use super::*;
+
+    #[test]
+    fn info_na_ordem_do_enum_e_com_nomes() {
+        for (i, t) in Tab::ALL.into_iter().enumerate() {
+            assert_eq!(t as usize, i, "{t:?}");
+            assert_eq!(t.info().tab, t);
+            assert!(!t.nome().is_empty() && !t.descricao().is_empty());
+        }
+        assert_eq!(Tab::Chat.nome(), "Chat");
+        assert_eq!(Tab::HitlApproval.css_class(), "tab-hitl");
+    }
 
     #[test]
     fn ctrl_k_abre_paleta() {

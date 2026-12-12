@@ -195,7 +195,10 @@ da política. Cada sistema prende a conexão de um jeito:
 
 Risco residual: no Linux, o código conecta em qualquer IP na mesma porta do proxy (o
 Landlock filtra por porta, não por IP). No Windows, o prelúdio é código da linguagem; se o
-bot o desligar (`python -S`, apagar o `sitecustomize`), ele só perde a rede.
+bot o desligar (`python -S`, apagar o `sitecustomize`), ele só perde a rede. A porta de
+dentro é escolhida pelo zylos um instante antes de o sandbox abrir: se outro programa a
+tomar nesse meio-tempo, o bot também só fica sem rede (de dentro do AppContainer ele não
+alcança o programa que tomou a porta).
 
 ## Teste de fumaça antes de usar
 

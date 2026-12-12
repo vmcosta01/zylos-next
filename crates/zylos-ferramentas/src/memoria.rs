@@ -14,7 +14,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use zylos_egress::varredura::{self, Segredos, Tipo};
-use zylos_memory_system::{ContextGraph, ContextNode, ContextQuery, MemoryScope, NodeId};
+use zylos_memory_system::{origem, ContextGraph, ContextNode, ContextQuery, MemoryScope, NodeId};
 use zylos_rag::Indice;
 
 use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
@@ -74,7 +74,50 @@ fn texto_de(n: &ContextNode) -> &str {
 /// O texto guardado como o modelo pode ver: notas antigas (de antes do B9) podem ter
 /// senha, então a leitura também mascara.
 fn texto_visivel(n: &ContextNode) -> String {
-    varredura::mascarar(texto_de(n), &Segredos::novo()).0
+    mascarar_texto(texto_de(n))
+}
+
+/// Texto de memória com senhas e chaves mascaradas (para quem mostra memórias fora daqui).
+pub fn mascarar_texto(texto: &str) -> String {
+    varredura::mascarar(texto, &Segredos::novo()).0
+}
+
+/// F56.3: origem e prazo pedidos em `memoria.lembrar`. Sem origem = deduzido (o agente
+/// não pode fazer passar uma conclusão dele por ordem da pessoa sem dizer).
+fn origem_pedida(a: &Value) -> (origem::Origem, Option<chrono::DateTime<chrono::Utc>>) {
+    let o = a
+        .get("origem")
+        .and_then(Value::as_str)
+        .and_then(origem::Origem::de_texto)
+        .unwrap_or(origem::Origem::Deduzido);
+    let prazo = a
+        .get("validade_horas")
+        .and_then(Value::as_u64)
+        .filter(|h| *h > 0)
+        .map(|h| origem::prazo(chrono::Utc::now(), h));
+    (o, prazo)
+}
+
+/// "(2026-12-10, deduzido pelo agente, id X)" — com o aviso quando vencida.
+fn rodape(n: &ContextNode, agora: chrono::DateTime<chrono::Utc>) -> String {
+    let data = n.created_at.get(..10).unwrap_or(&n.created_at);
+    if origem::origem_de(&n.content).is_none() && origem::valida_ate(&n.content).is_none() {
+        return format!("({data}, id {})", n.id);
+    }
+    format!(
+        "({data}, {}, id {})",
+        origem::descrever(&n.content, agora),
+        n.id
+    )
+}
+
+/// Campos de origem para os `dados` das ferramentas.
+fn dados_origem(n: &ContextNode, agora: chrono::DateTime<chrono::Utc>) -> Value {
+    json!({
+        "origem": origem::origem_de(&n.content).map(origem::Origem::como_texto),
+        "valida_ate": origem::valida_ate(&n.content).map(|d| d.to_rfc3339()),
+        "vencida": origem::vencida(&n.content, agora),
+    })
 }
 
 fn aviso_removidos(removidos: &BTreeSet<Tipo>) -> String {
@@ -147,11 +190,10 @@ impl Ferramenta for Lembrar {
                     .com_dados(json!({"id": n.id.as_str(), "novo": false, "removidos": removidos})),
             );
         }
-        let mut no = ContextNode::new(
-            json!({"texto": texto, "execucao": ctx.id_execucao}),
-            MemoryScope::Agent,
-            dono,
-        );
+        let mut conteudo = json!({"texto": texto, "execucao": ctx.id_execucao});
+        let (o, prazo) = origem_pedida(&a);
+        origem::marcar(&mut conteudo, o, prazo);
+        let mut no = ContextNode::new(conteudo, MemoryScope::Agent, dono);
         // Tag de usuário para isolamento na injeção automática (`[memoria_prompt]`).
         // Sem ela, o fato nunca entra no prompt de sistema de nenhum usuário. Etiquetas
         // `usuario:` vindas do chamador são descartadas: só o dono da execução marca o fato
@@ -276,20 +318,20 @@ impl Ferramenta for Buscar {
         if achados.is_empty() {
             return Ok(Saida::texto("Nada guardado sobre isso.").com_dados(json!({"itens": []})));
         }
+        let agora = chrono::Utc::now();
         let linhas: Vec<String> = achados
             .iter()
-            .map(|(_, n)| {
-                format!(
-                    "- {} ({}, id {})",
-                    texto_visivel(n),
-                    n.created_at.get(..10).unwrap_or(&n.created_at),
-                    n.id
-                )
-            })
+            .map(|(_, n)| format!("- {} {}", texto_visivel(n), rodape(n, agora)))
             .collect();
         let itens: Vec<Value> = achados
             .iter()
-            .map(|(_, n)| json!({"id": n.id.as_str(), "texto": texto_visivel(n), "criada_em": n.created_at, "etiquetas": n.tags}))
+            .map(|(_, n)| {
+                let mut v = json!({"id": n.id.as_str(), "texto": texto_visivel(n), "criada_em": n.created_at, "etiquetas": n.tags});
+                if let (Some(o), Value::Object(d)) = (v.as_object_mut(), dados_origem(n, agora)) {
+                    o.extend(d);
+                }
+                v
+            })
             .collect();
         Ok(Saida::texto(linhas.join("\n")).com_dados(json!({ "itens": itens })))
     }
@@ -386,12 +428,14 @@ pub fn ferramentas_com(
         Arc::new(Lembrar {
             perfil: Perfil::novo(
                 "memoria.lembrar",
-                "Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada.",
+                "Guarda um fato para lembrar em conversas futuras (preferências, decisões, nomes). Uma frase curta e autossuficiente por chamada. `origem` diz de onde veio: pessoa (a pessoa disse), fonte (documento, site, ferramenta), deduzido (você concluiu; é o padrão) ou resumo. Se o fato perde a validade, `validade_horas`: depois disso a busca o devolve com aviso de vencido.",
                 json!({
                     "type": "object",
                     "properties": {
                         "texto": {"type": "string", "minLength": 1, "maxLength": MAX_TEXTO},
-                        "etiquetas": {"type": "array", "items": {"type": "string", "maxLength": 50}, "maxItems": 10}
+                        "etiquetas": {"type": "array", "items": {"type": "string", "maxLength": 50}, "maxItems": 10},
+                        "origem": {"enum": origem::Origem::TODAS},
+                        "validade_horas": {"type": "integer", "minimum": 1, "maximum": origem::MAX_VALIDADE_HORAS}
                     },
                     "required": ["texto"],
                     "additionalProperties": false
@@ -513,6 +557,79 @@ mod tests {
             zylos_pensar::conversa::Parte::Texto { texto } => texto.clone(),
             _ => String::new(),
         }
+    }
+
+    /// F56.3: cada memória diz de onde veio e até quando vale; vencida volta com aviso.
+    #[tokio::test]
+    async fn origem_e_validade_aparecem_na_busca() {
+        let grafo = Arc::new(ContextGraph::open(":memory:").unwrap());
+        let fs = ferramentas(grafo.clone());
+        let a = ctx("ana");
+        fs[0]
+            .executar(
+                json!({"texto": "A Bia pediu relatório em PDF", "origem": "pessoa"}),
+                &a,
+            )
+            .await
+            .unwrap();
+        fs[0]
+            .executar(json!({"texto": "O servidor parece lento às sextas"}), &a)
+            .await
+            .unwrap();
+        fs[0]
+            .executar(
+                json!({"texto": "O voo sai do portão 12", "origem": "fonte", "validade_horas": 24}),
+                &a,
+            )
+            .await
+            .unwrap();
+        // Uma memória de 1 dia gravada há 25 h.
+        let agora = chrono::Utc::now();
+        let mut conteudo = json!({"texto": "A promoção do plano vale hoje"});
+        origem::marcar(
+            &mut conteudo,
+            origem::Origem::Fonte,
+            Some(origem::prazo(agora - chrono::Duration::hours(25), 24)),
+        );
+        grafo
+            .add_node(ContextNode::new(conteudo, MemoryScope::Agent, dono(&a)))
+            .await
+            .unwrap();
+        let s = fs[1]
+            .executar(json!({"consulta": "", "limite": 10}), &a)
+            .await
+            .unwrap();
+        let t = texto(&s);
+        let linha = |p: &str| {
+            t.lines()
+                .find(|l| l.contains(p))
+                .unwrap_or_default()
+                .to_string()
+        };
+        assert!(linha("Bia").contains("a pessoa disse"), "{t}");
+        assert!(linha("servidor").contains("deduzido pelo agente"), "{t}");
+        assert!(linha("portão").contains("de uma fonte; vale até"), "{t}");
+        let vencida = linha("promoção");
+        assert!(
+            vencida.contains("vencida em") && vencida.contains("confira antes de usar"),
+            "{t}"
+        );
+        let itens = s.dados.as_ref().unwrap()["itens"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let promo = itens
+            .iter()
+            .find(|i| i["texto"].as_str().unwrap().contains("promoção"))
+            .unwrap();
+        assert_eq!(promo["vencida"], true);
+        assert_eq!(promo["origem"], "fonte");
+        let bia = itens
+            .iter()
+            .find(|i| i["texto"].as_str().unwrap().contains("Bia"))
+            .unwrap();
+        assert_eq!(bia["vencida"], false);
+        assert_eq!(bia["origem"], "pessoa");
     }
 
     /// B9 (rodada 2): "lembre que a senha do wifi é Casa@2024" ficava guardado como veio.

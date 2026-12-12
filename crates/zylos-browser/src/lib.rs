@@ -5,8 +5,10 @@
 //! (login e cookies) é `cdp::OpcoesNavegador::perfil`.
 
 pub mod cdp;
+pub mod conector;
 pub mod error;
 pub mod gravador;
+pub mod rede;
 pub mod snapshot;
 pub mod webmcp;
 pub mod webmcp_eval;
