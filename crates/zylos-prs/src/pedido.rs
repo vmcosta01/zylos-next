@@ -116,7 +116,7 @@ fn imagens(texto: &str) -> Vec<String> {
 /// Um pedido possível vindo da forja: uma issue aberta ou um comentário (43.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Evento {
-    /// Id fixo: "issue:<id>" ou "comentario:<id>" (o `id` do GitHub, não o número da issue).
+    /// Id fixo: `"issue:<id>"` ou `"comentario:<id>"` (o `id` do GitHub, não o número da issue).
     /// Editar não muda o id, então o mesmo pedido nunca é respondido duas vezes.
     pub id: String,
     /// Número da issue ou PR onde responder.
