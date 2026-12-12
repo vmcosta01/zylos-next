@@ -422,6 +422,28 @@ impl Dobras {
         Ok(resultado)
     }
 
+    /// Guarda o original de um resultado que a compactação vai tirar da conversa e devolve o
+    /// marcador para pôr no lugar (o desdobrar devolve o texto inteiro). `None` se já há
+    /// dobras demais.
+    pub fn guardar_resultado(&mut self, id_chamada: &str, partes: Vec<Parte>) -> Option<String> {
+        if self.itens.len() >= MAX_DOBRAS {
+            return None;
+        }
+        self.proxima += 1;
+        let chave = format!("d{}", self.proxima);
+        self.abertos.retain(|a| a != id_chamada);
+        self.itens.push(Dobra {
+            chave: chave.clone(),
+            resumo: RESUMO_COMPACTADO.into(),
+            originais: vec![Original {
+                id_chamada: id_chamada.into(),
+                papel: Papel::Resultado,
+                partes,
+            }],
+        });
+        Some(marcador(&chave, RESUMO_COMPACTADO))
+    }
+
     /// Conversa com todas as dobras abertas: para levar as mensagens desta execução como
     /// histórico de outra (as dobras não vão junto, então os marcadores ficariam órfãos).
     pub fn conversa_desdobrada(&self, msgs: &[Mensagem]) -> Vec<Mensagem> {
@@ -1062,6 +1084,16 @@ pub fn executar(e: &mut crate::Execucao, nome: &str, args: &Value) -> Result<Str
 /// Resumo das dobras que a economia (F25.2) faz sozinha nos resultados antigos.
 pub const RESUMO_ENCURTADO: &str = "resultado antigo encurtado";
 
+/// Resumo das dobras que a compactação cria.
+pub const RESUMO_COMPACTADO: &str = "resultado tirado na compactação";
+
+/// Algum texto do resultado já traz um marcador de dobra (inteiro ou no fim)?
+fn tem_marcador(partes: &[Parte]) -> bool {
+    partes
+        .iter()
+        .any(|p| matches!(p, Parte::Texto { texto } if texto.contains("[dobrado d")))
+}
+
 /// F56.4 + F25.2: encurta os resultados antigos como a economia, mas guarda o texto
 /// inteiro numa dobra e põe o marcador no fim, para o modelo pedir `contexto.desdobrar`
 /// em vez de reler a fonte (o que a trava de F56.16 contava como volta sem fato novo).
@@ -1081,7 +1113,9 @@ pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
         else {
             continue;
         };
-        if e.dobras.abertos.contains(id_chamada) {
+        // Desdobrado pelo modelo fica inteiro; o que já tem marcador (compactação) não dobra
+        // de novo, senão o "original" da dobra nova seria o resumo.
+        if e.dobras.abertos.contains(id_chamada) || tem_marcador(partes) {
             continue;
         }
         let curtos: Vec<Option<String>> = partes

@@ -4818,7 +4818,16 @@ impl Agente {
                 _ => String::new(),
             };
             // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
-            let marcador = arquivar_texto(e, &id, t, "poda");
+            let mut marcador = arquivar_texto(e, &id, t, "poda");
+            // F56.4: com dobras ligadas, o original também vira dobra (desdobrar devolve tudo).
+            if dobras::dobras_ligadas() {
+                if let Some(m) = e
+                    .dobras
+                    .guardar_resultado(&id, vec![Parte::texto(t.clone())])
+                {
+                    marcador = format!("{marcador} {m}");
+                }
+            }
             let total = t.chars().count();
             let comeco: String = t.chars().take(PODA_MANTEM).collect();
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
@@ -5172,7 +5181,16 @@ impl Agente {
                 _ => continue,
             };
             // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
-            let marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            let mut marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            // F56.4: com dobras ligadas, o original também vira dobra (o desdobrar devolve o
+            // texto inteiro e o marcador atravessa as próximas compactações).
+            if dobras::dobras_ligadas() {
+                if let Mensagem::ResultadoFerramenta { partes, .. } = &e.mensagens[i] {
+                    if let Some(m) = e.dobras.guardar_resultado(&id, partes.clone()) {
+                        marcador = format!("{marcador}\n{m}");
+                    }
+                }
+            }
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
                 *partes = vec![Parte::texto(format!("{COMPACTADO} {marcador}"))];
                 primeiro.get_or_insert(i);
@@ -5238,7 +5256,13 @@ impl Agente {
                     None => recusado = true,
                     Some(resumo) => {
                         if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                            *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
+                            // O resumo entra no lugar do primeiro removido sem apagar o
+                            // marcador dele (arquivo e dobra), senão o original some da vista.
+                            let marcas = texto_de(partes)
+                                .strip_prefix(COMPACTADO)
+                                .map(|m| m.trim().to_string())
+                                .unwrap_or_default();
+                            *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}\n{marcas}"))];
                             resumiu = true;
                         }
                     }

@@ -142,7 +142,7 @@ impl Interna {
                 json!({
                     "type": "object",
                     "properties": {
-                        "chave": {"type": "string", "pattern": "^a[0-9a-f]{16}$"},
+                        "chave": {"type": "string", "minLength": 1},
                         "de": {"type": "integer", "minimum": 1},
                         "ate": {"type": "integer", "minimum": 1},
                         "termo": {"type": "string", "minLength": 1, "maxLength": 200}
