@@ -213,7 +213,10 @@ fn excluir_do_status(raiz: &Path) -> Result<(), String> {
 /// barram o `remove_dir_all`: tira o só-leitura e tenta de novo.
 fn remover_pasta(pasta: &Path) {
     fn liberar(dir: &Path) {
-        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(entradas) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entradas.flatten() {
             let Ok(meta) = e.metadata() else { continue };
             if meta.is_dir() {
                 liberar(&e.path());

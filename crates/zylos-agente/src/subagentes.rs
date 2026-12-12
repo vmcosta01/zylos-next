@@ -236,10 +236,12 @@ impl Delegacao {
             // F58.4: `escopo` limita as pastas que a filha pode mudar (conferido na quarentena).
             let escopo: Vec<String> = argumentos["escopo"]
                 .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.as_str().map(str::to_string))
-                .collect();
+                .map(|l| {
+                    l.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
             let w = tokio::task::spawn_blocking(move || {
                 crate::worktree::criar_com_escopo(&raiz, &nome, escopo)
             })

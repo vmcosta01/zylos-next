@@ -244,11 +244,11 @@ impl GitLocal {
                 &pr.sha,
             ])
             .map_err(erro)?;
-        let arvore = self
+        let arvore_bytes = self
             .git_bytes(&["ls-tree", "-r", "-z", "--name-only", &pr.sha])
             .map_err(erro)?;
         let entradas = ler_diff_tree(&diff).map_err(|e| format!("#{}: {e}", pr.numero))?;
-        let arvore = ler_ls_tree(&arvore).map_err(|e| format!("#{}: {e}", pr.numero))?;
+        let arvore = ler_ls_tree(&arvore_bytes).map_err(|e| format!("#{}: {e}", pr.numero))?;
         let politica = Politica {
             aceitos: self.higiene_aceitos.clone(),
             escopo: vec![],

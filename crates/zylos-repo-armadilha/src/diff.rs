@@ -55,17 +55,17 @@ pub fn ler_diff_tree(bytes: &[u8]) -> Result<Vec<Entrada>, String> {
             ));
         };
         let campos: Vec<&str> = meta.split(' ').collect();
-        if campos.len() != 5 {
+        let [modo_a, modo_d, _, _, status] = campos[..] else {
             return Err(format!(
                 "registro de diff incompleto: {}",
                 texto.escape_debug()
             ));
-        }
+        };
         let modo =
             |s: &str| u32::from_str_radix(s, 8).map_err(|_| format!("modo inválido no diff: {s}"));
-        let modo_antes = modo(campos[0])?;
-        let modo_depois = modo(campos[1])?;
-        let status = campos[4]
+        let modo_antes = modo(modo_a)?;
+        let modo_depois = modo(modo_d)?;
+        let status = status
             .chars()
             .next()
             .ok_or_else(|| "status vazio no diff".to_string())?;
@@ -198,11 +198,15 @@ fn eh_configuracao(c: &str) -> bool {
 }
 
 fn dentro_do_escopo(c: &str, politica: &Politica) -> bool {
-    politica.escopo.is_empty()
-        || politica.escopo.iter().any(|p| {
-            let p = p.trim_end_matches('/');
-            c == p || c.strip_prefix(p).is_some_and(|r| r.starts_with('/'))
-        })
+    if politica.escopo.is_empty() {
+        return true;
+    }
+    politica.escopo.iter().any(|prefixo| {
+        let prefixo = prefixo.trim_end_matches('/');
+        c == prefixo
+            || c.strip_prefix(prefixo)
+                .is_some_and(|resto| resto.starts_with('/'))
+    })
 }
 
 fn minusculas(c: &str) -> String {
