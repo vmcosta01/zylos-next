@@ -16323,6 +16323,7 @@ dependencies = [
  "woff2-patched",
  "zylos-browser",
  "zylos-documentos",
+ "zylos-prs",
  "zylos-skills",
 ]
 
@@ -17971,6 +17972,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-egress",
+ "zylos-repo-armadilha",
 ]
 
 [[package]]
@@ -18042,6 +18044,8 @@ name = "zylos-repo-armadilha"
 version = "1.0.0"
 dependencies = [
  "tempfile",
+ "unicode-normalization",
+ "zylos-egress",
 ]
 
 [[package]]

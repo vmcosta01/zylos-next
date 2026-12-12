@@ -1,40 +1,46 @@
-//! Worktrees de subagente (F37.15, parte 2): cada parte de uma mudança grande numa cópia de
-//! trabalho própria do repositório (`git worktree`), numa branch própria. Assim vários
-//! subagentes mexem no mesmo projeto ao mesmo tempo sem pisar um no outro, e o pai junta as
-//! branches no fim.
+//! Subagente isolado (F37.15 parte 2) com quarentena (F58.4).
 //!
-//! A worktree fica em `<raiz>/.zylos/worktrees/<nome>` (dentro da pasta já liberada, e fora
-//! do `git status` pelo `info/exclude`). Ao fim do subagente, o que ele mudou vira um commit
-//! na branch; sem mudança, a worktree e a branch somem.
+//! Cada subagente trabalha num repositório git SEPARADO (não um `git worktree`, que dividiria o
+//! `.git` do pai: refs, config e ganchos). O clone fica em `<raiz>/.zylos/worktrees/<nome>`
+//! (dentro da pasta já liberada e fora do `git status` pelo `info/exclude`) e não sabe onde o pai
+//! está (sem remoto). No fim, o trabalho sai como um bundle que o pai busca para
+//! `refs/quarentena/<nome>` e audita só pelos objetos do git (base certa, sem merge, higiene do
+//! diff de cada commit e escopo, F58.1) antes de virar a branch `zylos/<nome>`. Nada do
+//! subagente é posto em pasta de trabalho do pai nem rodado antes disso.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
+use zylos_repo_armadilha::diff::{auditar, ler_diff_tree, ler_ls_tree, resumo, Politica};
 
-/// Onde as worktrees ficam, a partir da raiz do repositório.
+/// Onde os clones ficam, a partir da raiz do repositório.
 pub const PASTA: &str = ".zylos/worktrees";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Worktree {
-    /// A pasta da worktree; o subagente trabalha nela.
+    /// A pasta do clone; o subagente trabalha nela.
     pub pasta: String,
+    /// Branch no clone e, depois da quarentena, no pai.
     pub branch: String,
-    /// Commit de onde a branch saiu.
+    /// Commit de onde o clone partiu.
     pub base: String,
+    /// Prefixos que o subagente pode mudar; vazio = qualquer lugar.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub escopo: Vec<String>,
 }
 
-/// Como a worktree terminou.
+/// Como o fechamento terminou.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fechamento {
-    /// O subagente não mudou nada: worktree e branch apagadas.
+    /// O subagente não mudou nada: o clone foi apagado.
     SemMudanca,
-    /// Mudanças na branch: `resumo` é o `git diff --shortstat`.
+    /// Passou pela quarentena e está na branch: `resumo` é o `git diff --shortstat`.
     Mudou { commits: u32, resumo: String },
 }
 
-/// Pasta vazia, fora de qualquer repositório, para `core.hooksPath`: um caminho relativo seria
-/// lido dentro da worktree, onde o subagente pode escrever um gancho.
+/// Pasta vazia, fora de qualquer repositório, para `core.hooksPath` e `--template`: um caminho
+/// relativo seria lido dentro do clone, onde o subagente pode escrever um gancho.
 fn sem_ganchos() -> String {
     static PASTA_VAZIA: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let p = PASTA_VAZIA.get_or_init(|| {
@@ -65,13 +71,13 @@ fn curto(s: &str) -> String {
     c
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+/// Roda o git sem ganchos do repositório, monitor de arquivos, senha ou assinatura (é o agente
+/// quem roda) e confere os objetos que chegam de fora (`transfer.fsckObjects`). Saída crua.
+fn git_bytes(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let ganchos = format!("core.hooksPath={}", sem_ganchos());
     let out = Command::new("git")
         .arg("-C")
         .arg(dir)
-        // Nada de ganchos do repositório, monitor de arquivos, senha ou assinatura: é o agente
-        // quem roda.
         .args([
             "-c",
             &ganchos,
@@ -79,6 +85,8 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
             "core.fsmonitor=false",
             "-c",
             "commit.gpgsign=false",
+            "-c",
+            "transfer.fsckObjects=true",
             "-c",
             "user.name=zylos",
             "-c",
@@ -89,7 +97,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
         .output()
         .map_err(|e| format!("o git não rodou: {e}"))?;
     if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        Ok(out.stdout)
     } else {
         Err(format!(
             "git {}: {}",
@@ -97,6 +105,10 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
             curto(&String::from_utf8_lossy(&out.stderr))
         ))
     }
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    git_bytes(dir, args).map(|b| String::from_utf8_lossy(&b).trim().to_string())
 }
 
 /// `canonicalize` sem o prefixo `\\?\` do Windows, que o git não entende.
@@ -119,9 +131,14 @@ pub fn nome_seguro(s: &str) -> String {
     n.chars().take(60).collect()
 }
 
-/// Cria a worktree `nome` (já seguro) a partir do `HEAD` de `raiz`, que precisa ser a raiz de
-/// um repositório git com ao menos um commit.
+/// Cria o clone isolado `nome` (já seguro) a partir do `HEAD` de `raiz`, sem limite de pastas.
 pub fn criar(raiz: &Path, nome: &str) -> Result<Worktree, String> {
+    criar_com_escopo(raiz, nome, vec![])
+}
+
+/// Cria o clone isolado `nome` (já seguro) a partir do `HEAD` de `raiz`, que precisa ser a raiz
+/// de um repositório git com ao menos um commit. `escopo`: prefixos que o subagente pode mudar.
+pub fn criar_com_escopo(raiz: &Path, nome: &str, escopo: Vec<String>) -> Result<Worktree, String> {
     let raiz = canonica(raiz).map_err(|e| format!("a pasta {} não abre: {e}", raiz.display()))?;
     // F54.1: armadilha grave no repositório (fsmonitor, filtro, hook...) = nenhum git roda.
     zylos_repo_armadilha::exigir_seguro(&raiz)?;
@@ -134,23 +151,34 @@ pub fn criar(raiz: &Path, nome: &str) -> Result<Worktree, String> {
             "isolar precisa que a pasta de trabalho seja a raiz do repositório git".to_string(),
         );
     }
-    let base = git(&raiz, &["rev-parse", "HEAD"])
+    git(&raiz, &["rev-parse", "HEAD"])
         .map_err(|_| "o repositório ainda não tem commit; isolar parte do HEAD".to_string())?;
     excluir_do_status(&raiz)?;
     let pasta = raiz.join(PASTA).join(nome);
     if pasta.exists() {
-        return Err(format!("a worktree {nome} já existe"));
+        return Err(format!("a pasta do subagente {nome} já existe"));
     }
     std::fs::create_dir_all(raiz.join(PASTA)).map_err(|e| e.to_string())?;
-    // Registro de worktree cuja pasta sumiu (por exemplo, apagada à mão) não deve travar o nome.
-    let _ = git(&raiz, &["worktree", "prune"]);
-    let branch = format!("zylos/{nome}");
     let p = pasta.to_string_lossy().to_string();
-    git(&raiz, &["worktree", "add", "-b", &branch, &p, &base])?;
+    git(
+        &raiz,
+        &["init", "-q", &format!("--template={}", sem_ganchos()), &p],
+    )?;
+    // Busca só o HEAD do pai; o clone fica sem remoto (não sabe onde o pai está).
+    let origem = raiz.to_string_lossy().to_string();
+    let preparar = || -> Result<(String, String), String> {
+        git(&pasta, &["fetch", "-q", "--no-tags", &origem, "HEAD"])?;
+        let base = git(&pasta, &["rev-parse", "FETCH_HEAD"])?;
+        let branch = format!("zylos/{nome}");
+        git(&pasta, &["checkout", "-q", "-b", &branch, &base])?;
+        Ok((base, branch))
+    };
+    let (base, branch) = preparar().inspect_err(|_| remover_pasta(&pasta))?;
     Ok(Worktree {
         pasta: p,
         branch,
         base,
+        escopo,
     })
 }
 
@@ -181,42 +209,203 @@ fn excluir_do_status(raiz: &Path) -> Result<(), String> {
     std::fs::write(&arq, novo).map_err(|e| e.to_string())
 }
 
-/// Fecha a worktree ao fim do subagente: o que mudou vira commit (`mensagem`) na branch; se
-/// a branch não tem nada além da base, a worktree e a branch são apagadas.
-pub fn fechar(raiz: &Path, w: &Worktree, mensagem: &str) -> Result<Fechamento, String> {
-    let pasta = Path::new(&w.pasta);
-    if pasta.is_dir() && !git(pasta, &["status", "--porcelain"])?.is_empty() {
-        git(pasta, &["add", "-A"])?;
-        git(pasta, &["commit", "--no-verify", "-q", "-m", mensagem])?;
+/// Apaga a pasta do clone (melhor esforço). No Windows o git deixa objetos só-leitura, que
+/// barram o `remove_dir_all`: tira o só-leitura e tenta de novo.
+fn remover_pasta(pasta: &Path) {
+    fn liberar(dir: &Path) {
+        let Ok(entradas) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entradas.flatten() {
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                liberar(&e.path());
+            }
+            let mut perm = meta.permissions();
+            if perm.readonly() {
+                #[allow(clippy::permissions_set_readonly_false)]
+                perm.set_readonly(false);
+                let _ = std::fs::set_permissions(e.path(), perm);
+            }
+        }
     }
-    let faixa = format!("{}..{}", w.base, w.branch);
-    let commits: u32 = git(raiz, &["rev-list", "--count", &faixa])?
-        .parse()
-        .unwrap_or(0);
-    if commits == 0 {
-        git(raiz, &["worktree", "remove", "--force", &w.pasta])?;
-        git(raiz, &["branch", "-D", &w.branch])?;
-        return Ok(Fechamento::SemMudanca);
+    if std::fs::remove_dir_all(pasta).is_err() {
+        liberar(pasta);
+        let _ = std::fs::remove_dir_all(pasta);
     }
-    let resumo = git(raiz, &["diff", "--shortstat", &faixa])?;
-    Ok(Fechamento::Mudou { commits, resumo })
 }
 
-/// O texto que vai para o pai sobre a worktree.
+fn sha_curto(sha: &str) -> &str {
+    sha.get(..8).unwrap_or(sha)
+}
+
+/// Confere `refq` (no pai) só pelos objetos: parte da base, sem merge, e cada commit passa pela
+/// higiene do diff (F58.1) com o escopo do subagente. `Err` traz todos os motivos.
+fn auditar_quarentena(raiz: &Path, w: &Worktree, refq: &str) -> Result<(), String> {
+    git(raiz, &["merge-base", "--is-ancestor", &w.base, refq])
+        .map_err(|_| "não parte da base certa".to_string())?;
+    let politica = Politica {
+        aceitos: vec![],
+        escopo: w.escopo.clone(),
+    };
+    let mut motivos = vec![];
+    let lista = git(
+        raiz,
+        &["rev-list", "--parents", &format!("{}..{refq}", w.base)],
+    )?;
+    for linha in lista.lines() {
+        let shas: Vec<&str> = linha.split_whitespace().collect();
+        let [sha, pai] = shas[..] else {
+            let sha = shas.first().copied().unwrap_or_default();
+            motivos.push(format!(
+                "tem commit de merge (ou sem pai) {}",
+                sha_curto(sha)
+            ));
+            continue;
+        };
+        let diff = git_bytes(
+            raiz,
+            &["diff-tree", "-r", "-z", "--raw", "--no-renames", pai, sha],
+        )?;
+        let arvore = git_bytes(raiz, &["ls-tree", "-r", "-z", "--name-only", sha])?;
+        let achados = auditar(&ler_diff_tree(&diff)?, &ler_ls_tree(&arvore)?, &politica);
+        if !achados.is_empty() {
+            motivos.push(format!("commit {}:\n{}", sha_curto(sha), resumo(&achados)));
+        }
+    }
+    if motivos.is_empty() {
+        Ok(())
+    } else {
+        Err(motivos.join("\n"))
+    }
+}
+
+/// Fecha o clone ao fim do subagente. O pai NUNCA roda git com o `.git` nem o config do clone
+/// (o subagente pode ter trocado o `.git` por um apontador para o repositório do pai, ou posto
+/// um filtro que roda programa): monta o commit num repositório temporário só dele, que lê os
+/// arquivos da pasta como dados. O commit sai num bundle, entra no pai em `refs/quarentena/` e só
+/// vira a branch se a auditoria passar. Sem mudança, a pasta some. Recusado, nada entra e a pasta
+/// fica para alguém conferir.
+pub fn fechar(raiz: &Path, w: &Worktree, mensagem: &str) -> Result<Fechamento, String> {
+    let pasta = Path::new(&w.pasta);
+    if !std::fs::symlink_metadata(pasta).is_ok_and(|m| m.is_dir()) {
+        return Err("a pasta do subagente sumiu ou virou link".to_string());
+    }
+    let nome = nome_seguro(&w.branch);
+    let temp = std::env::temp_dir().join(format!(
+        "zylos-quarentena-{nome}-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..8]
+    ));
+    let commit = montar_commit(raiz, pasta, &temp, w, mensagem);
+    let refq = format!("refs/quarentena/{nome}");
+    let buscou = commit.and_then(|c| match c {
+        None => Ok(false),
+        Some(sha) => {
+            let pacote = temp.join("entrega.bundle");
+            let p = pacote.to_string_lossy().to_string();
+            git(&temp, &["update-ref", "refs/heads/entrega", &sha])?;
+            git(
+                &temp,
+                &[
+                    "bundle",
+                    "create",
+                    "-q",
+                    &p,
+                    "refs/heads/entrega",
+                    &format!("^{}", w.base),
+                ],
+            )?;
+            git(raiz, &["bundle", "verify", "-q", &p])?;
+            git(
+                raiz,
+                &[
+                    "fetch",
+                    "-q",
+                    "--no-tags",
+                    &p,
+                    &format!("+refs/heads/entrega:{refq}"),
+                ],
+            )?;
+            Ok(true)
+        }
+    });
+    remover_pasta(&temp);
+    if !buscou? {
+        remover_pasta(pasta);
+        return Ok(Fechamento::SemMudanca);
+    }
+    let ramo = format!("refs/heads/{}", w.branch);
+    let entrou = auditar_quarentena(raiz, w, &refq)
+        .map_err(|motivos| {
+            format!(
+                "a quarentena recusou o trabalho do subagente (F58.4); nada entrou no repositório \
+                 e a pasta {} ficou para conferência:\n{motivos}",
+                w.pasta
+            )
+        })
+        // O "" final: só cria a branch se ela ainda não existe.
+        .and_then(|()| git(raiz, &["update-ref", &ramo, &refq, ""]));
+    let _ = git(raiz, &["update-ref", "-d", &refq]);
+    entrou?;
+    remover_pasta(pasta);
+    let resumo = git(raiz, &["diff", "--shortstat", &w.base, &w.branch])?;
+    Ok(Fechamento::Mudou { commits: 1, resumo })
+}
+
+/// Num repositório novo em `temp` (que só enxerga os objetos do pai, para ler a base), grava os
+/// arquivos de `pasta` como um commit sobre `w.base`. `None`: nada mudou.
+fn montar_commit(
+    raiz: &Path,
+    pasta: &Path,
+    temp: &Path,
+    w: &Worktree,
+    mensagem: &str,
+) -> Result<Option<String>, String> {
+    let t = temp.to_string_lossy().to_string();
+    git(
+        raiz,
+        &[
+            "init",
+            "-q",
+            "--bare",
+            &format!("--template={}", sem_ganchos()),
+            &t,
+        ],
+    )?;
+    let objetos = PathBuf::from(git(
+        raiz,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?)
+    .join("objects");
+    let alternativos = temp.join("objects").join("info");
+    std::fs::create_dir_all(&alternativos).map_err(|e| e.to_string())?;
+    std::fs::write(
+        alternativos.join("alternates"),
+        format!("{}\n", objetos.to_string_lossy().replace('\\', "/")),
+    )
+    .map_err(|e| e.to_string())?;
+    let arvore = format!("--work-tree={}", pasta.to_string_lossy());
+    git(temp, &[&arvore, "read-tree", &w.base])?;
+    git(temp, &[&arvore, "add", "-A", "--", "."])?;
+    let nova = git(temp, &["write-tree"])?;
+    if nova == git(temp, &["rev-parse", &format!("{}^{{tree}}", w.base)])? {
+        return Ok(None);
+    }
+    git(temp, &["commit-tree", &nova, "-p", &w.base, "-m", mensagem]).map(Some)
+}
+
+/// O texto que vai para o pai sobre o subagente isolado.
 pub fn texto_para_o_pai(w: &Worktree, f: &Result<Fechamento, String>) -> String {
     match f {
         Ok(Fechamento::SemMudanca) => {
-            "Worktree isolada: o subagente não mudou nenhum arquivo; a worktree e a branch foram apagadas.".to_string()
+            "Subagente isolado: não mudou nenhum arquivo; a pasta dele foi apagada.".to_string()
         }
         Ok(Fechamento::Mudou { commits, resumo }) => format!(
-            "Worktree isolada: as mudanças estão na branch `{}` ({commits} commit(s); {resumo}), na pasta {}. \
-             Para juntar: `git merge {}`; depois `git worktree remove {}` e `git branch -d {}`.",
-            w.branch, w.pasta, w.branch, w.pasta, w.branch
+            "Subagente isolado: o trabalho passou pela quarentena e está na branch `{}` \
+             ({commits} commit(s); {resumo}). Para juntar: `git merge {}`; depois `git branch -d {}`.",
+            w.branch, w.branch, w.branch
         ),
-        Err(m) => format!(
-            "Worktree isolada em {} (branch `{}`), mas não fechou: {m}. Confira à mão.",
-            w.pasta, w.branch
-        ),
+        Err(m) => format!("Subagente isolado em {}, mas o trabalho não entrou: {m}", w.pasta),
     }
 }
 
@@ -233,47 +422,197 @@ mod testes {
         d
     }
 
+    fn escrever(w: &Worktree, caminho: &str, texto: &str) {
+        let c = Path::new(&w.pasta).join(caminho);
+        std::fs::create_dir_all(c.parent().unwrap()).unwrap();
+        std::fs::write(c, texto).unwrap();
+    }
+
+    fn sem_quarentena(d: &Path) -> bool {
+        git(d, &["for-each-ref", "refs/quarentena"])
+            .unwrap()
+            .is_empty()
+    }
+
+    /// Recusado: a mensagem cita a quarentena, nada entrou e a pasta ficou.
+    fn recusado(d: &Path, w: &Worktree, contem: &str) {
+        let e = fechar(d, w, "subagente").unwrap_err();
+        assert!(e.contains("quarentena") && e.contains(contem), "{e}");
+        assert!(git(d, &["rev-parse", "--verify", &w.branch]).is_err());
+        assert!(sem_quarentena(d));
+        assert!(Path::new(&w.pasta).exists());
+    }
+
     #[test]
-    fn worktree_com_mudanca_vira_commit_na_branch() {
+    fn mudanca_passa_pela_quarentena_e_vira_branch() {
         let d = repo();
         let w = criar(d.path(), "pai-1").unwrap();
         assert!(Path::new(&w.pasta).join("a.txt").exists());
         assert_eq!(w.branch, "zylos/pai-1");
-        std::fs::write(Path::new(&w.pasta).join("b.txt"), "novo\n").unwrap();
+        // O clone é outro repositório, sem remoto: não sabe onde o pai está.
+        assert_eq!(git(Path::new(&w.pasta), &["remote"]).unwrap(), "");
+        assert!(Path::new(&w.pasta).join(".git").is_dir());
+        escrever(&w, "b.txt", "novo\n");
         let f = fechar(d.path(), &w, "subagente: b").unwrap();
         assert!(matches!(f, Fechamento::Mudou { commits: 1, .. }), "{f:?}");
-        // O repositório principal não mudou e não vê a pasta das worktrees.
+        // O pai não mudou de arquivo, não vê a pasta, e a branch tem o trabalho.
         assert!(!d.path().join("b.txt").exists());
         assert_eq!(git(d.path(), &["status", "--porcelain"]).unwrap(), "");
+        assert_eq!(
+            git(d.path(), &["show", "zylos/pai-1:b.txt"]).unwrap(),
+            "novo"
+        );
+        assert!(!Path::new(&w.pasta).exists());
+        assert!(sem_quarentena(d.path()));
         assert!(texto_para_o_pai(&w, &Ok(f)).contains("git merge zylos/pai-1"));
     }
 
     #[cfg(unix)]
     #[test]
-    fn gancho_escrito_na_worktree_nao_roda_no_fechamento() {
+    fn gancho_escrito_no_clone_nao_roda_no_fechamento() {
         use std::os::unix::fs::PermissionsExt;
         let d = repo();
         let w = criar(d.path(), "pai-3").unwrap();
         let marca = d.path().join("rodou");
-        for dir in [".zylos-sem-ganchos", ".githooks"] {
-            let g = Path::new(&w.pasta).join(dir);
-            std::fs::create_dir_all(&g).ok();
-            let h = g.join("post-commit");
+        for dir in [".git/hooks", ".githooks"] {
+            let h = Path::new(&w.pasta).join(dir).join("post-commit");
+            std::fs::create_dir_all(h.parent().unwrap()).unwrap();
             std::fs::write(&h, format!("#!/bin/sh\ntouch {}\n", marca.display())).unwrap();
             std::fs::set_permissions(&h, std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         let f = fechar(d.path(), &w, "subagente: gancho").unwrap();
         assert!(matches!(f, Fechamento::Mudou { .. }), "{f:?}");
-        assert!(!marca.exists(), "o gancho da worktree rodou");
+        assert!(!marca.exists(), "o gancho do clone rodou");
     }
 
     #[test]
-    fn worktree_sem_mudanca_some() {
+    fn sem_mudanca_some() {
         let d = repo();
         let w = criar(d.path(), "pai-2").unwrap();
         assert_eq!(fechar(d.path(), &w, "x").unwrap(), Fechamento::SemMudanca);
         assert!(!Path::new(&w.pasta).exists());
         assert!(git(d.path(), &["rev-parse", "--verify", "zylos/pai-2"]).is_err());
+    }
+
+    #[test]
+    fn fora_do_escopo_e_recusado() {
+        let d = repo();
+        let w = criar_com_escopo(d.path(), "pai-escopo", vec!["docs".into()]).unwrap();
+        escrever(&w, "docs/ok.md", "ok\n");
+        escrever(&w, "src/x.rs", "fn main() {}\n");
+        recusado(d.path(), &w, "src/x.rs");
+    }
+
+    #[test]
+    fn configuracao_de_build_e_recusada() {
+        let d = repo();
+        let w = criar(d.path(), "pai-cargo").unwrap();
+        escrever(&w, ".cargo/config.toml", "[build]\n");
+        recusado(d.path(), &w, ".cargo/config.toml");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_simbolico_e_recusado() {
+        let d = repo();
+        let w = criar(d.path(), "pai-link").unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", Path::new(&w.pasta).join("atalho")).unwrap();
+        recusado(d.path(), &w, "atalho");
+    }
+
+    #[test]
+    fn historia_do_clone_vira_um_commit_linear_sobre_a_base() {
+        let d = repo();
+        let w = criar(d.path(), "pai-merge").unwrap();
+        let p = Path::new(&w.pasta);
+        git(p, &["checkout", "-q", "-b", "lateral"]).unwrap();
+        escrever(&w, "lat.txt", "lado\n");
+        git(p, &["add", "-A"]).unwrap();
+        git(p, &["commit", "-q", "-m", "lado"]).unwrap();
+        git(p, &["checkout", "-q", &w.branch]).unwrap();
+        escrever(&w, "main.txt", "principal\n");
+        git(p, &["add", "-A"]).unwrap();
+        git(p, &["commit", "-q", "-m", "principal"]).unwrap();
+        git(p, &["merge", "-q", "--no-ff", "-m", "junta", "lateral"]).unwrap();
+        let f = fechar(d.path(), &w, "subagente: junta").unwrap();
+        assert!(matches!(f, Fechamento::Mudou { commits: 1, .. }), "{f:?}");
+        let pais = git(d.path(), &["rev-list", "--parents", "-n", "1", &w.branch]).unwrap();
+        assert_eq!(pais.split_whitespace().nth(1), Some(w.base.as_str()));
+        assert_eq!(pais.split_whitespace().count(), 2, "{pais}");
+    }
+
+    #[test]
+    fn auditoria_recusa_merge_e_historia_fora_da_base() {
+        let d = repo();
+        let r = d.path();
+        let base = git(r, &["rev-parse", "HEAD"]).unwrap();
+        let w = Worktree {
+            pasta: String::new(),
+            branch: "zylos/x".into(),
+            base: base.clone(),
+            escopo: vec![],
+        };
+        git(r, &["checkout", "-q", "-b", "lado"]).unwrap();
+        std::fs::write(r.join("l.txt"), "l\n").unwrap();
+        git(r, &["add", "-A"]).unwrap();
+        git(r, &["commit", "-q", "-m", "l"]).unwrap();
+        git(r, &["checkout", "-q", "-b", "junta", &base]).unwrap();
+        std::fs::write(r.join("j.txt"), "j\n").unwrap();
+        git(r, &["add", "-A"]).unwrap();
+        git(r, &["commit", "-q", "-m", "j"]).unwrap();
+        git(r, &["merge", "-q", "--no-ff", "-m", "m", "lado"]).unwrap();
+        let e = auditar_quarentena(r, &w, "junta").unwrap_err();
+        assert!(e.contains("merge"), "{e}");
+        git(r, &["checkout", "-q", "--orphan", "solta"]).unwrap();
+        git(r, &["commit", "-q", "-m", "solta"]).unwrap();
+        let e = auditar_quarentena(r, &w, "solta").unwrap_err();
+        assert!(e.contains("base certa"), "{e}");
+    }
+
+    #[test]
+    fn git_trocado_pelo_subagente_nao_mexe_no_pai() {
+        let d = repo();
+        let w = criar(d.path(), "pai-gitdir").unwrap();
+        let p = Path::new(&w.pasta);
+        let antes = git(d.path(), &["rev-parse", "HEAD"]).unwrap();
+        // O subagente troca o próprio .git por um apontador para o repositório do pai.
+        std::fs::remove_dir_all(p.join(".git")).unwrap();
+        let git_pai = d.path().join(".git").to_string_lossy().replace('\\', "/");
+        std::fs::write(p.join(".git"), format!("gitdir: {git_pai}\n")).unwrap();
+        escrever(&w, "b.txt", "novo\n");
+        let f = fechar(d.path(), &w, "subagente: b").unwrap();
+        assert!(matches!(f, Fechamento::Mudou { .. }), "{f:?}");
+        assert_eq!(git(d.path(), &["rev-parse", "HEAD"]).unwrap(), antes);
+        assert_eq!(git(d.path(), &["status", "--porcelain"]).unwrap(), "");
+        // O arquivo `.git` do subagente não entra no commit.
+        let arquivos = git(d.path(), &["ls-tree", "-r", "--name-only", &w.branch]).unwrap();
+        assert_eq!(arquivos, "a.txt\nb.txt");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn filtro_posto_no_config_do_clone_nao_roda() {
+        let d = repo();
+        let w = criar(d.path(), "pai-filtro").unwrap();
+        let p = Path::new(&w.pasta);
+        let marca = d.path().join("rodou");
+        let cmd = format!("touch {}; cat", marca.display());
+        git(p, &["config", "filter.mau.clean", &cmd]).unwrap();
+        git(
+            p,
+            &[
+                "config",
+                "core.fsmonitor",
+                &format!("touch {}", marca.display()),
+            ],
+        )
+        .unwrap();
+        escrever(&w, ".gitattributes", "*.txt filter=mau\n");
+        escrever(&w, "b.txt", "novo\n");
+        // O .gitattributes já é recusado pela higiene; o que importa é o filtro não ter rodado.
+        let e = fechar(d.path(), &w, "subagente: filtro").unwrap_err();
+        assert!(e.contains(".gitattributes"), "{e}");
+        assert!(!marca.exists(), "o filtro do clone rodou no git do pai");
     }
 
     #[test]

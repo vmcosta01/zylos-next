@@ -27,6 +27,8 @@ rustc-demangle = "0.1"
 zylos-skills = { path = "../crates/zylos-skills" }
 zylos-browser = { path = "../crates/zylos-browser" }
 zylos-documentos = { path = "../crates/zylos-documentos" }
+# `cargo xtask olhar`: confere o bloco "o que o Victor precisa olhar" do PR (F58.3).
+zylos-prs = { path = "../crates/zylos-prs" }
 # Fonte de ícones: decodifica WOFF2, corta o subconjunto e comprime de novo, tudo em Rust.
 woff2-patched = { version = "0.4", default-features = false }
 fontcull = { version = "2", default-features = false }

@@ -179,12 +179,20 @@ pub struct Relatorio {
     /// Resultados antigos que a compactação apagou ou resumiu (não dá para conferir).
     pub compactados: u32,
     pub marcas: Vec<Marca>,
+    /// F58.2: afrouxamentos ligados nesta execução.
+    #[serde(default)]
+    pub contaminacoes: Vec<crate::contaminacoes::Contaminacao>,
 }
 
 impl Relatorio {
     /// Há algum resultado sem prova de que veio de uma ferramenta.
     pub fn marcado(&self) -> bool {
         !self.marcas.is_empty()
+    }
+
+    /// Selo verde: tudo com prova e nada afrouxado (F58.2).
+    pub fn selo_verde(&self) -> bool {
+        !self.marcado() && crate::contaminacoes::selo_verde(&self.contaminacoes)
     }
 }
 
@@ -219,7 +227,10 @@ pub fn verificar<'a>(
     e: &Execucao,
     ferramentas: impl IntoIterator<Item = &'a str>,
 ) -> Relatorio {
-    let mut rel = Relatorio::default();
+    let mut rel = Relatorio {
+        contaminacoes: e.contaminacoes.clone(),
+        ..Default::default()
+    };
     // Argumentos de cada chamada, como o modelo pediu.
     let mut args: BTreeMap<&str, &Value> = BTreeMap::new();
     for m in &e.mensagens {

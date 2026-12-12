@@ -1274,7 +1274,8 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
     let faltam = melhorias::capturas_faltando(&caminhos, &pasta_capturas);
     let ramo = melhorias::ramo_da_melhoria(&m);
     let titulo = melhorias::titulo_do_pr(&m);
-    let corpo = melhorias::corpo_do_pr(&m, isolada, &faltam);
+    // F58.3: o bloco "o que o Victor precisa olhar" vai no topo.
+    let corpo = zylos_prs::olhar::gerar(&caminhos) + &melhorias::corpo_do_pr(&m, isolada, &faltam);
     let git2 = git.clone();
     let ramo2 = ramo.clone();
     let arquivos = m.arquivos.clone();

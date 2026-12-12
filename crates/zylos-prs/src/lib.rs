@@ -27,6 +27,7 @@ pub mod forja;
 pub mod git;
 pub mod licoes;
 pub mod modelo;
+pub mod olhar;
 pub mod pedido;
 pub mod quem_pode;
 pub mod regras;

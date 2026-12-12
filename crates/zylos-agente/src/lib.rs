@@ -31,6 +31,7 @@ pub mod cliente;
 pub mod conclusao;
 pub mod condicao;
 pub mod conselheiro;
+pub mod contaminacoes;
 pub mod contexto;
 pub mod coordenacao;
 pub mod cuidadoso;
@@ -393,6 +394,7 @@ impl Execucao {
             origem: None,
             pai_id: None,
             worktree: None,
+            contaminacoes: Vec::new(),
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             categorias_abertas: Vec::new(),
@@ -467,6 +469,13 @@ impl Execucao {
             return false;
         }
         self.aprovacao.modo = modo;
+        // F58.2: o modo que pulou a aprovação fica no recibo, mesmo se voltar depois.
+        if modo == ModoPermissao::Automatico {
+            contaminacoes::juntar(
+                &mut self.contaminacoes,
+                &[contaminacoes::Contaminacao::AprovacaoPulada],
+            );
+        }
         // Liberação do revisor não atravessa troca de modo.
         self.liberadas_revisor.clear();
         let i = self.novo_passo(
@@ -527,6 +536,8 @@ pub struct Agente {
     politica_http: zylos_ferramentas::http::PoliticaHttp,
     /// Chave dos recibos de ferramenta (F35.1). Sem ela, os resultados saem sem recibo.
     recibos: Option<Arc<recibos::ChaveRecibos>>,
+    /// F58.2: afrouxamentos ligados no processo (sandbox, rede, chaves).
+    contaminacoes: contaminacoes::Ambiente,
     /// Quadro de agentes na mesma pasta (F34.3): avisos de arquivo e mensagens.
     coordenacao: Option<Arc<coordenacao::QuadroCoordenacao>>,
     /// Orientações que chegaram com a execução rodando (F32 32.11), numa fila por execução
@@ -618,6 +629,7 @@ impl Agente {
             segredos: Default::default(),
             politica_http: Default::default(),
             recibos: None,
+            contaminacoes: Default::default(),
             coordenacao: None,
             orientacoes: Default::default(),
             modo_fila: Default::default(),
@@ -1467,6 +1479,12 @@ impl Agente {
         self
     }
 
+    /// F58.2: o que está afrouxado no processo entra no recibo de toda execução.
+    pub fn com_contaminacoes(mut self, a: contaminacoes::Ambiente) -> Self {
+        self.contaminacoes = a;
+        self
+    }
+
     pub fn com_governanca(mut self, g: Arc<dyn governanca::Governanca>) -> Self {
         self.governanca = g;
         self
@@ -1740,6 +1758,9 @@ impl Agente {
     /// ambiente (F40.12) entram aqui também (antes só entravam em [`Agente::executar`], e as
     /// execuções do gateway nunca os viam; aceite de 2026-12-08).
     pub async fn executar_existente(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        let ligadas =
+            contaminacoes::da_execucao(&e.aprovacao, self.cerebro.modelo(), &self.contaminacoes);
+        contaminacoes::juntar(&mut e.contaminacoes, &ligadas);
         self.carregar_instrucoes(e);
         self.emitir(&EventoAgente::Iniciou, e).await;
         self.ler_regras(e);

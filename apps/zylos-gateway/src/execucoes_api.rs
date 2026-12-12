@@ -2027,6 +2027,7 @@ async fn montar(
         .com_politica_http(pronto.bot.agente.http.clone())
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.recibos.clone())
+        .com_contaminacoes(contaminacoes_do_processo(&pronto, &cofre))
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
         .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"))
@@ -2608,6 +2609,23 @@ pub(crate) type CerebrosDoBot = (
     Option<Arc<dyn zylos_agente::Cerebro>>,
     Option<Arc<dyn zylos_agente::Cerebro>>,
 );
+
+/// F58.2: o que está afrouxado no processo para esta execução. A chave do modelo principal
+/// conta como fora do cofre quando o provedor pede chave e o cofre do tenant não tem.
+fn contaminacoes_do_processo(
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+) -> zylos_agente::contaminacoes::Ambiente {
+    let no_cofre = pronto
+        .provedor
+        .nome_chave
+        .as_deref()
+        .is_none_or(|k| cofre.get(k).is_some_and(|v| !v.trim().is_empty()));
+    zylos_agente::contaminacoes::Ambiente {
+        chave_fora_do_cofre: !no_cofre,
+        ..zylos_agente::contaminacoes::Ambiente::do_processo(&crate::bots_api::ambiente)
+    }
+}
 
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
@@ -4251,6 +4269,8 @@ async fn get_recibos(
     let rel = zylos_agente::recibos::verificar(&st.recibos, &e, nomes.iter().map(String::as_str));
     Json(json!({
         "marcado": rel.marcado(),
+        "selo_verde": rel.selo_verde(),
+        "selo": zylos_agente::contaminacoes::selo(&rel.contaminacoes),
         "relatorio": rel,
         "recibos": e.recibos.values().map(|r| json!({
             "id_chamada": r.id_chamada,
