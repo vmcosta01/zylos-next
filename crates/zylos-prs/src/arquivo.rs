@@ -21,6 +21,10 @@ pub struct ConfigArquivo {
     pub tempo_limite_min: u64,
     #[serde(flatten)]
     pub fila: Config,
+    /// Caminhos exatos que o Victor aceitou na higiene do diff (F58.1): neles mudar
+    /// `rust-toolchain.toml`, `.cargo/`, `AGENTS.override.md` etc. ou criar `build.rs` não barra o PR.
+    #[serde(default)]
+    pub higiene_aceitos: Vec<String>,
 }
 
 fn api_padrao() -> String {
@@ -68,6 +72,7 @@ pub fn montar(c: &ConfigArquivo, pasta: &Path, token: &str) -> Result<(Github, G
     git.principal = c.fila.principal.clone();
     git.tempo_limite = Duration::from_secs(c.tempo_limite_min.max(1) * 60);
     git.segredos = vec![token.to_string()];
+    git.higiene_aceitos = c.higiene_aceitos.clone();
     Ok((forja, git))
 }
 

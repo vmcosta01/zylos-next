@@ -12,6 +12,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use zylos_repo_armadilha::diff::{auditar, ler_diff_tree, ler_ls_tree, resumo, Politica};
 
 /// Erro de git ou do comando de teste.
 #[derive(Debug, thiserror::Error)]
@@ -124,6 +125,9 @@ pub struct GitLocal {
     /// Nome e e-mail dos commits que a fila faz (merges do master, resolução de conflito).
     pub autor_nome: String,
     pub autor_email: String,
+    /// Caminhos exatos que uma pessoa já aceitou: neles mudar configuração de build/agentes ou
+    /// criar `build.rs` não barra o PR (F58.1).
+    pub higiene_aceitos: Vec<String>,
 }
 
 /// Resultado de atualizar o ramo de um PR com o master.
@@ -152,6 +156,7 @@ impl GitLocal {
             segredos: vec![],
             autor_nome: "zylos".into(),
             autor_email: "zylos@localhost".into(),
+            higiene_aceitos: vec![],
         }
     }
 
@@ -201,6 +206,55 @@ impl GitLocal {
 
     fn git(&self, args: &[&str]) -> Result<String, ErroGit> {
         self.git_em(&self.repo, args)
+    }
+
+    /// Como [`GitLocal::git`], mas devolve a saída em bytes (nomes de arquivo podem não ser UTF-8).
+    fn git_bytes(&self, args: &[&str]) -> Result<Vec<u8>, ErroGit> {
+        let s = self
+            .comando_git(&self.repo, args)
+            .output()
+            .map_err(|e| ErroGit::Io("git".into(), e))?;
+        if !s.status.success() {
+            return Err(ErroGit::Falhou {
+                args: args.join(" "),
+                saida: mascarar(
+                    &cortar_fim(String::from_utf8_lossy(&s.stderr).trim(), 2000),
+                    &self.segredos,
+                ),
+            });
+        }
+        Ok(s.stdout)
+    }
+
+    /// Higiene do diff do PR (F58.1), lida só dos objetos do git: nada é posto na pasta de
+    /// trabalho nem rodado antes. `Err` traz o motivo para a pessoa.
+    fn auditar_pr(&self, principal: &str, pr: &Pr) -> Result<(), String> {
+        let erro = |e: ErroGit| format!("não consegui ler o diff do #{}: {e}", pr.numero);
+        let base = self.git(&["merge-base", principal, &pr.sha]).map_err(erro)?;
+        let diff = self
+            .git_bytes(&["diff-tree", "-r", "-z", "--raw", "--no-renames", base.trim(), &pr.sha])
+            .map_err(erro)?;
+        let arvore = self
+            .git_bytes(&["ls-tree", "-r", "-z", "--name-only", &pr.sha])
+            .map_err(erro)?;
+        let entradas = ler_diff_tree(&diff).map_err(|e| format!("#{}: {e}", pr.numero))?;
+        let arvore = ler_ls_tree(&arvore).map_err(|e| format!("#{}: {e}", pr.numero))?;
+        let politica = Politica {
+            aceitos: self.higiene_aceitos.clone(),
+            escopo: vec![],
+        };
+        let achados = auditar(&entradas, &arvore, &politica);
+        if achados.is_empty() {
+            return Ok(());
+        }
+        Err(mascarar(
+            &format!(
+                "#{} recusado pela higiene do diff (F58.1), nada foi rodado:\n{}",
+                pr.numero,
+                resumo(&achados)
+            ),
+            &self.segredos,
+        ))
     }
 
     fn wt(&self, args: &[&str]) -> Result<String, ErroGit> {
@@ -853,6 +907,12 @@ impl Bancada for GitLocal {
             };
         }
         let principal = self.ref_remota(&self.principal);
+        // F58.1: antes de pôr qualquer arquivo de PR na pasta ou rodar teste.
+        for pr in prefixo.iter().chain(lote) {
+            if let Err(motivo) = self.auditar_pr(&principal, pr) {
+                return ResultadoTeste::Vermelho { motivo };
+            }
+        }
         if let Err(e) = self.preparar(&principal) {
             return ResultadoTeste::Vermelho {
                 motivo: format!("não consegui preparar a pasta da fila: {e}"),
@@ -1346,5 +1406,83 @@ mod testes_publicar {
             ramos.trim().is_empty(),
             "nenhum ramo devia ter sido criado: {ramos}"
         );
+    }
+
+    fn commitar_no_ramo(trabalho: &Path, ramo: &str, arquivos: &[(&str, &str)]) -> String {
+        git_t(trabalho, &["checkout", "-q", "-b", ramo]);
+        for (caminho, conteudo) in arquivos {
+            let destino = trabalho.join(caminho);
+            std::fs::create_dir_all(destino.parent().expect("pai")).expect("mkdir");
+            std::fs::write(&destino, conteudo).expect("escrever");
+        }
+        #[cfg(unix)]
+        if ramo == "link" {
+            std::os::unix::fs::symlink("inicial.txt", trabalho.join("atalho")).expect("link");
+        }
+        git_t(trabalho, &["add", "-A"]);
+        let (c, o) = git_t(trabalho, &["commit", "-q", "-m", ramo]);
+        assert_eq!(c, 0, "commit: {o}");
+        let (_, sha) = git_t(trabalho, &["rev-parse", "HEAD"]);
+        let (c, o) = git_t(trabalho, &["push", "-q", "origin", ramo]);
+        assert_eq!(c, 0, "push: {o}");
+        git_t(trabalho, &["checkout", "-q", "master"]);
+        sha.trim().to_string()
+    }
+
+    fn pr_de(numero: u64, ramo: &str, sha: &str) -> Pr {
+        Pr {
+            numero,
+            titulo: ramo.into(),
+            ramo: ramo.into(),
+            base: "master".into(),
+            sha: sha.into(),
+            autor: "zylos".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: String::new(),
+        }
+    }
+
+    #[test]
+    fn higiene_passa_pr_limpo_e_barra_cargo_config_ate_ser_aceito() {
+        let (_dir, _bare, trabalho, clone) = montar();
+        let limpo = commitar_no_ramo(&trabalho, "limpo", &[("docs/ok.md", "ok\n")]);
+        let cargo = commitar_no_ramo(&trabalho, "cargo", &[(".cargo/config.toml", "[build]\n")]);
+        let mut gl = GitLocal::novo(clone, vec![]);
+        gl.buscar().unwrap();
+        assert_eq!(gl.auditar_pr("origin/master", &pr_de(1, "limpo", &limpo)), Ok(()));
+        let e = gl.auditar_pr("origin/master", &pr_de(2, "cargo", &cargo)).unwrap_err();
+        assert!(e.contains("#2") && e.contains(".cargo/config.toml"), "{e}");
+        gl.higiene_aceitos = vec![".cargo/config.toml".into()];
+        assert_eq!(gl.auditar_pr("origin/master", &pr_de(2, "cargo", &cargo)), Ok(()));
+    }
+
+    #[test]
+    fn bancada_recusa_pr_com_truque_sem_rodar_o_teste() {
+        let (dir, _bare, trabalho, clone) = montar();
+        let sha = commitar_no_ramo(&trabalho, "toolchain", &[("rust-toolchain.toml", "x\n")]);
+        let marca = dir.path().join("rodou");
+        let mut gl = GitLocal::novo(
+            clone.clone(),
+            vec!["git".into(), "init".into(), marca.to_string_lossy().to_string()],
+        );
+        let r = gl.testar(&[], &[pr_de(7, "toolchain", &sha)]);
+        assert!(
+            matches!(&r, ResultadoTeste::Vermelho { motivo } if motivo.contains("rust-toolchain.toml")),
+            "{r:?}"
+        );
+        assert!(!marca.exists(), "o teste não podia ter rodado");
+        assert!(!clone.join(".zylos-fila").exists(), "a pasta da fila não podia ser montada");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn higiene_barra_link_simbolico() {
+        let (_dir, _bare, trabalho, clone) = montar();
+        let sha = commitar_no_ramo(&trabalho, "link", &[]);
+        let gl = GitLocal::novo(clone, vec![]);
+        gl.buscar().unwrap();
+        let e = gl.auditar_pr("origin/master", &pr_de(3, "link", &sha)).unwrap_err();
+        assert!(e.contains("atalho") && e.contains("link simbólico"), "{e}");
     }
 }
