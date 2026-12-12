@@ -201,6 +201,8 @@ async fn main() {
                         limites: {
                             let mut l = limites();
                             l.max_segundos = l.max_segundos.max(600);
+                            // 4 leituras + abrir a categoria + uma busca por fato + resposta.
+                            l.max_passos = l.max_passos.max(16);
                             l
                         },
                         aprovacao: Default::default(),
@@ -225,6 +227,11 @@ async fn main() {
                 "custo_usd": g.custo_usd, "voltas": g.chamadas_modelo,
                 "segundos": g.segundos_ativos,
                 "tokens_poupados": economia.total.diferenca_tokens,
+                "ferramentas": economia
+                    .linhas
+                    .iter()
+                    .map(|l| (l.chave.clone(), json!(l.chamadas)))
+                    .collect::<serde_json::Map<_, _>>(),
                 "resposta": resposta.chars().take(160).collect::<String>(),
             });
             println!("{l}");
