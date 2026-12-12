@@ -233,10 +233,29 @@ pub fn esquema() -> serde_json::Value {
 }
 
 pub fn executar(arquivo: &mut ArquivoContexto, args: &serde_json::Value) -> Result<String, String> {
-    let chave_val = args
+    let bruta = args
         .get("chave")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| "argumento obrigatorio 'chave' ausente ou invalido".to_string())?;
+        .ok_or_else(|| "argumento obrigatorio 'chave' ausente ou invalido".to_string())?
+        .trim();
+    // O modelo às vezes manda o id da chamada no lugar da chave do arquivo.
+    let por_id = arquivo
+        .itens
+        .iter()
+        .find(|i| i.id_chamada == bruta)
+        .map(|i| i.chave.clone());
+    let chave_val = por_id.as_deref().unwrap_or(bruta);
+    if !arquivo.itens.iter().any(|i| i.chave == chave_val)
+        && crate::dobras::chave_normalizada(bruta).starts_with('d')
+        && crate::dobras::chave_normalizada(bruta)[1..]
+            .chars()
+            .all(|c| c.is_ascii_digit())
+    {
+        return Err(format!(
+            "{bruta} é chave de dobra ([dobrado dN]), não de arquivo: use contexto.desdobrar com chave={}",
+            crate::dobras::chave_normalizada(bruta)
+        ));
+    }
     if let Some(termo) = args.get("termo").and_then(|v| v.as_str()) {
         return arquivo.buscar(chave_val, termo);
     }
