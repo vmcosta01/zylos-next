@@ -115,6 +115,7 @@ async fn bot_pensa_pelo_agente_da_assinatura_so_quando_ligado() {
     assert!(!bin.join("args.txt").exists());
 
     // Ligado: o bot pensa pelo agente, a ferramenta roda no laço do zylos.
+    // SAFETY: Único teste deste binário: nenhuma outra thread lê o ambiente enquanto ele muda.
     unsafe { std::env::set_var("ZYLOS_ASSINATURA_COMO_CEREBRO", "1") };
     let (s, v) = pedir(
         &app,

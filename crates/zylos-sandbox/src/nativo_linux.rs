@@ -66,6 +66,7 @@ struct PathBeneathAttr {
 
 /// Versão da ABI do Landlock neste kernel (0 = não tem ou está desligado).
 pub fn abi_landlock() -> u32 {
+    // SAFETY: Ponteiro nulo com tamanho 0 e a flag de versão é o uso documentado para perguntar a ABI do Landlock sem criar ruleset.
     let r = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -155,6 +156,7 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
     } else {
         8
     };
+    // SAFETY: `&attr` aponta para uma struct na pilha viva durante a chamada, e `tam` corresponde ao layout da ABI detectada.
     let fd = unsafe {
         libc::syscall(
             libc::SYS_landlock_create_ruleset,
@@ -169,6 +171,7 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
             std::io::Error::last_os_error()
         ));
     }
+    // SAFETY: O valor foi conferido (>= 0): é um descritor novo, de posse única, que o `OwnedFd` passa a fechar.
     let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
 
     let mut regras: Vec<(PathBuf, u64)> = Vec::new();
@@ -190,12 +193,16 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
         let Ok(c) = CString::new(p.as_os_str().as_bytes()) else {
             continue;
         };
+        // SAFETY: O `CString` termina em nulo e vive até o fim da chamada de `open`; `O_CLOEXEC` evita vazar o fd para filhos.
         let pfd = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_CLOEXEC) };
         if pfd < 0 {
             continue; // não existe nesta distro
         }
+        // SAFETY: `pfd` foi conferido contra negativo e é um fd `O_PATH` recém-aberto, de posse única.
         let pfd = unsafe { OwnedFd::from_raw_fd(pfd) };
+        // SAFETY: `libc::stat` é uma struct C de inteiros; zero é um valor válido.
         let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        // SAFETY: `pfd` é um fd válido e `st` está na pilha durante a chamada de `fstat`.
         let eh_pasta = unsafe { libc::fstat(pfd.as_raw_fd(), &mut st) } == 0
             && (st.st_mode & libc::S_IFMT) == libc::S_IFDIR;
         let mut d = direitos & fs;
@@ -206,6 +213,7 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
             allowed_access: d,
             parent_fd: pfd.as_raw_fd(),
         };
+        // SAFETY: O fd do ruleset e o fd `O_PATH` da regra são válidos neste escopo; `&regra` aponta para a pilha.
         let r = unsafe {
             libc::syscall(
                 libc::SYS_landlock_add_rule,
@@ -540,7 +548,9 @@ fn ler_em_thread<R: Read + Send + 'static>(mut r: R) -> std::thread::JoinHandle<
 /// O processo `pid` já saiu? (sem colher: o pid e o grupo continuam reservados até o
 /// `wait`, então o `killpg` não acerta outro grupo).
 fn saiu_sem_colher(pid: i32) -> bool {
+    // SAFETY: `siginfo_t` é uma struct C em que zero é válido; `waitid` a preenche antes de qualquer leitura.
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` está na pilha durante a chamada; `WNOWAIT` não colhe o processo.
     let r = unsafe {
         libc::waitid(
             libc::P_PID,
@@ -549,12 +559,14 @@ fn saiu_sem_colher(pid: i32) -> bool {
             libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
         )
     };
+    // SAFETY: `waitid` devolveu 0, então o kernel preencheu `info` e `si_pid()` lê um campo válido.
     r == 0 && unsafe { info.si_pid() } == pid
 }
 
 /// Quantos processos (e threads, que o kernel também conta) o usuário atual tem agora.
 fn processos_do_usuario() -> u64 {
     use std::os::unix::fs::MetadataExt;
+    // SAFETY: `getuid` não recebe ponteiro e não falha.
     let uid = unsafe { libc::getuid() };
     let Ok(d) = std::fs::read_dir("/proc") else {
         return 4096;
@@ -577,6 +589,7 @@ fn processos_do_usuario() -> u64 {
 
 /// Soma do RSS (inclui memória compartilhada já tocada) dos processos do grupo `pgid`.
 fn memoria_do_grupo(pgid: i32) -> u64 {
+    // SAFETY: `sysconf` só recebe uma constante; o `.max(4096)` cobre retorno de erro.
     let pagina = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64;
     let Ok(d) = std::fs::read_dir("/proc") else {
         return 0;
@@ -715,6 +728,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
         std::thread::sleep(Duration::from_millis(15));
     }
     // No tempo limite e sempre no fim: o grupo inteiro morre (o filtro impede sair dele).
+    // SAFETY: `killpg` só recebe números; o `setsid` do `pre_exec` fez do pid o líder do grupo da sandbox.
     unsafe { libc::killpg(pid, libc::SIGKILL) };
     let status = filho.wait().map_err(|e| e.to_string())?;
     let saida = le_saida.join().unwrap_or_default();

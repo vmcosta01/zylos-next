@@ -18,6 +18,8 @@
 //! - `zylos-daemon instalar/remover/iniciar/parar/estado`: subcomandos de
 //!   gerenciamento do serviço do sistema.
 
+#![deny(clippy::undocumented_unsafe_blocks)]
+
 mod local_guard;
 // F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
 // limpar gateways órfãos (próximo passo).
