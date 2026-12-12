@@ -746,6 +746,7 @@ impl Executor for ExecutorWasm {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        crate::executor::recusar_rede(p, "wasm")?;
         let rt = Self::runtime(p.linguagem).ok_or_else(|| ErroExecucao::LinguagemNaoSuportada {
             executor: "wasm".into(),
             linguagem: p.linguagem.nome().into(),
@@ -944,6 +945,7 @@ mod tests {
             pasta_trabalho: d.path().to_path_buf(),
             tempo_limite: Duration::from_secs(1),
             memoria_bytes: 64 * 1024 * 1024,
+            rede: None,
         };
         let t = Instant::now();
         let e = ex.executar(&pedido).await.unwrap_err().to_string();

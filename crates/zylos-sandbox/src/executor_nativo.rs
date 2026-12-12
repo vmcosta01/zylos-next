@@ -38,6 +38,12 @@ mod plataforma;
 #[path = "nativo_windows.rs"]
 mod plataforma;
 
+/// Versão da ABI do Landlock (0 = sem). A rede pelo proxy (F56.12) precisa da 4.
+#[cfg(target_os = "linux")]
+pub fn abi_landlock() -> u32 {
+    plataforma::abi_landlock()
+}
+
 /// Nome do executor na escada (`ZYLOS_CODIGO_EXECUTORES`).
 pub const NOME: &str = "nativo";
 
@@ -73,6 +79,10 @@ pub(crate) struct Lancamento {
     /// precisam dela.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub reserva_virtual_bytes: u64,
+    /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Só o
+    /// Linux sabe prender a rede assim; os outros recusam o pedido com rede.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub porta_proxy: Option<u16>,
 }
 
 /// O que volta da plataforma.
@@ -269,6 +279,7 @@ impl ExecutorNativo {
             pasta_trabalho: pasta.path().to_path_buf(),
             tempo_limite: Duration::from_secs(60),
             memoria_bytes: 512 * 1024 * 1024,
+            rede: None,
         };
         let r = rodar_com(&i, &pedido).await.map_err(|e| {
             (
@@ -581,6 +592,11 @@ async fn rodar_com(
             p.pasta_trabalho.display()
         ))
     })?;
+    if p.rede.is_some() && !cfg!(target_os = "linux") {
+        return Err(ErroExecucao::Falha(
+            "rede pelo proxy de saída ainda só existe no sandbox nativo do Linux".into(),
+        ));
+    }
     let id = id_curto();
     let pedido = PedidoExecucao {
         pasta_trabalho: pasta.clone(),
@@ -593,7 +609,14 @@ async fn rodar_com(
     let l = Lancamento {
         programa: i.programa.clone(),
         argumentos: argumentos(p.linguagem, &arquivo, p.memoria_bytes),
-        ambiente: ambiente(&pasta, &temporaria, i),
+        ambiente: {
+            let mut a = ambiente(&pasta, &temporaria, i);
+            if let Some(r) = &p.rede {
+                a.extend(r.ambiente.iter().map(|(k, v)| (k.into(), v.into())));
+            }
+            a
+        },
+        porta_proxy: p.rede.as_ref().map(|r| r.porta),
         pasta: pasta.clone(),
         temporaria: temporaria.clone(),
         leitura: i.raizes.clone(),

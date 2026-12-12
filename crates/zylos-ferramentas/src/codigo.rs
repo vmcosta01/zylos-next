@@ -455,6 +455,7 @@ impl Ferramenta for Executar {
             pasta_trabalho: raiz.clone(),
             tempo_limite: Duration::from_secs(tempo),
             memoria_bytes: self.op.memoria_bytes,
+            rede: None,
         };
         let r = executor.executar(&pedido).await.map_err(erro_ferramenta)?;
         let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
@@ -766,6 +767,7 @@ impl Ferramenta for TestesIsolados {
                 pasta_trabalho: raiz.clone(),
                 tempo_limite: Duration::from_secs(tempo),
                 memoria_bytes: self.op.memoria_bytes.max(1024 * 1024 * 1024),
+                rede: None,
             })
             .await
             .map_err(erro_ferramenta)?;

@@ -309,6 +309,7 @@ impl Executor for ExecutorWsl {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        crate::executor::recusar_rede(p, "wsl")?;
         let wsl = Self::wsl().ok_or_else(|| ErroExecucao::Indisponivel {
             executor: "wsl".into(),
             detalhe: "o WSL só existe no Windows".into(),
