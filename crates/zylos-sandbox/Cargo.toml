@@ -27,6 +27,8 @@ futures-util = "0.3"
 async-trait = "0.1"
 anyhow = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
+# F56.12: o cofre de marcadores é o injetor do proxy de saída.
+zylos-egress = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 # F17.10: sandbox nativo (AppContainer + Job Object).
