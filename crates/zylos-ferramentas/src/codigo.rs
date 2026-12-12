@@ -631,7 +631,7 @@ impl Ferramenta for Executar {
         };
         let r = r.map_err(|e| match (&e, &registros) {
             (ErroExecucao::Indisponivel { .. }, Some(_)) => ErroFerramenta::falhou(format!(
-                "{e}; rede pelo proxy de saída só existe no sandbox nativo do Linux (kernel 6.7+)"
+                "{e}; rede pelo proxy de saída só existe no sandbox nativo (Linux 6.7+, macOS, Windows)"
             )),
             _ => match &registros {
                 // O log da rede explica muitas falhas (um 403 de host fora da lista).
@@ -1026,7 +1026,6 @@ mod tests {
 
     /// F56.12: com rede, o código só vê o marcador; a chave real chega ao host liberado e o
     /// resto é negado e fica no log.
-    #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn rede_pelo_proxy_so_o_marcador_no_sandbox() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1038,8 +1037,13 @@ mod tests {
             ..Default::default()
         };
         let disp = op.executor("nativo").unwrap().verificar().await;
-        if !disp.disponivel || zylos_sandbox::executor_nativo::abi_landlock() < 4 {
+        if !disp.disponivel {
             eprintln!("pulando: {disp:?}");
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if zylos_sandbox::executor_nativo::abi_landlock() < 4 {
+            eprintln!("pulando: Landlock ABI < 4");
             return;
         }
         // Destino que devolve o cabeçalho Authorization que recebeu.
