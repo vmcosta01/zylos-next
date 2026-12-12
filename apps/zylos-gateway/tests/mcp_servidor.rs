@@ -119,7 +119,11 @@ async fn lista_chama_recursos_e_prompts() {
     assert_eq!(v[0]["error"]["code"], -32002);
 
     // Coleção de documentos com um documento: aparece, lê e busca.
-    let indice = a.st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap();
+    let indice =
+        a.st.areas
+            .documentos
+            .indice(zylos_agente::TENANT_LOCAL)
+            .unwrap();
     indice
         .adicionar(
             "Manual do Produto",

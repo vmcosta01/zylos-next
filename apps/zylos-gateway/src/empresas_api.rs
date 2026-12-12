@@ -162,7 +162,7 @@ pub async fn trabalhar(
     nome: &str,
     id: u64,
 ) -> Result<Tarefa, Erro> {
-    let em = &st.empresas;
+    let em = &st.areas.empresas;
     let loja = em.do_tenant(&quem.tenant);
     let (e, bot, pedido, resta) = {
         let _g = em.trava.lock().await;
@@ -255,7 +255,7 @@ pub async fn pulso(
     nome: &str,
     so_cargo: Option<&str>,
 ) -> Result<Vec<Tarefa>, Erro> {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let e = loja.ler(nome).ok_or_else(|| nao_achou(nome))?;
     let q = loja.quadro(nome);
     let ids: Vec<u64> = e
@@ -276,7 +276,7 @@ pub async fn planejar(
     nome: &str,
     texto: &str,
 ) -> Result<(u64, Vec<u64>, Value), Erro> {
-    let em = &st.empresas;
+    let em = &st.areas.empresas;
     let loja = em.do_tenant(&quem.tenant);
     let e = loja.ler(nome).ok_or_else(|| nao_achou(nome))?;
     let chefe = e.chefe_geral().cloned().ok_or_else(|| {
@@ -365,7 +365,7 @@ pub fn disparar_pulsos<T: chrono::Datelike + chrono::Timelike>(
         t.minute()
     );
     let mut out = vec![];
-    for (tenant, loja) in st.empresas.todos_os_tenants() {
+    for (tenant, loja) in st.areas.empresas.todos_os_tenants() {
         for e in loja.listar() {
             // O pulso agendado trabalha em nome de quem criou a empresa.
             let quem = Identidade {
@@ -382,10 +382,20 @@ pub fn disparar_pulsos<T: chrono::Datelike + chrono::Timelike>(
                 } else {
                     format!("{tenant}|{}/{}", e.nome, c.id)
                 };
-                if !cron.casa(&t) || st.empresas.pulsos.get(&chave).is_some_and(|m| *m == minuto) {
+                if !cron.casa(&t)
+                    || st
+                        .areas
+                        .empresas
+                        .pulsos
+                        .get(&chave)
+                        .is_some_and(|m| *m == minuto)
+                {
                     continue;
                 }
-                st.empresas.pulsos.insert(chave.clone(), minuto.clone());
+                st.areas
+                    .empresas
+                    .pulsos
+                    .insert(chave.clone(), minuto.clone());
                 let (st2, nome, cargo, quem) =
                     (st.clone(), e.nome.clone(), c.id.clone(), quem.clone());
                 tokio::spawn(async move {
@@ -482,7 +492,7 @@ fn resumo(loja: &Loja, e: &Empresa) -> Value {
 }
 
 async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let v: Vec<Value> = loja.listar().iter().map(|e| resumo(&loja, e)).collect();
     Json(json!({"empresas": v})).into_response()
 }
@@ -497,7 +507,7 @@ async fn gravar_empresa(
     if !p.is_empty() {
         return invalida(p);
     }
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let existe = loja.existe(&e.nome);
     if criar && existe {
         return resposta_erro(erro(
@@ -571,7 +581,7 @@ async fn get_empresa(
     quem: Identidade,
     Path(nome): Path<String>,
 ) -> Response {
-    match st.empresas.do_tenant(&quem.tenant).ler(&nome) {
+    match st.areas.empresas.do_tenant(&quem.tenant).ler(&nome) {
         Some(e) => {
             let mut v = serde_json::to_value(&e).unwrap_or_default();
             v["bots_faltando"] = json!(bots_faltando(&st, &e));
@@ -587,7 +597,7 @@ async fn delete_empresa(
     quem: Identidade,
     Path(nome): Path<String>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     if !loja.existe(&nome) {
         return resposta_erro(nao_achou(&nome));
     }
@@ -606,7 +616,7 @@ async fn get_quadro(
     quem: Identidade,
     Path(nome): Path<String>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
         return resposta_erro(nao_achou(&nome));
     };
@@ -661,7 +671,7 @@ async fn post_meta(
     }
     match planejar(&st, &quem, &nome, &p.texto).await {
         Ok((meta, ids, saida)) => {
-            let q = st.empresas.do_tenant(&quem.tenant).quadro(&nome);
+            let q = st.areas.empresas.do_tenant(&quem.tenant).quadro(&nome);
             let tarefas: Vec<&Tarefa> = ids.iter().filter_map(|i| q.tarefa(*i)).collect();
             (
                 StatusCode::CREATED,
@@ -685,11 +695,11 @@ async fn post_tarefa(
     if !quem.pode_executar() {
         return sem_permissao("pôr tarefas nas empresas");
     }
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
         return resposta_erro(nao_achou(&nome));
     };
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(&nome);
     match q.adicionar(&e, t, None) {
         Ok(id) => match loja.gravar_quadro(&nome, &q) {
@@ -748,14 +758,14 @@ async fn post_decidir(
     Path((nome, id)): Path<(String, u64)>,
     Json(d): Json<Decisao>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     if loja.ler(&nome).is_none() {
         return resposta_erro(nao_achou(&nome));
     }
     if !quem.pode_aprovar() {
         return sem_permissao("decidir tarefas");
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(&nome);
     match q.tarefa(id).map(|t| t.situacao) {
         None => resposta_erro(erro(
@@ -821,7 +831,7 @@ async fn post_pulso(
             Err(e) => return resposta_erro(e),
         }
     }
-    let q = st.empresas.do_tenant(&quem.tenant).quadro(&nome);
+    let q = st.areas.empresas.do_tenant(&quem.tenant).quadro(&nome);
     Json(json!({"trabalhadas": feitas, "contagem": q.contagem()})).into_response()
 }
 
@@ -981,7 +991,7 @@ async fn post_contratar(
     Path(nome): Path<String>,
     Json(p): Json<PedidoContratar>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(mut e) = loja.ler(&nome) else {
         return resposta_erro(nao_achou(&nome));
     };
@@ -1062,7 +1072,7 @@ async fn get_relatorio(
     Path(nome): Path<String>,
     Query(q): Query<Ate>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
         return resposta_erro(nao_achou(&nome));
     };
@@ -1092,7 +1102,7 @@ async fn get_relatorios(
     quem: Identidade,
     Path(nome): Path<String>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     if !loja.existe(&nome) {
         return resposta_erro(nao_achou(&nome));
     }
@@ -1124,7 +1134,7 @@ pub fn gravar_relatorios_da_semana<T: chrono::Datelike + chrono::Timelike>(
     let agora = chrono::Utc::now();
     let semana = zylos_empresa::relatorio::semana_de(agora - chrono::Duration::days(1));
     let mut out = vec![];
-    for (_, loja) in st.empresas.todos_os_tenants() {
+    for (_, loja) in st.areas.empresas.todos_os_tenants() {
         for e in loja.listar() {
             let arq = loja
                 .raiz
@@ -1345,7 +1355,7 @@ async fn prontidao_do_bot(
 ) -> (String, conselho::Prontidao) {
     use conselho::Prontidao;
     let cfg = st.cfg.clone();
-    let cofres = st.cofres.clone();
+    let cofres = st.seguranca.cofres.clone();
     let (t, b) = (tenant.to_string(), bot.to_string());
     let r = tokio::task::spawn_blocking(move || {
         let cofre = cofres.valores(&t).map_err(|e| (String::new(), e))?;
@@ -1499,7 +1509,7 @@ async fn post_conselho(
     }
     // Divergência registrada: o livro de evidências guarda quem votou o quê.
     let mut evidencia = Value::Null;
-    if let Some(l) = &st.livro {
+    if let Some(l) = &st.seguranca.livro {
         let pedido = zylos_evidence_ledger::AppendRequest {
             evidence_type: "enxame_conselho".into(),
             actor: format!("tenant:{}", quem.tenant),

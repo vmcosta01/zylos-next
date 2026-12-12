@@ -103,7 +103,13 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
     if msg.starts_with('/') || !preempcao_ligada() {
         return;
     }
-    let Some((id, dono)) = st.canais.rodando.get(chave).map(|v| v.value().clone()) else {
+    let Some((id, dono)) = st
+        .areas
+        .canais
+        .rodando
+        .get(chave)
+        .map(|v| v.value().clone())
+    else {
         return;
     };
     if dono != quem {
@@ -116,7 +122,7 @@ fn preemptar(st: &ExecucoesState, chave: &str, quem: &str, msg: &str) {
         .is_some_and(|s| matches!(s, EstadoExecucao::Rodando | EstadoExecucao::Pendente));
     if rodando {
         tracing::info!(execucao = %id, "canal: mensagem nova cancela a anterior");
-        st.canais.preemptadas.insert(id.clone(), ());
+        st.areas.canais.preemptadas.insert(id.clone(), ());
         let _ = crate::execucoes_api::cancelar(st, &id);
     }
 }
@@ -196,6 +202,7 @@ pub async fn receber(
     }
     preemptar(st, &chave, quem, msg);
     let trava = st
+        .areas
         .canais
         .conversas
         .entry(chave.clone())
@@ -209,7 +216,7 @@ pub async fn receber(
     {
         return vec![texto(vincular(st, canal, quem, codigo.trim()).await)];
     }
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let (canal_dono, quem_dono) = (canal.to_string(), quem.to_string());
     let vinculo = tokio::task::spawn_blocking(move || v.de(&canal_dono, &quem_dono))
         .await
@@ -342,7 +349,8 @@ pub async fn receber(
         return vec![texto("Não achei a execução desta conversa.")];
     };
     if let Ok(id) = entrada.execucao.lock().map(|x| x.id.clone()) {
-        st.canais
+        st.areas
+            .canais
             .rodando
             .insert(chave.clone(), (id, quem.to_string()));
     }
@@ -350,10 +358,11 @@ pub async fn receber(
     tokio::time::sleep(Duration::from_millis(20)).await;
     // Um subagente esperando alguém também para aqui (B7): o pedido vai para o canal.
     let e = esperar_fim_na_arvore(st, &entrada, ESPERA).await;
-    st.canais
+    st.areas
+        .canais
         .rodando
         .remove_if(&chave, |_, (id, _)| *id == e.id);
-    if st.canais.preemptadas.remove(&e.id).is_some() {
+    if st.areas.canais.preemptadas.remove(&e.id).is_some() {
         // Uma mensagem nova tomou o lugar desta: quem responde é a nova.
         return Vec::new();
     }
@@ -463,7 +472,7 @@ async fn orientar_pelo_canal(
     if texto.is_empty() {
         return "Escreva a orientação depois de /orientar.".into();
     }
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let (c, q) = (canal.to_string(), quem.to_string());
     let Some(vinculo) = tokio::task::spawn_blocking(move || v.de(&c, &q))
         .await
@@ -473,7 +482,13 @@ async fn orientar_pelo_canal(
         return SEM_VINCULO.into();
     };
     let eu = vinculo.identidade();
-    let Some(id) = st.canais.rodando.get(chave).map(|v| v.value().0.clone()) else {
+    let Some(id) = st
+        .areas
+        .canais
+        .rodando
+        .get(chave)
+        .map(|v| v.value().0.clone())
+    else {
         return "Não há tarefa rodando nesta conversa.".into();
     };
     if !eu.pode_executar() || tenant_da_execucao(st, &id).as_deref() != Some(&eu.tenant) {
@@ -500,7 +515,7 @@ async fn vincular(st: &ExecucoesState, canal: &str, quem: &str, codigo: &str) ->
     if codigo.is_empty() {
         return "Mande /vincular seguido do código que o zylos mostrou.".into();
     }
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let (canal, quem, codigo) = (canal.to_string(), quem.to_string(), codigo.to_string());
     match tokio::task::spawn_blocking(move || v.vincular(&codigo, &canal, &quem)).await {
         Ok(Ok(Some(vin))) => format!(
@@ -531,7 +546,13 @@ pub async fn receber_botao(
     execucao: &str,
 ) -> Vec<Resposta> {
     let chave = format!("{canal}:{conversa}");
-    let atual = match st.canais.conversas.get(&chave).map(|c| c.value().clone()) {
+    let atual = match st
+        .areas
+        .canais
+        .conversas
+        .get(&chave)
+        .map(|c| c.value().clone())
+    {
         Some(c) => c.lock().await.pendente.clone(),
         None => None,
     };
@@ -780,7 +801,7 @@ async fn enviar(cli: &reqwest::Client, tg: &Telegram, chat: i64, r: &Resposta) {
 /// Liga o Telegram por long polling. Roda até o processo acabar. O primeiro Telegram
 /// ligado também recebe os cartões dos projetos (F31 31.5).
 pub fn telegram(st: ExecucoesState, tg: Telegram) -> tokio::task::JoinHandle<()> {
-    let _ = st.canais.telegram.set(tg.clone());
+    let _ = st.areas.canais.telegram.set(tg.clone());
     tokio::spawn(async move {
         let cli = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
@@ -1059,7 +1080,7 @@ pub(crate) async fn cartao_no_telegram(
     projeto: &str,
     c: &zylos_empresa::projeto::Cartao,
 ) {
-    let Some(tg) = st.canais.telegram.get() else {
+    let Some(tg) = st.areas.canais.telegram.get() else {
         return;
     };
     let Some(chats) = tg.chats.as_ref().filter(|c| !c.is_empty()) else {
@@ -1069,11 +1090,13 @@ pub(crate) async fn cartao_no_telegram(
         return;
     }
     let n = st
+        .areas
         .canais
         .proximo_cartao
         .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         + 1;
-    st.canais
+    st.areas
+        .canais
         .cartoes
         .insert(n, (quem.clone(), projeto.to_string(), c.id));
     let (texto, teclado) = mensagem_do_cartao(projeto, c, n);
@@ -1114,6 +1137,7 @@ pub(crate) fn telegram_para_avisos(
 ) -> bool {
     quem.tenant == zylos_agente::TENANT_LOCAL
         && st
+            .areas
             .canais
             .telegram
             .get()
@@ -1130,7 +1154,7 @@ pub(crate) async fn aviso_no_telegram(
     if !telegram_para_avisos(st, quem) {
         return;
     }
-    let Some(tg) = st.canais.telegram.get() else {
+    let Some(tg) = st.areas.canais.telegram.get() else {
         return;
     };
     let cli = reqwest::Client::builder()
@@ -1152,7 +1176,7 @@ pub(crate) async fn aviso_no_telegram(
 
 /// A pessoa tocou num botão de cartão no Telegram: responde o cartão no projeto.
 async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) -> String {
-    let Some((quem, projeto, id)) = st.canais.cartoes.get(&numero).map(|v| v.clone()) else {
+    let Some((quem, projeto, id)) = st.areas.canais.cartoes.get(&numero).map(|v| v.clone()) else {
         return "Esse cartão não está mais aqui (o gateway reiniciou?). Responda no projeto."
             .into();
     };

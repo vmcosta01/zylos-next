@@ -694,7 +694,7 @@ async fn rodar_ferramenta(
     }
     // F16 (auditoria): o mesmo registro que um agente do tenant teria (integrações do cofre
     // dele, documentos dele, sem as ferramentas da máquina fora do tenant da instalação).
-    let cofres = motor.cofres.clone();
+    let cofres = motor.seguranca.cofres.clone();
     let t = tenant.to_string();
     let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
         .await
@@ -831,6 +831,7 @@ async fn rodar_humano(
     quem: Option<&crate::identidade::Identidade>,
 ) -> Result<Value, String> {
     let ponte = motor
+        .seguranca
         .caixa
         .as_ref()
         .ok_or("a caixa de aprovações não está ligada neste gateway")?;

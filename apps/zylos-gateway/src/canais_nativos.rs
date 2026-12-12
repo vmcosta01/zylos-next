@@ -268,7 +268,7 @@ fn curto(t: &str, max: usize) -> String {
 // ---------------------------------------------------------------- Discord
 
 async fn post_discord(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: Bytes) -> Response {
-    let Some(dc) = st.canais.nativos.discord.clone() else {
+    let Some(dc) = st.areas.canais.nativos.discord.clone() else {
         return recusa(StatusCode::NOT_FOUND, "Discord desligado");
     };
     let h = |k: &str| cab.get(k).and_then(|v| v.to_str().ok()).unwrap_or("");
@@ -430,7 +430,7 @@ async fn get_whatsapp(
     State(st): State<ExecucoesState>,
     Query(q): Query<std::collections::HashMap<String, String>>,
 ) -> Response {
-    let Some(wa) = st.canais.nativos.whatsapp.as_ref() else {
+    let Some(wa) = st.areas.canais.nativos.whatsapp.as_ref() else {
         return recusa(StatusCode::NOT_FOUND, "WhatsApp desligado");
     };
     let g = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
@@ -484,7 +484,7 @@ fn mensagens_whatsapp(v: &Value) -> Vec<(String, String, String, String)> {
 }
 
 async fn post_whatsapp(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: Bytes) -> Response {
-    let Some(wa) = st.canais.nativos.whatsapp.clone() else {
+    let Some(wa) = st.areas.canais.nativos.whatsapp.clone() else {
         return recusa(StatusCode::NOT_FOUND, "WhatsApp desligado");
     };
     let sig = cab
@@ -498,7 +498,7 @@ async fn post_whatsapp(State(st): State<ExecucoesState>, cab: HeaderMap, corpo: 
         return recusa(StatusCode::BAD_REQUEST, "corpo inválido");
     };
     for (id, de, texto, numero_id) in mensagens_whatsapp(&v) {
-        if !st.canais.nativos.nova(&id) || !permitido(&wa.numeros, &de) {
+        if !st.areas.canais.nativos.nova(&id) || !permitido(&wa.numeros, &de) {
             continue;
         }
         let st = st.clone();

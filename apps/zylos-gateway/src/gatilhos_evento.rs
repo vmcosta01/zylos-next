@@ -187,7 +187,7 @@ async fn tentar_disparar(
     let tenant_evento = tenant_do_topico(&env.topic);
 
     // Varre todos os tenants que têm fluxos.
-    for fl in st.fluxos.todos_os_tenants() {
+    for fl in st.areas.fluxos.todos_os_tenants() {
         // Isolamento por tenant: fluxo de outro tenant não dispara.
         if fl.tenant != tenant_evento {
             continue;
