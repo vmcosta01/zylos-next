@@ -509,8 +509,7 @@ impl GitLocal {
             });
         }
         for caminho in arquivos.iter().map(|(c, _)| c).chain(remover) {
-            let recusado = !caminho_relativo_seguro(caminho);
-            if recusado {
+            if !caminho_relativo_seguro(caminho) {
                 return Err(ErroGit::Falhou {
                     args: "publicar_ramo".into(),
                     saida: format!(
@@ -612,15 +611,16 @@ impl GitLocal {
         let ler = |caminho: &str| self.git(&["show", &format!("{principal}:{caminho}")]).ok();
         let mut registros = vec![];
         let mut remover = vec![];
-        for (n, _) in prs {
-            let caminho = format!("docs/trackrecord.d/{n}.md");
-            if let Some(t) = ler(&caminho) {
-                registros.push((*n, t));
-                remover.push(caminho);
-            }
-        }
         let mut arquivos = vec![];
+        // Sem TRACKRECORD no master os registros ficam onde estão: apagar seria perdê-los.
         if let Some(tr) = ler("docs/TRACKRECORD.md") {
+            for (n, _) in prs {
+                let caminho = format!("docs/trackrecord.d/{n}.md");
+                if let Some(t) = ler(&caminho) {
+                    registros.push((*n, t));
+                    remover.push(caminho);
+                }
+            }
             let novo = crate::carimbo::juntar_trackrecord(&tr, &registros);
             if novo != tr {
                 arquivos.push(("docs/TRACKRECORD.md".to_string(), novo));

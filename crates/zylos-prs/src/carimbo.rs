@@ -38,6 +38,20 @@ fn cortar_utf8(texto: &str, max: usize) -> &str {
     &texto[..fim]
 }
 
+/// Cria `## [Não lançado]` antes da primeira versão (ou no fim) e devolve o índice da linha.
+fn inserir_secao(linhas: &mut Vec<String>) -> usize {
+    let antes = linhas
+        .iter()
+        .position(|l| l.starts_with("## ["))
+        .unwrap_or(linhas.len());
+    let mut novo = vec![NAO_LANCADO.to_string(), String::new()];
+    if antes > 0 && !linhas[antes - 1].trim().is_empty() {
+        novo.insert(0, String::new());
+    }
+    let i = antes + novo.len() - 2;
+    linhas.splice(antes..antes, novo);
+    i
+}
 /// Garante a seção `## [Não lançado]` (antes da primeira versão, ou no fim) e acrescenta,
 /// depois dos itens que já estão nela, uma linha `- #<n> <título>` por entrada nova. Entrada
 /// cujo `#<n> ` já está na seção é pulada. Sem entrada nova, devolve o texto igual.
@@ -45,19 +59,7 @@ pub fn changelog_com(changelog: &str, entradas: &[(u64, String)]) -> String {
     let mut linhas: Vec<String> = changelog.lines().map(String::from).collect();
     let inicio = match linhas.iter().position(|l| l.trim() == NAO_LANCADO) {
         Some(i) => i,
-        None => {
-            let antes = linhas
-                .iter()
-                .position(|l| l.starts_with("## ["))
-                .unwrap_or(linhas.len());
-            let mut novo = vec![NAO_LANCADO.to_string(), String::new()];
-            if antes > 0 && !linhas[antes - 1].trim().is_empty() {
-                novo.insert(0, String::new());
-            }
-            let i = antes + novo.len() - 2;
-            linhas.splice(antes..antes, novo);
-            i
-        }
+        None => inserir_secao(&mut linhas),
     };
     let fim_secao = linhas[inicio + 1..]
         .iter()
@@ -66,7 +68,10 @@ pub fn changelog_com(changelog: &str, entradas: &[(u64, String)]) -> String {
     let secao = linhas[inicio + 1..fim_secao].join("\n");
     let novas: Vec<String> = entradas
         .iter()
-        .filter(|(n, _)| !secao.contains(&format!("#{n} ")))
+        .filter(|(n, _)| {
+            let marca = format!("- #{n} ");
+            !secao.lines().any(|l| l.trim_start().starts_with(&marca))
+        })
         .map(|(n, t)| {
             let t = t.replace("\r\n", " ").replace(['\n', '\r'], " ");
             format!("- #{n} {}", cortar_utf8(t.trim(), 120))
@@ -158,6 +163,9 @@ mod tests {
         let um = changelog_com(CHANGELOG, &[(42, "Nova".into())]);
         assert_eq!(changelog_com(&um, &[(42, "Nova".into())]), um);
         assert_eq!(changelog_com(CHANGELOG, &[]), CHANGELOG);
+        // Citar "#42 " no título de outro PR não conta como já registrado.
+        let cita = changelog_com(CHANGELOG, &[(7, "corrige o #42 de novo".into())]);
+        assert!(changelog_com(&cita, &[(42, "Nova".into())]).contains("- #42 Nova\n"));
     }
 
     #[test]
