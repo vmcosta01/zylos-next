@@ -2094,7 +2094,10 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
         }
     };
 
-    // Uma por vez na acme: a segunda espera a primeira (lenta) acabar.
+    // Uma por vez na acme, mais a vaga de pessoa (43.7): pedido pela API é de pessoa, então a
+    // segunda (lenta também) ainda entra; a terceira espera alguma acabar.
+    let (s, v) = executar(ana.clone(), "lerdo").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let (s, v) = executar(ana.clone(), "lerdo").await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let (s, v) = executar(ana.clone(), "calc").await;
@@ -2102,7 +2105,7 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
     assert!(v.to_string().contains("cota"), "{v}");
     let (_, v) = pedir_como(&app, &ana, Method::GET, "/api/v1/cotas", None).await;
     assert_eq!(v["cota"]["max_simultaneas"], 1);
-    assert_eq!(v["uso"]["simultaneas"], 1);
+    assert_eq!(v["uso"]["simultaneas"], 2);
     // Outro tenant não divide a vaga.
     let (s, v) = executar(outra, "calc").await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
