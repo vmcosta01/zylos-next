@@ -24,6 +24,8 @@ serde_json = { workspace = true }
 tempfile = { workspace = true }
 axum = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
+zylos-egress = { workspace = true }
+zylos-sandbox = { workspace = true }
 
 [[example]]
 name = "01_pergunta_simples"
@@ -110,3 +112,7 @@ path = "18_economia_contexto.rs"
 [[example]]
 name = "19_dobras_turnos"
 path = "19_dobras_turnos.rs"
+
+[[example]]
+name = "20_proxy_saida"
+path = "20_proxy_saida.rs"

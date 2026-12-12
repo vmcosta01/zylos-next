@@ -151,6 +151,14 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "módulo `zylos` que roda dentro do sandbox WASM no code mode, F30 (exceção a)",
     ),
     (
+        "crates/zylos-sandbox/src/ponte/ponte.js",
+        "prelúdio que roda dentro do sandbox do Windows, ponte do proxy de saída F56.12 (exceção a)",
+    ),
+    (
+        "crates/zylos-sandbox/src/ponte/sitecustomize.py",
+        "prelúdio que roda dentro do sandbox do Windows, ponte do proxy de saída F56.12 (exceção a)",
+    ),
+    (
         "scripts/ghostcli-mcp/",
         "ajudante do Claude Code no PC do Victor, fora do sistema (#112)",
     ),

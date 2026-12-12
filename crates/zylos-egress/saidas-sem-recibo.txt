@@ -45,8 +45,11 @@ crates/zylos-pensar/src/lib.rs  # Só repassa o cliente HTTP; o envio passa por 
 crates/zylos-pensar/src/provedores.rs  # Monta clientes e proxies; não envia conteúdo.
 crates/zylos-rag/src/embeddings_onnx.rs  # Baixa arquivos de modelo ONNX públicos para processamento local.
 crates/zylos-sandbox/src/executor_wasm.rs  # Baixa módulos WASM públicos ou de registro confiável para execução.
+crates/zylos-egress/src/proxy_saida.rs  # Proxy do código do sandbox (F56.12): cada pedido já vai para o log próprio com a versão da política; o conteúdo é do programa, não da conversa.
 crates/zylos-sandbox/src/executor_wsl.rs  # Baixa checksums e binários para configurar ambiente WSL local.
 
 # == Rede só em testes.
+crates/zylos-egress/src/mitm.rs  # Só monta certificados; a rede aparece no teste do aperto de mão local.
+crates/zylos-sandbox/src/ponte/mod.rs  # Ponte do Windows (F56.12): só repassa bytes do cano para a porta do proxy local, que já registra cada pedido.
 apps/zylos-gateway/src/computer_view_api.rs  # Rotas de API local com trechos exibidos sendo puramente testes unitários.
 crates/zylos-browser-takeover/src/lib.rs  # Trechos exibidos são testes acessando banco SQLite local e mocks de WebSocket.

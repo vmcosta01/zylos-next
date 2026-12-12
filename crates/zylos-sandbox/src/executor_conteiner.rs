@@ -134,6 +134,7 @@ impl Executor for ExecutorDocker {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        crate::executor::recusar_rede(p, "docker")?;
         let (imagem, interpretador) = self.imagens.para(p.linguagem);
         let tempo = p.tempo_limite.as_secs().max(1);
         let id = id_curto();
@@ -329,6 +330,7 @@ impl Executor for ExecutorPodman {
     }
 
     async fn executar(&self, p: &PedidoExecucao) -> Result<ResultadoExecucao, ErroExecucao> {
+        crate::executor::recusar_rede(p, "podman")?;
         let podman = achar_no_path("podman").ok_or_else(|| ErroExecucao::Indisponivel {
             executor: "podman".into(),
             detalhe: "`podman` não está no PATH".into(),
@@ -375,6 +377,7 @@ mod tests {
             pasta_trabalho: "/tmp/e".into(),
             tempo_limite: Duration::from_secs(7),
             memoria_bytes: 256 * 1024 * 1024,
+            rede: None,
         };
         let a = argumentos_podman(&Imagens::default(), &p, "zylos-run-x", ".zylos/run-x.py");
         let s = a.join(" ");
