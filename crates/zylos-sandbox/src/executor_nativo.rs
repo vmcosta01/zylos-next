@@ -37,6 +37,9 @@ mod plataforma;
 #[cfg(windows)]
 #[path = "nativo_windows.rs"]
 mod plataforma;
+#[cfg(windows)]
+#[path = "ponte/mod.rs"]
+mod ponte;
 
 /// Versão da ABI do Landlock (0 = sem). A rede pelo proxy (F56.12) precisa da 4.
 #[cfg(target_os = "linux")]
@@ -80,7 +83,8 @@ pub(crate) struct Lancamento {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub reserva_virtual_bytes: u64,
     /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Linux
-    /// (Landlock) e macOS (Seatbelt) prendem a rede assim; o Windows recusa o pedido.
+    /// (Landlock) e macOS (Seatbelt) prendem a rede assim; o Windows usa a ponte por cano
+    /// (`ponte/`), porque o AppContainer já não alcança o 127.0.0.1 de fora.
     #[cfg_attr(windows, allow(dead_code))]
     pub porta_proxy: Option<u16>,
 }
@@ -592,11 +596,6 @@ async fn rodar_com(
             p.pasta_trabalho.display()
         ))
     })?;
-    if p.rede.is_some() && cfg!(windows) {
-        return Err(ErroExecucao::Falha(
-            "rede pelo proxy de saída ainda não existe no sandbox nativo do Windows".into(),
-        ));
-    }
     let id = id_curto();
     let pedido = PedidoExecucao {
         pasta_trabalho: pasta.clone(),
@@ -606,16 +605,38 @@ async fn rodar_com(
     let arquivo = pasta.join(&relativo);
     let temporaria = pasta.join(".zylos").join(format!("tmp-{id}"));
     std::fs::create_dir(&temporaria).map_err(|e| ErroExecucao::Falha(e.to_string()))?;
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut args = argumentos(p.linguagem, &arquivo, p.memoria_bytes);
+    let mut amb = ambiente(&pasta, &temporaria, i);
+    // No Windows o código fala com a ponte de dentro do sandbox, não com o proxy direto.
+    #[cfg(windows)]
+    let _ponte = match &p.rede {
+        Some(r) => {
+            let (ponte, local) =
+                ponte::abrir(&id, &pasta, &temporaria, p.linguagem, r.porta)
+                    .map_err(ErroExecucao::Falha)?;
+            let (de, para) = (format!("127.0.0.1:{}", r.porta), format!("127.0.0.1:{local}"));
+            amb.extend(
+                r.ambiente
+                    .iter()
+                    .map(|(k, v)| (k.into(), v.replace(&de, &para).into())),
+            );
+            amb.extend(ponte.ambiente.iter().map(|(k, v)| (k.into(), v.into())));
+            let script = args.pop();
+            args.extend(ponte.argumentos.iter().cloned());
+            args.extend(script);
+            Some(ponte)
+        }
+        None => None,
+    };
+    #[cfg(not(windows))]
+    if let Some(r) = &p.rede {
+        amb.extend(r.ambiente.iter().map(|(k, v)| (k.into(), v.into())));
+    }
     let l = Lancamento {
         programa: i.programa.clone(),
-        argumentos: argumentos(p.linguagem, &arquivo, p.memoria_bytes),
-        ambiente: {
-            let mut a = ambiente(&pasta, &temporaria, i);
-            if let Some(r) = &p.rede {
-                a.extend(r.ambiente.iter().map(|(k, v)| (k.into(), v.into())));
-            }
-            a
-        },
+        argumentos: args,
+        ambiente: amb,
         porta_proxy: p.rede.as_ref().map(|r| r.porta),
         pasta: pasta.clone(),
         temporaria: temporaria.clone(),

@@ -488,8 +488,8 @@ async fn filho_que_sai_do_grupo_tambem_morre() {
     );
 }
 
-/// F56.12: com `rede`, o código só conecta na porta do proxy (Linux com Landlock ABI 4; macOS com Seatbelt).
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+/// F56.12: com `rede`, o código só conecta no proxy (Linux com Landlock ABI 4; macOS com
+/// Seatbelt; Windows pela ponte de cano nomeado, que troca a porta do `HTTPS_PROXY`).
 #[tokio::test]
 async fn rede_so_pela_porta_do_proxy() {
     let Some((e, _vez)) = nativo("rede_so_pela_porta_do_proxy").await else {
@@ -501,13 +501,25 @@ async fn rede_so_pela_porta_do_proxy() {
         proxy.local_addr().unwrap().port(),
         outro.local_addr().unwrap().port(),
     );
+    // O "proxy" responde `pong` a cada `ping`: prova que o caminho vai até o fim.
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for c in proxy.incoming().flatten() {
+            let mut c = c;
+            let mut b = [0u8; 4];
+            if c.read_exact(&mut b).is_ok() && &b == b"ping" {
+                let _ = c.write_all(b"pong");
+            }
+        }
+    });
     let pasta = tempfile::tempdir().unwrap();
     let codigo = format!(
         "import os, socket\n\
-         def tenta(porta):\n    s = socket.socket()\n    s.settimeout(3)\n    try:\n        s.connect(('127.0.0.1', porta)); return 'ok'\n    except OSError as e:\n        return 'nao:' + str(e.errno)\n\
+         def tenta(porta):\n    s = socket.socket()\n    s.settimeout(5)\n    try:\n        s.connect(('127.0.0.1', porta)); s.sendall(b'ping'); return s.recv(4).decode() or 'vazio'\n    except OSError as e:\n        return 'nao:' + str(e.errno)\n\
          def udp():\n    try:\n        socket.socket(socket.AF_INET, socket.SOCK_DGRAM); return 'ok'\n    except OSError as e:\n        return 'nao'\n\
          def servidor():\n    try:\n        s = socket.socket(); s.listen(1); return 'ok'\n    except OSError:\n        return 'nao'\n\
-         print(tenta({pp}), tenta({po}), udp(), os.environ.get('HTTPS_PROXY'), servidor())\n"
+         px = os.environ.get('HTTPS_PROXY', '')\n\
+         print(tenta(int(px.rsplit(':', 1)[1])), tenta({po}), udp(), px, servidor())\n"
     );
     let r = e
         .executar(&PedidoExecucao {
@@ -531,17 +543,20 @@ async fn rede_so_pela_porta_do_proxy() {
     let r = r.expect("executar");
     let linha = r.saida.trim();
     let partes: Vec<&str> = linha.split(' ').collect();
-    assert_eq!(partes[0], "ok", "porta do proxy: {r:?}");
+    assert_eq!(partes.len(), 5, "{r:?}");
+    assert_eq!(partes[0], "pong", "proxy: {r:?}");
     assert!(partes[1].starts_with("nao"), "outra porta conectou: {r:?}");
-    assert_eq!(partes[3], format!("http://127.0.0.1:{pp}"));
-    // No Linux o seccomp nem cria socket UDP nem deixa `listen`; no macOS o Seatbelt
-    // barra o envio e o bind, então só a conexão conta.
+    assert!(partes[3].starts_with("http://127.0.0.1:"), "{r:?}");
+    // No Linux o seccomp nem cria socket UDP nem deixa `listen`; no macOS o Seatbelt barra
+    // o envio e o bind; no Windows a própria ponte escuta lá dentro (o AppContainer só
+    // alcança o loopback de dentro), então só a conexão conta.
     #[cfg(target_os = "linux")]
     {
+        assert_eq!(partes[3], format!("http://127.0.0.1:{pp}"));
         assert_eq!(partes[2], "nao", "UDP abriu: {r:?}");
         assert_eq!(partes[4], "nao", "listen sem bind abriu uma porta: {r:?}");
     }
     // Sem `rede`, nem a porta do proxy.
-    let r = py(&e, pasta.path(), &format!("import socket\ntry:\n    socket.socket().connect(('127.0.0.1', {pp})); print('ok')\nexcept OSError:\n    print('nao')\n"), 20).await;
+    let r = py(&e, pasta.path(), &format!("import socket\ntry:\n    s = socket.socket(); s.settimeout(5); s.connect(('127.0.0.1', {pp})); s.sendall(b'ping'); print(s.recv(4).decode() or 'nao')\nexcept OSError:\n    print('nao')\n"), 20).await;
     assert_eq!(r.saida.trim(), "nao", "{r:?}");
 }
