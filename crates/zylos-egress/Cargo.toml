@@ -11,6 +11,18 @@ regex = "1"
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 rand = { workspace = true }
+# F56.12: proxy de saída (troca marcador por chave só nos hosts da política).
+tokio = { workspace = true }
+hyper = { version = "1", features = ["server", "http1", "client"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
+hyper = { version = "1", features = ["server", "http1"] }
 tokio = { workspace = true, features = ["full"] }
