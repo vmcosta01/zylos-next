@@ -30,6 +30,7 @@ const NOMES: &[&str] = &[
     "SKILL.md",
     "deny.toml",
     "quarentena.toml",
+    "aneis.toml",
     "rust-toolchain",
     "rust-toolchain.toml",
     ".gitattributes",

@@ -16323,6 +16323,7 @@ dependencies = [
  "woff2-patched",
  "zylos-browser",
  "zylos-documentos",
+ "zylos-prs",
  "zylos-skills",
 ]
 
