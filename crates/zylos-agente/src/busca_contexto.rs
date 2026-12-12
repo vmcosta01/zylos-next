@@ -68,21 +68,28 @@ pub fn fontes(e: &Execucao, deposito: &dyn Deposito, agora: Instant) -> Vec<Font
             })
             .collect::<Vec<_>>()
             .join("\n");
+        // A visão compacta (cabeça, cauda, forma, trechos) só repete o original do depósito:
+        // indexar as duas cópias empurra a resposta certa para baixo.
+        let mut coberta = false;
         for chave in marcadores_em(&texto) {
             if !vistas.insert(chave.clone()) {
+                coberta = true;
                 continue;
             }
             if let Some(original) = deposito.ler_em(&chave, agora) {
+                coberta = true;
                 depositos.push(Fonte {
                     nome: format!("{ferramenta} <<ccr:{chave}>>"),
                     texto: original,
                 });
             }
         }
-        v.push(Fonte {
-            nome: format!("{ferramenta} ({id_chamada})"),
-            texto,
-        });
+        if !coberta {
+            v.push(Fonte {
+                nome: format!("{ferramenta} ({id_chamada})"),
+                texto,
+            });
+        }
     }
     v.extend(depositos);
     v.extend(e.arquivo_contexto.itens.iter().map(|a| Fonte {

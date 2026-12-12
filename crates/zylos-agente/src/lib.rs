@@ -49,6 +49,7 @@ pub mod experiencia;
 pub mod ferramentas_texto;
 pub mod fidelidade;
 pub mod fila;
+pub mod forma;
 pub mod formato;
 pub mod ganchos;
 pub mod gasto_aprovado;
