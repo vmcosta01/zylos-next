@@ -3,7 +3,7 @@
 //! repete a busca com outro termo sem navegador, compara com a gravação e só então aceita.
 //!
 //! Precisa de Chrome/Chromium/Edge e de internet. Rode com:
-//! `cargo run -p zylos-exemplos --example 21_conector_site_real`
+//! `cargo run -p zylos-exemplos --example 22_conector_site_real`
 
 use std::time::Duration;
 
@@ -54,7 +54,7 @@ async fn main() -> anyhow::Result<()> {
     let args = argumentos_de_texto(c, &[(nome, "Lisboa".into())]).map_err(anyhow::Error::msg)?;
     let (metodo, url, cabecalhos, corpo) = preencher(c, &args).map_err(anyhow::Error::msg)?;
     let cliente = reqwest::Client::builder()
-        .user_agent("zylos-exemplo-21/1.0")
+        .user_agent("zylos-exemplo-22/1.0")
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let mut pedido = cliente.request(reqwest::Method::from_bytes(metodo.as_bytes())?, &url);
@@ -75,7 +75,7 @@ async fn main() -> anyhow::Result<()> {
     println!("diferenças da gravação: {:?}", v.diferencas);
     anyhow::ensure!(texto.contains("Lisboa"), "a resposta não trouxe Lisboa");
     anyhow::ensure!(v.diferencas.is_empty(), "verificação falhou");
-    aprovar(c, "exemplo-21").map_err(anyhow::Error::msg)?;
+    aprovar(c, "exemplo-22").map_err(anyhow::Error::msg)?;
     anyhow::ensure!(aceito(c));
     println!("OK: conector {} aceito.", c.nome);
     Ok(())
