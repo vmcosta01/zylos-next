@@ -444,8 +444,19 @@ async fn main() {
         );
     }
     // Durante a rodada a tela não apaga nem bloqueia (o tempo de tela é mexido pela tarefa 02).
-    for cmd in ["svc power stayon true", "locksettings set-disabled true"] {
+    // O "stayon" só vale com o aparelho na tomada, e o emulador diz que não está: finge a
+    // tomada antes (desfeito no fim). Sem a tela presa, a rodada mediria tela preta: para.
+    for cmd in [
+        "dumpsys battery set ac 1",
+        "svc power stayon true",
+        "locksettings set-disabled true",
+    ] {
         let _ = adb_shell(&adb, &serial, cmd);
+    }
+    let power = adb_shell(&adb, &serial, "dumpsys power").unwrap_or_default();
+    if !power.contains("mStayOn=true") {
+        eprintln!("a tela não ficou presa acesa (mStayOn=true não apareceu em dumpsys power)");
+        std::process::exit(2);
     }
     for repeticao in 1..=repeticoes {
         for t in &tarefas {
@@ -498,7 +509,9 @@ async fn main() {
             }
         }
     }
-    let _ = adb_shell(&adb, &serial, "svc power stayon false");
+    for cmd in ["svc power stayon false", "dumpsys battery reset"] {
+        let _ = adb_shell(&adb, &serial, cmd);
+    }
     // Só as execuções desta rodada (filtro, modos e repetições pedidos) entram no relatório.
     execucoes.retain(|e| {
         e.repeticao <= repeticoes
