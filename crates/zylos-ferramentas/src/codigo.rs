@@ -517,7 +517,7 @@ impl Executar {
              salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só \
              os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] \
              segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho \
-             desses hosts (sandbox nativo do Linux).",
+             desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent              próprio: alguns sites recusam o do urllib do Python.",
             esquema_codigo(),
             Efeito::EscritaLocal,
         )
