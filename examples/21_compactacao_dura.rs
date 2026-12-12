@@ -210,7 +210,8 @@ async fn uma(t: u64, p: Ponta) -> (Rodada, Value) {
         .await;
     let perguntados: Vec<&Registro> = perguntas(t, &registros, PERGUNTAS);
     let chaves: Vec<&str> = perguntados.iter().map(|r| r.chave.as_str()).collect();
-    let mut historico = leitura.mensagens.clone();
+    // As dobras são da execução: o histórico leva o texto original, sem marcador órfão.
+    let mut historico = leitura.dobras.conversa_desdobrada(&leitura.mensagens);
     historico.extend(conversa_no_meio());
     let mut e = Execucao::nova(pedido(
         format!(
