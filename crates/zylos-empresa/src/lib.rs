@@ -19,6 +19,7 @@
 pub mod bots_prontos;
 pub mod checkins;
 pub mod conselho;
+pub mod conselho_formato;
 pub mod enxame;
 pub mod personas;
 pub mod projeto;
