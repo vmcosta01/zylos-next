@@ -32,8 +32,9 @@ pub mod plugins_wasm;
 pub mod retomada;
 pub mod video;
 pub use embutidas::{
-    interna, pedido_humano, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA, CONTROLE, DELEGAR, LOGIN,
-    PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER, SEGREDO,
+    interna, pedido_humano, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA,
+    CONTROLE, DELEGAR, LOGIN, PEDIDOS, PERGUNTA, PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
+    SEGREDO,
 };
 #[cfg(feature = "memoria")]
 pub mod documentos;

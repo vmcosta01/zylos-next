@@ -16,6 +16,9 @@ pub const DELEGAR: &str = "agente.delegar";
 pub const PLANO_APRESENTAR: &str = "plano.apresentar";
 /// F39.21: trechos exatos de uma saída grande que o laço guardou sem perda (`<<ccr:...>>`).
 pub const CONTEXTO_RECUPERAR: &str = "contexto.recuperar";
+/// 44.1: busca por texto em todas as saídas de ferramenta da execução, inclusive as que já
+/// saíram da conversa.
+pub const CONTEXTO_BUSCAR: &str = "contexto.buscar";
 /// F39.18: lê de volta uma faixa do conteúdo que a compactação tirou da conversa.
 pub const CONTEXTO_RECUPERAR_FAIXA: &str = "contexto.recuperar_faixa";
 
@@ -29,6 +32,7 @@ pub fn interna(nome: &str) -> bool {
             | DELEGAR
             | CONTEXTO_RECUPERAR
             | CONTEXTO_RECUPERAR_FAIXA
+            | CONTEXTO_BUSCAR
     )
 }
 
@@ -131,6 +135,26 @@ impl Interna {
 
     pub fn delegar() -> Self {
         Self::delegar_para(&[])
+    }
+
+    /// 44.1: busca nas saídas de ferramenta desta execução.
+    pub fn contexto_buscar() -> Self {
+        Interna {
+            perfil: Perfil::novo(
+                CONTEXTO_BUSCAR,
+                "Busca por palavras em tudo o que as ferramentas devolveram nesta execução, inclusive saídas que já saíram da conversa (<<ccr:...>> e textos arquivados). Devolve até 5 trechos literais com a origem e as linhas; peça a página seguinte com pagina. Use antes de rodar de novo uma ferramenta só para reler o que ela já mostrou.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "consulta": {"type": "string", "minLength": 1, "maxLength": 500},
+                        "pagina": {"type": "integer", "minimum": 1, "maximum": 100}
+                    },
+                    "required": ["consulta"],
+                    "additionalProperties": false
+                }),
+                Efeito::Leitura,
+            ),
+        }
     }
 
     /// F39.18: recupera uma faixa do arquivo de contexto da execução.

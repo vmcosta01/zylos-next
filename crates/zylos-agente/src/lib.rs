@@ -19,6 +19,7 @@ pub mod arriscada;
 pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
+pub mod busca_contexto;
 pub mod cache_pedidos;
 pub mod cache_prefixo;
 pub mod capturas;
@@ -3777,6 +3778,17 @@ impl Agente {
                     .map(Saida::texto)
                     .map_err(ErroFerramenta::falhou);
                 prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::CONTEXTO_BUSCAR && !prontos.contains_key(&c.id) {
+                // 44.1: busca em todas as saídas desta execução, inclusive as que saíram.
+                let r = self
+                    .ferramentas
+                    .validar(&c.nome, &c.argumentos)
+                    .and_then(|()| {
+                        busca_contexto::executar(e, &*self.deposito_ccr, &c.argumentos)
+                            .map(Saida::texto)
+                            .map_err(ErroFerramenta::falhou)
+                    });
+                prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR_FAIXA
                 && !prontos.contains_key(&c.id)
             {
@@ -4096,6 +4108,7 @@ impl Agente {
                     .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
                     .is_some()
                 && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
+                && c.nome != zylos_ferramentas::CONTEXTO_BUSCAR
             {
                 // F56.16: lista grande vai compactada mesmo abaixo do limite; inteira só por
                 // `contexto.recuperar`.
