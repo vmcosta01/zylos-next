@@ -105,19 +105,31 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&resultado).into_owned()
 }
 
+/// Tira o acento das letras do português ("é" → "e"), para nomes de parâmetro legíveis.
+fn sem_acento(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        outro => outro,
+    }
+}
+
+/// "Pesquisar na Wikipédia" → `pesquisar_na_wikipedia`.
 fn normalizar_nome(s: &str) -> String {
-    let r: String = s
-        .to_lowercase()
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if r.trim_matches('_').is_empty() {
+    let mut r = String::new();
+    for c in s.to_lowercase().chars().map(sem_acento) {
+        let c = if c.is_ascii_alphanumeric() { c } else { '_' };
+        if !(c == '_' && (r.is_empty() || r.ends_with('_'))) {
+            r.push(c);
+        }
+    }
+    let r = r.trim_end_matches('_').to_string();
+    if r.is_empty() {
         "valor".to_string()
     } else {
         r
@@ -825,6 +837,12 @@ mod testes {
         assert!(argumentos_de_texto(c, &[("quantidade".into(), "sete".into())]).is_err());
         assert!(argumentos_de_texto(c, &[("outro".into(), "1".into())]).is_err());
         assert_eq!(segredo_da_credencial("X-CSRF-Token"), "x_csrf_token");
+        assert_eq!(
+            normalizar_nome("Pesquisar na Wikipédia"),
+            "pesquisar_na_wikipedia"
+        );
+        assert_eq!(normalizar_nome("  Nº do CEP: "), "n_do_cep");
+        assert_eq!(normalizar_nome("???"), "valor");
     }
 
     #[test]
