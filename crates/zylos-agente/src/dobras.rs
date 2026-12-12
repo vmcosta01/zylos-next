@@ -313,7 +313,7 @@ impl Dobras {
             })?;
 
         let dobra = self.itens[pos].clone();
-        let marcador_busca = format!("[dobrado {}", chave);
+        let marcas = [format!("[dobrado {chave}:"), format!("[dobrado {chave}]")];
         let mut restauradas = 0usize;
         let mut fora = Vec::new();
 
@@ -331,7 +331,7 @@ impl Dobras {
                             if id_chamada == &original.id_chamada {
                                 let contem = partes.iter().any(|p| {
                                     if let Parte::Texto { texto } = p {
-                                        texto.contains(&marcador_busca)
+                                        marcas.iter().any(|m| texto.contains(m.as_str()))
                                     } else {
                                         false
                                     }
@@ -353,7 +353,7 @@ impl Dobras {
                                 if primeira.id == original.id_chamada {
                                     let contem = partes.iter().any(|p| {
                                         if let Parte::Texto { texto } = p {
-                                            texto.contains(&marcador_busca)
+                                            marcas.iter().any(|m| texto.contains(m.as_str()))
                                         } else {
                                             false
                                         }
@@ -1021,6 +1021,60 @@ pub fn executar(e: &mut crate::Execucao, nome: &str, args: &Value) -> Result<Str
 }
 
 /// Começo da nota com o grafo que vai na conversa depois da compactação.
+/// Resumo das dobras que a economia (F25.2) faz sozinha nos resultados antigos.
+pub const RESUMO_ENCURTADO: &str = "resultado antigo encurtado";
+
+/// F56.4 + F25.2: encurta os resultados antigos como a economia, mas guarda o texto
+/// inteiro numa dobra e põe o marcador no fim, para o modelo pedir `contexto.desdobrar`
+/// em vez de reler a fonte (o que a trava de F56.16 contava como volta sem fato novo).
+/// Sem dobras ligadas ou com o limite de dobras cheio, deixa para a economia comum.
+pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
+    if !dobras_ligadas() || !crate::economia::ligada() {
+        return 0;
+    }
+    let Some(limite) = crate::economia::limite_antigo(&e.mensagens) else {
+        return 0;
+    };
+    let mut n = 0;
+    for m in &mut e.mensagens[..limite] {
+        let Mensagem::ResultadoFerramenta {
+            id_chamada, partes, ..
+        } = m
+        else {
+            continue;
+        };
+        let curtos: Vec<Option<String>> = partes
+            .iter()
+            .map(|p| match p {
+                Parte::Texto { texto } => crate::economia::encurtar_texto(texto),
+                _ => None,
+            })
+            .collect();
+        if curtos.iter().all(Option::is_none) || e.dobras.itens.len() >= MAX_DOBRAS {
+            continue;
+        }
+        e.dobras.proxima += 1;
+        let chave = format!("d{}", e.dobras.proxima);
+        let original = partes.clone();
+        for (p, curto) in partes.iter_mut().zip(curtos) {
+            if let Some(curto) = curto {
+                *p = Parte::texto(format!("{curto}\n{}", marcador(&chave, RESUMO_ENCURTADO)));
+            }
+        }
+        e.dobras.itens.push(Dobra {
+            chave,
+            resumo: RESUMO_ENCURTADO.into(),
+            originais: vec![Original {
+                id_chamada: id_chamada.clone(),
+                papel: Papel::Resultado,
+                partes: original,
+            }],
+        });
+        n += 1;
+    }
+    n
+}
+
 pub const NOTA_GRAFO: &str = "[estado do trabalho, mantido na compactação]";
 
 /// Depois da compactação: troca a nota antiga do grafo pela atual, no fim da conversa (uma
@@ -1089,6 +1143,74 @@ mod testes_laco {
         });
         let nomes: Vec<String> = definicoes(&e, 0).into_iter().map(|d| d.nome).collect();
         assert_eq!(nomes, [DOBRAR, DESDOBRAR]);
+    }
+
+    #[test]
+    fn encurtar_reversivel_guarda_o_texto_inteiro() {
+        let mut e = execucao(100_000);
+        let grande = format!(
+            "inicio\n{}\nTOTAL=4242\n{}\nfim",
+            "a".repeat(3_000),
+            "b".repeat(3_000)
+        );
+        for i in 0..3 {
+            e.mensagens.push(Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![],
+            });
+            e.mensagens.push(Mensagem::ResultadoFerramenta {
+                id_chamada: format!("c{i}"),
+                partes: vec![Parte::texto(grande.clone())],
+                erro: false,
+            });
+        }
+        assert_eq!(
+            encurtar_reversivel(&mut e),
+            1,
+            "só o que ficou duas voltas para trás"
+        );
+        assert_eq!(
+            crate::economia::encurtar_resultados_antigos(&mut e.mensagens),
+            0
+        );
+        let curto = match &e.mensagens[e.mensagens.len() - 5] {
+            Mensagem::ResultadoFerramenta { partes, .. } => match &partes[0] {
+                Parte::Texto { texto } => texto.clone(),
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        assert!(!curto.contains("TOTAL=4242") && curto.ends_with("devolve o texto exato]"));
+        assert!(!e_dobrado(&curto), "a compactação ainda pode resumir");
+        let r = executar(&mut e, DESDOBRAR, &json!({"chave": "d1"})).unwrap();
+        assert!(r.contains("1 mensagens restauradas"), "{r}");
+        assert!(matches!(&e.mensagens[e.mensagens.len() - 5],
+            Mensagem::ResultadoFerramenta { partes, .. }
+                if matches!(&partes[0], Parte::Texto { texto } if *texto == grande)));
+    }
+
+    #[test]
+    fn desdobrar_d1_nao_pega_d10() {
+        let mut d = Dobras::default();
+        let mut msgs = vec![Mensagem::ResultadoFerramenta {
+            id_chamada: "c".into(),
+            partes: vec![Parte::texto(marcador("d10", "x"))],
+            erro: false,
+        }];
+        d.itens.push(Dobra {
+            chave: "d1".into(),
+            resumo: "x".into(),
+            originais: vec![Original {
+                id_chamada: "c".into(),
+                papel: Papel::Resultado,
+                partes: vec![Parte::texto("errado")],
+            }],
+        });
+        d.desdobrar(&mut msgs, "d1").unwrap();
+        assert!(
+            matches!(&msgs[0], Mensagem::ResultadoFerramenta { partes, .. }
+            if matches!(&partes[0], Parte::Texto { texto } if texto.starts_with("[dobrado d10:")))
+        );
     }
 
     #[test]

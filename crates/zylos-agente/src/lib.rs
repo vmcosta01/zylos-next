@@ -2340,6 +2340,8 @@ impl Agente {
             self.ganchos_contexto(e, zylos_ganchos::Evento::InicioTurno)
                 .await;
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
+            // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
+            dobras::encurtar_reversivel(e);
             economia::encurtar_resultados_antigos(&mut e.mensagens);
             let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
