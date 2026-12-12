@@ -40,6 +40,47 @@ pub struct Tokens {
     pub escopo: Option<String>,
 }
 
+/// O que o `mcp.toml` diz sobre o login (F55): cliente registrado à mão, escopos e
+/// parâmetros a mais. Vazio = descoberta e registro automáticos.
+#[derive(Debug, Clone, Default)]
+pub struct OpcoesLogin {
+    pub client_id: Option<String>,
+    pub client_secret: Option<String>,
+    /// Vazio = os escopos que o servidor anuncia.
+    pub escopos: Vec<String>,
+    /// Parâmetros a mais na URL de autorização.
+    pub extras: Vec<(String, String)>,
+}
+
+/// `(client_id, client_secret)` do JSON de cliente OAuth baixado do Google Cloud
+/// (`installed`, `web` ou na raiz). O erro nunca mostra o conteúdo: há segredo nele.
+pub fn ler_cliente_arquivo(caminho: &std::path::Path) -> Result<(String, Option<String>), String> {
+    let erro = |motivo: &str| format!("cliente OAuth {}: {motivo}", caminho.display());
+    let texto = std::fs::read_to_string(caminho).map_err(|e| erro(&e.kind().to_string()))?;
+    let v: Value = serde_json::from_str(&texto).map_err(|_| erro("não é JSON"))?;
+    let c = v.get("installed").or_else(|| v.get("web")).unwrap_or(&v);
+    let id = c["client_id"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| erro("sem client_id"))?;
+    Ok((
+        id.to_string(),
+        c["client_secret"].as_str().map(str::to_string),
+    ))
+}
+
+/// `~/x` vira a pasta do usuário + `x`; outros caminhos voltam como vieram.
+pub fn expandir_casa(caminho: &str) -> PathBuf {
+    let resto = caminho
+        .strip_prefix("~/")
+        .or_else(|| caminho.strip_prefix("~\\"));
+    let casa = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"));
+    match (resto, casa) {
+        (Some(r), Some(c)) => PathBuf::from(c).join(r),
+        _ => PathBuf::from(caminho),
+    }
+}
+
 /// O que a descoberta achou.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Metadados {
@@ -385,6 +426,7 @@ pub fn url_autorizacao(
     estado: &str,
     recurso: &str,
     escopo: Option<&str>,
+    extras: &[(String, String)],
 ) -> String {
     let mut u = match url::Url::parse(&meta.authorization_endpoint) {
         Ok(u) => u,
@@ -401,6 +443,9 @@ pub fn url_autorizacao(
             .append_pair("resource", recurso);
         if let Some(e) = escopo.filter(|e| !e.is_empty()) {
             q.append_pair("scope", e);
+        }
+        for (k, v) in extras {
+            q.append_pair(k, v);
         }
     }
     u.to_string()
@@ -600,12 +645,12 @@ async fn responder_html(s: &mut tokio::net::TcpStream, status: &str, texto: &str
     let _ = s.shutdown().await;
 }
 
-/// O login inteiro: descobre, registra (ou usa o `client_id` do `mcp.toml`), abre o navegador
+/// O login inteiro: descobre, registra (ou usa o cliente das `opcoes`), abre o navegador
 /// com `abrir`, espera a volta no endereço local, troca o código e grava os tokens.
 pub async fn entrar(
     servidor: &str,
     url_mcp: &str,
-    client_id_config: Option<&str>,
+    opcoes: &OpcoesLogin,
     abrir: impl Fn(&str),
 ) -> Result<Tokens, String> {
     nome_valido(servidor)?;
@@ -631,7 +676,10 @@ pub async fn entrar(
         .send()
         .await
         .map_err(|e| format!("não alcancei {url_mcp}: {e}"))?;
-    if r.status().is_success() {
+    let client_id = opcoes.client_id.as_deref().filter(|c| !c.is_empty());
+    // Os servidores do Google respondem ao `initialize` sem token (só as ferramentas pedem):
+    // com cliente configurado, o login segue pela descoberta.
+    if r.status().is_success() && client_id.is_none() {
         return Err(format!("o servidor MCP {servidor} não pede login"));
     }
     let www = r
@@ -645,8 +693,8 @@ pub async fn entrar(
         .map_err(|e| format!("não abri a porta local para a volta do login: {e}"))?;
     let porta = ouvinte.local_addr().map_err(|e| e.to_string())?.port();
     let redirect_uri = format!("http://127.0.0.1:{porta}/callback");
-    let (client_id, client_secret) = match client_id_config.filter(|c| !c.is_empty()) {
-        Some(c) => (c.to_string(), None),
+    let (client_id, client_secret) = match client_id {
+        Some(c) => (c.to_string(), opcoes.client_secret.clone()),
         None => match &meta.registration_endpoint {
             Some(reg) => registrar(&cliente, reg, &redirect_uri).await?,
             None => {
@@ -659,7 +707,12 @@ pub async fn entrar(
     };
     let (verificador, desafio) = pkce();
     let estado = estado_aleatorio();
-    let escopo = (!meta.escopos.is_empty()).then(|| meta.escopos.join(" "));
+    let escopos = if opcoes.escopos.is_empty() {
+        &meta.escopos
+    } else {
+        &opcoes.escopos
+    };
+    let escopo = (!escopos.is_empty()).then(|| escopos.join(" "));
     abrir(&url_autorizacao(
         &meta,
         &client_id,
@@ -668,6 +721,7 @@ pub async fn entrar(
         &estado,
         &recurso,
         escopo.as_deref(),
+        &opcoes.extras,
     ));
     let codigo = tokio::time::timeout(TEMPO_LOGIN, async {
         loop {
@@ -858,6 +912,7 @@ mod tests {
             "ee",
             "https://r/mcp",
             Some("ler escrever"),
+            &[("access_type".into(), "offline".into())],
         ))
         .unwrap();
         let q: std::collections::HashMap<_, _> = u.query_pairs().into_owned().collect();
@@ -868,6 +923,35 @@ mod tests {
         assert_eq!(q["resource"], "https://r/mcp");
         assert_eq!(q["scope"], "ler escrever");
         assert_eq!(q["response_type"], "code");
+        assert_eq!(q["access_type"], "offline");
+    }
+
+    #[test]
+    fn le_cliente_do_google_sem_mostrar_o_segredo() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("c.json");
+        for (json, id) in [
+            (
+                r#"{"installed":{"client_id":"id1","client_secret":"s1"}}"#,
+                "id1",
+            ),
+            (r#"{"web":{"client_id":"id2","client_secret":"s1"}}"#, "id2"),
+        ] {
+            std::fs::write(&p, json).unwrap();
+            assert_eq!(
+                ler_cliente_arquivo(&p).unwrap(),
+                (id.to_string(), Some("s1".to_string()))
+            );
+        }
+        std::fs::write(&p, r#"{"installed":{"client_secret":"segredo-x"}}"#).unwrap();
+        let e = ler_cliente_arquivo(&p).unwrap_err();
+        assert!(
+            e.contains("sem client_id") && !e.contains("segredo-x"),
+            "{e}"
+        );
+        std::fs::write(&p, "segredo-y").unwrap();
+        assert!(!ler_cliente_arquivo(&p).unwrap_err().contains("segredo-y"));
+        assert_eq!(expandir_casa("/tmp/x"), PathBuf::from("/tmp/x"));
     }
 
     /// Servidor MCP com OAuth de mentira, de ponta a ponta: 401, descoberta, registro,
@@ -1007,7 +1091,9 @@ mod tests {
             });
         };
         let url_mcp = format!("{base}/mcp");
-        let t = entrar("teste", &url_mcp, None, abrir).await.unwrap();
+        let t = entrar("teste", &url_mcp, &OpcoesLogin::default(), abrir)
+            .await
+            .unwrap();
         assert_eq!(t.access_token, "t1");
         assert_eq!(t.client_id, "cid");
         assert_eq!(ler("teste").unwrap().refresh_token.as_deref(), Some("r1"));
