@@ -15,6 +15,7 @@
 
 pub mod arquivo;
 pub mod aviso;
+pub mod carimbo;
 pub mod ci;
 pub mod ciclo;
 pub mod conflitos;

@@ -7,6 +7,7 @@ license.workspace = true
 description = "O laço do agente do zylos: pensar, usar ferramenta, observar e repetir, com limites de passos, tempo e custo, aprovação humana e cancelamento."
 
 [dependencies]
+zylos-contrato = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-ferramentas = { workspace = true }

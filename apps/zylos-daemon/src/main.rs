@@ -125,7 +125,7 @@ fn padrao_porta_estado() -> u16 {
     3916
 }
 fn padrao_porta_gateway() -> u16 {
-    3917
+    zylos_contrato::gateway::PORTA_PADRAO
 }
 fn padrao_intervalo_saude_s() -> u64 {
     10

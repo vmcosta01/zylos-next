@@ -6,6 +6,7 @@ description = "Computer View Panel para Zylos Cockpit v2 — proxy VNC/WebSocket
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+zylos-contrato = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 uuid = { version = "1", features = ["v4", "serde"] }

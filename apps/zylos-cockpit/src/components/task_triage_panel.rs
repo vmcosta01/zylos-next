@@ -363,11 +363,8 @@ fn objetivos_em_andamento(goals: Vec<GoalRow>) -> Vec<TriageItem> {
             description: g
                 .owner
                 .map(|o| crate::tf!("Responsável: {o}", "Owner: {o}")),
-            priority: if g.priority.is_empty() {
-                "medium".into()
-            } else {
-                g.priority
-            },
+            // Sem prioridade fica sem: não inventa "medium".
+            priority: g.priority,
             source: "goal".into(),
             action_url: None,
             created_at: g.created_at,

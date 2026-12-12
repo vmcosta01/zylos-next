@@ -3,7 +3,8 @@
 //! Lazy-loaded translation bundles per DESIGN_SYSTEM.md and Master Plan Task 6.2.1.
 //!
 //! F23.8: dois jeitos de traduzir.
-//! - Chaves (`t("tab.chat")`) para os nomes da navegação, com os dois pacotes abaixo; o teste
+//! - Chaves (`t("health.status")`) para alguns textos fixos, com os dois pacotes abaixo (os
+//!   nomes das abas ficam em `tabs::INFO`); o teste
 //!   `chaves_do_codigo_existem_nos_dois` falha se o código usa uma chave sem tradução.
 //! - Texto da tela com as duas línguas lado a lado: [`t!`]`("Salvar", "Save")` e
 //!   [`tf!`]`("{n} casos", "{n} cases")` (o `format!` de cada língua). Esquecer o inglês não
@@ -123,46 +124,6 @@ type Bundle = HashMap<&'static str, &'static str>;
 fn pt_br_bundle() -> Bundle {
     let mut m = HashMap::new();
     m.insert("app.title", "Zylos Cockpit");
-    m.insert("tab.agents", "Agentes");
-    m.insert("tab.tasks", "Tarefas");
-    m.insert("tab.memory", "Memória");
-    m.insert("tab.skills", "Skills");
-    m.insert("tab.goals", "Metas");
-    m.insert("tab.personalities", "Personalidades");
-    m.insert("tab.swarm_dag", "DAG do Swarm");
-    m.insert("tab.sentinel", "Sentinela");
-    m.insert("tab.evidence_ledger", "Livro de Evidências");
-    m.insert("tab.execucoes", "Execuções");
-    m.insert("tab.avaliacoes", "Avaliações");
-    m.insert("tab.rastreios", "Rastreamentos");
-    m.insert("tab.fluxos", "Fluxos");
-    m.insert("tab.grafos", "Grafos");
-    m.insert("tab.empresas", "Projetos");
-    m.insert("tab.documentos", "Documentos");
-    m.insert("tab.tokens", "Tokens e cofre");
-    m.insert("tab.preferencias", "Preferências");
-    m.insert("tab.hitl_approval", "Aprovações HITL");
-    m.insert("tab.logs", "Logs");
-    m.insert("tab.soar", "SOAR");
-    m.insert("tab.security", "Segurança");
-    m.insert("tab.awareness", "Consciência");
-    m.insert("tab.skill_evolution", "Evolução de Skills");
-    m.insert("tab.employee_governance", "Governança");
-    m.insert("tab.task_triage", "Triagem");
-    m.insert("tab.evolucao", "Evolução");
-    m.insert("tab.threads", "Threads");
-    m.insert("tab.subagents", "Subagentes");
-    m.insert("tab.files", "Arquivos");
-    m.insert("tab.voice", "Voz");
-    m.insert("tab.reactions", "Reações");
-    m.insert("tab.avatars", "Avatares");
-    m.insert("tab.skins", "Temas");
-    m.insert("tab.fleet", "Frota");
-    m.insert("tab.federation", "Federação");
-    m.insert("tab.chat", "Chat");
-    m.insert("tab.inbox", "Inbox");
-    m.insert("tab.activity", "Activity");
-    m.insert("tab.channels", "Canais");
     m.insert("area.conversar", "Conversar");
     m.insert("area.agentes", "Agentes");
     m.insert("area.trabalho", "Trabalho");
@@ -171,12 +132,6 @@ fn pt_br_bundle() -> Bundle {
     m.insert("area.governanca", "Governança");
     m.insert("area.sistema", "Sistema");
     m.insert("nav.modo_avancado", "Modo avançado");
-    m.insert("tab.phone_relay", "Phone Relay");
-    m.insert("tab.integrations", "Integrações");
-    m.insert("tab.swarm_topology", "Topologia Swarm");
-    m.insert("tab.skill_editor", "Editor de Skills");
-    m.insert("tab.analytics", "Analytics");
-    m.insert("tab.collab", "Colaboração");
     m.insert("health.status", "Status");
     m.insert("health.streams", "Streams Ativos");
     m.insert("health.version", "Versão");
@@ -195,46 +150,6 @@ fn pt_br_bundle() -> Bundle {
 fn en_us_bundle() -> Bundle {
     let mut m = HashMap::new();
     m.insert("app.title", "Zylos Cockpit");
-    m.insert("tab.agents", "Agents");
-    m.insert("tab.tasks", "Tasks");
-    m.insert("tab.memory", "Memory");
-    m.insert("tab.skills", "Skills");
-    m.insert("tab.goals", "Goals");
-    m.insert("tab.personalities", "Personalities");
-    m.insert("tab.swarm_dag", "Swarm DAG");
-    m.insert("tab.sentinel", "Sentinel");
-    m.insert("tab.evidence_ledger", "Evidence Ledger");
-    m.insert("tab.execucoes", "Agent runs");
-    m.insert("tab.avaliacoes", "Evaluations");
-    m.insert("tab.rastreios", "Crawls");
-    m.insert("tab.fluxos", "Flows");
-    m.insert("tab.grafos", "Graphs");
-    m.insert("tab.empresas", "Projects");
-    m.insert("tab.documentos", "Documents");
-    m.insert("tab.tokens", "Tokens and vault");
-    m.insert("tab.preferencias", "Preferences");
-    m.insert("tab.hitl_approval", "HITL Approvals");
-    m.insert("tab.logs", "Logs");
-    m.insert("tab.soar", "SOAR");
-    m.insert("tab.security", "Security");
-    m.insert("tab.awareness", "Awareness");
-    m.insert("tab.skill_evolution", "Skill Evolution");
-    m.insert("tab.employee_governance", "Governance");
-    m.insert("tab.task_triage", "Triage");
-    m.insert("tab.evolucao", "Evolution");
-    m.insert("tab.threads", "Threads");
-    m.insert("tab.subagents", "Subagents");
-    m.insert("tab.files", "Files");
-    m.insert("tab.voice", "Voice");
-    m.insert("tab.reactions", "Reactions");
-    m.insert("tab.avatars", "Avatars");
-    m.insert("tab.skins", "Skins");
-    m.insert("tab.fleet", "Fleet");
-    m.insert("tab.federation", "Federation");
-    m.insert("tab.chat", "Chat");
-    m.insert("tab.inbox", "Inbox");
-    m.insert("tab.activity", "Activity");
-    m.insert("tab.channels", "Channels");
     m.insert("area.conversar", "Talk");
     m.insert("area.agentes", "Agents");
     m.insert("area.trabalho", "Work");
@@ -243,12 +158,6 @@ fn en_us_bundle() -> Bundle {
     m.insert("area.governanca", "Governance");
     m.insert("area.sistema", "System");
     m.insert("nav.modo_avancado", "Advanced mode");
-    m.insert("tab.phone_relay", "Phone Relay");
-    m.insert("tab.integrations", "Integrations");
-    m.insert("tab.swarm_topology", "Swarm Topology");
-    m.insert("tab.skill_editor", "Skill Editor");
-    m.insert("tab.analytics", "Analytics");
-    m.insert("tab.collab", "Collaboration");
     m.insert("health.status", "Status");
     m.insert("health.streams", "Active Streams");
     m.insert("health.version", "Version");
@@ -317,14 +226,12 @@ mod tests {
     #[test]
     fn test_pt_br_translations() {
         let bundle = pt_br_bundle();
-        assert_eq!(bundle.get("tab.agents"), Some(&"Agentes"));
         assert_eq!(bundle.get("error.retry"), Some(&"Tentar novamente"));
     }
 
     #[test]
     fn test_en_us_translations() {
         let bundle = en_us_bundle();
-        assert_eq!(bundle.get("tab.agents"), Some(&"Agents"));
         assert_eq!(bundle.get("error.retry"), Some(&"Retry"));
     }
 
@@ -358,17 +265,6 @@ mod tests {
             }
         }
         out
-    }
-
-    #[test]
-    fn todas_as_abas_tem_traducao() {
-        let pt = pt_br_bundle();
-        let en = en_us_bundle();
-        for tab in crate::tabs::Tab::ALL {
-            let key = tab.i18n_key();
-            assert!(pt.contains_key(key), "pt-BR sem tradução para {key}");
-            assert!(en.contains_key(key), "en-US sem tradução para {key}");
-        }
     }
 
     /// Todos os `.rs` do cockpit (menos este), lidos do disco.

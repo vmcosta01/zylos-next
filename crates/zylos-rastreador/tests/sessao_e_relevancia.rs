@@ -32,7 +32,7 @@ async fn servir(uri: Uri, h: HeaderMap) -> Response {
     let logado = h
         .get("cookie")
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|c| c.contains("sessao=abc"));
+        .is_some_and(|c| c.contains("sessao=biscoito-secreto-7q"));
     let html = match uri.path() {
         "/" if logado => pagina("Minha conta", "Olá, Victor.", &["/conta/pedidos"]),
         "/" => pagina(
@@ -113,7 +113,7 @@ async fn cookies_da_sessao_abrem_a_area_logada_e_nao_vao_ao_cache() {
     p.sessao = Some(Sessao {
         cookies: vec![CookieSimples {
             nome: "sessao".into(),
-            valor: "abc".into(),
+            valor: "biscoito-secreto-7q".into(),
             dominio: None,
             caminho: "/".into(),
         }],
@@ -149,7 +149,8 @@ impl Renderizador for NavegadorFalso {
     }
     async fn renderizar_roteiro(&self, url: &str, r: &Roteiro) -> Result<String, String> {
         self.0.lock().unwrap().push((url.to_string(), r.clone()));
-        let logado = r.perfil.is_some() || r.cookies.iter().any(|c| c.valor == "abc");
+        let logado =
+            r.perfil.is_some() || r.cookies.iter().any(|c| c.valor == "biscoito-secreto-7q");
         Ok(if logado {
             pagina(
                 "Minha conta (navegador)",
@@ -172,7 +173,7 @@ impl Credenciais for CofreFalso {
                 perfil: Some(PathBuf::from("/perfis/loja")),
                 cookies: vec![CookieSimples {
                     nome: "sessao".into(),
-                    valor: "abc".into(),
+                    valor: "biscoito-secreto-7q".into(),
                     dominio: None,
                     caminho: "/".into(),
                 }],
@@ -217,7 +218,7 @@ async fn perfil_e_acoes_vao_ao_navegador() {
     assert!(matches!(rot.acoes[0], AcaoPagina::Rolar { vezes: 3, .. }));
     // O cookie do perfil nunca vai para o disco.
     let estado = std::fs::read_to_string(r.pasta(&e.id).join("estado.json")).unwrap();
-    assert!(!estado.contains("abc"));
+    assert!(!estado.contains("biscoito-secreto-7q"));
 
     // Perfil que não existe: o rastreamento falha com o motivo.
     p.sessao = Some(Sessao {

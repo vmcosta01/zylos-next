@@ -304,7 +304,8 @@ impl GitLocal {
     }
 
     /// Roda o comando de teste na worktree, sem segredos no ambiente e com tempo limite.
-    fn rodar_teste(&self) -> ResultadoTeste {
+    /// `so` não vazio roda só esses testes (filtros depois do `--`, 54.12).
+    fn rodar_teste(&self, so: &[String]) -> ResultadoTeste {
         let Some((prog, args)) = self.comando_teste.split_first() else {
             return ResultadoTeste::Vermelho {
                 motivo: "comando de teste não configurado".into(),
@@ -317,8 +318,14 @@ impl GitLocal {
             use std::os::unix::process::CommandExt;
             c.process_group(0);
         }
-        c.args(args)
-            .current_dir(self.pasta_trabalho())
+        c.args(args);
+        if !so.is_empty() {
+            if !args.iter().any(|a| a == "--") {
+                c.arg("--");
+            }
+            c.args(so);
+        }
+        c.current_dir(self.pasta_trabalho())
             .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -375,17 +382,26 @@ impl GitLocal {
             &e.recv_timeout(espera).unwrap_or_default(),
         ));
         match status {
+            Some(s) if s.success() && crate::ci::zero_run(&saida) => ResultadoTeste::Vermelho {
+                motivo: "ZERO-RUN: o comando de teste passou sem rodar nenhum teste".into(),
+            },
             Some(s) if s.success() => ResultadoTeste::Verde,
-            Some(s) => ResultadoTeste::Vermelho {
-                motivo: mascarar(
+            Some(s) => {
+                let motivo = mascarar(
                     &format!(
                         "o teste saiu com {}:\n{}",
                         s.code().map_or("sinal".into(), |c| c.to_string()),
                         cortar_fim(saida.trim(), 1500)
                     ),
                     &self.segredos,
-                ),
-            },
+                );
+                let testes = testes_falhos(&saida);
+                if testes.is_empty() {
+                    ResultadoTeste::Vermelho { motivo }
+                } else {
+                    ResultadoTeste::Falharam { motivo, testes }
+                }
+            }
             None => ResultadoTeste::Vermelho {
                 motivo: format!(
                     "o teste passou do tempo limite de {} min",
@@ -465,6 +481,18 @@ impl GitLocal {
         arquivos: &[(String, String)],
         mensagem: &str,
     ) -> Result<String, ErroGit> {
+        self.publicar_ramo_removendo(ramo, arquivos, &[], mensagem)
+    }
+
+    /// Como [`GitLocal::publicar_ramo`], apagando também os caminhos de `remover` (que não
+    /// precisam existir). Usado pelo PR de carimbo (54.11).
+    pub fn publicar_ramo_removendo(
+        &self,
+        ramo: &str,
+        arquivos: &[(String, String)],
+        remover: &[String],
+        mensagem: &str,
+    ) -> Result<String, ErroGit> {
         if ramo.is_empty()
             || ramo.starts_with('-')
             || self.git(&["check-ref-format", "--branch", ramo]).is_err()
@@ -474,15 +502,14 @@ impl GitLocal {
                 saida: format!("nome de ramo inválido: `{ramo}`"),
             });
         }
-        if arquivos.is_empty() {
+        if arquivos.is_empty() && remover.is_empty() {
             return Err(ErroGit::Falhou {
                 args: "publicar_ramo".into(),
                 saida: "lista de arquivos vazia: nada para publicar".into(),
             });
         }
-        for (caminho, _) in arquivos {
-            let recusado = !caminho_relativo_seguro(caminho);
-            if recusado {
+        for caminho in arquivos.iter().map(|(c, _)| c).chain(remover) {
+            if !caminho_relativo_seguro(caminho) {
                 return Err(ErroGit::Falhou {
                     args: "publicar_ramo".into(),
                     saida: format!(
@@ -565,10 +592,59 @@ impl GitLocal {
             let rel = caminho.as_str();
             self.wt(&["add", "--", rel])?;
         }
+        for caminho in remover {
+            self.wt(&["rm", "-q", "--ignore-unmatch", "--", caminho])?;
+        }
         self.wt(&["commit", "-q", "-m", mensagem])?;
         let destino = format!("HEAD:refs/heads/{ramo}");
         self.wt(&["push", "--quiet", &self.remoto, &destino])?;
         Ok(self.wt(&["rev-parse", "HEAD"])?.trim().to_string())
+    }
+
+    /// 54.11: monta e publica o ramo de carimbo depois de um lote. Lê do master atual o
+    /// TRACKRECORD, o CHANGELOG e os registros `docs/trackrecord.d/<n>.md` dos PRs que
+    /// entraram, junta tudo e apaga os registros copiados. `Ok(None)` quando não há nada a
+    /// carimbar (nenhum arquivo mudaria).
+    pub fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
+        self.buscar()?;
+        let principal = self.ref_remota(&self.principal);
+        let ler = |caminho: &str| self.git(&["show", &format!("{principal}:{caminho}")]).ok();
+        let mut registros = vec![];
+        let mut remover = vec![];
+        let mut arquivos = vec![];
+        // Sem TRACKRECORD no master os registros ficam onde estão: apagar seria perdê-los.
+        if let Some(tr) = ler("docs/TRACKRECORD.md") {
+            for (n, _) in prs {
+                let caminho = format!("docs/trackrecord.d/{n}.md");
+                if let Some(t) = ler(&caminho) {
+                    registros.push((*n, t));
+                    remover.push(caminho);
+                }
+            }
+            let novo = crate::carimbo::juntar_trackrecord(&tr, &registros);
+            if novo != tr {
+                arquivos.push(("docs/TRACKRECORD.md".to_string(), novo));
+            }
+        }
+        if let Some(cl) = ler("CHANGELOG.md") {
+            let novo = crate::carimbo::changelog_com(&cl, prs);
+            if novo != cl {
+                arquivos.push(("CHANGELOG.md".to_string(), novo));
+            }
+        }
+        if arquivos.is_empty() && remover.is_empty() {
+            return Ok(None);
+        }
+        let sha = self.git(&["rev-parse", &principal])?;
+        let ramo = crate::carimbo::ramo_do_carimbo(sha.trim());
+        let numeros: Vec<u64> = prs.iter().map(|(n, _)| *n).collect();
+        self.publicar_ramo_removendo(
+            &ramo,
+            &arquivos,
+            &remover,
+            &crate::carimbo::titulo(&numeros),
+        )?;
+        Ok(Some(ramo))
     }
 
     /// Como `git_em` no clone, mas devolve (código de saída, stdout) sem tratar código
@@ -658,6 +734,30 @@ const TETO_TRECHOS: usize = 12000;
 /// linhas); trechos separados ficam divididos por uma linha `...`. Sem marcadores: vazio.
 /// Caminho relativo à raiz do repositório que pode ser gravado: sem `..`, `.`, partes vazias,
 /// `.git` (em qualquer caixa), raiz absoluta ou letra de unidade. Aceita `/` ou `\\`.
+/// Nomes dos testes que falharam na saída do libtest (`test modulo::nome ... FAILED`), sem
+/// repetição e na ordem em que aparecem. Nome estranho (espaço, aspas) fica de fora.
+pub fn testes_falhos(saida: &str) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for l in saida.lines() {
+        let Some(nome) = l
+            .trim()
+            .strip_prefix("test ")
+            .and_then(|r| r.strip_suffix(" ... FAILED"))
+        else {
+            continue;
+        };
+        // O nome vira argumento do comando de teste: nada que pareça opção (`-x`, `--y`).
+        let valido = nome.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            && nome
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '.'));
+        if valido && !v.iter().any(|x| x == nome) {
+            v.push(nome.to_string());
+        }
+    }
+    v
+}
+
 fn caminho_relativo_seguro(caminho: &str) -> bool {
     let c = caminho.replace('\\', "/");
     !c.is_empty()
@@ -743,6 +843,10 @@ fn matar_arvore(pid: u32) {
 
 impl Bancada for GitLocal {
     fn testar(&mut self, prefixo: &[Pr], lote: &[Pr]) -> ResultadoTeste {
+        self.testar_so(prefixo, lote, &[])
+    }
+
+    fn testar_so(&mut self, prefixo: &[Pr], lote: &[Pr], testes: &[String]) -> ResultadoTeste {
         if let Err(e) = self.buscar() {
             return ResultadoTeste::Vermelho {
                 motivo: format!("não consegui buscar o remoto: {e}"),
@@ -772,7 +876,7 @@ impl Bancada for GitLocal {
                 }
             }
         }
-        self.rodar_teste()
+        self.rodar_teste(testes)
     }
 }
 
@@ -912,6 +1016,13 @@ mod testes_trechos {
         let r = blocos_com_contexto(&t, 3);
         assert_eq!(r.matches("\n...\n").count(), 1);
         assert_eq!(r.matches('m').count(), 6);
+    }
+
+    #[test]
+    fn le_os_testes_que_falharam() {
+        let saida = "running 3 tests\ntest a::ok ... ok\ntest a::quebra ... FAILED\ntest b::c::d ... FAILED\n\nfailures:\n    a::quebra\ntest a::quebra ... FAILED\ntest x y ... FAILED\ntest --config=x ... FAILED\ntest -q ... FAILED\n";
+        assert_eq!(testes_falhos(saida), vec!["a::quebra", "b::c::d"]);
+        assert!(testes_falhos("test result: ok. 3 passed").is_empty());
     }
 
     #[test]
@@ -1099,6 +1210,41 @@ mod testes_publicar {
             &["merge-base", "--is-ancestor", "master", "zylos/fix-1"],
         );
         assert_eq!(c4, 0, "merge-base: {s4}");
+    }
+
+    #[test]
+    fn carimbo_junta_registros_e_changelog_e_apaga_os_copiados() {
+        let (_dir, bare, trabalho, clone) = montar();
+        std::fs::create_dir_all(trabalho.join("docs/trackrecord.d")).expect("pasta");
+        std::fs::write(trabalho.join("docs/TRACKRECORD.md"), "# Registro\n").expect("tr");
+        std::fs::write(
+            trabalho.join("CHANGELOG.md"),
+            "# Changelog\n\n## [1.0.0]\n\n- velho\n",
+        )
+        .expect("cl");
+        std::fs::write(trabalho.join("docs/trackrecord.d/7.md"), "### 7: feito\n").expect("r7");
+        git_t(&trabalho, &["add", "-A"]);
+        git_t(&trabalho, &["commit", "-q", "-m", "docs"]);
+        let (c, o) = git_t(&trabalho, &["push", "-q", "origin", "master"]);
+        assert_eq!(c, 0, "push: {o}");
+        let gl = GitLocal::novo(clone, vec![]);
+        let ramo = gl
+            .carimbar(&[(7, "Sete".into()), (8, "Oito".into())])
+            .expect("carimbar")
+            .expect("tinha o que carimbar");
+        assert!(ramo.starts_with("zylos/carimbo/"));
+        let (_, tr) = g(&bare, &["show", &format!("{ramo}:docs/TRACKRECORD.md")]);
+        assert_eq!(tr, "# Registro\n\n### 7: feito\n");
+        let (_, cl) = g(&bare, &["show", &format!("{ramo}:CHANGELOG.md")]);
+        assert!(
+            cl.contains("## [Não lançado]\n\n- #7 Sete\n- #8 Oito\n\n## [1.0.0]"),
+            "{cl}"
+        );
+        let (c, _) = g(
+            &bare,
+            &["cat-file", "-e", &format!("{ramo}:docs/trackrecord.d/7.md")],
+        );
+        assert_ne!(c, 0, "o registro copiado sai do ramo");
     }
 
     #[test]

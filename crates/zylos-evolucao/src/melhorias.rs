@@ -31,6 +31,40 @@ pub const REVISOES_LIMPAS: usize = 3;
 /// Famílias de modelo diferentes entre essas revisões (O5).
 pub const FAMILIAS_MINIMAS: usize = 2;
 
+/// Melhoria pequena para consertar o teste instável `nome`, que a fila de PRs viu falhar e
+/// passar na segunda tentativa `vezes` vezes (54.12). O `id` é estável por nome de teste (16
+/// primeiros hexadecimais do sha256 de `instavel:<nome>`), então o mesmo teste não entra duas
+/// vezes. Dor `40 + 10 × vezes`, no máximo 90. O arquivo do PR é uma nota em
+/// `docs/instaveis/<12 primeiros do id>.md` que diz qual teste é, quantas vezes falhou e pede
+/// para achar a causa (não para tirar o teste nem repetir até passar).
+pub fn de_teste_instavel(nome: &str, vezes: u32, agora: DateTime<Utc>) -> Melhoria {
+    let nome = nome.trim();
+    // hexadecimal é ASCII: cortar por byte é seguro.
+    let mut id = hex::encode(sha2::Sha256::digest(format!("instavel:{nome}").as_bytes()));
+    id.truncate(16);
+    let curto = id[..12].to_string();
+    let nota = format!(
+        "# Teste instável: `{nome}`\n\n\
+         A fila de PRs viu este teste falhar e passar na segunda tentativa {vezes} vezes.\n\n\
+         O que fazer: achar a causa (tempo, ordem, porta, arquivo compartilhado, relógio) e \
+         corrigir o teste ou o código. Não vale apagar, ignorar nem repetir o teste até passar.\n"
+    );
+    Melhoria {
+        id,
+        fonte: Fonte::FilaDePrs,
+        titulo: format!("Consertar o teste instável {nome}"),
+        descricao: format!(
+            "o teste {nome} falhou e passou na segunda tentativa {vezes} vezes na fila de PRs"
+        ),
+        dor: 10u32.saturating_mul(vezes).saturating_add(40).min(90),
+        tamanho: Tamanho::Pequena,
+        ideia: None,
+        situacao: Situacao::Aberta,
+        criada: agora,
+        arquivos: vec![(format!("docs/instaveis/{curto}.md"), nota)],
+    }
+}
+
 /// Arquivo da lista.
 pub fn caminho_do_backlog(p: &Pastas) -> PathBuf {
     p.estado.join("trilha-d").join("melhorias.json")
@@ -44,6 +78,8 @@ pub enum Fonte {
     Minerador,
     Pauta,
     Pessoa,
+    /// A fila de PRs (54.12): o teste que mais falhou e passou na segunda tentativa.
+    FilaDePrs,
 }
 
 /// Tamanho da mudança.
@@ -521,6 +557,7 @@ pub fn corpo_do_pr(m: &Melhoria, revisao_isolada: bool, capturas_que_faltam: &[S
                 Fonte::Minerador => "o minerador de erros",
                 Fonte::Pauta => "a pauta do que o zylos não soube",
                 Fonte::Pessoa => "um pedido seu",
+                Fonte::FilaDePrs => "a fila de PRs (um teste instável)",
             }
         ),
     ];
@@ -1363,5 +1400,34 @@ mod testes_revisao_ra {
         let mut b = Backlog::default();
         assert_eq!(b.alimentar_do_cacador(&p, Utc::now()), 0);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod testes_instavel {
+    use super::*;
+
+    #[test]
+    fn teste_instavel_vira_melhoria_pequena_com_id_estavel() {
+        let agora = Utc::now();
+        let a = de_teste_instavel("fila::tests::trem", 3, agora);
+        let b = de_teste_instavel(" fila::tests::trem ", 9, agora);
+        assert_eq!(a.id, b.id);
+        assert_eq!(a.id.len(), 16);
+        assert_eq!(a.fonte, Fonte::FilaDePrs);
+        assert_eq!(a.tamanho, Tamanho::Pequena);
+        assert_eq!(a.situacao, Situacao::Aberta);
+        assert_eq!(a.dor, 70);
+        assert_eq!(b.dor, 90);
+        assert_eq!(a.arquivos.len(), 1);
+        assert!(a.arquivos[0].0.starts_with("docs/instaveis/"));
+        assert!(caminho_proibido(&a.arquivos[0].0).is_none());
+        assert!(a.arquivos[0].1.contains("`fila::tests::trem`"));
+        assert!(a.arquivos[0].1.contains("3 vezes"));
+        let mut lista = Backlog::default();
+        assert!(lista.adicionar(a));
+        assert!(!lista.adicionar(b));
+        assert!(corpo_do_pr(&lista.itens[0], false, &[]).contains("teste instável"));
+        assert_ne!(de_teste_instavel("outro", 2, agora).id, lista.itens[0].id);
     }
 }
