@@ -343,18 +343,7 @@ pub fn encurtar_resultados_antigos(mensagens: &mut [Mensagem]) -> usize {
     if !ligada() {
         return 0;
     }
-    // Índice da penúltima mensagem do assistente: o que vem antes dela é "antigo".
-    let assistentes: Vec<usize> = mensagens
-        .iter()
-        .enumerate()
-        .filter(|(_, m)| matches!(m, Mensagem::Assistente { .. }))
-        .map(|(i, _)| i)
-        .collect();
-    let Some(&limite) = assistentes
-        .len()
-        .checked_sub(2)
-        .and_then(|i| assistentes.get(i))
-    else {
+    let Some(limite) = limite_antigo(mensagens) else {
         return 0;
     };
     let mut n = 0;
@@ -362,15 +351,8 @@ pub fn encurtar_resultados_antigos(mensagens: &mut [Mensagem]) -> usize {
         if let Mensagem::ResultadoFerramenta { partes, .. } = m {
             for p in partes.iter_mut() {
                 if let Parte::Texto { texto } = p {
-                    if texto.chars().count() > MAX_RESULTADO_ANTIGO && !texto.contains(ENCURTADO) {
-                        let ini: String =
-                            texto.chars().take(MAX_RESULTADO_ANTIGO * 3 / 4).collect();
-                        let total = texto.chars().count();
-                        let fim: String = texto
-                            .chars()
-                            .skip(total - MAX_RESULTADO_ANTIGO / 4)
-                            .collect();
-                        *texto = format!("{ini}\n{ENCURTADO}\n{fim}");
+                    if let Some(curto) = encurtar_texto(texto) {
+                        *texto = curto;
                         n += 1;
                     }
                 }
@@ -378,6 +360,36 @@ pub fn encurtar_resultados_antigos(mensagens: &mut [Mensagem]) -> usize {
         }
     }
     n
+}
+
+/// Índice da penúltima mensagem do assistente: o que vem antes dela é "antigo".
+pub fn limite_antigo(mensagens: &[Mensagem]) -> Option<usize> {
+    let assistentes: Vec<usize> = mensagens
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| matches!(m, Mensagem::Assistente { .. }))
+        .map(|(i, _)| i)
+        .collect();
+    assistentes
+        .len()
+        .checked_sub(2)
+        .and_then(|i| assistentes.get(i))
+        .copied()
+}
+
+/// Começo e fim de um resultado antigo grande, com o aviso no meio. `None` se ele já
+/// é curto ou já foi encurtado.
+pub fn encurtar_texto(texto: &str) -> Option<String> {
+    let total = texto.chars().count();
+    if total <= MAX_RESULTADO_ANTIGO || texto.contains(ENCURTADO) {
+        return None;
+    }
+    let ini: String = texto.chars().take(MAX_RESULTADO_ANTIGO * 3 / 4).collect();
+    let fim: String = texto
+        .chars()
+        .skip(total - MAX_RESULTADO_ANTIGO / 4)
+        .collect();
+    Some(format!("{ini}\n{ENCURTADO}\n{fim}"))
 }
 
 #[cfg(test)]

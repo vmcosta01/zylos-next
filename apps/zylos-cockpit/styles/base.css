@@ -1642,6 +1642,26 @@ body {
   font-size: var(--text-xs); cursor: pointer; min-height: 32px; padding: 0 var(--space-2);
 }
 
+/* F56.3: o que os agentes lembram, com a origem de cada fato. */
+.painel-memoria-bots { margin-top: var(--space-6); }
+.memoria-bots-select { margin-bottom: var(--space-3); min-height: 32px; }
+.memoria-bots { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
+.memoria-bot {
+  border: 1px solid var(--color-border-default); border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3); background: var(--color-bg-secondary);
+}
+.memoria-bot.vencida { border-color: var(--color-status-warning); }
+.memoria-texto { margin: var(--space-1) 0; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.selo-origem {
+  display: inline-block; font-size: var(--text-xs); padding: 0 var(--space-2);
+  border-radius: var(--radius-md); border: 1px solid var(--color-border-default);
+  color: var(--color-text-secondary);
+}
+.selo-origem.origem-pessoa { border-color: var(--color-status-success); color: var(--color-status-success); }
+.selo-origem.origem-fonte { border-color: var(--color-status-info); color: var(--color-status-info); }
+.selo-origem.origem-deduzido { border-style: dashed; }
+.aviso-vencida { margin: var(--space-1) 0 0; color: var(--color-status-warning); font-size: var(--text-xs); }
+
 /* ── Chat (ChatPanel): bots | conversa | detalhes. Escopado em .cockpit-layout para não colidir com a sidebar do shell. ── */
 .cockpit-layout {
   display: grid;

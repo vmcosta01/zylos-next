@@ -685,6 +685,12 @@ pub struct Execucao {
         skip_serializing_if = "crate::arquivo_contexto::ArquivoContexto::vazio"
     )]
     pub arquivo_contexto: crate::arquivo_contexto::ArquivoContexto,
+    /// F56.4: turnos que o modelo dobrou, com as partes exatas para desdobrar.
+    #[serde(default, skip_serializing_if = "crate::dobras::Dobras::vazio")]
+    pub dobras: crate::dobras::Dobras,
+    /// F56.4: objetivo, achados, hipóteses e pendências anotados pelo modelo.
+    #[serde(default, skip_serializing_if = "crate::dobras::GrafoTrabalho::vazio")]
+    pub grafo_trabalho: crate::dobras::GrafoTrabalho,
     /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
     #[serde(
         default,

@@ -19,6 +19,7 @@ pub mod memory_agent;
 pub mod memory_kind;
 pub mod mental_models;
 pub mod migration;
+pub mod origem;
 #[cfg(feature = "qdrant")]
 pub mod qdrant_adapter;
 pub mod rerank;

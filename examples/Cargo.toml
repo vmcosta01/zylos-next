@@ -106,3 +106,7 @@ path = "17_melhorar_skills.rs"
 [[example]]
 name = "18_economia_contexto"
 path = "18_economia_contexto.rs"
+
+[[example]]
+name = "19_dobras_turnos"
+path = "19_dobras_turnos.rs"
