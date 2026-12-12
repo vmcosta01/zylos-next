@@ -1,5 +1,7 @@
 //! Portão de qualidade das execuções noturnas do zylos.
 
+#![forbid(unsafe_code)]
+
 use std::path::PathBuf;
 use zylos_avaliacao::{avaliadores_padrao, avaliar_portao, ler_pasta, Custo, Politica};
 

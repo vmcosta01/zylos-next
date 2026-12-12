@@ -7,6 +7,8 @@
 //! - Takeover request/approval workflow with HITL gates
 //! - Replay capability for post-incident review
 
+#![forbid(unsafe_code)]
+
 use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
 use rusqlite::{params, Connection, OptionalExtension};

@@ -12,6 +12,8 @@
 //!
 //! Rodar: `cargo test -p zylos-e2e`
 
+#![forbid(unsafe_code)]
+
 /// F12 — Jornadas pela API HTTP: ferramenta, aprovação ao vivo, recusa, cancelamento,
 /// reserva, rastreio + documentos, gráfico, delegação, avaliação, fluxo e canal
 #[cfg(test)]

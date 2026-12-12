@@ -4,6 +4,7 @@
 //! In hydrate mode, uses `hydrate_body` to attach to server-rendered HTML.
 //! In CSR mode, uses `mount_to_body` for client-only rendering.
 #![recursion_limit = "256"]
+#![forbid(unsafe_code)]
 
 use leptos::prelude::*;
 

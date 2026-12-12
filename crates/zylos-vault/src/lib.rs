@@ -4,6 +4,8 @@
 //! Master key is never persisted; derived on unlock from machine secret + user passphrase.
 //! All secrets zeroized after use. Full audit trail for every access.
 
+#![forbid(unsafe_code)]
+
 use aes_gcm::{
     aead::{Aead, KeyInit},
     Aes256Gcm, Nonce,

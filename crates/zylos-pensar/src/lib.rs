@@ -5,6 +5,8 @@
 //! chave no arquivo de chaves do Hermes e fala a língua do provedor.
 //! Provedor local (Ollama, LM Studio...) pode vir sem chave.
 
+#![forbid(unsafe_code)]
+
 pub mod bots;
 pub mod cache;
 pub mod chaves;

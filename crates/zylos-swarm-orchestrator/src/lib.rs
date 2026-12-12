@@ -8,6 +8,8 @@
 //! - SQLite WAL-backed persistence for crash recovery
 //! - Hop count circuit breaker to prevent infinite spawn loops (T8.1.1)
 
+#![forbid(unsafe_code)]
+
 pub mod hop_count;
 
 use chrono::{DateTime, Utc};

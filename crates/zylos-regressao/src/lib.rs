@@ -17,6 +17,8 @@
 //! - [`promover`]: monta um caso a partir de uma execução gravada.
 //! - [`assinatura_da_falha`] e [`agrupar`]: falhas iguais viram um grupo com contagem.
 
+#![forbid(unsafe_code)]
+
 mod caso;
 mod contrato;
 mod repetir;

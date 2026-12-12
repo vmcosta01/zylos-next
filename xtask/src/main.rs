@@ -3,6 +3,8 @@
 //! `cargo xtask <comando> [argumentos]`. Cada comando substitui um script antigo em Python ou
 //! JavaScript; `cargo xtask ajuda` lista todos.
 
+#![forbid(unsafe_code)]
+
 mod aneis;
 mod capturas;
 mod deriva;

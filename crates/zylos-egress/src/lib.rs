@@ -31,6 +31,8 @@
 //! - POP: [pop-egress-false-positive.md](../../playbooks/pop-egress-false-positive.md)
 //! - SOAR: [soar-egress-block-response.md](../../docs/soar/soar-egress-block-response.md)
 
+#![forbid(unsafe_code)]
+
 pub mod cerca;
 pub mod checker;
 pub mod injecao;

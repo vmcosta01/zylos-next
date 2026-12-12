@@ -4,6 +4,8 @@
 //! structured extraction of text, tables, formulas, and diagrams from images.
 //! Designed as a sidecar process that agents can invoke via MCP or direct API.
 
+#![forbid(unsafe_code)]
+
 /// HTTP client for VLM OCR endpoints.
 pub mod client;
 /// Error types and result alias for OCR operations.

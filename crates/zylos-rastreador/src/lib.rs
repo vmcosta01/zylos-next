@@ -7,6 +7,8 @@
 //!   cache condicional e o checkpoint que permite retomar.
 //! - [`ferramenta`]: `web.rastrear` para o agente.
 
+#![forbid(unsafe_code)]
+
 pub mod ajuste;
 pub mod clonar;
 pub mod extrair;

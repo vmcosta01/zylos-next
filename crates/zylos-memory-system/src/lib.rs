@@ -6,6 +6,8 @@
 //! - Embedding-based similarity search
 //! - Neighborhood queries and shortest path calculations
 
+#![forbid(unsafe_code)]
+
 pub mod auto_improvement;
 pub mod context_graph;
 pub mod context_room;

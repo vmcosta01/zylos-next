@@ -13,6 +13,8 @@
 //! As mensagens são montadas como JSON; os testes de conformidade leem cada uma com os
 //! tipos oficiais.
 
+#![forbid(unsafe_code)]
+
 pub mod agente;
 pub mod cliente;
 pub mod fichas;

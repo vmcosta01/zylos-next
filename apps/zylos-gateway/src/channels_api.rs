@@ -37,9 +37,6 @@ pub struct ChannelsHandle {
     pub store: Arc<ChannelsStore>,
 }
 
-unsafe impl Send for ChannelsHandle {}
-unsafe impl Sync for ChannelsHandle {}
-
 impl ChannelsHandle {
     /// Cria handle a partir de um store existente.
     pub fn from_store(store: ChannelsStore) -> Self {

@@ -43,6 +43,8 @@
 //! # }
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod arquivo;
 pub mod autonomia;
 pub mod cacador;

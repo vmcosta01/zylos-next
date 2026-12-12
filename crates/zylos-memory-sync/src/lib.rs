@@ -7,6 +7,8 @@
 //! using content-addressed storage with SHA-256 deduplication and
 //! conflict-free replicated data types (CRDTs) for eventual consistency.
 
+#![forbid(unsafe_code)]
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

@@ -10,6 +10,8 @@
 //!
 //! Este crate só trata do pacote. A execução do wasm e a caixa de areia ficam em outro lugar.
 
+#![forbid(unsafe_code)]
+
 pub mod aprovacao;
 pub mod caixa;
 pub mod catalogo;

@@ -2,6 +2,8 @@
 //!
 //! Painel Adversarial Deterministico com guardrails, detector de falso-sucesso e votacao por refutacao aterrada.
 
+#![forbid(unsafe_code)]
+
 use serde::{Deserialize, Serialize};
 
 /// Confidence level of a panel decision.

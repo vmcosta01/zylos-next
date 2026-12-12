@@ -19,6 +19,8 @@
 //! longo prazo entre threads fica no [`armazem::Armazem`]. Nós prontos para conversar com
 //! um modelo e usar ferramentas (o ReAct) estão em [`prontos`].
 
+#![forbid(unsafe_code)]
+
 pub mod armazem;
 pub mod declarativo;
 pub mod guardiao;

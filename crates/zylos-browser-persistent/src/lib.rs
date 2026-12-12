@@ -5,6 +5,8 @@
 //! localStorage, sessionStorage, and IndexedDB. Sessions survive restarts
 //! via SQLite metadata tracking.
 
+#![forbid(unsafe_code)]
+
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;

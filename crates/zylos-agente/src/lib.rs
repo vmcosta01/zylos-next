@@ -10,6 +10,8 @@
 //!
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
+#![forbid(unsafe_code)]
+
 pub mod ablacao;
 pub mod afiar;
 pub mod agui;

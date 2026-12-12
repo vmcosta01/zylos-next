@@ -20,6 +20,8 @@
 //! final é um plugin `wasm32-wasip2` carregado pelo wasmtime do `zylos-sandbox` e só entra no
 //! núcleo por PR aprovado pelo Victor (decisão de 02/12/2026).
 
+#![forbid(unsafe_code)]
+
 pub mod diff;
 pub mod effects;
 pub mod entrada;

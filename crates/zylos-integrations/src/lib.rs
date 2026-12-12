@@ -3,6 +3,8 @@
 //! SaaS OAuth integration catalog for zylos-gateway.
 //! Provides encrypted token storage, auto-refresh, and declarative provider specs.
 
+#![forbid(unsafe_code)]
+
 pub mod channel;
 pub mod composio;
 pub mod db;

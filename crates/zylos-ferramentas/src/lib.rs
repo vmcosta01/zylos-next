@@ -7,6 +7,8 @@
 //! - [`embutidas`]: ferramentas que não dependem de nada externo (`relogio.agora`,
 //!   `matematica.calcular`).
 
+#![forbid(unsafe_code)]
+
 pub mod a2a;
 pub mod agentes_externos;
 pub mod ambiente;
