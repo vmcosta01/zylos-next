@@ -579,11 +579,22 @@ async fn get_provedores(State(st): State<BotsState>, _quem: Identidade) -> Respo
     }
 }
 
-/// `GET /api/v1/provedores/padrao` — o modelo padrão global (`"provedor/modelo"`), que os
-/// bots com `provedor = "padrao"` usam; `null` se ninguém escolheu.
+/// O modelo padrão já separado: `padrao` (`"provedor/modelo"`, como no `provedores.toml`),
+/// `provedor` e `modelo` (`null` = o modelo da ficha). Tudo `null` se ninguém escolheu.
+fn resposta_padrao(alvo: Option<String>) -> serde_json::Value {
+    let alvo = alvo.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
+    let (provedor, modelo) = alvo
+        .as_deref()
+        .and_then(zylos_pensar::bots::separar_alvo)
+        .map_or((None, None), |(p, m)| (Some(p), m));
+    serde_json::json!({ "padrao": alvo, "provedor": provedor, "modelo": modelo })
+}
+
+/// `GET /api/v1/provedores/padrao` — o modelo padrão global, que os bots com
+/// `provedor = "padrao"` usam (ver [`resposta_padrao`]).
 async fn get_padrao(State(st): State<BotsState>, _quem: Identidade) -> Response {
     match zylos_pensar::modelo_padrao(&st.cfg) {
-        Ok(a) => Json(serde_json::json!({ "padrao": a })).into_response(),
+        Ok(a) => Json(resposta_padrao(a)).into_response(),
         Err(e) => problema(&e, "/api/v1/provedores/padrao".into()),
     }
 }
@@ -591,8 +602,32 @@ async fn get_padrao(State(st): State<BotsState>, _quem: Identidade) -> Response 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PedidoPadrao {
-    /// `"provedor"` ou `"provedor/modelo"`; `null` tira o padrão.
+    /// `"provedor"` ou `"provedor/modelo"`; `null` tira o padrão. Forma antiga: prefira
+    /// `provedor` + `modelo`.
     padrao: Option<String>,
+    /// O provedor; sem ele (e sem `padrao`) o padrão sai.
+    provedor: Option<String>,
+    /// O modelo do provedor; vazio = o modelo da ficha.
+    modelo: Option<String>,
+}
+
+impl PedidoPadrao {
+    /// O texto que vai para o `provedores.toml`, ou um erro se o pedido mistura as duas formas.
+    fn alvo(self) -> Result<Option<String>, &'static str> {
+        let limpo = |x: Option<String>| x.map(|a| a.trim().to_string()).filter(|a| !a.is_empty());
+        match (limpo(self.padrao), limpo(self.provedor), limpo(self.modelo)) {
+            (Some(_), Some(_), _) | (Some(_), _, Some(_)) => {
+                Err("use `padrao` ou `provedor`/`modelo`, não os dois")
+            }
+            (None, None, Some(_)) => Err("`modelo` sem `provedor`"),
+            (Some(a), None, None) => Ok(Some(a)),
+            (None, Some(p), m) => Ok(Some(match m {
+                Some(m) => format!("{p}/{m}"),
+                None => p,
+            })),
+            (None, None, None) => Ok(None),
+        }
+    }
 }
 
 /// `PUT /api/v1/provedores/padrao` — troca o modelo padrão global no `provedores.toml`.
@@ -615,14 +650,25 @@ async fn put_padrao(
             )
         }
     };
+    let alvo = match p.alvo() {
+        Ok(a) => a,
+        Err(m) => {
+            return crate::execucoes_api::problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "pedido-invalido",
+                "Pedido inválido",
+                m.into(),
+            )
+        }
+    };
     let cfg = st.cfg.clone();
-    let alvo = p.padrao.clone();
+    let gravar = alvo.clone();
     match tokio::task::spawn_blocking(move || {
-        zylos_pensar::definir_modelo_padrao(&cfg, alvo.as_deref())
+        zylos_pensar::definir_modelo_padrao(&cfg, gravar.as_deref())
     })
     .await
     {
-        Ok(Ok(())) => Json(serde_json::json!({ "padrao": p.padrao.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) })).into_response(),
+        Ok(Ok(())) => Json(resposta_padrao(alvo)).into_response(),
         Ok(Err(ErroPensar::Catalogo(m))) => crate::execucoes_api::problema_simples(
             StatusCode::UNPROCESSABLE_ENTITY,
             "padrao-invalido",
