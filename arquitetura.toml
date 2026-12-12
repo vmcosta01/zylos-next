@@ -1,0 +1,35 @@
+# F56.15: quem pode depender de quem. Conferido no CI por examples/tests/arquitetura.rs
+# (lê `cargo metadata`). Vale para dependências normais e de build; as de teste (dev) ficam
+# livres. Item terminado em "/" é pasta (ex.: "apps/"); sem "/" é nome de pacote.
+# Para mudar uma regra, mude aqui no mesmo PR e diga por quê.
+
+[[regra]]
+nome = "biblioteca-nao-depende-de-app"
+motivo = "crates/ são peças reutilizáveis; apps, testes de ponta a ponta e ferramentas ficam por cima delas"
+de = ["crates/"]
+nao_pode = ["apps/", "tests/", "examples/", "xtask/"]
+
+[[regra]]
+nome = "base-sem-dependencias-internas"
+motivo = "a base (rede, contrato, migrações, risco de comando, armadilhas, assinatura) é usada por todos; se depender de outro crate do zylos vira ciclo ou arrasta o sistema inteiro"
+de = ["zylos-egress", "zylos-contrato", "zylos-migracoes", "zylos-risco-comando", "zylos-repo-armadilha", "zylos-assinatura"]
+nao_pode = ["crates/", "apps/"]
+
+[[regra]]
+nome = "guarda-nao-depende-do-cerebro"
+motivo = "sandbox, aprovação, ganchos, escudo e registros de auditoria precisam valer mesmo que o laço do agente mude; o agente usa as guardas, nunca o contrário"
+de = ["zylos-sandbox", "zylos-egress", "zylos-approval", "zylos-ganchos", "zylos-risco-comando", "zylos-agent-shield", "zylos-vault", "zylos-audit-log", "zylos-evidence-ledger"]
+nao_pode = ["zylos-agente", "zylos-pensar", "zylos-ferramentas", "zylos-evolucao", "zylos-gateway"]
+
+[[regra]]
+nome = "modelo-abaixo-do-agente"
+motivo = "zylos-pensar só fala com os provedores de modelo; quem decide ferramentas e laço é o zylos-agente"
+de = ["zylos-pensar"]
+nao_pode = ["zylos-agente", "zylos-ferramentas", "zylos-gateway", "zylos-evolucao"]
+
+[[regra]]
+nome = "cockpit-so-pelo-contrato"
+motivo = "o cockpit roda no navegador (WASM) e conversa com o gateway só pelos tipos do contrato"
+de = ["zylos-cockpit"]
+nao_pode = ["crates/"]
+exceto = ["zylos-contrato"]
