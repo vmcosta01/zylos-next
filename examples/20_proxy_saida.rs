@@ -25,8 +25,13 @@ ctx = ssl.create_default_context(cafile=os.environ["SSL_CERT_FILE"])
 m = os.environ["CHAVE_API"]
 print("so_o_marcador", m.startswith("zylos-seg-"))
 print("AMBIENTE " + json.dumps(dict(os.environ)))
-def pedir(url):
-    r = urllib.request.Request(url, headers={"Authorization": "Bearer " + m})
+def pedir(nome, url):
+    # User-Agent próprio: o Cloudflare da GhostCLI recusa o do urllib (erro 1010). O túnel
+    # não leva Authorization (o marcador não vale nada lá fora).
+    h = {"User-Agent": "zylos-exemplo-20/1.0"}
+    if nome != "tunel":
+        h["Authorization"] = "Bearer " + m
+    r = urllib.request.Request(url, headers=h)
     try:
         with urllib.request.urlopen(r, timeout=30, context=ctx) as resp:
             corpo = resp.read().decode("utf-8", "replace")
@@ -36,7 +41,7 @@ def pedir(url):
     except Exception as e:
         return "erro", str(e)[:200]
 for nome, url in json.loads(sys.argv[1]):
-    st, corpo = pedir(url)
+    st, corpo = pedir(nome, url)
     print(nome, st, "(marcador na resposta)" if m in corpo else "", corpo[:160] if st == "erro" else "")
 "#;
 
