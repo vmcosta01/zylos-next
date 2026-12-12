@@ -1578,11 +1578,20 @@ pub async fn carregar(arquivo: &ArquivoMcp) -> Carga {
                 .push((s.nome.clone(), "não respondeu em 30 s".into())),
         }
     }
-    let conhecidas: Vec<String> = c
+    let mut conhecidas: Vec<String> = c
         .ferramentas
         .iter()
         .map(|f| f.perfil().nome.clone())
         .collect();
+    // Uma ferramenta de `sempre_aprovar` que o servidor só anunciou depois de conectar também
+    // fica fora de `mcp.chamar`, que não leva a aprovação obrigatória.
+    for s in arquivo.servidores.iter().filter(|s| s.ligado) {
+        conhecidas.extend(
+            s.sempre_aprovar
+                .iter()
+                .map(|n| format!("mcp.{}.{}", s.nome, nome_interno(n))),
+        );
+    }
     c.ferramentas
         .extend(ferramentas_gerais(&c.clientes, &conhecidas));
     c
@@ -2001,7 +2010,7 @@ for linha in sys.stdin:
             comando: Some(py),
             args: vec![script.to_string_lossy().into_owned()],
             efeitos: [("somar".to_string(), Efeito::Leitura)].into(),
-            sempre_aprovar: vec!["Falhar-Sempre".into()],
+            sempre_aprovar: vec!["Falhar-Sempre".into(), "Surge-Depois".into()],
             ligado: true,
             ..Default::default()
         };
@@ -2055,6 +2064,16 @@ for linha in sys.stdin:
             .await
             .unwrap_err();
         assert!(e.to_string().contains("deu ruim"));
+        // Ferramenta de `sempre_aprovar` ainda não anunciada: `mcp.chamar` não a chama.
+        let e = r
+            .chamar(
+                "mcp.chamar",
+                json!({"servidor": "teste", "ferramenta": "Surge-Depois"}),
+                &Contexto::default(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(e, ErroFerramenta::ArgumentosInvalidos(_)), "{e}");
     }
 
     #[tokio::test]

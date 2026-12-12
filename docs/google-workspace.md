@@ -75,7 +75,7 @@ Gmail (envia, apaga, move ou cria regras):
 - apply_sensitive_thread_label, apply_sensitive_message_label
 - mark_thread_spam, mark_message_spam
 - unlabel_thread, unlabel_message
-- create_filter (um filtro pode encaminhar e-mails)
+- create_filter (um filtro pode encaminhar e-mails; de propósito, o zylos não pede a permissão `gmail.settings.basic`, então criar filtro fica bloqueado pelo próprio Google até alguém decidir liberar)
 
 Agenda (cria, muda, apaga ou avisa outras pessoas):
 - create_event, update_event, delete_event, respond_to_event
