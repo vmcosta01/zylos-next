@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
+use zylos_egress::tela;
 
 const INTERVALO: Duration = Duration::from_millis(400);
 const TRECHO: usize = 300;
@@ -149,7 +150,7 @@ pub async fn executar(
         if !json_saida {
             for m in msgs.iter().skip(vistas) {
                 for l in linhas_da_mensagem(m) {
-                    println!("{l}");
+                    println!("{}", tela::limpar(&l));
                 }
             }
         }
@@ -159,7 +160,7 @@ pub async fn executar(
                 if json_saida {
                     println!("{}", serde_json::to_string_pretty(&resumo_da_execucao(&e))?);
                 } else if let Some(r) = e["resposta"].as_str() {
-                    println!("\n{r}");
+                    println!("\n{}", tela::limpar(r));
                 } else {
                     let motivo = e["erro"]
                         .as_str()
@@ -210,7 +211,7 @@ async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Res
             .iter()
             .find_map(|c| c["argumentos"]["pergunta"].as_str())
             .unwrap_or("O agente fez uma pergunta.");
-        eprintln!("\n{pergunta}");
+        eprintln!("\n{}", tela::limpar(pergunta));
         if let Some(op) = pend
             .iter()
             .find_map(|c| c["argumentos"]["opcoes"].as_array())

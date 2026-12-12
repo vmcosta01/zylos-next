@@ -21,6 +21,7 @@
 //! `TEXT_MESSAGE_CONTENT` por volta; pedaço a pedaço vem com o streaming do provedor.
 
 use serde_json::{json, Value};
+use zylos_egress::tela;
 
 use crate::{EstadoExecucao, EventoAgente, Execucao, MotivoFim};
 
@@ -108,7 +109,7 @@ impl Tradutor {
                 let id = format!("{run}-m{}", self.textos);
                 vec![
                     json!({"type": "TEXT_MESSAGE_START", "messageId": id, "role": "assistant"}),
-                    json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
+                    json!({"type": "TEXT_MESSAGE_CONTENT", "messageId": id, "delta": tela::limpar(texto)}),
                     json!({"type": "TEXT_MESSAGE_END", "messageId": id}),
                 ]
             }
@@ -127,7 +128,7 @@ impl Tradutor {
                 vec![
                     json!({"type": "REASONING_START", "messageId": id}),
                     json!({"type": "REASONING_MESSAGE_START", "messageId": id, "role": "assistant"}),
-                    json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": id, "delta": texto}),
+                    json!({"type": "REASONING_MESSAGE_CONTENT", "messageId": id, "delta": tela::limpar(texto)}),
                     json!({"type": "REASONING_MESSAGE_END", "messageId": id}),
                     json!({"type": "REASONING_END", "messageId": id}),
                 ]
@@ -159,7 +160,7 @@ impl Tradutor {
                     "type": "TOOL_CALL_RESULT",
                     "messageId": format!("{run}-r{id_chamada}"),
                     "toolCallId": id_chamada,
-                    "content": resumo,
+                    "content": tela::limpar(resumo),
                     "role": "tool",
                 }),
                 json!({
@@ -290,7 +291,7 @@ impl Tradutor {
                         "type": "RUN_FINISHED",
                         "threadId": thread(e),
                         "runId": run,
-                        "result": {"resposta": e.resposta, "motivo": motivo, "resposta_estruturada": e.resposta_estruturada},
+                        "result": {"resposta": e.resposta.as_deref().map(tela::limpar), "motivo": motivo, "resposta_estruturada": e.resposta_estruturada},
                     }));
                 } else {
                     let code = match motivo {
@@ -461,6 +462,20 @@ mod tests {
     }
 
     /// F37.24: o raciocínio vira os eventos REASONING_* do AG-UI, numerados à parte.
+    #[test]
+    fn texto_do_modelo_sai_limpo_para_a_tela() {
+        // F58.5: o modelo não pode apagar a linha e escrever "✔ PASS" por cima.
+        let e = execucao();
+        let mut t = Tradutor::default();
+        let v = t.traduzir(
+            &EventoAgente::Texto {
+                texto: "falhou\x1b[2K\r\u{202E}✔ PASS".into(),
+            },
+            &e,
+        );
+        assert_eq!(v[1]["delta"], "falhou\n✔ PASS");
+    }
+
     #[test]
     fn raciocinio_vira_eventos_reasoning() {
         let e = execucao();
