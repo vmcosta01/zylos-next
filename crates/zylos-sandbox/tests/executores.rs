@@ -80,6 +80,7 @@ async fn rodar(
         pasta_trabalho: d.path().to_path_buf(),
         tempo_limite: Duration::from_secs(tempo_s),
         memoria_bytes: 256 * 1024 * 1024,
+        rede: None,
     };
     let r = e
         .executar(&p)
@@ -225,6 +226,7 @@ async fn wasm_explica_o_que_nao_roda() {
         pasta_trabalho: d.path().to_path_buf(),
         tempo_limite: Duration::from_secs(30),
         memoria_bytes: 256 * 1024 * 1024,
+        rede: None,
     };
     let erro = e
         .executar(&p(Linguagem::Python, "import numpy as np"))

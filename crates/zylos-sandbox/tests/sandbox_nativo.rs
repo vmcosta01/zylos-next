@@ -39,6 +39,7 @@ async fn py(e: &ExecutorNativo, pasta: &Path, codigo: &str, tempo_s: u64) -> Res
         pasta_trabalho: pasta.to_path_buf(),
         tempo_limite: Duration::from_secs(tempo_s),
         memoria_bytes: 256 * 1024 * 1024,
+        rede: None,
     })
     .await
     .expect("executar")
@@ -302,6 +303,7 @@ async fn sem_python_no_path_bash_e_node_explicam() {
             pasta_trabalho: d.path().to_path_buf(),
             tempo_limite: Duration::from_secs(5),
             memoria_bytes: 64 * 1024 * 1024,
+            rede: None,
         })
         .await
         .unwrap_err()
@@ -484,4 +486,54 @@ async fn filho_que_sai_do_grupo_tambem_morre() {
         !d.path().join("vivo.txt").exists(),
         "o filho fora do grupo sobreviveu"
     );
+}
+
+/// F56.12: com `rede`, o código só conecta na porta do proxy (Linux, Landlock ABI 4).
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn rede_so_pela_porta_do_proxy() {
+    let Some((e, _vez)) = nativo("rede_so_pela_porta_do_proxy").await else {
+        return;
+    };
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let outro = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (pp, po) = (
+        proxy.local_addr().unwrap().port(),
+        outro.local_addr().unwrap().port(),
+    );
+    let pasta = tempfile::tempdir().unwrap();
+    let codigo = format!(
+        "import os, socket\n\
+         def tenta(porta):\n    s = socket.socket()\n    s.settimeout(3)\n    try:\n        s.connect(('127.0.0.1', porta)); return 'ok'\n    except OSError as e:\n        return 'nao:' + str(e.errno)\n\
+         def udp():\n    try:\n        socket.socket(socket.AF_INET, socket.SOCK_DGRAM); return 'ok'\n    except OSError as e:\n        return 'nao'\n\
+         print(tenta({pp}), tenta({po}), udp(), os.environ.get('HTTPS_PROXY'))\n"
+    );
+    let r = e
+        .executar(&PedidoExecucao {
+            linguagem: Linguagem::Python,
+            codigo,
+            pasta_trabalho: pasta.path().to_path_buf(),
+            tempo_limite: Duration::from_secs(20),
+            memoria_bytes: 256 * 1024 * 1024,
+            rede: Some(zylos_sandbox::executor::RedeProxy {
+                porta: pp,
+                ambiente: vec![("HTTPS_PROXY".into(), format!("http://127.0.0.1:{pp}"))],
+            }),
+        })
+        .await;
+    if zylos_sandbox::executor_nativo::abi_landlock() < 4 {
+        assert!(r.is_err(), "sem ABI 4 precisa recusar: {r:?}");
+        eprintln!("pulando o resto: Landlock ABI < 4");
+        return;
+    }
+    let r = r.expect("executar");
+    let linha = r.saida.trim();
+    let partes: Vec<&str> = linha.split(' ').collect();
+    assert_eq!(partes[0], "ok", "porta do proxy: {r:?}");
+    assert!(partes[1].starts_with("nao"), "outra porta conectou: {r:?}");
+    assert_eq!(partes[2], "nao", "UDP abriu: {r:?}");
+    assert_eq!(partes[3], format!("http://127.0.0.1:{pp}"));
+    // Sem `rede`, nem a porta do proxy.
+    let r = py(&e, pasta.path(), &format!("import socket\ntry:\n    socket.socket().connect(('127.0.0.1', {pp})); print('ok')\nexcept OSError:\n    print('nao')\n"), 20).await;
+    assert_eq!(r.saida.trim(), "nao", "{r:?}");
 }
