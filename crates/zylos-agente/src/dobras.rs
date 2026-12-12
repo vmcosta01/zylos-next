@@ -919,6 +919,11 @@ pub const ANOTAR: &str = "trabalho.anotar";
 /// As ferramentas só aparecem com a conversa acima disto (% do limite de contexto): conversa
 /// curta não ganha nada e não paga as definições.
 pub const A_PARTIR_DE_PCT: usize = 30;
+/// ... ou com tantos resultados de ferramenta na conversa. Com a economia de tokens (F25.2)
+/// os resultados antigos encolhem e a conversa quase nunca passa dos 30%; sem este gatilho o
+/// modelo relia o que perdeu em vez de dobrar guardando o que importa (medido no PC,
+/// 2026-12-12).
+pub const A_PARTIR_DE_RESULTADOS: usize = 4;
 
 /// O laço trata este nome por dentro?
 pub fn trata(nome: &str) -> bool {
@@ -929,12 +934,18 @@ pub fn trata(nome: &str) -> bool {
 /// grafo) e cada mecanismo desligável (`ZYLOS_DOBRAS=0`, `ZYLOS_GRAFO_TRABALHO=0`) para A/B.
 pub fn definicoes(e: &crate::Execucao, tokens: usize) -> Vec<DefinicaoFerramenta> {
     let max = e.limites.max_tokens_contexto as usize;
-    let longa = max > 0 && tokens * 100 > max * A_PARTIR_DE_PCT;
+    let resultados = e
+        .mensagens
+        .iter()
+        .filter(|m| matches!(m, Mensagem::ResultadoFerramenta { .. }))
+        .count();
+    let longa =
+        (max > 0 && tokens * 100 > max * A_PARTIR_DE_PCT) || resultados >= A_PARTIR_DE_RESULTADOS;
     let mut v = Vec::new();
     if dobras_ligadas() && (longa || !e.dobras.vazio()) {
         v.push(DefinicaoFerramenta {
             nome: DOBRAR.into(),
-            descricao: format!("Dobra resultados de ferramenta antigos (e a sua fala que os pediu) numa linha escrita por você, para economizar contexto. Nada se perde: {DESDOBRAR} devolve o texto exato. Dobre o que já usou e não precisa reler; o passo atual não dobra."),
+            descricao: format!("Dobra resultados de ferramenta antigos (e a sua fala que os pediu) numa linha escrita por você, para economizar contexto. Escreva no resumo os fatos que vai precisar depois (números, nomes, conclusões): resultados antigos encolhem sozinhos depois de duas voltas e o resumo fica inteiro. Nada se perde: {DESDOBRAR} devolve o texto exato. Dobre o que já usou na volta seguinte; o passo atual não dobra."),
             esquema: json!({
                 "type": "object",
                 "properties": {
@@ -1050,6 +1061,19 @@ mod testes_laco {
     fn ferramentas_so_aparecem_em_conversa_longa() {
         let e = execucao(1_000);
         assert!(definicoes(&e, 200).is_empty(), "20% não oferece");
+        let mut muitos = execucao(1_000);
+        for i in 0..A_PARTIR_DE_RESULTADOS {
+            muitos.mensagens.push(Mensagem::ResultadoFerramenta {
+                id_chamada: format!("c{i}"),
+                partes: vec![Parte::texto("r")],
+                erro: false,
+            });
+        }
+        assert_eq!(
+            definicoes(&muitos, 0).len(),
+            3,
+            "4 resultados oferecem mesmo curta"
+        );
         let nomes: Vec<String> = definicoes(&e, 400).into_iter().map(|d| d.nome).collect();
         assert_eq!(nomes, [DOBRAR, DESDOBRAR, ANOTAR]);
         assert!(
