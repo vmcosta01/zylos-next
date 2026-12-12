@@ -22,6 +22,7 @@ pub mod conselho;
 pub mod conselho_formato;
 pub mod enxame;
 pub mod personas;
+pub mod precisa_de_mim;
 pub mod projeto;
 pub mod registro;
 pub mod relatorio;
