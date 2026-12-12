@@ -4743,3 +4743,76 @@ async fn dobrar_e_desdobrar_turnos_devolve_o_texto_exato() {
     assert_eq!(a0.1, original, "desdobrar devolve o texto exato");
     assert!(desdobrada.dobras.vazio());
 }
+
+/// Régua 57.7: o que a compactação tira da conversa volta inteiro pelo desdobrar (antes a
+/// dobra guardava o resumo, cortado no registro 123), e a chave de dobra mandada ao
+/// `contexto.recuperar_faixa` recebe a dica certa.
+#[tokio::test]
+async fn compactacao_guarda_o_original_numa_dobra() {
+    let mut e = com_resultados_grandes(6, 100_000);
+    let original: String = (0..300)
+        .map(|i| format!("registro r{i:03}: valor=V{i:03}\n"))
+        .collect();
+    for m in &mut e.mensagens {
+        if let Mensagem::ResultadoFerramenta { partes, .. } = m {
+            *partes = vec![Parte::texto(original.clone())];
+        }
+    }
+    let resumidor = Roteiro::com(vec![texto("resumo: dados lidos"); 3]);
+    let a = Agente::novo(
+        Roteiro::com(vec![
+            chamadas(&[("r", "contexto.recuperar_faixa", json!({"chave": "d1"}))]),
+            texto("fim"),
+        ]),
+        Registro::com_embutidas(),
+    )
+    .com_resumidor(resumidor);
+    a.pedir_compactacao(&e.id, None);
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let resultado = |e: &Execucao, id: &str| {
+        e.mensagens
+            .iter()
+            .find_map(|m| match m {
+                Mensagem::ResultadoFerramenta {
+                    id_chamada, partes, ..
+                } if id_chamada == id => Some(
+                    partes
+                        .iter()
+                        .filter_map(|p| match p {
+                            Parte::Texto { texto } => Some(texto.as_str()),
+                            _ => None,
+                        })
+                        .collect::<String>(),
+                ),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let r = resultado(&e, "r");
+    assert!(r.contains("use contexto.desdobrar"), "{r}");
+    // Todo resultado que a compactação tirou traz um marcador de dobra que devolve os 300.
+    let mut abertos = 0;
+    for i in 0..6 {
+        let id = format!("c{i}");
+        let t = resultado(&e, &id);
+        if t == original {
+            continue;
+        }
+        let chave = t
+            .split("[dobrado ")
+            .nth(1)
+            .and_then(|r| r.split(':').next())
+            .unwrap_or_else(|| panic!("{id} saiu sem dobra: {}", &t[..t.len().min(300)]))
+            .to_string();
+        zylos_agente::dobras::executar(&mut e, "contexto.desdobrar", &json!({ "chave": chave }))
+            .unwrap();
+        assert_eq!(
+            resultado(&e, &id),
+            original,
+            "{id} volta com os 300 registros"
+        );
+        abertos += 1;
+    }
+    assert!(abertos >= 1, "a compactação tirou algum resultado");
+}
