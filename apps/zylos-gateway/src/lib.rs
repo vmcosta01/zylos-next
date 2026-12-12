@@ -89,6 +89,7 @@ pub mod personalities_api;
 pub mod phase2_integration;
 pub mod planos_api;
 pub mod podar_testes;
+pub mod porta_github;
 pub mod precos;
 pub mod presenca;
 pub mod projetos_api;

@@ -623,6 +623,7 @@ pub(crate) async fn rodar_agente(
     // do fim carregar o nível certo (0 fora de gatilho por evento). Não é subagente:
     // fica sem pai.
     let inicio = Inicio {
+        vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento,
         tarefa,
         historico: Vec::new(),

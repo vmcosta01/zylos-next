@@ -363,6 +363,7 @@ async fn rodar(
         &st,
         &bot,
         Inicio {
+            vaga: crate::cotas::Vaga::Pessoa,
             profundidade_evento: 0,
             tarefa,
             historico,

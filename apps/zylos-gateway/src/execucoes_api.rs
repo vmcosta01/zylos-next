@@ -983,6 +983,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
         let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
         let inicio = Inicio {
+            vaga: crate::cotas::Vaga::Pessoa,
             profundidade_evento: 0,
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -1536,6 +1537,8 @@ pub(crate) struct Inicio {
     pub(crate) escolha: zylos_agente::EscolhaModelo,
     /// Formato da resposta (F37.10) e condição de término (F37.8).
     pub(crate) fim: FimPedido,
+    /// Pessoa ou trabalho automático (43.7: a pessoa tem uma vaga a mais).
+    pub(crate) vaga: crate::cotas::Vaga,
 }
 
 /// O que a execução precisa entregar no fim: formato garantido (F37.10) e condição de
@@ -3041,6 +3044,7 @@ pub(crate) async fn iniciar_ajustado(
         st.cotas.da(&execucao.tenant),
         uso,
         execucao.pai_id.is_some(),
+        pedido.vaga,
     ) {
         Err(motivo) => {
             return Err(Box::new(problema_simples(
@@ -3821,6 +3825,7 @@ async fn post_executar(
         }
     }
     let inicio = Inicio {
+        vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
         tarefa,
         historico,
