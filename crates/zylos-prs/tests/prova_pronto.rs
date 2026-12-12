@@ -363,6 +363,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         max_testes: 24,
         max_prs_por_autor: 3,
         teto_dia_usd: 2.0,
+        checks_de_teste: vec!["test".into()],
         simular: false,
         revisor: None,
     };
@@ -661,6 +662,7 @@ async fn revisor_bloqueia_e_libera() {
         max_testes: 24,
         max_prs_por_autor: 3,
         teto_dia_usd: 2.0,
+        checks_de_teste: vec!["test".into()],
         simular: false,
         revisor: None,
     };

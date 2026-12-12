@@ -122,8 +122,15 @@ pub struct Config {
     /// Revisor de conflito de lógica (só explica; sem ele, o comentário sai sem explicação).
     #[serde(default)]
     pub revisor: Option<crate::revisor::ConfigRevisor>,
+    /// Checks que rodam testes (o nome, em minúsculas, contém um destes). Verde com zero
+    /// testes rodados nesses checks é falha ZERO-RUN (54.13).
+    #[serde(default = "padrao_checks_teste")]
+    pub checks_de_teste: Vec<String>,
 }
 
+fn padrao_checks_teste() -> Vec<String> {
+    vec!["test".into(), "teste".into()]
+}
 fn padrao_principal() -> String {
     "master".into()
 }
@@ -200,6 +207,9 @@ pub struct Relatorio {
     pub testes: u32,
     pub erros: Vec<String>,
     pub avisos: Vec<String>,
+    /// Falhas da máquina do CI (não do código), com o check e o motivo.
+    #[serde(default)]
+    pub ambiente: Vec<(u64, String)>,
 }
 
 impl Relatorio {
@@ -232,6 +242,11 @@ impl Relatorio {
         }
         for (pr, m) in &self.ci_vermelho {
             l.push(format!("#{pr} está com o CI vermelho: {m}."));
+        }
+        for (pr, m) in &self.ambiente {
+            l.push(format!(
+                "#{pr}: falha do ambiente de CI, não do código ({m})."
+            ));
         }
         for (pr, m) in &self.rodados_de_novo {
             l.push(format!("#{pr}: rodei de novo o CI ({m})."));
@@ -429,6 +444,21 @@ async fn rodar_dentro(
                             estado.reruns.insert(chave);
                             r.rodados_de_novo.push((pr.numero, motivo));
                         }
+                        Acao::Ambiente { motivo } => {
+                            let texto = format!(
+                                "O check {} do #{} falhou por causa da máquina do CI ({motivo}), não do código do PR.",
+                                c.nome, pr.numero
+                            );
+                            r.ambiente
+                                .push((pr.numero, format!("{}: {motivo}", c.nome)));
+                            if estado.avisar_uma_vez(format!(
+                                "{}:{}:ambiente:{}",
+                                pr.numero, pr.sha, c.nome
+                            )) && !cfg.simular
+                            {
+                                avisos.avisar(&Aviso::texto(texto)).await;
+                            }
+                        }
                         Acao::Investigar { motivo } => {
                             r.ci_vermelho
                                 .push((pr.numero, format!("{}: {motivo}", c.nome)));
@@ -470,7 +500,25 @@ async fn rodar_dentro(
                 }
                 continue;
             }
-            SituacaoCi::Verde => {}
+            SituacaoCi::Verde => {
+                if let Some(nome) = zero_run(forja, estado, cfg, pr, &checks).await {
+                    r.ci_vermelho.push((
+                        pr.numero,
+                        format!("{nome}: ZERO-RUN (o job passou sem rodar nenhum teste)"),
+                    ));
+                    if estado.avisar_uma_vez(format!("{}:{}:zero:{nome}", pr.numero, pr.sha))
+                        && !cfg.simular
+                    {
+                        let _ = forja
+                            .comentar(
+                                pr.numero,
+                                &format!("O check **{nome}** ficou verde sem rodar nenhum teste (ZERO-RUN). Verde sem teste não vale: o PR fica fora da fila até o job rodar os testes de verdade."),
+                            )
+                            .await;
+                    }
+                    continue;
+                }
+            }
         }
         // CI verde.
         if pr.rascunho {
@@ -766,6 +814,46 @@ async fn rodar_dentro(
     r
 }
 
+/// Primeiro check de teste verde deste commit cujo log diz que nenhum teste rodou (54.13).
+/// Cada check é lido uma vez por commit: o resultado fica em `estado.avisados`.
+async fn zero_run(
+    forja: &dyn Forja,
+    estado: &mut Estado,
+    cfg: &Config,
+    pr: &Pr,
+    checks: &[crate::modelo::Check],
+) -> Option<String> {
+    for c in checks.iter().filter(|c| {
+        let nome = c.nome.to_lowercase();
+        c.estado == EstadoCheck::Verde
+            && c.execucao.is_some()
+            && cfg
+                .checks_de_teste
+                .iter()
+                .any(|p| nome.contains(p.as_str()))
+    }) {
+        let base = format!("{}:{}", pr.numero, pr.sha);
+        if estado.avisados.contains(&format!("{base}:zero:{}", c.nome)) {
+            return Some(c.nome.clone());
+        }
+        if estado
+            .avisados
+            .contains(&format!("{base}:contou:{}", c.nome))
+        {
+            continue;
+        }
+        match forja.log_check(c).await {
+            Ok(Some(log)) if ci::zero_run(&log) => return Some(c.nome.clone()),
+            Ok(_) => {
+                estado.avisados.insert(format!("{base}:contou:{}", c.nome));
+            }
+            // Sem log agora: tenta de novo na próxima rodada, sem barrar.
+            Err(_) => {}
+        }
+    }
+    None
+}
+
 /// Confere se o master continuou verde depois dos merges da fila; se ficou vermelho de
 /// verdade, abre a reversão (o merge da reversão também precisa do sim).
 async fn conferir_master(
@@ -816,6 +904,9 @@ async fn conferir_master(
                                     .push((m.numero, format!("master: {motivo}")));
                             }
                         }
+                        Acao::Ambiente { motivo } => r
+                            .ambiente
+                            .push((m.numero, format!("master, {}: {motivo}", c.nome))),
                         Acao::Investigar { .. } => real = true,
                     }
                 }
@@ -895,6 +986,7 @@ mod tests {
             teto_dia_usd: 2.0,
             simular: false,
             revisor: None,
+            checks_de_teste: padrao_checks_teste(),
         }
     }
 

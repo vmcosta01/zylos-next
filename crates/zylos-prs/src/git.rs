@@ -375,6 +375,9 @@ impl GitLocal {
             &e.recv_timeout(espera).unwrap_or_default(),
         ));
         match status {
+            Some(s) if s.success() && crate::ci::zero_run(&saida) => ResultadoTeste::Vermelho {
+                motivo: "ZERO-RUN: o comando de teste passou sem rodar nenhum teste".into(),
+            },
             Some(s) if s.success() => ResultadoTeste::Verde,
             Some(s) => ResultadoTeste::Vermelho {
                 motivo: mascarar(

@@ -90,6 +90,24 @@ pub enum SituacaoCi {
     Vermelho,
 }
 
+/// Para cada nome fica só o check de maior `id` (a tentativa mais nova), na ordem em que os
+/// nomes aparecem: um vermelho mais novo veta o verde antigo e uma tentativa herdada não conta
+/// (54.13). Checks com id 0 (statuses antigos, já um por contexto) passam como estão.
+pub fn mais_recentes(checks: Vec<Check>) -> Vec<Check> {
+    let mut saida: Vec<Check> = Vec::with_capacity(checks.len());
+    for c in checks {
+        match saida
+            .iter_mut()
+            .find(|x| c.id != 0 && x.id != 0 && x.nome == c.nome)
+        {
+            Some(x) if c.id > x.id => *x = c,
+            Some(_) => {}
+            None => saida.push(c),
+        }
+    }
+    saida
+}
+
 /// Junta os checks de um commit numa situação só.
 pub fn situacao(checks: &[Check]) -> SituacaoCi {
     let contam: Vec<&Check> = checks
@@ -124,6 +142,40 @@ mod tests {
             estado,
             execucao: None,
         }
+    }
+
+    fn ck(id: u64, estado: EstadoCheck) -> Check {
+        Check {
+            id,
+            nome: "ci".into(),
+            estado,
+            execucao: None,
+        }
+    }
+
+    #[test]
+    fn tentativa_mais_nova_ganha() {
+        let r = mais_recentes(vec![
+            ck(5, EstadoCheck::Verde),
+            ck(9, EstadoCheck::Vermelho),
+        ]);
+        assert_eq!(r, vec![ck(9, EstadoCheck::Vermelho)]);
+        let r = mais_recentes(vec![
+            ck(9, EstadoCheck::Verde),
+            ck(3, EstadoCheck::Vermelho),
+        ]);
+        assert_eq!(r, vec![ck(9, EstadoCheck::Verde)]);
+        let mut outro = ck(2, EstadoCheck::Verde);
+        outro.nome = "fmt".into();
+        let r = mais_recentes(vec![
+            ck(0, EstadoCheck::Verde),
+            outro.clone(),
+            ck(4, EstadoCheck::Verde),
+        ]);
+        assert_eq!(
+            r,
+            vec![ck(0, EstadoCheck::Verde), outro, ck(4, EstadoCheck::Verde)]
+        );
     }
 
     #[test]

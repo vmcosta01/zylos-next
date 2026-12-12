@@ -308,21 +308,28 @@ impl Forja for Github {
                 execucao: None,
             })
             .collect();
-        lista.extend(v.iter().map(|c| {
-            let do_actions = c["app"]["slug"].as_str() == Some("github-actions");
-            Check {
-                id: c["id"].as_u64().unwrap_or(0),
-                nome: c["name"].as_str().unwrap_or("").to_string(),
-                estado: estado_check(c["status"].as_str().unwrap_or(""), c["conclusion"].as_str()),
-                execucao: if do_actions {
-                    c["details_url"]
-                        .as_str()
-                        .and_then(|l| execucao_do_link(l, &self.dono, &self.repo))
-                } else {
-                    None
-                },
-            }
-        }));
+        lista.extend(crate::modelo::mais_recentes(
+            v.iter()
+                .map(|c| {
+                    let do_actions = c["app"]["slug"].as_str() == Some("github-actions");
+                    Check {
+                        id: c["id"].as_u64().unwrap_or(0),
+                        nome: c["name"].as_str().unwrap_or("").to_string(),
+                        estado: estado_check(
+                            c["status"].as_str().unwrap_or(""),
+                            c["conclusion"].as_str(),
+                        ),
+                        execucao: if do_actions {
+                            c["details_url"]
+                                .as_str()
+                                .and_then(|l| execucao_do_link(l, &self.dono, &self.repo))
+                        } else {
+                            None
+                        },
+                    }
+                })
+                .collect(),
+        ));
         Ok(lista)
     }
 
