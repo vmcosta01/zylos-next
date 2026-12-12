@@ -1,0 +1,11 @@
+# F58.7: arquivos críticos pedem a revisão do dono do repositório.
+# O manifesto .github/manifesto.sha256 confere o conteúdo deles no CI.
+* @vmcosta01
+/.github/ @vmcosta01
+/Cargo.lock @vmcosta01
+/deny.toml @vmcosta01
+/quarentena.toml @vmcosta01
+/aneis.toml @vmcosta01
+/AGENTS.md @vmcosta01
+/crates/zylos-agente/src/ganchos.rs @vmcosta01
+/crates/zylos-ganchos/ @vmcosta01

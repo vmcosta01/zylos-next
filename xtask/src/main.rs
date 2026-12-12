@@ -8,6 +8,7 @@ mod capturas;
 mod deriva;
 mod docs;
 mod icones;
+mod manifesto;
 mod olhar;
 mod plugins;
 mod quarentena;
@@ -67,6 +68,10 @@ cargo xtask <comando>
       Anéis de confiança entre crates (F58.6): o anel 0 de aneis.toml só pode depender da
       base, sem dependência de git nem proc-macro ou build.rs novos. --base regrava as listas.
 
+  manifesto [--base]
+      Manifesto SHA-256 dos arquivos críticos em .github/manifesto.sha256 e ações presas por
+      SHA nos workflows que rodam no PC (F58.7). --base regrava o manifesto.
+
   olhar --corpo ARQ --base REF [--exigir]
       Confere o bloco «o que o Victor precisa olhar» no corpo do PR (F58.3) contra os
       arquivos mudados desde REF.
@@ -125,6 +130,7 @@ fn main() -> Result<()> {
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
+        "manifesto" => manifesto::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
