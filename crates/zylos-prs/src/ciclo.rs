@@ -136,6 +136,7 @@ pub struct Config {
 fn padrao_checks_teste() -> Vec<String> {
     vec!["test".into(), "teste".into()]
 }
+
 fn padrao_carimbo() -> Vec<String> {
     vec![
         "CHANGELOG.md".into(),
@@ -944,10 +945,10 @@ async fn so_carimbo(forja: &dyn Forja, estado: &Estado, cfg: &Config, pr: &Pr) -
             .iter()
             .any(|c| a == c || (c.ends_with('/') && a.starts_with(c.as_str())))
     };
-    matches!(
-        forja.arquivos_entre(antigo, &pr.sha).await,
-        Ok(Some(a)) if !a.is_empty() && a.iter().all(|x| carimbo(x))
-    )
+    match forja.arquivos_entre(antigo, &pr.sha).await {
+        Ok(Some(a)) => !a.is_empty() && a.iter().all(|x| carimbo(x)),
+        _ => false,
+    }
 }
 
 /// 54.14: se o master está vermelho por uma falha real (não passageira nem da máquina do CI),

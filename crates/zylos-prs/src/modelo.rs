@@ -96,10 +96,10 @@ pub enum SituacaoCi {
 pub fn mais_recentes(checks: Vec<Check>) -> Vec<Check> {
     let mut saida: Vec<Check> = Vec::with_capacity(checks.len());
     for c in checks {
-        match saida
+        let mesmo = saida
             .iter_mut()
-            .find(|x| c.id != 0 && x.id != 0 && x.nome == c.nome)
-        {
+            .find(|x| c.id != 0 && x.id != 0 && x.nome == c.nome);
+        match mesmo {
             Some(x) if c.id > x.id => *x = c,
             Some(_) => {}
             None => saida.push(c),

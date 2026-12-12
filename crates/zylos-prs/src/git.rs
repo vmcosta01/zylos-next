@@ -679,17 +679,20 @@ const TETO_TRECHOS: usize = 12000;
 pub fn testes_falhos(saida: &str) -> Vec<String> {
     let mut v: Vec<String> = vec![];
     for l in saida.lines() {
-        let nome = l
+        let Some(nome) = l
             .trim()
             .strip_prefix("test ")
-            .and_then(|r| r.strip_suffix(" ... FAILED"));
-        if let Some(n) = nome {
-            let ok = !n.is_empty()
-                && n.chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '.'));
-            if ok && !v.iter().any(|x| x == n) {
-                v.push(n.to_string());
-            }
+            .and_then(|r| r.strip_suffix(" ... FAILED"))
+        else {
+            continue;
+        };
+        // O nome vira argumento do comando de teste: nada que pareça opção (`-x`, `--y`).
+        let valido = nome.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+            && nome
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '.'));
+        if valido && !v.iter().any(|x| x == nome) {
+            v.push(nome.to_string());
         }
     }
     v
@@ -957,7 +960,7 @@ mod testes_trechos {
 
     #[test]
     fn le_os_testes_que_falharam() {
-        let saida = "running 3 tests\ntest a::ok ... ok\ntest a::quebra ... FAILED\ntest b::c::d ... FAILED\n\nfailures:\n    a::quebra\ntest a::quebra ... FAILED\ntest x y ... FAILED\n";
+        let saida = "running 3 tests\ntest a::ok ... ok\ntest a::quebra ... FAILED\ntest b::c::d ... FAILED\n\nfailures:\n    a::quebra\ntest a::quebra ... FAILED\ntest x y ... FAILED\ntest --config=x ... FAILED\ntest -q ... FAILED\n";
         assert_eq!(testes_falhos(saida), vec!["a::quebra", "b::c::d"]);
         assert!(testes_falhos("test result: ok. 3 passed").is_empty());
     }

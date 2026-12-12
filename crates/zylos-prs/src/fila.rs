@@ -184,7 +184,10 @@ fn trem_vermelho(
     // Falhou duas vezes: procura o primeiro prefixo vermelho.
     for k in 1..lote.len() {
         if !gastar(op, s) {
-            s.adiados.extend(lote);
+            // O orçamento acabou: o maior prefixo que já passou entra; o resto fica adiado.
+            let resto = lote.split_off(k - 1);
+            s.aprovados.extend(lote);
+            s.adiados.extend(resto);
             return;
         }
         match bancada.testar_so(&s.aprovados, &lote[..k], &falhos) {
@@ -475,12 +478,13 @@ mod tests {
             &prs,
             Opcoes {
                 tamanho_lote: 5,
-                max_testes: 3,
+                max_testes: 4,
             },
             &mut b,
         );
-        assert_eq!(s.testes, 3);
-        assert!(s.aprovados.is_empty());
-        assert_eq!(numeros(&s.adiados), vec![1, 2, 3, 4, 5]);
+        // Lote, nova tentativa, [1] e [1,2] verdes; o orçamento acaba antes de [1,2,3].
+        assert_eq!(s.testes, 4);
+        assert_eq!(numeros(&s.aprovados), vec![1, 2]);
+        assert_eq!(numeros(&s.adiados), vec![3, 4, 5]);
     }
 }
