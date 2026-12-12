@@ -331,6 +331,153 @@ fn erro_ferramenta(e: ErroExecucao) -> ErroFerramenta {
     ErroFerramenta::falhou(e.to_string())
 }
 
+// ------------------------------------------------------------ rede pelo proxy (F56.12)
+
+mod rede {
+    use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+
+    use zylos_egress::proxy_saida::{Config, ProxySaida};
+    use zylos_egress::saida::{
+        Acao, Caso, Desfecho, GerentePolitica, Log, Politica, Registro, Regra,
+    };
+    use zylos_sandbox::executor::RedeProxy;
+    use zylos_sandbox::segredos::{Cofre, Segredo};
+
+    use crate::{Contexto, ErroFerramenta};
+
+    /// Proxy de uma execução: vive só enquanto o código roda.
+    pub struct Saida {
+        proxy: ProxySaida,
+        ca: PathBuf,
+        pub rede: RedeProxy,
+    }
+
+    /// Política da execução: cada host de `[http] hosts` com injeção (o proxy abre o HTTPS
+    /// com o certificado dele, que é o único em que o sandbox confia), o resto negado.
+    pub fn politica(hosts: &[String]) -> (Politica, Vec<Caso>) {
+        let regras: Vec<Regra> = hosts
+            .iter()
+            .map(|h| Regra {
+                host: h.trim().to_ascii_lowercase(),
+                acao: Acao::Injetar,
+            })
+            .collect();
+        let mut casos: Vec<Caso> = regras
+            .iter()
+            .map(|r| Caso {
+                host: r
+                    .host
+                    .strip_prefix("*.")
+                    .map_or(r.host.clone(), |d| format!("a.{d}")),
+                esperado: Acao::Injetar,
+            })
+            .collect();
+        casos.push(Caso {
+            host: "fora-da-lista.invalid".into(),
+            esperado: Acao::Negar,
+        });
+        (
+            Politica {
+                regras,
+                padrao: Acao::Negar,
+            },
+            casos,
+        )
+    }
+
+    impl Saida {
+        pub async fn preparar(ctx: &Contexto, pasta: &Path) -> Result<Self, ErroFerramenta> {
+            if ctx.http.hosts.is_empty() {
+                return Err(ErroFerramenta::Negada(
+                    "rede no código só para os hosts de `[http] hosts` do bot.toml, e a lista \
+                     está vazia"
+                        .into(),
+                ));
+            }
+            let mut cofre = Cofre::novo();
+            for nome in &ctx.http.segredos {
+                let nome = nome.trim();
+                if nome == "*" {
+                    continue; // curinga não diz quais chaves pôr no ambiente
+                }
+                if let Some(v) = ctx.segredos.valor(nome) {
+                    cofre.guardar(
+                        Segredo {
+                            nome: nome.to_string(),
+                            hosts: ctx.http.hosts.clone(),
+                        },
+                        v,
+                    );
+                }
+            }
+            let marcadores = cofre.ambiente_do_sandbox();
+            let (p, casos) = politica(&ctx.http.hosts);
+            let gerente = GerentePolitica::nova(p, &casos).map_err(|e| {
+                ErroFerramenta::falhou(format!("política de saída: {}", e.join("; ")))
+            })?;
+            let proxy = ProxySaida::iniciar(Config {
+                politica: gerente,
+                injetor: Arc::new(cofre),
+                log: Log::novo(500),
+                raizes_destino_pem: vec![],
+                max_corpo: 32 * 1024 * 1024,
+            })
+            .await
+            .map_err(|e| ErroFerramenta::falhou(format!("proxy de saída: {e}")))?;
+            let ca = pasta
+                .join(".zylos")
+                .join(format!("proxy-ca-{}.pem", proxy.endereco().port()));
+            let gravou = std::fs::create_dir_all(pasta.join(".zylos"))
+                .and_then(|_| std::fs::write(&ca, proxy.pacote_ca_pem()));
+            if let Err(e) = gravou {
+                proxy.parar();
+                return Err(ErroFerramenta::falhou(format!("certificado do proxy: {e}")));
+            }
+            let mut ambiente = proxy.ambiente(&ca);
+            ambiente.extend(marcadores);
+            let rede = RedeProxy {
+                porta: proxy.endereco().port(),
+                ambiente,
+            };
+            Ok(Saida { proxy, ca, rede })
+        }
+
+        /// Para o proxy, apaga o certificado e devolve o log da execução.
+        pub async fn encerrar(self) -> Vec<Registro> {
+            let r = self.proxy.registros(500).await;
+            self.proxy.parar();
+            let _ = std::fs::remove_file(&self.ca);
+            r
+        }
+    }
+
+    /// Uma linha para o modelo: quantos pedidos, com chave, negados, avisos.
+    pub fn resumo(regs: &[Registro]) -> String {
+        if regs.is_empty() {
+            return "\nrede: nenhum pedido.".into();
+        }
+        let conta = |d: Desfecho| regs.iter().filter(|r| r.desfecho == d).count();
+        let mut s = format!(
+            "\nrede: {} pedido(s); {} com chave, {} negado(s), {} com erro.",
+            regs.len(),
+            conta(Desfecho::Injetado),
+            conta(Desfecho::Negado),
+            conta(Desfecho::Erro)
+        );
+        let mut negados: Vec<&str> = regs
+            .iter()
+            .filter(|r| r.desfecho == Desfecho::Negado)
+            .map(|r| r.host.as_str())
+            .collect();
+        negados.dedup();
+        if !negados.is_empty() {
+            s.push_str(&format!(" Fora de `[http] hosts`: {}.", negados.join(", ")));
+        }
+        s
+    }
+}
+
 // ------------------------------------------------------------ codigo.executar / _wsl
 
 pub struct Executar {
@@ -347,7 +494,8 @@ fn esquema_codigo() -> Value {
             "linguagem": {"type": "string", "enum": ["python", "node", "javascript", "bash"]},
             "codigo": {"type": "string", "minLength": 1, "maxLength": 200000},
             "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300},
-            "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}
+            "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "rede": {"type": "boolean"}
         },
         "required": ["linguagem", "codigo"],
         "additionalProperties": false
@@ -366,7 +514,10 @@ impl Executar {
              WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do \
              Node, sem Bash). Devolve o executor usado, a saída, \
              o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para \
-             salvar) ficam entre chamadas da mesma sessão.",
+             salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só \
+             os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] \
+             segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho \
+             desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent              próprio: alguns sites recusam o do urllib do Python.",
             esquema_codigo(),
             Efeito::EscritaLocal,
         )
@@ -448,6 +599,22 @@ impl Ferramenta for Executar {
         if let Some(id) = sessao {
             codigo = com_sessao(linguagem, &codigo, id)?;
         }
+        // F56.12: com rede, só o executor nativo sabe prender a rede na porta do proxy.
+        let (executor, saida_rede) = if a["rede"].as_bool() == Some(true) {
+            let nativo = self
+                .op
+                .executor("nativo")
+                .filter(|_| self.escada.nomes().contains(&"nativo"))
+                .ok_or_else(|| {
+                    ErroFerramenta::Negada(
+                        "rede no código só pelo executor nativo, que esta ferramenta não usa"
+                            .into(),
+                    )
+                })?;
+            (nativo, Some(rede::Saida::preparar(ctx, &raiz).await?))
+        } else {
+            (executor, None)
+        };
         let antes = retrato(&raiz);
         let pedido = PedidoExecucao {
             linguagem,
@@ -455,10 +622,30 @@ impl Ferramenta for Executar {
             pasta_trabalho: raiz.clone(),
             tempo_limite: Duration::from_secs(tempo),
             memoria_bytes: self.op.memoria_bytes,
+            rede: saida_rede.as_ref().map(|s| s.rede.clone()),
         };
-        let r = executor.executar(&pedido).await.map_err(erro_ferramenta)?;
+        let r = executor.executar(&pedido).await;
+        let registros = match saida_rede {
+            Some(s) => Some(s.encerrar().await),
+            None => None,
+        };
+        let r = r.map_err(|e| match (&e, &registros) {
+            (ErroExecucao::Indisponivel { .. }, Some(_)) => ErroFerramenta::falhou(format!(
+                "{e}; rede pelo proxy de saída só existe no sandbox nativo (Linux 6.7+, macOS, Windows)"
+            )),
+            _ => match &registros {
+                // O log da rede explica muitas falhas (um 403 de host fora da lista).
+                Some(regs) => ErroFerramenta::falhou(format!("{e}{}", rede::resumo(regs))),
+                None => erro_ferramenta(e),
+            },
+        })?;
         let arts = artefatos(&antes, &retrato(&raiz), self.op.max_artefato_bytes);
-        Ok(Saida::texto(texto_resultado(&r, &arts)).com_dados(json!({
+        let mut texto = texto_resultado(&r, &arts);
+        if let Some(regs) = &registros {
+            texto.push_str(&rede::resumo(regs));
+        }
+        Ok(Saida::texto(texto).com_dados(json!({
+            "rede": registros,
             "executor": r.executor,
             "codigo_saida": r.codigo_saida,
             "linguagem": linguagem.nome(),
@@ -766,6 +953,7 @@ impl Ferramenta for TestesIsolados {
                 pasta_trabalho: raiz.clone(),
                 tempo_limite: Duration::from_secs(tempo),
                 memoria_bytes: self.op.memoria_bytes.max(1024 * 1024 * 1024),
+                rede: None,
             })
             .await
             .map_err(erro_ferramenta)?;
@@ -834,6 +1022,104 @@ mod tests {
             .await
             .expect("runtimes wasm");
         op
+    }
+
+    /// F56.12: com rede, o código só vê o marcador; a chave real chega ao host liberado e o
+    /// resto é negado e fica no log.
+    #[tokio::test]
+    async fn rede_pelo_proxy_so_o_marcador_no_sandbox() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let d = tempfile::tempdir().unwrap();
+        let op = OpcoesCodigo {
+            executores: vec!["nativo".into()],
+            casa: d.path().join("casa"),
+            tempo_maximo_s: 60,
+            ..Default::default()
+        };
+        let disp = op.executor("nativo").unwrap().verificar().await;
+        if !disp.disponivel {
+            eprintln!("pulando: {disp:?}");
+            return;
+        }
+        #[cfg(target_os = "linux")]
+        if zylos_sandbox::executor_nativo::abi_landlock() < 4 {
+            eprintln!("pulando: Landlock ABI < 4");
+            return;
+        }
+        // Destino que devolve o cabeçalho Authorization que recebeu.
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let porta = l.local_addr().unwrap().port();
+        let visto = Arc::new(std::sync::Mutex::new(String::new()));
+        let v = visto.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = l.accept().await {
+                let mut b = vec![0u8; 8192];
+                let n = s.read(&mut b).await.unwrap_or(0);
+                let pedido = String::from_utf8_lossy(&b[..n]).to_string();
+                let auth = pedido
+                    .lines()
+                    .find(|x| x.to_ascii_lowercase().starts_with("authorization:"))
+                    .unwrap_or("")
+                    .to_string();
+                *v.lock().unwrap() = auth.clone();
+                let corpo = format!("eco {auth}");
+                let _ = s
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{corpo}",
+                            corpo.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            }
+        });
+        std::fs::create_dir_all(d.path().join("e")).unwrap();
+        let ctx = Contexto {
+            pasta_trabalho: Some(d.path().join("e")),
+            segredos: crate::http::Segredos::de_pares(&[("TOKEN_API", "valor-real-123456")]),
+            http: crate::http::PoliticaHttp {
+                hosts: vec!["127.0.0.1".into()],
+                segredos: vec!["TOKEN_API".into()],
+            },
+            ..Default::default()
+        };
+        let codigo = format!(
+            "import os, urllib.request\n\
+             m = os.environ['TOKEN_API']\n\
+             print('marcador', m.startswith('zylos-seg-'), 'valor-real' in m)\n\
+             r = urllib.request.Request('http://127.0.0.1:{porta}/', headers={{'Authorization': 'Bearer ' + m}})\n\
+             print(urllib.request.urlopen(r, timeout=10).read().decode())\n\
+             try:\n    urllib.request.urlopen('http://outro.invalid/', timeout=10)\nexcept Exception as e:\n    print('negado', getattr(e, 'code', e))\n"
+        );
+        let f = Executar::novo(op);
+        let s = f
+            .executar(
+                json!({"linguagem": "python", "codigo": codigo, "rede": true}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let t = texto(&s);
+        assert!(t.contains("marcador True False"), "{t}");
+        assert!(
+            !t.contains("valor-real-123456"),
+            "a chave voltou ao sandbox: {t}"
+        );
+        assert!(t.contains("negado 403"), "{t}");
+        assert!(visto.lock().unwrap().contains("Bearer valor-real-123456"));
+        let regs = s.dados.as_ref().unwrap()["rede"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert!(regs.iter().any(|r| r["desfecho"] == "injetado"));
+        assert!(regs
+            .iter()
+            .any(|r| r["desfecho"] == "negado" && r["host"] == "outro.invalid"));
+        assert!(
+            t.contains("rede: 2 pedido(s); 1 com chave, 1 negado(s)"),
+            "{t}"
+        );
     }
 
     fn texto(s: &Saida) -> String {

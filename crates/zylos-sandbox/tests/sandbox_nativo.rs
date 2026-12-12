@@ -39,6 +39,7 @@ async fn py(e: &ExecutorNativo, pasta: &Path, codigo: &str, tempo_s: u64) -> Res
         pasta_trabalho: pasta.to_path_buf(),
         tempo_limite: Duration::from_secs(tempo_s),
         memoria_bytes: 256 * 1024 * 1024,
+        rede: None,
     })
     .await
     .expect("executar")
@@ -302,6 +303,7 @@ async fn sem_python_no_path_bash_e_node_explicam() {
             pasta_trabalho: d.path().to_path_buf(),
             tempo_limite: Duration::from_secs(5),
             memoria_bytes: 64 * 1024 * 1024,
+            rede: None,
         })
         .await
         .unwrap_err()
@@ -484,4 +486,77 @@ async fn filho_que_sai_do_grupo_tambem_morre() {
         !d.path().join("vivo.txt").exists(),
         "o filho fora do grupo sobreviveu"
     );
+}
+
+/// F56.12: com `rede`, o código só conecta no proxy (Linux com Landlock ABI 4; macOS com
+/// Seatbelt; Windows pela ponte de cano nomeado, que troca a porta do `HTTPS_PROXY`).
+#[tokio::test]
+async fn rede_so_pela_porta_do_proxy() {
+    let Some((e, _vez)) = nativo("rede_so_pela_porta_do_proxy").await else {
+        return;
+    };
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let outro = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (pp, po) = (
+        proxy.local_addr().unwrap().port(),
+        outro.local_addr().unwrap().port(),
+    );
+    // O "proxy" responde `pong` a cada `ping`: prova que o caminho vai até o fim.
+    std::thread::spawn(move || {
+        use std::io::{Read, Write};
+        for c in proxy.incoming().flatten() {
+            let mut c = c;
+            let mut b = [0u8; 4];
+            if c.read_exact(&mut b).is_ok() && &b == b"ping" {
+                let _ = c.write_all(b"pong");
+            }
+        }
+    });
+    let pasta = tempfile::tempdir().unwrap();
+    let codigo = format!(
+        "import os, socket\n\
+         def tenta(porta):\n    s = socket.socket()\n    s.settimeout(5)\n    try:\n        s.connect(('127.0.0.1', porta)); s.sendall(b'ping'); return s.recv(4).decode() or 'vazio'\n    except OSError as e:\n        return 'nao:' + str(e.errno)\n\
+         def udp():\n    try:\n        socket.socket(socket.AF_INET, socket.SOCK_DGRAM); return 'ok'\n    except OSError as e:\n        return 'nao'\n\
+         def servidor():\n    try:\n        s = socket.socket(); s.listen(1); return 'ok'\n    except OSError:\n        return 'nao'\n\
+         px = os.environ.get('HTTPS_PROXY', '')\n\
+         print(tenta(int(px.rsplit(':', 1)[1])), tenta({po}), udp(), px, servidor())\n"
+    );
+    let r = e
+        .executar(&PedidoExecucao {
+            linguagem: Linguagem::Python,
+            codigo,
+            pasta_trabalho: pasta.path().to_path_buf(),
+            tempo_limite: Duration::from_secs(20),
+            memoria_bytes: 256 * 1024 * 1024,
+            rede: Some(zylos_sandbox::executor::RedeProxy {
+                porta: pp,
+                ambiente: vec![("HTTPS_PROXY".into(), format!("http://127.0.0.1:{pp}"))],
+            }),
+        })
+        .await;
+    #[cfg(target_os = "linux")]
+    if zylos_sandbox::executor_nativo::abi_landlock() < 4 {
+        assert!(r.is_err(), "sem ABI 4 precisa recusar: {r:?}");
+        eprintln!("pulando o resto: Landlock ABI < 4");
+        return;
+    }
+    let r = r.expect("executar");
+    let linha = r.saida.trim();
+    let partes: Vec<&str> = linha.split(' ').collect();
+    assert_eq!(partes.len(), 5, "{r:?}");
+    assert_eq!(partes[0], "pong", "proxy: {r:?}");
+    assert!(partes[1].starts_with("nao"), "outra porta conectou: {r:?}");
+    assert!(partes[3].starts_with("http://127.0.0.1:"), "{r:?}");
+    // No Linux o seccomp nem cria socket UDP nem deixa `listen`; no macOS o Seatbelt barra
+    // o envio e o bind; no Windows a própria ponte escuta lá dentro (o AppContainer só
+    // alcança o loopback de dentro), então só a conexão conta.
+    #[cfg(target_os = "linux")]
+    {
+        assert_eq!(partes[3], format!("http://127.0.0.1:{pp}"));
+        assert_eq!(partes[2], "nao", "UDP abriu: {r:?}");
+        assert_eq!(partes[4], "nao", "listen sem bind abriu uma porta: {r:?}");
+    }
+    // Sem `rede`, nem a porta do proxy.
+    let r = py(&e, pasta.path(), &format!("import socket\ntry:\n    s = socket.socket(); s.settimeout(5); s.connect(('127.0.0.1', {pp})); s.sendall(b'ping'); print(s.recv(4).decode() or 'nao')\nexcept OSError:\n    print('nao')\n"), 20).await;
+    assert_eq!(r.saida.trim(), "nao", "{r:?}");
 }

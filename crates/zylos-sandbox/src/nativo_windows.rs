@@ -19,9 +19,9 @@ use windows_sys::Win32::Foundation::{
     INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW,
-    EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, TRUSTEE_IS_SID,
-    TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    ConvertSidToStringSidW, ConvertStringSidToSidW, GetNamedSecurityInfoW, SetEntriesInAclW,
+    SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT,
+    TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -150,6 +150,29 @@ pub fn sid_perfil() -> Result<Sid, String> {
         FreeSid(sid);
         r
     }
+}
+
+/// F56.12: SDDL do cano da ponte do proxy de saída. Só o dono (este usuário), o sistema e
+/// quem tem a capability da pasta deste sandbox abrem; o rótulo de integridade baixa deixa
+/// o AppContainer escrever nele.
+pub fn sddl_cano(pasta: &Path) -> Result<String, String> {
+    let cap = sid_capability(&nome_capability_pasta(pasta))?;
+    let mut texto: *mut u16 = null_mut();
+    let sid = unsafe {
+        if ConvertSidToStringSidW(cap.ptr(), &mut texto) == 0 {
+            return Err(erro_win("ConvertSidToStringSidW"));
+        }
+        let mut n = 0usize;
+        while *texto.add(n) != 0 {
+            n += 1;
+        }
+        let s = String::from_utf16_lossy(std::slice::from_raw_parts(texto, n));
+        LocalFree(texto as _);
+        s
+    };
+    Ok(format!(
+        "D:P(A;;GA;;;SY)(A;;GA;;;OW)(A;;GRGW;;;{sid})S:(ML;;NW;;;LW)"
+    ))
 }
 
 /// SID de uma capability com nome nosso (ex.: `zylos-espaco-<hash>`).

@@ -24,6 +24,7 @@ pub const DESCRICAO: &str = "Linux: Landlock + seccomp + rlimits";
 
 const LANDLOCK_CREATE_RULESET_VERSION: u32 = 1;
 const LANDLOCK_RULE_PATH_BENEATH: u32 = 1;
+const LANDLOCK_RULE_NET_PORT: u32 = 2;
 
 const FS_EXECUTE: u64 = 1 << 0;
 const FS_WRITE_FILE: u64 = 1 << 1;
@@ -48,6 +49,13 @@ struct RulesetAttr {
     handled_access_fs: u64,
     handled_access_net: u64,
     scoped: u64,
+}
+
+/// F56.12: regra de porta TCP (ABI 4).
+#[repr(C, packed)]
+struct NetPortAttr {
+    allowed_access: u64,
+    port: u64,
 }
 
 #[repr(C, packed)]
@@ -215,6 +223,31 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
             ));
         }
     }
+    // F56.12: rede só pela porta do proxy de saída (connect; bind continua fechado).
+    if let Some(porta) = l.porta_proxy {
+        if abi < 4 {
+            return Err("rede pelo proxy precisa do Landlock ABI 4 (kernel 6.7+)".into());
+        }
+        let regra = NetPortAttr {
+            allowed_access: NET_CONNECT_TCP,
+            port: u64::from(porta),
+        };
+        let r = unsafe {
+            libc::syscall(
+                libc::SYS_landlock_add_rule,
+                fd.as_raw_fd(),
+                LANDLOCK_RULE_NET_PORT,
+                &regra as *const NetPortAttr,
+                0u32,
+            )
+        };
+        if r < 0 {
+            return Err(format!(
+                "landlock_add_rule(porta {porta}): {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+    }
     Ok(fd)
 }
 
@@ -227,6 +260,7 @@ const BPF_JEQ_K: u16 = 0x15; // BPF_JMP | BPF_JEQ | BPF_K
 const BPF_JGE_K: u16 = 0x35; // BPF_JMP | BPF_JGE | BPF_K
 const BPF_JSET_K: u16 = 0x45; // BPF_JMP | BPF_JSET | BPF_K
 const BPF_RET_K: u16 = 0x06; // BPF_RET | BPF_K
+const BPF_ALU_AND_K: u16 = 0x54; // BPF_ALU | BPF_AND | BPF_K
 
 const RET_ALLOW: u32 = 0x7fff_0000;
 const RET_KILL_PROCESS: u32 = 0x8000_0000;
@@ -347,7 +381,9 @@ fn ins(code: u16, jt: u8, jf: u8, k: u32) -> libc::sock_filter {
 
 /// Monta o filtro. Sem a ABI 6 do Landlock (sinais isolados), `kill`, `tkill`, `tgkill` e
 /// `rt_*sigqueueinfo` só valem para o próprio processo e o próprio grupo.
-pub(crate) fn montar_filtro(isolar_sinais: bool) -> Filtro {
+/// Com `rede` (F56.12, proxy de saída), `socket` vale só para TCP em IPv4/IPv6; o Landlock
+/// limita o `connect` à porta do proxy.
+pub(crate) fn montar_filtro(isolar_sinais: bool, rede: bool) -> Filtro {
     let mut p = Vec::new();
     let mut lugares = Vec::new();
     let errno = RET_ERRNO | libc::EPERM as u32;
@@ -361,6 +397,23 @@ pub(crate) fn montar_filtro(isolar_sinais: bool) -> Filtro {
     {
         p.push(ins(BPF_JGE_K, 0, 1, 0x4000_0000));
         p.push(ins(BPF_RET_K, 0, 0, RET_KILL_PROCESS));
+    }
+    if rede {
+        // socket(domínio, tipo): AF_INET/AF_INET6 e SOCK_STREAM (sem contar CLOEXEC/NONBLOCK).
+        p.push(ins(BPF_JEQ_K, 0, 9, libc::SYS_socket as u32));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(0)));
+        p.push(ins(BPF_JEQ_K, 1, 0, libc::AF_INET as u32));
+        p.push(ins(BPF_JEQ_K, 0, 4, libc::AF_INET6 as u32));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, off_arg(1)));
+        p.push(ins(BPF_ALU_AND_K, 0, 0, 0xF));
+        p.push(ins(BPF_JEQ_K, 0, 1, libc::SOCK_STREAM as u32));
+        p.push(ins(BPF_RET_K, 0, 0, RET_ALLOW));
+        p.push(ins(BPF_RET_K, 0, 0, errno));
+        p.push(ins(BPF_LD_W_ABS, 0, 0, OFF_NR));
+        // `listen` num socket sem `bind` pega uma porta sozinho (o Landlock só olha `bind`
+        // e `connect`): seria um servidor aberto para fora.
+        p.push(ins(BPF_JEQ_K, 0, 1, libc::SYS_listen as u32));
+        p.push(ins(BPF_RET_K, 0, 0, errno));
     }
     for nr in proibidas() {
         p.push(ins(BPF_JEQ_K, 0, 1, nr as u32));
@@ -564,7 +617,7 @@ pub(crate) fn rodar(l: &Lancamento) -> Result<SaidaBruta, String> {
     }
     let ruleset = criar_ruleset(abi, l)?;
     let ruleset_fd = ruleset.as_raw_fd();
-    let mut filtro = montar_filtro(abi >= 6);
+    let mut filtro = montar_filtro(abi >= 6, l.porta_proxy.is_some());
     let memoria = l.memoria_bytes.saturating_add(l.reserva_virtual_bytes);
     // O RLIMIT_NPROC conta todos os processos do usuário: o teto é o que ele já tem mais a
     // folga do zylos (contém fork bomb sem travar quem já tem muitos processos abertos).
@@ -692,7 +745,7 @@ mod tests {
 
     #[test]
     fn filtro_comeca_conferindo_a_arquitetura_e_termina_permitindo() {
-        let f = montar_filtro(false);
+        let f = montar_filtro(false, false);
         assert_eq!(f.prog[0].k, OFF_ARCH);
         assert_eq!(f.prog[1].k, ARCH);
         assert_eq!(f.prog[2].k, RET_KILL_PROCESS);
@@ -700,13 +753,13 @@ mod tests {
         // prlimit64/sched_*: 5; kill: 2 lugares (pid e -pid); tkill/tgkill/sigqueue: 4.
         assert_eq!(f.lugares_pid.len(), 11);
         assert!(f.prog.len() < 4096);
-        let f6 = montar_filtro(true);
+        let f6 = montar_filtro(true, false);
         assert_eq!(f6.lugares_pid.len(), 5);
     }
 
     #[test]
     fn saltos_do_filtro_ficam_dentro_do_programa() {
-        for f in [montar_filtro(false), montar_filtro(true)] {
+        for f in [montar_filtro(false, false), montar_filtro(true, false)] {
             for (i, x) in f.prog.iter().enumerate() {
                 if x.code & 0x07 == 0x05 {
                     assert!(i + 1 + (x.jt as usize) < f.prog.len(), "jt em {i}");

@@ -114,6 +114,30 @@ pub struct PedidoExecucao {
     pub pasta_trabalho: PathBuf,
     pub tempo_limite: Duration,
     pub memoria_bytes: u64,
+    /// F56.12: rede só pelo proxy de saída (porta em 127.0.0.1 e variáveis do proxy e dos
+    /// marcadores do cofre). `None` = sem rede, como sempre. Executor que não sabe prender a
+    /// rede nessa porta recusa o pedido.
+    pub rede: Option<RedeProxy>,
+}
+
+/// Executor que não sabe prender a rede na porta do proxy recusa pedido com rede (a escada
+/// passa para o próximo).
+pub fn recusar_rede(p: &PedidoExecucao, executor: &str) -> Result<(), ErroExecucao> {
+    match p.rede {
+        Some(_) => Err(ErroExecucao::Indisponivel {
+            executor: executor.into(),
+            detalhe: "não sabe limitar a rede ao proxy de saída (F56.12)".into(),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Rede pelo proxy de saída (F56.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RedeProxy {
+    pub porta: u16,
+    /// Variáveis a somar no ambiente do processo (proxy, certificado, marcadores).
+    pub ambiente: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
