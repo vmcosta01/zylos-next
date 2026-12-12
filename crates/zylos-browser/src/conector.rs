@@ -239,7 +239,8 @@ fn extrair_host_caminho(url: &str) -> (String, String, String) {
     } else {
         (sem_esquema, "")
     };
-    let host = host_com_porta.split(':').next().unwrap_or(host_com_porta);
+    // A porta fica: o conector precisa falar com o mesmo endereço da gravação.
+    let host = host_com_porta;
     let (caminho, query) = if let Some(pos) = resto.find('?') {
         (&resto[..pos], &resto[pos + 1..])
     } else {
@@ -249,6 +250,7 @@ fn extrair_host_caminho(url: &str) -> (String, String, String) {
 }
 
 fn prefixo_host(host: &str) -> String {
+    let host = host.split(':').next().unwrap_or(host);
     let h = if let Some(resto) = host.strip_prefix("www.") {
         resto
     } else {
@@ -317,9 +319,9 @@ pub fn gerar(trocas: &[Troca], digitados: &[(String, String)]) -> Vec<Conector> 
             }
 
             // procura na query (comparando decodificado)
-            if !query.is_empty() {
+            if !url_modelo_query.is_empty() {
                 let mut partes_novas = Vec::new();
-                for parte in query.split('&') {
+                for parte in url_modelo_query.split('&') {
                     if let Some(pos) = parte.find('=') {
                         let chave = &parte[..pos];
                         let val_enc = &parte[pos + 1..];
@@ -683,6 +685,44 @@ pub fn aprovar(c: &mut Conector, quem: &str) -> Result<(), String> {
     }
 }
 
+/// Converte argumentos digitados como texto (`nome=valor`) no tipo de cada parâmetro.
+pub fn argumentos_de_texto(
+    c: &Conector,
+    pares: &[(String, String)],
+) -> Result<serde_json::Map<String, serde_json::Value>, String> {
+    let mut args = serde_json::Map::new();
+    for (nome, valor) in pares {
+        let p = c
+            .parametros
+            .iter()
+            .find(|p| &p.nome == nome)
+            .ok_or_else(|| format!("o conector {} não tem o parâmetro {nome}", c.nome))?;
+        let v = match p.tipo {
+            TipoParametro::Texto => serde_json::Value::String(valor.clone()),
+            TipoParametro::Numero => serde_json::from_str::<serde_json::Number>(valor)
+                .map(serde_json::Value::Number)
+                .map_err(|_| format!("{nome} precisa ser número, veio {valor:?}"))?,
+            TipoParametro::Booleano => match valor.as_str() {
+                "true" | "sim" => serde_json::Value::Bool(true),
+                "false" | "nao" | "não" => serde_json::Value::Bool(false),
+                _ => return Err(format!("{nome} precisa ser true/false, veio {valor:?}")),
+            },
+        };
+        args.insert(nome.clone(), v);
+    }
+    Ok(args)
+}
+
+/// Nome do segredo que guarda o valor de um cabeçalho de credencial: `x-csrf-token` →
+/// `x_csrf_token`. Quem chama busca no cofre (ou em `ZYLOS_SEGREDO_<NOME>`).
+pub fn segredo_da_credencial(cabecalho: &str) -> String {
+    cabecalho
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
@@ -722,6 +762,60 @@ mod testes {
         let (metodo, url, _cab, _corpo) = preencher(c, &args).expect("preencher falhou");
         assert_eq!(metodo, "GET");
         assert!(url.contains("q=S%C3%A3o%20Paulo"), "URL gerada: {}", url);
+    }
+
+    #[test]
+    fn porta_fica_e_varios_campos_na_query() {
+        let troca = Troca {
+            metodo: "GET".into(),
+            url: "http://127.0.0.1:8080/api?q=cadeira&cor=azul".into(),
+            cabecalhos: vec![],
+            corpo: None,
+            tipo_recurso: "XHR".into(),
+            status: 200,
+            tipo_conteudo: "application/json".into(),
+            resposta: Some("{}".into()),
+        };
+        let d = vec![
+            ("Produto".to_string(), "cadeira".to_string()),
+            ("Cor".to_string(), "azul".to_string()),
+        ];
+        let c = &gerar(&[troca], &d)[0];
+        assert_eq!(
+            c.url_modelo,
+            "http://127.0.0.1:8080/api?q={{produto}}&cor={{cor}}"
+        );
+        assert_eq!(c.nome, "127_0_0_1_1");
+    }
+
+    #[test]
+    fn argumentos_de_texto_respeitam_o_tipo() {
+        let mut digitados = vec![("Quantidade".to_string(), "3".to_string())];
+        digitados.push(("CEP".to_string(), "01001000".to_string()));
+        let troca = Troca {
+            metodo: "POST".into(),
+            url: "https://api.exemplo.com/pedido".into(),
+            cabecalhos: vec![("Content-Type".into(), "application/json".into())],
+            corpo: Some(r#"{"cep":"01001000","quantidade":3}"#.into()),
+            tipo_recurso: "Fetch".into(),
+            status: 200,
+            tipo_conteudo: "application/json".into(),
+            resposta: Some("{}".into()),
+        };
+        let c = &gerar(&[troca], &digitados)[0];
+        let a = argumentos_de_texto(
+            c,
+            &[
+                ("quantidade".into(), "7".into()),
+                ("cep".into(), "02002000".into()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(a["quantidade"], json!(7));
+        assert_eq!(a["cep"], json!("02002000"));
+        assert!(argumentos_de_texto(c, &[("quantidade".into(), "sete".into())]).is_err());
+        assert!(argumentos_de_texto(c, &[("outro".into(), "1".into())]).is_err());
+        assert_eq!(segredo_da_credencial("X-CSRF-Token"), "x_csrf_token");
     }
 
     #[test]
