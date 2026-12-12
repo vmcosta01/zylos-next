@@ -165,59 +165,66 @@ fn deve_remover_cabecalho(nome: &str) -> bool {
 fn substituir_em_json(json_str: &str, valor: &str, marcador: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(json_str).ok()?;
     let mut achou = false;
-    let novo = subs_valor(v, valor, marcador, &mut achou);
-    if achou {
-        Some(novo.to_string())
-    } else {
-        None
+    // Valor de 1 caractere ("2") é ambíguo: marca o campo cujo nome bate com o parâmetro;
+    // sem campo assim, só o primeiro igual.
+    let curto = valor.chars().count() < 2;
+    let nome = marcador.trim_start_matches('{').trim_end_matches('}');
+    let mut novo = v.clone();
+    if curto {
+        novo = subs_valor(v.clone(), valor, marcador, &mut achou, Some(nome), None);
     }
+    if !achou {
+        novo = subs_valor(v, valor, marcador, &mut achou, None, None);
+    }
+    achou.then(|| novo.to_string())
 }
 
+/// `so_na_chave`: só troca valores cujo campo, normalizado, tem esse nome.
 fn subs_valor(
     v: serde_json::Value,
     alvo: &str,
     marcador: &str,
     achou: &mut bool,
+    so_na_chave: Option<&str>,
+    chave: Option<&str>,
 ) -> serde_json::Value {
+    let curto = alvo.chars().count() < 2;
+    if curto && *achou {
+        return v;
+    }
+    let chave_ok = so_na_chave.is_none_or(|f| chave.map(normalizar_nome).as_deref() == Some(f));
     match v {
-        serde_json::Value::String(s) => {
+        serde_json::Value::String(s) if chave_ok => {
             if s == alvo {
                 *achou = true;
                 serde_json::Value::String(marcador.to_string())
-            } else if alvo.chars().count() >= 2 && s.contains(alvo) {
+            } else if !curto && s.contains(alvo) {
                 *achou = true;
                 serde_json::Value::String(s.replace(alvo, marcador))
             } else {
                 serde_json::Value::String(s)
             }
         }
-        serde_json::Value::Number(n) => {
-            if n.to_string() == alvo {
-                *achou = true;
-                serde_json::json!(marcado_para_numero(marcador))
-            } else {
-                serde_json::Value::Number(n)
-            }
+        serde_json::Value::Number(n) if chave_ok && n.to_string() == alvo => {
+            *achou = true;
+            // fica como texto "{{nome}}"; `preencher` tira as aspas para número
+            serde_json::Value::String(marcador.to_string())
         }
         serde_json::Value::Array(arr) => serde_json::Value::Array(
             arr.into_iter()
-                .map(|x| subs_valor(x, alvo, marcador, achou))
+                .map(|x| subs_valor(x, alvo, marcador, achou, so_na_chave, chave))
                 .collect(),
         ),
         serde_json::Value::Object(obj) => {
             let mut novo = serde_json::Map::new();
             for (k, val) in obj {
-                novo.insert(k, subs_valor(val, alvo, marcador, achou));
+                let filho = subs_valor(val, alvo, marcador, achou, so_na_chave, Some(&k));
+                novo.insert(k, filho);
             }
             serde_json::Value::Object(novo)
         }
         outro => outro,
     }
-}
-
-fn marcado_para_numero(marcador: &str) -> serde_json::Value {
-    // usamos string especial para depois converter no modelo
-    serde_json::Value::String(marcador.to_string())
 }
 
 fn substituir_texto(texto: &str, valor: &str, marcador: &str) -> Option<String> {
@@ -259,28 +266,19 @@ fn prefixo_host(host: &str) -> String {
     h.replace('.', "_")
 }
 
+/// Só chamadas de API (XHR/Fetch) que deram certo e devolveram JSON viram conector.
+fn troca_de_api(t: &Troca) -> bool {
+    let tipo = t.tipo_recurso.to_lowercase();
+    (tipo == "xhr" || tipo == "fetch")
+        && t.tipo_conteudo.to_lowercase().contains("json")
+        && (200..300).contains(&t.status)
+        && t.resposta
+            .as_deref()
+            .is_some_and(|r| serde_json::from_str::<serde_json::Value>(r).is_ok())
+}
+
 pub fn gerar(trocas: &[Troca], digitados: &[(String, String)]) -> Vec<Conector> {
-    let mut candidatas = Vec::new();
-    for t in trocas {
-        let tr = t.tipo_recurso.to_lowercase();
-        if tr != "xhr" && tr != "fetch" {
-            continue;
-        }
-        if !t.tipo_conteudo.to_lowercase().contains("json") {
-            continue;
-        }
-        if !(200..300).contains(&t.status) {
-            continue;
-        }
-        if let Some(ref resp) = t.resposta {
-            if serde_json::from_str::<serde_json::Value>(resp).is_err() {
-                continue;
-            }
-        } else {
-            continue;
-        }
-        candidatas.push(t);
-    }
+    let candidatas: Vec<&Troca> = trocas.iter().filter(|t| troca_de_api(t)).collect();
 
     if candidatas.is_empty() {
         return Vec::new();
@@ -546,6 +544,16 @@ pub fn preencher(
         }
     }
 
+    let corpo_json = corpo_resultado
+        .as_deref()
+        .is_some_and(|t| t.trim_start().starts_with(['{', '[']));
+    if corpo_json {
+        let texto = corpo_resultado.as_deref().unwrap_or_default();
+        if serde_json::from_str::<serde_json::Value>(texto).is_err() {
+            return Err("os argumentos quebraram o JSON do corpo".to_string());
+        }
+    }
+
     Ok((
         c.metodo.clone(),
         url_resultado,
@@ -608,18 +616,19 @@ fn comp_forma(exp: &Forma, obt: &Forma, caminho: &str, diffs: &mut Vec<String>) 
             }
             // campos novos não contam como diferença
         }
-        (Forma::Lista { item: ie }, Forma::Lista { item: io }) => {
-            match (ie, io) {
-                (Some(e), Some(o)) => {
-                    let caminho_item = format!("{}[0]", caminho);
-                    comp_forma(e, o, &caminho_item, diffs);
-                }
-                (Some(_), None) => {
-                    // lista obtida vazia não conta como diferença
-                }
-                _ => {}
+        (Forma::Lista { item: ie }, Forma::Lista { item: io }) => match (ie, io) {
+            (Some(e), Some(o)) => {
+                let caminho_item = format!("{}[0]", caminho);
+                comp_forma(e, o, &caminho_item, diffs);
             }
-        }
+            (Some(e), None) => {
+                diffs.push(format!(
+                    "{caminho}: esperava lista com itens ({}), veio vazia",
+                    nome_tipo(e)
+                ));
+            }
+            _ => {}
+        },
         (e, o) => {
             if std::mem::discriminant(e) != std::mem::discriminant(o) {
                 diffs.push(format!(
@@ -972,14 +981,35 @@ mod testes {
             diffs
         );
 
-        // lista vazia não conta
+        // lista vazia não prova a forma dos itens: verificar com um valor que traga itens
         let exp_lista = forma(&json!({"itens": [1, 2]}));
         let obt_lista = forma(&json!({"itens": []}));
-        let diffs_lista = diferencas(&exp_lista, &obt_lista);
-        assert!(
-            diffs_lista.is_empty(),
-            "lista vazia não deveria gerar diferença: {:?}",
-            diffs_lista
+        assert_eq!(
+            diferencas(&exp_lista, &obt_lista),
+            vec!["$.itens: esperava lista com itens (número), veio vazia".to_string()]
+        );
+
+        // valor de 1 caractere marca só o primeiro campo igual
+        let t = Troca {
+            metodo: "POST".into(),
+            url: "https://api.exemplo.com/x".into(),
+            cabecalhos: vec![],
+            corpo: Some(r#"{"qtd":2,"pagina":2}"#.into()),
+            tipo_recurso: "Fetch".into(),
+            status: 200,
+            tipo_conteudo: "application/json".into(),
+            resposta: Some("{}".into()),
+        };
+        let c = &gerar(std::slice::from_ref(&t), &[("Qtd".into(), "2".into())])[0];
+        assert_eq!(
+            c.corpo_modelo.as_deref(),
+            Some(r#"{"pagina":2,"qtd":"{{qtd}}"}"#)
+        );
+        // sem campo com o nome do parâmetro, fica só o primeiro
+        let c = &gerar(&[t], &[("Quantidade".into(), "2".into())])[0];
+        assert_eq!(
+            c.corpo_modelo.as_deref(),
+            Some(r#"{"pagina":"{{quantidade}}","qtd":2}"#)
         );
     }
 

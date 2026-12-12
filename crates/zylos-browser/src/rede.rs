@@ -176,7 +176,7 @@ pub fn montar_trocas(eventos: &[(String, Value)]) -> Vec<TrocaParcial> {
                     .unwrap_or("")
                     .to_string();
 
-                if url.starts_with("data:") || url.starts_with("blob:") {
+                if !(url.starts_with("http://") || url.starts_with("https://")) {
                     continue;
                 }
 
