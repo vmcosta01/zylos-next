@@ -75,8 +75,7 @@ impl ProxySaida {
         let ouvinte = TcpListener::bind("127.0.0.1:0").await?;
         let endereco = ouvinte.local_addr()?;
 
-        let autoridade =
-            Autoridade::nova().map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let autoridade = Autoridade::nova().map_err(std::io::Error::other)?;
         let ca_pem = autoridade.ca_pem();
 
         let mut construtor = reqwest::Client::builder()
@@ -91,9 +90,7 @@ impl ProxySaida {
             }
         }
 
-        let cliente = construtor
-            .build()
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
+        let cliente = construtor.build().map_err(std::io::Error::other)?;
 
         let estado = Estado {
             politica: Arc::new(RwLock::new(cfg.politica)),
