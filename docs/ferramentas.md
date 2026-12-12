@@ -12,7 +12,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`arquivos`](#arquivos) | 7 |
 | [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
-| [`contexto`](#contexto) | 2 |
+| [`contexto`](#contexto) | 3 |
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
@@ -89,6 +89,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `contexto.buscar` | leitura | `consulta`*, `pagina` | Busca por palavras em tudo o que as ferramentas devolveram nesta execução, inclusive saídas que já saíram da conversa (<<ccr:...>> e textos arquivados). Devolve até 5 trechos literais com a origem e as linhas; peça a página seguinte com pagina. Use antes de rodar de novo uma ferramenta só para reler o que ela já mostrou. |
 | `contexto.recuperar` | leitura | `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar. |
 | `contexto.recuperar_faixa` | leitura | `ate`, `chave`*, `de`, `termo` | Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo. |
 

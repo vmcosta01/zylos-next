@@ -199,7 +199,7 @@ fn expressao<'a>(palavras: impl Iterator<Item = &'a String>) -> String {
         .join(" OR ")
 }
 
-fn lista(con: &Connection, tabela: &str, expr: &str) -> rusqlite::Result<Vec<i64>> {
+fn lista(con: &Connection, tabela: &'static str, expr: &str) -> rusqlite::Result<Vec<i64>> {
     if expr.is_empty() {
         return Ok(Vec::new());
     }
@@ -238,6 +238,7 @@ fn corrigir(con: &Connection, palavras: &[String]) -> rusqlite::Result<Vec<Strin
         .map(|p| {
             vocabulario
                 .iter()
+                .filter(|v| v.chars().count().abs_diff(p.chars().count()) <= 2)
                 .map(|v| (distancia(p, v), v))
                 .filter(|(d, _)| *d <= 2)
                 .min()

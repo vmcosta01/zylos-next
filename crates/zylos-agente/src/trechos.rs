@@ -127,11 +127,13 @@ fn linha_de_codigo(linha: &str) -> bool {
     .any(|p| linha.starts_with(p))
 }
 
-/// Quanto a linha abre (positivo) ou fecha de chaves, parênteses e colchetes, fora de aspas.
+/// Quanto a linha abre (positivo) ou fecha de chaves, parênteses e colchetes, fora de aspas
+/// e de comentário `//`.
 fn profundidade(linha: &str) -> i32 {
     let mut d = 0;
     let mut aspas: Option<char> = None;
     let mut escapado = false;
+    let mut anterior = ' ';
     for c in linha.chars() {
         if let Some(a) = aspas {
             if escapado {
@@ -143,6 +145,10 @@ fn profundidade(linha: &str) -> i32 {
             }
             continue;
         }
+        if c == '/' && anterior == '/' {
+            break;
+        }
+        anterior = c;
         match c {
             '"' | '\'' => aspas = Some(c),
             '{' | '(' | '[' => d += 1,
@@ -253,7 +259,11 @@ pub fn blocos(texto: &str) -> Vec<Bloco> {
 
 /// JSON: array vira um bloco por elemento; objeto, um bloco inteiro. `None` se não é JSON.
 fn blocos_json(texto: &str) -> Option<Vec<Bloco>> {
-    let v: serde_json::Value = serde_json::from_str(texto.trim()).ok()?;
+    let t = texto.trim();
+    if !t.starts_with(['[', '{']) {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(t).ok()?;
     match v {
         serde_json::Value::Array(itens) => Some(
             itens
@@ -450,6 +460,12 @@ mod testes {
             "arquivos.ler",
             &serde_json::json!({"caminho": "a", "max_linhas": 9})
         ));
+    }
+
+    #[test]
+    fn chave_em_comentario_nao_conta() {
+        assert_eq!(profundidade("fn f() { // fecha } depois"), 1);
+        assert_eq!(profundidade("let s = \"{\"; // {"), 0);
     }
 
     #[test]

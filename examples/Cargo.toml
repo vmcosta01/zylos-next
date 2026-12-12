@@ -110,3 +110,7 @@ path = "18_economia_contexto.rs"
 [[example]]
 name = "19_dobras_turnos"
 path = "19_dobras_turnos.rs"
+
+[[example]]
+name = "20_busca_contexto"
+path = "20_busca_contexto.rs"

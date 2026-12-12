@@ -4099,8 +4099,10 @@ impl Agente {
             // o teto duro vale sempre.
             let max = e.limites.max_caracteres_resultado;
             // 44.2: a saída inteira, antes do depósito e do corte, para os trechos pela intenção.
-            let saida_inteira =
-                (rodou && trechos::usa_intencao(&c.nome, &c.argumentos)).then(|| texto_de(&partes));
+            let saida_inteira = (rodou
+                && trechos::usa_intencao(&c.nome, &c.argumentos)
+                && economia_ferramentas::bytes_texto(&partes) as usize > trechos::LIMIAR_INTENCAO)
+                .then(|| texto_de(&partes));
             let pol = self.retencao.para(&c.nome, max);
             let compactou = if pol.modo == retencao::Modo::Compactar
                 && self
