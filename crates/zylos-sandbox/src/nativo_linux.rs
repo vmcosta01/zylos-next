@@ -410,6 +410,10 @@ pub(crate) fn montar_filtro(isolar_sinais: bool, rede: bool) -> Filtro {
         p.push(ins(BPF_RET_K, 0, 0, RET_ALLOW));
         p.push(ins(BPF_RET_K, 0, 0, errno));
         p.push(ins(BPF_LD_W_ABS, 0, 0, OFF_NR));
+        // `listen` num socket sem `bind` pega uma porta sozinho (o Landlock só olha `bind`
+        // e `connect`): seria um servidor aberto para fora.
+        p.push(ins(BPF_JEQ_K, 0, 1, libc::SYS_listen as u32));
+        p.push(ins(BPF_RET_K, 0, 0, errno));
     }
     for nr in proibidas() {
         p.push(ins(BPF_JEQ_K, 0, 1, nr as u32));

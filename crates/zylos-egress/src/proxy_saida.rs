@@ -204,30 +204,64 @@ async fn tratar_pedido(
     atender(est, "http", host, porta, req).await
 }
 
-/// Destino IP interno (loopback, rede privada, link-local) só sai com regra exata para ele:
-/// um curinga ou o padrão da política não abrem o computador nem a rede da casa.
-fn interno_sem_regra(pol: &Politica, host: &str) -> bool {
-    let interno = match host.parse::<std::net::IpAddr>() {
-        Ok(std::net::IpAddr::V4(ip)) => {
-            ip.is_loopback() || ip.is_private() || ip.is_link_local() || ip.is_unspecified()
+/// IP que não é da internet pública: loopback, rede privada, link-local, CGNAT, sem
+/// endereço, e os mesmos escondidos em IPv6 (mapeado `::ffff:a.b.c.d`, ULA, link-local).
+pub fn ip_interno(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v) => {
+            v.is_loopback()
+                || v.is_private()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || (v.octets()[0] == 100 && (v.octets()[1] & 0xc0) == 64)
         }
-        Ok(std::net::IpAddr::V6(ip)) => {
-            ip.is_loopback() || ip.is_unspecified() || (ip.segments()[0] & 0xfe00) == 0xfc00
+        std::net::IpAddr::V6(v) => {
+            if let Some(v4) = v.to_ipv4_mapped() {
+                return ip_interno(std::net::IpAddr::V4(v4));
+            }
+            let s0 = v.segments()[0];
+            v.is_loopback()
+                || v.is_unspecified()
+                || (s0 & 0xfe00) == 0xfc00
+                || (s0 & 0xffc0) == 0xfe80
+                || (s0 & 0xffc0) == 0xfec0
         }
-        Err(_) => host == "localhost" || host.ends_with(".localhost"),
-    };
-    interno && !pol.regras.iter().any(|r| r.host.eq_ignore_ascii_case(host))
+    }
+}
+
+/// Destino interno só sai com regra exata para ele: um curinga ou o padrão da política não
+/// abrem o computador nem a rede da casa. Nome é resolvido aqui (algum IP interno = interno);
+/// sobra a janela de uma troca de DNS entre esta consulta e a conexão.
+async fn interno_sem_regra(pol: &Politica, host: &str, porta: u16) -> bool {
+    if pol.regras.iter().any(|r| r.host.eq_ignore_ascii_case(host)) {
+        return false;
+    }
+    if host == "localhost" || host.ends_with(".localhost") {
+        return true;
+    }
+    if let Ok(ip) = host.parse::<std::net::IpAddr>() {
+        return ip_interno(ip);
+    }
+    match tokio::net::lookup_host((host, porta)).await {
+        Ok(enderecos) => enderecos.into_iter().any(|a| ip_interno(a.ip())),
+        Err(_) => false, // não resolve: o envio falha sozinho
+    }
 }
 
 /// Decisão e versão lidas sob o mesmo lock.
-async fn decidir(est: &Estado, host: &str) -> (Acao, String) {
-    let pol = est.politica.read().await;
-    let acao = if interno_sem_regra(pol.ativa(), host) {
+async fn decidir(est: &Estado, host: &str, porta: u16) -> (Acao, String) {
+    let (politica, versao) = {
+        let pol = est.politica.read().await;
+        (pol.ativa().clone(), pol.versao())
+    };
+    let acao = politica.decidir(host);
+    let acao = if acao != Acao::Negar && interno_sem_regra(&politica, host, porta).await {
         Acao::Negar
     } else {
-        pol.ativa().decidir(host)
+        acao
     };
-    (acao, pol.versao())
+    (acao, versao)
 }
 
 /// Encaminha um pedido comum (direto em http:// ou já dentro do TLS aberto pelo proxy).
@@ -243,7 +277,7 @@ async fn atender(
         .path_and_query()
         .map(|pq| pq.as_str().to_string())
         .unwrap_or_else(|| "/".to_string());
-    let (acao, versao) = decidir(&est, &host).await;
+    let (acao, versao) = decidir(&est, &host, porta).await;
 
     let metodo_str = req.method().to_string();
 
@@ -386,7 +420,7 @@ async fn tratar_connect(
         }
     };
 
-    let (acao, versao) = decidir(&est, &host).await;
+    let (acao, versao) = decidir(&est, &host, porta).await;
 
     match acao {
         Acao::Negar => {
@@ -476,4 +510,48 @@ fn resposta_erro(status: StatusCode, msg: &str) -> Response<Full<Bytes>> {
     let mut r = Response::new(Full::new(Bytes::from(msg.to_string())));
     *r.status_mut() = status;
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ip_interno_pega_os_disfarces() {
+        for t in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "192.168.0.1",
+            "169.254.1.1",
+            "100.64.0.1",
+            "0.0.0.0",
+            "::1",
+            "::ffff:127.0.0.1",
+            "::ffff:192.168.1.1",
+            "fe80::1",
+            "fd00::1",
+        ] {
+            assert!(ip_interno(t.parse().unwrap()), "{t}");
+        }
+        for t in ["8.8.8.8", "2606:4700::1111", "100.128.0.1"] {
+            assert!(!ip_interno(t.parse().unwrap()), "{t}");
+        }
+    }
+
+    #[tokio::test]
+    async fn nome_que_resolve_para_dentro_e_interno() {
+        let pol = Politica {
+            regras: vec![],
+            padrao: Acao::Permitir,
+        };
+        assert!(interno_sem_regra(&pol, "localhost", 80).await);
+        let com_regra = Politica {
+            regras: vec![crate::saida::Regra {
+                host: "localhost".into(),
+                acao: Acao::Permitir,
+            }],
+            padrao: Acao::Negar,
+        };
+        assert!(!interno_sem_regra(&com_regra, "localhost", 80).await);
+    }
 }

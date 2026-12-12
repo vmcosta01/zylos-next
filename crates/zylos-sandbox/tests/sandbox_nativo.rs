@@ -506,7 +506,8 @@ async fn rede_so_pela_porta_do_proxy() {
         "import os, socket\n\
          def tenta(porta):\n    s = socket.socket()\n    s.settimeout(3)\n    try:\n        s.connect(('127.0.0.1', porta)); return 'ok'\n    except OSError as e:\n        return 'nao:' + str(e.errno)\n\
          def udp():\n    try:\n        socket.socket(socket.AF_INET, socket.SOCK_DGRAM); return 'ok'\n    except OSError as e:\n        return 'nao'\n\
-         print(tenta({pp}), tenta({po}), udp(), os.environ.get('HTTPS_PROXY'))\n"
+         def servidor():\n    try:\n        s = socket.socket(); s.listen(1); return 'ok'\n    except OSError:\n        return 'nao'\n\
+         print(tenta({pp}), tenta({po}), udp(), os.environ.get('HTTPS_PROXY'), servidor())\n"
     );
     let r = e
         .executar(&PedidoExecucao {
@@ -533,6 +534,7 @@ async fn rede_so_pela_porta_do_proxy() {
     assert!(partes[1].starts_with("nao"), "outra porta conectou: {r:?}");
     assert_eq!(partes[2], "nao", "UDP abriu: {r:?}");
     assert_eq!(partes[3], format!("http://127.0.0.1:{pp}"));
+    assert_eq!(partes[4], "nao", "listen sem bind abriu uma porta: {r:?}");
     // Sem `rede`, nem a porta do proxy.
     let r = py(&e, pasta.path(), &format!("import socket\ntry:\n    socket.socket().connect(('127.0.0.1', {pp})); print('ok')\nexcept OSError:\n    print('nao')\n"), 20).await;
     assert_eq!(r.saida.trim(), "nao", "{r:?}");
