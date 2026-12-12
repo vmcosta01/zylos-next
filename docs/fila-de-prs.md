@@ -90,7 +90,7 @@ O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai pa
 
 `crates/zylos-prs/tests/prova_pronto.rs`: 10 PRs num repositório de exemplo, 2 com conflito de
 lista e 1 que quebra o teste. A fila entrega 9 no master (8 na primeira rodada e o último
-depois do sim), isola o quebrado em 6 testes pela divisão ao meio, resolve os 2 conflitos
+depois do sim), isola o quebrado em 5 testes pelo trem vermelho (54.12), resolve os 2 conflitos
 atualizando os ramos e não faz nenhum merge sem aprovação.
 
 ## Rodada automática e botões (gateway)
@@ -148,6 +148,25 @@ No `config.json` (API compatível com OpenAI, terminando em `/v1`):
   "custo_por_revisao_usd": 0.05
 }
 ```
+
+## Trem (F54)
+
+- **Verde de verdade (54.13):** vale só a tentativa mais nova de cada check; verde com zero
+  testes rodados é **ZERO-RUN** e bloqueia; falha da máquina do CI (comando sumido, disco
+  cheio, 429) não culpa o PR.
+- **Master vermelho congela (54.14):** lote e merges esperam até o master voltar ao verde;
+  aviso uma vez por commit e outro na volta.
+- **Regra da árvore (54.11):** commit novo que só mexe em `CHANGELOG.md`, `docs/TRACKRECORD.md`
+  ou `docs/trackrecord.d/` (lista em `arquivos_carimbo`) reaproveita o verde anterior. O sim
+  continua preso ao commit.
+- **Carimbo na hora do merge (54.11):** depois de um lote, a fila abre o PR
+  `zylos/carimbo/<commit>` que junta os `docs/trackrecord.d/<n>.md` no TRACKRECORD (apagando os
+  copiados) e põe `- #n título` em `## [Não lançado]` do CHANGELOG. Ele passa pela fila como
+  qualquer PR (precisa do sim). `"carimbar_no_merge": false` desliga.
+- **Trem vermelho (54.12):** com os nomes dos testes que falharam, uma nova tentativa só com
+  eles; passou = instável (vai para `instaveis` no estado); falhou de novo = prefixos do lote
+  apontam o culpado. Uma vez por dia o pior instável é avisado e, com 2 falhas ou mais, entra
+  na lista da trilha D como conserto pequeno.
 
 ## Ainda não ligado (próximos lotes)
 
