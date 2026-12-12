@@ -37,6 +37,7 @@ pub mod cuidadoso;
 pub mod dobras;
 pub mod duravel;
 pub mod economia;
+pub mod economia_ferramentas;
 pub mod efeitos;
 pub mod estimador;
 pub mod experiencia;
@@ -83,6 +84,7 @@ pub mod skills_uso;
 pub mod subagentes;
 pub mod tipos;
 pub mod trajetorias;
+pub mod trechos;
 pub mod verificador;
 pub mod worktree;
 
@@ -4050,6 +4052,8 @@ impl Agente {
                 }
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
+            // 44.7: o que a ferramenta produziu, antes de ganchos, depósito e corte.
+            let produzidos = economia_ferramentas::bytes_texto(&partes);
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
             }
@@ -4392,6 +4396,19 @@ impl Agente {
             if let Some(u) = uso_ajudante {
                 e.gasto.somar_uso(&u);
             }
+            // 44.7: quanto foi ao modelo, já com cercas, notas e recibo.
+            let bytes = economia_ferramentas::Bytes {
+                produzidos,
+                enviados: economia_ferramentas::bytes_texto(&partes),
+                usd_por_token: self.precificador.as_deref().and_then(|p| {
+                    economia_ferramentas::usd_por_token(
+                        p,
+                        self.cerebro.provedor(),
+                        self.cerebro.modelo(),
+                    )
+                }),
+            };
+            e.passos[i].detalhe["bytes"] = json!(bytes);
             e.fechar_passo(i);
             self.registrar_filhos(e, numero, filhos).await;
             e.mensagens.push(Mensagem::ResultadoFerramenta {

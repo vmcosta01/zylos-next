@@ -618,6 +618,8 @@ pub fn PainelExecucoes() -> impl IntoView {
                             <RastroVisual execucao_id=id_rastro filhos=filhos bifurcar=ao_bifurcar />
                             // Os quadros (F25.1m) vêm do módulo extras: o principal fica em 1 MB.
                             <crate::components::extra_host::ExtraPorChave chave=format!("quadros:{id_quadros}") />
+                            // 44.7: bytes produzidos e enviados por ferramenta, também no extras.
+                            <crate::components::extra_host::ExtraPorChave chave=format!("economia:{id_quadros}") />
                             <div class="timeline-row">
                                 <select class="input" aria-label={crate::t!("Comparar com outra execução", "Compare with another run")}
                                     on:change=move |ev| {

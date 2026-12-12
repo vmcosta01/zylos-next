@@ -99,7 +99,14 @@ pub fn formatar(v: &Value) -> String {
     s
 }
 
-pub async fn doutor(json: bool) -> anyhow::Result<()> {
+pub async fn doutor(
+    json: bool,
+    economia: Option<&str>,
+    banco: Option<&std::path::Path>,
+) -> anyhow::Result<()> {
+    if let Some(id) = economia {
+        return mostrar_economia(id, banco, json);
+    }
     let mut v = codigo::diagnostico(&opcoes()).await;
     let ambiente = |n: &str| std::env::var(n).ok();
     let agentes =
@@ -120,6 +127,23 @@ pub async fn doutor(json: bool) -> anyhow::Result<()> {
         let ffprobe = verificar_programa("ffprobe");
         print!("{}", formatar(&v));
         print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
+    }
+    Ok(())
+}
+
+/// 44.7: o que cada ferramenta da execução produziu e o que foi ao modelo.
+fn mostrar_economia(id: &str, banco: Option<&std::path::Path>, json: bool) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use zylos_agente::economia_ferramentas;
+    let e = crate::execucao::abrir_leitor(banco)?
+        .execucao(id)
+        .map_err(|e| anyhow::anyhow!("{e}"))
+        .with_context(|| format!("não consegui ler a execução {id}"))?;
+    let r = economia_ferramentas::relatorio(&e);
+    if json {
+        println!("{}", serde_json::to_string_pretty(&r)?);
+    } else {
+        print!("{}", economia_ferramentas::texto(&r));
     }
     Ok(())
 }

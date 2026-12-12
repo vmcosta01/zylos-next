@@ -104,6 +104,14 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
         atr.insert("zylos.bifurcada_de".into(), json!(o.execucao_id));
         atr.insert("zylos.bifurcada_no_passo".into(), json!(o.passo));
     }
+    // 44.7: tokens que o depósito e o corte deixaram de enviar.
+    let economia = crate::economia_ferramentas::relatorio(e).total;
+    if economia.chamadas > 0 {
+        atr.insert(
+            "zylos.economia.tokens_poupados".into(),
+            json!(economia.diferenca_tokens),
+        );
+    }
     let mut v = vec![Span {
         trace_id: trace.clone(),
         span_id: raiz.clone(),
@@ -158,6 +166,11 @@ pub fn spans(e: &Execucao) -> Vec<Span> {
                     "zylos.argumentos".into(),
                     json!(d["argumentos"].to_string()),
                 );
+                // 44.7: quanto a ferramenta produziu e quanto foi ao modelo.
+                if let Some(b) = crate::DetalheFerramenta::de(d).and_then(|f| f.bytes) {
+                    atr.insert("zylos.bytes.produzidos".into(), json!(b.produzidos));
+                    atr.insert("zylos.bytes.enviados".into(), json!(b.enviados));
+                }
                 // F14.6: o rastro aponta para a evidência e diz o que o egress decidiu.
                 if let Some(h) = d["evidencia"]["hash"].as_str() {
                     atr.insert("zylos.hash_evidencia".into(), json!(h));
@@ -579,6 +592,25 @@ mod tests {
         // Ids estáveis.
         assert_eq!(spans(&e)[2].span_id, s[2].span_id);
         assert_eq!(trace_id("nao-uuid").len(), 32);
+    }
+
+    #[test]
+    fn rastro_leva_os_bytes_da_ferramenta_e_o_total_poupado() {
+        let mut e = execucao();
+        assert!(spans(&e)[0]
+            .atributos
+            .get("zylos.economia.tokens_poupados")
+            .is_none());
+        let i = e
+            .passos
+            .iter()
+            .position(|p| p.tipo == TipoPasso::Ferramenta)
+            .unwrap();
+        e.passos[i].detalhe["bytes"] = json!({"produzidos": 4_000, "enviados": 400});
+        let s = spans(&e);
+        assert_eq!(s[i + 1].atributos["zylos.bytes.produzidos"], 4_000);
+        assert_eq!(s[i + 1].atributos["zylos.bytes.enviados"], 400);
+        assert_eq!(s[0].atributos["zylos.economia.tokens_poupados"], 900);
     }
 
     #[test]
