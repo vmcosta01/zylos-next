@@ -104,12 +104,12 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 0 | 7 | ⬜ | #240 (plano) |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 0 | 0 | 8 | ⬜ | #241 (plano) |
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
-| F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 3 | 14 | 🟡 | #253 (plano), #257 |
+| F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
-| F56 Ideias da rodada de 40 repositórios | 17 | 4 | 0 | 13 | 🟡 | #265 (plano), #266 |
+| F56 Ideias da rodada de 40 repositórios | 17 | 5 | 1 | 11 | 🟡 | #265 (plano), #266, #269 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 0 | 0 | 16 | ⬜ | #272 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **720** | **259** | **181** | **275** | | |
+| **Total** | **720** | **260** | **186** | **269** | | |
 
 ---
 
@@ -1174,10 +1174,10 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 54.8 | Revisor cola `HEAD^{tree}` na 1ª linha; árvore diferente = revisão inválida e r… | ⬜ | — | — | — |
 | 54.9 | Decisão de gancho lida por JSON estrito; resposta ilegível = negar (37.3) | ⬜ | — | — | — |
 | 54.10 | Cartão de valor de cada teste gerado (protege o quê, que erro quebraria, por qu… | ⬜ | — | — | — |
-| 54.11 | Trem de merge: até 5 PRs dividem 1 rodada de CI pesado no topo, `--match-head-c… | ⬜ | — | — | — |
-| 54.12 | Trem vermelho: testes que falharam rodados por prefixo para apontar o culpado;… | ⬜ | — | — | — |
-| 54.13 | Verde de CI só do commit exato: rodada mais nova vermelha veta; tentativa herda… | ⬜ | — | — | — |
-| 54.14 | Fila congela quando o master fica vermelho e avisa (37.1) | ⬜ | — | — | — |
+| 54.11 | Trem de merge: até 5 PRs dividem 1 rodada de CI pesado no topo, `--match-head-c… | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
+| 54.12 | Trem vermelho: testes que falharam rodados por prefixo para apontar o culpado;… | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
+| 54.13 | Verde de CI só do commit exato: rodada mais nova vermelha veta; tentativa herda… | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
+| 54.14 | Fila congela quando o master fica vermelho e avisa (37.1) | 🟡 | #271 | ver log 2026-12-12 (PR #271); falta uso real no PC | — |
 | 54.15 | Palavras do Victor como fonte da direção: contrariar pedido ou cortar escopo ex… | ⬜ | — | — | — |
 | 54.16 | Reproduzir o erro 2 vezes pela interface real antes do conserto e 2 vezes sem o… | ⬜ | — | — | — |
 | 54.17 | Subagente começa lendo `worker.md`; veredito sempre de quem não escreveu; liçõe… | ⬜ | — | — | — |
@@ -1203,8 +1203,8 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 |---|---|---|---|---|---|
 | 56.1 | Site vira conector: gravar as chamadas do site (HAR) navegando uma vez e gerar … | ⬜ | — | — | — |
 | 56.2 | Recibo antes de gravar memória/skill: trecho da conversa (posição + hash) exigi… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
-| 56.3 | Memória com origem (o Victor disse / fonte / deduzido / resumo) e validade; ven… | ⬜ | — | — | — |
-| 56.4 | Turnos dobráveis e reversíveis comandados pelo modelo + grafo de trabalho (obje… | ⬜ | — | — | — |
+| 56.3 | Memória com origem (o Victor disse / fonte / deduzido / resumo) e validade; ven… | ✅ | #269 | ver log 2026-12-11 (PR #269) | — |
+| 56.4 | Turnos dobráveis e reversíveis comandados pelo modelo + grafo de trabalho (obje… | 🟡 | #269 | aceite real 2026-12-12: acerto 16/20 contra 5/20, meta de tokens não atingida (ver log) | — |
 | 56.5 | Linha de base congelada antes de reescritas grandes (assimilador, /simplificar,… | ⬜ | — | — | — |
 | 56.6 | Revisão com prova no PR: marcador oculto (veredito, revisores, commit) + check … | ⬜ | — | — | — |
 | 56.7 | Especificação com mudanças revisáveis (acrescenta/altera/remove, cenários quand… | ⬜ | — | — | — |
@@ -3382,3 +3382,40 @@ Escrita por GPTAstra (GhostCLI), simplificador GPTAstra e revisão Opus 5.5 (Gho
 - ✅ 2026-12-12 08:22Z: Victor aprovou os 16 itens; F57 adicionada ao fim do PLANO-100 e ao TRACKRECORD (total 720, 275 ⬜).
 - Conflito esperado no fim de `docs/PLANO-100.md` e `docs/TRACKRECORD.md` com outros PRs de plano: manter as fases em ordem numérica e recalcular o total.
 - ❌ Nenhum item implementado ainda (57.7 e 57.12 primeiro).
+
+### 2026-12-11 — Desembaraço lote 4c (C3): abas numa lista só, desconhecidos avisam, modelo padrão como objeto (PR #255)
+
+- ✅ `tabs.rs`: tabela `INFO` (aba, classe, chave, nome e descrição pt/en) é a única fonte; saíram as 46 traduções `tab.*` do `i18n.rs` e o `match` da paleta de comandos. Teste `info_na_ordem_do_enum_e_com_nomes`.
+- ✅ Estado de subagente, motivo de espera, severidade SOAR, estado de bloco e prioridade de objetivo desconhecidos aparecem como tal em vez de cair num padrão. Testes `motivo_da_espera_desconhecido_aparece_cru`, `campos_nulos_viram_traco`, severidade SOAR.
+- ✅ `GET/PUT /api/v1/provedores/padrao` com `provedor` e `modelo` separados (forma antiga aceita; misturar dá 422). Cockpit não junta nem separa mais o texto. Teste `modelo_padrao_global_pela_api`.
+- Evidência: cockpit lib (371), gateway `--test bots_api`, clippy `-D warnings` (cockpit wasm32/nativo, gateway), rustdoc do cockpit.
+
+### 2026-12-11 — Desembaraço lote 7c (C7): contrato do gateway (PR #268)
+
+- ✅ `zylos_contrato::gateway`: porta padrão (3917), nomes das variáveis que o gateway lê ao subir (`ZYLOS_LISTEN`, `ZYLOS_DADOS`, `ZYLOS_SHUTDOWN_TIMEOUT_SECS`) e as rotas health, sistema/encerrar, sistema/backup, ganchos e a captura do computer view, num lugar só.
+- ✅ Usam o contrato: o daemon (porta e supervisor), a defesa de ganchos do zylos-agente, o zylos-computer-view e o próprio gateway (`config.rs`, `encerramento::rotas`, rota `/ganchos`). Antes cada um tinha a sua cópia.
+- 🟡 CLI e app desktop ainda têm cópias das mesmas rotas e variáveis; ficam para quando forem tocados.
+- Evidência: zylos-contrato, zylos-computer-view, zylos-daemon, zylos-agente (`ganchos`), gateway lib 486, `xtask deriva`, clippy limpo.
+
+### 2026-12-11 — F56.4 e F56.3: turnos dobráveis com grafo de trabalho; memória com origem e validade (PR #269)
+
+- 🟡 56.4 Turnos dobráveis e grafo de trabalho. Código pronto: `zylos-agente/src/dobras.rs` (`contexto.dobrar`, `contexto.desdobrar`, `trabalho.anotar`), oferecidas com a conversa acima de 30% do limite ou a partir de 4 resultados; `ZYLOS_DOBRAS=0` e `ZYLOS_GRAFO_TRABALHO=0` desligam para A/B; o grafo atravessa a compactação numa nota única. Evidência: `laco::dobrar_e_desdobrar_turnos_devolve_o_texto_exato` (desdobrar devolve o texto exato) e 17 testes do módulo. Falta o aceite com modelo real no PC: 20 tarefas longas, ≥20% menos tokens sem queda de acerto.
+- ✅ 56.3 Memória com origem e validade. `zylos-memory-system/src/origem.rs`; `memoria.lembrar` com `origem` (padrão deduzido) e `validade_horas`; busca e `[memoria_prompt]` mostram origem e "vencida em …: confira antes de usar"; gateway `GET /bots/:nome/memorias`; painel `MemoriaBots` no cockpit. Evidência: `memoria::origem_e_validade_aparecem_na_busca` (memória de 1 dia volta com aviso após 25 h), `buscar_fatos_leva_origem_e_aviso_de_vencida`, `memorias_do_bot_trazem_origem_e_so_de_quem_pergunta`, 5 testes do painel.
+- Processo: rascunhos GPTAstra (dobras, origem) e Sonnet (painel) via GhostCLI; passe do simplificador GPTAstra (só 2 ajustes valeram); revisão Opus 5.5: 10 apontamentos, 1 real aplicado (marcador de dobra conferido pelo formato, não por prefixo) e a troca por HashSet; os demais conferidos no código e descartados (restauração depois da compactação é de propósito; `update` do Leptos sempre notifica).
+- 2026-12-12, aceite com modelo real da 56.4 (`examples/19_dobras_turnos.rs`, claude-sonnet-5-5 via GhostCLI no PC, 20 tarefas por braço, cada tarefa soma 10 relatórios de ~9,5 mil caracteres):
+  - Base (2e7816b2): ligado 0/20 certas, desligado 4/20. Causa: a economia F25.2 encurta resultados antigos e apaga os números; o modelo relia a fonte e a trava F56.16 ("4 voltas sem fato novo") parava 35 de 40 execuções. As ferramentas de dobra nem apareciam (conversa abaixo de 30%).
+  - Correção 1 (927861d5): oferecer a partir de 4 resultados. Sozinha não mudou nada (o modelo não chamou `contexto.dobrar`).
+  - Correção 2 (bd6403b0): com dobras ligadas, o encurtamento guarda o original numa dobra e marca o fim do texto com `contexto.desdobrar chave=dN`; `desdobrar d1` deixou de casar com `d10`. Resultado: ligado 16/20 certas (2 paradas pela trava, 2 respostas erradas, uma delas igual nos dois braços), desligado 5/20 (13 paradas pela trava). 4,75 desdobras por execução; 27,7% mais tokens de entrada (90.439 contra 70.801) e 67 s contra 55 s.
+  - Conclusão: a meta original (≥20% menos tokens sem perder acerto) não foi atingida; o ganho real é de acerto (3,2×) em tarefas que dependem de números de resultados antigos. O modelo não usa `contexto.dobrar` por iniciativa própria; fica 🟡 até haver um caso em que dobrar por conta própria economize.
+
+### 2026-12-12 — F54 fila em trem (54.11, 54.12, 54.13, 54.14): PR #271
+
+- 54.13 🟡 Verde só da tentativa mais nova (`modelo::mais_recentes` em `forja::Github::checks`), ZERO-RUN (`ci::zero_run` no CI e em `git::rodar_teste`), falha do ambiente separada (`Falha::Ambiente`, `Acao::Ambiente`, `Relatorio::ambiente`). Testes: `ci::tests::conta_testes_e_acha_zero_run`, `ambiente_nao_culpa_o_codigo_mas_erro_real_ganha`, `ciclo::testes_trem::verde_com_zero_testes_bloqueia_com_zero_run`, `tentativa_nova_vermelha_veta_verde_antigo`, `falha_do_ambiente_nao_culpa_o_pr`. Falta uso real no PC.
+- 54.14 🟡 `ciclo::congelar_se_master_vermelho` + `Estado::congelada`: master vermelho de verdade congela lote e merges, avisa uma vez por commit e avisa ao voltar. Testes: `master_vermelho_congela_e_volta`, `master_vermelho_passageiro_nao_congela`. Falta uso real no PC.
+- 54.11 🟡 Regra da árvore: `Forja::arquivos_entre` (compare, só `ahead`), `Estado::verdes`, `Config::arquivos_carimbo`, `ciclo::so_carimbo`. Já existiam: merge pelo sha exato e lote testado uma vez no topo. Carimbo na hora do merge: depois de um lote, `ciclo::abrir_carimbo` + `GitLocal::carimbar` abrem o PR `zylos/carimbo/<sha>` que junta `docs/trackrecord.d/<n>.md` no TRACKRECORD (e apaga os copiados) e põe `- #n título` em `## [Não lançado]` do CHANGELOG (`carimbo.rs`; `Config::carimbar_no_merge`, ligado por padrão). Testes: `so_changelog_reaproveita_o_verde`, `codigo_novo_espera_o_ci`, `carimbo::tests::*` (9), `git::tests::carimbo_junta_registros_e_changelog_e_apaga_os_copiados`, prova `dez_prs_dois_conflitos_um_quebrado` (PR de carimbo aberto).
+- 54.12 🟡 `ResultadoTeste::Falharam`, `Bancada::testar_so`, `fila::trem_vermelho` (1 nova tentativa, culpado por prefixo), `git::testes_falhos`, `Estado::instaveis` + aviso diário do pior. Passada diária: o pior instável (2 vezes ou mais) vira melhoria pequena da trilha D (`melhorias::de_teste_instavel`, `Fonte::FilaDePrs`; gateway `prs_api::anotar_instavel`), que abre o PR de conserto pelo caminho de sempre; o conserto em si é da trilha D ou de quem revisar. Teste `melhorias::testes_instavel::teste_instavel_vira_melhoria_pequena_com_id_estavel`. Testes: `fila::tests::trem_vermelho_aponta_o_terceiro_e_os_outros_seguem`, `instavel_ganha_uma_nova_tentativa_e_vai_para_o_registro`, `dois_culpados_no_trem`, `trem_vermelho_respeita_o_teto`, prova com git real `dez_prs_dois_conflitos_um_quebrado` (5 testes).
+- Revisão: Opus 5.5 + auditoria Fable 5.2 + simplificador GPTAstra (GhostCLI); achados conferidos no código (2ª rodada, carimbo e instável: 2 reais corrigidos — registro não é apagado sem TRACKRECORD no master; citação "#n " em outro título não conta como já registrado).
+
+### 2026-12-12 — F57: context-mode por completo (PR #272)
+
+- 2026-12-12: análise completa do context-mode além da F44; 16 itens aprovados pelo Victor; F57 no PLANO-100 e no TRACKRECORD (total 720, 275 ⬜). Só documentação.
