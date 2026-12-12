@@ -587,6 +587,9 @@ pub struct Execucao {
     /// Worktree própria do subagente (F37.15, `isolar`): a pasta onde ele trabalha.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worktree: Option<crate::worktree::Worktree>,
+    /// F58.2: afrouxamentos que estiveram ligados nesta execução (só cresce). Vazio = selo verde.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contaminacoes: Vec<crate::contaminacoes::Contaminacao>,
     /// O plano que o agente escreveu com `plano.escrever`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub plano: Vec<ItemPlano>,

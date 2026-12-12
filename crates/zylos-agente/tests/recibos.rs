@@ -395,3 +395,46 @@ async fn recibo_chega_ao_modelo_e_fica_no_passo() {
     let tudo = serde_json::to_string(&e).unwrap();
     assert!(!tudo.contains(&hex::encode(chave.bytes())));
 }
+
+/// F58.2: cada afrouxamento ligado entra no recibo da execução, mesmo sem uso, e tira o selo
+/// verde; sem nada ligado, o selo é verde.
+#[tokio::test]
+async fn contaminacoes_ligadas_entram_no_recibo_e_tiram_o_selo_verde() {
+    use zylos_agente::contaminacoes::{Ambiente, Contaminacao};
+    use zylos_pensar::permissoes::ModoPermissao;
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let nomes = ["web.buscar"];
+    let roda = |aprovacao: SecaoAprovacao, ambiente: Ambiente| {
+        let chave = chave.clone();
+        async move {
+            let a = Agente::novo(roteiro(vec![texto("pronto")]), registro())
+                .com_recibos(chave.clone())
+                .com_contaminacoes(ambiente);
+            let e = a
+                .executar(
+                    PedidoExecucao {
+                        aprovacao,
+                        ..pedido(vec![])
+                    },
+                    CancellationToken::new(),
+                )
+                .await;
+            recibos::verificar(&chave, &e, nomes)
+        }
+    };
+    let limpo = roda(SecaoAprovacao::default(), Ambiente::default()).await;
+    assert!(limpo.contaminacoes.is_empty() && limpo.selo_verde(), "{limpo:?}");
+    let ambiente = Ambiente {
+        sem_sandbox: true,
+        rede_liberada: true,
+        chave_fora_do_cofre: true,
+    };
+    let aprovacao = SecaoAprovacao {
+        modo: ModoPermissao::Automatico,
+        revisor: Some("falso/m".into()),
+        ..Default::default()
+    };
+    let sujo = roda(aprovacao, ambiente).await;
+    assert_eq!(sujo.contaminacoes, Contaminacao::TODAS.to_vec());
+    assert!(!sujo.selo_verde());
+}
