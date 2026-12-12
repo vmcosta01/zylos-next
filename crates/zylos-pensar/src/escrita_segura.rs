@@ -52,7 +52,7 @@ pub fn gravar_atomico(caminho: &Path, conteudo: &[u8], tentativas: u32) -> Resul
     gravar_atomico_com(
         caminho,
         conteudo,
-        tentativas,
+        tentativas.max(1),
         &mut |de, para| fs::rename(de, para),
         &mut |duracao| thread::sleep(duracao),
     )
@@ -205,7 +205,7 @@ fn ler_original(caminho: &Path) -> Result<(String, bool, bool, bool), ErroEscrit
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return Ok((String::new(), false, false, false));
         }
-        Err(e) => return Err(ErroEscrita::Io(e)),
+        Err(e) => return Err(e.into()),
     };
 
     let texto = String::from_utf8_lossy(&conteudo).into_owned();

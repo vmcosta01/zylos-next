@@ -79,29 +79,29 @@ pub fn conferir(banco: &Path) -> Estado {
         Ok(r) => r,
         Err(e) => return Estado::Ilegivel(e.to_string()),
     };
+    // Só "ok" sozinho é banco bom; erro ao ler a resposta ou resposta vazia não é.
     let mut erros = Vec::new();
     loop {
-        let row = match rows.next() {
-            Ok(r) => r,
-            Err(_) => break,
+        let texto = match rows.next() {
+            Ok(Some(linha)) => linha.get::<_, String>(0).unwrap_or_else(|e| e.to_string()),
+            Ok(None) => break,
+            Err(e) => {
+                erros.push(e.to_string());
+                break;
+            }
         };
-        let Some(row) = row else { break };
-        let texto: String = match row.get(0) {
-            Ok(t) => t,
-            Err(_) => continue,
-        };
-        if texto == "ok" {
+        if texto == "ok" && erros.is_empty() {
             return Estado::Ok;
         }
-        if erros.len() < 5 {
-            erros.push(texto);
+        erros.push(texto);
+        if erros.len() == 5 {
+            break;
         }
     }
     if erros.is_empty() {
-        Estado::Ok
-    } else {
-        Estado::Corrompido(erros)
+        return Estado::Ilegivel("integrity_check não respondeu".to_string());
     }
+    Estado::Corrompido(erros)
 }
 
 fn escapar_sql(caminho: &str) -> String {
@@ -249,7 +249,7 @@ fn vacuum_copia(banco: &Path, copia: &Path) -> bool {
         "VACUUM INTO '{}'",
         escapar_sql(&copia.display().to_string())
     );
-    let copiou = rusqlite::Connection::open_with_flags(banco, OpenFlags::SQLITE_OPEN_READ_WRITE)
+    let copiou = rusqlite::Connection::open_with_flags(banco, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .is_ok_and(|c| c.execute_batch(&sql).is_ok());
     if copiou && conferir_copia(copia) {
         return true;
