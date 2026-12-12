@@ -61,6 +61,9 @@ fn uso() -> ! {
 fn ler_banco(caminho: &Path, ultimas: usize) -> Result<Vec<Execucao>, String> {
     let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY;
     let c = rusqlite::Connection::open_with_flags(caminho, flags).map_err(|e| e.to_string())?;
+    // O gateway pode estar gravando: espera a vez em vez de falhar na hora.
+    c.busy_timeout(std::time::Duration::from_secs(5))
+        .map_err(|e| e.to_string())?;
     let mut q = c
         .prepare("SELECT corpo_json FROM execucoes ORDER BY atualizada_em DESC LIMIT ?1")
         .map_err(|e| e.to_string())?;
@@ -83,10 +86,10 @@ fn numero(v: Option<String>, opcao: &str) -> usize {
 
 fn rodar_m1(mut args: impl Iterator<Item = String>) -> bool {
     let Some(origem) = args.next() else { uso() };
-    let (mut regra, mut limite, mut ultimas) = ("ccr".to_string(), 20_000, 30);
+    let (mut nome_regra, mut limite, mut ultimas) = ("ccr".to_string(), 20_000, 30);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--regra" => regra = args.next().unwrap_or_else(|| uso()),
+            "--regra" => nome_regra = args.next().unwrap_or_else(|| uso()),
             "--limite" => limite = numero(args.next(), "--limite"),
             "--ultimas" => ultimas = numero(args.next(), "--ultimas"),
             _ => uso(),
@@ -99,7 +102,7 @@ fn rodar_m1(mut args: impl Iterator<Item = String>) -> bool {
         ler_banco(origem, ultimas)
     }
     .unwrap_or_else(|e| sair(&e));
-    let regra: Box<dyn Regra> = match regra.as_str() {
+    let regra: Box<dyn Regra> = match nome_regra.as_str() {
         "ccr" => Box::new(Ccr {
             limite,
             deposito: ccr::DepositoMemoria::novo(),

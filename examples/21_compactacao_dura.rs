@@ -291,7 +291,6 @@ async fn main() {
             linhas.push(linha);
         }
     }
-    ponta(Ponta::Com);
     if let Some(dir) = std::path::Path::new(&saida).parent() {
         let _ = std::fs::create_dir_all(dir);
     }

@@ -317,14 +317,14 @@ impl NotaM2 {
 
 /// Uma ponta de uma tarefa: acerto só se todas as repetições acertaram; tokens em média.
 #[derive(Default)]
-struct Ponta {
+struct Lado {
     linhas: u32,
     erros: u32,
     tokens: u64,
     pequena: bool,
 }
 
-impl Ponta {
+impl Lado {
     fn somar(&mut self, l: &LinhaM2) {
         self.linhas += 1;
         self.erros += u32::from(!l.acerto);
@@ -343,11 +343,11 @@ impl Ponta {
 
 /// M2: junta as pontas por tarefa e aplica as travas.
 pub fn m2(linhas: &[LinhaM2]) -> NotaM2 {
-    let mut por_tarefa: BTreeMap<&str, (Ponta, Ponta)> = BTreeMap::new();
+    let mut por_tarefa: BTreeMap<&str, (Lado, Lado)> = BTreeMap::new();
     for l in linhas {
         let (sem, com) = por_tarefa.entry(&l.tarefa).or_default();
-        let ponta = if l.com { com } else { sem };
-        ponta.somar(l);
+        let lado = if l.com { com } else { sem };
+        lado.somar(l);
     }
     let mut tarefas = Vec::new();
     let mut travas = Vec::new();
