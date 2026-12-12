@@ -17383,6 +17383,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "pem",
  "rand 0.8.8",
  "rcgen",
  "regex",
@@ -17391,9 +17392,11 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
  "tokio-rustls",
  "tracing",
+ "webpki-root-certs",
 ]
 
 [[package]]

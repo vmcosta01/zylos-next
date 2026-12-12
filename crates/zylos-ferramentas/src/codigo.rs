@@ -429,7 +429,7 @@ mod rede {
                 .join(".zylos")
                 .join(format!("proxy-ca-{}.pem", proxy.endereco().port()));
             let gravou = std::fs::create_dir_all(pasta.join(".zylos"))
-                .and_then(|_| std::fs::write(&ca, proxy.ca_pem()));
+                .and_then(|_| std::fs::write(&ca, proxy.pacote_ca_pem()));
             if let Err(e) = gravou {
                 proxy.parar();
                 return Err(ErroFerramenta::falhou(format!("certificado do proxy: {e}")));
