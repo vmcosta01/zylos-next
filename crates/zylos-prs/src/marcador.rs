@@ -52,25 +52,24 @@ fn escapar_json_para_html(json: &str) -> String {
     json.replace('-', "\\u002d")
 }
 
+fn texto_veredito(v: VereditoMarcador) -> &'static str {
+    match v {
+        VereditoMarcador::Aprova => "Aprova",
+        VereditoMarcador::Reprova => "Reprova",
+        VereditoMarcador::PrecisaDiscutir => "Precisa discutir",
+    }
+}
+
 pub fn renderizar(m: &Marcador) -> String {
     let mut saida = String::new();
     saida.push_str("## Revisão zylos\n\n");
 
-    let veredito_texto = match m.veredito {
-        VereditoMarcador::Aprova => "Aprova",
-        VereditoMarcador::Reprova => "Reprova",
-        VereditoMarcador::PrecisaDiscutir => "Precisa discutir",
-    };
-    saida.push_str(&format!("**Veredito:** {}\n\n", veredito_texto));
+    saida.push_str(&format!("**Veredito:** {}\n\n", texto_veredito(m.veredito)));
 
     if !m.revisores.is_empty() {
         saida.push_str("### Revisores\n\n");
         for r in &m.revisores {
-            let v = match r.veredito {
-                VereditoMarcador::Aprova => "Aprova",
-                VereditoMarcador::Reprova => "Reprova",
-                VereditoMarcador::PrecisaDiscutir => "Precisa discutir",
-            };
+            let v = texto_veredito(r.veredito);
             saida.push_str(&format!("- **{}**: {}", r.modelo, v));
             if !r.pontos.is_empty() {
                 saida.push_str(&format!(" — {}", r.pontos.join("; ")));
@@ -461,7 +460,7 @@ mod tests {
 
     #[test]
     fn test_extrair_ignora_invalidos() {
-        let textos = vec![
+        let textos = [
             "texto normal sem marcador",
             "<!-- zylos-revisao:v1 {json invalido aqui -->",
             "mais texto aleatório",

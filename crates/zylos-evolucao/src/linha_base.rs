@@ -56,6 +56,25 @@ pub struct Conferencia {
     pub motivos: Vec<String>,
 }
 
+fn ler_linha_pytest(partes: &[&str]) -> Option<(String, StatusTeste)> {
+    let (status_raw, nome) = if partes[0].contains("::") {
+        (partes[1], partes[0])
+    } else if partes[1].contains("::") {
+        (partes[0], partes[1])
+    } else {
+        return None;
+    };
+
+    let status = match status_raw {
+        "PASSED" => StatusTeste::Passou,
+        "FAILED" | "ERROR" => StatusTeste::Falhou,
+        "SKIPPED" => StatusTeste::Ignorado,
+        _ => return None,
+    };
+
+    Some((nome.to_string(), status))
+}
+
 /// Normaliza caminhos: troca `\` por `/` e remove `./` no início.
 fn normalizar_caminho(caminho: &str) -> String {
     let mut s = caminho.replace('\\', "/");
@@ -105,36 +124,8 @@ pub fn ler_testes(saida: &str) -> BTreeMap<String, StatusTeste> {
         // Formato pytest: "arquivo.py::nome PASSED" ou "FAILED arquivo.py::nome - assert"
         let partes: Vec<&str> = linha.split_whitespace().collect();
         if partes.len() >= 2 {
-            if partes[0] == "PASSED" && partes[1].contains("::") {
-                inserir(partes[1].to_string(), StatusTeste::Passou);
-                continue;
-            }
-            if partes[0] == "FAILED" && partes[1].contains("::") {
-                inserir(partes[1].to_string(), StatusTeste::Falhou);
-                continue;
-            }
-            if partes[0] == "SKIPPED" && partes[1].contains("::") {
-                inserir(partes[1].to_string(), StatusTeste::Ignorado);
-                continue;
-            }
-            if partes[0] == "ERROR" && partes[1].contains("::") {
-                inserir(partes[1].to_string(), StatusTeste::Falhou);
-                continue;
-            }
-            if partes[1] == "PASSED" && partes[0].contains("::") {
-                inserir(partes[0].to_string(), StatusTeste::Passou);
-                continue;
-            }
-            if partes[1] == "FAILED" && partes[0].contains("::") {
-                inserir(partes[0].to_string(), StatusTeste::Falhou);
-                continue;
-            }
-            if partes[1] == "SKIPPED" && partes[0].contains("::") {
-                inserir(partes[0].to_string(), StatusTeste::Ignorado);
-                continue;
-            }
-            if partes[1] == "ERROR" && partes[0].contains("::") {
-                inserir(partes[0].to_string(), StatusTeste::Falhou);
+            if let Some((nome, status)) = ler_linha_pytest(&partes) {
+                inserir(nome, status);
                 continue;
             }
         }
@@ -222,8 +213,8 @@ fn analisar_imports_quebrados(
                 if codigos_rust.contains(&codigo) {
                     let mensagem = linha.to_string();
                     // Procura a linha de seta nas próximas linhas
-                    for j in (i + 1)..linhas.len().min(i + 10) {
-                        let linha_seta = linhas[j].trim();
+                    for l in linhas.iter().skip(i + 1).take(9) {
+                        let linha_seta = l.trim();
                         if let Some(caminho_linha) = linha_seta.strip_prefix("--> ") {
                             let partes: Vec<&str> = caminho_linha.split(':').collect();
                             if partes.len() >= 2 {
@@ -259,8 +250,8 @@ fn analisar_imports_quebrados(
                             .collect();
                         if let Ok(num_linha) = num_str.parse::<u32>() {
                             // Procura ImportError ou ModuleNotFoundError nas próximas linhas
-                            for k in (i + 1)..linhas.len().min(i + 10) {
-                                let prox = linhas[k].trim();
+                            for l in linhas.iter().skip(i + 1).take(9) {
+                                let prox = l.trim();
                                 if prox.starts_with("ImportError:")
                                     || prox.starts_with("ModuleNotFoundError:")
                                 {
