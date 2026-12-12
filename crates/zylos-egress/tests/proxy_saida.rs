@@ -316,7 +316,10 @@ async fn python_estrito_aceita_o_certificado_do_proxy() {
     )
     .await;
     let pacote = p.pacote_ca_pem();
-    assert!(pacote.matches("BEGIN CERTIFICATE").count() > 50, "faltam as raízes públicas");
+    assert!(
+        pacote.matches("BEGIN CERTIFICATE").count() > 50,
+        "faltam as raízes públicas"
+    );
     let d = tempfile::tempdir().unwrap();
     let ca = d.path().join("ca.pem");
     std::fs::write(&ca, &pacote).unwrap();
@@ -344,6 +347,9 @@ async fn python_estrito_aceita_o_certificado_do_proxy() {
         "python: {}",
         String::from_utf8_lossy(&o.stderr)
     );
-    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "Bearer MARC-1 | y");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout).trim(),
+        "Bearer MARC-1 | y"
+    );
     assert_eq!(vistos.lock().unwrap()[0], "Bearer segredo-real | y");
 }
