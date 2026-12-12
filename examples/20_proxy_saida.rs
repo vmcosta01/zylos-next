@@ -37,7 +37,7 @@ def pedir(url):
         return "erro", str(e)[:200]
 for nome, url in json.loads(sys.argv[1]):
     st, corpo = pedir(url)
-    print(nome, st, "(marcador na resposta)" if m in corpo else "")
+    print(nome, st, "(marcador na resposta)" if m in corpo else "", corpo[:160] if st == "erro" else "")
 "#;
 
 #[tokio::main]
@@ -127,7 +127,7 @@ async fn main() {
 
     let pasta = tempfile::tempdir().expect("pasta");
     let ca = pasta.path().join("ca.pem");
-    std::fs::write(&ca, proxy.ca_pem()).expect("ca");
+    std::fs::write(&ca, proxy.pacote_ca_pem()).expect("ca");
     let script = pasta.path().join("p.py");
     std::fs::write(&script, PROGRAMA).expect("script");
 

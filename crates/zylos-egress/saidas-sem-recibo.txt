@@ -50,5 +50,6 @@ crates/zylos-sandbox/src/executor_wsl.rs  # Baixa checksums e binários para con
 
 # == Rede só em testes.
 crates/zylos-egress/src/mitm.rs  # Só monta certificados; a rede aparece no teste do aperto de mão local.
+crates/zylos-sandbox/src/ponte/mod.rs  # Ponte do Windows (F56.12): só repassa bytes do cano para a porta do proxy local, que já registra cada pedido.
 apps/zylos-gateway/src/computer_view_api.rs  # Rotas de API local com trechos exibidos sendo puramente testes unitários.
 crates/zylos-browser-takeover/src/lib.rs  # Trechos exibidos são testes acessando banco SQLite local e mocks de WebSocket.

@@ -23,14 +23,18 @@ impl Autoridade {
     /// Gera CA nova: CN "zylos proxy de saida (efemera)", is_ca Constrained(0),
     /// key usages KeyCertSign + CrlSign, validade de 1 dia antes até 30 dias depois de agora.
     pub fn nova() -> Result<Self, String> {
-        let mut params = CertificateParams::new(vec!["zylos proxy de saida (efemera)".to_string()])
-            .map_err(|e| format!("Erro ao criar params da CA: {}", e))?;
+        // Sem SAN: a CA não é um site (um SAN com espaços é um nome DNS inválido).
+        let mut params = CertificateParams::default();
 
         params
             .distinguished_name
             .push(DnType::CommonName, "zylos proxy de saida (efemera)");
         params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
+        params.key_usages = vec![
+            KeyUsagePurpose::KeyCertSign,
+            KeyUsagePurpose::CrlSign,
+            KeyUsagePurpose::DigitalSignature,
+        ];
 
         let agora = SystemTime::now();
         let (ano_antes, mes_antes, dia_antes) = data_offset_dias(agora, -1)?;
@@ -86,6 +90,13 @@ impl Autoridade {
             .push(DnType::CommonName, &host_min);
         params.is_ca = IsCa::NoCa;
         params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+        params.key_usages = vec![
+            KeyUsagePurpose::DigitalSignature,
+            KeyUsagePurpose::KeyEncipherment,
+        ];
+        // O Python 3.13+ (VERIFY_X509_STRICT) recusa folha sem Authority Key Identifier
+        // (medido no PC do Victor com o Python 3.14).
+        params.use_authority_key_identifier_extension = true;
 
         let agora = SystemTime::now();
         let (ano_antes, mes_antes, dia_antes) = data_offset_dias(agora, -1)?;

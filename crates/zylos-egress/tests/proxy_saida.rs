@@ -291,3 +291,59 @@ async fn tunel_sem_inspecao_avisa() {
     assert!(!t.inspecionado);
     assert!(t.aviso.as_deref().unwrap().contains("CHAVE"));
 }
+
+/// O Python 3.13+ verifica em modo estrito (`VERIFY_X509_STRICT`): a folha que o proxy
+/// gera precisa de Authority Key Identifier (achado no teste real do PC, Python 3.14). E o
+/// pacote de CAs entregue ao programa tem também as raízes públicas, para o túnel.
+#[tokio::test]
+async fn python_estrito_aceita_o_certificado_do_proxy() {
+    let saida = std::process::Command::new("python3")
+        .args(["-c", "import ssl,sys; print(hasattr(ssl, 'VERIFY_X509_STRICT') and sys.version_info >= (3, 13))"])
+        .output();
+    match saida {
+        Ok(o) if String::from_utf8_lossy(&o.stdout).trim() == "True" => {}
+        _ => {
+            eprintln!("pulando: sem python3 >= 3.13");
+            return;
+        }
+    }
+    let ca_destino = Autoridade::nova().unwrap();
+    let (porta, vistos) = destino(Some(ca_destino.aceitador("localhost").unwrap())).await;
+    let p = proxy(
+        &[("localhost", Acao::Injetar)],
+        &["localhost"],
+        vec![ca_destino.ca_pem()],
+    )
+    .await;
+    let pacote = p.pacote_ca_pem();
+    assert!(pacote.matches("BEGIN CERTIFICATE").count() > 50, "faltam as raízes públicas");
+    let d = tempfile::tempdir().unwrap();
+    let ca = d.path().join("ca.pem");
+    std::fs::write(&ca, &pacote).unwrap();
+    let codigo = format!(
+        "import ssl, urllib.request\n\
+         ctx = ssl.create_default_context(cafile=r'{}')\n\
+         assert ctx.verify_flags & ssl.VERIFY_X509_STRICT\n\
+         h = urllib.request.ProxyHandler({{'https': '{}'}})\n\
+         o = urllib.request.build_opener(h, urllib.request.HTTPSHandler(context=ctx))\n\
+         r = urllib.request.Request('https://localhost:{porta}/', data=b'y', headers={{'Authorization': 'Bearer MARC-1'}})\n\
+         print(o.open(r, timeout=10).read().decode())\n",
+        ca.display(),
+        p.url()
+    );
+    // Ambiente limpo: um NO_PROXY de fora (com localhost) faria o urllib pular o proxy.
+    let o = tokio::process::Command::new("python3")
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .args(["-I", "-c", &codigo])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "python: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), "Bearer MARC-1 | y");
+    assert_eq!(vistos.lock().unwrap()[0], "Bearer segredo-real | y");
+}

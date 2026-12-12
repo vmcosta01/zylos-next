@@ -149,6 +149,19 @@ impl ProxySaida {
         &self.ca_pem
     }
 
+    /// Arquivo de CAs para o sandbox: a CA do proxy e as raízes da Mozilla. Só a do proxy
+    /// não basta: num túnel (`Permitir`) o programa vê o certificado verdadeiro do site.
+    pub fn pacote_ca_pem(&self) -> String {
+        let mut s = self.ca_pem.clone();
+        if !s.ends_with('\n') {
+            s.push('\n');
+        }
+        for c in webpki_root_certs::TLS_SERVER_ROOT_CERTS {
+            s.push_str(&pem::encode(&pem::Pem::new("CERTIFICATE", c.as_ref().to_vec())));
+        }
+        s
+    }
+
     /// Variaveis para o processo do sandbox.
     pub fn ambiente(&self, caminho_ca: &Path) -> Vec<(String, String)> {
         let u = self.url();
