@@ -230,9 +230,19 @@ impl GitLocal {
     /// trabalho nem rodado antes. `Err` traz o motivo para a pessoa.
     fn auditar_pr(&self, principal: &str, pr: &Pr) -> Result<(), String> {
         let erro = |e: ErroGit| format!("não consegui ler o diff do #{}: {e}", pr.numero);
-        let base = self.git(&["merge-base", principal, &pr.sha]).map_err(erro)?;
+        let base = self
+            .git(&["merge-base", principal, &pr.sha])
+            .map_err(erro)?;
         let diff = self
-            .git_bytes(&["diff-tree", "-r", "-z", "--raw", "--no-renames", base.trim(), &pr.sha])
+            .git_bytes(&[
+                "diff-tree",
+                "-r",
+                "-z",
+                "--raw",
+                "--no-renames",
+                base.trim(),
+                &pr.sha,
+            ])
             .map_err(erro)?;
         let arvore = self
             .git_bytes(&["ls-tree", "-r", "-z", "--name-only", &pr.sha])
@@ -1450,11 +1460,19 @@ mod testes_publicar {
         let cargo = commitar_no_ramo(&trabalho, "cargo", &[(".cargo/config.toml", "[build]\n")]);
         let mut gl = GitLocal::novo(clone, vec![]);
         gl.buscar().unwrap();
-        assert_eq!(gl.auditar_pr("origin/master", &pr_de(1, "limpo", &limpo)), Ok(()));
-        let e = gl.auditar_pr("origin/master", &pr_de(2, "cargo", &cargo)).unwrap_err();
+        assert_eq!(
+            gl.auditar_pr("origin/master", &pr_de(1, "limpo", &limpo)),
+            Ok(())
+        );
+        let e = gl
+            .auditar_pr("origin/master", &pr_de(2, "cargo", &cargo))
+            .unwrap_err();
         assert!(e.contains("#2") && e.contains(".cargo/config.toml"), "{e}");
         gl.higiene_aceitos = vec![".cargo/config.toml".into()];
-        assert_eq!(gl.auditar_pr("origin/master", &pr_de(2, "cargo", &cargo)), Ok(()));
+        assert_eq!(
+            gl.auditar_pr("origin/master", &pr_de(2, "cargo", &cargo)),
+            Ok(())
+        );
     }
 
     #[test]
@@ -1464,7 +1482,11 @@ mod testes_publicar {
         let marca = dir.path().join("rodou");
         let mut gl = GitLocal::novo(
             clone.clone(),
-            vec!["git".into(), "init".into(), marca.to_string_lossy().to_string()],
+            vec![
+                "git".into(),
+                "init".into(),
+                marca.to_string_lossy().to_string(),
+            ],
         );
         let r = gl.testar(&[], &[pr_de(7, "toolchain", &sha)]);
         assert!(
@@ -1472,7 +1494,10 @@ mod testes_publicar {
             "{r:?}"
         );
         assert!(!marca.exists(), "o teste não podia ter rodado");
-        assert!(!clone.join(".zylos-fila").exists(), "a pasta da fila não podia ser montada");
+        assert!(
+            !clone.join(".zylos-fila").exists(),
+            "a pasta da fila não podia ser montada"
+        );
     }
 
     #[cfg(unix)]
@@ -1482,7 +1507,9 @@ mod testes_publicar {
         let sha = commitar_no_ramo(&trabalho, "link", &[]);
         let gl = GitLocal::novo(clone, vec![]);
         gl.buscar().unwrap();
-        let e = gl.auditar_pr("origin/master", &pr_de(3, "link", &sha)).unwrap_err();
+        let e = gl
+            .auditar_pr("origin/master", &pr_de(3, "link", &sha))
+            .unwrap_err();
         assert!(e.contains("atalho") && e.contains("link simbólico"), "{e}");
     }
 }

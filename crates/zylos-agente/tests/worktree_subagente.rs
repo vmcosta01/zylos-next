@@ -1,4 +1,4 @@
-//! F37.15 parte 2: `agente.delegar` com `isolar` dá ao subagente uma worktree própria.
+//! F37.15 parte 2 + F58.4: `agente.delegar` com `isolar` dá ao subagente uma cópia própria do repositório, que volta pela quarentena.
 
 use std::collections::VecDeque;
 use std::path::Path;

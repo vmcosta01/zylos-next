@@ -219,7 +219,7 @@ impl Delegacao {
                 return Err(ErroFerramenta::falhou(crate::ganchos::texto_bloqueio(&m)));
             }
         }
-        // F37.15: `isolar` dá à filha uma worktree própria do repositório do pai.
+        // F37.15: `isolar` dá à filha uma cópia própria do repositório do pai (F58.4: clone separado com quarentena).
         let mut pedido = pedido;
         let raiz = self.pasta.clone();
         if argumentos["isolar"].as_bool() == Some(true) {
@@ -233,10 +233,19 @@ impl Delegacao {
                 pai.id,
                 &uuid::Uuid::new_v4().simple().to_string()[..8]
             ));
-            let w = tokio::task::spawn_blocking(move || crate::worktree::criar(&raiz, &nome))
-                .await
-                .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
-                .map_err(ErroFerramenta::falhou)?;
+            // F58.4: `escopo` limita as pastas que a filha pode mudar (conferido na quarentena).
+            let escopo: Vec<String> = argumentos["escopo"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect();
+            let w = tokio::task::spawn_blocking(move || {
+                crate::worktree::criar_com_escopo(&raiz, &nome, escopo)
+            })
+            .await
+            .map_err(|e| ErroFerramenta::falhou(e.to_string()))?
+            .map_err(ErroFerramenta::falhou)?;
             pedido.worktree = Some(w);
         }
         let worktree = pedido.worktree.clone();

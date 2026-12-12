@@ -49,15 +49,20 @@ pub fn ler_diff_tree(bytes: &[u8]) -> Result<Vec<Entrada>, String> {
             if entradas.is_empty() {
                 continue;
             }
-            return Err(format!("registro inesperado no diff: {}", texto.escape_debug()));
+            return Err(format!(
+                "registro inesperado no diff: {}",
+                texto.escape_debug()
+            ));
         };
         let campos: Vec<&str> = meta.split(' ').collect();
         if campos.len() != 5 {
-            return Err(format!("registro de diff incompleto: {}", texto.escape_debug()));
+            return Err(format!(
+                "registro de diff incompleto: {}",
+                texto.escape_debug()
+            ));
         }
-        let modo = |s: &str| {
-            u32::from_str_radix(s, 8).map_err(|_| format!("modo inválido no diff: {s}"))
-        };
+        let modo =
+            |s: &str| u32::from_str_radix(s, 8).map_err(|_| format!("modo inválido no diff: {s}"));
         let modo_antes = modo(campos[0])?;
         let modo_depois = modo(campos[1])?;
         let status = campos[4]
@@ -121,7 +126,9 @@ impl Truque {
     /// Frase curta para uma pessoa.
     pub fn explicar(&self) -> String {
         match self {
-            Truque::LinkSimbolico => "é um link simbólico (pode apontar para fora do projeto)".into(),
+            Truque::LinkSimbolico => {
+                "é um link simbólico (pode apontar para fora do projeto)".into()
+            }
             Truque::Submodulo => "é um submódulo (aponta para outro repositório)".into(),
             Truque::ColisaoMaiuscula(o) => {
                 format!("vira o mesmo arquivo que \"{o}\" no Windows/macOS (só muda maiúscula)")
@@ -130,10 +137,10 @@ impl Truque {
                 format!("vira o mesmo arquivo que \"{o}\" (normalização Unicode diferente)")
             }
             Truque::NomeInvisivel => "o nome tem caractere invisível, bidi ou de controle".into(),
-            Truque::Configuracao => {
-                "muda como o cargo, o rustup, o git ou os agentes rodam".into()
+            Truque::Configuracao => "muda como o cargo, o rustup, o git ou os agentes rodam".into(),
+            Truque::BuildNovo => {
+                "build.rs novo (roda código ao compilar) fora da lista aceita".into()
             }
-            Truque::BuildNovo => "build.rs novo (roda código ao compilar) fora da lista aceita".into(),
             Truque::ForaDoEscopo => "fora das pastas que esta tarefa podia mudar".into(),
             Truque::CaminhoInvalido => "caminho inválido (absoluto, com .. ou \\)".into(),
             Truque::Juncao => "é uma junção ou ponto de reanálise do Windows".into(),
@@ -381,9 +388,17 @@ mod testes {
         let a = auditar(&entradas, &arvore, &Politica::default());
         assert!(tem(&a, "link", &Truque::LinkSimbolico));
         assert!(tem(&a, "vendor/sub", &Truque::Submodulo));
-        assert!(tem(&a, "Readme.md", &Truque::ColisaoMaiuscula("README.md".into())));
+        assert!(tem(
+            &a,
+            "Readme.md",
+            &Truque::ColisaoMaiuscula("README.md".into())
+        ));
         assert!(tem(&a, decomposto, &Truque::ColisaoNfc(decomposto.into())));
-        assert!(tem(&a, decomposto, &Truque::ColisaoNfc("docs/caf\u{e9}.md".into())));
+        assert!(tem(
+            &a,
+            decomposto,
+            &Truque::ColisaoNfc("docs/caf\u{e9}.md".into())
+        ));
         assert!(tem(&a, invisivel, &Truque::NomeInvisivel));
         assert!(tem(&a, ".cargo/config.toml", &Truque::Configuracao));
         assert!(tem(&a, "rust-toolchain.toml", &Truque::Configuracao));
