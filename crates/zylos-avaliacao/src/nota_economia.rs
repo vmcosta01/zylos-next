@@ -398,13 +398,12 @@ pub fn m2(linhas: &[LinhaM2]) -> NotaM2 {
 /// sha256 do código da régua (este arquivo até os testes). Vai em cada nota, e o teste
 /// `regua_travada` confere contra o hash revisado gravado ao lado do crate.
 pub fn hash_regua() -> String {
-    let fonte = include_str!("nota_economia.rs");
+    // Sem `\r` antes de cortar: o checkout do Windows (CRLF) não muda o hash.
+    let fonte = include_str!("nota_economia.rs").replace('\r', "");
     let regua = fonte
         .split("\n#[cfg(test)]\nmod testes")
         .next()
-        .unwrap_or(fonte);
-    // Sem `\r`: o checkout do Windows não muda o hash.
-    let regua = regua.replace('\r', "");
+        .unwrap_or(&fonte);
     format!("{:x}", Sha256::digest(regua.as_bytes()))
 }
 
