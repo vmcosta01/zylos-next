@@ -63,6 +63,12 @@ pub struct Estado {
     /// PRs verdes esperando o sim, refeito a cada rodada (o cockpit lista daqui).
     #[serde(default)]
     pub pedidos: BTreeMap<u64, Pedido>,
+    /// Commit do master que congelou a fila por estar vermelho (54.14). `None` = fila andando.
+    #[serde(default)]
+    pub congelada: Option<String>,
+    /// Último commit verde de cada PR aberto, para a regra da árvore (54.11).
+    #[serde(default)]
+    pub verdes: BTreeMap<u64, String>,
 }
 
 impl Estado {

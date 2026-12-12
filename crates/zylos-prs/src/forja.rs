@@ -49,6 +49,16 @@ pub trait Forja: Send + Sync {
     ) -> Result<u64, ErroForja>;
     /// Commit atual do ramo principal.
     async fn sha_principal(&self) -> Result<String, ErroForja>;
+    /// Arquivos que mudaram de `base` até `ponta`, só quando `ponta` descende de `base` (push
+    /// novo em cima do antigo). `None` quando não dá para saber: história reescrita, lista
+    /// grande demais ou forja sem suporte. Usado pela regra da árvore (54.11).
+    async fn arquivos_entre(
+        &self,
+        _base: &str,
+        _ponta: &str,
+    ) -> Result<Option<Vec<String>>, ErroForja> {
+        Ok(None)
+    }
 }
 
 /// GitHub pela API REST.
@@ -447,6 +457,25 @@ impl Forja for Github {
         v["number"]
             .as_u64()
             .ok_or_else(|| ErroForja::Resposta("PR sem número".into()))
+    }
+
+    async fn arquivos_entre(
+        &self,
+        base: &str,
+        ponta: &str,
+    ) -> Result<Option<Vec<String>>, ErroForja> {
+        let v = self.get(&format!("compare/{base}...{ponta}")).await?;
+        let arquivos = v["files"].as_array().cloned().unwrap_or_default();
+        // A comparação corta em 300 arquivos: lista cortada não serve para a regra da árvore.
+        if v["status"].as_str() != Some("ahead") || arquivos.len() >= 300 {
+            return Ok(None);
+        }
+        Ok(Some(
+            arquivos
+                .iter()
+                .filter_map(|a| a["filename"].as_str().map(String::from))
+                .collect(),
+        ))
     }
 
     async fn sha_principal(&self) -> Result<String, ErroForja> {
