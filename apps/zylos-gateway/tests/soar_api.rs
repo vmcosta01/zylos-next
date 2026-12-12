@@ -400,7 +400,8 @@ async fn soar_de_ponta_a_ponta() {
     assert_eq!(v["incidentes"].as_array().unwrap().len(), 3);
 
     // --- 21.7: GitHub Actions falhou → agente → issue -----------------------------------
-    a.st.cofres
+    a.st.seguranca
+        .cofres
         .guardar("local", "GITHUB_TOKEN", "ghp_token_de_teste_000", "teste")
         .unwrap();
     let seg_gh = origem(app, "github").await;
@@ -450,7 +451,8 @@ async fn soar_de_ponta_a_ponta() {
 
     // --- 21.7: segredo barrado pelo egress → aprovação → revoga no cofre → avisa ---------
     instalar(app, "soar-segredo-vazado").await;
-    a.st.cofres
+    a.st.seguranca
+        .cofres
         .guardar("local", "SLACK_TOKEN", "xoxb-segredo-de-teste-123", "teste")
         .unwrap();
     // O egress barrou uma chamada com o segredo: o livro avisa o SOAR.
@@ -493,7 +495,8 @@ async fn soar_de_ponta_a_ponta() {
     assert_eq!(args["exige_papel_amplo"], true, "{args}");
     assert_eq!(p.tenant.as_deref(), Some("local"));
     assert!(
-        a.st.cofres
+        a.st.seguranca
+            .cofres
             .valores("local")
             .unwrap()
             .contains_key("SLACK_TOKEN"),
@@ -516,6 +519,7 @@ async fn soar_de_ponta_a_ponta() {
     assert_eq!(inc["execucoes"][0]["situacao"], "ok", "{inc}");
     assert!(
         !a.st
+            .seguranca
             .cofres
             .valores("local")
             .unwrap()
@@ -529,7 +533,8 @@ async fn soar_de_ponta_a_ponta() {
 #[tokio::test]
 async fn acoes_que_mexem_no_cofre_pedem_aprovacao_antes() {
     let a = ambiente().await;
-    a.st.cofres
+    a.st.seguranca
+        .cofres
         .guardar("local", "X_TOKEN", "valor-qualquer-123", "t")
         .unwrap();
     let quem = zylos_gateway::identidade::Identidade::local();
@@ -545,6 +550,7 @@ async fn acoes_que_mexem_no_cofre_pedem_aprovacao_antes() {
     assert!(r.unwrap_err().contains("humano aprovado"));
     assert!(a
         .st
+        .seguranca
         .cofres
         .valores("local")
         .unwrap()
@@ -603,7 +609,8 @@ async fn acoes_que_mexem_no_cofre_pedem_aprovacao_antes() {
     assert_ne!(fim["situacao"], "ok", "{fim}");
     assert!(fim.to_string().contains("humano aprovado"), "{fim}");
     assert!(
-        a.st.cofres
+        a.st.seguranca
+            .cofres
             .valores("local")
             .unwrap()
             .contains_key("X_TOKEN"),
@@ -615,7 +622,8 @@ async fn acoes_que_mexem_no_cofre_pedem_aprovacao_antes() {
 async fn saidas_passam_pelo_egress_e_telegram_e_da_instalacao() {
     let a = ambiente().await;
     let quem = zylos_gateway::identidade::Identidade::local();
-    a.st.cofres
+    a.st.seguranca
+        .cofres
         .guardar("local", "GITHUB_TOKEN", "ghp_token_de_teste_000", "t")
         .unwrap();
     // Valor do cofre do tenant no texto: barrado (achado 2).

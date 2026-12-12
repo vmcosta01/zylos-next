@@ -35,7 +35,7 @@ use zylos_rastreador::{
     Situacao,
 };
 
-use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::execucoes_api::{problema_simples, Areas, ExecucoesState};
 use crate::identidade::Identidade;
 
 /// Rastreamentos em andamento neste processo.
@@ -177,7 +177,7 @@ fn escala(cos: f64, limiar: f32) -> f64 {
 
 /// De quem é o rastreamento: `(tenant, dono)` do arquivo `dono.json` na pasta dele; os de
 /// antes do F16 são do modo local.
-pub fn dono_de(st: &ExecucoesState, id: &str) -> (String, String) {
+pub fn dono_de(st: &Areas, id: &str) -> (String, String) {
     dono_do_arquivo(&st.rastreios.rastreador, id)
 }
 
@@ -194,7 +194,7 @@ fn dono_do_arquivo(r: &Rastreador, id: &str) -> (String, String) {
 }
 
 /// O rastreamento existe e `quem` pode vê-lo (outro tenant não enxerga).
-pub fn visivel(st: &ExecucoesState, quem: &Identidade, id: &str) -> bool {
+pub fn visivel(st: &Areas, quem: &Identidade, id: &str) -> bool {
     st.rastreios.rastreador.estado(id).is_some() && quem.pode_ver(&dono_de(st, id).0)
 }
 
@@ -277,7 +277,7 @@ impl Renderizador for PeloNavegador {
 }
 
 /// Começa (ou retoma) o rastreamento `id` em segundo plano.
-pub fn lancar(st: &ExecucoesState, id: &str) {
+pub fn lancar(st: &Areas, id: &str) {
     let r = st.rastreios.clone();
     if r.ativos.contains_key(id) {
         return;
@@ -297,7 +297,7 @@ pub fn lancar(st: &ExecucoesState, id: &str) {
 }
 
 /// Retoma os rastreamentos que estavam rodando quando o gateway parou.
-pub fn retomar(st: &ExecucoesState) -> usize {
+pub fn retomar(st: &Areas) -> usize {
     let ids = st.rastreios.rastreador.interrompidos();
     for id in &ids {
         lancar(st, id);
@@ -332,11 +332,7 @@ fn rastreios_por_tenant() -> usize {
         .unwrap_or(4)
 }
 
-async fn post_crawl(
-    State(st): State<ExecucoesState>,
-    quem: Identidade,
-    corpo: Json<Value>,
-) -> Response {
+async fn post_crawl(State(st): State<Areas>, quem: Identidade, corpo: Json<Value>) -> Response {
     if !quem.pode_executar() {
         return sem_permissao();
     }
@@ -399,7 +395,7 @@ async fn post_crawl(
     }
 }
 
-async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+async fn get_lista(State(st): State<Areas>, quem: Identidade) -> Response {
     let l: Vec<Value> = st
         .rastreios
         .rastreador
@@ -421,7 +417,7 @@ struct Faixa {
 }
 
 async fn get_crawl(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(id): Path<String>,
     Query(f): Query<Faixa>,
@@ -443,7 +439,7 @@ async fn get_crawl(
 }
 
 async fn post_cancelar(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
@@ -466,7 +462,7 @@ async fn post_cancelar(
 }
 
 async fn get_eventos(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {

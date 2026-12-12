@@ -85,7 +85,8 @@ fn estado(d: &std::path::Path, end: &str) -> ExecucoesState {
 
 /// Um código de vínculo da pessoa do modo local (F15 15.8).
 fn codigo(st: &ExecucoesState) -> String {
-    st.vinculos
+    st.seguranca
+        .vinculos
         .codigo(&zylos_gateway::identidade::Identidade::local())
         .unwrap()
         .0

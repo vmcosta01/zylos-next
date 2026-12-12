@@ -425,7 +425,7 @@ async fn post_token(
             format!("expira_em_dias de 1 a {DIAS_MAX}"),
         );
     }
-    let t = st.tokens.clone();
+    let t = st.seguranca.tokens.clone();
     // F16 (auditoria): o token fica preso à sessão de login que o criou; o logout dela o derruba.
     let origem = login.map(|l| l.0.claims.jti.clone());
     match tokio::task::spawn_blocking(move || {
@@ -452,7 +452,7 @@ async fn post_token(
 }
 
 async fn get_tokens(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let t = st.tokens.clone();
+    let t = st.seguranca.tokens.clone();
     let dono = (!quem.papel_amplo()).then(|| quem.dono.clone());
     let tenant = quem.tenant.clone();
     match tokio::task::spawn_blocking(move || t.listar(&tenant, dono.as_deref())).await {
@@ -467,7 +467,7 @@ async fn delete_token(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    let t = st.tokens.clone();
+    let t = st.seguranca.tokens.clone();
     let r = tokio::task::spawn_blocking(move || -> Result<StatusCode, String> {
         let Some(f) = t.ficha(&id)? else {
             return Ok(StatusCode::NOT_FOUND);

@@ -432,7 +432,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         None => estado_execucoes,
     };
     // F33: curador e pesquisador trabalham quando o zylos fica ocioso.
-    if let Some(evo) = &estado_execucoes.evolucao {
+    if let Some(evo) = &estado_execucoes.memoria.evolucao {
         evolucao_api::ligar_laco_ocioso(evo.clone(), estado_execucoes.clone());
     }
     // F37.1: a fila de PRs do próprio zylos (só com <dados>/prs/config.json). O segredo da
@@ -481,7 +481,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         evolucao_api::router(evolucao).layer(axum::Extension(estado_execucoes.clone()));
     // F7: rastreamentos que pararam no meio continuam.
     if tokio::runtime::Handle::try_current().is_ok() {
-        let n = crawl_api::retomar(&estado_execucoes);
+        let n = crawl_api::retomar(&estado_execucoes.areas);
         if n > 0 {
             tracing::info!(rastreamentos = n, "rastreamentos retomados");
         }
@@ -505,8 +505,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     }
     // `zylos-gateway --mcp-stdio` (F27.2) usa o mesmo estado sem servir HTTP.
     let _ = ESTADO_EXECUCOES.set(estado_execucoes.clone());
-    let tokens_pessoais = estado_execucoes.tokens.clone();
-    let auditoria = estado_execucoes.auditoria.clone();
+    let tokens_pessoais = estado_execucoes.seguranca.tokens.clone();
+    let auditoria = estado_execucoes.seguranca.auditoria.clone();
     let a2a = a2a_api::create_a2a_router(estado_execucoes.clone());
     let a2a_raiz = a2a_api::create_a2a_raiz(estado_execucoes.clone());
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);

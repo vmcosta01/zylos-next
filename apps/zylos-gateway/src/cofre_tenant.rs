@@ -233,7 +233,7 @@ fn erro(status: StatusCode, msg: impl Into<String>) -> Response {
 }
 
 fn cofres(st: &ExecucoesState) -> Arc<Cofres> {
-    st.cofres.clone()
+    st.seguranca.cofres.clone()
 }
 
 async fn get_cofre(State(st): State<ExecucoesState>, quem: Identidade) -> Response {

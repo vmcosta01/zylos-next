@@ -51,7 +51,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 }
 
 pub(crate) fn pasta(st: &ExecucoesState, tenant: &str, tipo: &str) -> PathBuf {
-    crate::identidade::raiz_do_tenant(&st.avaliacoes, tenant).join(tipo)
+    crate::identidade::raiz_do_tenant(&st.areas.avaliacoes, tenant).join(tipo)
 }
 
 pub(crate) fn sem_permissao() -> Response {

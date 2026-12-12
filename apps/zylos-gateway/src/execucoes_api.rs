@@ -335,25 +335,24 @@ pub struct ExecucoesState {
     pub(crate) execucoes: Arc<DashMap<String, Arc<Entrada>>>,
     /// Onde as execuções sobrevivem a reinício (F4). `None` = só em memória.
     pub banco: Option<Arc<Banco>>,
-    /// Caixa de aprovações do cockpit; `None` = só `/execucoes/:id/decidir`.
-    pub caixa: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
-    /// F39.48: aprovação de alta consequência só com decisão assinada, pela caixa
-    /// (`ZYLOS_APROVACAO_ASSINADA=1`).
-    pub assinatura_ligada: bool,
     /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`).
     pub otlp: Option<Arc<zylos_agente::rastro::ExportadorOtlp>>,
-    /// Datasets e experimentos (`ZYLOS_AVALIACOES_DIR`, senão `~/.zylos/avaliacoes`).
-    pub avaliacoes: std::path::PathBuf,
-    /// Rastreamentos de sites (F7).
-    pub rastreios: Arc<crate::crawl_api::Rastreios>,
-    /// Fluxos visuais (F8).
-    pub fluxos: Arc<crate::fluxos_api::Fluxos>,
-    /// Empresas de agentes (F9).
-    pub empresas: Arc<crate::empresas_api::Empresas>,
-    /// Documentos indexados para RAG (F10).
-    pub documentos: Arc<crate::documentos_api::Documentos>,
-    /// Conversas dos canais (Telegram, webhook) (F11).
-    pub canais: Arc<crate::canais_api::Canais>,
+    /// Barramento de eventos internos (`ZylosEvent`). Quando presente, o gateway publica
+    /// `TaskCompleted` ao fim de cada execução de bot, permitindo que fluxos com
+    /// `gatilho_evento` reajam ao resultado. `None` = sem publicação (testes unitários).
+    pub event_bus: Option<zylos_live_comm::EventBus>,
+    /// Segurança e identidade: segredos, livro, cofres, tokens, cotas, auditoria, recibos,
+    /// caixa de aprovações e vínculos de canal.
+    pub seguranca: Seguranca,
+    /// As áreas que o gateway serve além das execuções (rastreios, fluxos, empresas, ...).
+    pub areas: Areas,
+    /// Memória da execução: evolução, grafo de memória e personalidades.
+    pub memoria: Memoria,
+}
+
+/// O estado de segurança e identidade (desembaraço C10).
+#[derive(Clone)]
+pub struct Seguranca {
     /// Chaves e tokens do operador que o egress nunca deixa sair (só hash) (F14).
     pub segredos: Arc<zylos_egress::varredura::Segredos>,
     /// Livro de evidências: cada chamada de ferramenta vira entrada assinada (F14.4).
@@ -366,16 +365,46 @@ pub struct ExecucoesState {
     pub cotas: Arc<crate::cotas::Cotas>,
     /// Auditoria de acesso (F16 16.8); o mesmo `Arc` vai para o middleware e o login.
     pub auditoria: Arc<crate::auditoria::Auditoria>,
-    /// API pública de sandbox (F25.1f).
-    pub sandboxes: Arc<crate::sandboxes_api::Sandboxes>,
-    /// Sessões HTTP do servidor MCP (F27).
-    pub mcp_sessoes: Arc<crate::mcp_servidor_api::SessoesMcp>,
-    /// Evolução (F33): memória no começo da execução e revisão no fim. `None` = desligada.
-    pub evolucao: Option<Arc<crate::evolucao_api::EvolucaoGateway>>,
-    /// Incidentes do SOAR (F21).
-    pub soar: Arc<crate::soar_api::Incidentes>,
+    /// Chave dos recibos de ferramenta (F35.1): `ZYLOS_RECIBOS_CHAVE_ARQUIVO`, senão
+    /// `~/.zylos/recibos.chave` (criada na primeira vez, modo 0600).
+    pub recibos: Arc<zylos_agente::recibos::ChaveRecibos>,
+    /// F39.48: aprovação de alta consequência só com decisão assinada, pela caixa
+    /// (`ZYLOS_APROVACAO_ASSINADA=1`).
+    pub assinatura_ligada: bool,
+    /// Caixa de aprovações do cockpit; `None` = só `/execucoes/:id/decidir`.
+    pub caixa: Option<Arc<crate::caixa_aprovacoes::Ponte>>,
     /// Contas de canal vinculadas a pessoas (F15 15.8).
     pub vinculos: Arc<crate::vinculos::Vinculos>,
+}
+
+/// O estado de cada área servida pelo gateway além das execuções (desembaraço C10).
+#[derive(Clone)]
+pub struct Areas {
+    /// Rastreamentos de sites (F7).
+    pub rastreios: Arc<crate::crawl_api::Rastreios>,
+    /// Fluxos visuais (F8).
+    pub fluxos: Arc<crate::fluxos_api::Fluxos>,
+    /// Empresas de agentes (F9).
+    pub empresas: Arc<crate::empresas_api::Empresas>,
+    /// Documentos indexados para RAG (F10).
+    pub documentos: Arc<crate::documentos_api::Documentos>,
+    /// Conversas dos canais (Telegram, webhook) (F11).
+    pub canais: Arc<crate::canais_api::Canais>,
+    /// API pública de sandbox (F25.1f).
+    pub sandboxes: Arc<crate::sandboxes_api::Sandboxes>,
+    /// Incidentes do SOAR (F21).
+    pub soar: Arc<crate::soar_api::Incidentes>,
+    /// Sessões HTTP do servidor MCP (F27).
+    pub mcp_sessoes: Arc<crate::mcp_servidor_api::SessoesMcp>,
+    /// Datasets e experimentos (`ZYLOS_AVALIACOES_DIR`, senão `~/.zylos/avaliacoes`).
+    pub avaliacoes: std::path::PathBuf,
+}
+
+/// O que a execução usa para lembrar e aprender (desembaraço C10).
+#[derive(Clone)]
+pub struct Memoria {
+    /// Evolução (F33): memória no começo da execução e revisão no fim. `None` = desligada.
+    pub evolucao: Option<Arc<crate::evolucao_api::EvolucaoGateway>>,
     /// Grafo de memória das ferramentas (`memoria.db`), quando disponível; usado pelo
     /// `[memoria_prompt]` para injetar fatos do usuário no prompt de sistema. `None` = sem
     /// injeção (comportamento anterior).
@@ -383,13 +412,24 @@ pub struct ExecucoesState {
     /// Registro de personalidades (`personalidades.db`), quando disponível; usado pelo
     /// `[memoria_prompt] perfil = true` para injetar resumo do perfil do usuário.
     pub personalities: Option<Arc<crate::personalities_api::PersonalitiesHandleInner>>,
-    /// Barramento de eventos internos (`ZylosEvent`). Quando presente, o gateway publica
-    /// `TaskCompleted` ao fim de cada execução de bot, permitindo que fluxos com
-    /// `gatilho_evento` reajam ao resultado. `None` = sem publicação (testes unitários).
-    pub event_bus: Option<zylos_live_comm::EventBus>,
-    /// Chave dos recibos de ferramenta (F35.1): `ZYLOS_RECIBOS_CHAVE_ARQUIVO`, senão
-    /// `~/.zylos/recibos.chave` (criada na primeira vez, modo 0600).
-    pub recibos: Arc<zylos_agente::recibos::ChaveRecibos>,
+}
+
+impl axum::extract::FromRef<ExecucoesState> for Seguranca {
+    fn from_ref(st: &ExecucoesState) -> Self {
+        st.seguranca.clone()
+    }
+}
+
+impl axum::extract::FromRef<ExecucoesState> for Areas {
+    fn from_ref(st: &ExecucoesState) -> Self {
+        st.areas.clone()
+    }
+}
+
+impl axum::extract::FromRef<ExecucoesState> for Memoria {
+    fn from_ref(st: &ExecucoesState) -> Self {
+        st.memoria.clone()
+    }
 }
 
 /// Lê (ou cria) a chave dos recibos. Sem arquivo possível, sorteia uma só para este
@@ -456,31 +496,6 @@ impl ExecucoesState {
         let segredos = Arc::new(crate::segredos_operador::do_processo(&cfg));
         ExecucoesState {
             coordenacao,
-            soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
-            segredos,
-            livro: None,
-            evolucao: None,
-            cofres: Arc::new(crate::cofre_tenant::Cofres::do_ambiente(
-                &crate::bots_api::ambiente,
-            )),
-            tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
-            cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
-            auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
-            mcp_sessoes: Default::default(),
-            recibos: Arc::new(chave_recibos_do_ambiente()),
-            vinculos: Arc::new(crate::vinculos::Vinculos::do_ambiente()),
-            sandboxes: Arc::new(crate::sandboxes_api::Sandboxes::do_ambiente(
-                &crate::bots_api::ambiente,
-            )),
-            rastreios,
-            empresas: crate::empresas_api::padrao(),
-            documentos,
-            canais: Arc::new(crate::canais_api::Canais::com_nativos(
-                crate::canais_nativos::Nativos::do_ambiente(),
-            )),
-            fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
-                crate::fluxos_api::pasta_do_ambiente(),
-            )),
             cfg,
             cliente,
             precos: Arc::new(precos),
@@ -496,20 +511,49 @@ impl ExecucoesState {
             arquivos: crate::files_api::FilesState::do_ambiente(),
             execucoes: Arc::new(DashMap::new()),
             banco: None,
-            caixa: None,
-            assinatura_ligada: crate::approvals_api::assinatura_ligada(),
-            avaliacoes: std::env::var("ZYLOS_AVALIACOES_DIR")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .map(std::path::PathBuf::from)
-                .unwrap_or_else(|| {
-                    zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("avaliacoes")
-                }),
             otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
                 .map(Arc::new),
-            memoria_grafo: None,
-            personalities: None,
             event_bus: None,
+            seguranca: Seguranca {
+                segredos,
+                livro: None,
+                cofres,
+                tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
+                cotas: Arc::new(crate::cotas::Cotas::do_ambiente(&crate::bots_api::ambiente)),
+                auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
+                recibos: Arc::new(chave_recibos_do_ambiente()),
+                assinatura_ligada: crate::approvals_api::assinatura_ligada(),
+                caixa: None,
+                vinculos: Arc::new(crate::vinculos::Vinculos::do_ambiente()),
+            },
+            areas: Areas {
+                rastreios,
+                fluxos: Arc::new(crate::fluxos_api::Fluxos::novo(
+                    crate::fluxos_api::pasta_do_ambiente(),
+                )),
+                empresas: crate::empresas_api::padrao(),
+                documentos,
+                canais: Arc::new(crate::canais_api::Canais::com_nativos(
+                    crate::canais_nativos::Nativos::do_ambiente(),
+                )),
+                sandboxes: Arc::new(crate::sandboxes_api::Sandboxes::do_ambiente(
+                    &crate::bots_api::ambiente,
+                )),
+                soar: Arc::new(crate::soar_api::Incidentes::do_ambiente()),
+                mcp_sessoes: Default::default(),
+                avaliacoes: std::env::var("ZYLOS_AVALIACOES_DIR")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(std::path::PathBuf::from)
+                    .unwrap_or_else(|| {
+                        zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("avaliacoes")
+                    }),
+            },
+            memoria: Memoria {
+                evolucao: None,
+                memoria_grafo: None,
+                personalities: None,
+            },
         }
     }
 
@@ -526,8 +570,8 @@ impl ExecucoesState {
         grafo: Arc<zylos_memory_system::ContextGraph>,
         personalities: Arc<crate::personalities_api::PersonalitiesHandleInner>,
     ) -> Self {
-        self.memoria_grafo = Some(grafo);
-        self.personalities = Some(personalities);
+        self.memoria.memoria_grafo = Some(grafo);
+        self.memoria.personalities = Some(personalities);
         self
     }
 
@@ -535,21 +579,21 @@ impl ExecucoesState {
     /// Precisa de um runtime do tokio ativo.
     /// Liga o livro de evidências; os valores do cofre passam a ser barrados pelo egress.
     pub fn com_livro(mut self, livro: Arc<crate::livro::LivroGateway>) -> Self {
-        let mut s = (*self.segredos).clone();
+        let mut s = (*self.seguranca.segredos).clone();
         s.juntar(&livro.segredos_do_cofre);
-        self.segredos = Arc::new(s);
-        self.livro = Some(livro);
+        self.seguranca.segredos = Arc::new(s);
+        self.seguranca.livro = Some(livro);
         self
     }
 
     /// Liga a evolução (F33).
     pub fn com_evolucao(mut self, e: Option<Arc<crate::evolucao_api::EvolucaoGateway>>) -> Self {
-        self.evolucao = e;
+        self.memoria.evolucao = e;
         self
     }
 
     pub fn com_caixa(mut self, p: Arc<crate::caixa_aprovacoes::Ponte>) -> Self {
-        self.caixa = Some(p.clone());
+        self.seguranca.caixa = Some(p.clone());
         if let (Some(mut rx), Ok(h)) = (p.receber(), tokio::runtime::Handle::try_current()) {
             let st = self.clone();
             h.spawn(async move {
@@ -620,13 +664,13 @@ impl ExecucoesState {
 
     /// Outra pasta de rastreamentos (testes); a rede local fica liberada só se `privados`.
     pub fn com_rastreios(mut self, raiz: impl Into<std::path::PathBuf>, privados: bool) -> Self {
-        self.rastreios = crate::crawl_api::Rastreios::do_gateway(
+        self.areas.rastreios = crate::crawl_api::Rastreios::do_gateway(
             raiz.into(),
             self.cfg.clone(),
             self.cliente.clone(),
             privados,
-            self.cofres.clone(),
-            Some(self.documentos.embeddings()),
+            self.seguranca.cofres.clone(),
+            Some(self.areas.documentos.embeddings()),
         );
         self
     }
@@ -634,66 +678,69 @@ impl ExecucoesState {
     /// Outra pasta de fluxos (testes).
     /// Outra pasta de incidentes do SOAR (testes).
     pub fn com_soar(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
-        self.soar = Arc::new(crate::soar_api::Incidentes::novo(raiz));
+        self.areas.soar = Arc::new(crate::soar_api::Incidentes::novo(raiz));
         self
     }
 
     pub fn com_fluxos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
-        self.fluxos = Arc::new(crate::fluxos_api::Fluxos::novo(raiz));
+        self.areas.fluxos = Arc::new(crate::fluxos_api::Fluxos::novo(raiz));
         self
     }
 
     /// Outra pasta de empresas (testes).
     pub fn com_empresas(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
-        self.empresas = Arc::new(crate::empresas_api::Empresas::nova(raiz));
+        self.areas.empresas = Arc::new(crate::empresas_api::Empresas::nova(raiz));
         self
     }
 
     /// Outra pasta de documentos, com embeddings locais (testes).
     pub fn com_documentos(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
-        self.documentos = Arc::new(crate::documentos_api::Documentos::novo(
+        self.areas.documentos = Arc::new(crate::documentos_api::Documentos::novo(
             raiz,
             Arc::new(zylos_rag::Hash::default()),
         ));
-        self.rastreios
-            .ligar_embeddings(Some(self.documentos.embeddings()));
+        self.areas
+            .rastreios
+            .ligar_embeddings(Some(self.areas.documentos.embeddings()));
         self
     }
 
     pub fn com_avaliacoes(mut self, raiz: impl Into<std::path::PathBuf>) -> Self {
-        self.avaliacoes = raiz.into();
+        self.areas.avaliacoes = raiz.into();
         self
     }
 
     pub fn com_auditoria(mut self, a: Arc<crate::auditoria::Auditoria>) -> Self {
-        self.auditoria = a;
+        self.seguranca.auditoria = a;
         self
     }
 
     pub fn com_cotas(mut self, cotas: crate::cotas::Cotas) -> Self {
-        self.cotas = Arc::new(cotas);
+        self.seguranca.cotas = Arc::new(cotas);
         self
     }
 
     pub fn com_vinculos(mut self, vinculos: Arc<crate::vinculos::Vinculos>) -> Self {
-        self.vinculos = vinculos;
+        self.seguranca.vinculos = vinculos;
         self
     }
 
     pub fn com_tokens(mut self, tokens: Arc<crate::tokens_pessoais::TokensPessoais>) -> Self {
-        self.tokens = tokens;
+        self.seguranca.tokens = tokens;
         self
     }
 
     pub fn com_cofres(mut self, cofres: crate::cofre_tenant::Cofres) -> Self {
-        self.cofres = Arc::new(cofres);
-        self.rastreios.ligar_cofres(self.cofres.clone());
+        self.seguranca.cofres = Arc::new(cofres);
+        self.areas
+            .rastreios
+            .ligar_cofres(self.seguranca.cofres.clone());
         self
     }
 
     /// Troca os canais nativos (Discord, WhatsApp) lidos do ambiente.
     pub fn com_canais_nativos(mut self, n: crate::canais_nativos::Nativos) -> Self {
-        self.canais = Arc::new(crate::canais_api::Canais::com_nativos(n));
+        self.areas.canais = Arc::new(crate::canais_api::Canais::com_nativos(n));
         self
     }
 
@@ -1206,7 +1253,7 @@ impl Observador for ParaCaixa {
         let EventoAgente::AguardandoAprovacao { chamadas } = ev else {
             return;
         };
-        let Some(p) = self.0.caixa.clone() else {
+        let Some(p) = self.0.seguranca.caixa.clone() else {
             return;
         };
         abrir_na_caixa(&self.0, &p, e, chamadas).await;
@@ -1722,7 +1769,7 @@ async fn montar(
     let instancia = format!("/api/v1/bots/{nome}/executar");
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let cofres = st.cofres.clone();
+    let cofres = st.seguranca.cofres.clone();
     let t = tenant.to_string();
     let alvo = escolha.modelo.clone();
     let qualquer_modelo = crate::identidade::eh_tenant_da_instalacao(tenant);
@@ -1963,9 +2010,9 @@ async fn montar(
     let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
-        st.segredos.clone()
+        st.seguranca.segredos.clone()
     } else {
-        let mut s = (*st.segredos).clone();
+        let mut s = (*st.seguranca.segredos).clone();
         for (nome, v) in cofre.iter() {
             s.acrescentar_nomeado(nome, v);
         }
@@ -1974,7 +2021,7 @@ async fn montar(
     let mut governanca =
         zylos_agente::governanca::GovernancaEgress::novo(&pronto.bot.agente.egress, segredos)
             .com_tenant(tenant);
-    if let Some(l) = &st.livro {
+    if let Some(l) = &st.seguranca.livro {
         governanca = governanca.com_livro(l.clone());
     }
     // F37.3: o tipo `modelo` dos ganchos usa o modelo barato (resumo) quando houver.
@@ -2023,7 +2070,7 @@ async fn montar(
         .com_segredos(segredos_da_execucao(tenant, &cofre))
         .com_politica_http(pronto.bot.agente.http.clone())
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
-        .com_recibos(st.recibos.clone())
+        .com_recibos(st.seguranca.recibos.clone())
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
         .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"))
@@ -2039,7 +2086,7 @@ async fn montar(
     agente = agente.com_observador(Arc::new(Espelho(vaga.clone())));
     // F34.12: "bot terminou" para os gatilhos do projeto.
     agente = agente.com_observador(Arc::new(crate::gatilhos_api::ParaGatilhos));
-    if st.caixa.is_some() {
+    if st.seguranca.caixa.is_some() {
         agente = agente.com_observador(Arc::new(ParaCaixa(st.clone())));
     }
     // F37.2: instruções de projeto. As da pasta só com pasta fixa (já aprovada); a do usuário
@@ -2319,7 +2366,7 @@ pub(crate) fn terminadas_recentes(st: &ExecucoesState, limite: usize) -> Vec<Exe
 /// primeiro nível, vai para o revisor da evolução em segundo plano. As que esperam uma
 /// pessoa ficam de fora (voltam a rodar depois).
 async fn revisar_se_terminou(st: &ExecucoesState, fim: &Execucao) {
-    let Some(evo) = st.evolucao.clone() else {
+    let Some(evo) = st.memoria.evolucao.clone() else {
         return;
     };
     // F37.26: conversa temporária não ensina nada à evolução.
@@ -2359,7 +2406,7 @@ pub(crate) async fn cerebro_do_bot(
 ) -> Result<Arc<dyn zylos_agente::Cerebro>, String> {
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let cofres = st.cofres.clone();
+    let cofres = st.seguranca.cofres.clone();
     let t = tenant.to_string();
     let (pronto, cofre) = tokio::task::spawn_blocking(move || {
         let cofre = cofres.valores(&t)?;
@@ -2385,7 +2432,7 @@ pub(crate) async fn alma_do_bot(
 ) -> Result<String, String> {
     let cfg = st.cfg.clone();
     let n = nome.to_string();
-    let cofres = st.cofres.clone();
+    let cofres = st.seguranca.cofres.clone();
     let t = tenant.to_string();
     tokio::task::spawn_blocking(move || {
         let cofre = cofres.valores(&t)?;
@@ -2496,7 +2543,7 @@ pub(crate) fn ferramentas_do_tenant(
     let tinha_documentos = r.nomes().any(|n| n.starts_with("documentos."));
     r.remover_prefixo("documentos.");
     if tinha_documentos {
-        match st.documentos.indice(tenant) {
+        match st.areas.documentos.indice(tenant) {
             Ok(i) => {
                 for f in zylos_ferramentas::documentos::ferramentas(i) {
                     if let Err(e) = r.registrar_arc(f) {
@@ -2671,7 +2718,7 @@ pub(crate) fn cerebros_do_bot(
         .and_then(um);
     // F35.7: segredos do operador e valores do cofre (e chaves, CPF, cartão...) nunca vão ao
     // provedor; o modelo vê marcas como [[SEGREDO_1]] e a resposta volta com os valores aqui.
-    let mut segredos = (*st.segredos).clone();
+    let mut segredos = (*st.seguranca.segredos).clone();
     for v in cofre.values() {
         segredos.acrescentar(v);
     }
@@ -2848,11 +2895,11 @@ pub(crate) async fn iniciar_ajustado(
         .clone()
         .unwrap_or_else(|| m.pronto.bot.alma.clone());
     let mut sistema = if m.pronto.bot.agente.memoria_prompt.ativo && !pedido.escolha.temporaria {
-        match &st.memoria_grafo {
+        match &st.memoria.memoria_grafo {
             Some(grafo) => {
                 let fonte = FonteMemoriaGateway {
                     grafo: grafo.clone(),
-                    personalities: st.personalities.clone(),
+                    personalities: st.memoria.personalities.clone(),
                 };
                 zylos_pensar::memoria_prompt::montar(
                     &alma_base,
@@ -2878,7 +2925,12 @@ pub(crate) async fn iniciar_ajustado(
         alma_base.clone()
     };
     // F33: o que a evolução aprendeu com este tenant entra no fim da mensagem de sistema.
-    if let Some(evo) = st.evolucao.as_ref().filter(|_| !pedido.escolha.temporaria) {
+    if let Some(evo) = st
+        .memoria
+        .evolucao
+        .as_ref()
+        .filter(|_| !pedido.escolha.temporaria)
+    {
         if let Some(t) = crate::evolucao_api::trecho_de_memoria(evo, &pedido.quem.tenant) {
             sistema.push_str(&t);
         }
@@ -3035,10 +3087,15 @@ pub(crate) async fn iniciar_ajustado(
         }
     }
     // F16 16.7: confere a cota do tenant e põe a execução no mapa sem outra passar no meio.
-    let _vez = st.cotas.trava.lock().unwrap_or_else(|e| e.into_inner());
+    let _vez = st
+        .seguranca
+        .cotas
+        .trava
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let uso = crate::cotas::uso(st, &execucao.tenant);
     match crate::cotas::conferir(
-        st.cotas.da(&execucao.tenant),
+        st.seguranca.cotas.da(&execucao.tenant),
         uso,
         execucao.pai_id.is_some(),
     ) {
@@ -3172,7 +3229,8 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
             }
             Ok(m) => {
                 // Esperando aprovação ou resposta: fica parada até alguém decidir.
-                if let (Some(p), EstadoExecucao::AguardandoAprovacao) = (st.caixa.clone(), e.estado)
+                if let (Some(p), EstadoExecucao::AguardandoAprovacao) =
+                    (st.seguranca.caixa.clone(), e.estado)
                 {
                     if !p.religar(&e.id).await {
                         let chamadas = e.pendentes.clone();
@@ -3669,6 +3727,7 @@ fn colecoes_citadas(
         )));
     }
     let existentes = st
+        .areas
         .documentos
         .indice(tenant)
         .and_then(|i| i.colecoes())
@@ -4178,7 +4237,7 @@ async fn get_memorias(
     Path(nome): Path<String>,
 ) -> Response {
     use zylos_memory_system::origem;
-    let Some(grafo) = &st.memoria_grafo else {
+    let Some(grafo) = &st.memoria.memoria_grafo else {
         return Json(json!({ "memorias": [] })).into_response();
     };
     let owner = match quem.tenant.as_str() {
@@ -4243,7 +4302,11 @@ async fn get_recibos(
         .read()
         .map(|r| r.nomes().map(str::to_string).collect())
         .unwrap_or_default();
-    let rel = zylos_agente::recibos::verificar(&st.recibos, &e, nomes.iter().map(String::as_str));
+    let rel = zylos_agente::recibos::verificar(
+        &st.seguranca.recibos,
+        &e,
+        nomes.iter().map(String::as_str),
+    );
     Json(json!({
         "marcado": rel.marcado(),
         "relatorio": rel,
@@ -4344,7 +4407,7 @@ pub(crate) fn cancelar(st: &ExecucoesState, id: &str) -> Response {
                     tokio::task::spawn_blocking(move || b.salvar(&e));
                 }
             }
-            if let Some(p) = st.caixa.clone() {
+            if let Some(p) = st.seguranca.caixa.clone() {
                 let i = id.clone();
                 tokio::spawn(async move {
                     p.decidido_na_execucao(&i, false, Some("execução cancelada".into()))
@@ -4491,7 +4554,7 @@ pub(crate) async fn conferir_assinatura(
     id: &str,
     aprovar: bool,
 ) -> Result<(), Box<Response>> {
-    if !aprovar || !st.assinatura_ligada {
+    if !aprovar || !st.seguranca.assinatura_ligada {
         return Ok(());
     }
     let alvo = esperando_na_arvore(st, id).map(|e| e.id);
@@ -4503,7 +4566,7 @@ pub(crate) async fn conferir_assinatura(
     if estado != Some(EstadoExecucao::AguardandoAprovacao) {
         return Ok(());
     }
-    let exige = match &st.caixa {
+    let exige = match &st.seguranca.caixa {
         Some(p) => p.exige_assinatura(id).await,
         None => Some(String::new()),
     };
@@ -4564,7 +4627,7 @@ pub(crate) async fn decidir(
                     )));
                 }
                 let quem = decisao.quem.clone().unwrap_or_else(|| "pedido".into());
-                if let Err(err) = st.cofres.guardar(&tenant, &nome, v.trim(), &quem) {
+                if let Err(err) = st.seguranca.cofres.guardar(&tenant, &nome, v.trim(), &quem) {
                     return Err(Box::new(problema_simples(
                         StatusCode::SERVICE_UNAVAILABLE,
                         "cofre-indisponivel",
@@ -4593,7 +4656,7 @@ pub(crate) async fn decidir(
         }
         Err(_) => return Err(Box::new(nao_encontrada(id))),
     };
-    if let Some(p) = st.caixa.clone() {
+    if let Some(p) = st.seguranca.caixa.clone() {
         let (i, a, m) = (id.to_string(), decisao.aprovar, decisao.motivo.clone());
         tokio::spawn(async move { p.decidido_na_execucao(&i, a, m).await });
     }
@@ -4674,7 +4737,10 @@ mod tests {
         .into_iter()
         .chain(zylos_ferramentas::mobile::ferramentas(Default::default()))
         .chain(zylos_ferramentas::documentos::ferramentas(
-            st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap(),
+            st.areas
+                .documentos
+                .indice(zylos_agente::TENANT_LOCAL)
+                .unwrap(),
         ));
         for f in fs {
             base.registrar_arc(f).unwrap();
@@ -4693,8 +4759,11 @@ mod tests {
         assert_eq!(conta(&acme, "documentos."), conta(&base, "documentos."));
         // E o índice que a acme ganhou é o dela, não o do local.
         assert!(!Arc::ptr_eq(
-            &st.documentos.indice("acme").unwrap(),
-            &st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap()
+            &st.areas.documentos.indice("acme").unwrap(),
+            &st.areas
+                .documentos
+                .indice(zylos_agente::TENANT_LOCAL)
+                .unwrap()
         ));
         assert!(acme.perfil("matematica.calcular").is_some());
     }

@@ -471,7 +471,7 @@ impl Zylos {
 
     /// O egress com o `[egress]` padrão e os segredos do operador e do cofre do tenant.
     async fn governanca(&self) -> GovernancaEgress {
-        let cofres = self.st.cofres.clone();
+        let cofres = self.st.seguranca.cofres.clone();
         let t = self.quem.tenant.clone();
         let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
             .await
@@ -479,16 +479,16 @@ impl Zylos {
             .and_then(Result::ok);
         let segredos = match cofre {
             Some(c) if !c.is_empty() => {
-                let mut s = (*self.st.segredos).clone();
+                let mut s = (*self.st.seguranca.segredos).clone();
                 for v in c.values() {
                     s.acrescentar(v);
                 }
                 Arc::new(s)
             }
-            _ => self.st.segredos.clone(),
+            _ => self.st.seguranca.segredos.clone(),
         };
         let mut g = GovernancaEgress::novo(&Default::default(), segredos);
-        if let Some(l) = &self.st.livro {
+        if let Some(l) = &self.st.seguranca.livro {
             g = g.com_livro(l.clone());
         }
         g
@@ -503,7 +503,7 @@ impl Zylos {
         args: &Value,
         motivos_egress: &[String],
     ) -> Result<String, String> {
-        let Some(ponte) = self.st.caixa.clone() else {
+        let Some(ponte) = self.st.seguranca.caixa.clone() else {
             return Err(format!(
                 "{} pede aprovação e este zylos está sem caixa de aprovações",
                 perfil.nome
@@ -732,6 +732,7 @@ impl Zylos {
                     EstadoExecucao::AguardandoAprovacao => format!(
                         "a execução {id} espera aprovação no zylos{}",
                         self.st
+                            .seguranca
                             .caixa
                             .as_ref()
                             .and_then(|p| p.pedido_de(&id))
@@ -1163,6 +1164,7 @@ impl Zylos {
         let uri = format!("zylos://documentos/{resto}");
         let indice = self
             .st
+            .areas
             .documentos
             .indice(&self.quem.tenant)
             .map_err(ErroMcp::interno)?;
@@ -1402,7 +1404,7 @@ impl Backend for Zylos {
         if !self.pode_ferramentas() {
             return Ok(v);
         }
-        if let Ok(i) = self.st.documentos.indice(&self.quem.tenant) {
+        if let Ok(i) = self.st.areas.documentos.indice(&self.quem.tenant) {
             for c in i.colecoes().unwrap_or_default() {
                 v.push(Recurso {
                     uri: format!("zylos://documentos/{}", codificar(&c.nome)),
@@ -1622,7 +1624,7 @@ async fn delete_mcp(
     let Some(id) = cab.get("mcp-session-id").and_then(|v| v.to_str().ok()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    if st.mcp_sessoes.encerrar(id, &quem.dono) {
+    if st.areas.mcp_sessoes.encerrar(id, &quem.dono) {
         StatusCode::NO_CONTENT.into_response()
     } else {
         StatusCode::NOT_FOUND.into_response()
@@ -1682,7 +1684,7 @@ async fn post_mcp(
     });
     match nucleo::tipo(&msg) {
         nucleo::Tipo::Pedido if msg["method"] == "initialize" => {
-            let sessao = st.mcp_sessoes.criar(&quem.dono);
+            let sessao = st.areas.mcp_sessoes.criar(&quem.dono);
             let (tx, _rx) = mpsc::unbounded_channel();
             let r =
                 nucleo::tratar(backend.as_ref(), &sessao, msg, tx, CancellationToken::new()).await;
@@ -1691,7 +1693,7 @@ async fn post_mcp(
         tipo => {
             // Sessão desconhecida: 404 manda o cliente começar de novo (especificação).
             let sessao = match &id_sessao {
-                Some(id) => match st.mcp_sessoes.pegar(id, &quem.dono) {
+                Some(id) => match st.areas.mcp_sessoes.pegar(id, &quem.dono) {
                     Some(s) => s,
                     None => {
                         return erro_http(

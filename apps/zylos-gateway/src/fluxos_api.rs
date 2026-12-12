@@ -510,7 +510,7 @@ where
         t.minute()
     );
     let mut disparados = vec![];
-    for fl in st.fluxos.todos_os_tenants() {
+    for fl in st.areas.fluxos.todos_os_tenants() {
         disparados.extend(disparar_agenda_de(st, &fl, &t, &minuto));
     }
     disparados
@@ -631,7 +631,7 @@ fn com_extras(fl: &Fluxos, f: &Fluxo) -> Value {
 }
 
 async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let l: Vec<Value> = fl.listar().iter().map(zylos_fluxos::resumo).collect();
     Json(json!({"fluxos": l})).into_response()
 }
@@ -678,7 +678,7 @@ async fn post_fluxo(
     quem: Identidade,
     Json(corpo): Json<Value>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let f = match ler_fluxo(corpo) {
         Ok(f) => f,
         Err(r) => return *r,
@@ -698,7 +698,7 @@ async fn put_fluxo(
     Path(id): Path<String>,
     Json(mut corpo): Json<Value>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if corpo.get("id").is_none() {
         corpo["id"] = json!(id);
     }
@@ -734,7 +734,7 @@ async fn get_fluxo(
     Path(id): Path<String>,
     Query(q): Query<QualVersao>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     match fl.ler(&id, q.versao) {
         Some(f) => Json(com_extras(&fl, &f)).into_response(),
         None => nao_achou(&id),
@@ -746,7 +746,7 @@ async fn delete_fluxo(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if let Err(r) = pode_mexer(&fl, &quem, &id) {
         return r;
     }
@@ -762,7 +762,7 @@ async fn get_versoes(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let ns = fl.numeros(&id);
     if ns.is_empty() {
         return nao_achou(&id);
@@ -796,7 +796,7 @@ async fn get_exportar(
     Path(id): Path<String>,
     Query(q): Query<Formato>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let Some(mut f) = fl.ler(&id, q.versao) else {
         return nao_achou(&id);
     };
@@ -857,7 +857,7 @@ async fn post_importar(
     quem: Identidade,
     Json(p): Json<PedidoImportar>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let erro = |m: String| {
         invalido(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1037,7 +1037,7 @@ async fn post_executar(
     Path(id): Path<String>,
     corpo: Option<Json<PedidoExecutar>>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let p = corpo.map(|c| c.0).unwrap_or_default();
     let Some(f) = fl.ler(&id, p.versao) else {
         return nao_achou(&id);
@@ -1062,7 +1062,7 @@ async fn post_gatilho(
     Query(q): Query<Esperar>,
     corpo: Option<Json<Value>>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let f = fl.ler(&id, None).filter(|f| f.webhook);
     let certo = fl.segredo(&id);
     let (Some(f), Some(certo)) = (f, certo) else {
@@ -1086,7 +1086,7 @@ async fn get_execucoes(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if fl.ler(&id, None).is_none() {
         return nao_achou(&id);
     }
@@ -1119,7 +1119,7 @@ async fn get_execucao(
     quem: Identidade,
     Path((id, eid)): Path<(String, String)>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     match fl.execucao(&id, &eid) {
         Some(mut e) => {
             let vivo = fl
@@ -1141,7 +1141,7 @@ async fn post_cancelar(
     quem: Identidade,
     Path((id, eid)): Path<(String, String)>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if fl.execucao(&id, &eid).is_none() {
         return execucao_inexistente(&eid);
     }
@@ -1169,7 +1169,7 @@ async fn post_continuar(
     Path((id, eid)): Path<(String, String)>,
     corpo: Option<Json<Value>>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     if fl.execucao(&id, &eid).is_none() {
         return execucao_inexistente(&eid);
     }
@@ -1210,7 +1210,7 @@ async fn get_api(
     Path(id): Path<String>,
     Query(q): Query<Formato>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let Some(f) = fl.ler(&id, None) else {
         return nao_achou(&id);
     };
@@ -1326,7 +1326,7 @@ async fn get_eventos(
     quem: Identidade,
     Path((id, eid)): Path<(String, String)>,
 ) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let rx = fl.ativos.get(&eid).map(|a| a.eventos.subscribe());
     let Some(e) = fl.execucao(&id, &eid) else {
         return execucao_inexistente(&eid);

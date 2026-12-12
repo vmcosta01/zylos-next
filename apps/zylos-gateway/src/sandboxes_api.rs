@@ -67,7 +67,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 
 /// Apaga os vencidos a cada 30 s e as sobras de um gateway anterior na partida.
 pub fn ligar(st: &ExecucoesState) {
-    let Some(g) = st.sandboxes.gerente.clone() else {
+    let Some(g) = st.areas.sandboxes.gerente.clone() else {
         return;
     };
     tokio::spawn(async move {
@@ -100,7 +100,7 @@ fn erro(e: ErroSandbox) -> Response {
 
 #[allow(clippy::result_large_err)]
 fn gerente(st: &ExecucoesState) -> Result<Arc<Gerente>, Response> {
-    st.sandboxes.gerente.clone().ok_or_else(|| {
+    st.areas.sandboxes.gerente.clone().ok_or_else(|| {
         problema_simples(
             StatusCode::SERVICE_UNAVAILABLE,
             "sandbox-desligada",
@@ -140,7 +140,7 @@ async fn post_criar(
 ) -> Response {
     tentar!(pode_mexer(&quem));
     let g = tentar!(gerente(&st));
-    let max = st.cotas.da(&quem.tenant).max_sandboxes;
+    let max = st.seguranca.cotas.da(&quem.tenant).max_sandboxes;
     match g.criar(&quem.tenant, &quem.dono, p, max).await {
         Ok(i) => (StatusCode::CREATED, Json(i)).into_response(),
         Err(e) => erro(e),

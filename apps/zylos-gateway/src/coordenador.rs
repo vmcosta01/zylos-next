@@ -83,11 +83,12 @@ pub struct Coordenacao {
 /// Troca o GitHub que o relógio consulta (testes apontam para um servidor falso). Só vale
 /// antes da primeira consulta.
 pub fn usar_github(st: &ExecucoesState, op: OpcoesGithub) {
-    let _ = st.empresas.coordenacao.github.set(op);
+    let _ = st.areas.empresas.coordenacao.github.set(op);
 }
 
 fn github(st: &ExecucoesState) -> &OpcoesGithub {
-    st.empresas
+    st.areas
+        .empresas
         .coordenacao
         .github
         .get_or_init(|| OpcoesGithub::do_ambiente(&|k| std::env::var(k).ok()))
@@ -108,7 +109,7 @@ impl Marca {
         lista: fn(&Coordenacao) -> &DashMap<String, ()>,
         chave: String,
     ) -> Option<Self> {
-        if lista(&st.empresas.coordenacao)
+        if lista(&st.areas.empresas.coordenacao)
             .insert(chave.clone(), ())
             .is_some()
         {
@@ -124,7 +125,7 @@ impl Marca {
 
 impl Drop for Marca {
     fn drop(&mut self) {
-        (self.lista)(&self.st.empresas.coordenacao).remove(&self.chave);
+        (self.lista)(&self.st.areas.empresas.coordenacao).remove(&self.chave);
     }
 }
 
@@ -193,7 +194,7 @@ impl Projeto {
     }
 
     fn loja(&self) -> Loja {
-        self.st.empresas.do_tenant(&self.quem.tenant)
+        self.st.areas.empresas.do_tenant(&self.quem.tenant)
     }
 
     fn postar(
@@ -221,14 +222,21 @@ impl Projeto {
 
 /// Manda um evento a quem está no SSE do projeto (ninguém ouvindo = nada acontece).
 pub(crate) fn publicar(st: &ExecucoesState, tenant: &str, nome: &str, tipo: &str, dados: Value) {
-    if let Some(tx) = st.empresas.coordenacao.eventos.get(&chave(tenant, nome)) {
+    if let Some(tx) = st
+        .areas
+        .empresas
+        .coordenacao
+        .eventos
+        .get(&chave(tenant, nome))
+    {
         let _ = tx.send(json!({"tipo": tipo, "dados": dados}));
     }
 }
 
 /// Começa a ouvir os eventos do projeto.
 pub(crate) fn assinar(st: &ExecucoesState, tenant: &str, nome: &str) -> broadcast::Receiver<Value> {
-    st.empresas
+    st.areas
+        .empresas
         .coordenacao
         .eventos
         .entry(chave(tenant, nome))
@@ -246,7 +254,7 @@ pub(crate) fn postar(
     tarefa: Option<u64>,
     cartao: Option<u64>,
 ) -> Result<Mensagem, String> {
-    let loja = st.empresas.do_tenant(tenant);
+    let loja = st.areas.empresas.do_tenant(tenant);
     let m = loja.postar(nome, autor, texto, tarefa, cartao)?;
     publicar(st, tenant, nome, "mensagem", json!(m));
     Ok(m)
@@ -262,7 +270,7 @@ pub(crate) fn postar_com_anexos(
     tarefa: Option<u64>,
     anexos: Vec<String>,
 ) -> Result<Mensagem, String> {
-    let loja = st.empresas.do_tenant(tenant);
+    let loja = st.areas.empresas.do_tenant(tenant);
     let m = loja.postar_com_anexos(nome, autor, texto, tarefa, anexos)?;
     publicar(st, tenant, nome, "mensagem", json!(m));
     Ok(m)
@@ -278,7 +286,7 @@ pub(crate) fn reagir(
     autor: Autor,
     tirar: bool,
 ) -> Result<Mensagem, String> {
-    let loja = st.empresas.do_tenant(tenant);
+    let loja = st.areas.empresas.do_tenant(tenant);
     let m = loja.reagir(nome, id, emoji, autor, tirar)?;
     publicar(st, tenant, nome, "mensagem", json!(m));
     Ok(m)
@@ -294,7 +302,7 @@ pub(crate) fn editar(
     texto: &str,
     nota: &str,
 ) -> Result<Mensagem, String> {
-    let loja = st.empresas.do_tenant(tenant);
+    let loja = st.areas.empresas.do_tenant(tenant);
     let m = loja.editar(nome, id, autor, texto, nota)?;
     publicar(st, tenant, nome, "mensagem", json!(m));
     Ok(m)
@@ -305,8 +313,8 @@ pub(crate) fn editar(
 async fn tirar_recebi(p: &Projeto) {
     let recebi = zylos_empresa::projeto::RECEBI;
     let ids: Vec<u64> = {
-        let _g = p.st.empresas.trava.lock().await;
-        let loja = p.st.empresas.do_tenant(&p.quem.tenant);
+        let _g = p.st.areas.empresas.trava.lock().await;
+        let loja = p.st.areas.empresas.do_tenant(&p.quem.tenant);
         loja.chat(&p.nome, Some(None))
             .into_iter()
             .filter(|m| {
@@ -368,7 +376,7 @@ fn acordar_com(
     if tokio::runtime::Handle::try_current().is_err() {
         return Err("sem runtime".into());
     }
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(nome) else {
         return Err(format!("o projeto {nome} não existe"));
     };
@@ -380,6 +388,7 @@ fn acordar_com(
         return Err(format!("o bot {} do coordenador não existe", chefe.bot));
     }
     let fila = st
+        .areas
         .empresas
         .coordenacao
         .filas
@@ -446,7 +455,7 @@ fn vistas(st: &ExecucoesState, loja: &Loja, nome: &str) -> Vec<ConversaVista> {
 /// Os projetos de quem pede que têm algo esperando a pessoa (conversas que precisam dela ou
 /// cartões abertos), para a bandeja do desktop.
 pub(crate) fn projetos_esperando(st: &ExecucoesState, quem: &Identidade) -> Vec<Value> {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     loja.listar()
         .into_iter()
         .filter_map(|e| {
@@ -495,7 +504,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         return Err("o projeto não tem chefe geral".into());
     };
     let resta = {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         e.pode_gastar(&loja.gastos(&p.nome), &chefe.id, &mes())
     };
     let resta = match resta {
@@ -576,7 +585,7 @@ async fn lancar_gasto(p: &Projeto, cargo: &str, usd: f64, tarefa: Option<u64>) {
         return;
     }
     let loja = p.loja();
-    let _g = p.st.empresas.trava.lock().await;
+    let _g = p.st.areas.empresas.trava.lock().await;
     let mut g = loja.gastos(&p.nome);
     g.lancar(&mes(), cargo, usd, tarefa);
     if let Err(m) = loja.gravar_gastos(&p.nome, &g) {
@@ -618,7 +627,7 @@ pub(crate) async fn abrir_conversa(
             .ok_or("o projeto não tem cargos")?,
     };
     let (t, pedido, bot, resta) = {
-        let _g = p.st.empresas.trava.lock().await;
+        let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
         let resta = e.pode_gastar(&loja.gastos(&p.nome), &cargo, &mes())?;
         let id = q.adicionar(
@@ -688,7 +697,7 @@ pub(crate) async fn retomar_com_mensagem(
         .ler(&p.nome)
         .ok_or_else(|| format!("não há o projeto {}", p.nome))?;
     let (bot, historico, resta) = {
-        let _g = p.st.empresas.trava.lock().await;
+        let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
         let t = q
             .tarefa(id)
@@ -802,7 +811,7 @@ impl Religada {
 /// novo e devolve as ferramentas e a cópia git da conversa. Sem isso, a conversa voltaria
 /// do reinício sem as ferramentas de projeto, fora da cópia e sem vigia.
 pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
-    let loja = st.empresas.do_tenant(&e.tenant);
+    let loja = st.areas.empresas.do_tenant(&e.tenant);
     loja.listar().into_iter().find_map(|emp| {
         let t = loja
             .quadro(&emp.nome)
@@ -815,7 +824,8 @@ pub(crate) fn religar(st: &ExecucoesState, e: &Execucao) -> Option<Religada> {
             papeis: vec![crate::identidade::Papel::Operador],
         };
         let p = Projeto::novo(st, &quem, &emp.nome);
-        st.empresas
+        st.areas
+            .empresas
             .coordenacao
             .conversas
             .insert(e.id.clone(), (p.clone(), t.id));
@@ -885,7 +895,7 @@ async fn copia_da_conversa(
         }
         Some(Ok(w)) => {
             {
-                let _g = p.st.empresas.trava.lock().await;
+                let _g = p.st.areas.empresas.trava.lock().await;
                 let mut q = loja.quadro(&p.nome);
                 if let Some(t) = q.tarefa_mut(id) {
                     t.worktree = Some(w.clone());
@@ -906,7 +916,7 @@ async fn copia_da_conversa(
 /// Ao concluir: a cópia git sem nenhuma mudança é apagada (com o ramo); com mudança, fica
 /// para a pessoa revisar ou juntar.
 pub(crate) async fn limpar_copia(st: &ExecucoesState, tenant: &str, nome: &str, id: u64) {
-    let loja = st.empresas.do_tenant(tenant);
+    let loja = st.areas.empresas.do_tenant(tenant);
     let Some(w) = loja
         .quadro(nome)
         .tarefa(id)
@@ -921,7 +931,7 @@ pub(crate) async fn limpar_copia(st: &ExecucoesState, tenant: &str, nome: &str, 
     .await
     .unwrap_or(false);
     if apagou {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(nome);
         if let Some(t) = q.tarefa_mut(id) {
             t.worktree = None;
@@ -957,7 +967,8 @@ pub(crate) async fn voltar_conversa(
         .ok_or_else(|| format!("a conversa #{id} ainda não tem execução"))?;
     let (pasta, _) = copia_da_conversa(p, id).await;
     let novo = uuid::Uuid::new_v4().to_string();
-    p.st.empresas
+    p.st.areas
+        .empresas
         .coordenacao
         .conversas
         .insert(novo.clone(), (p.clone(), id));
@@ -978,7 +989,7 @@ pub(crate) async fn voltar_conversa(
     let (execucao, entrada, _) = match r {
         Ok(x) => x,
         Err(resp) => {
-            p.st.empresas.coordenacao.conversas.remove(&novo);
+            p.st.areas.empresas.coordenacao.conversas.remove(&novo);
             return Err(if resp.status() == axum::http::StatusCode::NOT_FOUND {
                 format!("a conversa #{id} não tem o passo {passo}")
             } else {
@@ -987,7 +998,7 @@ pub(crate) async fn voltar_conversa(
         }
     };
     let t = {
-        let _g = p.st.empresas.trava.lock().await;
+        let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
         q.mudar(id, Situacao::Fazendo);
         if let Some(x) = q.tarefa_mut(id) {
@@ -1061,7 +1072,8 @@ async fn lancar_execucao(
     let (max_passos, max_segundos) = esforco.map(|e| e.limites()).unwrap_or_default();
     // O id vem daqui para a conversa ficar registrada antes do primeiro evento dela.
     let id_execucao = uuid::Uuid::new_v4().to_string();
-    p.st.empresas
+    p.st.areas
+        .empresas
         .coordenacao
         .conversas
         .insert(id_execucao.clone(), (p.clone(), id));
@@ -1093,7 +1105,7 @@ async fn lancar_execucao(
     };
     let r = iniciar_ajustado(&p.st, bot, inicio, ajustes).await;
     let loja = p.loja();
-    let _g = p.st.empresas.trava.lock().await;
+    let _g = p.st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(&p.nome);
     let (t, entrada) = match r {
         Ok((execucao, entrada)) => {
@@ -1104,7 +1116,11 @@ async fn lancar_execucao(
             (q.tarefa(id).cloned(), Some(entrada))
         }
         Err(resp) => {
-            p.st.empresas.coordenacao.conversas.remove(&id_execucao);
+            p.st.areas
+                .empresas
+                .coordenacao
+                .conversas
+                .remove(&id_execucao);
             let m = format!(
                 "a conversa não começou (HTTP {}); confira o bot {bot}",
                 resp.status().as_u16()
@@ -1178,7 +1194,7 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
     tokio::spawn(Box::pin(async move {
         // 42.9: recados "depois" guardados enquanto ela trabalhava voltam agora.
         let recados = {
-            let _g = p.st.empresas.trava.lock().await;
+            let _g = p.st.areas.empresas.trava.lock().await;
             let loja = p.loja();
             let mut q = loja.quadro(&p.nome);
             let r = q
@@ -1222,7 +1238,7 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
             let msg = format!("Revisão por outro modelo:\n{texto}");
             let primeira = texto.lines().next().unwrap_or_default().to_string();
             let alvo = {
-                let _g = p.st.empresas.trava.lock().await;
+                let _g = p.st.areas.empresas.trava.lock().await;
                 p.loja().quadro(&p.nome).tarefa(n).cloned()
             };
             let Some(alvo) = alvo else {
@@ -1343,7 +1359,7 @@ async fn vigiar(p: Arc<Projeto>, id: u64, entrada: Arc<Entrada>) {
 /// `None` se a tarefa sumiu ou já é de outra execução.
 async fn anotar(p: &Projeto, id: u64, e: &zylos_agente::Execucao) -> Option<Tarefa> {
     let loja = p.loja();
-    let _g = p.st.empresas.trava.lock().await;
+    let _g = p.st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(&p.nome);
     let t = q.tarefa_mut(id)?;
     if t.execucao_id.as_deref() != Some(e.id.as_str()) {
@@ -1416,7 +1432,7 @@ async fn guardar_aviso(
         texto: frase.to_string(),
     };
     let loja = p.loja();
-    let _g = p.st.empresas.trava.lock().await;
+    let _g = p.st.areas.empresas.trava.lock().await;
     let mut f = loja.avisos(&p.nome);
     match f.chegou(aviso, fora) {
         // Presente: o aviso sai agora pelo SSE.
@@ -1457,7 +1473,7 @@ fn checkins_ligados() -> bool {
 /// está fora. Devolve quantas coisas disparou.
 pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) -> usize {
     let mut n = 0;
-    for (tenant, loja) in st.empresas.todos_os_tenants() {
+    for (tenant, loja) in st.areas.empresas.todos_os_tenants() {
         for e in loja.listar() {
             let quem = Identidade {
                 tenant: tenant.clone(),
@@ -1489,7 +1505,7 @@ pub async fn volta_noturna(
         .filter(|h: &u32| *h < 24)
         .unwrap_or(3);
     let mut n = 0;
-    for (tenant, loja) in st.empresas.todos_os_tenants() {
+    for (tenant, loja) in st.areas.empresas.todos_os_tenants() {
         for e in loja.listar() {
             let novidade = loja.chat(&e.nome, None).last().map(|m| m.em.clone());
             let ultima = loja.ultima_volta_noturna(&e.nome);
@@ -1591,7 +1607,7 @@ fn travadas(
                 })
             });
         let Some(motivo) = motivo_travada(fazendo, execucao, agora, limite) else {
-            st.empresas.coordenacao.travadas.remove(&chave_t);
+            st.areas.empresas.coordenacao.travadas.remove(&chave_t);
             continue;
         };
         // Uma vez por travamento: a marca muda quando a execução anda ou é outra.
@@ -1602,10 +1618,22 @@ fn travadas(
                 .map(|a| a.atualizada_em.to_rfc3339())
                 .unwrap_or_default()
         );
-        if st.empresas.coordenacao.travadas.get(&chave_t).as_deref() == Some(&marca) {
+        if st
+            .areas
+            .empresas
+            .coordenacao
+            .travadas
+            .get(&chave_t)
+            .as_deref()
+            == Some(&marca)
+        {
             continue;
         }
-        st.empresas.coordenacao.travadas.insert(chave_t, marca);
+        st.areas
+            .empresas
+            .coordenacao
+            .travadas
+            .insert(chave_t, marca);
         acordar(
             st,
             quem,
@@ -1773,7 +1801,7 @@ async fn lembretes(
     agora: chrono::DateTime<chrono::Utc>,
 ) -> usize {
     let voltaram: Vec<Tarefa> = {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(nome);
         let ids: Vec<u64> = zylos_empresa::projeto::lembretes_vencidos(&q.tarefas, agora)
             .iter()
@@ -1823,6 +1851,7 @@ async fn despertares(
         let chave = format!("{}\u{1f}{}", chave(tenant, nome), d.id);
         // Um despertar só tem uma volta em andamento por vez.
         if st
+            .areas
             .empresas
             .coordenacao
             .despertando
@@ -1843,7 +1872,7 @@ async fn despertares(
             let r = acordar_e_esperar(&st, &quem, &nome, motivo).await;
             let agora = chrono::Utc::now();
             let desistiu = {
-                let _g = st.empresas.trava.lock().await;
+                let _g = st.areas.empresas.trava.lock().await;
                 let mut ag = loja.agenda(&nome);
                 let desistiu = match &r {
                     Ok(()) => {
@@ -1862,7 +1891,7 @@ async fn despertares(
                     .map(|x| (x.tentativas, x.quando.clone()));
                 (desistiu, proxima)
             };
-            st.empresas.coordenacao.despertando.remove(&chave);
+            st.areas.empresas.coordenacao.despertando.remove(&chave);
             let p = Projeto::novo(&st, &quem, &nome);
             match (r, desistiu) {
                 (Ok(()), _) => {}
@@ -1909,7 +1938,7 @@ async fn aviso_do_projeto(
         texto: texto.to_string(),
     };
     let loja = p.loja();
-    let _g = p.st.empresas.trava.lock().await;
+    let _g = p.st.areas.empresas.trava.lock().await;
     let mut f = loja.avisos(&p.nome);
     match f.chegou(aviso, fora) {
         Some(a) => publicar(&p.st, &p.quem.tenant, &p.nome, "aviso", json!(a)),
@@ -1937,7 +1966,7 @@ async fn checkins(
     let id = chave(&quem.tenant, nome);
 
     let (estado, ultimo_original) = {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         let mut estado = loja.estado_checkins(nome);
         if estado.primeiro_visto.is_none() {
             estado.primeiro_visto = Some(agora);
@@ -1953,12 +1982,16 @@ async fn checkins(
             }
         }
 
-        if let Some(antes) = st.empresas.coordenacao.checkins_olhados.get(&id) {
+        if let Some(antes) = st.areas.empresas.coordenacao.checkins_olhados.get(&id) {
             if agora >= *antes && agora - *antes < chrono::Duration::minutes(10) {
                 return 0;
             }
         }
-        st.empresas.coordenacao.checkins_olhados.insert(id, agora);
+        st.areas
+            .empresas
+            .coordenacao
+            .checkins_olhados
+            .insert(id, agora);
         let ultimo_original = estado.ultimo;
         (estado, ultimo_original)
     };
@@ -1971,7 +2004,7 @@ async fn checkins(
     let texto_pendente = checkins::texto(nome, &decisao, &situacao);
 
     let texto_msg = if texto_pendente.is_some() {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         let estado_atual = loja.estado_checkins(nome);
         if estado_atual.ultimo != ultimo_original {
             None
@@ -2021,7 +2054,7 @@ async fn resumo_de_fora(
         return;
     }
     let r = {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         let mut f = loja.avisos(nome);
         let r = f.resumo_de_fora(agora, quieto_min());
         if r.is_some() {
@@ -2356,7 +2389,7 @@ async fn conectores(
     st: &ExecucoesState,
     tenant: &str,
 ) -> Vec<(&'static str, &'static str, &'static str, bool)> {
-    let cofres = st.cofres.clone();
+    let cofres = st.seguranca.cofres.clone();
     let t = tenant.to_string();
     let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t).unwrap_or_default())
         .await
@@ -2918,7 +2951,7 @@ impl FerramentaProjeto {
                 let quando = texto_arg(&a, "quando");
                 let motivo = texto_arg(&a, "motivo");
                 let loja = p.loja();
-                let _g = p.st.empresas.trava.lock().await;
+                let _g = p.st.areas.empresas.trava.lock().await;
                 let mut ag = loja.agenda(&p.nome);
                 let id = ag
                     .marcar(quando, motivo, &p.quem.dono, chrono::Utc::now())
@@ -3000,7 +3033,7 @@ impl FerramentaProjeto {
                     ErroFerramenta::ArgumentosInvalidos("o HTML não é UTF-8".into())
                 })?;
                 let art = {
-                    let _g = p.st.empresas.trava.lock().await;
+                    let _g = p.st.areas.empresas.trava.lock().await;
                     p.loja()
                         .publicar_artefato(&p.nome, &slug, &titulo, self.de, &html)
                         .map_err(ErroFerramenta::ArgumentosInvalidos)?
@@ -3043,7 +3076,7 @@ impl FerramentaProjeto {
                 let bytes = self.conteudo_ou_arquivo(p, &a).await?;
                 let texto_msg = a.get("texto").and_then(|v| v.as_str()).unwrap_or("");
                 let ja_havia = {
-                    let _g = p.st.empresas.trava.lock().await;
+                    let _g = p.st.areas.empresas.trava.lock().await;
                     let loja = p.loja();
                     let ja_havia = loja.arquivo_da_biblioteca(&p.nome, &nome).is_some();
                     loja.guardar_na_biblioteca(&p.nome, &nome, &bytes)
@@ -3092,7 +3125,7 @@ impl FerramentaProjeto {
                 let autor = self
                     .de
                     .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
-                let _g = p.st.empresas.trava.lock().await;
+                let _g = p.st.areas.empresas.trava.lock().await;
                 reagir(&p.st, &p.quem.tenant, &p.nome, id, emoji, autor, tirar)
                     .map_err(ErroFerramenta::falhou)
                     .map(|_| {
@@ -3118,7 +3151,7 @@ impl FerramentaProjeto {
                 let autor = self
                     .de
                     .map_or(Autor::Coordenador, |t| Autor::Conversa { tarefa: t });
-                let _g = p.st.empresas.trava.lock().await;
+                let _g = p.st.areas.empresas.trava.lock().await;
                 editar(&p.st, &p.quem.tenant, &p.nome, id, &autor, texto, nota)
                     .map_err(ErroFerramenta::falhou)
                     .map(|_| Saida::texto("Mensagem corrigida."))
@@ -3214,7 +3247,7 @@ impl FerramentaProjeto {
                 .await
                 .map_err(ErroFerramenta::falhou)?;
                 {
-                    let _g = p.st.empresas.trava.lock().await;
+                    let _g = p.st.areas.empresas.trava.lock().await;
                     let mut v = loja.propostas_memoria(&p.nome);
                     v.push(zylos_empresa::projeto::PropostaMemoria {
                         cartao: id,
@@ -3417,7 +3450,7 @@ pub(crate) async fn renomear_conversa(
     }
     let loja = p.loja();
     let t = {
-        let _g = p.st.empresas.trava.lock().await;
+        let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
         let t = q
             .tarefa_mut(id)
@@ -3470,7 +3503,7 @@ async fn mudar_situacao(
 ) -> Result<Tarefa, String> {
     let loja = p.loja();
     let t = {
-        let _g = p.st.empresas.trava.lock().await;
+        let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
         let t = q
             .tarefa_mut(id)
@@ -3489,7 +3522,7 @@ pub(crate) async fn abrir_cartao(p: &Projeto, c: CartaoNovo) -> Result<u64, Stri
     let loja = p.loja();
     let tarefa = c.tarefa;
     let (id, cartao) = {
-        let _g = p.st.empresas.trava.lock().await;
+        let _g = p.st.areas.empresas.trava.lock().await;
         if let Some(t) = tarefa {
             if loja.quadro(&p.nome).tarefa(t).is_none() {
                 return Err(format!("não há a conversa {t}"));
@@ -3530,7 +3563,7 @@ pub(crate) fn cartao_aberto(
     }
     let (st, quem, nome, c) = (st.clone(), quem.clone(), nome.to_string(), c.clone());
     tokio::spawn(async move {
-        if let Some(p) = st.caixa.clone() {
+        if let Some(p) = st.seguranca.caixa.clone() {
             let bot = format!("projeto {nome}");
             if let Err(e) = p
                 .abrir_cartao(&quem.tenant, &quem.dono, &nome, &bot, &c)
@@ -3569,6 +3602,7 @@ impl Observador for ParaProjeto {
         if let EventoAgente::ChamadaFerramenta { chamada, .. } = ev {
             if let Some((p, tarefa)) = self
                 .0
+                .areas
                 .empresas
                 .coordenacao
                 .conversas
@@ -3635,6 +3669,7 @@ impl Observador for ParaProjeto {
         };
         let Some((p, tarefa)) = self
             .0
+            .areas
             .empresas
             .coordenacao
             .conversas
@@ -3669,6 +3704,7 @@ pub(crate) async fn escolha_para_a_conversa(
         return;
     };
     let Some(tarefa) = st
+        .areas
         .empresas
         .do_tenant(&quem.tenant)
         .quadro(nome)

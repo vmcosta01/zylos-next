@@ -204,7 +204,7 @@ async fn get_auditoria(
         )
             .into_response();
     }
-    let Some(l) = st.auditoria.loja().await else {
+    let Some(l) = st.seguranca.auditoria.loja().await else {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({"error": "auditoria indisponível"})),

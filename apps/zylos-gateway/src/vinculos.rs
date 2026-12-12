@@ -304,7 +304,7 @@ fn erro(status: StatusCode, msg: impl Into<String>) -> Response {
 }
 
 async fn post_codigo(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let quem2 = quem.clone();
     match tokio::task::spawn_blocking(move || v.codigo(&quem2)).await {
         Ok(Ok((codigo, expira_em))) => (
@@ -323,7 +323,7 @@ async fn post_codigo(State(st): State<ExecucoesState>, quem: Identidade) -> Resp
 }
 
 async fn get_vinculos(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let dono = (!quem.papel_amplo()).then(|| quem.dono.clone());
     let tenant = quem.tenant.clone();
     match tokio::task::spawn_blocking(move || v.listar(&tenant, dono.as_deref())).await {
@@ -338,7 +338,7 @@ async fn delete_vinculo(
     quem: Identidade,
     Path((canal, usuario)): Path<(String, String)>,
 ) -> Response {
-    let v = st.vinculos.clone();
+    let v = st.seguranca.vinculos.clone();
     let r = tokio::task::spawn_blocking(move || {
         let Some(atual) = v.de(&canal, &usuario) else {
             return Ok(StatusCode::NOT_FOUND);

@@ -208,7 +208,7 @@ pub fn rotas() -> Router<ExecucoesState> {
 }
 
 async fn get_cotas(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let cota = st.cotas.da(&quem.tenant);
+    let cota = st.seguranca.cotas.da(&quem.tenant);
     Json(json!({
         "tenant": quem.tenant,
         "cota": cota,
@@ -235,8 +235,9 @@ async fn put_cota(
     {
         return ruim("max_custo_diario_usd precisa ser maior que zero (ou fora, para sem cota)");
     }
-    match st.cotas.definir(&tenant, c) {
-        Ok(()) => Json(json!({ "tenant": tenant, "cota": st.cotas.da(&tenant) })).into_response(),
+    match st.seguranca.cotas.definir(&tenant, c) {
+        Ok(()) => Json(json!({ "tenant": tenant, "cota": st.seguranca.cotas.da(&tenant) }))
+            .into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({ "error": e })),
