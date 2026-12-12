@@ -434,8 +434,10 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
     assert_eq!(r.atualizados, vec![5, 8]);
     assert_eq!(*forja.recusas_conflito.lock().unwrap(), 2);
     assert_eq!(r.marcados_prontos, vec![3, 6, 9]);
-    // Lote 1 (1 a 5) verde num teste; lote 2 (6 a 9): vermelho, [6,7] vermelho, [6], [7], [8,9].
-    assert_eq!(r.testes, 6);
+    // Lote 1 (1 a 5) verde num teste. Lote 2 (6 a 9) vermelho com o nome do teste que falhou
+    // (54.12): a nova tentativa só com ele falha de novo, o prefixo [6] já fica vermelho e o
+    // resto [7, 8, 9] passa em cima do lote 1.
+    assert_eq!(r.testes, 5);
     // O 6 recebeu o motivo e o 10 gerou aviso pedindo sim.
     assert!(forja
         .comentarios

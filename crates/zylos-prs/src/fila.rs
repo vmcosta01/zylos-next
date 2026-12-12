@@ -4,6 +4,11 @@
 //! é dividido ao meio e cada metade é testada em cima do que já foi aprovado, até sobrar o PR
 //! que quebra. Esse volta para o autor com o motivo; os outros seguem.
 //!
+//! Trem vermelho com os nomes dos testes que falharam (54.12): primeiro, exatamente uma nova
+//! tentativa só com esses testes. Passou: eram instáveis (vão para o registro) e o lote entra.
+//! Falhou de novo: os mesmos testes rodam em cada prefixo (1º, 1º+2º, ...) e o primeiro prefixo
+//! vermelho aponta o culpado; os anteriores entram e o resto segue sem ele.
+//!
 //! O algoritmo não sabe nada de git: quem monta e testa é a [`Bancada`].
 
 use crate::modelo::Pr;
@@ -15,6 +20,11 @@ pub enum ResultadoTeste {
     Vermelho {
         /// Motivo curto, já sem segredos.
         motivo: String,
+    },
+    /// Vermelho, sabendo quais testes falharam (nomes completos, como o runner mostra).
+    Falharam {
+        motivo: String,
+        testes: Vec<String>,
     },
     /// Um PR do lote não junta com os anteriores e o conflito não é simples.
     Conflito {
@@ -28,6 +38,12 @@ pub trait Bancada {
     /// Monta o master atual, aplica `prefixo` (já aprovado nesta rodada) e depois `lote`, na
     /// ordem, e roda os testes.
     fn testar(&mut self, prefixo: &[Pr], lote: &[Pr]) -> ResultadoTeste;
+
+    /// Igual a [`Bancada::testar`], mas roda só os `testes` dados. Sem suporte, roda tudo.
+    fn testar_so(&mut self, prefixo: &[Pr], lote: &[Pr], testes: &[String]) -> ResultadoTeste {
+        let _ = testes;
+        self.testar(prefixo, lote)
+    }
 }
 
 /// O que a fila decidiu.
@@ -43,6 +59,8 @@ pub struct Saida {
     pub adiados: Vec<Pr>,
     /// Quantos testes a bancada rodou.
     pub testes: u32,
+    /// Testes que falharam e passaram na única nova tentativa (instáveis), sem repetição.
+    pub instaveis: Vec<String>,
 }
 
 /// Opções da fila.
@@ -103,7 +121,11 @@ fn resolver(mut lote: Vec<Pr>, op: Opcoes, bancada: &mut dyn Bancada, s: &mut Sa
                     }
                 }
             }
-            ResultadoTeste::Vermelho { motivo } => {
+            ResultadoTeste::Falharam { testes, .. } if lote.len() > 1 => {
+                trem_vermelho(lote, testes, op, bancada, s);
+                return;
+            }
+            ResultadoTeste::Vermelho { motivo } | ResultadoTeste::Falharam { motivo, .. } => {
                 if lote.len() == 1 {
                     let pr = lote.remove(0);
                     s.culpados.push((pr, motivo));
@@ -116,6 +138,76 @@ fn resolver(mut lote: Vec<Pr>, op: Opcoes, bancada: &mut dyn Bancada, s: &mut Sa
             }
         }
     }
+}
+
+/// Conta um teste no orçamento; `false` quando ele já acabou.
+fn gastar(op: Opcoes, s: &mut Saida) -> bool {
+    if s.testes >= op.max_testes {
+        return false;
+    }
+    s.testes += 1;
+    true
+}
+
+/// 54.12: o lote ficou vermelho e a bancada disse quais testes falharam.
+fn trem_vermelho(
+    mut lote: Vec<Pr>,
+    falhos: Vec<String>,
+    op: Opcoes,
+    bancada: &mut dyn Bancada,
+    s: &mut Saida,
+) {
+    // Exatamente uma nova tentativa, só com os testes que falharam.
+    if !gastar(op, s) {
+        s.adiados.extend(lote);
+        return;
+    }
+    let motivo = match bancada.testar_so(&s.aprovados, &lote, &falhos) {
+        ResultadoTeste::Verde => {
+            for t in falhos {
+                if !s.instaveis.contains(&t) {
+                    s.instaveis.push(t);
+                }
+            }
+            s.aprovados.extend(lote);
+            return;
+        }
+        ResultadoTeste::Falharam { motivo, .. } => motivo,
+        // Sem os nomes (ou montagem diferente da primeira vez): volta para a divisão ao meio.
+        ResultadoTeste::Vermelho { .. } | ResultadoTeste::Conflito { .. } => {
+            let direita = lote.split_off(lote.len() / 2);
+            resolver(lote, op, bancada, s);
+            resolver(direita, op, bancada, s);
+            return;
+        }
+    };
+    // Falhou duas vezes: procura o primeiro prefixo vermelho.
+    for k in 1..lote.len() {
+        if !gastar(op, s) {
+            s.adiados.extend(lote);
+            return;
+        }
+        match bancada.testar_so(&s.aprovados, &lote[..k], &falhos) {
+            ResultadoTeste::Verde => {}
+            ResultadoTeste::Falharam { motivo: m, .. } | ResultadoTeste::Vermelho { motivo: m } => {
+                let resto = lote.split_off(k);
+                let culpado = lote.pop().expect("k >= 1");
+                s.aprovados.extend(lote);
+                s.culpados.push((culpado, m));
+                resolver(resto, op, bancada, s);
+                return;
+            }
+            // O prefixo já juntou no lote inteiro: conflito aqui é estranho; não arrisca.
+            ResultadoTeste::Conflito { .. } => {
+                s.adiados.extend(lote);
+                return;
+            }
+        }
+    }
+    // Todos os prefixos sem o último passaram: o último é o culpado.
+    let culpado = lote.pop().expect("lote com mais de um PR");
+    s.aprovados.extend(lote);
+    s.culpados.push((culpado, motivo));
 }
 
 #[cfg(test)]
@@ -143,6 +235,12 @@ mod tests {
         quebrados: HashSet<u64>,
         conflitantes: HashSet<u64>,
         chamadas: Vec<Vec<u64>>,
+        /// PR → teste que ele quebra (a bancada devolve os nomes).
+        quebra_teste: Vec<(u64, &'static str)>,
+        /// Teste instável: falha só no primeiro `testar`.
+        instavel: Option<&'static str>,
+        /// Chamadas de `testar_so`: (PRs no candidato, testes pedidos).
+        so: Vec<(Vec<u64>, Vec<String>)>,
     }
 
     impl Bancada for Falsa {
@@ -160,7 +258,42 @@ mod tests {
                     motivo: format!("teste falhou por causa do {n}"),
                 };
             }
-            ResultadoTeste::Verde
+            let mut falhos: Vec<String> = self
+                .quebra_teste
+                .iter()
+                .filter(|(n, _)| todos.contains(n))
+                .map(|(_, t)| t.to_string())
+                .collect();
+            if let Some(t) = self.instavel.take() {
+                falhos.push(t.into());
+            }
+            if falhos.is_empty() {
+                ResultadoTeste::Verde
+            } else {
+                ResultadoTeste::Falharam {
+                    motivo: format!("falharam: {}", falhos.join(", ")),
+                    testes: falhos,
+                }
+            }
+        }
+
+        fn testar_so(&mut self, prefixo: &[Pr], lote: &[Pr], testes: &[String]) -> ResultadoTeste {
+            let todos: Vec<u64> = prefixo.iter().chain(lote).map(|p| p.numero).collect();
+            self.so.push((todos.clone(), testes.to_vec()));
+            let falhos: Vec<String> = self
+                .quebra_teste
+                .iter()
+                .filter(|(n, t)| todos.contains(n) && testes.iter().any(|x| x == t))
+                .map(|(_, t)| t.to_string())
+                .collect();
+            if falhos.is_empty() {
+                ResultadoTeste::Verde
+            } else {
+                ResultadoTeste::Falharam {
+                    motivo: format!("falharam de novo: {}", falhos.join(", ")),
+                    testes: falhos,
+                }
+            }
         }
     }
 
@@ -169,6 +302,9 @@ mod tests {
             quebrados: quebrados.iter().copied().collect(),
             conflitantes: conflitantes.iter().copied().collect(),
             chamadas: vec![],
+            quebra_teste: vec![],
+            instavel: None,
+            so: vec![],
         }
     }
 
@@ -267,5 +403,84 @@ mod tests {
         );
         assert_eq!(numeros(&s.aprovados), vec![1, 2, 3, 4]);
         assert_eq!(b.chamadas, vec![vec![1, 2], vec![1, 2, 3, 4]]);
+    }
+
+    fn trem() -> Opcoes {
+        Opcoes {
+            tamanho_lote: 5,
+            max_testes: 24,
+        }
+    }
+
+    #[test]
+    fn trem_vermelho_aponta_o_terceiro_e_os_outros_seguem() {
+        let prs: Vec<Pr> = (1..=5).map(pr).collect();
+        let mut b = falsa(&[], &[]);
+        b.quebra_teste = vec![(3, "t_a")];
+        let s = processar(&prs, trem(), &mut b);
+        assert_eq!(s.culpados.len(), 1);
+        assert_eq!(s.culpados[0].0.numero, 3);
+        assert_eq!(numeros(&s.aprovados), vec![1, 2, 4, 5]);
+        assert!(s.instaveis.is_empty());
+        // Lote, nova tentativa, prefixos [1], [1,2], [1,2,3] e o resto [4,5] em cima de [1,2].
+        assert_eq!(s.testes, 6);
+        assert!(b.so.iter().all(|(_, t)| t == &vec!["t_a".to_string()]));
+        assert_eq!(b.so[1].0, vec![1]);
+        assert_eq!(b.so[3].0, vec![1, 2, 3]);
+        assert_eq!(b.chamadas.last().unwrap(), &vec![1, 2, 4, 5]);
+    }
+
+    #[test]
+    fn instavel_ganha_uma_nova_tentativa_e_vai_para_o_registro() {
+        let prs: Vec<Pr> = (1..=3).map(pr).collect();
+        let mut b = falsa(&[], &[]);
+        b.instavel = Some("t_x");
+        let s = processar(&prs, trem(), &mut b);
+        assert_eq!(numeros(&s.aprovados), vec![1, 2, 3]);
+        assert!(s.culpados.is_empty());
+        assert_eq!(s.instaveis, vec!["t_x".to_string()]);
+        assert_eq!(s.testes, 2);
+        assert_eq!(b.so.len(), 1);
+    }
+
+    #[test]
+    fn culpado_e_o_ultimo_sem_testar_o_lote_de_novo() {
+        let prs: Vec<Pr> = (1..=4).map(pr).collect();
+        let mut b = falsa(&[], &[]);
+        b.quebra_teste = vec![(4, "t_z")];
+        let s = processar(&prs, trem(), &mut b);
+        assert_eq!(numeros(&s.aprovados), vec![1, 2, 3]);
+        assert_eq!(s.culpados[0].0.numero, 4);
+        // Lote, nova tentativa e os prefixos [1], [1,2], [1,2,3].
+        assert_eq!(s.testes, 5);
+    }
+
+    #[test]
+    fn dois_culpados_no_trem() {
+        let prs: Vec<Pr> = (1..=5).map(pr).collect();
+        let mut b = falsa(&[], &[]);
+        b.quebra_teste = vec![(2, "t_a"), (4, "t_b")];
+        let s = processar(&prs, trem(), &mut b);
+        assert_eq!(numeros(&s.aprovados), vec![1, 3, 5]);
+        let c: Vec<u64> = s.culpados.iter().map(|x| x.0.numero).collect();
+        assert_eq!(c, vec![2, 4]);
+    }
+
+    #[test]
+    fn trem_vermelho_respeita_o_teto() {
+        let prs: Vec<Pr> = (1..=5).map(pr).collect();
+        let mut b = falsa(&[], &[]);
+        b.quebra_teste = vec![(5, "t_a")];
+        let s = processar(
+            &prs,
+            Opcoes {
+                tamanho_lote: 5,
+                max_testes: 3,
+            },
+            &mut b,
+        );
+        assert_eq!(s.testes, 3);
+        assert!(s.aprovados.is_empty());
+        assert_eq!(numeros(&s.adiados), vec![1, 2, 3, 4, 5]);
     }
 }

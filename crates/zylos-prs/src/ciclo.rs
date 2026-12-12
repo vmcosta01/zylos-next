@@ -228,6 +228,9 @@ pub struct Relatorio {
     /// PRs cujo commit novo só mudou carimbo e herdaram o verde do anterior (54.11).
     #[serde(default)]
     pub verde_reusado: Vec<u64>,
+    /// Testes que falharam e passaram na única nova tentativa desta rodada (54.12).
+    #[serde(default)]
+    pub instaveis: Vec<String>,
 }
 
 impl Relatorio {
@@ -277,6 +280,12 @@ impl Relatorio {
         for (orig, rev) in &self.reversoes {
             l.push(format!(
                 "O master ficou vermelho depois do #{orig}; abri a reversão #{rev}."
+            ));
+        }
+        if !self.instaveis.is_empty() {
+            l.push(format!(
+                "Testes instáveis (falharam e passaram na nova tentativa): {}.",
+                self.instaveis.join(", ")
             ));
         }
         if !self.verde_reusado.is_empty() {
@@ -723,6 +732,11 @@ async fn rodar_dentro(
         &mut *repo,
     );
     r.testes = saida.testes;
+    r.instaveis = saida.instaveis.clone();
+    for t in &saida.instaveis {
+        *estado.instaveis.entry(t.clone()).or_default() += 1;
+    }
+    avisar_pior_instavel(avisos, estado, cfg, agora).await;
     r.adiados = saida.adiados.iter().map(|p| p.numero).collect();
 
     for (pr, motivo) in &saida.culpados {
@@ -894,6 +908,26 @@ async fn zero_run(
         }
     }
     None
+}
+
+/// 54.12: uma vez por dia, avisa o teste mais instável do registro, para alguém corrigir a
+/// causa em vez de contar com a nova tentativa para sempre.
+async fn avisar_pior_instavel(avisos: &dyn Avisos, estado: &mut Estado, cfg: &Config, agora: &str) {
+    let Some((nome, vezes)) = estado
+        .instaveis
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
+        .map(|(n, v)| (n.clone(), *v))
+    else {
+        return;
+    };
+    if estado.avisar_uma_vez(format!("instaveis:{}", dia(agora))) && !cfg.simular {
+        avisos
+            .avisar(&Aviso::texto(format!(
+                "Teste mais instável da fila: {nome} (falhou e passou na nova tentativa {vezes} vez(es)). Vale corrigir a causa: a fila só dá uma nova tentativa."
+            )))
+            .await;
+    }
 }
 
 /// Regra da árvore (54.11): o PR tinha um commit verde e o commit novo, feito em cima dele, só
@@ -1630,5 +1664,74 @@ mod testes_trem {
         f.entre = None;
         let r = rodada(&f, &mut e, &AvisosFalsos::default()).await;
         assert_eq!(r.esperando_ci, vec![1]);
+    }
+
+    struct RepoInstavel(u32);
+    impl Bancada for RepoInstavel {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            self.0 += 1;
+            fila::ResultadoTeste::Falharam {
+                motivo: "t_x falhou".into(),
+                testes: vec!["t_x".into()],
+            }
+        }
+        fn testar_so(&mut self, _p: &[Pr], _l: &[Pr], _t: &[String]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoInstavel {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+    }
+
+    #[tokio::test]
+    async fn instavel_entra_no_registro_e_o_pior_e_avisado_uma_vez_por_dia() {
+        let mut f = base();
+        let mut p2 = pr1("q1");
+        p2.numero = 2;
+        f.prs.push(p2);
+        f.checks
+            .insert("q1".into(), vec![check(6, "Testes", EstadoCheck::Verde)]);
+        f.logs
+            .insert(6, "test result: ok. 4 passed; 0 failed".into());
+        let mut e = com_sim("p1");
+        e.sims.insert(
+            2,
+            Sim {
+                numero: 2,
+                sha: "q1".into(),
+                canal: "cli".into(),
+                quando: String::new(),
+            },
+        );
+        let av = AvisosFalsos::default();
+        let mut repo = RepoInstavel(0);
+        let amb = Ambiente {
+            forja: &f,
+            repo: &mut repo,
+            avisos: &av,
+            investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
+            revisao: None,
+        };
+        let r = rodar(amb, &mut e, &config(), "2026-12-12T03:00:00Z").await;
+        assert_eq!(r.mesclados, vec![1, 2]);
+        assert_eq!(r.instaveis, vec!["t_x".to_string()]);
+        assert_eq!(e.instaveis.get("t_x"), Some(&1));
+        let avisos = av.0.lock().unwrap();
+        assert_eq!(
+            avisos
+                .iter()
+                .filter(|t| t.contains("mais instável"))
+                .count(),
+            1
+        );
     }
 }

@@ -304,7 +304,8 @@ impl GitLocal {
     }
 
     /// Roda o comando de teste na worktree, sem segredos no ambiente e com tempo limite.
-    fn rodar_teste(&self) -> ResultadoTeste {
+    /// `so` não vazio roda só esses testes (filtros depois do `--`, 54.12).
+    fn rodar_teste(&self, so: &[String]) -> ResultadoTeste {
         let Some((prog, args)) = self.comando_teste.split_first() else {
             return ResultadoTeste::Vermelho {
                 motivo: "comando de teste não configurado".into(),
@@ -317,8 +318,14 @@ impl GitLocal {
             use std::os::unix::process::CommandExt;
             c.process_group(0);
         }
-        c.args(args)
-            .current_dir(self.pasta_trabalho())
+        c.args(args);
+        if !so.is_empty() {
+            if !args.iter().any(|a| a == "--") {
+                c.arg("--");
+            }
+            c.args(so);
+        }
+        c.current_dir(self.pasta_trabalho())
             .env_clear()
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
@@ -379,16 +386,22 @@ impl GitLocal {
                 motivo: "ZERO-RUN: o comando de teste passou sem rodar nenhum teste".into(),
             },
             Some(s) if s.success() => ResultadoTeste::Verde,
-            Some(s) => ResultadoTeste::Vermelho {
-                motivo: mascarar(
+            Some(s) => {
+                let motivo = mascarar(
                     &format!(
                         "o teste saiu com {}:\n{}",
                         s.code().map_or("sinal".into(), |c| c.to_string()),
                         cortar_fim(saida.trim(), 1500)
                     ),
                     &self.segredos,
-                ),
-            },
+                );
+                let testes = testes_falhos(&saida);
+                if testes.is_empty() {
+                    ResultadoTeste::Vermelho { motivo }
+                } else {
+                    ResultadoTeste::Falharam { motivo, testes }
+                }
+            }
             None => ResultadoTeste::Vermelho {
                 motivo: format!(
                     "o teste passou do tempo limite de {} min",
@@ -661,6 +674,27 @@ const TETO_TRECHOS: usize = 12000;
 /// linhas); trechos separados ficam divididos por uma linha `...`. Sem marcadores: vazio.
 /// Caminho relativo à raiz do repositório que pode ser gravado: sem `..`, `.`, partes vazias,
 /// `.git` (em qualquer caixa), raiz absoluta ou letra de unidade. Aceita `/` ou `\\`.
+/// Nomes dos testes que falharam na saída do libtest (`test modulo::nome ... FAILED`), sem
+/// repetição e na ordem em que aparecem. Nome estranho (espaço, aspas) fica de fora.
+pub fn testes_falhos(saida: &str) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for l in saida.lines() {
+        let nome = l
+            .trim()
+            .strip_prefix("test ")
+            .and_then(|r| r.strip_suffix(" ... FAILED"));
+        if let Some(n) = nome {
+            let ok = !n.is_empty()
+                && n.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | ':' | '-' | '.'));
+            if ok && !v.iter().any(|x| x == n) {
+                v.push(n.to_string());
+            }
+        }
+    }
+    v
+}
+
 fn caminho_relativo_seguro(caminho: &str) -> bool {
     let c = caminho.replace('\\', "/");
     !c.is_empty()
@@ -746,6 +780,10 @@ fn matar_arvore(pid: u32) {
 
 impl Bancada for GitLocal {
     fn testar(&mut self, prefixo: &[Pr], lote: &[Pr]) -> ResultadoTeste {
+        self.testar_so(prefixo, lote, &[])
+    }
+
+    fn testar_so(&mut self, prefixo: &[Pr], lote: &[Pr], testes: &[String]) -> ResultadoTeste {
         if let Err(e) = self.buscar() {
             return ResultadoTeste::Vermelho {
                 motivo: format!("não consegui buscar o remoto: {e}"),
@@ -775,7 +813,7 @@ impl Bancada for GitLocal {
                 }
             }
         }
-        self.rodar_teste()
+        self.rodar_teste(testes)
     }
 }
 
@@ -915,6 +953,13 @@ mod testes_trechos {
         let r = blocos_com_contexto(&t, 3);
         assert_eq!(r.matches("\n...\n").count(), 1);
         assert_eq!(r.matches('m').count(), 6);
+    }
+
+    #[test]
+    fn le_os_testes_que_falharam() {
+        let saida = "running 3 tests\ntest a::ok ... ok\ntest a::quebra ... FAILED\ntest b::c::d ... FAILED\n\nfailures:\n    a::quebra\ntest a::quebra ... FAILED\ntest x y ... FAILED\n";
+        assert_eq!(testes_falhos(saida), vec!["a::quebra", "b::c::d"]);
+        assert!(testes_falhos("test result: ok. 3 passed").is_empty());
     }
 
     #[test]
