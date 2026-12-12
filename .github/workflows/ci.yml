@@ -82,6 +82,8 @@ jobs:
         run: cargo xtask aneis
       - name: Conferir o manifesto dos arquivos críticos (F58.7)
         run: cargo xtask manifesto
+      - name: Conferir o catálogo de guardas (F58.8)
+        run: cargo xtask guardas
 
   olhar:
     # F58.3: PR que mexe em superfície (regras de agente, CI, toolchain, .cargo, specs,

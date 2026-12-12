@@ -1093,3 +1093,7 @@ mod assess_tests;
 
 #[cfg(test)]
 mod disfarces_tests;
+
+#[cfg(test)]
+#[path = "guardas_tests.rs"]
+mod guardas_tests;
