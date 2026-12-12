@@ -4086,6 +4086,9 @@ impl Agente {
             // F39.41: a política da ferramenta decide compactar, cortar ou manter inteiro;
             // o teto duro vale sempre.
             let max = e.limites.max_caracteres_resultado;
+            // 44.2: a saída inteira, antes do depósito e do corte, para os trechos pela intenção.
+            let saida_inteira =
+                (rodou && trechos::usa_intencao(&c.nome, &c.argumentos)).then(|| texto_de(&partes));
             let pol = self.retencao.para(&c.nome, max);
             let compactou = if pol.modo == retencao::Modo::Compactar
                 && self
@@ -4106,6 +4109,15 @@ impl Agente {
                 Vec::new()
             };
             cortar_partes(&mut partes, corte_de(pol, max));
+            if let Some(t) = saida_inteira.and_then(|s| {
+                let intencao = c.argumentos["intencao"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| ultimo_pedido(e));
+                trechos::pela_intencao(&s, &intencao)
+            }) {
+                partes.push(Parte::texto(t));
+            }
             // F56.16: ids inventados e resultados de leitura (antes de cercas e recibos, que
             // mudam a cada chamada).
             if rodou && erro && reforcos::erro_de_id_inexistente(&texto_de(&partes)) {
@@ -5592,6 +5604,18 @@ fn preencher_gancho(v: Value, chamada: &str, resposta: &str) -> Value {
         ),
         outro => outro,
     }
+}
+
+/// O texto do último pedido da pessoa (44.2: a intenção quando a ferramenta não diz).
+fn ultimo_pedido(e: &Execucao) -> String {
+    e.mensagens
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            Mensagem::Usuario { partes } => Some(texto_de(partes)),
+            _ => None,
+        })
+        .unwrap_or_else(|| e.tarefa.clone())
 }
 
 fn texto_de(partes: &[Parte]) -> String {

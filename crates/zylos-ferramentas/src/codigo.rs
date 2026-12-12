@@ -347,7 +347,8 @@ fn esquema_codigo() -> Value {
             "linguagem": {"type": "string", "enum": ["python", "node", "javascript", "bash"]},
             "codigo": {"type": "string", "minLength": 1, "maxLength": 200000},
             "tempo_limite_s": {"type": "integer", "minimum": 1, "maximum": 300},
-            "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"}
+            "sessao": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+            "intencao": {"type": "string", "maxLength": 500, "description": "Opcional: o que você procura na saída. Saída grande traz junto os trechos que mais casam."}
         },
         "required": ["linguagem", "codigo"],
         "additionalProperties": false

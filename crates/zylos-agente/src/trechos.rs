@@ -39,6 +39,48 @@ pub fn rotulo(b: &Bloco, total_linhas: usize) -> String {
     format!("[linhas {}-{} de {}]", b.inicio, b.fim, total_linhas)
 }
 
+// ---------- trecho pela intenção (44.2) ----------
+
+/// Saída de ferramenta acima disto ganha os trechos literais pela intenção.
+pub const LIMIAR_INTENCAO: usize = 16 * 1024;
+/// Quantos trechos, no máximo.
+pub const MAX_TRECHOS: usize = 3;
+
+/// As ferramentas cuja saída grande ganha trechos pela intenção: rodar código e ler um arquivo
+/// inteiro (sem faixa de linhas).
+pub fn usa_intencao(ferramenta: &str, argumentos: &serde_json::Value) -> bool {
+    match ferramenta {
+        "codigo.executar" | "codigo.executar_wsl" => true,
+        "arquivos.ler" => {
+            argumentos["inicio_linha"].is_null() && argumentos["max_linhas"].is_null()
+        }
+        _ => false,
+    }
+}
+
+/// Os até 3 blocos inteiros da saída que mais casam com a intenção, cada um com
+/// "[linhas a-b de N]". Bloco maior que o máximo do seu tipo (função comprida) não entra:
+/// melhor o próximo inteiro que um pedaço. `None` se a saída é pequena ou nada casa.
+pub fn pela_intencao(saida: &str, intencao: &str) -> Option<String> {
+    if saida.len() <= LIMIAR_INTENCAO {
+        return None;
+    }
+    let cabem: Vec<Bloco> = blocos(saida)
+        .into_iter()
+        .filter(|b| b.texto.len() <= if b.codigo { MAX_CODIGO } else { MAX_PROSA })
+        .collect();
+    let achados = melhores(&cabem, intencao, MAX_TRECHOS);
+    if achados.is_empty() {
+        return None;
+    }
+    let total = saida.lines().count();
+    let mut t = String::from("Trechos literais da saída que mais casam com o pedido:");
+    for b in achados {
+        t.push_str(&format!("\n{}\n{}", rotulo(b, total), b.texto));
+    }
+    Some(t)
+}
+
 // ---------- blocos ----------
 
 /// Linhas consecutivas que não se separam.
@@ -385,6 +427,29 @@ mod testes {
             assert!(b.codigo);
         }
         assert_eq!((bs[0].inicio, bs.last().unwrap().fim), (1, 126));
+    }
+
+    #[test]
+    fn trecho_pela_intencao_so_em_saida_grande() {
+        let log: Vec<String> = (0..2_000)
+            .map(|i| match i {
+                1_500 => "thread main panicked at src/fila.rs:88: indice fora do limite".into(),
+                _ => format!("compilando modulo_{i} ... ok"),
+            })
+            .collect();
+        let log = log.join("\n");
+        let t = pela_intencao(&log, "por que o programa entrou em pânico (panicked)?").unwrap();
+        assert!(t.contains("src/fila.rs:88"), "{t}");
+        assert!(t.contains("de 2000]"), "{t}");
+        assert_eq!(pela_intencao("curto panicked", "panicked"), None);
+        assert!(usa_intencao(
+            "arquivos.ler",
+            &serde_json::json!({"caminho": "a"})
+        ));
+        assert!(!usa_intencao(
+            "arquivos.ler",
+            &serde_json::json!({"caminho": "a", "max_linhas": 9})
+        ));
     }
 
     #[test]
