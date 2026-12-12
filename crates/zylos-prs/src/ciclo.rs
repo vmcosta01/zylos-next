@@ -660,6 +660,20 @@ async fn rodar_dentro(
                         agora,
                     )
                     .await;
+                    // F56.6: a prova da revisão fica no PR, para o check de CI conferir.
+                    if estado.avisar_uma_vez(format!("{}:{}:marcador", pr.numero, pr.sha)) {
+                        let caminhos: Vec<String> =
+                            arquivos.iter().map(|a| a.caminho.clone()).collect();
+                        let texto = crate::marcador::renderizar(&crate::marcador::de_registro(
+                            &reg, &caminhos,
+                        ));
+                        if let Err(e) = forja.comentar(pr.numero, &texto).await {
+                            tracing::warn!(
+                                "#{}: marcador de revisão não foi comentado: {e}",
+                                pr.numero
+                            );
+                        }
+                    }
                     if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
                         let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
                         if estado.avisar_uma_vez(chave_pulo) {
