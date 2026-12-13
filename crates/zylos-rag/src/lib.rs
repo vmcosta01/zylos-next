@@ -484,60 +484,95 @@ fn titulo(linha: &str) -> Option<(usize, String)> {
 /// Teto de um pedaço em caracteres, qualquer que seja o `tamanho` pedido (F44.3).
 pub const MAX_PEDACO: usize = 4096;
 
-/// Uma unidade da estrutura: um parágrafo, ou um bloco de código cercado inteiro.
+/// A cerca de código no começo da linha (CommonMark): o caractere e quantas vezes ele se
+/// repete (3 ou mais).
+fn cerca_de(l: &str) -> Option<(char, usize)> {
+    let t = l.trim_start();
+    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then_some((c, n))
+}
+
+/// A linha fecha a cerca `aberta`: mesmo caractere, pelo menos o mesmo tamanho, nada depois.
+fn fecha(l: &str, aberta: (char, usize)) -> bool {
+    cerca_de(l).is_some_and(|(c, n)| {
+        c == aberta.0 && n >= aberta.1 && l.trim().chars().skip(n).all(char::is_whitespace)
+    })
+}
+
+/// Uma unidade da estrutura: um parágrafo, ou um bloco de código cercado inteiro (mesmo com
+/// linhas em branco dentro).
 fn unidades(pagina: &str) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = Vec::new();
-    let mut cerca: Option<String> = None;
+    let mut aberta: Option<(char, usize)> = None;
     for bloco in pagina.split("\n\n") {
-        if let Some(c) = &cerca {
+        let dentro = aberta.is_some();
+        let mut tem_cerca = false;
+        for l in bloco.lines() {
+            match aberta {
+                Some(c) if fecha(l, c) => {
+                    aberta = None;
+                    tem_cerca = true;
+                }
+                None => {
+                    if let Some(c) = cerca_de(l) {
+                        aberta = Some(c);
+                        tem_cerca = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if dentro {
             if let Some((t, _)) = out.last_mut() {
                 t.push_str("\n\n");
                 t.push_str(bloco);
+                continue;
             }
-            if bloco
-                .lines()
-                .any(|l| l.trim_start().starts_with(c.as_str()))
-            {
-                cerca = None;
-            }
-            continue;
         }
         let b = bloco.trim();
-        if b.is_empty() {
-            continue;
+        if !b.is_empty() {
+            out.push((b.to_string(), tem_cerca));
         }
-        // Cercas abertas e não fechadas neste parágrafo: o bloco continua nos próximos.
-        let mut aberta: Option<String> = None;
-        for l in b.lines() {
-            let l = l.trim_start();
-            for c in ["```", "~~~"] {
-                if l.starts_with(c) {
-                    aberta = match aberta {
-                        Some(x) if x == c => None,
-                        None => Some(c.to_string()),
-                        outra => outra,
-                    };
-                }
-            }
-        }
-        let codigo = b.trim_start().starts_with("```") || b.trim_start().starts_with("~~~");
-        out.push((b.to_string(), codigo || aberta.is_some()));
-        cerca = aberta;
     }
     out
 }
 
-/// Bloco de código longo: cada parte repete a linha de abertura e fecha a cerca.
+/// Bloco de código longo: cada parte repete a linha de abertura e fecha a cerca. As linhas
+/// antes da cerca (prosa colada no bloco) vão só na primeira parte.
 fn partir_codigo(b: &str, max: usize) -> Vec<String> {
     let linhas: Vec<&str> = b.lines().collect();
-    let abre = linhas.first().copied().unwrap_or("```");
-    let cerca = if abre.trim_start().starts_with("~~~") {
-        "~~~"
-    } else {
-        "```"
+    let Some(i) = linhas.iter().position(|l| cerca_de(l).is_some()) else {
+        return partir(b, max);
     };
-    let fecha_no_fim = linhas.len() > 1 && linhas.last().is_some_and(|l| l.trim() == cerca);
-    let corpo = &linhas[1..linhas.len() - usize::from(fecha_no_fim)];
+    let antes = linhas[..i].join("\n");
+    let abre = linhas[i];
+    let (c, n) = cerca_de(abre).unwrap_or(('`', 3));
+    let cerca = c.to_string().repeat(n);
+    let fim = linhas[i + 1..]
+        .iter()
+        .position(|l| fecha(l, (c, n)))
+        .map_or(linhas.len(), |k| i + 1 + k);
+    let corpo = &linhas[i + 1..fim];
+    let depois = linhas.get(fim + 1..).unwrap_or_default().join("\n");
+    let mut out = partir_corpo(
+        abre,
+        &cerca,
+        corpo,
+        max.saturating_sub(antes.chars().count()),
+    );
+    if !antes.is_empty() {
+        if let Some(p) = out.first_mut() {
+            *p = format!("{antes}\n{p}");
+        }
+    }
+    if !depois.trim().is_empty() {
+        out.extend(partir(&depois, max));
+    }
+    out
+}
+
+fn partir_corpo(abre: &str, cerca: &str, corpo: &[&str], max: usize) -> Vec<String> {
     let espaco = max
         .saturating_sub(abre.chars().count() + cerca.len() + 2)
         .max(40);
@@ -902,6 +937,28 @@ mod tests {
         }
         assert!(ps.iter().all(|p| !p.secao.is_empty()), "{ps:#?}");
         assert!(ps.iter().all(|p| p.texto.chars().count() <= 1000 + 2));
+        assert!(ps.last().is_some_and(|p| p.texto.contains("Fim.")));
+    }
+
+    #[test]
+    fn cerca_maior_guarda_cerca_menor_e_prosa_colada_vai_na_primeira_parte() {
+        let corpo: String = (0..120)
+            .map(|i| format!("linha {i} do exemplo\n\n"))
+            .collect();
+        let md =
+            format!("# Doc\n\nVeja o exemplo:\n````md\n```bash\nls\n```\n\n{corpo}````\n\nFim.");
+        let ps = pedacos(&md, 600, 0);
+        let codigo: Vec<&Pedaco> = ps
+            .iter()
+            .filter(|p| p.texto.contains("do exemplo"))
+            .collect();
+        assert!(codigo.len() >= 3, "{ps:#?}");
+        for p in &codigo {
+            assert!(p.texto.contains("````md\n"), "{}", p.texto);
+            assert!(p.texto.lines().any(|l| l == "````"), "{}", p.texto);
+        }
+        assert!(codigo[0].texto.contains("Veja o exemplo:"));
+        assert!(!codigo[1].texto.contains("Veja o exemplo:"));
         assert!(ps.last().is_some_and(|p| p.texto.contains("Fim.")));
     }
 

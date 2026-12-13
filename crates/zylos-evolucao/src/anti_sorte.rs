@@ -36,7 +36,7 @@ impl Default for RegrasAntiSorte {
         Self {
             ganho_base: 0.02,
             reamostras: 1_000,
-            semente: 0x5eed_44_12,
+            semente: 0x5eed_4412,
             fator_custo: 1.5,
             peso_custo: 0.05,
             suspeito: 0.30,
@@ -142,7 +142,7 @@ pub fn p10(diferencas: &[f64], reamostras: u32, semente: u64) -> f64 {
         })
         .collect();
     medias.sort_by(f64::total_cmp);
-    medias[medias.len() / 10]
+    medias[(medias.len() - 1) / 10]
 }
 
 /// Decide um candidato. Função pura: a mesma evidência dá o mesmo veredito.
@@ -150,6 +150,15 @@ pub fn decidir(e: &Evidencia, r: &RegrasAntiSorte) -> Veredito {
     let recusa = |m: String| Veredito::Recusado { motivo: m };
     if e.selada.base.len() != e.selada.novo.len() || e.selada.base.is_empty() {
         return recusa("a fatia selada não tem medidas pareadas".into());
+    }
+    let todas = std::iter::once(&e.selada)
+        .chain(std::iter::once(&e.segundo))
+        .chain(&e.vizinhos);
+    if todas
+        .flat_map(|m| m.base.iter().chain(&m.novo))
+        .any(|x| !x.is_finite())
+    {
+        return recusa("há nota que não é número finito".into());
     }
     let ganho = e.selada.ganho();
     if ganho > r.suspeito {
@@ -320,6 +329,17 @@ mod tests {
         assert_eq!(f.abrir("laço noturno").map(<[String]>::len), Ok(2));
         assert!(f.abrir("outro").is_err());
         assert_eq!(f.aberturas, ["laço noturno", "outro (recusada)"]);
+    }
+
+    #[test]
+    fn nota_nan_e_recusada() {
+        let mut s = Sorteio(5);
+        let mut e = evidencia(&mut s, 0.15, 1);
+        e.selada.novo[3] = f64::NAN;
+        assert!(matches!(
+            decidir(&e, &RegrasAntiSorte::default()),
+            Veredito::Recusado { motivo } if motivo.contains("finito")
+        ));
     }
 
     #[test]

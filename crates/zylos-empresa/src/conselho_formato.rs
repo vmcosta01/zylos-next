@@ -32,6 +32,8 @@ pub const PAPEIS: [Papel; 3] = [
 
 /// Exatamente este número de mudanças por parecer.
 pub const MUDANCAS: usize = 3;
+/// Citação mais curta que isto não identifica o trecho (ex.: "fn", "{").
+pub const MIN_CITACAO: usize = 8;
 /// Tentativas por papel (a primeira e uma nova com o motivo da recusa).
 pub const TENTATIVAS: usize = 2;
 
@@ -122,6 +124,12 @@ pub fn ler(resposta: &str, texto: &str, papel: &Papel, modelo: &str) -> Result<P
             depois: campo(b, "DEPOIS:").ok_or_else(|| falta("DEPOIS:"))?,
             custo: campo(b, "CUSTO:").ok_or_else(|| falta("CUSTO:"))?,
         };
+        if m.citacao.chars().count() < MIN_CITACAO {
+            return Err(format!(
+                "a citação da mudança {} é curta demais para achar o trecho (mínimo {MIN_CITACAO} caracteres)",
+                i + 1
+            ));
+        }
         if !texto.contains(&m.citacao) {
             return Err(format!(
                 "a citação da mudança {} não aparece exatamente no texto: \"{}\"",
@@ -186,7 +194,8 @@ where
 mod tests {
     use super::*;
 
-    const TEXTO: &str = "fn somar(a: i32, b: i32) -> i32 {\n    a - b\n}\nlet chave = \"sk-123\";";
+    const TEXTO: &str =
+        "fn somar(a: i32, b: i32) -> i32 {\n    a - b + 0 * 1\n}\nlet chave = \"sk-123\";";
 
     fn bom() -> String {
         let m = |n: usize, c: &str| {
@@ -194,7 +203,7 @@ mod tests {
         };
         format!(
             "{}{}{}NÃO FAZER:\n- não mudar a assinatura\n",
-            m(1, "a - b"),
+            m(1, "a - b + 0 * 1"),
             m(2, "let chave = \"sk-123\";"),
             m(3, "fn somar(a: i32, b: i32)")
         )
@@ -213,7 +222,11 @@ mod tests {
         assert!(ler(&dois, TEXTO, &PAPEIS[0], "m")
             .unwrap_err()
             .contains("2 mudanças"));
-        let inventada = bom().replace("CITAÇÃO: a - b", "CITAÇÃO: a + b");
+        let inventada = bom().replace("CITAÇÃO: a - b + 0", "CITAÇÃO: a + b + 0");
+        let curta = bom().replace("CITAÇÃO: a - b + 0 * 1", "CITAÇÃO: a - b");
+        assert!(ler(&curta, TEXTO, &PAPEIS[0], "m")
+            .unwrap_err()
+            .contains("curta"));
         assert!(ler(&inventada, TEXTO, &PAPEIS[0], "m")
             .unwrap_err()
             .contains("exatamente"));
