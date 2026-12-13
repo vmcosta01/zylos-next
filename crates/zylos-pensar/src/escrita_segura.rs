@@ -879,4 +879,82 @@ mod testes {
 
         limpar(&dir);
     }
+
+    /// Aceite da 57.1: 100 edições seguidas enquanto outro leitor abre o arquivo o tempo
+    /// todo (no Windows, sem deixar apagar nem trocar, como antivírus e editores fazem):
+    /// nenhuma leitura vê arquivo meio gravado e o comentário fica igual byte a byte.
+    #[test]
+    fn cem_edicoes_com_o_arquivo_preso_de_vez_em_quando() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        let dir = temp_dir("cem_edicoes");
+        let caminho = dir.join("settings.json");
+        let comentario = "  // meu comentário com acento: não mexa\r\n";
+        fs::write(
+            &caminho,
+            format!("\u{FEFF}{{\r\n{comentario}  \"n\": 0,\r\n}}\r\n"),
+        )
+        .unwrap();
+
+        let parar = Arc::new(AtomicBool::new(false));
+        let leitor = {
+            let (caminho, parar) = (caminho.clone(), parar.clone());
+            std::thread::spawn(move || {
+                let mut leituras = 0u32;
+                while !parar.load(Ordering::Relaxed) {
+                    let Ok(f) = abrir_preso(&caminho) else {
+                        continue;
+                    };
+                    let mut texto = String::new();
+                    use std::io::Read;
+                    let _ = (&f).read_to_string(&mut texto);
+                    std::thread::sleep(Duration::from_millis(3));
+                    drop(f);
+                    // Nunca meio gravado: BOM, comentário e fecho sempre lá.
+                    assert!(
+                        texto.starts_with('\u{FEFF}') && texto.ends_with("}\r\n"),
+                        "{texto:?}"
+                    );
+                    assert!(texto.contains(comentario), "{texto:?}");
+                    jsonc_valido(&texto[3..]).unwrap();
+                    leituras += 1;
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                leituras
+            })
+        };
+
+        for i in 1..=100 {
+            editar(
+                &caminho,
+                &format!("e{i}"),
+                |t| jsonc_por(t, &["n"], &serde_json::json!(i)),
+                jsonc_valido,
+            )
+            .unwrap();
+        }
+        parar.store(true, Ordering::Relaxed);
+        assert!(leitor.join().unwrap() > 0);
+
+        let fim = fs::read_to_string(&caminho).unwrap();
+        assert_eq!(
+            fim,
+            format!("\u{FEFF}{{\r\n{comentario}  \"n\": 100,\r\n}}\r\n")
+        );
+        limpar(&dir);
+    }
+
+    /// Abre como um antivírus: no Windows sem compartilhar apagar/trocar (o rename falha
+    /// com PermissionDenied enquanto está aberto); nos outros sistemas, abertura comum.
+    fn abrir_preso(caminho: &Path) -> io::Result<fs::File> {
+        let mut o = fs::OpenOptions::new();
+        o.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            o.share_mode(1); // FILE_SHARE_READ
+        }
+        o.open(caminho)
+    }
 }
