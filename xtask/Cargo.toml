@@ -15,6 +15,7 @@ tokio = { workspace = true, features = ["full"] }
 base64 = "0.22"
 # F35.11: quarentena de dependências novas (lê o Cargo.lock e pergunta a data ao crates.io).
 toml = "0.8"
+regex = "1"
 chrono = { workspace = true }
 reqwest = { version = "0.12", features = ["json"] }
 wasmparser = "0.236"

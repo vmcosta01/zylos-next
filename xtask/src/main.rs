@@ -4,6 +4,7 @@
 //! JavaScript; `cargo xtask ajuda` lista todos.
 
 mod capturas;
+mod casos;
 mod deriva;
 mod docs;
 mod icones;
@@ -61,6 +62,12 @@ cargo xtask <comando>
       Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
       crates.io há menos de 72 h (F35.11). Exceções com motivo em quarentena.toml.
 
+  casos [--desde <ref>] [--json]
+      Os casos ao vivo (examples/NN_*) tocados pelo diff desde <ref> (padrão origin/master),
+      pelos crates que cada um usa e as dependências deles (F57.16).
+      `casos --normalizar <arquivo>` mostra a saída com data, hora, PID, caminho e id
+      trocados por marcas (`<sid:1>` pela ordem).
+
   ajuda
       Mostra esta lista.
 ";
@@ -112,6 +119,7 @@ fn main() -> Result<()> {
         "links" => docs::rodar_links(args),
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
+        "casos" => casos::rodar(args),
         "quarentena" => quarentena::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
