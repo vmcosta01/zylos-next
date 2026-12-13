@@ -94,7 +94,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F41 Mods do zylos | 15 | 0 | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 17 | 0 | 🟡 | #205 (plano), #207 |
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 2 | 12 | 🟡 | #222 (plano), #280 |
-| F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 0 | 0 | 12 | ⬜ | #223 (plano) |
+| F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 2 | 1 | 9 | 🟡 | #223 (plano), #281 |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 0 | 0 | 10 | ⬜ | #233 (plano) |
 | F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 0 | 11 | ⬜ | #235, #237 (plano) |
@@ -107,9 +107,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
 | F56 Ideias da rodada de 40 repositórios | 17 | 6 | 1 | 10 | 🟡 | #265 (plano), #266, #269, #274 |
-| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 0 | 0 | 16 | ⬜ | #272 (plano) |
+| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 4 | 6 | 6 | 🟡 | #272 (plano), #278 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **720** | **264** | **188** | **263** | | |
+| **Total** | **720** | **270** | **195** | **250** | | |
 
 ---
 
@@ -981,13 +981,13 @@ Aprovada pelo Victor em 2026-12-09 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 44.1 | `contexto.buscar`: depósitos do CCR, textos podados (F39.18) e páginas lidas in… | ⬜ | — | — | — |
-| 44.2 | Trecho literal pela intenção: saída > 16 KB mostra também 1-3 blocos inteiros q… | ⬜ | — | — | — |
+| 44.1 | `contexto.buscar`: depósitos do CCR, textos podados (F39.18) e páginas lidas in… | 🟡 | #281 | contexto.buscar pronto e testado; rodada real: meta de −30% de tokens não atingida (ver log PR #281) | — |
+| 44.2 | Trecho literal pela intenção: saída > 16 KB mostra também 1-3 blocos inteiros q… | ✅ | #281 | trechos pela intenção em codigo.executar/_wsl e arquivos.ler; testes trechos (7) (ver log PR #281) | — |
 | 44.3 | Fatiamento por estrutura (amplia o 22.4): pedaços ≤ 4 KB, Markdown não cruza tí… | ⬜ | — | — | — |
 | 44.4 | Resumo de forma para JSON e log grandes (modo do CCR, é como se faz o F39.22):… | ⬜ | — | — | — |
 | 44.5 | Estado de 2 KB na compactação, sem modelo (detalha o C10): último pedido, erros… | ⬜ | — | — | — |
 | 44.6 | Lembrança empurrada: depois da compactação, cada pedido novo busca (44.1) no hi… | ⬜ | — | — | — |
-| 44.7 | Economia por ferramenta e subagente: bytes produzidos, bytes enviados, diferenç… | ⬜ | — | — | — |
+| 44.7 | Economia por ferramenta e subagente: bytes produzidos, bytes enviados, diferenç… | ✅ | #281 | economia por ferramenta/subagente, rota /economia, `doutor --economia` (ver log PR #281) | — |
 | 44.8 | Aposta perdida: se o modelo paginou uma saída compactada, a próxima leitura igu… | ⬜ | — | — | — |
 | 44.9 | Lint de escrita de skills no `zylos-skills`: regras invioláveis no topo, autoco… | ⬜ | — | — | — |
 | 44.10 | Formato fixo do conselho da 34.11: revisores com papéis fixos e citação exata,… | ⬜ | — | — | — |
@@ -1225,22 +1225,22 @@ Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 57.1 | Escrita segura em arquivos de config de outros programas (Claude Code, Codex, Ze… | ⬜ | — | — | — |
-| 57.2 | `zylos doutor` roda `PRAGMA integrity_check` em cada banco; cura sem perda (VACU… | ⬜ | — | — | — |
+| 57.1 | Escrita segura em arquivos de config de outros programas (Claude Code, Codex, Ze… | ✅ | #278 | escrita_segura + `mcp inscrever`; aceite 100 edições com arquivo preso (ver log PR #278) | — |
+| 57.2 | `zylos doutor` roda `PRAGMA integrity_check` em cada banco; cura sem perda (VACU… | ✅ | #278 | zylos_migracoes::saude + `doutor --curar` (ver log PR #278) | — |
 | 57.3 | Troca de versão que sobrevive a queda no meio (amplia 20.6): ponteiro `atual` tr… | ⬜ | — | — | — |
 | 57.4 | Remoção limpa (amplia 18.7 e 39.55): desligar o daemon por marcador em disco apó… | ⬜ | — | — | — |
-| 57.5 | Doutor prova que cada gancho roda e quanto custa: pedido de exemplo gravado, pas… | ⬜ | — | — | — |
-| 57.6 | Relatório de problema pronto e sem dados pessoais: campos tipados, valor inválid… | ⬜ | — | — | — |
-| 57.7 | Teste duro de compactação como condição para ligar 44.5, 44.6 e 56.4: valores ún… | ⬜ | — | — | — |
+| 57.5 | Doutor prova que cada gancho roda e quanto custa: pedido de exemplo gravado, pas… | 🟡 | #278 | código no #278 (doutor prova os ganchos); sem entrada no fragmento, falta aceite | — |
+| 57.6 | Relatório de problema pronto e sem dados pessoais: campos tipados, valor inválid… | 🟡 | #278 | código no #278 (`zylos-cli problema`); sem entrada no fragmento, falta aceite | — |
+| 57.7 | Teste duro de compactação como condição para ligar 44.5, 44.6 e 56.4: valores ún… | ✅ | #278 | régua dura com modelo real: 36/36 nas duas pontas → LIGA (ver log PR #278) | — |
 | 57.8 | Limpeza do índice da 44.1: último uso renovado a cada acerto, fonte de execução… | ⬜ | — | — | — |
 | 57.9 | Ler de volta saída guardada inteira e em ordem: páginas com "bytes a-b de N", ju… | ⬜ | — | — | — |
-| 57.10 | Decisão reconhecida pela forma, não por palavras: resposta a pergunta de múltipl… | ⬜ | — | — | — |
-| 57.11 | Cache de prompt que não quebra (travas para 37.7 e 39.19): ferramentas e instruç… | ⬜ | — | — | — |
-| 57.12 | Nota de economia com travas (régua de F44, F52, 56.4): M1 reprocessa execuções g… | ⬜ | — | — | — |
-| 57.13 | Receita fixa de A/B com modelo real: pontas intercaladas por semente, pasta pess… | ⬜ | — | — | — |
+| 57.10 | Decisão reconhecida pela forma, não por palavras: resposta a pergunta de múltipl… | 🟡 | #278 | código no #278 (decisão pela forma); sem entrada no fragmento, falta aceite | — |
+| 57.11 | Cache de prompt que não quebra (travas para 37.7 e 39.19): ferramentas e instruç… | 🟡 | #278 | travas de cache prontas; falta comparar com o master (ver log PR #278) | — |
+| 57.12 | Nota de economia com travas (régua de F44, F52, 56.4): M1 reprocessa execuções g… | ✅ | #278 | nota_economia + bin zylos-nota-economia, M1/M2 sobre execuções reais (ver log PR #278) | — |
+| 57.13 | Receita fixa de A/B com modelo real: pontas intercaladas por semente, pasta pess… | 🟡 | #278 | receita_ab pronta; falta rodada real (ver log PR #278) | — |
 | 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | ⬜ | — | — | — |
 | 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou (amplia 37.1 e 4… | ⬜ | — | — | — |
-| 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | ⬜ | — | — | — |
+| 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | 🟡 | #278 | `cargo xtask casos` no #278; sem entrada no fragmento | — |
 
 ---
 
@@ -3481,3 +3481,112 @@ Achados da revisão descartados (conferidos no código):
 Corrigido: o pai usava o `.git` e o config do clone (que o subagente controla) — agora monta o commit num repositório dele; bloco "olhar" aberto sem fechamento agora diz isso em vez de "falta o bloco".
 
 Testes: zylos-repo-armadilha, zylos-prs (126), zylos-agente (lib 486 + recibos 5), zylos-ferramentas, xtask (30 + 7) verdes; clippy `-D warnings` e fmt limpos; `cargo check -p zylos-gateway` ok. Windows pelo CI do PR.
+
+### 2026-12-12 — F44.7 + F44.1 + F44.2: economia por ferramenta, contexto.buscar e trechos pela intenção (PR #281)
+
+- ✅ **44.7** bytes produzidos/enviados por passo de ferramenta (`economia_ferramentas`), relatório por ferramenta e por subagente, rastro (`zylos.bytes.*`, `zylos.economia.tokens_poupados`), `GET /api/v1/execucoes/:id/economia`, `zylos doutor --economia`, tabela no cockpit. Testes: `cada_chamada_grava_bytes_produzidos_e_enviados`, `rastro_leva_os_bytes_da_ferramenta_e_o_total_poupado`, `execucao_volta_inteira_e_id_errado_nao_existe`, módulo `economia` do cockpit.
+- ✅ **44.2** `intencao` opcional em `codigo.executar`, `codigo.executar_wsl` e `arquivos.ler`; saída > 16 KB traz até 3 trechos literais (blocos estruturais + BM25) pela intenção ou pelo último pedido. Testes: módulo `trechos` (7) e `saida_grande_traz_o_trecho_que_casa_com_o_pedido`.
+- ✅ **44.1** `contexto.buscar`: FTS5 unicode61 + trigram, RRF k=60, correção só quando vazio, páginas de 5, segredos mascarados antes de indexar. Testes: módulo `busca_contexto` (7), `vinte_perguntas_sobre_saidas_antigas` (≥ 18/20 nas páginas 1-2), `segredo_semeado_nunca_aparece`.
+- 🟡 Medição: `examples/20_busca_contexto.rs` com roteiro — com busca 4/4 fatos, sem busca 2/4; compactação poupou ~36 mil tokens por execução.
+- 🟡 Rodada real no PC (2026-12-12, claude-sonnet-5-5 via GhostCLI, 3 repetições × 2 braços, preço pessimista 15/75 US$/M):
+  | braço | acertos | tokens de entrada (média) | custo (soma) | voltas (média) |
+  |---|---|---|---|---|
+  | com_busca | 8/12 | 18 878 | 0,9117 | 8,0 |
+  | sem_busca | 12/12 | 19 215 | 0,9280 | 7,3 |
+  Uma execução do braço com busca parou no limite de 8 passos (0 acertos); as outras 5 acharam os 4 fatos. Na última execução com busca o modelo não chamou `contexto.buscar`: abriu a categoria e usou `contexto.recuperar` com `busca` dentro de cada depósito, que já resolve esta tarefa (um fato por saída, com a chave à vista). Conclusão: nesta tarefa a busca não trouxe ganho; a compactação (44.7 mede) poupou ~36 mil tokens por execução nos dois braços (≈ 0,54 US$ no preço pessimista). O exemplo agora sobe o limite para 16 passos e grava quantas vezes cada ferramenta foi chamada, para a próxima rodada separar "não usou" de "usou e errou".
+- 🟡 Segunda rodada real (`examples/21_busca_entre_saidas.rs`, mesmo modelo, 3 × 2): fato em cadeia espalhado em 8 saídas compactadas, linhas do fato no mesmo formato das vizinhas (no roteiro: com busca 3/3, sem busca 0/3).
+  | braço | acertos | tokens de entrada (média) | custo (soma) | voltas (média) |
+  |---|---|---|---|---|
+  | com_busca | 9/9 | 44 551 | 2,1102 | 13,7 |
+  | sem_busca | 9/9 | 34 458 | 1,6430 | 12,3 |
+  O modelo usou `contexto.buscar` em 1 das 3 execuções com busca; nas outras usou `contexto.recuperar` com `busca` em cada depósito (3 a 8 chamadas) e acertou do mesmo jeito. A meta de −30% de tokens da 44.1 não foi atingida com modelo real: com o `busca` por depósito que já existe, o modelo não precisa da busca global. Fica 🟡; ideia a decidir: `contexto.recuperar` sem chave cair na busca global, para haver um caminho só.
+- 44.5/44.6 continuam desligados (dependem do teste 57.7).
+
+Revisão (rascunho GPTAstra; simplificador GPTAstra: nada a simplificar; revisão Opus 5.5, 12 achados):
+- Aplicados: nome de tabela `&'static str`; mede o tamanho antes de clonar a saída inteira; só tenta JSON se o texto começa com `[` ou `{`; pré-filtro por tamanho antes de Levenshtein no vocabulário; `//` comentário não conta na profundidade dos blocos.
+- Recusados: custo O(n) no rastro (os spans já são O(n) e só saem no fim); estouro u64→i64 (irreal para bytes de uma execução); teste de laço com várias linhas (o módulo já cobre a soma); trechos passando do teto de retenção (a spec pede "mostra também", e são no máximo 3 blocos ≤ 2 KB); formatação de f64 e doc do leitor (cosméticos); um achado sem problema real.
+- Ajuste em teste existente: `programa_sob_demanda_so_aparece_quando_a_execucao_pede` tira `notas.*` do registro para ficar abaixo do carregamento preguiçoso (a nova ferramenta embutida passava o limite de 16).
+
+### 2026-12-12 — F57.7, F57.12, F57.2, F57.1: réguas de compactação e economia, saúde dos bancos, escrita segura (PR #278)
+
+- **57.7 teste duro de compactação — ✅** `zylos_avaliacao::compactacao_dura` + `examples/21_compactacao_dura.rs`,
+  plano pré-registrado em `docs/benchmarks/compactacao-dura/PLANO.md` (hash do plano em cada linha).
+  Rodada com modelo real (Sonnet 5.5 pela GhostCLI, 12 tarefas por ponta, 0 rodadas inválidas):
+  sem 5 de 36, com 8 de 36 → **LIGA** pela regra do plano (com ≥ sem).
+  Segunda rodada real, com o conserto da 56.4 (befe7f25, desdobrado não volta a dobrar): sem 7 de 36,
+  com 17 de 36 → LIGA. Os passos gravados mostram o que falta: a compactação troca a leitura por
+  resumo + primeiros 4.000 caracteres antes da dobra (o desdobrar devolve só até o registro 123), e
+  `contexto.recuperar_faixa` recusa a chave da dobra (d1). Passado à thread da F56, que corrigiu
+  (2cf40ff6: compactação guarda o original numa dobra, recuperar_faixa aceita o id da chamada).
+  Terceira rodada real: sem 35 de 36, com 35 de 36 → LIGA (empate; o arquivo da execução com
+  `recuperar_faixa` resolveu nas duas pontas, 59 chamadas sem erro). Única falha, igual nas duas:
+  o resumo da compactação corta no meio de uma linha sem marca e o modelo copia o valor truncado.
+  Corrigido neste PR (o texto que vai ao resumidor corta na linha inteira com aviso). Quinta rodada
+  real: **sem 36 de 36, com 36 de 36 → LIGA**. A melhora veio do arquivamento e do resumo (valem nas
+  duas pontas); nesta régua as dobras não mostram vantagem sobre o arquivo da execução.
+  O exemplo agora grava a resposta inteira, os passos das duas voltas e a conversa final.
+  Atenção: os acertos são baixos nas duas pontas; em uma tarefa a ponta "com" deu valores
+  inventados em vez de "DESCONHECIDO". Investigar por que o modelo não consegue recuperar
+  o valor depois da compactação (candidato: uso da chave de dobra em `contexto.desdobrar`).
+- **57.12 nota de economia com travas — ✅** `zylos_avaliacao::nota_economia` + bin `zylos-nota-economia`.
+  M1 sobre 29 execuções reais gravadas: duas rodadas idênticas byte a byte (aceite); regra ccr 0,0%
+  (nenhuma saída passou do limite de 20.000 caracteres), regra encurtar 83,3% (só 1 saída > 4 KB na
+  amostra; 74,4% no banco inteiro, 264 execuções). M2 sobre os A/B reais da 56.4: commit final
+  −29,9% (a ponta com dobras acerta 16/20 contra 5/20, mas gasta mais tokens), base −13,0% com 4
+  travas "passou a falhar". Corrigido no teste do PC: o hash da régua mudava no Windows (CRLF).
+- **57.2 doutor confere e cura os bancos — ✅** `zylos_migracoes::saude` (integrity_check, cura por
+  cópia com VACUUM INTO ou reconstrução tabela a tabela, original e -wal/-shm guardados em `.bak`,
+  banco em uso não é tocado, -wal/-shm órfãos guardados), `zylos-cli doutor [--curar]`, aviso no
+  log do gateway. Testes: banco bom, página de índice zerada curada sem perder linha (500/500),
+  banco em uso, órfãos. À mão: página de tabela zerada curada com 2963/3000 linhas (a página
+  perdida não volta), integrity ok, user_version mantido.
+- **57.1 escrita segura em config de outros programas — ✅** `zylos_pensar::escrita_segura`
+  (gravar de uma vez com nova tentativa no Windows, `.bak` idêntico, BOM/CRLF mantidos, volta ao
+  original se a conferência falhar, `jsonc_por` muda só a chave pedida mantendo comentários e
+  vírgula sobrando; `jsonc_tirar` tira só uma chave). Usado por `zylos-cli mcp inscrever
+  <claude-code|claude-desktop|cursor|vscode|zed> [--bot X] [--desfazer]`. 8 testes no módulo + 2 no
+  comando (inscreve e desfaz num settings com comentário e CRLF sem mexer no resto).
+- **57.11 cache de prompt que não quebra — 🟡** (a)+(b) `tests/cache_estavel.rs`: 5 inícios com
+  tarefas diferentes mandam sistema e ferramentas iguais byte a byte, e o texto já montado não traz
+  data, hora, caminho de usuário, UUID nem hex longo (`zylos_pensar::cache::valores_variaveis`).
+  (c) o bloco de estado pós-compactação já é montado uma vez, só na compactação
+  (`dobras::renovar_nota_do_grafo`). (d) `cache_prefixo::medir` + `zylos-nota-economia cache`
+  (prefixo reescrito > 1.024 tokens = quebra; primeira chamada depois de compactar não conta).
+  Medida nas execuções reais do aceite (264 execuções, 670 chamadas, sem gastar modelo): acerto
+  do cache 30,1%, 11 quebras em 416 comparações; as quebras repetem tamanhos (~4.060, ~8.105 e
+  14.293 tokens), o que aponta para um trecho fixo reescrito (candidato: a economia F25.2
+  encurtando resultados antigos no meio do histórico). Falta comparar com o master depois de
+  mexer nisso (aceite: acerto ≥ master − 2 pontos). Achado para depois: com `[memoria_prompt]` ligado, o gateway põe no sistema
+  memórias escolhidas pela tarefa, o que muda o prefixo entre conversas novas.
+- **57.13 receita fixa das comparações A/B — ✅ (código) / 🟡 (rodada real)**
+  `zylos_avaliacao::receita_ab`: `ordem` (pontas intercaladas, cada tarefa com as duas seguidas,
+  ordem sorteada por semente), `Conjunto::separar` (ajuste/reservado), `RegistroInicio` (ponta e
+  valor de cada chave antes da rodada; `confere` recusa a rodada se não bate) e `casa_isolada`
+  (pasta de casa própria por sessão, só com as credenciais listadas). Aplicada ao exemplo 21
+  (sem rodadas em paralelo; semente `ZYLOS_COMPACTACAO_SEMENTE`, padrão 57); o PLANO ganhou o
+  passo 6, então o hash mudou e a 57.7 precisa rodar de novo no PC.
+- **57.1 aceite**: `cem_edicoes_com_o_arquivo_preso_de_vez_em_quando` (100 edições com outro
+  processo abrindo o arquivo sem compartilhar escrita) passa.
+- Processo: rascunhos GPTAstra, simplificador GPTAstra, revisão Opus 5.5 (achados conferidos no
+  código; os falsos positivos foram descartados).
+
+### 2026-12-12 — F58 (P1): manifesto dos arquivos críticos, limpeza de texto para a tela, auditoria do unsafe, mutação das guardas (PR #284)
+
+Nota: o plano da F58 (PR #277) ainda não entrou; as linhas 58.x entram no TRACKRECORD quando ele entrar (58.5, 58.8, 58.12 🟡; 58.7 ✅).
+
+Ordem do plano: 58.7 e 58.5, depois 58.8 e 58.12. Rascunhos do GPTAstra (GhostCLI), conferidos;
+passada do simplificador (GPTAstra, nada aplicável); revisão por outro modelo (Opus 5.5).
+
+| Item | Status | Evidência |
+|---|---|---|
+| 58.7 Manifesto SHA-256 + CODEOWNERS + ações por SHA | ✅ | `cargo xtask manifesto [--base]` + `.github/manifesto.sha256` (24 arquivos: Cargo.lock, workflows, deny/quarentena/aneis.toml, AGENTS.md, CODEOWNERS, guardas dos ganchos; CRLF = LF), passo no job `aneis` do CI. Workflow com job `self-hosted` só aceita ação presa por SHA de 40 dígitos (imagem docker só por digest). Todas as `actions/*` dos workflows presas por SHA; `rust-toolchain` e `rust-cache` presas no noturno. Prova: mudar um workflow sem `--base` deixou o comando vermelho apontando o arquivo. |
+| 58.5 Limpeza de texto para a tela | 🟡 | `zylos_egress::tela::limpar` (CSI/OSC/DCS, C0/C1, CR sozinho, bidi e tags; ZWJ fica). Ligado no CLI (`bot executar`), no fluxo AG-UI do cockpit (texto, raciocínio, resultado de ferramenta, resposta final), no Telegram e nos corpos/comentários de PR da fila. Testes: "✔ PASS" falso via `ESC[2K\r` e bidi neutralizados nos quatro. Falta: histórico de mensagens que o cockpit lê pela API REST. |
+| 58.12 Auditoria do unsafe | 🟡 | `#![forbid(unsafe_code)]` em 70 raízes de crate/binário; 12 `unsafe impl Send/Sync` do gateway removidos (10 desnecessários; 2 escondiam corrida real: `GoalStore` usava `RwLock<Connection>` e deixava duas leituras na mesma conexão rusqlite; agora `Mutex`). `#![deny(clippy::undocumented_unsafe_blocks)]` em sandbox, rag, daemon e desktop, com 59 comentários SAFETY. Falta: Miri no índice do RAG. |
+| 58.8 Mutação das guardas | 🟡 | `guardas.toml` (29 guardas do classificador de risco) + `cargo xtask guardas [--rodar]` (catálogo conferido no CI; mutação no noturno, arquivo sempre restaurado). 1ª rodada: 19 de 29 pegas; 10 mortas listadas no relatório (`cd-sem-argumento-vai-para-casa`, `embrulho-com-comando-calculado`, `shell-rodando-script-de-variavel`, `destrutivo-com-alvo-pelo-pipe`, `comando-do-windows`, `portao-recusa-ok-e-sim`, `pasta-pessoal-inteira-e-catastrofica`, `maiusculas-em-disco-do-windows`, `dispositivo-cru`, `rm-nunca-e-leitura`): outra checagem cobre o mesmo caso nas entradas testadas. Testes novos fixam o comportamento delas; `leitura-com-crase-nao-e-leitura` passou a ser pega. Próximo: aprovação e sandbox no catálogo. |
+
+Achados da revisão (Opus 5.5), conferidos no código:
+- Corrigido: imagem `docker://` era isenta da exigência de SHA nos workflows do PC; agora exige digest.
+- Corrigido: rodada de mutação interrompida à força (SIGKILL) pode deixar o arquivo mutado; o catálogo agora detecta e avisa para desfazer com git.
+- Descartados: `--base` não regrava se um arquivo crítico some (proposital: tirar um arquivo da lista é mudança consciente em `CRITICOS`); ESC dentro de OSC descartado (tudo dentro do OSC some mesmo); `\r\r\n` vira duas quebras (CR sozinho + CRLF); mutex não reentrante (nenhum método chama outro segurando a conexão); leituras serializadas no GoalStore (SQLite com uma conexão; correção antes de vazão); dependência que não compila contaria como mutação inválida (a rodada exige os testes verdes antes de mutar).
+
+Testes: xtask 39 + 7, zylos-egress 58, zylos-risco-comando (com `guardas_tests`), zylos-goals 15, zylos-agente (agui), zylos-prs 126, gateway (`telegram_recebe_texto_limpo`) verdes; `cargo check --workspace --all-targets` (menos desktop) e clippy `-D warnings` dos crates mexidos limpos. Desktop e Windows pelo CI.

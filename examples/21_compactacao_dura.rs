@@ -310,7 +310,10 @@ async fn main() {
         let (rodada, mut linha) = uma(t, p).await;
         linha["inicio"] = json!(inicio);
         linha["semente_ordem"] = json!(semente);
-        println!("{}", linha.to_string().chars().take(300).collect::<String>());
+        println!(
+            "{}",
+            linha.to_string().chars().take(300).collect::<String>()
+        );
         rodadas.push(rodada);
         linhas.push(linha);
     }
