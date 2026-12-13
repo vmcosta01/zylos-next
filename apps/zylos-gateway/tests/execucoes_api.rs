@@ -2218,7 +2218,7 @@ async fn auditoria_registra_acessos_por_tenant() {
         &app,
         &ana,
         Method::PUT,
-        "/api/v1/cofre/OPENAI_API_KEY",
+        "/api/v1/cofre/OPENAI_API_KEY?testar=nao",
         Some(valor.clone()),
     )
     .await;
