@@ -145,6 +145,70 @@ fn bancos(curar: bool) -> Value {
     Value::Object(v)
 }
 
+/// F57.5: prova cada gancho aprovado (pedido de exemplo, pasta pessoal temporária) e mede o
+/// custo. Devolve o JSON da seção.
+async fn ganchos() -> Value {
+    use zylos_ganchos::prova;
+    let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+    let ap = match zylos_ganchos::Aprovacoes::abrir(&zylos_ganchos::arquivo_aprovacoes(&casa)) {
+        Ok(a) => a,
+        Err(e) => return serde_json::json!({"erro": e}),
+    };
+    let mut fontes = vec![zylos_ganchos::normalizar(&casa.join("ganchos.toml"))];
+    for f in ap.fontes() {
+        let p = std::path::PathBuf::from(f);
+        if !fontes.contains(&p) {
+            fontes.push(p);
+        }
+    }
+    let (carregados, avisos) = zylos_ganchos::Ganchos::carregar(&fontes, &ap);
+    let lista: Vec<_> = carregados
+        .lista()
+        .iter()
+        .cloned()
+        .map(|g| prova::para_prova(g, std::time::Duration::from_secs(30)))
+        .collect();
+    let provas = prova::provar_todos(&lista, &std::env::temp_dir()).await;
+    serde_json::json!({"provas": provas, "avisos": avisos})
+}
+
+fn formatar_ganchos(v: &Value) -> String {
+    let mut s = String::from("\nGanchos\n");
+    if let Some(e) = v["erro"].as_str() {
+        s.push_str(&format!("  [!!] não consegui ler as aprovações: {e}\n"));
+        return s;
+    }
+    let provas = v["provas"].as_array().cloned().unwrap_or_default();
+    if provas.is_empty() {
+        s.push_str("  nenhum gancho aprovado (nada a provar)\n");
+    }
+    for p in &provas {
+        let situacao = p["veredito"]["situacao"].as_str().unwrap_or("?");
+        let marca = match situacao {
+            "ok" => "ok",
+            "lento" => "LENTO",
+            "nao_provado" => "--",
+            _ => "FAIL",
+        };
+        let custo = p["custo_ms"]
+            .as_f64()
+            .map(|c| format!(" (+{c:.0} ms)"))
+            .unwrap_or_default();
+        s.push_str(&format!(
+            "  [{marca}] {} em {}{custo}\n",
+            p["nome"].as_str().unwrap_or("?"),
+            p["evento"].as_str().unwrap_or("?")
+        ));
+        if let Some(m) = p["veredito"]["motivo"].as_str() {
+            s.push_str(&format!("       {m}\n"));
+        }
+    }
+    for a in v["avisos"].as_array().into_iter().flatten() {
+        s.push_str(&format!("  aviso: {}\n", a.as_str().unwrap_or("?")));
+    }
+    s
+}
+
 fn formatar_bancos(v: &Value) -> String {
     let mut s = String::from("\nBancos do zylos\n");
     for b in v["bancos"].as_array().into_iter().flatten() {
@@ -184,6 +248,7 @@ pub async fn doutor(json: bool, curar: bool) -> anyhow::Result<()> {
         let ffprobe = verificar_programa("ffprobe");
         mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
         mapa.insert("saude_bancos".into(), bancos(curar));
+        mapa.insert("ganchos".into(), ganchos().await);
         println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
         let ffmpeg = verificar_programa("ffmpeg");
@@ -191,6 +256,7 @@ pub async fn doutor(json: bool, curar: bool) -> anyhow::Result<()> {
         print!("{}", formatar(&v));
         print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
         print!("{}", formatar_bancos(&bancos(curar)));
+        print!("{}", formatar_ganchos(&ganchos().await));
     }
     Ok(())
 }

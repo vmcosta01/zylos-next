@@ -54,6 +54,17 @@ pub fn de_stdout(stdout: &str) -> Saida {
 }
 
 pub async fn rodar_comando(g: &Gancho, entrada: &Entrada, pasta: Option<&Path>) -> Saida {
+    rodar_comando_com(g, entrada, pasta, &[]).await
+}
+
+/// Como [`rodar_comando`], com variáveis de ambiente a mais (a prova do doutor, F57.5, troca a
+/// pasta pessoal por uma temporária).
+pub async fn rodar_comando_com(
+    g: &Gancho,
+    entrada: &Entrada,
+    pasta: Option<&Path>,
+    ambiente: &[(&str, &Path)],
+) -> Saida {
     let cmd = g.comando.as_deref().unwrap_or_default();
     // No Windows o `cmd /C` lê a linha como está (sem as aspas que o Rust poria em volta).
     #[cfg(windows)]
@@ -70,6 +81,9 @@ pub async fn rodar_comando(g: &Gancho, entrada: &Entrada, pasta: Option<&Path>) 
     };
     if let Some(p) = pasta.filter(|p| p.is_dir()) {
         c.current_dir(p);
+    }
+    for (k, v) in ambiente {
+        c.env(k, v);
     }
     c.env("ZYLOS_GANCHO_EVENTO", evento_nome(entrada))
         .env(

@@ -35,6 +35,7 @@ mod mcp_login;
 mod mobile;
 mod mods;
 mod portao;
+mod problema;
 mod prs;
 mod rastrear;
 mod rotina;
@@ -225,6 +226,22 @@ enum Commands {
         #[arg(long)]
         curar: bool,
     },
+    /// Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem
+    /// dado pessoal (nada é enviado: só mostra)
+    Problema {
+        /// O subcomando que falhou (só o nome, como `doutor --curar`)
+        #[arg(long)]
+        comando: String,
+        /// A mensagem de erro: o texto, um arquivo com ela ou `-` para ler da entrada
+        #[arg(long)]
+        erro: String,
+        /// Um passo que levou ao erro (pode repetir)
+        #[arg(long = "passo")]
+        passos: Vec<String>,
+        /// Grava o relatório também neste arquivo
+        #[arg(long)]
+        saida: Option<String>,
+    },
     /// Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains,
     /// Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
     Acp {
@@ -364,6 +381,7 @@ fn precisa_gateway(c: &Commands) -> bool {
         Commands::Login
             | Commands::Logout
             | Commands::Doutor { .. }
+            | Commands::Problema { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
@@ -608,6 +626,18 @@ async fn main() -> Result<()> {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Doutor { curar } => doutor::doutor(cli.format == "json", curar).await?,
+        Commands::Problema {
+            comando,
+            erro,
+            passos,
+            saida,
+        } => problema::rodar(
+            &comando,
+            &erro,
+            &passos,
+            saida.as_deref(),
+            cli.format == "json",
+        )?,
         Commands::Acp { bot } => acp::acp(&gateway_url, &bot).await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
         Commands::Execucao { acao } => execucao::rodar(acao, cli.format == "json")?,
