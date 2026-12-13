@@ -32,6 +32,7 @@ pub struct Contagem {
     pub testes_postos: u32,
     pub ignores_postos: u32,
     pub should_panic_tirados: u32,
+    pub should_panic_postos: u32,
     pub novo: bool,
 }
 
@@ -107,8 +108,12 @@ pub fn contar(diff: &str) -> BTreeMap<String, Contagem> {
         if t.starts_with("#[ignore") && !tirou {
             c.ignores_postos += 1;
         }
-        if t.starts_with("#[should_panic") && tirou {
-            c.should_panic_tirados += 1;
+        if t.starts_with("#[should_panic") {
+            if tirou {
+                c.should_panic_tirados += 1;
+            } else {
+                c.should_panic_postos += 1;
+            }
         }
     }
     por.retain(|_, c| {
@@ -125,7 +130,7 @@ pub fn classe(c: &Contagem) -> Mudanca {
     let perdeu = c.asserts_tirados > c.asserts_postos
         || c.testes_tirados > c.testes_postos
         || c.ignores_postos > 0
-        || c.should_panic_tirados > 0;
+        || c.should_panic_tirados > c.should_panic_postos;
     if perdeu {
         Mudanca::Afrouxamento
     } else if c.novo {
@@ -165,7 +170,7 @@ pub fn classificar(diff: &str) -> (Mudanca, Vec<String>) {
                     c.ignores_postos
                 ));
             }
-            if c.should_panic_tirados > 0 {
+            if c.should_panic_tirados > c.should_panic_postos {
                 partes.push("should_panic tirado".to_string());
             }
             motivos.push(format!("{arq}: {}", partes.join(", ")));
@@ -209,6 +214,13 @@ mod testes {
         let (k, m) = classificar(&d);
         assert_eq!(k, Mudanca::Afrouxamento);
         assert_eq!(m, vec!["crates/a/tests/t.rs: 1 assert(s) a menos"]);
+    }
+
+    #[test]
+    fn trocar_should_panic_por_um_mais_estrito_nao_afrouxa() {
+        let linhas = &["-#[should_panic]", "+#[should_panic(expected = \"vazio\")]", " #[test]"];
+        let (k, _) = classificar(&diff("src/lib.rs", false, linhas));
+        assert_ne!(k, Mudanca::Afrouxamento);
     }
 
     #[test]

@@ -101,7 +101,7 @@ pub fn citacoes(corpo: &str) -> (Vec<u64>, Vec<u64>) {
                     if let Some(a) = alvo.as_deref_mut() {
                         a.insert(n);
                     }
-                } else if !["e", "and", "&", "issue", "issues", ""].contains(&limpa) {
+                } else if !["e", "and", "&", "issue", "issues", "o", "a", "os", "as", "the", ""].contains(&limpa) {
                     // Outra palavra encerra a lista: "corrige #1 e menciona #9" só corrige #1.
                     alvo = None;
                 }
@@ -272,6 +272,9 @@ mod testes {
         );
         assert_eq!(mi, vec![1, 2]);
         assert_eq!(co, vec![7, 8, 10]);
+        let (mi, co) = citacoes("Corrige o #5 e a issue #6");
+        assert!(mi.is_empty());
+        assert_eq!(co, vec![5, 6]);
         let (mi, co) = citacoes("só cita #5 sem verbo");
         assert!(mi.is_empty() && co.is_empty());
     }
