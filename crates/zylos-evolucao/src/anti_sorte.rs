@@ -45,6 +45,13 @@ impl Default for RegrasAntiSorte {
     }
 }
 
+impl RegrasAntiSorte {
+    /// `ZYLOS_ANTI_SORTE=1` liga o portão anti-sorte nos laços de melhoria.
+    pub fn do_ambiente() -> Option<Self> {
+        (std::env::var("ZYLOS_ANTI_SORTE").as_deref() == Ok("1")).then(Self::default)
+    }
+}
+
 /// Notas por caso (0 a 1) do atual e do candidato, na mesma ordem de casos.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Medida {

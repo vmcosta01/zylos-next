@@ -251,9 +251,7 @@ mod testes {
                 .iter()
                 .map(|(k, v)| (k.to_string(), *v))
                 .collect::<std::collections::BTreeMap<_, _>>(),
-            tokens: 0,
-            prontos_sem_prova: 0,
-            indisponiveis: BTreeSet::new(),
+            ..Placar::default()
         }
     }
 
