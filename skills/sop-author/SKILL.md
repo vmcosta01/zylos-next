@@ -83,6 +83,12 @@ Todo SOP DEVE seguir esta ordem exata:
 - Comandos sem output esperado → executor não sabe se step funcionou
 - Esquecer cross-link para SOAR → automação e procedimento manual divergem
 
+## No zylos
+- **Onde o resultado mora:** `playbooks/sop-*.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler sop-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 Após criar/atualizar um SOP:
 1. Validar que todas as 5 seções estão presentes
@@ -90,9 +96,3 @@ Após criar/atualizar um SOP:
 3. Verificar que nomenclatura segue padrão `sop-*.md`
 4. Atualizar índice em `playbooks/README.md`
 5. Se SOAR workflow existe, adicionar link bidirecional
-
-## No zylos
-- **Onde o resultado mora:** `playbooks/sop-*.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler sop-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

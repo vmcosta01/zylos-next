@@ -116,6 +116,12 @@ Lista explícita de cenários onde este POP NÃO se aplica, com referência ao d
 - Misturar múltiplos componentes em um POP → dividir em POPs separados
 - Rollback incompleto (só mata processo, não restaura estado) → rollback deve reverter TODAS as mudanças
 
+## No zylos
+- **Onde o resultado mora:** `docs/pops/pop-*.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler pop-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 Após criar/atualizar um POP:
 1. Validar que todas as 7 seções estão presentes
@@ -125,9 +131,3 @@ Após criar/atualizar um POP:
 5. Confirmar nomenclatura segue padrão `pop-*.md`
 6. Atualizar índice em `playbooks/README.md`
 7. Se SOAR workflow automatiza este POP, adicionar link bidirecional
-
-## No zylos
-- **Onde o resultado mora:** `docs/pops/pop-*.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler pop-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

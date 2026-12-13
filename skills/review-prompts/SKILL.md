@@ -36,7 +36,7 @@ metadata:
 "Gere mensagem de handoff contendo: (1) Contexto aprovado. (2) Artefatos gerados com paths. (3) Blockers conhecidos. (4) Próximo passo esperado. (5) Perguntas abertas. Formato: markdown estruturado, salvo em HANDOFF_[fase].md."
 
 ### 6. Benchmark de Agente
-"Execute o dataset de avaliação em EVALUATION.md contra o agente X. Reporte: taxa de sucesso, latência p95, custo médio, falhas categorizadas. Compare com baseline anterior. Se regressão > 5%, bloqueie promoção."
+"Execute o dataset de avaliação em EVALUATION.md contra o agente X. Reporte: taxa de sucesso, latência p95, custo médio, falhas categorizadas. Compare com baseline anterior. Se regressão > 5% [regra], bloqueie promoção."
 
 ## Regras
 - Templates são OBRIGATÓRIOS antes de aprovar artefatos (Camada 6)
@@ -52,15 +52,15 @@ metadata:
 - Benchmark sem comparação com baseline = métrica vazia
 - Handoff sem blockers = contexto incompleto
 
+## No zylos
+- **Onde o resultado mora:** revisão de PRD, spec, fase, handoff e benchmark.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler review-prompts` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. 6 templates documentados e acessíveis
 2. Mapeamento template → conceito canônico definido
 3. Procedimento de aplicação documentado
 4. Links para anti-slop/professional-loop funcionam
 5. Teste de cada template executado com sucesso
-
-## No zylos
-- **Onde o resultado mora:** revisão de PRD, spec, fase, handoff e benchmark.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler review-prompts` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

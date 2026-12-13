@@ -54,3 +54,19 @@ fn relatorio_das_skills_esta_em_dia() {
         "docs/skills-lint.md desatualizado; rode com ZYLOS_ATUALIZAR_DOCS=1"
     );
 }
+
+/// Nenhuma skill do repositório tem achado que recusa (só avisos podem ficar).
+#[test]
+fn nenhuma_skill_do_repositorio_e_recusada() {
+    let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+    let mut recusadas = Vec::new();
+    for e in std::fs::read_dir(&raiz).expect("pasta skills").flatten() {
+        let Ok(md) = std::fs::read_to_string(e.path().join("SKILL.md")) else {
+            continue;
+        };
+        if !zylos_skills::escrita::aprovada(&md) {
+            recusadas.push(e.file_name().to_string_lossy().into_owned());
+        }
+    }
+    assert!(recusadas.is_empty(), "skills recusadas pelo lint: {recusadas:?}");
+}
