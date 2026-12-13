@@ -1,0 +1,602 @@
+//! Achados de revisão com gravidade e evidência (F50.1), "revisão vazia ou cortada nunca é
+//! aprovação" (F58.13) e o sintetizador que junta os achados de vários revisores (F50.2).
+//!
+//! A gravidade vem da evidência: um Bloqueador sem arquivo ou sem trecho que prove o problema
+//! vira Maior (marcado `rebaixado`). Continua impedindo a aprovação, mas não se apresenta como
+//! certeza.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+/// Gravidade de um achado, em ordem crescente.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gravidade {
+    Detalhe,
+    Maior,
+    Bloqueador,
+}
+
+impl Gravidade {
+    pub fn nome(self) -> &'static str {
+        match self {
+            Gravidade::Detalhe => "detalhe",
+            Gravidade::Maior => "maior",
+            Gravidade::Bloqueador => "bloqueador",
+        }
+    }
+}
+
+/// Um problema apontado por um revisor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Achado {
+    pub gravidade: Gravidade,
+    /// Caminho relativo; None = sem local.
+    pub arquivo: Option<String>,
+    pub linha: Option<u32>,
+    /// Trecho do diff ou fato verificável que prova o problema; "" = sem evidência.
+    pub evidencia: String,
+    /// O problema, em uma frase.
+    pub texto: String,
+    /// Modelos que apontaram (preenchido pelo sintetizador).
+    #[serde(default)]
+    pub fontes: Vec<String>,
+    /// true quando era Bloqueador sem local ou evidência e virou Maior.
+    #[serde(default)]
+    pub rebaixado: bool,
+}
+
+/// Como terminou a resposta do modelo (`choices[0].finish_reason`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fim {
+    Completo,
+    Cortado,
+    Desconhecido,
+}
+
+impl Fim {
+    pub fn de_finish_reason(s: Option<&str>) -> Fim {
+        match s {
+            Some("stop") | Some("end_turn") => Fim::Completo,
+            Some("length") | Some("max_tokens") => Fim::Cortado,
+            _ => Fim::Desconhecido,
+        }
+    }
+}
+
+/// O que se tirou da resposta de um revisor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Leitura {
+    /// Revisão válida: lista (vazia = nada achado) e ids de achados anteriores dados como resolvidos.
+    Revisado {
+        achados: Vec<Achado>,
+        resolvidos: Vec<String>,
+    },
+    /// Não conta como revisão (nunca como aprovação).
+    NaoRevisado { motivo: String },
+}
+
+const TETO_TEXTO: usize = 2000;
+const TETO_ACHADOS: usize = 50;
+
+#[derive(Deserialize)]
+struct RespostaJson {
+    #[serde(default = "sim")]
+    revisado: bool,
+    achados: Option<Vec<AchadoBruto>>,
+    #[serde(default)]
+    resolvidos: Vec<String>,
+}
+
+fn sim() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+struct AchadoBruto {
+    gravidade: String,
+    arquivo: Option<String>,
+    linha: Option<u32>,
+    #[serde(default)]
+    evidencia: String,
+    #[serde(default)]
+    texto: String,
+}
+
+fn cortar(s: &str, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
+fn fora_do_formato(texto: &str, erro: &str) -> Leitura {
+    Leitura::NaoRevisado {
+        motivo: format!(
+            "resposta fora do formato: {erro} (início: {})",
+            cortar(texto.trim(), 80)
+        ),
+    }
+}
+
+/// Lê a resposta de um revisor. Cortada, vazia, fora do formato ou com `"revisado": false`
+/// vira [`Leitura::NaoRevisado`].
+pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
+    if fim == Fim::Cortado {
+        return Leitura::NaoRevisado {
+            motivo: "resposta cortada no teto de tokens".into(),
+        };
+    }
+    if texto.trim().is_empty() {
+        return Leitura::NaoRevisado {
+            motivo: "resposta vazia".into(),
+        };
+    }
+    let json = match (texto.find('{'), texto.rfind('}')) {
+        (Some(i), Some(f)) if i < f => &texto[i..=f],
+        _ => return fora_do_formato(texto, "sem objeto JSON"),
+    };
+    let resp: RespostaJson = match serde_json::from_str(json) {
+        Ok(r) => r,
+        Err(e) => return fora_do_formato(texto, &e.to_string()),
+    };
+    if !resp.revisado {
+        return Leitura::NaoRevisado {
+            motivo: "o revisor disse que não revisou".into(),
+        };
+    }
+    let Some(brutos) = resp.achados else {
+        return fora_do_formato(texto, "sem a lista `achados`");
+    };
+
+    let mut achados = Vec::with_capacity(brutos.len());
+    for b in brutos {
+        let gravidade = match b.gravidade.trim() {
+            "detalhe" => Gravidade::Detalhe,
+            "maior" => Gravidade::Maior,
+            "bloqueador" => Gravidade::Bloqueador,
+            outra => {
+                return fora_do_formato(
+                    texto,
+                    &format!("gravidade desconhecida: {}", cortar(outra, 30)),
+                )
+            }
+        };
+        let arquivo = b.arquivo.filter(|s| !s.trim().is_empty());
+        let sem_prova = arquivo.is_none() || b.evidencia.trim().is_empty();
+        let rebaixado = gravidade == Gravidade::Bloqueador && sem_prova;
+        achados.push(Achado {
+            gravidade: if rebaixado {
+                Gravidade::Maior
+            } else {
+                gravidade
+            },
+            arquivo,
+            linha: b.linha,
+            evidencia: cortar(&b.evidencia, TETO_TEXTO),
+            texto: cortar(&b.texto, TETO_TEXTO),
+            fontes: Vec::new(),
+            rebaixado,
+        });
+    }
+    if achados.len() > TETO_ACHADOS {
+        // Ordenação estável: entre iguais, fica a ordem do revisor.
+        achados.sort_by_key(|a| std::cmp::Reverse(a.gravidade));
+        achados.truncate(TETO_ACHADOS);
+    }
+    Leitura::Revisado {
+        achados,
+        resolvidos: resp.resolvidos,
+    }
+}
+
+/// Minúsculas, só letras e dígitos, separados por um espaço.
+fn normalizar(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+        .flat_map(char::to_lowercase)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn fnv1a_64(dados: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in dados {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// Id estável de um achado entre rodadas: FNV-1a 64 de "arquivo|texto normalizado", em hex.
+/// A linha fica de fora porque muda entre commits.
+pub fn id(a: &Achado) -> String {
+    let entrada = format!(
+        "{}|{}",
+        a.arquivo.as_deref().unwrap_or(""),
+        normalizar(&a.texto)
+    );
+    format!("{:016x}", fnv1a_64(entrada.as_bytes()))
+}
+
+fn palavras(texto: &str) -> BTreeSet<String> {
+    normalizar(texto)
+        .split(' ')
+        .filter(|p| p.chars().count() >= 3)
+        .map(String::from)
+        .collect()
+}
+
+/// Jaccard das palavras de 3+ letras ≥ 60%.
+fn parecidos(a: &str, b: &str) -> bool {
+    let (pa, pb) = (palavras(a), palavras(b));
+    let uniao = pa.union(&pb).count();
+    uniao > 0 && pa.intersection(&pb).count() * 10 >= uniao * 6
+}
+
+fn mesmo_ponto(a: &Achado, b: &Achado) -> bool {
+    if id(a) == id(b) {
+        return true;
+    }
+    match (&a.arquivo, &b.arquivo, a.linha, b.linha) {
+        (Some(fa), Some(fb), Some(la), Some(lb)) => {
+            fa == fb && la.abs_diff(lb) <= 3 && parecidos(&a.texto, &b.texto)
+        }
+        _ => false,
+    }
+}
+
+/// F50.2: junta os achados de vários revisores (`(modelo, achados)` por revisor).
+///
+/// No grupo fica a maior gravidade, o texto e a evidência mais longos, a menor linha e as
+/// `fontes` (modelos distintos, em ordem de chegada). `rebaixado` só fica se a gravidade final
+/// veio apenas de achados rebaixados. Saída por gravidade (mais grave primeiro), arquivo, linha.
+pub fn sintetizar(por_revisor: &[(String, Vec<Achado>)]) -> Vec<Achado> {
+    let mut grupos: Vec<Achado> = Vec::new();
+    for (modelo, achados) in por_revisor {
+        for ach in achados {
+            match grupos.iter_mut().find(|g| mesmo_ponto(g, ach)) {
+                Some(g) => {
+                    if ach.gravidade > g.gravidade {
+                        g.gravidade = ach.gravidade;
+                        g.rebaixado = ach.rebaixado;
+                    } else if ach.gravidade == g.gravidade {
+                        g.rebaixado &= ach.rebaixado;
+                    }
+                    if ach.texto.chars().count() > g.texto.chars().count() {
+                        g.texto = ach.texto.clone();
+                    }
+                    if ach.evidencia.chars().count() > g.evidencia.chars().count() {
+                        g.evidencia = ach.evidencia.clone();
+                    }
+                    g.linha = match (g.linha, ach.linha) {
+                        (Some(x), Some(y)) => Some(x.min(y)),
+                        (x, y) => x.or(y),
+                    };
+                    if !g.fontes.contains(modelo) {
+                        g.fontes.push(modelo.clone());
+                    }
+                }
+                None => {
+                    let mut novo = ach.clone();
+                    novo.fontes = vec![modelo.clone()];
+                    grupos.push(novo);
+                }
+            }
+        }
+    }
+    grupos.sort_by(|a, b| {
+        b.gravidade
+            .cmp(&a.gravidade)
+            .then_with(|| a.arquivo.cmp(&b.arquivo))
+            .then_with(|| a.linha.cmp(&b.linha))
+    });
+    grupos
+}
+
+/// true se algum achado é Bloqueador ou Maior (o que impede aprovar).
+pub fn impede(achados: &[Achado]) -> bool {
+    achados.iter().any(|a| a.gravidade >= Gravidade::Maior)
+}
+
+/// Linha curta para aviso: "[bloqueador] src/a.rs:12 — texto (evidência: ...)".
+pub fn resumo(a: &Achado) -> String {
+    let local = match (&a.arquivo, a.linha) {
+        (Some(arq), Some(l)) => format!("{arq}:{l}"),
+        (Some(arq), None) => arq.clone(),
+        (None, _) => "sem local".into(),
+    };
+    let ev = cortar(a.evidencia.trim(), 80);
+    let ev = if ev.is_empty() {
+        String::new()
+    } else {
+        format!(" (evidência: {ev})")
+    };
+    let reb = if a.rebaixado {
+        " [era bloqueador, sem prova]"
+    } else {
+        ""
+    };
+    format!("[{}] {local} — {}{ev}{reb}", a.gravidade.nome(), a.texto)
+}
+
+/// Formato pedido ao revisor (F50.10 + F58.13), para o fim do prompt de sistema.
+pub const INSTRUCOES_FORMATO: &str = "Comece pelo erro: sem elogio, sem desculpa, sem resumo do PR. \
+Gravidades: \"bloqueador\" (quebra, falha de segurança, perda de dados, teste que não testa), \
+\"maior\" (erro provável ou regra do projeto violada), \"detalhe\" (o resto). \
+Todo bloqueador precisa de arquivo, linha e evidência copiada exatamente do diff; sem isso ele conta como maior. \
+Se não conseguiu ler ou revisar o diff inteiro, responda {\"revisado\": false, \"achados\": []}. \
+Responda só o JSON, neste formato: \
+{\"revisado\": true, \"achados\": [{\"gravidade\": \"bloqueador|maior|detalhe\", \"arquivo\": \"caminho\", \"linha\": 12, \"evidencia\": \"trecho do diff\", \"texto\": \"o problema em uma frase\"}], \"resolvidos\": [\"id de achado anterior que este commit corrigiu\"]}";
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn ach(g: Gravidade, arq: &str, l: u32, ev: &str, txt: &str) -> Achado {
+        Achado {
+            gravidade: g,
+            arquivo: Some(arq.into()),
+            linha: Some(l),
+            evidencia: ev.into(),
+            texto: txt.into(),
+            fontes: vec![],
+            rebaixado: false,
+        }
+    }
+
+    fn revisado(l: Leitura) -> Vec<Achado> {
+        match l {
+            Leitura::Revisado { achados, .. } => achados,
+            outra => panic!("esperava revisado: {outra:?}"),
+        }
+    }
+
+    fn motivo(l: Leitura) -> String {
+        match l {
+            Leitura::NaoRevisado { motivo } => motivo,
+            outra => panic!("esperava não revisado: {outra:?}"),
+        }
+    }
+
+    #[test]
+    fn cortada_nunca_conta_mesmo_com_json_completo() {
+        let j = r#"{"revisado":true,"achados":[]}"#;
+        assert_eq!(
+            motivo(ler_resposta(j, Fim::Cortado)),
+            "resposta cortada no teto de tokens"
+        );
+        assert_eq!(Fim::de_finish_reason(Some("length")), Fim::Cortado);
+        assert_eq!(Fim::de_finish_reason(Some("max_tokens")), Fim::Cortado);
+        assert_eq!(Fim::de_finish_reason(Some("stop")), Fim::Completo);
+        assert_eq!(Fim::de_finish_reason(None), Fim::Desconhecido);
+    }
+
+    #[test]
+    fn vazia_nao_conta() {
+        assert_eq!(
+            motivo(ler_resposta("  \n ", Fim::Completo)),
+            "resposta vazia"
+        );
+    }
+
+    #[test]
+    fn json_dentro_de_bloco_markdown() {
+        let t = "Segue:\n```json\n{\"achados\":[{\"gravidade\":\"detalhe\",\"arquivo\":\"a.rs\",\"linha\":1,\"evidencia\":\"x\",\"texto\":\"y\"}]}\n```";
+        assert_eq!(revisado(ler_resposta(t, Fim::Completo)).len(), 1);
+    }
+
+    #[test]
+    fn fora_do_formato_nao_conta_e_nao_ecoa_tudo() {
+        let lixo = format!("{{quebrado {}", "z".repeat(500));
+        let m = motivo(ler_resposta(&lixo, Fim::Completo));
+        assert!(m.starts_with("resposta fora do formato"), "{m}");
+        assert!(m.matches('z').count() <= 80);
+        let m = motivo(ler_resposta(r#"{"revisado":true}"#, Fim::Completo));
+        assert!(m.contains("achados"), "{m}");
+        let m = motivo(ler_resposta("tudo certo, aprovado!", Fim::Completo));
+        assert!(m.starts_with("resposta fora do formato"), "{m}");
+    }
+
+    #[test]
+    fn revisor_que_diz_que_nao_revisou() {
+        let j = r#"{"revisado":false,"achados":[]}"#;
+        assert_eq!(
+            motivo(ler_resposta(j, Fim::Completo)),
+            "o revisor disse que não revisou"
+        );
+    }
+
+    #[test]
+    fn fim_desconhecido_com_json_valido_conta() {
+        let j = r#"{"achados":[],"resolvidos":["abc"]}"#;
+        match ler_resposta(j, Fim::Desconhecido) {
+            Leitura::Revisado {
+                achados,
+                resolvidos,
+            } => {
+                assert!(achados.is_empty());
+                assert_eq!(resolvidos, vec!["abc".to_string()]);
+            }
+            outra => panic!("{outra:?}"),
+        }
+    }
+
+    #[test]
+    fn gravidade_desconhecida_nao_conta() {
+        let j = r#"{"achados":[{"gravidade":"critico","arquivo":"a.rs","linha":1,"evidencia":"e","texto":"t"}]}"#;
+        assert!(motivo(ler_resposta(j, Fim::Completo)).contains("gravidade desconhecida"));
+    }
+
+    #[test]
+    fn bloqueador_sem_prova_vira_maior() {
+        let sem_ev = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"a.rs","linha":1,"evidencia":"  ","texto":"t"}]}"#;
+        let sem_arq =
+            r#"{"achados":[{"gravidade":"bloqueador","arquivo":"","evidencia":"e","texto":"t"}]}"#;
+        for j in [sem_ev, sem_arq] {
+            let a = revisado(ler_resposta(j, Fim::Completo));
+            assert_eq!(a[0].gravidade, Gravidade::Maior);
+            assert!(a[0].rebaixado);
+        }
+        let com_prova = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"a.rs","linha":3,"evidencia":"x.unwrap()","texto":"t"}]}"#;
+        let a = revisado(ler_resposta(com_prova, Fim::Completo));
+        assert_eq!(a[0].gravidade, Gravidade::Bloqueador);
+        assert!(!a[0].rebaixado);
+        let maior = r#"{"achados":[{"gravidade":"maior","texto":"t"}]}"#;
+        let a = revisado(ler_resposta(maior, Fim::Completo));
+        assert_eq!(a[0].gravidade, Gravidade::Maior);
+        assert!(!a[0].rebaixado);
+    }
+
+    #[test]
+    fn textos_longos_sao_cortados_por_caractere() {
+        let longo = "ç".repeat(2500);
+        let j = format!(
+            r#"{{"achados":[{{"gravidade":"detalhe","arquivo":"a.rs","evidencia":"{longo}","texto":"{longo}"}}]}}"#
+        );
+        let a = revisado(ler_resposta(&j, Fim::Completo));
+        assert_eq!(a[0].texto.chars().count(), TETO_TEXTO);
+        assert_eq!(a[0].evidencia.chars().count(), TETO_TEXTO);
+    }
+
+    #[test]
+    fn mais_de_50_ficam_os_mais_graves() {
+        let mut itens: Vec<String> = (0..60)
+            .map(|i| {
+                format!(r#"{{"gravidade":"detalhe","arquivo":"a.rs","linha":{i},"evidencia":"e","texto":"t{i}"}}"#)
+            })
+            .collect();
+        itens.push(
+            r#"{"gravidade":"bloqueador","arquivo":"b.rs","linha":1,"evidencia":"e","texto":"grave"}"#
+                .into(),
+        );
+        let j = format!(r#"{{"achados":[{}]}}"#, itens.join(","));
+        let a = revisado(ler_resposta(&j, Fim::Completo));
+        assert_eq!(a.len(), 50);
+        assert_eq!(a[0].texto, "grave");
+        assert_eq!(a[1].texto, "t0");
+    }
+
+    #[test]
+    fn id_ignora_linha_e_pontuacao_mas_nao_o_arquivo() {
+        let a = ach(
+            Gravidade::Maior,
+            "src/a.rs",
+            10,
+            "e",
+            "Falta tratar o erro!",
+        );
+        let b = ach(
+            Gravidade::Maior,
+            "src/a.rs",
+            99,
+            "e",
+            "falta  tratar o erro",
+        );
+        let c = ach(
+            Gravidade::Maior,
+            "src/b.rs",
+            10,
+            "e",
+            "Falta tratar o erro!",
+        );
+        assert_eq!(id(&a), id(&b));
+        assert_ne!(id(&a), id(&c));
+        assert_eq!(id(&a).len(), 16);
+    }
+
+    #[test]
+    fn sintetizar_junta_o_mesmo_ponto_de_dois_revisores() {
+        let a = ach(
+            Gravidade::Maior,
+            "src/x.rs",
+            12,
+            "curta",
+            "erro de leitura do arquivo sem tratar",
+        );
+        let b = ach(
+            Gravidade::Bloqueador,
+            "src/x.rs",
+            10,
+            "evidência bem mais longa",
+            "erro de leitura do arquivo sem tratar direito",
+        );
+        let s = sintetizar(&[("m-a".into(), vec![a]), ("m-b".into(), vec![b])]);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].gravidade, Gravidade::Bloqueador);
+        assert_eq!(s[0].fontes, vec!["m-a".to_string(), "m-b".to_string()]);
+        assert_eq!(s[0].evidencia, "evidência bem mais longa");
+        assert_eq!(s[0].linha, Some(10));
+    }
+
+    #[test]
+    fn sintetizar_separa_pontos_diferentes_e_ordena() {
+        let s = sintetizar(&[
+            (
+                "m1".into(),
+                vec![
+                    ach(Gravidade::Detalhe, "z.rs", 1, "e", "nome ruim"),
+                    ach(Gravidade::Maior, "a.rs", 9, "e", "sem teste de erro"),
+                ],
+            ),
+            (
+                "m2".into(),
+                vec![
+                    ach(Gravidade::Bloqueador, "a.rs", 50, "e", "senha no log"),
+                    ach(
+                        Gravidade::Maior,
+                        "a.rs",
+                        2,
+                        "e",
+                        "outro problema sem relação",
+                    ),
+                ],
+            ),
+        ]);
+        let ordem: Vec<_> = s.iter().map(|a| (a.gravidade, a.linha)).collect();
+        assert_eq!(
+            ordem,
+            vec![
+                (Gravidade::Bloqueador, Some(50)),
+                (Gravidade::Maior, Some(2)),
+                (Gravidade::Maior, Some(9)),
+                (Gravidade::Detalhe, Some(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn rebaixado_so_fica_se_ninguem_provou() {
+        let mut fraco = ach(Gravidade::Maior, "a.rs", 1, "", "mesmo problema aqui");
+        fraco.rebaixado = true;
+        let firme = ach(Gravidade::Maior, "a.rs", 1, "prova", "mesmo problema aqui");
+        let s = sintetizar(&[
+            ("m1".into(), vec![fraco.clone()]),
+            ("m2".into(), vec![firme]),
+        ]);
+        assert!(!s[0].rebaixado);
+        let s = sintetizar(&[("m1".into(), vec![fraco])]);
+        assert!(s[0].rebaixado);
+    }
+
+    #[test]
+    fn impede_so_com_maior_ou_bloqueador() {
+        assert!(impede(&[ach(Gravidade::Maior, "a", 1, "e", "t")]));
+        assert!(!impede(&[ach(Gravidade::Detalhe, "a", 1, "e", "t")]));
+        assert!(!impede(&[]));
+    }
+
+    #[test]
+    fn resumo_corta_a_evidencia() {
+        let a = ach(
+            Gravidade::Bloqueador,
+            "src/a.rs",
+            12,
+            &"e".repeat(150),
+            "erro",
+        );
+        let r = resumo(&a);
+        assert!(r.starts_with("[bloqueador] src/a.rs:12 — erro (evidência: "));
+        assert_eq!(r.matches('e').count(), 80 + 3); // 80 da evidência + "bloqueador", "erro" e "evidência"
+    }
+}

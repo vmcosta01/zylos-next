@@ -28,6 +28,13 @@ pub trait Repositorio: Bancada {
         let _ = prs;
         Ok(None)
     }
+    /// F58.9: (commit da base, merge-base, diff) do PR para a revisão de código. `None` quando
+    /// não dá para saber: a revisão continua, presa só ao head e sem o diff (o revisor real
+    /// responde que não revisou, o que nunca libera).
+    fn contexto_revisao(&self, pr: &Pr) -> Option<(String, String, String)> {
+        let _ = pr;
+        None
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -42,6 +49,9 @@ impl Repositorio for GitLocal {
     }
     fn carimbar(&self, prs: &[(u64, String)]) -> Result<Option<String>, ErroGit> {
         GitLocal::carimbar(self, prs)
+    }
+    fn contexto_revisao(&self, pr: &Pr) -> Option<(String, String, String)> {
+        GitLocal::contexto_revisao(self, pr, crate::revisao::TETO_DIFF).ok()
     }
 }
 
@@ -131,6 +141,10 @@ pub struct Config {
     /// Revisor de conflito de lógica (só explica; sem ele, o comentário sai sem explicação).
     #[serde(default)]
     pub revisor: Option<crate::revisor::ConfigRevisor>,
+    /// Revisão de código por dois modelos diferentes antes do lote (F39.9, F58.9/58.13). Sem
+    /// ela, o PR aprovado por regra entra sem revisão de código, como antes.
+    #[serde(default)]
+    pub revisao_codigo: Option<crate::revisor_codigo::ConfigRevisaoCodigo>,
     /// Checks que rodam testes (o nome, em minúsculas, contém um destes). Verde com zero
     /// testes rodados nesses checks é falha ZERO-RUN (54.13).
     #[serde(default = "padrao_checks_teste")]
@@ -644,11 +658,21 @@ async fn rodar_dentro(
         match regras::avaliar(&cfg.origem(pr), &arquivos, &cfg.regras) {
             Decisao::PorRegra { .. } => {
                 if let Some(rev) = revisor_codigo {
+                    let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
+                    let abertos = estado
+                        .achados_abertos
+                        .get(&pr.numero)
+                        .map(|m| m.iter().map(|(id, a)| (id.clone(), a.clone())).collect())
+                        .unwrap_or_default();
                     let pedido = PedidoRevisao {
                         numero: pr.numero,
                         titulo: pr.titulo.clone(),
                         sha: pr.sha.clone(),
+                        base,
+                        merge_base,
                         arquivos: arquivos.clone(),
+                        diff,
+                        abertos,
                     };
                     let hoje = dia(agora);
                     let (decisao, reg) = revisao::revisar(
@@ -1254,6 +1278,7 @@ mod tests {
             teto_dia_usd: 2.0,
             simular: false,
             revisor: None,
+            revisao_codigo: None,
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
@@ -1555,6 +1580,7 @@ mod testes_trem {
             teto_dia_usd: 2.0,
             simular: false,
             revisor: None,
+            revisao_codigo: None,
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
