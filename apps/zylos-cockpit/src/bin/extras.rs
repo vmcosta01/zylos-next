@@ -5,6 +5,7 @@
 //! `mount_extra`, que monta o painel num elemento da página com um runtime Leptos próprio.
 //! Contextos (tema, toast, i18n) são recriados aqui; o estilo é o mesmo CSS global da página.
 #![recursion_limit = "256"]
+#![forbid(unsafe_code)]
 
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;

@@ -8,6 +8,8 @@
 //! O gateway usa estes tipos para expor bots como agentes A2A; a ferramenta `agente.a2a`
 //! usa o [`cliente::ClienteA2a`] para delegar a um agente remoto.
 
+#![forbid(unsafe_code)]
+
 pub mod cliente;
 
 use serde::{Deserialize, Serialize};

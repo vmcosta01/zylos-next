@@ -670,8 +670,9 @@ fn recibo(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), Strin
 }
 
 /// Partes de até 4000 caracteres (o Telegram aceita 4096).
+/// Parte em pedaços de 4000 caracteres, já limpo para a tela (F58.5: ANSI, controles, bidi).
 fn partir(t: &str) -> Vec<String> {
-    let cs: Vec<char> = t.chars().collect();
+    let cs: Vec<char> = zylos_egress::tela::limpar(t).chars().collect();
     cs.chunks(4000).map(|c| c.iter().collect()).collect()
 }
 
@@ -1181,6 +1182,12 @@ async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn telegram_recebe_texto_limpo() {
+        // F58.5: ANSI, retorno de carro e bidi não chegam ao Telegram.
+        assert_eq!(partir("ok\x1b[31m\r\u{202E}x"), vec!["ok\nx".to_string()]);
+    }
 
     #[test]
     fn botoes_da_fila_de_prs() {

@@ -115,7 +115,7 @@ jobs:
             *[!A-Za-z0-9._/-]*|"") echo "::error::modelo inválido"; exit 1 ;;
           esac
           command -v openssl >/dev/null || { echo "::error::sem openssl no Git Bash"; exit 1; }
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         # HOME numa pasta sem .gitconfig: senão o checkout imprime no log público o
         # caminho do .gitconfig do usuário do PC ("Copying 'C:\Users\...'").
         env:
@@ -223,7 +223,7 @@ jobs:
           echo "=====DELEGAR-MAC $(cat saida.mac)====="
           echo "=====DELEGAR-SHA256 $(cat chave.enc saida.enc | sha256sum | cut -d' ' -f1)====="
           echo "=====DELEGAR-FIM====="
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && env.RAIZ != ''
         with:
           name: delegar-${{ github.run_id }}

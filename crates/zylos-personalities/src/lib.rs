@@ -11,6 +11,8 @@
 //! O módulo `roles` define 8 papéis de negócio padronizados para AI Employees,
 //! cada um mapeado para um personality preset e conjunto de rotinas padrão.
 
+#![forbid(unsafe_code)]
+
 /// Módulo guardrails — GuardrailEnforcer com regras declarativas por role/recurso (T8.5.5).
 pub mod guardrails;
 /// Módulo plan_first_gate — Gate de aprovação humana antes de execução (T8.5.3).

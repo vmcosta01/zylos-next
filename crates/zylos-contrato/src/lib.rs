@@ -4,6 +4,8 @@
 //! As listas que mudam com a configuração do gateway (modos, níveis, limites) não ficam
 //! aqui: o cockpit as lê em `GET /api/v1/contrato`.
 
+#![forbid(unsafe_code)]
+
 /// Sincronização de documentos colaborativos (CRDT, yrs).
 pub mod crdt {
     /// Raiz de texto do documento compartilhado.

@@ -4,6 +4,8 @@
 //! agente (que ninguém usava) foram para `arquivo/modulos/zylos-browser/`. Perfil persistente
 //! (login e cookies) é `cdp::OpcoesNavegador::perfil`.
 
+#![forbid(unsafe_code)]
+
 pub mod cdp;
 pub mod error;
 pub mod gravador;

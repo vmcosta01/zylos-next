@@ -5,7 +5,7 @@
 //! - `GET /sentinel/events` — timeline de eventos de auditoria
 //!
 //! AgentShield usa rusqlite::Connection (não Send+Sync), então usamos
-//! wrapper com unsafe impl Send+Sync + spawn_blocking para acesso thread-safe.
+//! wrapper (Send+Sync pelos próprios tipos, sem `unsafe`; F58.12) + spawn_blocking.
 
 use crate::identidade::IdentidadeAdmin;
 use axum::{
@@ -26,8 +26,6 @@ pub struct SentinelHandleInner {
     pub shield: AgentShield,
     pub takeover: TakeoverStore,
 }
-unsafe impl Send for SentinelHandleInner {}
-unsafe impl Sync for SentinelHandleInner {}
 
 pub type SentinelHandle = Arc<SentinelHandleInner>;
 

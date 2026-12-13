@@ -7,6 +7,8 @@
 //! - CRDT sync primitives for collaborative editing (Yjs-compatible WebSocket protocol)
 //! - Presence tracking for real-time collaboration indicators
 
+#![forbid(unsafe_code)]
+
 pub mod claims;
 pub mod crdt;
 pub mod crdt_persistence;

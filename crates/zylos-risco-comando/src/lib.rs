@@ -29,6 +29,8 @@
 //! revisor 32.2) e o nível catastrófico é uma negação pequena por caminho, que não depende de
 //! entender o comando. Não segue links simbólicos (é só léxico) e não toca no disco.
 
+#![forbid(unsafe_code)]
+
 mod codigo;
 mod gate;
 mod leitura;
@@ -1091,3 +1093,7 @@ mod assess_tests;
 
 #[cfg(test)]
 mod disfarces_tests;
+
+#[cfg(test)]
+#[path = "guardas_tests.rs"]
+mod guardas_tests;

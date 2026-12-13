@@ -1,6 +1,8 @@
 //! Avaliadores nomeados sobre execuções gravadas do zylos e um portão tipado
 //! que explica por que a execução noturna falhou.
 
+#![forbid(unsafe_code)]
+
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fmt::Write as _;

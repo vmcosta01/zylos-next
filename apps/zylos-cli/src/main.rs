@@ -15,6 +15,8 @@
 //! Com `ZYLOS_AUTH_SECRET` no gateway, passe o token com `--token` ou `ZYLOS_TOKEN`, ou guarde
 //! um token pessoal com `zylos-cli login` (fica em `~/.zylos/cli.toml`).
 
+#![forbid(unsafe_code)]
+
 mod acp;
 mod aprovacoes;
 mod autoinicio;

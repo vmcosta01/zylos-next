@@ -3,6 +3,8 @@
 //! Sistema 6 do Master Plan: index.json discovery <100ms,
 //! JSON Schema compilado, eval flywheel e export pipeline.
 
+#![forbid(unsafe_code)]
+
 /// Módulo contract — SkillContract formal (P,O,A,V,F) (T8.4.1).
 pub mod contract;
 /// Módulo debt.

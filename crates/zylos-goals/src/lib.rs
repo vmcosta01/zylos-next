@@ -6,13 +6,15 @@
 //! - SQLite WAL persistence with full audit trail
 //! - Integration hooks for skills, playbooks, and integrations
 
+#![forbid(unsafe_code)]
+
 use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::Arc;
-use tokio::sync::RwLock;
+use tokio::sync::Mutex;
 use uuid::Uuid;
 
 /// F18.3: as migrações do banco, em ordem (a versão é a `PRAGMA user_version`).
@@ -411,9 +413,11 @@ pub enum GoalsError {
 
 /// SQLite WAL-backed store for goals, key results, milestones, watchers, and audit logs.
 ///
-/// All public methods are async-safe via an internal [`RwLock`] around the connection.
+/// All public methods are async-safe via an internal [`Mutex`] around the connection: a
+/// rusqlite `Connection` is `Send` but not `Sync`, so two readers at once would race
+/// (F58.12; it used to be a `RwLock` plus `unsafe impl Sync` in the gateway).
 pub struct GoalStore {
-    conn: Arc<RwLock<Connection>>,
+    conn: Arc<Mutex<Connection>>,
 }
 
 impl GoalStore {
@@ -424,7 +428,7 @@ impl GoalStore {
         Self::run_migrations(&conn)?;
         Ok(Self {
             #[allow(clippy::arc_with_non_send_sync)]
-            conn: Arc::new(RwLock::new(conn)),
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
@@ -435,7 +439,7 @@ impl GoalStore {
         Self::run_migrations(&conn)?;
         Ok(Self {
             #[allow(clippy::arc_with_non_send_sync)]
-            conn: Arc::new(RwLock::new(conn)),
+            conn: Arc::new(Mutex::new(conn)),
         })
     }
 
@@ -448,7 +452,7 @@ impl GoalStore {
 
     /// Insert a new goal and write an audit-log entry.
     pub async fn create_goal(&self, goal: &Goal) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let tags_json = serde_json::to_string(&goal.tags)?;
         conn.execute(
             "INSERT INTO goals (id, title, description, owner, status, priority, created_at, updated_at, due_date, parent_goal_id, tags)
@@ -481,7 +485,7 @@ impl GoalStore {
 
     /// Fetch a single goal by ID. Returns [`GoalsError::NotFound`] if missing.
     pub async fn get_goal(&self, id: &str) -> Result<Goal, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         conn.query_row(
             "SELECT id, title, description, owner, status, priority, created_at, updated_at, due_date, parent_goal_id, tags FROM goals WHERE id = ?1",
             params![id],
@@ -493,7 +497,7 @@ impl GoalStore {
 
     /// List goals, optionally filtered by parent. Pass `None` for top-level goals.
     pub async fn list_goals(&self, parent_id: Option<&str>) -> Result<Vec<Goal>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = match parent_id {
             Some(pid) => {
                 let mut s = conn.prepare("SELECT id, title, description, owner, status, priority, created_at, updated_at, due_date, parent_goal_id, tags FROM goals WHERE parent_goal_id = ?1 ORDER BY created_at DESC")?;
@@ -513,7 +517,7 @@ impl GoalStore {
         status: GoalStatus,
         actor: Option<&str>,
     ) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let old: Option<String> = conn
             .query_row("SELECT status FROM goals WHERE id = ?1", params![id], |r| {
                 r.get(0)
@@ -539,7 +543,7 @@ impl GoalStore {
 
     /// Delete a goal and its cascaded children. Returns [`GoalsError::NotFound`] if missing.
     pub async fn delete_goal(&self, id: &str) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let affected = conn.execute("DELETE FROM goals WHERE id = ?1", params![id])?;
         if affected == 0 {
             return Err(GoalsError::NotFound(id.to_string()));
@@ -552,7 +556,7 @@ impl GoalStore {
 
     /// Attach a new key result to an existing goal.
     pub async fn create_key_result(&self, kr: &KeyResult) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         conn.execute(
             "INSERT INTO key_results (id, goal_id, title, metric_type, target_value, current_value, unit, status, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
@@ -589,7 +593,7 @@ impl GoalStore {
         value: f64,
         actor: Option<&str>,
     ) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let old: Option<f64> = conn
             .query_row(
                 "SELECT current_value FROM key_results WHERE id = ?1",
@@ -617,7 +621,7 @@ impl GoalStore {
 
     /// List all key results belonging to a goal, ordered by creation time.
     pub async fn list_key_results(&self, goal_id: &str) -> Result<Vec<KeyResult>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, goal_id, title, metric_type, target_value, current_value, unit, status, created_at, updated_at FROM key_results WHERE goal_id = ?1 ORDER BY created_at",
         )?;
@@ -629,7 +633,7 @@ impl GoalStore {
 
     /// Add a checkpoint milestone to a goal's timeline.
     pub async fn create_milestone(&self, ms: &Milestone) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         conn.execute(
             "INSERT INTO milestones (id, goal_id, title, description, due_date, completed_at, status, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -649,7 +653,7 @@ impl GoalStore {
 
     /// Mark a milestone as completed with the current timestamp.
     pub async fn complete_milestone(&self, id: &str) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let now = Utc::now().to_rfc3339();
         let affected = conn.execute(
             "UPDATE milestones SET status = 'completed', completed_at = ?1 WHERE id = ?2",
@@ -663,7 +667,7 @@ impl GoalStore {
 
     /// List milestones for a goal, ordered by due date ascending.
     pub async fn list_milestones(&self, goal_id: &str) -> Result<Vec<Milestone>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, goal_id, title, description, due_date, completed_at, status, created_at FROM milestones WHERE goal_id = ?1 ORDER BY due_date",
         )?;
@@ -679,7 +683,7 @@ impl GoalStore {
         // Validate cron expression
         cron::Schedule::from_str(&w.cron_expr)
             .map_err(|e| GoalsError::InvalidCron(e.to_string()))?;
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let config_json = serde_json::to_string(&w.source_config)?;
         conn.execute(
             "INSERT INTO progress_watchers (id, key_result_id, cron_expr, source_type, source_config, enabled, last_run_at, last_result, last_error, created_at)
@@ -702,7 +706,7 @@ impl GoalStore {
 
     /// Return all watchers that are currently enabled.
     pub async fn list_enabled_watchers(&self) -> Result<Vec<ProgressWatcher>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, key_result_id, cron_expr, source_type, source_config, enabled, last_run_at, last_result, last_error, created_at FROM progress_watchers WHERE enabled = 1",
         )?;
@@ -717,7 +721,7 @@ impl GoalStore {
         result: Option<f64>,
         error: Option<&str>,
     ) -> Result<(), GoalsError> {
-        let conn = self.conn.write().await;
+        let conn = self.conn.lock().await;
         let now = Utc::now().to_rfc3339();
         conn.execute(
             "UPDATE progress_watchers SET last_run_at = ?1, last_result = ?2, last_error = ?3 WHERE id = ?4",
@@ -754,7 +758,7 @@ impl GoalStore {
         entity_id: &str,
         limit: usize,
     ) -> Result<Vec<GoalAuditEntry>, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let mut stmt = conn.prepare(
             "SELECT id, entity_type, entity_id, action, old_value, new_value, actor, timestamp FROM goal_audit_log WHERE entity_id = ?1 ORDER BY timestamp DESC LIMIT ?2",
         )?;
@@ -779,7 +783,7 @@ impl GoalStore {
 
     /// Compute an aggregate dashboard snapshot across all goals, KRs, milestones, and watchers.
     pub async fn dashboard_summary(&self) -> Result<DashboardSummary, GoalsError> {
-        let conn = self.conn.read().await;
+        let conn = self.conn.lock().await;
         let total_goals: usize = conn.query_row("SELECT COUNT(*) FROM goals", [], |r| r.get(0))?;
         let active_goals: usize = conn.query_row("SELECT COUNT(*) FROM goals WHERE status IN ('active', 'on_track', 'at_risk', 'blocked')", [], |r| r.get(0))?;
         let completed_goals: usize = conn.query_row(
@@ -988,7 +992,7 @@ mod tests {
         store.create_goal(&goal).await.unwrap();
         store
             .conn
-            .write()
+            .lock()
             .await
             .execute("UPDATE goals SET status = 'xyz' WHERE id = 'g1'", [])
             .unwrap();
@@ -1433,7 +1437,7 @@ mod tests {
         assert_eq!(store.get_goal("g-antiga").await.unwrap().title, "Antiga");
         let v: i64 = store
             .conn
-            .read()
+            .lock()
             .await
             .query_row("PRAGMA user_version", [], |r| r.get(0))
             .unwrap();

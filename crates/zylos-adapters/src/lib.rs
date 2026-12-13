@@ -11,6 +11,8 @@
 //! interface for spawning, communicating with, and managing agents across
 //! different frameworks.
 
+#![forbid(unsafe_code)]
+
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};

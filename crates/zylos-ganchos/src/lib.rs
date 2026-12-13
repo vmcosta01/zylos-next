@@ -12,6 +12,8 @@
 //! `<pasta do projeto>/.zylos/ganchos.toml` (do projeto). Só vale o que o dono aprovou com
 //! `zylos-cli ganchos aprovar` ([`aprovacoes`]).
 
+#![forbid(unsafe_code)]
+
 pub mod aprovacoes;
 pub mod config;
 pub mod diagnostico;

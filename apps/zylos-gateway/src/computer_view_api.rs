@@ -51,8 +51,6 @@ pub struct ComputerViewHandle {
 }
 
 // Safety: ComputerSessionManager wraps a DashMap which is Sync.
-unsafe impl Send for ComputerViewHandle {}
-unsafe impl Sync for ComputerViewHandle {}
 
 impl ComputerViewHandle {
     pub fn new() -> Self {

@@ -9,6 +9,8 @@
 //! Implementação própria e enxuta, como o cliente em `zylos-ferramentas::mcp`: o SDK oficial
 //! (`rmcp`) pede Rust mais novo que o MSRV do workspace.
 
+#![forbid(unsafe_code)]
+
 pub mod stdio;
 
 use std::collections::HashMap;

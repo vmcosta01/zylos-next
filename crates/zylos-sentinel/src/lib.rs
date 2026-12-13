@@ -14,6 +14,8 @@
 //!
 //! Source: OpenDuet `sentinel.ts`, `health-check.ts`, `incident-rate-limiter.ts`.
 
+#![forbid(unsafe_code)]
+
 pub mod alert_rules;
 pub mod metrics;
 pub mod remediation;

@@ -16,6 +16,8 @@
 //! - `ZYLOS_NAV_ABAS`: só estas abas (classes separadas por vírgula, ex.: `tab-chat,tab-skills`);
 //! - `CHROMEDRIVER` e `CHROME_BIN`: caminhos do driver e do navegador.
 
+#![forbid(unsafe_code)]
+
 mod relatorio;
 mod servidores;
 mod webdriver;

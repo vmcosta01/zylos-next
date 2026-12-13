@@ -407,6 +407,7 @@ mod tests {
             "recente",
         )
         .unwrap();
+        // SAFETY: `DIA` é local a este teste; o relógio a lê na mesma thread, então não há acesso concorrente.
         unsafe { DIA = base };
         let a = ArquivoDiario::com(dir.path().to_path_buf(), "d", 20, relogio);
         assert!(!dir.path().join(nome_do_arquivo("d", base - 8, 0)).exists());
@@ -418,6 +419,7 @@ mod tests {
         assert!(dir.path().join(nome_do_arquivo("d", base, 1)).exists());
 
         // Vira o dia: arquivo novo e limpeza (o de base-6 agora tem 7 dias).
+        // SAFETY: `DIA` é local a este teste; o relógio a lê na mesma thread, então não há acesso concorrente.
         unsafe { DIA = base + 1 };
         a.linha("amanha");
         assert!(dir.path().join(nome_do_arquivo("d", base + 1, 0)).exists());

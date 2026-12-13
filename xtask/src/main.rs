@@ -3,12 +3,16 @@
 //! `cargo xtask <comando> [argumentos]`. Cada comando substitui um script antigo em Python ou
 //! JavaScript; `cargo xtask ajuda` lista todos.
 
+#![forbid(unsafe_code)]
+
 mod aneis;
 mod capturas;
 mod casos;
 mod deriva;
 mod docs;
+mod guardas;
 mod icones;
+mod manifesto;
 mod olhar;
 mod plugins;
 mod quarentena;
@@ -67,6 +71,15 @@ cargo xtask <comando>
   aneis [--base]
       Anéis de confiança entre crates (F58.6): o anel 0 de aneis.toml só pode depender da
       base, sem dependência de git nem proc-macro ou build.rs novos. --base regrava as listas.
+
+  guardas [--rodar] [--so NOME] [--relatorio ARQ.md]
+      Catálogo de guardas (guardas.toml) para teste de mutação (F58.8). Sem --rodar, confere que
+      cada trecho do catálogo existe; com --rodar, aplica cada mutação, roda os testes do crate e
+      lista as guardas mortas (mutação que nenhum teste pegou).
+
+  manifesto [--base]
+      Manifesto SHA-256 dos arquivos críticos em .github/manifesto.sha256 e ações presas por
+      SHA nos workflows que rodam no PC (F58.7). --base regrava o manifesto.
 
   olhar --corpo ARQ --base REF [--exigir]
       Confere o bloco «o que o Victor precisa olhar» no corpo do PR (F58.3) contra os
@@ -133,6 +146,8 @@ fn main() -> Result<()> {
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
+        "manifesto" => manifesto::rodar(args),
+        "guardas" => guardas::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?

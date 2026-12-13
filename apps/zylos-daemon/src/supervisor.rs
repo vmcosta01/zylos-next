@@ -782,9 +782,9 @@ fn aplicar_flags_plataforma(cmd: &mut Command) {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(target_os = "linux")]
-    // SAFETY: o fecho só chama prctl, que é seguro entre fork e exec.
     #[allow(unsafe_code)]
     {
+        // SAFETY: o fecho só chama prctl, que é seguro entre fork e exec.
         unsafe {
             cmd.pre_exec(|| {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM, 0, 0, 0);
