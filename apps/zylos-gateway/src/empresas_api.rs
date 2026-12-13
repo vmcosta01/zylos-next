@@ -12,6 +12,10 @@
 //! - `POST /api/v1/enxame/votacao`, `POST /api/v1/enxame/debate`.
 //! - `POST /api/v1/enxame/conselho` (F34.11): bots de provedores diferentes, quórum, limite de
 //!   chamadas ao mesmo tempo por provedor e divergência registrada no livro de evidências.
+//! - `POST /api/v1/enxame/conselho/revisao` (F44.10) `{texto, bots, autor_modelo}`: revisores
+//!   de papéis fixos (correção, segurança, simplicidade), nunca no modelo do autor, cada um
+//!   devolve exatamente 3 mudanças com citação literal, antes/depois e custo, mais "o que não
+//!   fazer"; resposta fora do formato é pedida de novo uma vez.
 //!
 //! As empresas ficam em `ZYLOS_EMPRESAS_DIR` (padrão `~/.zylos/empresas`).
 //!
@@ -430,6 +434,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/enxame/votacao", post(post_votacao))
         .route("/enxame/debate", post(post_debate))
         .route("/enxame/conselho", post(post_conselho))
+        .route("/enxame/conselho/revisao", post(post_conselho_revisao))
 }
 
 /// Bots do organograma que ainda não existem (aviso, não erro: dá para criar depois).
@@ -1386,6 +1391,83 @@ async fn prontidao_do_bot(
                 motivo: e.to_string(),
             },
         ),
+    }
+}
+
+#[derive(Deserialize)]
+struct PedidoRevisaoConselho {
+    texto: String,
+    bots: Vec<String>,
+    /// Modelo que escreveu o texto: nenhum papel roda nele.
+    autor_modelo: String,
+}
+
+async fn post_conselho_revisao(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Json(p): Json<PedidoRevisaoConselho>,
+) -> Response {
+    use zylos_empresa::conselho_formato;
+    if !quem.pode_executar() {
+        return sem_permissao("rodar conselhos");
+    }
+    if p.texto.trim().is_empty() || p.bots.is_empty() {
+        return resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "conselho-invalido",
+            "diga o texto e os bots revisores",
+        ));
+    }
+    // Modelo de cada bot (o primeiro bot de cada modelo responde por ele).
+    let mut bot_do_modelo: Vec<(String, String)> = Vec::new();
+    for b in &p.bots {
+        let modelo = match zylos_pensar::bots::carregar(&st.cfg.pasta_bots, b) {
+            Ok(x) => x.modelo.unwrap_or(x.nome),
+            Err(e) => {
+                return resposta_erro(erro(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "conselho-invalido",
+                    format!("bot {b}: {e:?}"),
+                ))
+            }
+        };
+        if !bot_do_modelo.iter().any(|(m, _)| *m == modelo) {
+            bot_do_modelo.push((modelo, b.clone()));
+        }
+    }
+    let modelos: Vec<String> = bot_do_modelo.iter().map(|(m, _)| m.clone()).collect();
+    let custo = std::sync::Mutex::new(0.0_f64);
+    let r = conselho_formato::revisar(&p.texto, &modelos, &p.autor_modelo, |modelo, pedido| {
+        let bot = bot_do_modelo
+            .iter()
+            .find(|(m, _)| *m == modelo)
+            .map(|(_, b)| b.clone())
+            .unwrap_or_default();
+        let (st, quem, custo) = (&st, &quem, &custo);
+        async move {
+            let r = rodar_agente(st, quem, &bot, &json!({"tarefa": pedido}), 0).await;
+            let (texto, gasto, e) = texto_ou_erro(&r);
+            *custo.lock().unwrap_or_else(|e| e.into_inner()) += gasto;
+            match e {
+                Some(e) => Err(e),
+                None => Ok(texto),
+            }
+        }
+    })
+    .await;
+    let custo_usd = custo.into_inner().unwrap_or_else(|e| e.into_inner());
+    match r {
+        Ok((pareceres, recusas)) => Json(json!({
+            "pareceres": pareceres,
+            "recusas": recusas,
+            "custo_usd": custo_usd,
+        }))
+        .into_response(),
+        Err(m) => resposta_erro(erro(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "conselho-invalido",
+            m,
+        )),
     }
 }
 
