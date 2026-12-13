@@ -57,6 +57,7 @@ pub mod evolucao;
 pub mod falhas;
 pub mod isolamento;
 pub mod laco;
+pub mod linha_base;
 pub mod melhorias;
 pub mod memoria;
 pub mod minerador;

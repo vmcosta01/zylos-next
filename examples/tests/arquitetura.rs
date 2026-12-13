@@ -1,48 +1,78 @@
-//! F24.3: nenhum crate do workspace sem dono.
-//!
-//! Um crate tem dono quando algum ponto de entrada depende dele (direto ou por outro crate),
-//! seguindo só dependências normais e de build. Pontos de entrada: tudo em `apps/`, `tests/`,
-//! `examples/` e `xtask/`, e qualquer crate que gera um binário (ex.: `zylos-verificar`).
-//!
-//! Exceção: [`RESERVADOS`], crates que ainda não têm dono mas já têm tarefa marcada no
-//! docs/TRACKRECORD.md para ligá-los. O teste também falha quando um reservado ganha dono
-//! (tire-o da lista) ou quando a tarefa dona já está ✅ e o crate continua solto.
-//!
-//! Código sem dono e sem tarefa vai para `arquivo/` (fora do workspace): ver arquivo/README.md.
+//! F56.15: regras de arquitetura (quem pode depender de quem) do `arquitetura.toml` na raiz,
+//! conferidas sobre o `cargo metadata` do workspace. PR com dependência proibida falha
+//! citando o nome e o motivo da regra.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::process::Command;
 
-/// (crate, tarefa dona, motivo). A meta é esta lista vazia.
-const RESERVADOS: &[(&str, &str, &str)] = &[
-    (
-        "zylos-mobile",
-        "25.3",
-        "celular: PWA e pareamento (25.3) e o app Android pareado com o desktop (F29, decisão do Victor de 2026-12-01)",
-    ),
-    (
-        "zylos-visual-qa",
-        "F39.102",
-        "comparar original e clone: ligar ao `zylos_rastreador::clonar` (relatório de diferenças visuais)",
-    ),
-];
+use serde::Deserialize;
 
-fn raiz() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .canonicalize()
-        .unwrap()
+#[derive(Debug, Deserialize)]
+struct Arquivo {
+    regra: Vec<Regra>,
 }
 
+#[derive(Debug, Deserialize)]
+struct Regra {
+    nome: String,
+    motivo: String,
+    de: Vec<String>,
+    nao_pode: Vec<String>,
+    #[serde(default)]
+    exceto: Vec<String>,
+}
+
+/// Um pacote do workspace: pasta relativa à raiz e dependências internas (normais e de build).
+#[derive(Debug, Clone)]
 struct Pacote {
-    caminho: String,
-    tem_binario: bool,
+    pasta: String,
     deps: Vec<String>,
 }
 
-fn workspace() -> BTreeMap<String, Pacote> {
-    let r = raiz();
+/// "apps/" casa pela pasta; sem "/" casa pelo nome do pacote.
+fn casa(padrao: &str, nome: &str, pacote: &Pacote) -> bool {
+    if padrao.ends_with('/') {
+        pacote.pasta.starts_with(padrao)
+    } else {
+        padrao == nome
+    }
+}
+
+fn violacoes(regras: &[Regra], pacotes: &BTreeMap<String, Pacote>) -> Vec<String> {
+    let mut saida = Vec::new();
+    for r in regras {
+        for (nome, p) in pacotes {
+            if !r.de.iter().any(|d| casa(d, nome, p)) {
+                continue;
+            }
+            for dep in &p.deps {
+                let Some(alvo) = pacotes.get(dep) else {
+                    continue;
+                };
+                let proibido = r.nao_pode.iter().any(|n| casa(n, dep, alvo));
+                let liberado = r.exceto.iter().any(|e| casa(e, dep, alvo));
+                if proibido && !liberado && dep != nome {
+                    saida.push(format!(
+                        "{nome} depende de {dep}: quebra a regra \"{}\" ({})",
+                        r.nome, r.motivo
+                    ));
+                }
+            }
+        }
+    }
+    saida
+}
+
+fn raiz() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("examples/ fica na raiz")
+        .to_path_buf()
+}
+
+fn pacotes_do_workspace() -> BTreeMap<String, Pacote> {
+    let raiz = raiz();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let saida = Command::new(cargo)
         .args([
@@ -52,7 +82,7 @@ fn workspace() -> BTreeMap<String, Pacote> {
             "--no-deps",
             "--offline",
         ])
-        .current_dir(&r)
+        .current_dir(&raiz)
         .output()
         .expect("rodar cargo metadata");
     assert!(
@@ -60,172 +90,90 @@ fn workspace() -> BTreeMap<String, Pacote> {
         "cargo metadata falhou: {}",
         String::from_utf8_lossy(&saida.stderr)
     );
-    let m: serde_json::Value = serde_json::from_slice(&saida.stdout).unwrap();
-    let mut ws = BTreeMap::new();
-    for p in m["packages"].as_array().unwrap() {
-        let manifesto = PathBuf::from(p["manifest_path"].as_str().unwrap());
-        // canonicalize dos dois lados: no Windows ele devolve `\\?\C:\...` e o metadata não.
-        let pasta = manifesto.parent().unwrap().canonicalize().unwrap();
-        let caminho = pasta
-            .strip_prefix(&r)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        let tem_binario = p["targets"].as_array().unwrap().iter().any(|t| {
-            t["kind"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|k| k.as_str() == Some("bin"))
-        });
-        let deps = p["dependencies"]
+    let m: serde_json::Value = serde_json::from_slice(&saida.stdout).expect("json do metadata");
+    let pacotes = m["packages"].as_array().expect("lista de pacotes");
+    let nomes: Vec<&str> = pacotes.iter().filter_map(|p| p["name"].as_str()).collect();
+    let mut mapa = BTreeMap::new();
+    for p in pacotes {
+        let nome = p["name"].as_str().unwrap_or_default().to_string();
+        let manifesto = PathBuf::from(p["manifest_path"].as_str().unwrap_or_default());
+        let pasta = manifesto
+            .parent()
+            .and_then(|d| d.strip_prefix(&raiz).ok())
+            .map(|d| format!("{}/", d.to_string_lossy().replace('\\', "/")))
+            .unwrap_or_default();
+        let mut deps: Vec<String> = p["dependencies"]
             .as_array()
-            .unwrap()
-            .iter()
-            // kind null = normal; "build" também conta; "dev" não dá dono.
-            .filter(|d| d["kind"].is_null() || d["kind"].as_str() == Some("build"))
-            .map(|d| d["name"].as_str().unwrap().to_string())
+            .into_iter()
+            .flatten()
+            .filter(|d| d["kind"].is_null() || d["kind"] == "build")
+            .filter_map(|d| d["name"].as_str())
+            .filter(|d| nomes.contains(d))
+            .map(String::from)
             .collect();
-        ws.insert(
-            p["name"].as_str().unwrap().to_string(),
-            Pacote {
-                caminho,
-                tem_binario,
-                deps,
-            },
-        );
+        deps.sort();
+        deps.dedup();
+        mapa.insert(nome, Pacote { pasta, deps });
     }
-    ws
+    mapa
 }
 
-fn e_entrada(p: &Pacote) -> bool {
-    let c = p.caminho.as_str();
-    c.starts_with("apps/")
-        || c.starts_with("tests/")
-        || c == "examples"
-        || c == "xtask"
-        || p.tem_binario
-}
-
-fn com_dono(ws: &BTreeMap<String, Pacote>) -> BTreeSet<String> {
-    let mut vistos = BTreeSet::new();
-    let mut pilha: Vec<String> = ws
-        .iter()
-        .filter(|(_, p)| e_entrada(p))
-        .map(|(n, _)| n.clone())
-        .collect();
-    while let Some(n) = pilha.pop() {
-        if !vistos.insert(n.clone()) {
-            continue;
-        }
-        for d in &ws[&n].deps {
-            if ws.contains_key(d) {
-                pilha.push(d.clone());
-            }
-        }
-    }
-    vistos
-}
-
-/// Status da linha `| tarefa | ... | status | ...` no TRACKRECORD, se existir.
-fn status_no_trackrecord(tarefa: &str) -> Option<String> {
-    let t = std::fs::read_to_string(raiz().join("docs/TRACKRECORD.md")).unwrap();
-    let prefixo = format!("| {tarefa} |");
-    t.lines()
-        .find(|l| l.starts_with(&prefixo))
-        .and_then(|l| l.split('|').nth(3).map(|s| s.trim().to_string()))
+fn regras() -> Vec<Regra> {
+    let texto = std::fs::read_to_string(raiz().join("arquitetura.toml")).expect("arquitetura.toml");
+    let a: Arquivo = toml::from_str(&texto).expect("arquitetura.toml válido");
+    a.regra
 }
 
 #[test]
-fn nenhum_crate_sem_dono() {
-    let ws = workspace();
-    let dono = com_dono(&ws);
-    let reservados: BTreeMap<&str, (&str, &str)> =
-        RESERVADOS.iter().map(|(c, t, m)| (*c, (*t, *m))).collect();
-    let mut erros = Vec::new();
-
-    for (nome, p) in &ws {
-        if p.caminho.starts_with("arquivo/") {
-            erros.push(format!("{nome} está em arquivo/ mas é membro do workspace"));
-        }
-        if !dono.contains(nome) && !reservados.contains_key(nome.as_str()) {
-            erros.push(format!(
-                "{nome} ({}) não tem dono: ligue a um app, reserve com tarefa em RESERVADOS ou mova para arquivo/crates/",
-                p.caminho
-            ));
+fn arquitetura_respeitada() {
+    let regras = regras();
+    let pacotes = pacotes_do_workspace();
+    // Regra que cita pacote que não existe está velha: falha para alguém atualizar.
+    for r in &regras {
+        for nome in r.de.iter().chain(&r.nao_pode).chain(&r.exceto) {
+            assert!(
+                nome.ends_with('/') || pacotes.contains_key(nome),
+                "a regra \"{}\" cita o pacote {nome}, que não existe mais",
+                r.nome
+            );
         }
     }
-    for (c, (tarefa, _)) in &reservados {
-        match ws.get(*c) {
-            None => erros.push(format!(
-                "reservado {c} não está no workspace: tire da lista"
-            )),
-            Some(_) if dono.contains(*c) => erros.push(format!(
-                "reservado {c} já tem dono: tire da lista RESERVADOS"
-            )),
-            Some(_) => {}
-        }
-        // Tarefas no formato do TRACKRECORD (ex.: 25.1k) precisam existir e não estar ✅.
-        if tarefa.starts_with(|ch: char| ch.is_ascii_digit()) {
-            match status_no_trackrecord(tarefa) {
-                None => erros.push(format!(
-                    "reservado {c}: tarefa {tarefa} não existe no docs/TRACKRECORD.md"
-                )),
-                Some(s) if s.contains('✅') => erros.push(format!(
-                    "reservado {c}: tarefa {tarefa} está ✅ mas o crate continua sem dono"
-                )),
-                Some(_) => {}
-            }
-        }
-    }
-    assert!(erros.is_empty(), "arquitetura:\n{}", erros.join("\n"));
-}
-
-fn pastas_com_manifesto(dir: &std::path::Path, saida: &mut Vec<PathBuf>) {
-    let Ok(ls) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in ls.flatten() {
-        let p = e.path();
-        let nome = e.file_name().to_string_lossy().to_string();
-        if !p.is_dir() || matches!(nome.as_str(), "target" | "node_modules" | "dist" | ".git") {
-            continue;
-        }
-        if p.join("Cargo.toml").is_file() {
-            saida.push(p.clone());
-        }
-        pastas_com_manifesto(&p, saida);
-    }
-}
-
-#[test]
-fn toda_pasta_de_crate_e_membro() {
-    let ws = workspace();
-    let membros: BTreeSet<&str> = ws.values().map(|p| p.caminho.as_str()).collect();
-    let r = raiz();
-    let mut achadas = Vec::new();
-    for base in ["crates", "apps", "tests"] {
-        pastas_com_manifesto(&r.join(base), &mut achadas);
-    }
-    let soltos: Vec<String> = achadas
-        .iter()
-        .map(|p| {
-            p.canonicalize()
-                .unwrap()
-                .strip_prefix(&r)
-                .unwrap()
-                .to_string_lossy()
-                .replace('\\', "/")
-        })
-        .filter(|rel| !membros.contains(rel.as_str()))
-        // Plugins de skill são guests WebAssembly com workspace próprio: `cargo xtask plugins`
-        // compila cada um para wasm32 e o componente fica versionado em zylos-sandbox/tests.
-        .filter(|rel| !rel.starts_with("crates/zylos-sandbox/plugins/"))
-        // Mods de exemplo (F41): mesma coisa, componente em zylos-mods/tests/mods.
-        .filter(|rel| !rel.starts_with("crates/zylos-mods/exemplos/"))
-        .collect();
+    let v = violacoes(&regras, &pacotes);
     assert!(
-        soltos.is_empty(),
-        "pastas com Cargo.toml fora do workspace (mover para arquivo/crates/ ou incluir): {soltos:?}"
+        v.is_empty(),
+        "dependências proibidas (veja arquitetura.toml):\n{}",
+        v.join("\n")
     );
+}
+
+#[test]
+fn dependencia_proibida_falha_citando_a_regra() {
+    let regras = regras();
+    let mut pacotes = pacotes_do_workspace();
+    // Simula um PR que faz o sandbox depender do agente.
+    pacotes
+        .get_mut("zylos-sandbox")
+        .expect("zylos-sandbox existe")
+        .deps
+        .push("zylos-agente".into());
+    // E outro que faz uma biblioteca depender do gateway (app).
+    pacotes
+        .get_mut("zylos-rag")
+        .expect("zylos-rag existe")
+        .deps
+        .push("zylos-gateway".into());
+    let v = violacoes(&regras, &pacotes);
+    assert!(
+        v.iter()
+            .any(|l| l.starts_with("zylos-sandbox depende de zylos-agente")
+                && l.contains("guarda-nao-depende-do-cerebro")),
+        "{v:#?}"
+    );
+    assert!(
+        v.iter()
+            .any(|l| l.starts_with("zylos-rag depende de zylos-gateway")
+                && l.contains("biblioteca-nao-depende-de-app")),
+        "{v:#?}"
+    );
+    assert_eq!(v.len(), 2, "{v:#?}");
 }

@@ -397,6 +397,12 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Crawl(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
+            // F56.5: linha de base e conferência do candidato rodam só no repositório local.
+            | Commands::Evolucao {
+                action: evolucao::EvolucaoAcao::LinhaBase { .. }
+                    | evolucao::EvolucaoAcao::Candidato { .. }
+                    | evolucao::EvolucaoAcao::Revisao { .. }
+            }
     )
 }
 
