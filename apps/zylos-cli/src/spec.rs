@@ -106,7 +106,7 @@ fn ler_mudanca(raiz: &Path, nome: &str) -> Result<Mudanca> {
     let dir = pasta.join("especificacoes");
     if dir.is_dir() {
         let mut caps: Vec<_> = fs::read_dir(&dir)?
-            .filter_map(|e| e.ok())
+            .filter_map(Result::ok)
             .filter(|e| e.path().join("spec.md").is_file())
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
@@ -312,7 +312,20 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
             if !c.tudo_certo() {
                 bail!("há cenários sem teste que passou: rode `zylos spec conferir`");
             }
-            // Calcula tudo antes de gravar qualquer coisa.
+            // Calcula tudo e acha o destino livre antes de gravar qualquer coisa.
+            let arquivo = raiz.join("mudancas").join("arquivo");
+            let dia = chrono::Utc::now().format("%Y-%m-%d").to_string();
+            let destino = (1..1000)
+                .map(|n| {
+                    let sufixo = if n == 1 {
+                        String::new()
+                    } else {
+                        format!("-{n}")
+                    };
+                    arquivo.join(format!("{dia}-{nome}{sufixo}"))
+                })
+                .find(|p| !p.exists())
+                .context("sem nome livre em mudancas/arquivo")?;
             let mut novas = Vec::new();
             for (cap, d) in &m.deltas {
                 let atual = spec_atual(&raiz, cap)?.unwrap_or_else(|| esp::Especificacao {
@@ -326,9 +339,7 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
                 fs::create_dir_all(&dir)?;
                 fs::write(dir.join("spec.md"), texto)?;
             }
-            let arquivo = raiz.join("mudancas").join("arquivo");
             fs::create_dir_all(&arquivo)?;
-            let destino = arquivo.join(format!("{}-{nome}", chrono::Utc::now().format("%Y-%m-%d")));
             fs::rename(&m.pasta, &destino)
                 .with_context(|| format!("mover para {}", destino.display()))?;
             mostrar(

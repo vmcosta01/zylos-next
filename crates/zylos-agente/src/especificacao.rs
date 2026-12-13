@@ -337,7 +337,8 @@ pub fn escrever(e: &Especificacao) -> String {
 }
 
 /// Impressão digital de uma mudança: sha256 dos arquivos (caminho relativo + conteúdo), em ordem.
-/// Qualquer vírgula mudada depois da aprovação muda a impressão.
+/// Qualquer vírgula mudada depois da aprovação muda a impressão; só a troca de fim de linha
+/// (CRLF ↔ LF, que o git faz sozinho no Windows) é ignorada.
 pub fn impressao(arquivos: &BTreeMap<String, String>) -> String {
     let mut h = Sha256::new();
     for (caminho, texto) in arquivos {

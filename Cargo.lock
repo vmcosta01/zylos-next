@@ -17456,6 +17456,7 @@ dependencies = [
  "tracing",
  "uuid",
  "zylos-agente",
+ "zylos-egress",
  "zylos-ferramentas",
  "zylos-memory-system",
  "zylos-pensar",

@@ -17,6 +17,18 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// A URL da fonte sem usuário e senha, para não gravar credencial no arquivo da tabela.
+fn fonte_sem_credencial(url: &str) -> String {
+    match reqwest::Url::parse(url) {
+        Ok(mut u) => {
+            let _ = u.set_username("");
+            let _ = u.set_password(None);
+            u.to_string()
+        }
+        Err(_) => "<fonte inválida>".into(),
+    }
+}
+
 /// Fonte padrão.
 pub const URL_PADRAO: &str = "https://openrouter.ai/api/v1/models";
 /// Idade máxima da tabela antes de baixar de novo.
@@ -133,7 +145,7 @@ pub async fn baixar(
         .map_err(|e| ErroPrecos::Formato(e.without_url().to_string()))?;
     Ok(TabelaPrecos {
         atualizado_em: agora,
-        fonte: url.to_string(),
+        fonte: fonte_sem_credencial(url),
         modelos: de_openrouter(&v)?,
     })
 }
@@ -180,6 +192,15 @@ pub async fn atualizar_se_preciso(
 mod testes {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn fonte_nao_guarda_credencial() {
+        assert_eq!(
+            fonte_sem_credencial("https://eu:segredo@precos.exemplo/modelos?x=1"),
+            "https://precos.exemplo/modelos?x=1"
+        );
+        assert_eq!(fonte_sem_credencial("nao é url"), "<fonte inválida>");
+    }
 
     fn exemplo() -> Value {
         json!({"data": [

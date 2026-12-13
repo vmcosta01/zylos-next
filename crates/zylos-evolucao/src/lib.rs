@@ -70,6 +70,7 @@ pub mod resumo;
 pub mod retomada;
 pub mod revisor;
 pub mod seletor;
+pub mod sessoes_externas;
 pub mod superficie;
 pub mod trilha_d;
 pub mod vetos;
