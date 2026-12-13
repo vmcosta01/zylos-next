@@ -414,8 +414,26 @@ fn precisa_gateway(c: &Commands) -> bool {
     )
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// Pilha da linha principal. O `main` em debug junta todos os comandos num futuro só e o
+/// clap monta a árvore inteira de subcomandos: já passava de 768 KB, perto do 1 MB que o
+/// Windows dá à linha principal (o ACP fechava na hora no CI). Roda numa linha com folga.
+const PILHA_PRINCIPAL: usize = 16 * 1024 * 1024;
+
+fn main() -> Result<()> {
+    std::thread::Builder::new()
+        .name("zylos-cli".into())
+        .stack_size(PILHA_PRINCIPAL)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?
+                .block_on(principal())
+        })?
+        .join()
+        .map_err(|_| anyhow::anyhow!("a linha principal do zylos-cli entrou em pânico"))?
+}
+
+async fn principal() -> Result<()> {
     // Log só no stderr: o stdout é da saída dos comandos e, no `acp`, do protocolo.
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
