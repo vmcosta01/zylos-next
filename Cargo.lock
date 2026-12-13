@@ -18036,6 +18036,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-redteam"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "unicode-normalization",
+ "zylos-agente",
+ "zylos-assinatura",
+ "zylos-egress",
+ "zylos-ferramentas",
+ "zylos-pensar",
+ "zylos-repo-armadilha",
+]
+
+[[package]]
 name = "zylos-regressao"
 version = "1.0.0"
 dependencies = [

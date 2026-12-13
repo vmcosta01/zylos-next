@@ -274,12 +274,20 @@ fn arquivos_da_pasta(raiz: &Path, atual: &Path, saida: &mut Vec<PathBuf>) -> std
         let e = e?;
         let t = e.file_type()?;
         let p = e.path();
+        if t.is_symlink() {
+            // Link não entra no digest, então qualquer link acrescentado depois da assinatura
+            // passaria despercebido e quem lê a pasta o seguiria para fora dela. Pasta com link
+            // não se assina nem se confere (red-team, F58.15).
+            return Err(std::io::Error::other(format!(
+                "link simbólico na pasta: {}",
+                p.strip_prefix(raiz).unwrap_or(&p).display()
+            )));
+        }
         if t.is_dir() {
             arquivos_da_pasta(raiz, &p, saida)?;
         } else if t.is_file() && !(atual == raiz && e.file_name() == ARQUIVO) {
             saida.push(p);
         }
-        // Links simbólicos ficam de fora: não entram no digest nem são seguidos.
     }
     Ok(())
 }
@@ -439,6 +447,24 @@ mod testes {
             verificar_pasta(&p, Some("resumo"), &conf, &mut v),
             Err(ErroAssinatura::ConteudoAlterado)
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_acrescentado_depois_da_assinatura_e_recusado() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("resumo");
+        skill(&p, "---\nname: resumo\n---\n");
+        let k = Chave::gerar();
+        let conf = Confianca::nova([k.publica_hex()]);
+        assinar_pasta(&p, "resumo", 1, &k).unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", p.join("scripts/dados.txt")).unwrap();
+        let r = verificar_pasta(&p, Some("resumo"), &conf, &mut Vistos::em_memoria());
+        assert!(
+            matches!(r, Err(ErroAssinatura::Leitura(ref m)) if m.contains("link")),
+            "{r:?}"
+        );
+        assert!(assinar_pasta(&p, "resumo", 2, &k).is_err());
     }
 
     #[test]
