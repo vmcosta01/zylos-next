@@ -108,8 +108,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
 | F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 6 | 5 | 5 | 🟡 | #272 (plano), #278 |
+| F58 Confiança verificável (ideias do anneal do Google) | 15 | 2 | 7 | 6 | 🟡 | #277 (plano), #279, #284 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **720** | **275** | **195** | **245** | | |
+| **Total** | **735** | **277** | **202** | **251** | | |
 
 ---
 
@@ -1241,6 +1242,28 @@ Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | ⬜ | — | — | — |
 | 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou (amplia 37.1 e 4… | 🟡 | #278 | zylos_prs::conversa pronta; falta a forja editar comentários e o ciclo usar (ver log PR #278) | — |
 | 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | 🟡 | #278 | `cargo xtask casos`; falta o noturno e o portão 43.14 usarem (ver log PR #278) | — |
+
+### F58 — Confiança verificável (anneal)
+
+Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seção F58 (#277). Análise: `docs/reverse-engineering/anneal-2026-12-12.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 58.1 | Higiene estática antes de executar código de PR ou subagente: módulo único de au… | 🟡 | #279 | ver log PR #279 | — |
+| 58.2 | Contaminações no recibo: enum fechado `Contaminacao` gravado no recibo/ledger de… | 🟡 | #279 | ver log PR #279 | — |
+| 58.3 | Bloco "o que o Victor precisa olhar" no topo de cada PR aberto pelo zylos (37.1,… | 🟡 | #279 | ver log PR #279 | — |
+| 58.4 | Quarentena de subagentes: cada subagente trabalha em clone separado e entrega um… | 🟡 | #279 | ver log PR #279 | — |
+| 58.5 | Limpeza de terminal/tela para todo texto vindo de modelo ou ferramenta (ANSI CSI… | 🟡 | #284 | ver log PR #284 | — |
+| 58.6 | Anéis de confiança entre crates checados no CI: anel 0 = sandbox, approval, agen… | ✅ | #279 | ver log PR #279 | — |
+| 58.7 | Manifesto SHA-256 dos arquivos críticos (Cargo.lock, workflows, deny.toml, quare… | ✅ | #284 | ver log PR #284 | — |
+| 58.8 | Mutação das guardas no CI noturno, começando pelo classificador de risco (depois… | 🟡 | #284 | ver log PR #284 | — |
+| 58.9 | Revisão cega e evidência com identidade completa (amplia F50): revisor não receb… | ⬜ | — | — | — |
+| 58.10 | Bug em duas fases: fase 0 trava que fecha a falha + teste ("Mitiga #N"); fase 1 … | ⬜ | — | — | — |
+| 58.11 | Anti-eco quando bots escrevem specs, skills ou testes: ≥2 fontes além do código … | ⬜ | — | — | — |
+| 58.12 | Auditoria do unsafe: `#![forbid(unsafe_code)]` nos crates que não usam (hoje nen… | 🟡 | #284 | ver log PR #284 | — |
+| 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ⬜ | — | — | — |
+| 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | ⬜ | — | — | — |
+| 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ⬜ | — | — | — |
 
 ---
 
@@ -3639,3 +3662,9 @@ Testes: xtask 39 + 7, zylos-egress 58, zylos-risco-comando (com `guardas_tests`)
 - Correções da 56.4 e 56.15 (diff e22b2dc1..2fb0251b): revisão `claude-opus-5-5` (GhostCLI, conversa nova, 2026-12-13). 2 achados, ambos conferidos e descartados:
   1. "`strip_prefix(COMPACTADO)` falha se a caixa mudar": `COMPACTADO` é uma constante fixa usada igual ao escrever e ao ler, e `texto_de` não muda a caixa. Não acontece.
   2. "`Dobras::abertos` cresce sem limite entre execuções": `Dobras` nasce vazio em cada `Execucao` (`dobras: Default::default()`), só ganha um id por `contexto.desdobrar` e o perde ao dobrar de novo; fica limitado às chamadas da própria execução.
+
+### 2026-12-12 — F58: confiança verificável, ideias do anneal do Google (PR #277)
+
+- ✅ Análise de código do google/anneal @514b6ef (verificador formal de Rust, repositório escrito em boa parte por agentes): 6 pacotes lidos pelo GLM-5.3 (GhostCLI, conversa nova cada), achados conferidos no master e66717e, revisão Opus 5.5 (6 correções: estimativas, 58.6 subiu para P0, plataformas).
+- ✅ 2026-12-12 19:05Z: Victor aprovou os 15 itens; F58 no fim do PLANO-100 e no TRACKRECORD (total 735, 284 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda (58.1 e 58.4 primeiro).
