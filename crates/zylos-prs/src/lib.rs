@@ -23,6 +23,7 @@ pub mod carimbo;
 pub mod ci;
 pub mod ciclo;
 pub mod conflitos;
+pub mod conversa;
 pub mod estado;
 pub mod fila;
 pub mod forja;

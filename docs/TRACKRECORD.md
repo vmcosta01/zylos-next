@@ -107,9 +107,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
 | F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
-| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 4 | 6 | 6 | 🟡 | #272 (plano), #278 |
+| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 6 | 5 | 5 | 🟡 | #272 (plano), #278 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **720** | **273** | **196** | **246** | | |
+| **Total** | **720** | **275** | **195** | **245** | | |
 
 ---
 
@@ -1229,18 +1229,18 @@ Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 57.2 | `zylos doutor` roda `PRAGMA integrity_check` em cada banco; cura sem perda (VACU… | ✅ | #278 | zylos_migracoes::saude + `doutor --curar` (ver log PR #278) | — |
 | 57.3 | Troca de versão que sobrevive a queda no meio (amplia 20.6): ponteiro `atual` tr… | ⬜ | — | — | — |
 | 57.4 | Remoção limpa (amplia 18.7 e 39.55): desligar o daemon por marcador em disco apó… | ⬜ | — | — | — |
-| 57.5 | Doutor prova que cada gancho roda e quanto custa: pedido de exemplo gravado, pas… | 🟡 | #278 | código no #278 (doutor prova os ganchos); sem entrada no fragmento, falta aceite | — |
-| 57.6 | Relatório de problema pronto e sem dados pessoais: campos tipados, valor inválid… | 🟡 | #278 | código no #278 (`zylos-cli problema`); sem entrada no fragmento, falta aceite | — |
+| 57.5 | Doutor prova que cada gancho roda e quanto custa: pedido de exemplo gravado, pas… | ✅ | #278 | doutor prova cada gancho e o custo (ver log PR #278) | — |
+| 57.6 | Relatório de problema pronto e sem dados pessoais: campos tipados, valor inválid… | ✅ | #278 | `zylos-cli problema`, teste com dados plantados: nenhum aparece (ver log PR #278) | — |
 | 57.7 | Teste duro de compactação como condição para ligar 44.5, 44.6 e 56.4: valores ún… | ✅ | #278 | régua dura com modelo real: 36/36 nas duas pontas → LIGA (ver log PR #278) | — |
 | 57.8 | Limpeza do índice da 44.1: último uso renovado a cada acerto, fonte de execução… | ⬜ | — | — | — |
 | 57.9 | Ler de volta saída guardada inteira e em ordem: páginas com "bytes a-b de N", ju… | ⬜ | — | — | — |
-| 57.10 | Decisão reconhecida pela forma, não por palavras: resposta a pergunta de múltipl… | 🟡 | #278 | código no #278 (decisão pela forma); sem entrada no fragmento, falta aceite | — |
+| 57.10 | Decisão reconhecida pela forma, não por palavras: resposta a pergunta de múltipl… | 🟡 | #278 | decisao_forma pronta; falta ligar ao estado pós-compactação e à memória (ver log PR #278) | — |
 | 57.11 | Cache de prompt que não quebra (travas para 37.7 e 39.19): ferramentas e instruç… | 🟡 | #278 | travas de cache prontas; falta comparar com o master (ver log PR #278) | — |
 | 57.12 | Nota de economia com travas (régua de F44, F52, 56.4): M1 reprocessa execuções g… | ✅ | #278 | nota_economia + bin zylos-nota-economia, M1/M2 sobre execuções reais (ver log PR #278) | — |
 | 57.13 | Receita fixa de A/B com modelo real: pontas intercaladas por semente, pasta pess… | 🟡 | #278 | receita_ab pronta; falta rodada real (ver log PR #278) | — |
 | 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | ⬜ | — | — | — |
-| 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou (amplia 37.1 e 4… | ⬜ | — | — | — |
-| 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | 🟡 | #278 | `cargo xtask casos` no #278; sem entrada no fragmento | — |
+| 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou (amplia 37.1 e 4… | 🟡 | #278 | zylos_prs::conversa pronta; falta a forja editar comentários e o ciclo usar (ver log PR #278) | — |
+| 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | 🟡 | #278 | `cargo xtask casos`; falta o noturno e o portão 43.14 usarem (ver log PR #278) | — |
 
 ---
 
@@ -3567,6 +3567,39 @@ Revisão (rascunho GPTAstra; simplificador GPTAstra: nada a simplificar; revisã
   passo 6, então o hash mudou e a 57.7 precisa rodar de novo no PC.
 - **57.1 aceite**: `cem_edicoes_com_o_arquivo_preso_de_vez_em_quando` (100 edições com outro
   processo abrindo o arquivo sem compartilhar escrita) passa.
+- **57.6 relatório de problema sem dados pessoais — ✅** `zylos_egress::relatorio` + `zylos-cli
+  problema --comando <sub> --erro <texto|arquivo|->`: campos tipados (versão, sistema, comando;
+  fora do tipo vira `<invalido>` inteiro), caminho vira forma (`<caminho: 5 partes, .db>`),
+  usuário e máquina viram `<usuario>`, chave/senha/segredo/e-mail/CPF viram
+  `<removido:tipo>`, no máximo 4.096 bytes, código `Z-` que junta repetidos (números
+  ignorados). Só mostra: nada é enviado. Teste com caminho, usuário, máquina, chave, token,
+  e-mail e senha plantados: nenhum aparece. Revisão Opus: 1 achado real aplicado (o comando
+  passa pela limpeza antes do tipo, para "status fulano" não sair), 2 falsos positivos.
+- **57.5 doutor prova cada gancho e custo — ✅** `zylos_ganchos::prova` + seção "Ganchos" no
+  `zylos-cli doutor`: pedido de exemplo por evento, casa/dados/pasta de trabalho numa pasta
+  temporária apagada no fim, formato conferido (JSON inválido, campo que o evento não aceita,
+  saída ≠ 0/2 = FAIL), custo = mediana do gancho − mediana de um processo vazio em 3 a 9
+  pares, limite max(40 ms, metade do vazio), lento diz o motivo provável (`npx`, Python,
+  Docker...). Tipos http/modelo/verificador/wasm aparecem como não provados; sem ganchos
+  aparece "nenhum gancho aprovado". Conferido com um `ganchos.toml` de 4 regras: ok, FAIL,
+  LENTO (+202 ms) e não provado; nada escrito fora da pasta temporária. Revisão Opus: 5
+  achados, todos falsos positivos conferidos no código (o tempo-limite já está em
+  `rodar_comando`, JSON e texto são ramos exclusivos, `cmd /C exit 0` funciona).
+- **57.10 decisão pela forma — 🟡** `zylos_agente::decisao_forma`: oferta vinda de
+  `humano.perguntar` (opções) ou de lista `1.`/`A)` com pergunta no texto; a resposta seguinte
+  vira escolha (com origem) por marca (`2`, `B)`, `opção 2`) ou pelo texto de uma só opção.
+  "decidi" solto nunca vira decisão. Falta ligar ao estado pós-compactação (44.5 não existe
+  ainda) e à memória.
+- **57.16 teste escolhido pelo que mudou — 🟡** `cargo xtask casos [--desde ref] [--json]`:
+  o que cada exemplo cobre sai dos crates que ele usa + dependências internas (cargo metadata)
+  + linhas `//! cobre:`; arquivo global roda todos. `--normalizar <arquivo>` troca data,
+  hora, PID, caminho e id por marcas em ordem. Saídas fixas da CLI já só mudam regravando o
+  `goldens.lock`. Falta o noturno e o portão do laço (43.14) usarem a lista.
+- **57.15 comentar pouco e fechar só com correção — 🟡** `zylos_prs::conversa`: um comentário
+  marcado e editado no lugar (5 mudanças = 1 comentário), quieto se o dono comentou,
+  repetida aponta para a mais antiga (código `Z-` ou título), `fix: #N` marca e `Revert`
+  desmarca, fechar só com a correção numa tag de versão. Falta a forja editar comentários e o
+  ciclo da 37.1/43.1 usar as regras (43.1 está no PR #280).
 - Processo: rascunhos GPTAstra, simplificador GPTAstra, revisão Opus 5.5 (achados conferidos no
   código; os falsos positivos foram descartados).
 

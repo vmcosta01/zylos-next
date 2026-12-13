@@ -145,7 +145,9 @@ fn tipado(valor: &str, ok: impl Fn(&str) -> bool) -> String {
 impl Relatorio {
     /// `comando` é só o nome do subcomando (`doutor --curar`), sem argumentos livres.
     pub fn novo(limpeza: &Limpeza, versao: &str, sistema: &str, comando: &str, erro: &str) -> Self {
-        let comando = tipado(comando, |c| COMANDO.is_match(c));
+        // Limpo antes do tipo: um nome que caiba no formato ("status fulano") vira
+        // `<usuario>`, que não cabe, e o campo inteiro vira `<invalido>`.
+        let comando = tipado(&limpeza.limpar(comando), |c| COMANDO.is_match(c));
         let erro = limpeza.limpar(erro);
         let normal = NUMEROS.replace_all(&erro, "#");
         let soma = Sha256::digest(format!("{comando}\n{normal}").as_bytes());
@@ -264,6 +266,9 @@ mod testes {
         );
         let t = r.texto();
         assert_eq!(t.matches(INVALIDO).count(), 3, "{t}");
+        // Nome que cabe no formato do comando também não passa.
+        let r = Relatorio::novo(&l, "1", "linux", "status fulano", "e");
+        assert!(r.texto().contains("comando: `<invalido>`"), "{}", r.texto());
         assert!(!t.contains("fulano"));
     }
 
