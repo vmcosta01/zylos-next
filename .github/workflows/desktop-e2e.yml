@@ -50,7 +50,7 @@ jobs:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: "line-tables-only"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -166,7 +166,7 @@ jobs:
         run: cat "$RUNNER_TEMP/e2e/relatorio.md" >> "$GITHUB_STEP_SUMMARY" || true
       - name: Evidências, logs e relatório
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: desktop-e2e-${{ matrix.arq }}
           path: |

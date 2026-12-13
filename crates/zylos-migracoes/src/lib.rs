@@ -14,6 +14,10 @@
 //!   [`aplicar_nomeado`] / [`aplicar_sqlx_nomeado`]: a versão fica na tabela `zylos_migracoes`,
 //!   uma linha por esquema, e a `user_version` do arquivo fica livre para o dono do arquivo.
 
+#![forbid(unsafe_code)]
+
+pub mod saude;
+
 use std::fmt;
 
 /// O banco foi gravado por uma versão mais nova do programa.

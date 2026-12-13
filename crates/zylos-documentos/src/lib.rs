@@ -9,6 +9,8 @@
 //! - [`correcao`] (33.15): achar → executar → verificar → corrigir → portão → ensaio → aplicar
 //!   → pós-incidente, com o log de decisões assinado da 34.9 ([`metodo`]).
 
+#![forbid(unsafe_code)]
+
 pub mod busca;
 pub mod catalogo;
 pub mod correcao;

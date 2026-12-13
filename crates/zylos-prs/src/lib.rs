@@ -15,17 +15,21 @@
 //!   quem está na lista do lugar gera tarefa.
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
+#![forbid(unsafe_code)]
+
 pub mod arquivo;
 pub mod aviso;
 pub mod carimbo;
 pub mod ci;
 pub mod ciclo;
 pub mod conflitos;
+pub mod conversa;
 pub mod estado;
 pub mod fila;
 pub mod forja;
 pub mod git;
 pub mod licoes;
+pub mod marcador;
 pub mod modelo;
 pub mod olhar;
 pub mod pedido;

@@ -268,6 +268,13 @@ pub struct DetalheFerramenta {
         deserialize_with = "ou_nada"
     )]
     pub egress: Option<crate::governanca::Decisao>,
+    /// Bytes que a ferramenta produziu e que foram ao modelo (44.7).
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "ou_nada"
+    )]
+    pub bytes: Option<crate::economia_ferramentas::Bytes>,
 }
 
 /// Nome e versão de uma skill usada.

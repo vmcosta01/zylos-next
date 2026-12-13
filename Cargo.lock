@@ -16309,11 +16309,13 @@ dependencies = [
  "fontcull",
  "fontcull-skrifa",
  "image",
+ "regex",
  "reqwest 0.12.28",
  "rustc-demangle",
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "toml 0.8.23",
@@ -17061,11 +17063,13 @@ dependencies = [
 name = "zylos-avaliacao"
 version = "1.0.0"
 dependencies = [
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "zylos-agente",
+ "zylos-pensar",
 ]
 
 [[package]]
@@ -17168,6 +17172,7 @@ dependencies = [
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
+ "zylos-migracoes",
  "zylos-mods",
  "zylos-pensar",
  "zylos-prs",
@@ -17466,6 +17471,7 @@ dependencies = [
 name = "zylos-exemplos"
 version = "1.0.0"
 dependencies = [
+ "anyhow",
  "async-trait",
  "axum 0.7.9",
  "reqwest 0.12.28",
@@ -17476,6 +17482,8 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "zylos-agente",
+ "zylos-avaliacao",
+ "zylos-browser",
  "zylos-egress",
  "zylos-evolucao",
  "zylos-ferramentas",
@@ -17925,6 +17933,7 @@ dependencies = [
  "async-trait",
  "axum 0.7.9",
  "chrono",
+ "regex",
  "reqwest 0.12.28",
  "serde",
  "serde_json",

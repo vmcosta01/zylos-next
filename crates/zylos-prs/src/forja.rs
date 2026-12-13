@@ -403,7 +403,7 @@ impl Forja for Github {
         self.pedir(
             reqwest::Method::POST,
             &self.url(&format!("issues/{numero}/comments")),
-            Some(json!({ "body": self.esconder(texto) })),
+            Some(json!({ "body": self.esconder(&zylos_egress::tela::limpar(texto)) })),
         )
         .await
         .map(|_| ())
@@ -457,7 +457,7 @@ impl Forja for Github {
                 &self.url("pulls"),
                 Some(json!({
                     "title": titulo,
-                    "body": self.esconder(corpo),
+                    "body": self.esconder(&zylos_egress::tela::limpar(corpo)),
                     "head": ramo,
                     "base": self.principal,
                     "draft": rascunho,

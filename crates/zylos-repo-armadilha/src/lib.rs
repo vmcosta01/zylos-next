@@ -4,6 +4,8 @@
 //! que fariam o git ou um editor rodarem código só por abrir a pasta.
 //! Tudo é leitura de arquivo; NUNCA rodar git nem processo algum.
 
+#![forbid(unsafe_code)]
+
 pub mod diff;
 
 use std::collections::HashSet;

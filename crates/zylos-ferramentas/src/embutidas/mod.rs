@@ -12,8 +12,8 @@ pub use humano::{
     PEDIDOS, PERGUNTA, SEGREDO,
 };
 pub use internas::{
-    interna, Interna, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA, DELEGAR, PLANO_APRESENTAR,
-    PLANO_ATUALIZAR, PLANO_ESCREVER,
+    interna, Interna, CONTEXTO_BUSCAR, CONTEXTO_RECUPERAR, CONTEXTO_RECUPERAR_FAIXA, DELEGAR,
+    PLANO_APRESENTAR, PLANO_ATUALIZAR, PLANO_ESCREVER,
 };
 pub use matematica::{avaliar, Calculadora};
 pub use relogio::Relogio;
@@ -35,5 +35,6 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Interna::contexto_recuperar_faixa()),
         Arc::new(Interna::delegar()),
         Arc::new(Interna::contexto_recuperar()),
+        Arc::new(Interna::contexto_buscar()),
     ]
 }

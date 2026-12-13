@@ -1,5 +1,7 @@
 //! Mapa de quem chama quem no repositório, com arquivo e linha de cada ligação.
 
+#![forbid(unsafe_code)]
+
 mod ling_outras;
 mod ling_rust;
 mod resolver;

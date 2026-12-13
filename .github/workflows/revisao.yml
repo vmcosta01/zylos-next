@@ -1,0 +1,83 @@
+name: Revisão com prova
+
+# F56.6: o PR precisa de um marcador `zylos-revisao:v1` (num comentário ou no corpo) que prove
+# a revisão do commit atual por 2 modelos diferentes, sem reprovação nem "precisa discutir".
+# O marcador é escrito por `zylos-revisao gerar` (crates/zylos-prs/src/bin/zylos-revisao.rs).
+#
+# Enquanto a variável do repositório ZYLOS_REVISAO_OBRIGATORIA não for "sim", o resultado é só
+# relatório: aparece no resumo e no status, mas não deixa o PR vermelho. Com "sim", PR sem
+# prova fica vermelho no status `zylos/revisao-com-prova`.
+#
+# Comentário novo também dispara: aí o código vem do master (issue_comment), nunca do PR.
+# Só contam marcadores de dono, membro ou colaborador do repositório (o repositório é público).
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: revisao-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  conferir:
+    name: Revisão com prova
+    if: github.event_name == 'pull_request' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    env:
+      CARGO_INCREMENTAL: "0"
+      NUMERO: ${{ github.event.pull_request.number || github.event.issue.number }}
+      GH_TOKEN: ${{ github.token }}
+      OBRIGATORIA: ${{ vars.ZYLOS_REVISAO_OBRIGATORIA }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: revisao
+      - run: cargo build -q -p zylos-prs --bin zylos-revisao
+      - name: Ler o PR e conferir o marcador
+        run: |
+          set -euo pipefail
+          d=$(mktemp -d)
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$NUMERO" > "$d/pr.json"
+          sha=$(jq -r .head.sha "$d/pr.json")
+          # Repositório público: só conta marcador escrito por quem tem acesso de escrita
+          # (dono, membro ou colaborador). Comentário de qualquer outra pessoa é ignorado.
+          confiavel='["OWNER","MEMBER","COLLABORATOR"]'
+          jq -r --argjson c "$confiavel" 'if (.author_association as $a | $c | index($a)) then (.body // "") else "" end' "$d/pr.json" > "$d/000-corpo.md"
+          n=0
+          for p in 1 2 3 4 5 6 7 8 9 10; do
+            gh api "repos/$GITHUB_REPOSITORY/issues/$NUMERO/comments?per_page=100&page=$p" > "$d/c.json"
+            q=$(jq length "$d/c.json")
+            [ "$q" = 0 ] && break
+            for i in $(seq 0 $((q - 1))); do
+              n=$((n + 1))
+              jq -r --argjson c "$confiavel" ".[$i] | if (.author_association as \$a | \$c | index(\$a)) then (.body // \"\") else \"\" end" "$d/c.json" > "$d/$(printf %03d $n)-comentario.md"
+            done
+          done
+          args=()
+          for f in $(ls "$d"/*.md | sort); do args+=(--texto "$f"); done
+          set +e
+          ./target/debug/zylos-revisao conferir --sha "$sha" "${args[@]}" | tee "$d/saida.txt"
+          rc=${PIPESTATUS[0]}
+          set -e
+          { echo "### Revisão com prova (F56.6)"; echo; cat "$d/saida.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          primeira=$(head -c 120 "$d/saida.txt" | tr '\n' ' ')
+          if [ "$rc" = 0 ]; then estado=success; desc="$primeira"
+          elif [ "$OBRIGATORIA" = "sim" ]; then estado=failure; desc="$primeira"
+          else estado=success; desc="(só relatório) $primeira"; fi
+          # Status no commit do PR: o job de um comentário não aparece no PR sozinho.
+          gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+            -f state="$estado" -f context="zylos/revisao-com-prova" \
+            -f description="${desc:0:139}" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" || true
+          if [ "$rc" = 2 ]; then exit 1; fi
+          if [ "$rc" != 0 ] && [ "$OBRIGATORIA" = "sim" ]; then exit 1; fi

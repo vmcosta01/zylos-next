@@ -113,6 +113,26 @@ impl LeitorOffline {
         Ok(ids)
     }
 
+    /// A execução gravada inteira (44.7: `zylos-cli doutor --economia`). Sem máscara de
+    /// segredos: quem chama só pode mostrar números, nunca texto da execução.
+    pub fn execucao(&self, id: &str) -> Result<crate::Execucao, ErroLeitor> {
+        let corpo: String = self
+            .conn
+            .query_row(
+                "SELECT corpo_json FROM execucoes WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .map_err(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => ErroLeitor::NaoExiste(id.to_string()),
+                other => ErroLeitor::Sqlite(other),
+            })?;
+        serde_json::from_str(&corpo).map_err(|e| ErroLeitor::CorpoIlegivel {
+            id: id.to_string(),
+            erro: format!("execução ilegível: {e}"),
+        })
+    }
+
     /// Produz uma descrição completa e segura da execução identificada por `id`.
     ///
     /// Retorna erro se a execução não existir ou se o `corpo_json` não puder ser
@@ -422,6 +442,44 @@ mod tests {
             "erro": null
         })
         .to_string()
+    }
+
+    #[test]
+    fn execucao_volta_inteira_e_id_errado_nao_existe() {
+        let tmp = criar_banco_teste();
+        let mut e = crate::Execucao::nova(crate::PedidoExecucao {
+            bot: "bot-teste".into(),
+            sistema: "s".into(),
+            tarefa: "t".into(),
+            historico: vec![],
+            limites: Default::default(),
+            aprovacao: Default::default(),
+            conversa_id: None,
+            espaco_modo: Default::default(),
+        });
+        e.id = "exec-44".into();
+        {
+            let conn = Connection::open(tmp.path()).unwrap();
+            conn.execute(
+                "INSERT INTO execucoes (id, bot, estado, corpo_json, criada_em, atualizada_em)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    "exec-44",
+                    "bot-teste",
+                    "rodando",
+                    serde_json::to_string(&e).unwrap(),
+                    "2025-01-01T00:00:00Z",
+                    "2025-01-01T00:00:00Z"
+                ],
+            )
+            .unwrap();
+        }
+        let leitor = LeitorOffline::abrir(tmp.path()).unwrap();
+        assert_eq!(leitor.execucao("exec-44").unwrap(), e);
+        assert!(matches!(
+            leitor.execucao("outra"),
+            Err(ErroLeitor::NaoExiste(_))
+        ));
     }
 
     #[test]

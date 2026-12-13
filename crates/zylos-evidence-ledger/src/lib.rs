@@ -7,6 +7,8 @@
 //! - Chain linking via previous-entry hash for sequential integrity
 //! - SQLite WAL-backed persistence with export/import capability
 
+#![forbid(unsafe_code)]
+
 pub mod cabeca;
 pub mod canonico;
 pub mod fatos;

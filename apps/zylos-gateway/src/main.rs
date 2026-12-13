@@ -3,6 +3,8 @@
 //! Binary entry point. All shared types and router construction live in lib.rs
 //! so integration tests can import them via `use zylos_gateway::{AppState, build_router}`.
 
+#![forbid(unsafe_code)]
+
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::RwLock;

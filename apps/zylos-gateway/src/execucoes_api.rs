@@ -1537,7 +1537,7 @@ pub(crate) struct Inicio {
     pub(crate) escolha: zylos_agente::EscolhaModelo,
     /// Formato da resposta (F37.10) e condição de término (F37.8).
     pub(crate) fim: FimPedido,
-    /// Pessoa ou trabalho automático (43.7: a pessoa tem uma vaga a mais).
+    /// Pessoa ou trabalho automático (43.7: o automático deixa a última vaga da cota para a pessoa).
     pub(crate) vaga: crate::cotas::Vaga,
 }
 
@@ -3126,6 +3126,10 @@ pub fn banco_do_ambiente() -> Option<Arc<Banco>> {
         Ok(v) => std::path::PathBuf::from(v),
         Err(_) => zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("execucoes.db"),
     };
+    // F57.2: só o doutor conserta; aqui só avisa.
+    if let Some(aviso) = zylos_migracoes::saude::aviso(&caminho) {
+        tracing::warn!("{aviso}");
+    }
     match Banco::abrir(&caminho) {
         Ok(b) => {
             if let Err(e) = b.limpar(30) {

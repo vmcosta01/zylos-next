@@ -3,6 +3,8 @@
 //!
 //! `ZYLOS_MODELO_FALSO_CARGA_MS` simula o tempo de carga (503 enquanto carrega).
 
+#![forbid(unsafe_code)]
+
 use std::time::Duration;
 
 use zylos_modelo_falso::{Config, ModeloFalso};

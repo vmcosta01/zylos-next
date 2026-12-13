@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 zylos-agente = { path = "../zylos-agente" }
+zylos-pensar = { workspace = true }
+rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -14,6 +16,10 @@ thiserror = { workspace = true }
 [[bin]]
 name = "zylos-portao"
 path = "src/bin/zylos-portao.rs"
+
+[[bin]]
+name = "zylos-nota-economia"
+path = "src/bin/zylos-nota-economia.rs"
 
 [lints]
 workspace = true

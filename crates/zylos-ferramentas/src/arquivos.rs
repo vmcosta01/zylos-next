@@ -280,7 +280,8 @@ ferramenta!(
         "properties": {
             "caminho": {"type": "string"},
             "inicio_linha": {"type": "integer", "minimum": 1},
-            "max_linhas": {"type": "integer", "minimum": 1, "maximum": 5000}
+            "max_linhas": {"type": "integer", "minimum": 1, "maximum": 5000},
+            "intencao": {"type": "string", "maxLength": 500, "description": "Opcional: o que você procura na saída. Saída grande traz junto os trechos que mais casam."}
         },
         "required": ["caminho"],
         "additionalProperties": false

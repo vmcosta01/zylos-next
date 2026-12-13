@@ -11,6 +11,8 @@
 //! O módulo `resource_limiter` fornece controle de CPU/memória/PIDs por agente
 //! via cgroups v2 (Linux), Docker (cross-platform) ou noop (testes).
 
+#![forbid(unsafe_code)]
+
 pub mod capability_token;
 pub mod host_allocator;
 pub mod network_egress;

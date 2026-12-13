@@ -15,6 +15,8 @@
 //!
 //! Saída: 0 cadeia íntegra, 1 cadeia com problema, 2 uso errado ou arquivo ilegível.
 
+#![forbid(unsafe_code)]
+
 use std::process::ExitCode;
 
 use zylos_evidence_ledger::{ler_jsonl, verificar_cadeia};

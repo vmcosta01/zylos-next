@@ -39,7 +39,7 @@ jobs:
           else
             echo "rodar=sim" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: steps.pronto.outputs.rodar == 'sim'
       - name: Ambiente
         if: steps.pronto.outputs.rodar == 'sim'
@@ -60,7 +60,7 @@ jobs:
           [ -z "$ZYLOS_PROPOSITOR_MODELO" ] && unset ZYLOS_PROPOSITOR_MODELO
           "$CARGO_TARGET_DIR/debug/examples/bench_otimizador" ghostcli "${{ inputs.modelo }}" evals/otimizador/formato-50.jsonl | tee resultado.json
           grep -q '"aceite_10_pontos": true' resultado.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && steps.pronto.outputs.rodar == 'sim'
         with:
           name: bench-otimizador

@@ -14,6 +14,8 @@
 //! O piso de segurança é um arquivo único assinado do mesmo jeito ([`assinar_arquivo`] e
 //! [`verificar_arquivo`]): trocar o arquivo sem a chave faz a verificação falhar.
 
+#![forbid(unsafe_code)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};

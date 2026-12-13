@@ -2,6 +2,8 @@
 //!
 //! Part of Zylos-Next v6.0 — Fase 3 (LIVE_COMM_SYSTEM)
 
+#![forbid(unsafe_code)]
+
 /// Eventos e streaming AG-UI para comunicação em tempo real.
 pub mod agui;
 /// Módulo approval.

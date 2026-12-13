@@ -35,15 +35,12 @@ fn e_do_local(quem: &Identidade) -> bool {
     quem.tenant == zylos_agente::TENANT_LOCAL
 }
 
-/// Wrapper Send+Sync para GoalStore (rusqlite Connection não é Sync).
-/// SAFETY: O acesso à Connection é serializado via std::sync::Mutex.
-/// GoalStore internamente usa `Arc<tokio::sync::RwLock<Connection>>`, mas
-/// como só acessamos via Mutex externo, nunca há acesso concorrente real.
+/// Handle do GoalStore. O próprio store serializa a Connection num Mutex, então é Send+Sync
+/// sem `unsafe` (F58.12: antes havia `unsafe impl Sync` sobre um RwLock, que deixava duas
+/// leituras usarem a mesma Connection ao mesmo tempo).
 pub struct GoalsHandleInner {
     pub store: GoalStore,
 }
-unsafe impl Send for GoalsHandleInner {}
-unsafe impl Sync for GoalsHandleInner {}
 
 pub type GoalsHandle = Arc<GoalsHandleInner>;
 

@@ -14,6 +14,7 @@
 //! - `cerca`: cerca o conteúdo não confiável com marcador aleatório por chamada (F32.1)
 //! - `saida`, `mitm`, `proxy_saida`: proxy de saída que troca marcador por chave só nos hosts
 //!   que a política manda injetar, com log por versão da política (F56.12)
+//! - `tela`: limpa texto de modelo/ferramenta para a tela (ANSI, controles, bidi; F58.5)
 //! - `varredura`: varre os argumentos JSON de uma chamada de ferramenta (usado pelo laço do agente)
 //!
 //! ## API Endpoints
@@ -30,6 +31,8 @@
 //! - POP: [pop-egress-false-positive.md](../../playbooks/pop-egress-false-positive.md)
 //! - SOAR: [soar-egress-block-response.md](../../docs/soar/soar-egress-block-response.md)
 
+#![forbid(unsafe_code)]
+
 pub mod cerca;
 pub mod checker;
 pub mod injecao;
@@ -37,8 +40,10 @@ pub mod mascara;
 pub mod mitm;
 pub mod proxy_saida;
 pub mod recibo;
+pub mod relatorio;
 pub mod saida;
 pub mod schema;
+pub mod tela;
 pub mod varredura;
 
 pub use checker::EgressChecker;

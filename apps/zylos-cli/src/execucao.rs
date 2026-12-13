@@ -66,7 +66,7 @@ pub fn rodar(acao: ExecucaoAcao, json_global: bool) -> Result<()> {
     Ok(())
 }
 
-fn abrir_leitor(banco: Option<&Path>) -> Result<LeitorOffline> {
+pub(crate) fn abrir_leitor(banco: Option<&Path>) -> Result<LeitorOffline> {
     let caminho = caminho_do_banco(banco)?;
     LeitorOffline::abrir(&caminho)
         .map_err(|e| anyhow!("{e}"))

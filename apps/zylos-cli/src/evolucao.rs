@@ -56,6 +56,34 @@ pub enum EvolucaoAcao {
         #[arg(long, default_value = "origin/master")]
         base: String,
     },
+    /// F56.5: congela a linha de base (hash dos arquivos + resultado de cada teste) antes de
+    /// uma reescrita grande
+    LinhaBase {
+        /// Comando que roda os testes (saída do cargo test, pytest -v ou node --test)
+        #[arg(long)]
+        testes: String,
+        /// Pastas ou arquivos acompanhados (padrão: todo o repositório, pelo git ls-files)
+        #[arg(long)]
+        caminho: Vec<String>,
+        /// Onde gravar a linha de base
+        #[arg(long, default_value = ".zylos/linha-base.json")]
+        saida: String,
+    },
+    /// F56.5: confere o candidato contra a linha de base: teste que passava e quebrou ou sumiu
+    /// barra (sai com código 3); import quebrado entre mantido e reescrito é apontado
+    Candidato {
+        /// Comando que roda os testes no candidato
+        #[arg(long)]
+        testes: String,
+        /// Comando que compila (ex.: "cargo check --all-targets"); a saída procura imports
+        /// quebrados
+        #[arg(long)]
+        compilar: Option<String>,
+        #[arg(long)]
+        caminho: Vec<String>,
+        #[arg(long, default_value = ".zylos/linha-base.json")]
+        base: String,
+    },
     /// Desfaz um commit, tudo que mudou sozinho hoje (--hoje) ou desde um dia (--desde)
     Desfazer {
         commit: Option<String>,
@@ -466,6 +494,68 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             };
             (v, t)
         }
+        EvolucaoAcao::LinhaBase {
+            testes,
+            caminho,
+            saida,
+        } => {
+            let arquivos = ler_arquivos_acompanhados(&caminho)?;
+            let saida_testes = rodar_shell(&testes)?;
+            let base = zylos_evolucao::linha_base::congelar(&arquivos, &saida_testes);
+            if base.testes.is_empty() {
+                bail!("nenhum teste reconhecido na saída de `{testes}`: a linha de base não protegeria nada");
+            }
+            if let Some(p) = std::path::Path::new(&saida).parent() {
+                std::fs::create_dir_all(p)?;
+            }
+            std::fs::write(&saida, serde_json::to_string_pretty(&base)?)?;
+            println!(
+                "linha de base em {saida}: {} arquivos, {} testes ({} passando)",
+                base.arquivos.len(),
+                base.testes.len(),
+                base.testes
+                    .values()
+                    .filter(|s| **s == zylos_evolucao::linha_base::StatusTeste::Passou)
+                    .count()
+            );
+            return Ok(());
+        }
+        EvolucaoAcao::Candidato {
+            testes,
+            compilar,
+            caminho,
+            base,
+        } => {
+            let base: zylos_evolucao::linha_base::LinhaBase =
+                serde_json::from_str(&std::fs::read_to_string(&base).with_context(|| {
+                    format!("sem linha de base em {base}: rode `linha-base` antes")
+                })?)?;
+            let arquivos = ler_arquivos_acompanhados(&caminho)?;
+            let saida_compilador = match &compilar {
+                Some(c) => rodar_shell(c)?,
+                None => String::new(),
+            };
+            let saida_testes = rodar_shell(&testes)?;
+            let c = zylos_evolucao::linha_base::conferir(
+                &base,
+                &arquivos,
+                &saida_testes,
+                &saida_compilador,
+            );
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&c)?);
+            } else {
+                println!("{}", zylos_evolucao::linha_base::resumo(&c));
+                for m in &c.motivos {
+                    println!("- {m}");
+                }
+            }
+            std::io::Write::flush(&mut std::io::stdout())?;
+            if c.barrado {
+                std::process::exit(3);
+            }
+            return Ok(());
+        }
         EvolucaoAcao::Revisao { base } => {
             let saida = std::process::Command::new("git")
                 .args(["diff", "--name-status", &format!("{}...HEAD", base.trim())])
@@ -677,4 +767,51 @@ mod testes_melhorias {
             "[espera a ideia] (dor 5) esperar ideia grande\n"
         );
     }
+}
+
+/// Roda um comando no shell e devolve saída + erros juntos (o código de saída não importa:
+/// teste que falha também é resultado).
+fn rodar_shell(cmd: &str) -> Result<String> {
+    let saida = if cfg!(windows) {
+        std::process::Command::new("cmd").args(["/C", cmd]).output()
+    } else {
+        std::process::Command::new("sh").args(["-c", cmd]).output()
+    }
+    .with_context(|| format!("não deu para rodar `{cmd}`"))?;
+    let mut t = String::from_utf8_lossy(&saida.stdout).into_owned();
+    t.push('\n');
+    t.push_str(&String::from_utf8_lossy(&saida.stderr));
+    Ok(t)
+}
+
+/// Arquivos acompanhados pelo git (sob `caminhos`, ou todos), com o conteúdo de agora.
+/// Apagado no disco fica de fora (a conferência vê como removido).
+fn ler_arquivos_acompanhados(caminhos: &[String]) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut cmd = std::process::Command::new("git");
+    cmd.args([
+        "ls-files",
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+    ]);
+    cmd.args(caminhos);
+    let saida = cmd.output().context("não deu para rodar o git")?;
+    if !saida.status.success() {
+        bail!(
+            "git ls-files falhou: {}",
+            String::from_utf8_lossy(&saida.stderr).trim()
+        );
+    }
+    let mut v = Vec::new();
+    for l in String::from_utf8_lossy(&saida.stdout).lines() {
+        let l = l.trim();
+        if l.is_empty() || l.starts_with(".zylos/") {
+            continue;
+        }
+        if let Ok(b) = std::fs::read(l) {
+            v.push((l.to_string(), b));
+        }
+    }
+    Ok(v)
 }

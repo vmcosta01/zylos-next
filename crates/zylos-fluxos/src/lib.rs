@@ -5,6 +5,8 @@
 //! do gateway executa ([`para_dag`]). [`agenda`] diz quando um fluxo agendado roda e
 //! [`langflow`] importa fluxos simples do langflow.
 
+#![forbid(unsafe_code)]
+
 pub mod agenda;
 pub mod expressao;
 pub mod gatilhos;

@@ -12,6 +12,8 @@
 //!
 //! Isso elimina self-reporting bias e garante verificação adversarial real.
 
+#![forbid(unsafe_code)]
+
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;

@@ -4640,6 +4640,75 @@ async fn lista_grande_volta_compacta_por_padrao() {
 }
 
 #[tokio::test]
+async fn saida_grande_traz_o_trecho_que_casa_com_o_pedido() {
+    // 44.2: a linha pedida, no meio de um log de 5.000 linhas, chega literal ao modelo.
+    let log: Vec<String> = (0..5_000)
+        .map(|i| match i {
+            2_600 => "ERRO conexao recusada em db_principal porta 5432".to_string(),
+            _ => format!("passo {i} terminou sem novidade"),
+        })
+        .collect();
+    let roteiro = vec![
+        chamadas(&[("1", "codigo.executar", json!({"n": 1}))]),
+        texto("pronto"),
+    ];
+    let a = Agente::novo(
+        Roteiro::com(roteiro),
+        com_fixa("codigo.executar", &log.join("\n")),
+    );
+    let e = a
+        .executar(
+            pedido("rode e diga por que a conexão com db_principal foi recusada"),
+            CancellationToken::new(),
+        )
+        .await;
+    let r = &resultados(&e)[0].1;
+    assert!(r.contains("Trechos literais"), "{r}");
+    assert!(r.contains("ERRO conexao recusada em db_principal"), "{r}");
+    assert!(r.contains("de 5000]"), "{r}");
+}
+
+#[tokio::test]
+async fn cada_chamada_grava_bytes_produzidos_e_enviados() {
+    // 44.7: a lista grande vai compactada; o relatório mostra quanto ficou de fora.
+    let itens: Vec<Value> = (0..40)
+        .map(|i| json!({"id": i, "nome": format!("item número {i} com um nome comprido")}))
+        .collect();
+    let lista = serde_json::to_string(&itens).unwrap();
+    let roteiro = vec![
+        chamadas(&[("1", "x.listar", json!({"n": 1}))]),
+        chamadas(&[("2", "x.listar", json!({"n": 2}))]),
+        texto("pronto"),
+    ];
+    let a = Agente::novo(Roteiro::com(roteiro), com_fixa("x.listar", &lista));
+    let e = a.executar(pedido("liste"), CancellationToken::new()).await;
+    let r = zylos_agente::economia_ferramentas::relatorio(&e);
+    assert_eq!(r.linhas.len(), 1);
+    let l = &r.linhas[0];
+    assert_eq!((l.chave.as_str(), l.chamadas), ("x.listar", 2));
+    assert_eq!(l.produzidos, 2 * lista.len() as u64);
+    let enviados: u64 = e
+        .mensagens
+        .iter()
+        .map(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => {
+                zylos_agente::economia_ferramentas::bytes_texto(partes)
+            }
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(l.enviados, enviados);
+    assert!(l.diferenca_tokens > 0);
+    assert_eq!(
+        r.total,
+        zylos_agente::economia_ferramentas::Linha {
+            chave: "total".into(),
+            ..l.clone()
+        }
+    );
+}
+
+#[tokio::test]
 async fn humano_assumiu_a_tela_o_agente_para_na_hora() {
     let mut p = pedido("clique no botão");
     p.bot = "teste-humano-assumiu".into();
@@ -4742,4 +4811,77 @@ async fn dobrar_e_desdobrar_turnos_devolve_o_texto_exato() {
     let a0 = rs.iter().find(|r| r.0 == "a0").unwrap();
     assert_eq!(a0.1, original, "desdobrar devolve o texto exato");
     assert!(desdobrada.dobras.vazio());
+}
+
+/// Régua 57.7: o que a compactação tira da conversa volta inteiro pelo desdobrar (antes a
+/// dobra guardava o resumo, cortado no registro 123), e a chave de dobra mandada ao
+/// `contexto.recuperar_faixa` recebe a dica certa.
+#[tokio::test]
+async fn compactacao_guarda_o_original_numa_dobra() {
+    let mut e = com_resultados_grandes(6, 100_000);
+    let original: String = (0..300)
+        .map(|i| format!("registro r{i:03}: valor=V{i:03}\n"))
+        .collect();
+    for m in &mut e.mensagens {
+        if let Mensagem::ResultadoFerramenta { partes, .. } = m {
+            *partes = vec![Parte::texto(original.clone())];
+        }
+    }
+    let resumidor = Roteiro::com(vec![texto("resumo: dados lidos"); 3]);
+    let a = Agente::novo(
+        Roteiro::com(vec![
+            chamadas(&[("r", "contexto.recuperar_faixa", json!({"chave": "d1"}))]),
+            texto("fim"),
+        ]),
+        Registro::com_embutidas(),
+    )
+    .com_resumidor(resumidor);
+    a.pedir_compactacao(&e.id, None);
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let resultado = |e: &Execucao, id: &str| {
+        e.mensagens
+            .iter()
+            .find_map(|m| match m {
+                Mensagem::ResultadoFerramenta {
+                    id_chamada, partes, ..
+                } if id_chamada == id => Some(
+                    partes
+                        .iter()
+                        .filter_map(|p| match p {
+                            Parte::Texto { texto } => Some(texto.as_str()),
+                            _ => None,
+                        })
+                        .collect::<String>(),
+                ),
+                _ => None,
+            })
+            .unwrap()
+    };
+    let r = resultado(&e, "r");
+    assert!(r.contains("use contexto.desdobrar"), "{r}");
+    // Todo resultado que a compactação tirou traz um marcador de dobra que devolve os 300.
+    let mut abertos = 0;
+    for i in 0..6 {
+        let id = format!("c{i}");
+        let t = resultado(&e, &id);
+        if t == original {
+            continue;
+        }
+        let chave = t
+            .split("[dobrado ")
+            .nth(1)
+            .and_then(|r| r.split(':').next())
+            .unwrap_or_else(|| panic!("{id} saiu sem dobra: {}", &t[..t.len().min(300)]))
+            .to_string();
+        zylos_agente::dobras::executar(&mut e, "contexto.desdobrar", &json!({ "chave": chave }))
+            .unwrap();
+        assert_eq!(
+            resultado(&e, &id),
+            original,
+            "{id} volta com os 300 registros"
+        );
+        abertos += 1;
+    }
+    assert!(abertos >= 1, "a compactação tirou algum resultado");
 }

@@ -10,6 +10,8 @@
 //!
 //! O cérebro é um trait ([`Cerebro`]) para que os testes usem roteiros fixos.
 
+#![forbid(unsafe_code)]
+
 pub mod ablacao;
 pub mod afiar;
 pub mod agui;
@@ -19,6 +21,7 @@ pub mod arriscada;
 pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
+pub mod busca_contexto;
 pub mod cache_pedidos;
 pub mod cache_prefixo;
 pub mod capturas;
@@ -35,9 +38,11 @@ pub mod contaminacoes;
 pub mod contexto;
 pub mod coordenacao;
 pub mod cuidadoso;
+pub mod decisao_forma;
 pub mod dobras;
 pub mod duravel;
 pub mod economia;
+pub mod economia_ferramentas;
 pub mod efeitos;
 pub mod estimador;
 pub mod experiencia;
@@ -84,6 +89,7 @@ pub mod skills_uso;
 pub mod subagentes;
 pub mod tipos;
 pub mod trajetorias;
+pub mod trechos;
 pub mod verificador;
 pub mod worktree;
 
@@ -2363,7 +2369,7 @@ impl Agente {
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
             dobras::encurtar_reversivel(e);
-            economia::encurtar_resultados_antigos(&mut e.mensagens);
+            economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos);
             let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
@@ -3796,6 +3802,17 @@ impl Agente {
                     .map(Saida::texto)
                     .map_err(ErroFerramenta::falhou);
                 prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::CONTEXTO_BUSCAR && !prontos.contains_key(&c.id) {
+                // 44.1: busca em todas as saídas desta execução, inclusive as que saíram.
+                let r = self
+                    .ferramentas
+                    .validar(&c.nome, &c.argumentos)
+                    .and_then(|()| {
+                        busca_contexto::executar(e, &*self.deposito_ccr, &c.argumentos)
+                            .map(Saida::texto)
+                            .map_err(ErroFerramenta::falhou)
+                    });
+                prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR_FAIXA
                 && !prontos.contains_key(&c.id)
             {
@@ -4071,6 +4088,8 @@ impl Agente {
                 }
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
+            // 44.7: o que a ferramenta produziu, antes de ganchos, depósito e corte.
+            let produzidos = economia_ferramentas::bytes_texto(&partes);
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
             }
@@ -4103,6 +4122,11 @@ impl Agente {
             // F39.41: a política da ferramenta decide compactar, cortar ou manter inteiro;
             // o teto duro vale sempre.
             let max = e.limites.max_caracteres_resultado;
+            // 44.2: a saída inteira, antes do depósito e do corte, para os trechos pela intenção.
+            let saida_inteira = (rodou
+                && trechos::usa_intencao(&c.nome, &c.argumentos)
+                && economia_ferramentas::bytes_texto(&partes) as usize > trechos::LIMIAR_INTENCAO)
+                .then(|| texto_de(&partes));
             let pol = self.retencao.para(&c.nome, max);
             let compactou = if pol.modo == retencao::Modo::Compactar
                 && self
@@ -4110,6 +4134,7 @@ impl Agente {
                     .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
                     .is_some()
                 && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
+                && c.nome != zylos_ferramentas::CONTEXTO_BUSCAR
             {
                 // F56.16: lista grande vai compactada mesmo abaixo do limite; inteira só por
                 // `contexto.recuperar`.
@@ -4123,6 +4148,15 @@ impl Agente {
                 Vec::new()
             };
             cortar_partes(&mut partes, corte_de(pol, max));
+            if let Some(t) = saida_inteira.and_then(|s| {
+                let intencao = c.argumentos["intencao"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| ultimo_pedido(e));
+                trechos::pela_intencao(&s, &intencao)
+            }) {
+                partes.push(Parte::texto(t));
+            }
             // F56.16: ids inventados e resultados de leitura (antes de cercas e recibos, que
             // mudam a cada chamada).
             if rodou && erro && reforcos::erro_de_id_inexistente(&texto_de(&partes)) {
@@ -4413,6 +4447,19 @@ impl Agente {
             if let Some(u) = uso_ajudante {
                 e.gasto.somar_uso(&u);
             }
+            // 44.7: quanto foi ao modelo, já com cercas, notas e recibo.
+            let bytes = economia_ferramentas::Bytes {
+                produzidos,
+                enviados: economia_ferramentas::bytes_texto(&partes),
+                usd_por_token: self.precificador.as_deref().and_then(|p| {
+                    economia_ferramentas::usd_por_token(
+                        p,
+                        self.cerebro.provedor(),
+                        self.cerebro.modelo(),
+                    )
+                }),
+            };
+            e.passos[i].detalhe["bytes"] = json!(bytes);
             e.fechar_passo(i);
             self.registrar_filhos(e, numero, filhos).await;
             e.mensagens.push(Mensagem::ResultadoFerramenta {
@@ -4839,7 +4886,16 @@ impl Agente {
                 _ => String::new(),
             };
             // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
-            let marcador = arquivar_texto(e, &id, t, "poda");
+            let mut marcador = arquivar_texto(e, &id, t, "poda");
+            // F56.4: com dobras ligadas, o original também vira dobra (desdobrar devolve tudo).
+            if dobras::dobras_ligadas() {
+                if let Some(m) = e
+                    .dobras
+                    .guardar_resultado(&id, vec![Parte::texto(t.clone())])
+                {
+                    marcador = format!("{marcador} {m}");
+                }
+            }
             let total = t.chars().count();
             let comeco: String = t.chars().take(PODA_MANTEM).collect();
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
@@ -5184,7 +5240,8 @@ impl Agente {
                     let mut inteiro: Vec<&str> = Vec::new();
                     for p in partes.iter() {
                         if let Parte::Texto { texto } = p {
-                            textos.push(texto.chars().take(4_000).collect());
+                            // Corta na linha inteira e avisa: o resumo literal copia este texto (57.7).
+                            textos.push(cortar_resumo(texto, 4_000));
                             inteiro.push(texto);
                         }
                     }
@@ -5193,7 +5250,16 @@ impl Agente {
                 _ => continue,
             };
             // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
-            let marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            let mut marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            // F56.4: com dobras ligadas, o original também vira dobra (o desdobrar devolve o
+            // texto inteiro e o marcador atravessa as próximas compactações).
+            if dobras::dobras_ligadas() {
+                if let Mensagem::ResultadoFerramenta { partes, .. } = &e.mensagens[i] {
+                    if let Some(m) = e.dobras.guardar_resultado(&id, partes.clone()) {
+                        marcador = format!("{marcador}\n{m}");
+                    }
+                }
+            }
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
                 *partes = vec![Parte::texto(format!("{COMPACTADO} {marcador}"))];
                 primeiro.get_or_insert(i);
@@ -5259,7 +5325,13 @@ impl Agente {
                     None => recusado = true,
                     Some(resumo) => {
                         if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                            *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
+                            // O resumo entra no lugar do primeiro removido sem apagar o
+                            // marcador dele (arquivo e dobra), senão o original some da vista.
+                            let marcas = texto_de(partes)
+                                .strip_prefix(COMPACTADO)
+                                .map(|m| m.trim().to_string())
+                                .unwrap_or_default();
+                            *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}\n{marcas}"))];
                             resumiu = true;
                         }
                     }
@@ -5405,7 +5477,44 @@ async fn resumir(
     .ok()?;
     let t = r.texto();
     let teto = if literal { 4_000 } else { 2_000 };
-    (!t.trim().is_empty()).then(|| (t.trim().chars().take(teto).collect(), r.uso))
+    (!t.trim().is_empty()).then(|| (cortar_resumo(t.trim(), teto), r.uso))
+}
+
+/// Marca de resumo cortado no teto (o modelo não deve copiar o fim como se fosse inteiro).
+const RESUMO_CORTADO: &str = "[resumo cortado no limite: o texto inteiro está no arquivo abaixo]";
+
+/// Corta o resumo no teto sem partir linha no meio (régua 57.7: um valor saiu com 7 de 10
+/// letras e o modelo o copiou) e avisa o corte.
+fn cortar_resumo(t: &str, teto: usize) -> String {
+    if t.chars().count() <= teto {
+        return t.to_string();
+    }
+    let cabe: String = t.chars().take(teto).collect();
+    let fim = match cabe.rfind('\n') {
+        Some(i) if i >= cabe.len() / 2 => i,
+        _ => cabe.len(),
+    };
+    format!("{}\n{RESUMO_CORTADO}", cabe[..fim].trim_end())
+}
+
+#[cfg(test)]
+mod testes_cortar_resumo {
+    use super::*;
+
+    #[test]
+    fn corta_na_linha_inteira_e_avisa() {
+        let t: String = (0..200)
+            .map(|i| format!("registro r{i:03}: valor=W6VWYP5ABC\n"))
+            .collect();
+        let c = cortar_resumo(&t, 2_057);
+        assert!(c.ends_with(RESUMO_CORTADO), "{c}");
+        let antes = c.trim_end_matches(RESUMO_CORTADO).trim_end();
+        assert!(antes.ends_with("valor=W6VWYP5ABC"), "{antes}");
+        assert!(c.chars().count() <= 2_057 + RESUMO_CORTADO.len() + 1);
+        assert_eq!(cortar_resumo("curto", 2_000), "curto");
+        let sem_linhas = "x".repeat(3_000);
+        assert!(cortar_resumo(&sem_linhas, 2_000).starts_with(&"x".repeat(2_000)));
+    }
 }
 
 /// O resultado que o modelo vê depois de uma pessoa atender um pedido `humano.*`.
@@ -5596,6 +5705,18 @@ fn preencher_gancho(v: Value, chamada: &str, resposta: &str) -> Value {
         ),
         outro => outro,
     }
+}
+
+/// O texto do último pedido da pessoa (44.2: a intenção quando a ferramenta não diz).
+fn ultimo_pedido(e: &Execucao) -> String {
+    e.mensagens
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            Mensagem::Usuario { partes } => Some(texto_de(partes)),
+            _ => None,
+        })
+        .unwrap_or_else(|| e.tarefa.clone())
 }
 
 fn texto_de(partes: &[Parte]) -> String {

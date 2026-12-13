@@ -13,12 +13,33 @@ pub enum McpAcao {
     Login { nome: String },
     /// Esquece o login de um servidor MCP
     Logout { nome: String },
+    /// Põe o zylos como servidor MCP na config de outro programa (F57.1), sem estragar o
+    /// arquivo: original em .bak, comentários mantidos
+    Inscrever {
+        #[arg(value_enum)]
+        cliente: crate::mcp_inscrever::Cliente,
+        /// Só este bot (`zylos-cli mcp --bot X`)
+        #[arg(long)]
+        bot: Option<String>,
+        /// Tira a entrada do zylos em vez de pôr
+        #[arg(long)]
+        desfazer: bool,
+        /// Outro arquivo de config em vez do padrão do programa
+        #[arg(long)]
+        arquivo: Option<std::path::PathBuf>,
+    },
 }
 
 pub async fn rodar(acao: McpAcao) -> Result<()> {
     match acao {
         McpAcao::Login { nome } => login(&nome).await,
         McpAcao::Logout { nome } => logout(&nome),
+        McpAcao::Inscrever {
+            cliente,
+            bot,
+            desfazer,
+            arquivo,
+        } => crate::mcp_inscrever::inscrever(cliente, bot.as_deref(), desfazer, arquivo),
     }
 }
 

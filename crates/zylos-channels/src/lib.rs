@@ -3,6 +3,8 @@
 //! Substitui o backend em memória (DashMap) por um store persistente com
 //! migrations individuais. Fornece `ChannelsStore` para uso no gateway.
 
+#![forbid(unsafe_code)]
+
 pub mod models;
 pub mod store;
 
