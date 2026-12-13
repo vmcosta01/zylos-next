@@ -44,6 +44,7 @@ pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
+pub mod especificacao;
 pub mod estimador;
 pub mod experiencia;
 pub mod ferramentas_texto;
@@ -77,6 +78,7 @@ pub mod pre_parada;
 pub mod programa;
 pub mod programa_sob_demanda;
 pub mod rastro;
+pub mod rastro_pedidos;
 pub mod recibos;
 pub mod reforcos;
 pub mod regras;
@@ -343,9 +345,17 @@ fn cobre_negada(negadas: &[String], perfil: &Perfil, argumentos: &Value) -> Opti
         .cloned()
 }
 
-/// A mensagem de sistema com o aviso do modo de permissão (37.4), quando o modo tem um.
-fn sistema_do_modo(e: &Execucao) -> std::borrow::Cow<'_, str> {
+/// A mensagem de sistema com o aviso do modo de permissão (37.4), quando o modo tem um. No
+/// modo plano de um projeto com `especificacoes/`, o plano vira mudança revisável (56.7).
+fn sistema_do_modo(e: &Execucao, usa_especificacoes: bool) -> std::borrow::Cow<'_, str> {
     match modos::aviso_sistema(e.aprovacao.modo) {
+        Some(a) if usa_especificacoes && e.aprovacao.modo == ModoPermissao::Plano => {
+            std::borrow::Cow::Owned(format!(
+                "{}\n\n{a}\n\n{}",
+                e.sistema,
+                especificacao::AVISO_MODO_PLANO
+            ))
+        }
         Some(a) => std::borrow::Cow::Owned(format!("{}\n\n{a}", e.sistema)),
         None => std::borrow::Cow::Borrowed(&e.sistema),
     }
@@ -2415,7 +2425,11 @@ impl Agente {
 
             let restante = Duration::from_secs_f64((max - e.gasto.segundos_ativos).max(0.0));
             let historico = nomes.no_historico(&e.mensagens);
-            let sistema = sistema_do_modo(e);
+            let usa_especificacoes = e.aprovacao.modo == ModoPermissao::Plano
+                && self
+                    .pasta_da(e)
+                    .is_some_and(|p| p.join("especificacoes").is_dir());
+            let sistema = sistema_do_modo(e, usa_especificacoes);
             let minificado = (nivel_min != minificar::Nivel::Desligado)
                 .then(|| minificar::minificar_mensagens(&sistema, &historico, nivel_min));
             let relatorio_min = minificado.as_ref().map(|(_, _, r)| *r);

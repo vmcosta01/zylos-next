@@ -24,6 +24,7 @@ Commands:
   custo       Quanto as execuções do agente gastaram
   evidencias  Livro de evidências: listar, verificar a cadeia nesta máquina, exportar
   evolucao    O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
+  spec        Especificação com mudanças revisáveis (56.7): nova, validar, aprovar, conferir, arquivar
   prs         Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
   rastros     Rastros das execuções do agente
   modelos     Modelos locais (embeddings e reordenador da busca por significado)

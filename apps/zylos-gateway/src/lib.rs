@@ -20,6 +20,7 @@ pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod canais_nativos;
+pub mod catalogo_operacoes;
 pub mod celular;
 pub mod channels_api;
 pub mod ci_api;
