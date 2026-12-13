@@ -60,6 +60,12 @@ Todo pipeline DEVE conter:
 - Variáveis compartilhadas entre estágios = vazamento de secrets
 - Gate subjetivo ("parece ok") = deploy com bug
 
+## No zylos
+- **Onde o resultado mora:** `docs/DEPLOYMENT.md` e `deploy/`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler staged-deploy-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. 4 estágios documentados com gates objetivos
 2. Preview URL por branch configurada
@@ -67,9 +73,3 @@ Todo pipeline DEVE conter:
 4. Variáveis de ambiente separadas por estágio
 5. Links para SOPs/POPs/SOAR funcionam
 6. Teste de deploy end-to-end passa
-
-## No zylos
-- **Onde o resultado mora:** `docs/DEPLOYMENT.md` e `deploy/`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler staged-deploy-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

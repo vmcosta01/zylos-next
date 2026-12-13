@@ -17,5 +17,6 @@ base64 = "0.22"
 zylos-fluxos = { workspace = true }
 
 [dev-dependencies]
+tokio = { workspace = true }
 tempfile = { workspace = true }
 zylos-pensar = { workspace = true }

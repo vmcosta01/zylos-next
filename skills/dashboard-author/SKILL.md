@@ -75,6 +75,12 @@ Todo dashboard vivo DEVE conter:
 - Painel sem ação recomendada = operador perdido
 - Dashboard só para devs = stakeholders cegos
 
+## No zylos
+- **Onde o resultado mora:** `apps/zylos-cockpit/` e `docs/rastreador.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler dashboard-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. 5 painéis obrigatórios presentes
 2. Métricas atualizam em < 1 min
@@ -82,9 +88,3 @@ Todo dashboard vivo DEVE conter:
 4. Alertas têm ações recomendadas
 5. Links para runbooks/SOAR funcionam
 6. Teste de dados stale passa (highlight visual)
-
-## No zylos
-- **Onde o resultado mora:** `apps/zylos-cockpit/` e `docs/rastreador.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler dashboard-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

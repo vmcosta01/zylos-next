@@ -44,14 +44,14 @@ metadata:
 - Sem mordida = teste que passa mesmo com bug
 - TESTING.md criado depois dos testes = doc pós-fato
 
-## Verificação Pós-Criação
-1. 8 tipos de teste presentes
-2. Critérios objetivos por tipo
-3. Thresholds de performance definidos
-4. Links cruzados funcionam
-
 ## No zylos
 - **Onde o resultado mora:** `TESTING.md` (raiz).
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler testing-checklist-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Verificação Pós-Criação
+1. 8 tipos de teste presentes
+2. Critérios objetivos por tipo
+3. Thresholds de performance definidos
+4. Links cruzados funcionam

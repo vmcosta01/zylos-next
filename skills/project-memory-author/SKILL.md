@@ -96,6 +96,12 @@ metadata:
 - Documentos desatualizados = agente trabalha com contexto falso
 - Lições aprendidas não documentadas = erros repetidos
 
+## No zylos
+- **Onde o resultado mora:** `MEMORY.md`, `DECISIONS.md` e `TASKS.md` (raiz).
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler project-memory-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. MEMORY.md tem todas as 6 seções do template
 2. DECISIONS.md segue formato ADR
@@ -103,9 +109,3 @@ metadata:
 4. Failed approaches documentados
 5. Links cruzados entre os 3 arquivos funcionam
 6. Data de última atualização preenchida
-
-## No zylos
-- **Onde o resultado mora:** `MEMORY.md`, `DECISIONS.md` e `TASKS.md` (raiz).
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler project-memory-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

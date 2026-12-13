@@ -54,15 +54,15 @@ Lista explícita do que NÃO será feito nesta versão/fase/spec:
 - Out of Scope implícito = expectativa desalinhada
 - DoD aprovado pelo mesmo agente que implementou = viés
 
+## No zylos
+- **Onde o resultado mora:** seções DoD e Fora do escopo do `PRD.md` e de cada fase do `docs/PLANO-100.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler acceptance-criteria-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. DoD tem ≥ 5 critérios testáveis
 2. Out of Scope lista ≥ 3 exclusões explícitas
 3. Cada critério tem comando/teste de verificação
 4. Links para TESTING.md e EVALUATION.md funcionam
 5. Review por auditor ≠ gerador documentado
-
-## No zylos
-- **Onde o resultado mora:** seções DoD e Fora do escopo do `PRD.md` e de cada fase do `docs/PLANO-100.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler acceptance-criteria-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

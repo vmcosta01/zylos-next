@@ -9,6 +9,7 @@ description = "Ferramentas que o agente do zylos pode usar: contrato, perfil de 
 [dependencies]
 serde_urlencoded = { workspace = true }
 zylos-repo-armadilha = { workspace = true }
+zylos-skills = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 zylos-pensar = { workspace = true }

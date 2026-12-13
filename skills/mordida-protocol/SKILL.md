@@ -69,6 +69,12 @@ A mordida que sobrevive tem **4 diagnósticos**, cada um com conserto diferente:
 - Sha256 omitido = impossível distinguir os 4 casos
 - Mordida só no caminho feliz = bordas desprotegidas
 
+## No zylos
+- **Onde o resultado mora:** depois de teste verde, antes de declarar pronto.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler mordida-protocol` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Execução
 1. Sha256 antes e depois registrados
 2. Mutação aplicada e confirmada (sha diferente)
@@ -76,9 +82,3 @@ A mordida que sobrevive tem **4 diagnósticos**, cada um com conserto diferente:
 4. Se VERDE: diagnóstico aplicado (1, 2, 3 ou 4)
 5. Código restaurado e suíte verde confirmada
 6. Documentação da mordida salva (no PR, commit ou TESTING.md)
-
-## No zylos
-- **Onde o resultado mora:** depois de teste verde, antes de declarar pronto.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler mordida-protocol` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

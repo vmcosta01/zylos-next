@@ -48,6 +48,12 @@ Cada fase DEVE conter:
 - Paralelismo implícito (não documentado) = conflitos de dependência em execução
 - TrackRecord criado após início da fase = entradas cronológicas perdidas
 
+## No zylos
+- **Onde o resultado mora:** `docs/PLANO-100.md` e `docs/IMPLEMENTATION_PLAN.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler implementation-plan-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. Todas as fases têm as 6 subseções
 2. Gates definidos com critérios objetivos
@@ -58,9 +64,3 @@ Cada fase DEVE conter:
 7. Skills documentais mapeadas por gatilho (se multi-fase)
 8. TrackRecord e DecisionsLog existem e estão cross-linkados
 9. ADRs pendentes têm critérios de decisão e validação definidos
-
-## No zylos
-- **Onde o resultado mora:** `docs/PLANO-100.md` e `docs/IMPLEMENTATION_PLAN.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler implementation-plan-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

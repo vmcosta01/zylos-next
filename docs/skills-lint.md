@@ -1,0 +1,24 @@
+# Lint de escrita das skills (F44.9)
+
+Gerado pelo teste `crates/zylos-skills/tests/escrita_skills.rs`. Regras em `crates/zylos-skills/src/escrita.rs`.
+
+25 de 29 skills passam sem achados: acceptance-criteria-author, access-control-author, agents-rules-author, aiops-observability, app-flow-author, architecture-author, continuous-monitoring, dashboard-author, design-system-author, handoff-author, implementation-plan-author, isolated-audit, playbook-author, pop-author, pot-author, prd-author, professional-loop, project-memory-author, project-structure-author, review-prompts, soar-orchestration, sop-author, spec-author, staged-deploy-author, testing-checklist-author.
+
+## O que falta nas outras
+
+### anti-slop-filter
+
+- `regras_no_topo` (aviso): a seção de regras é a 4ª; deveria estar entre as três primeiras
+
+### mordida-protocol
+
+- `diagnostico` (aviso): skill de diagnóstico sem seção com o conjunto fechado de causas
+- `diagnostico` (aviso): skill de diagnóstico não pede citação literal da evidência
+
+### runbook-builder
+
+- `regras_no_topo` (aviso): a seção de regras é a 5ª; deveria estar entre as três primeiras
+
+### subagent-driven-dev
+
+- `regras_no_topo` (aviso): a seção de regras é a 5ª; deveria estar entre as três primeiras

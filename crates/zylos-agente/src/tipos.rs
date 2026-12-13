@@ -701,6 +701,10 @@ pub struct Execucao {
     /// F56.4: objetivo, achados, hipóteses e pendências anotados pelo modelo.
     #[serde(default, skip_serializing_if = "crate::dobras::GrafoTrabalho::vazio")]
     pub grafo_trabalho: crate::dobras::GrafoTrabalho,
+    /// 44.8 (aposta perdida): chaves de depósito CCR que o modelo paginou com
+    /// `contexto.recuperar`. A mesma saída de novo nesta execução vem inteira.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub apostas_perdidas: std::collections::BTreeSet<String>,
     /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
     #[serde(
         default,

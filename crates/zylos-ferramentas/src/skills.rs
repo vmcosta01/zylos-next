@@ -713,7 +713,7 @@ fn escrever_rascunho(
     markdown: &str,
     arquivos: &[(String, String)],
     melhorando: Option<&str>,
-) -> Result<PathBuf, ErroFerramenta> {
+) -> Result<(PathBuf, String), ErroFerramenta> {
     validar_nome(nome)?;
     if markdown.is_empty() {
         return Err(ErroFerramenta::ArgumentosInvalidos(
@@ -771,6 +771,24 @@ fn escrever_rascunho(
         ));
     }
 
+    // F44.9: a escrita da skill passa pelo lint antes de virar rascunho.
+    let achados = zylos_skills::escrita::lint(markdown);
+    let bloqueios: Vec<String> = achados
+        .iter()
+        .filter(|a| a.bloqueia)
+        .map(|a| format!("- {}: {}", a.regra, a.detalhe))
+        .collect();
+    if !bloqueios.is_empty() {
+        return Err(ErroFerramenta::ArgumentosInvalidos(format!(
+            "a skill não passou na conferência de escrita; corrija e proponha de novo:\n{}",
+            bloqueios.join("\n")
+        )));
+    }
+    let avisos: String = achados
+        .iter()
+        .map(|a| format!("\nAviso de escrita ({}): {}", a.regra, a.detalhe))
+        .collect();
+
     let inquilino = inquilino_do(ctx);
     let pasta = pasta_rascunhos(raizes, &inquilino)?.join(nome);
     // Propor de novo substitui o rascunho inteiro: anexos antigos não vão junto na publicação.
@@ -809,7 +827,7 @@ fn escrever_rascunho(
     std::fs::write(pasta.join(META_RASCUNHO), meta_txt.as_bytes())
         .map_err(|e| ErroFerramenta::falhou(format!("não escrevi rascunho.json: {e}")))?;
 
-    Ok(pasta)
+    Ok((pasta, avisos))
 }
 
 #[derive(Clone, Copy)]
@@ -863,9 +881,10 @@ fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Said
                 .collect()
         })
         .unwrap_or_default();
-    let pasta = escrever_rascunho(raizes, ctx, nome, descricao, markdown, &arquivos, None)?;
+    let (pasta, avisos) =
+        escrever_rascunho(raizes, ctx, nome, descricao, markdown, &arquivos, None)?;
     Ok(Saida::texto(format!(
-        "Rascunho '{}' criado em {}. Chame skills.publicar para enviar à aprovação humana.",
+        "Rascunho '{}' criado em {}. Chame skills.publicar para enviar à aprovação humana.{avisos}",
         nome,
         pasta.display()
     )))
@@ -914,7 +933,7 @@ fn executar_melhorar(
         .map_err(|e| ErroFerramenta::falhou(format!("não li a skill atual: {e}")))?;
     arquivos_com_backup.push(("versao-anterior/SKILL.md".into(), md_anterior));
 
-    let pasta = escrever_rascunho(
+    let (pasta, avisos) = escrever_rascunho(
         raizes,
         ctx,
         nome,
@@ -924,7 +943,7 @@ fn executar_melhorar(
         Some(nome),
     )?;
     Ok(Saida::texto(format!(
-        "Rascunho de melhoria para '{}' criado em {}. A versão anterior está em versao-anterior/. Chame skills.publicar para enviar à aprovação.",
+        "Rascunho de melhoria para '{}' criado em {}. A versão anterior está em versao-anterior/. Chame skills.publicar para enviar à aprovação.{avisos}",
         nome,
         pasta.display()
     )))
@@ -1021,7 +1040,10 @@ fn ferramentas_rascunho(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
         "properties": {
             "nome": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
             "descricao": {"type": "string", "minLength": 1, "maxLength": 500},
-            "instrucoes": {"type": "string", "minLength": 1, "maxLength": 32768},
+            "instrucoes": {
+                "type": "string", "minLength": 1, "maxLength": 32768,
+                "description": "Markdown da skill. A última seção ## é a autoconferência (ex.: \"## Autoconferência\"), e todo número como 72% ou 3x leva o rótulo de origem na mesma linha (fonte:, medido, estimado, exemplo ou regra)."
+            },
             "arquivos": {
                 "type": "array",
                 "maxItems": 8,
@@ -1084,6 +1106,11 @@ fn ferramentas_rascunho(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Instruções que passam na conferência de escrita (F44.9).
+    fn ok_md(corpo: &str) -> String {
+        format!("{corpo}\n\n## Autoconferência\n- Conferi o passo.")
+    }
 
     #[test]
     fn skill_assinada_carrega_e_adulterada_ou_sem_assinatura_exigida_nao() {
@@ -1260,7 +1287,7 @@ mod tests {
             .unwrap();
         let s = propor
             .executar(
-                json!({"nome": "nova-skill", "descricao": "Uma skill nova", "instrucoes": "# Passo\nFaça algo"}),
+                json!({"nome": "nova-skill", "descricao": "Uma skill nova", "instrucoes": ok_md("# Passo\nFaça algo")}),
                 &ctx,
             )
             .await
@@ -1308,7 +1335,7 @@ mod tests {
             .unwrap();
         propor
             .executar(
-                json!({"nome": "publicada", "descricao": "Vai ser publicada", "instrucoes": "# Oi"}),
+                json!({"nome": "publicada", "descricao": "Vai ser publicada", "instrucoes": ok_md("# Oi")}),
                 &ctx,
             )
             .await
@@ -1357,7 +1384,7 @@ mod tests {
             .unwrap();
         melhorar
             .executar(
-                json!({"nome": "existente", "descricao": "melhorada", "instrucoes": "# Nova"}),
+                json!({"nome": "existente", "descricao": "melhorada", "instrucoes": ok_md("# Nova")}),
                 &ctx,
             )
             .await
@@ -1427,7 +1454,7 @@ mod tests {
             .unwrap();
         propor
             .executar(
-                json!({"nome": "segredo", "descricao": "de A", "instrucoes": "# A"}),
+                json!({"nome": "segredo", "descricao": "de A", "instrucoes": ok_md("# A")}),
                 &ctx_a,
             )
             .await
@@ -1455,6 +1482,40 @@ mod tests {
             .unwrap();
         assert!(pub_f.perfil().aprovacao_obrigatoria);
         assert!(pub_f.perfil().pede_aprovacao_por_padrao());
+    }
+
+    #[tokio::test]
+    async fn rascunho_sem_autoconferencia_ou_com_numero_sem_rotulo_e_recusado() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r]);
+        let ctx = ctx_com("t1", "u1");
+        let propor = fs
+            .iter()
+            .find(|f| f.perfil().nome == "skills.propor")
+            .unwrap();
+        let e = propor
+            .executar(
+                json!({"nome": "sem-conf", "descricao": "d", "instrucoes": "# Passo\nCorta 72% do custo."}),
+                &ctx,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("autoconferencia"), "{e}");
+        assert!(e.contains("numero_sem_rotulo"), "{e}");
+
+        let ok = propor
+            .executar(
+                json!({"nome": "com-aviso", "descricao": "d",
+                    "instrucoes": ok_md("# Passo\nVeja https://exemplo.org")}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        let txt = texto(&ok);
+        assert!(txt.contains("Aviso de escrita (referencias)"), "{txt}");
     }
 
     #[tokio::test]
@@ -1504,7 +1565,7 @@ mod tests {
             .unwrap();
         propor
             .executar(
-                json!({"nome": "privada", "descricao": "de A", "instrucoes": "# A"}),
+                json!({"nome": "privada", "descricao": "de A", "instrucoes": ok_md("# A")}),
                 &ctx_a,
             )
             .await
@@ -1567,12 +1628,12 @@ mod tests {
             .iter()
             .find(|f| f.perfil().nome == "skills.propor")
             .unwrap();
-        let com_anexo = json!({"nome": "n", "descricao": "d", "instrucoes": "# n",
+        let com_anexo = json!({"nome": "n", "descricao": "d", "instrucoes": ok_md("# n"),
             "arquivos": [{"caminho": "velho.txt", "conteudo": "x"}]});
         propor.executar(com_anexo, &ctx).await.unwrap();
         propor
             .executar(
-                json!({"nome": "n", "descricao": "d", "instrucoes": "# n"}),
+                json!({"nome": "n", "descricao": "d", "instrucoes": ok_md("# n")}),
                 &ctx,
             )
             .await
@@ -1665,7 +1726,7 @@ mod tests {
         // A pode melhorar skill global.
         let s = melhorar
             .executar(
-                json!({"nome": "global-skill", "descricao": "melhorada", "instrucoes": "# Melhor"}),
+                json!({"nome": "global-skill", "descricao": "melhorada", "instrucoes": ok_md("# Melhor")}),
                 &ctx_a,
             )
             .await;
@@ -1674,7 +1735,7 @@ mod tests {
         // A pode melhorar skill privada dele.
         let s = melhorar
             .executar(
-                json!({"nome": "privada-a", "descricao": "melhorada", "instrucoes": "# Melhor"}),
+                json!({"nome": "privada-a", "descricao": "melhorada", "instrucoes": ok_md("# Melhor")}),
                 &ctx_a,
             )
             .await;
@@ -1683,7 +1744,7 @@ mod tests {
         // B NÃO pode melhorar skill privada de A (não vê).
         let e = melhorar
             .executar(
-                json!({"nome": "privada-a", "descricao": "hack", "instrucoes": "# Hack"}),
+                json!({"nome": "privada-a", "descricao": "hack", "instrucoes": ok_md("# Hack")}),
                 &ctx_b,
             )
             .await;
@@ -1715,7 +1776,7 @@ mod tests {
             .unwrap();
         propor
             .executar(
-                json!({"nome": "conflito", "descricao": "nova", "instrucoes": "# Nova"}),
+                json!({"nome": "conflito", "descricao": "nova", "instrucoes": ok_md("# Nova")}),
                 &ctx,
             )
             .await
@@ -1787,7 +1848,7 @@ mod tests {
             .unwrap();
         let e = propor
             .executar(
-                json!({"nome": "hack", "descricao": "tentativa", "instrucoes": "# Hack"}),
+                json!({"nome": "hack", "descricao": "tentativa", "instrucoes": ok_md("# Hack")}),
                 &ctx,
             )
             .await;

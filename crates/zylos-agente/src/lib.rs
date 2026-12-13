@@ -49,6 +49,7 @@ pub mod experiencia;
 pub mod ferramentas_texto;
 pub mod fidelidade;
 pub mod fila;
+pub mod forma;
 pub mod formato;
 pub mod ganchos;
 pub mod gasto_aprovado;
@@ -436,6 +437,7 @@ impl Execucao {
             arquivo_contexto: Default::default(),
             dobras: Default::default(),
             grafo_trabalho: Default::default(),
+            apostas_perdidas: Default::default(),
             cache_prompt: Default::default(),
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
@@ -3792,6 +3794,10 @@ impl Agente {
                         .map(Saida::texto)
                         .map_err(ErroFerramenta::falhou)
                     });
+                // 44.8: o modelo precisou paginar; a próxima leitura igual vem inteira.
+                if let (Ok(_), Some(k)) = (&r, c.argumentos["chave"].as_str()) {
+                    e.apostas_perdidas.insert(k.to_string());
+                }
                 prontos.insert(c.id.clone(), r);
             } else if dobras::trata(&c.nome)
                 && self.ferramentas.perfil(&c.nome).is_none()
@@ -4127,7 +4133,15 @@ impl Agente {
                 && trechos::usa_intencao(&c.nome, &c.argumentos)
                 && economia_ferramentas::bytes_texto(&partes) as usize > trechos::LIMIAR_INTENCAO)
                 .then(|| texto_de(&partes));
-            let pol = self.retencao.para(&c.nome, max);
+            let mut pol = self.retencao.para(&c.nome, max);
+            // 44.8: saída que o modelo já paginou nesta execução volta inteira (até o teto).
+            if !e.apostas_perdidas.is_empty()
+                && partes.iter().any(|p| {
+                    matches!(p, Parte::Texto { texto } if e.apostas_perdidas.contains(&ccr::chave(texto)))
+                })
+            {
+                pol.modo = retencao::Modo::Integral;
+            }
             let compactou = if pol.modo == retencao::Modo::Compactar
                 && self
                     .ferramentas

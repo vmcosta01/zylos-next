@@ -66,7 +66,7 @@ Todo playbook DEVE conter estas 5 seções nesta ordem exata, com conteúdo espe
 | Disaster Recovery | Perda de datacenter/região | Failover para região secundária |
 | Deploy/Release | Nova versão aprovada | Release v2.5.0 em produção |
 | Onboarding | Novo membro na equipe | Jornada de 4 semanas |
-| Capacity Planning | Métrica de uso > threshold | CPU > 80% por 7 dias |
+| Capacity Planning | Métrica de uso > threshold | CPU > 80% por 7 dias [exemplo] |
 | Vendor Pivot | Fornecedor descontinuado | Migração de cloud provider |
 
 ## Regras
@@ -92,3 +92,11 @@ Todo playbook DEVE conter estas 5 seções nesta ordem exata, com conteúdo espe
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler playbook-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Autoconferência
+1. O documento tem as seções obrigatórias na ordem (Visão Geral, Nível Senior, Nível Pleno, Nível Júnior, Referências Cruzadas).
+2. A matriz RACI nomeia cargos ou papéis específicos, sem termos vagos como "equipe".
+3. Há gates de decisão com condições objetivas entre as fases críticas.
+4. Pelo menos um runbook está referenciado, com links cruzados entre playbook, runbook, SOAR e SOP/POP.
+5. O corpo do playbook não traz comandos técnicos detalhados; a execução está nos runbooks citados.
+6. A versão consta no cabeçalho e a data da próxima revisão está definida.
