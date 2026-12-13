@@ -17466,6 +17466,7 @@ dependencies = [
  "zylos-memory-system",
  "zylos-pensar",
  "zylos-regressao",
+ "zylos-skills",
 ]
 
 [[package]]
@@ -17543,6 +17544,7 @@ dependencies = [
  "zylos-risco-comando",
  "zylos-sandbox",
  "zylos-search-mcp",
+ "zylos-skills",
  "zylos-vlm-ocr",
 ]
 
