@@ -247,6 +247,11 @@ async fn main() -> anyhow::Result<()> {
     zylos_ferramentas::codigo::OpcoesCodigo::do_ambiente(&|n| std::env::var(n).ok())
         .preparar_runtimes_em_segundo_plano();
 
+    // F56.14: tabela de preços dos modelos, baixada de novo quando passa de 7 dias.
+    tokio::spawn(zylos_gateway::precos::manter_tabela_semanal(
+        shutdown_token.clone(),
+    ));
+
     // Gateway embutido do `zylos-cli mcp` (F27.2): sai quando a entrada padrão fecha, ou seja,
     // quando a CLI que o subiu morre por qualquer motivo (o sistema fecha o cano). Sem isso,
     // cada cliente MCP que matasse a CLI deixava um gateway órfão para trás.

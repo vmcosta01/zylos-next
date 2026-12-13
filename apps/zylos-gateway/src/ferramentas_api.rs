@@ -1,6 +1,7 @@
 //! Catálogo de ferramentas e servidores MCP (fase F2 de `docs/PLANO.md`).
 //!
-//! - `GET    /api/v1/ferramentas` → nome, descrição, efeito, origem e esquema de cada uma
+//! - `GET    /api/v1/ferramentas` → o catálogo de operações (F56.8): nome, descrição, efeito,
+//!   risco, origem, versão e esquema de cada uma
 //! - `GET    /api/v1/mcp/servidores` → servidores do `mcp.toml` e o estado de cada um
 //! - `POST   /api/v1/mcp/servidores` → acrescenta um servidor ao `mcp.toml` e conecta
 //! - `DELETE /api/v1/mcp/servidores/:nome` → tira do arquivo e desconecta
@@ -146,32 +147,12 @@ async fn get_executores(_quem: Identidade) -> Json<Value> {
     Json(zylos_ferramentas::codigo::diagnostico(&op).await)
 }
 
-fn origem(nome: &str) -> &'static str {
-    if nome.starts_with("mcp.") {
-        "mcp"
-    } else if nome.starts_with("integracoes.") {
-        "integracao"
-    } else {
-        "nativa"
-    }
-}
-
 async fn get_ferramentas(State(st): State<ExecucoesState>, _quem: Identidade) -> Response {
     let lista: Vec<Value> = match st.ferramentas.read() {
         Ok(r) => r
             .nomes()
             .filter_map(|n| r.perfil(n))
-            .map(|p| {
-                json!({
-                    "nome": p.nome,
-                    "descricao": p.descricao,
-                    "efeito": p.efeito,
-                    "pede_aprovacao_por_padrao": p.pede_aprovacao_por_padrao(),
-                    "origem": origem(&p.nome),
-                    "esquema": p.esquema,
-                    "tempo_limite_s": p.tempo_limite.as_secs_f64(),
-                })
-            })
+            .map(crate::catalogo_operacoes::entrada)
             .collect(),
         Err(_) => Vec::new(),
     };

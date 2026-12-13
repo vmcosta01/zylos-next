@@ -693,7 +693,7 @@ impl OpcoesGithub {
         }
     }
 
-    fn esconder(&self, t: &str) -> String {
+    pub(crate) fn esconder(&self, t: &str) -> String {
         match &self.token {
             Some(k) if !k.is_empty() => t.replace(k.as_str(), "***"),
             _ => t.to_string(),
@@ -1193,7 +1193,8 @@ pub fn remotas(op: OpcoesGithub) -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Enviar::novo(op.clone())),
         Arc::new(AbrirPr::novo(op.clone())),
-        Arc::new(ComentarPr::novo(op)),
+        Arc::new(ComentarPr::novo(op.clone())),
+        Arc::new(crate::gh::Gh::novo(op)),
     ]
 }
 

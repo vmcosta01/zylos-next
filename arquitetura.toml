@@ -11,8 +11,8 @@ nao_pode = ["apps/", "tests/", "examples/", "xtask/"]
 
 [[regra]]
 nome = "base-sem-dependencias-internas"
-motivo = "a base (rede, contrato, migrações, risco de comando, armadilhas, assinatura) é usada por todos; se depender de outro crate do zylos vira ciclo ou arrasta o sistema inteiro"
-de = ["zylos-egress", "zylos-contrato", "zylos-migracoes", "zylos-risco-comando", "zylos-repo-armadilha", "zylos-assinatura"]
+motivo = "a base (rede, contrato, migrações, risco de comando, assinatura) é usada por todos; se depender de outro crate do zylos vira ciclo ou arrasta o sistema inteiro (as armadilhas de repositório ficam fora: a F58.1 usa o detector de caracteres invisíveis do egress)"
+de = ["zylos-egress", "zylos-contrato", "zylos-migracoes", "zylos-risco-comando", "zylos-assinatura"]
 nao_pode = ["crates/", "apps/"]
 
 [[regra]]

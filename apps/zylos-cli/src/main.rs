@@ -40,6 +40,7 @@ mod rotina;
 mod sem_tela;
 mod servico;
 mod sessao;
+mod spec;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -200,6 +201,11 @@ enum Commands {
     Evolucao {
         #[command(subcommand)]
         action: evolucao::EvolucaoAcao,
+    },
+    /// Especificação com mudanças revisáveis (56.7): nova, validar, aprovar, conferir, arquivar
+    Spec {
+        #[command(subcommand)]
+        action: spec::SpecAcao,
     },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
@@ -364,6 +370,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Crawl(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
+            | Commands::Spec { .. }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -603,6 +610,7 @@ async fn main() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
+        Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }

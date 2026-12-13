@@ -510,6 +510,53 @@ async fn jornadas(
         erros.push(format!("aprovação pelo teclado: {e}"));
     }
 
+    // F56.17: abas principais pelo teclado (padrão de `tablist`): só uma no Tab, → e End
+    // trocam de aba e levam o foco junto.
+    let abas = async {
+        let estado = r#"
+            const abas = [...document.querySelectorAll('.header-tabs [role=tab]')];
+            const a = document.activeElement;
+            return {
+              n: abas.length,
+              no_tab: abas.filter(b => b.tabIndex === 0).length,
+              foco: abas.indexOf(a),
+              selecionada: abas.findIndex(b => b.getAttribute('aria-selected') === 'true'),
+            };"#;
+        s.script(
+            "const b = document.querySelector('.header-tabs [role=tab]'); b.click(); b.focus();",
+            vec![],
+        )
+        .await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        if v["n"].as_u64().unwrap_or(0) < 2 || v["no_tab"] != 1 || v["foco"] != 0 {
+            bail!("antes das setas: {v}");
+        }
+        s.tecla("\u{E014}").await?; // →
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        if v["foco"] != 1 || v["selecionada"] != 1 || v["no_tab"] != 1 {
+            bail!("→ não levou à segunda aba: {v}");
+        }
+        s.tecla("\u{E010}").await?; // End
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        let ultima = v["n"].as_u64().unwrap_or(0).saturating_sub(1);
+        if v["foco"].as_u64() != Some(ultima) || v["selecionada"].as_u64() != Some(ultima) {
+            bail!("End não levou à última aba: {v}");
+        }
+        s.tecla("\u{E014}").await?; // → na última volta à primeira
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        if v["foco"] != 0 || v["selecionada"] != 0 {
+            bail!("→ na última não voltou à primeira: {v}");
+        }
+        anyhow::Ok(())
+    };
+    if let Err(e) = abas.await {
+        erros.push(format!("abas pelo teclado: {e}"));
+    }
+
     // F23.9: rastro em cascata, bifurcar daqui e comparar duas execuções, numa execução de
     // verdade (bot com modelo falso: pensa, chama a calculadora, responde).
     let rastro = async {

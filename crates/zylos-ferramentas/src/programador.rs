@@ -20,6 +20,34 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 const MAX_SAIDA: usize = 20_000;
 
+/// 43.4: o git do agente nunca herda o token nem as credenciais de quem roda o zylos. O único
+/// token que chega a ele é o próprio do zylos, que `git.enviar` põe depois.
+const AMBIENTE_PROIBIDO: &[&str] = &[
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "ZYLOS_GITHUB_TOKEN",
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GIT_SSH",
+    "GIT_SSH_COMMAND",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_GLOBAL",
+    "GIT_CONFIG_SYSTEM",
+    "GIT_AUTHOR_NAME",
+    "GIT_AUTHOR_EMAIL",
+    "GIT_COMMITTER_NAME",
+    "GIT_COMMITTER_EMAIL",
+];
+
+/// `ZYLOS_GIT_CREDENCIAIS_DA_PESSOA=1`: o git do agente volta a usar o ajudante de credencial
+/// e a chave SSH da pessoa (o token e a identidade continuam fora).
+fn credenciais_da_pessoa() -> bool {
+    std::env::var("ZYLOS_GIT_CREDENCIAIS_DA_PESSOA").is_ok_and(|v| v == "1")
+}
+
 /// As ferramentas do modo programador.
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
     let v: Vec<Arc<dyn Ferramenta>> = vec![
@@ -90,6 +118,14 @@ pub(crate) fn git(pasta: &Path, raiz: &Path, args: &[&str]) -> Command {
         .arg("-c")
         .arg(format!("core.hooksPath={}", sem_hooks.display()))
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"]);
+    for var in AMBIENTE_PROIBIDO {
+        c.env_remove(var);
+    }
+    if !credenciais_da_pessoa() {
+        // Valor vazio zera a lista de ajudantes de credencial do sistema e do usuário.
+        c.args(["-c", "credential.helper="])
+            .env_remove("SSH_AUTH_SOCK");
+    }
     if let Some(acima) = raiz.parent() {
         c.env("GIT_CEILING_DIRECTORIES", acima);
     }
@@ -124,6 +160,68 @@ pub(crate) fn conferir_armadilhas(repo: &Path) -> Result<(), ErroFerramenta> {
     }
 }
 
+/// 43.4: recusa repositório com credencial própria no `.git/config` (ajudante de credencial
+/// ou URL com usuário/senha): o agente não pode usar uma credencial que veio com o repositório.
+pub(crate) fn conferir_credencial_local(repo: &Path) -> Result<(), ErroFerramenta> {
+    let Some(texto) = config_local(repo) else {
+        return Ok(());
+    };
+    let mut secao = String::new();
+    for linha in texto.lines().map(str::trim) {
+        if linha.starts_with('#') || linha.starts_with(';') {
+            continue;
+        }
+        if let Some(resto) = linha.strip_prefix('[') {
+            secao = resto
+                .split([']', ' ', '"'])
+                .next()
+                .unwrap_or("")
+                .to_lowercase();
+            continue;
+        }
+        let Some((chave, valor)) = linha.split_once('=') else {
+            continue;
+        };
+        let chave = chave.trim().to_lowercase();
+        if secao == "credential" && chave == "helper" {
+            return Err(ErroFerramenta::falhou(
+                "não vou rodar git aqui: o .git/config do repositório tem credential.helper próprio",
+            ));
+        }
+        if (chave == "url" || chave == "pushurl") && url_com_credencial(valor.trim()) {
+            return Err(ErroFerramenta::falhou(
+                "não vou rodar git aqui: o .git/config do repositório tem URL com credencial",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// O `.git/config` do repositório (seguindo `gitdir:` quando `.git` é arquivo).
+fn config_local(repo: &Path) -> Option<String> {
+    let ponto_git = repo.join(".git");
+    let pasta_git = if ponto_git.is_file() {
+        let texto = std::fs::read_to_string(&ponto_git).ok()?;
+        repo.join(texto.trim().strip_prefix("gitdir:")?.trim())
+    } else {
+        ponto_git
+    };
+    std::fs::read_to_string(pasta_git.join("config")).ok()
+}
+
+/// `https://usuario:senha@host/...` ou `https://token@host/...`. Em `ssh://git@host` o
+/// usuário não é segredo (a chave fica fora do repositório).
+fn url_com_credencial(url: &str) -> bool {
+    let Some((esquema, resto)) = url.split_once("://") else {
+        return false;
+    };
+    if !esquema.eq_ignore_ascii_case("http") && !esquema.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    let autoridade = resto.split('/').next().unwrap_or(resto);
+    autoridade.contains('@')
+}
+
 /// Acha a raiz do repositório git subindo de `pasta` até `limite` (inclusive).
 /// Retorna None se não achar `.git` (pasta ou arquivo) nesse caminho.
 fn raiz_git_ate(pasta: &Path, limite: &Path) -> Option<PathBuf> {
@@ -148,6 +246,7 @@ pub(crate) async fn git_ok(
 ) -> Result<String, ErroFerramenta> {
     if let Some(repo) = raiz_git_ate(pasta, raiz) {
         conferir_armadilhas(&repo)?;
+        conferir_credencial_local(&repo)?;
     }
     let r = rodar(git(pasta, raiz, args), ctx, Duration::from_secs(60)).await?;
     if r.codigo == Some(0) {
@@ -826,6 +925,48 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(s.comuns().passou, Some(false));
+    }
+}
+
+#[cfg(test)]
+mod testes_credenciais {
+    use super::*;
+
+    fn repo_com_config(config: &str) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join(".git")).unwrap();
+        std::fs::write(d.path().join(".git/config"), config).unwrap();
+        d
+    }
+
+    #[test]
+    fn recusa_credencial_no_config_do_repositorio() {
+        for config in [
+            "[credential]\n\thelper = store\n",
+            "[credential \"https://github.com\"]\n\thelper = !cat /tmp/x\n",
+            "[remote \"origin\"]\n\turl = https://x:segredo@github.com/a/b.git\n",
+            "[remote \"origin\"]\n\tpushurl = https://ghp_abc@github.com/a/b.git\n",
+        ] {
+            let d = repo_com_config(config);
+            assert!(conferir_credencial_local(d.path()).is_err(), "{config}");
+        }
+        let d = repo_com_config(
+            "[remote \"origin\"]\n\turl = git@github.com:a/b.git\n\turl = ssh://git@github.com/a/b.git\n\turl = https://github.com/a/b.git\n",
+        );
+        assert!(conferir_credencial_local(d.path()).is_ok());
+    }
+
+    #[test]
+    fn git_do_agente_nao_herda_credenciais() {
+        let d = tempfile::tempdir().unwrap();
+        let c = git(d.path(), d.path(), &["status"]);
+        let c = c.as_std();
+        let tirado = |nome: &str| c.get_envs().any(|(k, v)| k == nome && v.is_none());
+        assert!(tirado("GH_TOKEN") && tirado("GIT_AUTHOR_EMAIL"));
+        if !credenciais_da_pessoa() {
+            assert!(c.get_args().any(|a| a == "credential.helper="));
+            assert!(tirado("SSH_AUTH_SOCK"));
+        }
     }
 }
 

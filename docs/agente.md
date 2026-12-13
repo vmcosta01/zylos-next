@@ -998,6 +998,20 @@ Para o agente de código ir do bug ao pull request:
   apagada de qualquer saída.
 - `github.abrir_pr`: abre o pull request do ramo atual no repositório do `origin`, como
   rascunho por padrão. `ZYLOS_GITHUB_API` troca o endereço da API (GitHub Enterprise).
+- `github.gh` (43.4): a CLI `gh` presa ao repositório do `origin` da pasta: `api
+  repos/<dono>/<repo>/...`, `issue`, `pr`, `run`, `workflow`, `release`, `label` e `repo view`.
+  Outro repositório (`-R`, `--repo`, outro caminho de `api`), caminho absoluto, `~`, drive do
+  Windows e `../` são recusados, assim como `auth`, `config`, `gist`, `secret` e afins. Roda
+  só com `ZYLOS_GITHUB_TOKEN` (nunca o login de quem usa a máquina), ambiente limpo e
+  configuração própria em `.zylos/gh` do espaço.
+
+Credenciais isoladas (43.4): todo git das ferramentas sai sem `GH_TOKEN`, `GITHUB_TOKEN`,
+`ZYLOS_GITHUB_TOKEN`, ajudantes de senha (`GIT_ASKPASS`, `SSH_ASKPASS`), configuração por
+variável (`GIT_CONFIG_*`) e identidade por variável (`GIT_AUTHOR_*`, `GIT_COMMITTER_*`), e com
+`credential.helper` zerado e sem `SSH_AUTH_SOCK`: o único token que chega a ele é o do zylos,
+que `git.enviar` põe. Um repositório com `credential.helper` próprio no `.git/config` ou com
+URL `http(s)` com usuário/senha é recusado antes de rodar. Quem precisa que o git do agente use
+o ajudante de credencial e a chave SSH da pessoa liga `ZYLOS_GIT_CREDENCIAIS_DA_PESSOA=1`.
 
 `git.enviar` e `github.abrir_pr` têm efeito `escrita_externa` e pedem aprovação. O teste
 `crates/zylos-agente/tests/programador.rs` mostra o caminho inteiro: num repositório com um

@@ -16,6 +16,7 @@ pub mod falhas;
 pub mod linguas;
 pub mod memoria_prompt;
 pub mod permissoes;
+pub mod precos;
 pub mod provedores;
 pub mod raciocinio;
 pub mod rodizio;
@@ -443,6 +444,74 @@ pub async fn listar_modelos(
     linguas::listar_modelos(cliente, provedor, &chave, cfg.tempo_limite)
         .await
         .map_err(erro_do_provedor)
+}
+
+/// Resultado de [`testar_chave`] (F56.14).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TesteChave {
+    /// Nenhum provedor usa esta chave: não há o que testar.
+    SemProvedor,
+    /// O provedor aceitou a chave.
+    Aceita { provedor: String },
+    /// O provedor recusou a chave (HTTP 401 ou 403): não guarde.
+    Recusada {
+        provedor: String,
+        status: u16,
+        trecho: String,
+    },
+    /// Não deu para conferir (rede, prazo, provedor sem lista de modelos). A chave pode
+    /// estar certa; quem chama decide.
+    NaoConferida { provedor: String, motivo: String },
+}
+
+/// Testa uma chave antes de guardá-la (F56.14): pede a lista de modelos, que não gasta
+/// nada, ao primeiro provedor cuja ficha usa `nome_chave`, com `valor` no lugar da chave.
+/// A chave nunca aparece no resultado (o trecho da resposta sai sem ela).
+pub async fn testar_chave(
+    cfg: &Config,
+    cliente: &reqwest::Client,
+    nome_chave: &str,
+    valor: &str,
+) -> Result<TesteChave, ErroPensar> {
+    let catalogo = carregar_catalogo(cfg)?;
+    let Some(provedor) = catalogo
+        .nomes()
+        .into_iter()
+        .filter_map(|n| catalogo.achar(n))
+        .find(|p| p.nome_chave.as_deref() == Some(nome_chave))
+    else {
+        return Ok(TesteChave::SemProvedor);
+    };
+    let nome = provedor.nome.clone();
+    let valor = valor.to_string();
+    let so_esta = move |n: &str| (n == nome_chave).then(|| valor.clone());
+    let chave = match chave_do_provedor(cfg, provedor, &|_| None, &so_esta) {
+        Ok(c) => c,
+        Err(ErroPensar::ChaveInvalida { motivo, .. }) => {
+            return Ok(TesteChave::Recusada {
+                provedor: nome,
+                status: 0,
+                trecho: motivo,
+            })
+        }
+        Err(e) => return Err(e),
+    };
+    Ok(
+        match linguas::listar_modelos(cliente, provedor, &chave, cfg.tempo_limite).await {
+            Ok(_) => TesteChave::Aceita { provedor: nome },
+            Err(ErroProvedor::Recusou { status, trecho, .. }) if matches!(status, 401 | 403) => {
+                TesteChave::Recusada {
+                    provedor: nome,
+                    status,
+                    trecho,
+                }
+            }
+            Err(e) => TesteChave::NaoConferida {
+                provedor: nome,
+                motivo: erro_do_provedor(e).to_string(),
+            },
+        },
+    )
 }
 
 /// Erro do provedor na forma que o resto do zylos mostra.

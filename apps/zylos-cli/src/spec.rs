@@ -1,0 +1,342 @@
+//! `zylos-cli spec` (F56.7): mudanças revisáveis na especificação, aprovadas antes do código e
+//! conferidas depois. Roda só no repositório local, sem gateway.
+//!
+//! Pastas (a partir de `--raiz`, padrão a pasta atual):
+//! - `especificacoes/<capacidade>/spec.md`: a especificação de hoje;
+//! - `mudancas/<nome>/proposta.md` e `mudancas/<nome>/especificacoes/<capacidade>/spec.md`;
+//! - `mudancas/<nome>/aprovacao.json`: quem aprovou e a impressão digital do texto aprovado;
+//! - `mudancas/arquivo/<data>-<nome>/`: mudanças já aplicadas.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{bail, Context, Result};
+use clap::Subcommand;
+use serde_json::json;
+use zylos_agente::especificacao::{self as esp, Aprovacao, Delta, Estado};
+
+#[derive(Subcommand)]
+pub enum SpecAcao {
+    /// Cria o esqueleto de uma mudança (proposta + delta de uma capacidade)
+    Nova {
+        nome: String,
+        /// Capacidade que a mudança toca (pasta em especificacoes/)
+        #[arg(long)]
+        capacidade: String,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Confere o formato e o delta contra a especificação de hoje
+    Validar {
+        nome: String,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Mostra o estado: proposta, válida, aprovada ou mudou depois de aprovada
+    Estado {
+        nome: String,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Uma pessoa aprova o texto de agora (grava a impressão digital)
+    Aprovar {
+        nome: String,
+        /// Quem aprova (nome curto)
+        #[arg(long)]
+        por: String,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Depois do código: confere aprovação intacta e um teste que passou por cenário
+    Conferir {
+        nome: String,
+        /// Saída do `cargo test` (linhas `test x ... ok`); `-` lê da entrada padrão
+        #[arg(long)]
+        saida_testes: PathBuf,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Aplica o delta na especificação e move a mudança para mudancas/arquivo/
+    Arquivar {
+        nome: String,
+        /// Mesma saída de testes do `conferir`: só arquiva o que está provado
+        #[arg(long)]
+        saida_testes: PathBuf,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+}
+
+/// Uma mudança lida do disco.
+struct Mudanca {
+    pasta: PathBuf,
+    /// Arquivos que contam para a impressão (caminho relativo à pasta → texto).
+    arquivos: BTreeMap<String, String>,
+    /// (capacidade, delta)
+    deltas: Vec<(String, Delta)>,
+    aprovacao: Option<Aprovacao>,
+}
+
+fn nome_valido(nome: &str) -> Result<()> {
+    if nome.is_empty()
+        || nome == "arquivo"
+        || !nome
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        bail!("nome inválido: use letras, números, - ou _ (e não \"arquivo\")");
+    }
+    Ok(())
+}
+
+fn ler_texto(p: &Path) -> Result<String> {
+    fs::read_to_string(p).with_context(|| format!("ler {}", p.display()))
+}
+
+fn ler_mudanca(raiz: &Path, nome: &str) -> Result<Mudanca> {
+    nome_valido(nome)?;
+    let pasta = raiz.join("mudancas").join(nome);
+    if !pasta.is_dir() {
+        bail!("mudança não encontrada: {}", pasta.display());
+    }
+    let mut arquivos = BTreeMap::new();
+    arquivos.insert("proposta.md".into(), ler_texto(&pasta.join("proposta.md"))?);
+    let mut deltas = Vec::new();
+    let dir = pasta.join("especificacoes");
+    if dir.is_dir() {
+        let mut caps: Vec<_> = fs::read_dir(&dir)?
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().join("spec.md").is_file())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        caps.sort();
+        for cap in caps {
+            let texto = ler_texto(&dir.join(&cap).join("spec.md"))?;
+            deltas.push((cap.clone(), esp::ler_delta(&texto)));
+            arquivos.insert(format!("especificacoes/{cap}/spec.md"), texto);
+        }
+    }
+    let ap = pasta.join("aprovacao.json");
+    let aprovacao = if ap.is_file() {
+        Some(serde_json::from_str(&ler_texto(&ap)?).context("aprovacao.json inválido")?)
+    } else {
+        None
+    };
+    Ok(Mudanca {
+        pasta,
+        arquivos,
+        deltas,
+        aprovacao,
+    })
+}
+
+fn spec_atual(raiz: &Path, cap: &str) -> Result<Option<esp::Especificacao>> {
+    let p = raiz.join("especificacoes").join(cap).join("spec.md");
+    Ok(if p.is_file() {
+        Some(esp::ler_especificacao(&ler_texto(&p)?))
+    } else {
+        None
+    })
+}
+
+fn problemas(raiz: &Path, m: &Mudanca) -> Result<Vec<esp::Problema>> {
+    let mut out = Vec::new();
+    if m.deltas.is_empty() {
+        out.push(esp::Problema {
+            capacidade: String::new(),
+            requisito: String::new(),
+            motivo: "sem delta: falta especificacoes/<capacidade>/spec.md na mudança".into(),
+        });
+    }
+    for (cap, d) in &m.deltas {
+        out.extend(esp::validar(cap, spec_atual(raiz, cap)?.as_ref(), d));
+    }
+    Ok(out)
+}
+
+fn estado_de(raiz: &Path, m: &Mudanca) -> Result<Estado> {
+    Ok(esp::estado(
+        problemas(raiz, m)?,
+        m.aprovacao.as_ref(),
+        &esp::impressao(&m.arquivos),
+    ))
+}
+
+fn ler_saida(p: &Path) -> Result<String> {
+    if p.as_os_str() == "-" {
+        let mut s = String::new();
+        std::io::Read::read_to_string(&mut std::io::stdin(), &mut s)?;
+        Ok(s)
+    } else {
+        ler_texto(p)
+    }
+}
+
+/// Exige aprovação intacta e todos os cenários provados; devolve a conferência.
+fn exigir_conferida(raiz: &Path, m: &Mudanca, saida: &Path) -> Result<esp::Conferencia> {
+    match estado_de(raiz, m)? {
+        Estado::Aprovada => {}
+        Estado::MudouDepoisDeAprovada => {
+            bail!("o texto mudou depois da aprovação: aprove de novo antes de conferir")
+        }
+        Estado::Valida => bail!("a mudança ainda não foi aprovada"),
+        Estado::Proposta { problemas } => {
+            bail!(
+                "a mudança tem {} problema(s): rode `zylos spec validar`",
+                problemas.len()
+            )
+        }
+    }
+    let passaram = esp::testes_que_passaram(&ler_saida(saida)?);
+    Ok(esp::conferir(&m.deltas, &passaram))
+}
+
+fn mostrar(json_saida: bool, v: serde_json::Value, texto: String) {
+    if json_saida {
+        println!("{v}");
+    } else {
+        println!("{texto}");
+    }
+}
+
+pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
+    match acao {
+        SpecAcao::Nova {
+            nome,
+            capacidade,
+            raiz,
+        } => {
+            nome_valido(&nome)?;
+            nome_valido(&capacidade)?;
+            let pasta = raiz.join("mudancas").join(&nome);
+            if pasta.exists() {
+                bail!("já existe: {}", pasta.display());
+            }
+            let delta = pasta.join("especificacoes").join(&capacidade);
+            fs::create_dir_all(&delta)?;
+            fs::write(
+                pasta.join("proposta.md"),
+                format!("# {nome}\n\n## Por quê\n\n\n## O que muda\n\n"),
+            )?;
+            fs::write(
+                delta.join("spec.md"),
+                "## ACRESCENTA Requisitos\n\n### Requisito: \nO sistema DEVE \n\n\
+#### Cenário: \n- QUANDO \n- ENTÃO \n- TESTE: \n",
+            )?;
+            mostrar(
+                json_saida,
+                json!({"criada": pasta}),
+                format!("criada {}", pasta.display()),
+            );
+        }
+        SpecAcao::Validar { nome, raiz } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let ps = problemas(&raiz, &m)?;
+            let texto = if ps.is_empty() {
+                "ok: pronta para aprovar".to_string()
+            } else {
+                ps.iter()
+                    .map(|p| format!("- {} / {}: {}", p.capacidade, p.requisito, p.motivo))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            mostrar(json_saida, json!({"problemas": ps}), texto);
+            if !ps.is_empty() {
+                std::process::exit(1);
+            }
+        }
+        SpecAcao::Estado { nome, raiz } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let e = estado_de(&raiz, &m)?;
+            let texto = match &e {
+                Estado::Proposta { problemas } => {
+                    format!("proposta ({} problema(s))", problemas.len())
+                }
+                Estado::Valida => "válida, esperando aprovação".into(),
+                Estado::Aprovada => "aprovada: pode escrever o código".into(),
+                Estado::MudouDepoisDeAprovada => "mudou depois de aprovada: aprove de novo".into(),
+            };
+            mostrar(json_saida, serde_json::to_value(&e)?, texto);
+        }
+        SpecAcao::Aprovar { nome, por, raiz } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let ps = problemas(&raiz, &m)?;
+            if !ps.is_empty() {
+                bail!(
+                    "não dá para aprovar com {} problema(s): rode `zylos spec validar`",
+                    ps.len()
+                );
+            }
+            let ap = Aprovacao {
+                impressao: esp::impressao(&m.arquivos),
+                por,
+                em: chrono::Utc::now().to_rfc3339(),
+            };
+            fs::write(
+                m.pasta.join("aprovacao.json"),
+                serde_json::to_string_pretty(&ap)?,
+            )?;
+            mostrar(
+                json_saida,
+                serde_json::to_value(&ap)?,
+                format!("aprovada ({})", &ap.impressao[..12]),
+            );
+        }
+        SpecAcao::Conferir {
+            nome,
+            saida_testes,
+            raiz,
+        } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let c = exigir_conferida(&raiz, &m, &saida_testes)?;
+            let mut texto = format!("{} cenário(s) provado(s)", c.provados.len());
+            for (cap, r, cen) in &c.sem_teste {
+                texto.push_str(&format!("\n- sem TESTE: {cap} / {r} / {cen}"));
+            }
+            for (cap, r, cen, t) in &c.teste_falhou_ou_sumiu {
+                texto.push_str(&format!("\n- teste {t} não passou: {cap} / {r} / {cen}"));
+            }
+            mostrar(json_saida, serde_json::to_value(&c)?, texto);
+            if !c.tudo_certo() {
+                std::process::exit(1);
+            }
+        }
+        SpecAcao::Arquivar {
+            nome,
+            saida_testes,
+            raiz,
+        } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let c = exigir_conferida(&raiz, &m, &saida_testes)?;
+            if !c.tudo_certo() {
+                bail!("há cenários sem teste que passou: rode `zylos spec conferir`");
+            }
+            // Calcula tudo antes de gravar qualquer coisa.
+            let mut novas = Vec::new();
+            for (cap, d) in &m.deltas {
+                let atual = spec_atual(&raiz, cap)?.unwrap_or_else(|| esp::Especificacao {
+                    titulo: cap.clone(),
+                    requisitos: Vec::new(),
+                });
+                novas.push((cap.clone(), esp::escrever(&esp::aplicar(&atual, d))));
+            }
+            for (cap, texto) in &novas {
+                let dir = raiz.join("especificacoes").join(cap);
+                fs::create_dir_all(&dir)?;
+                fs::write(dir.join("spec.md"), texto)?;
+            }
+            let arquivo = raiz.join("mudancas").join("arquivo");
+            fs::create_dir_all(&arquivo)?;
+            let destino = arquivo.join(format!("{}-{nome}", chrono::Utc::now().format("%Y-%m-%d")));
+            fs::rename(&m.pasta, &destino)
+                .with_context(|| format!("mover para {}", destino.display()))?;
+            mostrar(
+                json_saida,
+                json!({"arquivada": destino, "capacidades": novas.iter().map(|n| &n.0).collect::<Vec<_>>()}),
+                format!("especificação atualizada; mudança em {}", destino.display()),
+            );
+        }
+    }
+    Ok(())
+}

@@ -3,10 +3,12 @@
 //! `cargo xtask <comando> [argumentos]`. Cada comando substitui um script antigo em Python ou
 //! JavaScript; `cargo xtask ajuda` lista todos.
 
+mod aneis;
 mod capturas;
 mod deriva;
 mod docs;
 mod icones;
+mod olhar;
 mod plugins;
 mod quarentena;
 mod skills;
@@ -61,6 +63,14 @@ cargo xtask <comando>
       Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
       crates.io há menos de 72 h (F35.11). Exceções com motivo em quarentena.toml.
 
+  aneis [--base]
+      Anéis de confiança entre crates (F58.6): o anel 0 de aneis.toml só pode depender da
+      base, sem dependência de git nem proc-macro ou build.rs novos. --base regrava as listas.
+
+  olhar --corpo ARQ --base REF [--exigir]
+      Confere o bloco «o que o Victor precisa olhar» no corpo do PR (F58.3) contra os
+      arquivos mudados desde REF.
+
   ajuda
       Mostra esta lista.
 ";
@@ -113,6 +123,8 @@ fn main() -> Result<()> {
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
         "quarentena" => quarentena::rodar(args),
+        "aneis" => aneis::rodar(args),
+        "olhar" => olhar::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?

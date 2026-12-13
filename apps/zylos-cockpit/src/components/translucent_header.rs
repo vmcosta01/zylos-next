@@ -137,15 +137,55 @@ fn PrimaryTabs(
     set_active_tab: WriteSignal<Tab>,
     pending: ReadSignal<usize>,
 ) -> impl IntoView {
-    [(Tab::Chat, "chats-circle"), (Tab::Inbox, "tray"), (Tab::Activity, "pulse")]
-        .into_iter()
-        .map(|(tab, icon)| {
+    const ABAS: [(Tab, &str); 3] = [
+        (Tab::Chat, "chats-circle"),
+        (Tab::Inbox, "tray"),
+        (Tab::Activity, "pulse"),
+    ];
+    // F56.17: só a aba atual entra no Tab (a primeira, se a tela aberta não é uma destas);
+    // as setas, Home e End trocam de aba e levam o foco junto.
+    let atual = move || {
+        let a = active_tab.get();
+        ABAS.iter().position(|(t, _)| *t == a).unwrap_or(0)
+    };
+    let teclas = move |ev: leptos::ev::KeyboardEvent| {
+        use wasm_bindgen::JsCast;
+        let Some(n) = crate::teclado::proximo(
+            &ev.key(),
+            crate::teclado::Eixo::Horizontal,
+            atual(),
+            ABAS.len(),
+        ) else {
+            return;
+        };
+        ev.prevent_default();
+        set_active_tab.set(ABAS[n].0);
+        let irma = ev
+            .current_target()
+            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+            .and_then(|e| e.parent_element())
+            .and_then(|pai| {
+                pai.query_selector(&format!("button[role='tab']:nth-of-type({})", n + 1))
+                    .ok()
+                    .flatten()
+            })
+            .and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok());
+        if let Some(b) = irma {
+            let _ = b.focus();
+        }
+    };
+    ABAS.into_iter()
+        .enumerate()
+        .map(|(i, (tab, icon))| {
             view! {
                 <button
                     class="primary-tab"
                     role="tab"
+                    type="button"
                     aria-selected=move || (active_tab.get() == tab).to_string()
+                    tabindex=move || crate::teclado::tabindex(i, atual())
                     on:click=move |_| set_active_tab.set(tab)
+                    on:keydown=teclas
                 >
                     <i class=format!("ph ph-{}", icon) aria-hidden="true"></i>
                     <span>{tab.nome()}</span>

@@ -505,20 +505,16 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
             ev.prevent_default();
             open.set(false);
         }
-        "ArrowDown" => {
-            ev.prevent_default();
-            let count = item_count.get();
-            if count > 0 {
-                let cur = selected_idx.get();
-                selected_idx.set((cur + 1) % count);
-            }
-        }
-        "ArrowUp" => {
-            ev.prevent_default();
-            let count = item_count.get();
-            if count > 0 {
-                let cur = selected_idx.get();
-                selected_idx.set(if cur == 0 { count - 1 } else { cur - 1 });
+        // F56.17: ↓ ↑ dão a volta; Home/End vão às pontas (o mesmo padrão de toda lista).
+        t @ ("ArrowDown" | "ArrowUp" | "Home" | "End") => {
+            if let Some(n) = crate::teclado::proximo(
+                t,
+                crate::teclado::Eixo::Vertical,
+                selected_idx.get(),
+                item_count.get(),
+            ) {
+                ev.prevent_default();
+                selected_idx.set(n);
             }
         }
         "Enter" => {
@@ -618,6 +614,12 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                             node_ref=input_ref
                             type="search"
                             class="cmd-palette-input"
+                            role="combobox"
+                            aria-expanded="true"
+                            aria-controls="cmd-palette-lista"
+                            aria-autocomplete="list"
+                            aria-label={crate::t!("Buscar na paleta", "Search the palette")}
+                            aria-activedescendant=move || (item_count.get() > 0).then(|| format!("cmd-op-{}", selected_idx.get()))
                             placeholder={crate::t!("Buscar telas, agentes, comandos...", "Search screens, agents, commands...")}
                             prop:value=move || query.get()
                             on:input=on_input
@@ -627,7 +629,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                         <kbd class="cmd-palette-kbd">"ESC"</kbd>
                     </div>
 
-                    <div class="cmd-palette-results">
+                    <div class="cmd-palette-results" id="cmd-palette-lista" role="listbox" aria-label={crate::t!("Resultados", "Results")}>
                         {move || {
                             let groups = grouped.get();
                             if groups.is_empty() {
@@ -642,8 +644,9 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                 groups
                                     .into_iter()
                                     .map(|(cat, items)| {
+                                        let rotulo = cat.label();
                                         let header = view! {
-                                            <div class="cmd-palette-group-header">{cat.label()}</div>
+                                            <div class="cmd-palette-group-header" aria-hidden="true">{rotulo}</div>
                                         };
                                         let list: Vec<_> = items
                                             .into_iter()
@@ -669,6 +672,8 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                                         on:click=move |_| execute_item(&item)
                                                         on:mouseenter=move |_| selected_idx.set(idx)
                                                         role="option"
+                                                        id=format!("cmd-op-{idx}")
+                                                        tabindex="-1"
                                                         aria-selected=move || is_selected(idx).to_string()
                                                     >
                                                         <span class="cmd-palette-item-icon"><i class=format!("ph ph-{}", icon) aria-hidden="true"></i></span>
@@ -689,7 +694,7 @@ pub fn CommandPalette(open: RwSignal<bool>, set_active_tab: WriteSignal<Tab>) ->
                                             })
                                             .collect::<Vec<_>>();
                                         view! {
-                                            <div class="cmd-palette-group">
+                                            <div class="cmd-palette-group" role="group" aria-label=rotulo>
                                                 {header}
                                                 {list}
                                             </div>

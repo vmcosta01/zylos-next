@@ -180,13 +180,31 @@ pub fn uso(st: &ExecucoesState, tenant: &str) -> Uso {
     u
 }
 
+/// Que vaga a execução ocupa (43.7): a pessoa tem uma vaga a mais que o trabalho automático.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Vaga {
+    /// Pedido de uma pessoa (chat, API, coordenador respondendo).
+    #[default]
+    Pessoa,
+    /// Trabalho que ninguém está esperando agora (conversas abertas pelo coordenador,
+    /// avaliação, porta do GitHub).
+    Automatica,
+}
+
 /// Pode começar mais uma? `Ok(Some(r))`: sim, com no máximo `r` dólares; `Ok(None)`: sim,
 /// sem teto do tenant; `Err`: o motivo.
-pub fn conferir(cota: Cota, uso: Uso, subagente: bool) -> Result<Option<f64>, String> {
+pub fn conferir(cota: Cota, uso: Uso, subagente: bool, vaga: Vaga) -> Result<Option<f64>, String> {
     if let Some(m) = cota.max_simultaneas {
-        if !subagente && uso.simultaneas >= m {
+        if !subagente && vaga == Vaga::Automatica && uso.simultaneas >= m {
             return Err(format!(
-                "o tenant já tem {} execuções rodando (cota: {m})",
+                "o tenant já tem {} execuções rodando (cota: {m}); o trabalho automático espera \
+                 vaga, a que sobra é só para pedido de pessoa",
+                uso.simultaneas
+            ));
+        }
+        if !subagente && uso.simultaneas >= m.saturating_add(1) {
+            return Err(format!(
+                "o tenant já tem {} execuções rodando (cota: {m}, mais uma vaga para pessoa)",
                 uso.simultaneas
             ));
         }
@@ -260,18 +278,22 @@ mod tests {
             simultaneas: s,
             custo_hoje_usd: c,
         };
-        assert_eq!(conferir(cota, u(1, 0.25), false), Ok(Some(0.75)));
-        assert!(conferir(cota, u(2, 0.0), false).is_err());
+        let (p, a) = (Vaga::Pessoa, Vaga::Automatica);
+        assert_eq!(conferir(cota, u(1, 0.25), false, a), Ok(Some(0.75)));
+        // 43.7: com as 2 vagas ocupadas, o automático espera e a pessoa ainda começa.
+        assert!(conferir(cota, u(2, 0.0), false, a).is_err());
+        assert_eq!(conferir(cota, u(2, 0.0), false, p), Ok(Some(1.0)));
+        assert!(conferir(cota, u(3, 0.0), false, p).is_err());
         assert_eq!(
-            conferir(cota, u(2, 0.0), true),
+            conferir(cota, u(3, 0.0), true, a),
             Ok(Some(1.0)),
             "subagente não ocupa vaga"
         );
         assert!(
-            conferir(cota, u(0, 1.0), true).is_err(),
+            conferir(cota, u(0, 1.0), true, p).is_err(),
             "custo vale para todos"
         );
-        assert_eq!(conferir(Cota::default(), u(99, 99.0), false), Ok(None));
+        assert_eq!(conferir(Cota::default(), u(99, 99.0), false, a), Ok(None));
     }
 
     #[test]

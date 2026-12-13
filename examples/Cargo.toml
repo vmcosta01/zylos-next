@@ -11,7 +11,7 @@ autoexamples = false
 [dependencies]
 zylos-agente = { workspace = true }
 zylos-pensar = { workspace = true }
-zylos-ferramentas = { workspace = true }
+zylos-ferramentas = { workspace = true, features = ["codigo"] }
 zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-evolucao = { workspace = true }
@@ -122,3 +122,7 @@ path = "20_proxy_saida.rs"
 [[example]]
 name = "22_conector_site_real"
 path = "22_conector_site_real.rs"
+
+[[example]]
+name = "23_harness_minimo"
+path = "23_harness_minimo.rs"

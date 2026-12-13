@@ -143,7 +143,8 @@ static ORDEM: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     .collect()
 });
 
-fn invisivel(c: char) -> bool {
+/// Largura zero, bidi, BOM e tags Unicode: usados para esconder texto (também nomes de arquivo, F58.1).
+pub fn invisivel(c: char) -> bool {
     matches!(c,
         '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}'
         | '\u{2066}'..='\u{2069}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}')
