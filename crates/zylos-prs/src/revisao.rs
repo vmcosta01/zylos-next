@@ -1,5 +1,10 @@
+//! Revisão dupla de código antes do lote (F39.9/39.10), com achados por gravidade e evidência
+//! (F50.1/50.2), "não revisado nunca é aprovação" (F58.13) e revisão cega presa ao par
+//! base × head, em que só o revisor fecha um achado aberto (F58.9).
+
 use serde::{Deserialize, Serialize};
 
+use crate::achados::{self, Achado, Leitura};
 use crate::estado::Estado;
 use crate::modelo::ArquivoMudado;
 
@@ -21,14 +26,25 @@ pub enum MotivoPulo {
     Erro {
         detalhe: String,
     },
+    /// Resposta vazia, cortada, fora do formato ou "não revisei" (F58.13).
+    NaoRevisado {
+        motivo: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "veredito")]
 pub enum Veredito {
     Aprova,
-    Reprova { pontos: Vec<String> },
-    Pulado { motivo: MotivoPulo },
+    Reprova {
+        pontos: Vec<String>,
+        /// Achados estruturados (F50.1); vazio nos registros antigos.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        achados: Vec<Achado>,
+    },
+    Pulado {
+        motivo: MotivoPulo,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -36,15 +52,87 @@ pub struct Parecer {
     pub papel: Papel,
     pub modelo: String,
     pub veredito: Veredito,
+    /// Ids de achados abertos que este revisor diz que o commit corrigiu (F58.9).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolvidos: Vec<String>,
 }
 
-/// O que o revisor recebe. Sem campo para o prompt ou a conversa do autor, de propósito.
+impl Parecer {
+    /// Parecer a partir da resposta lida: achado Maior ou Bloqueador reprova; não revisado é
+    /// pulo (nunca aprovação).
+    pub fn de_leitura(papel: Papel, modelo: String, leitura: Leitura) -> Parecer {
+        let (veredito, resolvidos) = match leitura {
+            Leitura::NaoRevisado { motivo } => (
+                Veredito::Pulado {
+                    motivo: MotivoPulo::NaoRevisado { motivo },
+                },
+                Vec::new(),
+            ),
+            Leitura::Revisado {
+                achados,
+                resolvidos,
+            } => {
+                let veredito = if achados::impede(&achados) {
+                    Veredito::Reprova {
+                        pontos: achados
+                            .iter()
+                            .filter(|a| achados::impede(std::slice::from_ref(*a)))
+                            .map(achados::resumo)
+                            .collect(),
+                        achados,
+                    }
+                } else {
+                    Veredito::Aprova
+                };
+                (veredito, resolvidos)
+            }
+        };
+        Parecer {
+            papel,
+            modelo,
+            veredito,
+            resolvidos,
+        }
+    }
+
+    fn achados(&self) -> &[Achado] {
+        match &self.veredito {
+            Veredito::Reprova { achados, .. } => achados,
+            _ => &[],
+        }
+    }
+}
+
+/// Teto de caracteres do diff mandado aos revisores.
+pub const TETO_DIFF: usize = 150_000;
+
+/// O que o revisor recebe. Sem campo para o prompt, a conversa ou a defesa do autor, de
+/// propósito (revisão cega, F58.9): só o diff e os achados que continuam abertos.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PedidoRevisao {
     pub numero: u64,
     pub titulo: String,
     pub sha: String,
+    /// Commit da base (master) contra o qual o diff foi lido; "" se não deu para saber.
+    pub base: String,
+    /// merge-base entre base e head; "" se não deu para saber.
+    pub merge_base: String,
     pub arquivos: Vec<ArquivoMudado>,
+    /// Diff entre o merge-base e o head (já mascarado e cortado em [`TETO_DIFF`]); "" se não
+    /// deu para ler.
+    pub diff: String,
+    /// Achados de rodadas anteriores ainda abertos, com o id que o revisor usa em `resolvidos`.
+    pub abertos: Vec<(String, Achado)>,
+}
+
+impl PedidoRevisao {
+    /// Chave do veredito (F58.9): o mesmo head sobre outra base é outra revisão.
+    pub fn chave(&self) -> String {
+        format!(
+            "{}:{}:{}:{}",
+            self.numero, self.sha, self.base, self.merge_base
+        )
+    }
 }
 
 #[async_trait::async_trait]
@@ -60,6 +148,13 @@ pub trait Revisor: Send + Sync {
 pub struct RegistroRevisao {
     pub numero: u64,
     pub sha: String,
+    #[serde(default)]
+    pub base: String,
+    #[serde(default)]
+    pub merge_base: String,
+    /// Achados desta rodada, juntados dos dois revisores (F50.2).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub achados: Vec<Achado>,
     pub autor: Parecer,
     pub auditor: Parecer,
     pub liberado: bool,
@@ -89,7 +184,7 @@ pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
     for p in [autor, auditor] {
         match &p.veredito {
             Veredito::Aprova => {}
-            Veredito::Reprova { pontos } => {
+            Veredito::Reprova { pontos, .. } => {
                 let nome = match p.papel {
                     Papel::Autor => "autor",
                     Papel::Auditor => "auditor",
@@ -113,6 +208,9 @@ pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
                     MotivoPulo::Erro { detalhe } => {
                         format!("revisão do {} pulada: {}", nome, detalhe)
                     }
+                    MotivoPulo::NaoRevisado { motivo } => {
+                        format!("a revisão do {} não conta: {}", nome, motivo)
+                    }
                 };
                 motivos.push(texto);
             }
@@ -129,11 +227,11 @@ pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
 /// "o autor aprovou e o auditor reprovou: `<pontos>`" (ou o contrário); None se concordam ou se algum foi pulado.
 pub fn divergencia(autor: &Parecer, auditor: &Parecer) -> Option<String> {
     match (&autor.veredito, &auditor.veredito) {
-        (Veredito::Aprova, Veredito::Reprova { pontos }) => Some(format!(
+        (Veredito::Aprova, Veredito::Reprova { pontos, .. }) => Some(format!(
             "o autor aprovou e o auditor reprovou: {}",
             pontos.join(", ")
         )),
-        (Veredito::Reprova { pontos }, Veredito::Aprova) => Some(format!(
+        (Veredito::Reprova { pontos, .. }, Veredito::Aprova) => Some(format!(
             "o auditor aprovou e o autor reprovou: {}",
             pontos.join(", ")
         )),
@@ -141,12 +239,87 @@ pub fn divergencia(autor: &Parecer, auditor: &Parecer) -> Option<String> {
     }
 }
 
+/// Achados abertos do PR que esta rodada não repetiu e que impedem aprovar (F58.9: o silêncio de
+/// uma rodada não fecha achado; só `resolvidos` fecha).
+fn motivos_abertos(estado: &Estado, numero: u64, desta_rodada: &[Achado]) -> Vec<String> {
+    let ids: std::collections::BTreeSet<String> = desta_rodada.iter().map(achados::id).collect();
+    estado
+        .achados_abertos
+        .get(&numero)
+        .into_iter()
+        .flatten()
+        .filter(|(id, a)| !ids.contains(*id) && achados::impede(std::slice::from_ref(*a)))
+        .map(|(_, a)| {
+            format!(
+                "achado de rodada anterior continua aberto: {}",
+                achados::resumo(a)
+            )
+        })
+        .collect()
+}
+
+/// [`decidir`] somando os achados que continuam abertos de rodadas anteriores.
+pub fn decidir_com_abertos(estado: &Estado, reg: &RegistroRevisao) -> DecisaoRevisao {
+    let mut motivos = match decidir(&reg.autor, &reg.auditor) {
+        DecisaoRevisao::Liberado => Vec::new(),
+        DecisaoRevisao::Bloqueado { motivos } => motivos,
+    };
+    motivos.extend(motivos_abertos(estado, reg.numero, &reg.achados));
+    if motivos.is_empty() {
+        DecisaoRevisao::Liberado
+    } else {
+        DecisaoRevisao::Bloqueado { motivos }
+    }
+}
+
+/// Atualiza os achados abertos do PR com a rodada: entram os que impedem aprovar; saem só os
+/// que algum revisor deu como resolvidos e que ninguém repetiu nesta rodada.
+fn atualizar_abertos(
+    estado: &mut Estado,
+    numero: u64,
+    autor: &Parecer,
+    auditor: &Parecer,
+) -> Vec<Achado> {
+    let juntos = achados::sintetizar(&[
+        (autor.modelo.clone(), autor.achados().to_vec()),
+        (auditor.modelo.clone(), auditor.achados().to_vec()),
+    ]);
+    let ids: std::collections::BTreeSet<String> = juntos.iter().map(achados::id).collect();
+    let abertos = estado.achados_abertos.entry(numero).or_default();
+    for id in autor.resolvidos.iter().chain(&auditor.resolvidos) {
+        if !ids.contains(id) {
+            abertos.remove(id);
+        }
+    }
+    for a in juntos
+        .iter()
+        .filter(|a| achados::impede(std::slice::from_ref(*a)))
+    {
+        abertos.insert(achados::id(a), a.clone());
+    }
+    if abertos.is_empty() {
+        estado.achados_abertos.remove(&numero);
+    }
+    juntos
+}
+
+fn pulado(papel: Papel, modelo: String, motivo: MotivoPulo) -> Parecer {
+    Parecer {
+        papel,
+        modelo,
+        veredito: Veredito::Pulado { motivo },
+        resolvidos: Vec::new(),
+    }
+}
+
 /// Faz a revisão dupla respeitando o teto: para cada papel, se gasto_do_dia + custo_estimado > teto
 /// → Pulado{Orcamento} sem chamar o revisor; senão chama e soma o gasto real (estado.somar_gasto).
 /// `revisor` None → os dois Pulado{SemRevisor}. Se `modelo(Autor)` == `modelo(Auditor)` → nem chama:
 /// os dois Pulado{Erro{"autor e auditor com o mesmo modelo"}}.
-/// Guarda o RegistroRevisao em `estado.revisoes` (chave "numero:sha") e devolve (decisão, registro).
-/// Se já existe registro para "numero:sha", reaproveita (não gasta de novo).
+/// Guarda o RegistroRevisao em `estado.revisoes` (chave [`PedidoRevisao::chave`]: número, head,
+/// base e merge-base) e devolve (decisão, registro). Se já existe registro para a chave,
+/// reaproveita (não gasta de novo). A decisão também conta os achados abertos de rodadas
+/// anteriores (F58.9).
 pub async fn revisar(
     revisor: Option<&dyn Revisor>,
     pedido: &PedidoRevisao,
@@ -155,140 +328,100 @@ pub async fn revisar(
     hoje: &str,
     agora: &str,
 ) -> (DecisaoRevisao, RegistroRevisao) {
-    let chave = format!("{}:{}", pedido.numero, pedido.sha);
-
-    // Reaproveita registro existente
+    let chave = pedido.chave();
     if let Some(reg) = estado.revisoes.get(&chave) {
-        let decisao = decidir(&reg.autor, &reg.auditor);
-        return (decisao, reg.clone());
+        let mut reg = reg.clone();
+        let decisao = decidir_com_abertos(estado, &reg);
+        reg.liberado = matches!(decisao, DecisaoRevisao::Liberado);
+        return (decisao, reg);
     }
 
-    let rev = match revisor {
-        Some(r) => r,
-        None => {
-            let autor_parecer = Parecer {
-                papel: Papel::Autor,
-                modelo: String::new(),
-                veredito: Veredito::Pulado {
-                    motivo: MotivoPulo::SemRevisor,
-                },
-            };
-            let auditor_parecer = Parecer {
-                papel: Papel::Auditor,
-                modelo: String::new(),
-                veredito: Veredito::Pulado {
-                    motivo: MotivoPulo::SemRevisor,
-                },
-            };
-            let decisao = decidir(&autor_parecer, &auditor_parecer);
-            let div = divergencia(&autor_parecer, &auditor_parecer);
-            let registro = RegistroRevisao {
-                numero: pedido.numero,
-                sha: pedido.sha.clone(),
-                autor: autor_parecer,
-                auditor: auditor_parecer,
-                liberado: matches!(decisao, DecisaoRevisao::Liberado),
-                divergencia: div,
-                quando: agora.to_string(),
-            };
-            estado.revisoes.insert(chave, registro.clone());
-            return (decisao, registro);
+    let (autor_parecer, auditor_parecer) = match revisor {
+        None => (
+            pulado(Papel::Autor, String::new(), MotivoPulo::SemRevisor),
+            pulado(Papel::Auditor, String::new(), MotivoPulo::SemRevisor),
+        ),
+        Some(rev) => {
+            let modelo_autor = rev.modelo(Papel::Autor);
+            let modelo_auditor = rev.modelo(Papel::Auditor);
+            // Mesma validação de modelo antes de gastar qualquer coisa
+            if normalizar_modelo(&modelo_autor) == normalizar_modelo(&modelo_auditor) {
+                let erro = MotivoPulo::Erro {
+                    detalhe: "autor e auditor com o mesmo modelo".to_string(),
+                };
+                (
+                    pulado(Papel::Autor, modelo_autor, erro.clone()),
+                    pulado(Papel::Auditor, modelo_auditor, erro),
+                )
+            } else {
+                let a = avaliar(
+                    rev,
+                    Papel::Autor,
+                    modelo_autor,
+                    pedido,
+                    estado,
+                    teto_dia_usd,
+                    hoje,
+                )
+                .await;
+                let b = avaliar(
+                    rev,
+                    Papel::Auditor,
+                    modelo_auditor,
+                    pedido,
+                    estado,
+                    teto_dia_usd,
+                    hoje,
+                )
+                .await;
+                (a, b)
+            }
         }
     };
 
-    let modelo_autor = rev.modelo(Papel::Autor);
-    let modelo_auditor = rev.modelo(Papel::Auditor);
-
-    // Mesma validação de modelo antes de gastar qualquer coisa
-    if normalizar_modelo(&modelo_autor) == normalizar_modelo(&modelo_auditor) {
-        let erro = MotivoPulo::Erro {
-            detalhe: "autor e auditor com o mesmo modelo".to_string(),
-        };
-        let autor_parecer = Parecer {
-            papel: Papel::Autor,
-            modelo: modelo_autor,
-            veredito: Veredito::Pulado {
-                motivo: erro.clone(),
-            },
-        };
-        let auditor_parecer = Parecer {
-            papel: Papel::Auditor,
-            modelo: modelo_auditor,
-            veredito: Veredito::Pulado { motivo: erro },
-        };
-        let decisao = decidir(&autor_parecer, &auditor_parecer);
-        let div = divergencia(&autor_parecer, &auditor_parecer);
-        let registro = RegistroRevisao {
-            numero: pedido.numero,
-            sha: pedido.sha.clone(),
-            autor: autor_parecer,
-            auditor: auditor_parecer,
-            liberado: matches!(decisao, DecisaoRevisao::Liberado),
-            divergencia: div,
-            quando: agora.to_string(),
-        };
-        estado.revisoes.insert(chave, registro.clone());
-        return (decisao, registro);
-    }
-
-    // Avalia o autor
-    let gasto_atual = estado.gasto_do_dia(hoje);
-    let custo_est_autor = rev.custo_estimado(Papel::Autor);
-    let autor_parecer = if gasto_atual + custo_est_autor > teto_dia_usd {
-        let teto_centavos = (teto_dia_usd * 100.0).round() as u64;
-        let gasto_centavos = (gasto_atual * 100.0).round() as u64;
-        Parecer {
-            papel: Papel::Autor,
-            modelo: modelo_autor,
-            veredito: Veredito::Pulado {
-                motivo: MotivoPulo::Orcamento {
-                    teto_usd_centavos: teto_centavos,
-                    gasto_usd_centavos: gasto_centavos,
-                },
-            },
-        }
-    } else {
-        let (parecer, custo_real) = rev.parecer(Papel::Autor, pedido).await;
-        estado.gastar(hoje, custo_real);
-        parecer
-    };
-
-    // Avalia o auditor
-    let gasto_atual = estado.gasto_do_dia(hoje);
-    let custo_est_auditor = rev.custo_estimado(Papel::Auditor);
-    let auditor_parecer = if gasto_atual + custo_est_auditor > teto_dia_usd {
-        let teto_centavos = (teto_dia_usd * 100.0).round() as u64;
-        let gasto_centavos = (gasto_atual * 100.0).round() as u64;
-        Parecer {
-            papel: Papel::Auditor,
-            modelo: modelo_auditor,
-            veredito: Veredito::Pulado {
-                motivo: MotivoPulo::Orcamento {
-                    teto_usd_centavos: teto_centavos,
-                    gasto_usd_centavos: gasto_centavos,
-                },
-            },
-        }
-    } else {
-        let (parecer, custo_real) = rev.parecer(Papel::Auditor, pedido).await;
-        estado.gastar(hoje, custo_real);
-        parecer
-    };
-
-    let decisao = decidir(&autor_parecer, &auditor_parecer);
-    let div = divergencia(&autor_parecer, &auditor_parecer);
-    let registro = RegistroRevisao {
+    let achados = atualizar_abertos(estado, pedido.numero, &autor_parecer, &auditor_parecer);
+    let mut registro = RegistroRevisao {
         numero: pedido.numero,
         sha: pedido.sha.clone(),
+        base: pedido.base.clone(),
+        merge_base: pedido.merge_base.clone(),
+        achados,
+        divergencia: divergencia(&autor_parecer, &auditor_parecer),
         autor: autor_parecer,
         auditor: auditor_parecer,
-        liberado: matches!(decisao, DecisaoRevisao::Liberado),
-        divergencia: div,
+        liberado: false,
         quando: agora.to_string(),
     };
-
+    let decisao = decidir_com_abertos(estado, &registro);
+    registro.liberado = matches!(decisao, DecisaoRevisao::Liberado);
     estado.revisoes.insert(chave, registro.clone());
     (decisao, registro)
+}
+
+/// Um papel: pula por orçamento sem chamar ou chama e soma o gasto real.
+async fn avaliar(
+    rev: &dyn Revisor,
+    papel: Papel,
+    modelo: String,
+    pedido: &PedidoRevisao,
+    estado: &mut Estado,
+    teto_dia_usd: f64,
+    hoje: &str,
+) -> Parecer {
+    let gasto_atual = estado.gasto_do_dia(hoje);
+    if gasto_atual + rev.custo_estimado(papel) > teto_dia_usd {
+        return pulado(
+            papel,
+            modelo,
+            MotivoPulo::Orcamento {
+                teto_usd_centavos: (teto_dia_usd * 100.0).round() as u64,
+                gasto_usd_centavos: (gasto_atual * 100.0).round() as u64,
+            },
+        );
+    }
+    let (parecer, custo_real) = rev.parecer(papel, pedido).await;
+    estado.gastar(hoje, custo_real);
+    parecer
 }
 
 /// Texto do aviso ao Victor quando houve pulo por orçamento (None se não houve).
@@ -378,6 +511,7 @@ mod testes {
                 papel,
                 modelo: self.modelo(papel),
                 veredito,
+                resolvidos: vec![],
             };
             (parecer, custo)
         }
@@ -388,6 +522,10 @@ mod testes {
             numero: 7,
             titulo: "teste".to_string(),
             sha: "abc123".to_string(),
+            base: "b0".to_string(),
+            merge_base: "m0".to_string(),
+            diff: String::new(),
+            abertos: vec![],
             arquivos: vec![ArquivoMudado {
                 caminho: "src/lib.rs".to_string(),
                 adicionadas: 10,
@@ -442,6 +580,7 @@ mod testes {
             Veredito::Aprova,
             Veredito::Reprova {
                 pontos: vec!["falta teste".to_string(), "nome ruim".to_string()],
+                achados: vec![],
             },
         );
         let pedido = pedido_teste();
@@ -615,5 +754,173 @@ mod testes {
         let json = serde_json::to_string(&pedido).unwrap();
         assert!(!json.contains("prompt"));
         assert!(!json.contains("conversa"));
+    }
+
+    /// Revisor que devolve, por papel, as leituras da fila (uma por chamada).
+    struct RevisorRoteiro {
+        roteiro: std::sync::Mutex<Vec<(Papel, Leitura)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Revisor for RevisorRoteiro {
+        fn modelo(&self, papel: Papel) -> String {
+            format!("{papel:?}").to_lowercase()
+        }
+        fn custo_estimado(&self, _papel: Papel) -> f64 {
+            0.0
+        }
+        async fn parecer(&self, papel: Papel, _pedido: &PedidoRevisao) -> (Parecer, f64) {
+            let mut r = self.roteiro.lock().unwrap();
+            let pos = r
+                .iter()
+                .position(|(p, _)| *p == papel)
+                .expect("roteiro acabou");
+            let (_, leitura) = r.remove(pos);
+            (Parecer::de_leitura(papel, self.modelo(papel), leitura), 0.0)
+        }
+    }
+
+    fn leitura(json: &str) -> Leitura {
+        achados::ler_resposta(json, achados::Fim::Completo)
+    }
+
+    const LIMPA: &str = r#"{"achados":[]}"#;
+    const COM_BLOQUEADOR: &str = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"src/lib.rs","linha":3,"evidencia":"x.unwrap()","texto":"unwrap em dado de rede"}]}"#;
+
+    #[tokio::test]
+    async fn achado_aberto_so_fecha_quando_o_revisor_diz_que_resolveu() {
+        let mut estado = estado_vazio();
+        let mut pedido = pedido_teste();
+        let rev = RevisorRoteiro {
+            roteiro: std::sync::Mutex::new(vec![
+                (Papel::Autor, leitura(LIMPA)),
+                (Papel::Auditor, leitura(COM_BLOQUEADOR)),
+            ]),
+        };
+        let (d, reg) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert_eq!(reg.achados.len(), 1);
+        let id = achados::id(&reg.achados[0]);
+        assert!(estado.achados_abertos[&7].contains_key(&id));
+
+        // Commit novo: os dois aprovam sem falar do achado. O silêncio não fecha.
+        pedido.sha = "def456".into();
+        rev.roteiro.lock().unwrap().extend([
+            (Papel::Autor, leitura(LIMPA)),
+            (Papel::Auditor, leitura(LIMPA)),
+        ]);
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        match d {
+            DecisaoRevisao::Bloqueado { motivos } => {
+                assert!(
+                    motivos.iter().any(|m| m.contains("continua aberto")),
+                    "{motivos:?}"
+                )
+            }
+            outra => panic!("{outra:?}"),
+        }
+
+        // Outro commit: o auditor dá o achado como resolvido. Agora libera.
+        pedido.sha = "fed789".into();
+        let resolvido = format!(r#"{{"achados":[],"resolvidos":["{id}"]}}"#);
+        rev.roteiro.lock().unwrap().extend([
+            (Papel::Autor, leitura(LIMPA)),
+            (Papel::Auditor, leitura(&resolvido)),
+        ]);
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        assert_eq!(d, DecisaoRevisao::Liberado);
+        assert!(!estado.achados_abertos.contains_key(&7));
+    }
+
+    #[tokio::test]
+    async fn resolvido_mas_repetido_na_mesma_rodada_continua_aberto() {
+        let mut estado = estado_vazio();
+        let pedido = pedido_teste();
+        let primeiro = leitura(COM_BLOQUEADOR);
+        let Leitura::Revisado { achados: a, .. } = &primeiro else {
+            panic!()
+        };
+        let id = achados::id(&a[0]);
+        let resolvido = format!(r#"{{"achados":[],"resolvidos":["{id}"]}}"#);
+        let rev = RevisorRoteiro {
+            roteiro: std::sync::Mutex::new(vec![
+                (Papel::Autor, leitura(&resolvido)),
+                (Papel::Auditor, primeiro),
+            ]),
+        };
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert!(estado.achados_abertos[&7].contains_key(&id));
+    }
+
+    #[tokio::test]
+    async fn mesma_head_sobre_outra_base_e_outra_revisao() {
+        let mut estado = estado_vazio();
+        let mut pedido = pedido_teste();
+        let rev = RevisorRoteiro {
+            roteiro: std::sync::Mutex::new(vec![
+                (Papel::Autor, leitura(LIMPA)),
+                (Papel::Auditor, leitura(LIMPA)),
+            ]),
+        };
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        assert_eq!(d, DecisaoRevisao::Liberado);
+        // Mesma chave: reaproveita, não chama de novo (o roteiro está vazio).
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        assert_eq!(d, DecisaoRevisao::Liberado);
+        // Base andou: o veredito anterior não vale; revisa de novo.
+        pedido.base = "b1".into();
+        pedido.merge_base = "m1".into();
+        rev.roteiro.lock().unwrap().extend([
+            (Papel::Autor, leitura(LIMPA)),
+            (Papel::Auditor, leitura(COM_BLOQUEADOR)),
+        ]);
+        let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert_eq!(estado.revisoes.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn revisao_cortada_ou_vazia_nunca_libera() {
+        let mut estado = estado_vazio();
+        let pedido = pedido_teste();
+        let rev = RevisorRoteiro {
+            roteiro: std::sync::Mutex::new(vec![
+                (Papel::Autor, leitura(LIMPA)),
+                (
+                    Papel::Auditor,
+                    achados::ler_resposta(LIMPA, achados::Fim::Cortado),
+                ),
+            ]),
+        };
+        let (d, reg) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
+        match d {
+            DecisaoRevisao::Bloqueado { motivos } => {
+                assert!(
+                    motivos.iter().any(|m| m.contains("não conta")),
+                    "{motivos:?}"
+                )
+            }
+            outra => panic!("{outra:?}"),
+        }
+        assert!(!reg.liberado);
+    }
+
+    #[test]
+    fn detalhe_sozinho_aprova_e_bloqueador_reprova_com_resumo() {
+        let p = Parecer::de_leitura(
+            Papel::Autor,
+            "m".into(),
+            leitura(r#"{"achados":[{"gravidade":"detalhe","texto":"nome"}]}"#),
+        );
+        assert_eq!(p.veredito, Veredito::Aprova);
+        let p = Parecer::de_leitura(Papel::Autor, "m".into(), leitura(COM_BLOQUEADOR));
+        match p.veredito {
+            Veredito::Reprova { pontos, achados } => {
+                assert_eq!(achados.len(), 1);
+                assert!(pontos[0].starts_with("[bloqueador] src/lib.rs:3"));
+            }
+            outro => panic!("{outro:?}"),
+        }
     }
 }
