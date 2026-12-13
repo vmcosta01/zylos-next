@@ -106,10 +106,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
-| F56 Ideias da rodada de 40 repositórios | 17 | 6 | 1 | 10 | 🟡 | #265 (plano), #266, #269, #274 |
+| F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 4 | 6 | 6 | 🟡 | #272 (plano), #278 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **720** | **270** | **195** | **250** | | |
+| **Total** | **720** | **273** | **196** | **246** | | |
 
 ---
 
@@ -1201,12 +1201,12 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 56.1 | Site vira conector: gravar as chamadas do site (HAR) navegando uma vez e gerar … | ⬜ | — | — | — |
+| 56.1 | Site vira conector: gravar as chamadas do site (HAR) navegando uma vez e gerar … | 🟡 | #285 | conector de site testado no PC (Wikipédia), passa pelo recibo; falta empacotar como mod (ver log PR #285) | — |
 | 56.2 | Recibo antes de gravar memória/skill: trecho da conversa (posição + hash) exigi… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
 | 56.3 | Memória com origem (o Victor disse / fonte / deduzido / resumo) e validade; ven… | ✅ | #269 | ver log 2026-12-11 (PR #269) | — |
 | 56.4 | Turnos dobráveis e reversíveis comandados pelo modelo + grafo de trabalho (obje… | 🟡 | #269 | aceite real 2026-12-12: acerto 16/20 contra 5/20, meta de tokens não atingida (ver log) | — |
-| 56.5 | Linha de base congelada antes de reescritas grandes (assimilador, /simplificar,… | ⬜ | — | — | — |
-| 56.6 | Revisão com prova no PR: marcador oculto (veredito, revisores, commit) + check … | ⬜ | — | — | — |
+| 56.5 | Linha de base congelada antes de reescritas grandes (assimilador, /simplificar,… | ✅ | #285 | linha_base + teste real no PC (ver log PR #285) | — |
+| 56.6 | Revisão com prova no PR: marcador oculto (veredito, revisores, commit) + check … | ✅ | #285 | marcador + zylos-revisao + revisao.yml (só informa até ZYLOS_REVISAO_OBRIGATORIA=sim) | — |
 | 56.7 | Especificação com mudanças revisáveis (acrescenta/altera/remove, cenários quand… | ⬜ | — | — | — |
 | 56.8 | Catálogo único de operações (nome, permissão, risco) gera API HTTP e MCP; MCP r… | ⬜ | — | — | — |
 | 56.9 | Rodízio das 3 chaves GhostCLI em `zylos-pensar`: limite marca espera (pedida ou… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
@@ -1215,7 +1215,7 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 56.12 | Proxy de saída que injeta a credencial real: ligar o cofre de marcadores (`zylo… | ✅ | #274 | ver log 2026-12-12 (PR #274); aceite real no PC (Windows) | — |
 | 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com … | ⬜ | — | — | — |
 | 56.14 | Testar a chave da integração com chamada grátis antes de salvar; tabela de preç… | ⬜ | — | — | — |
-| 56.15 | Regras de arquitetura (quem pode depender de quem) checadas no CI via `cargo me… | ⬜ | — | — | — |
+| 56.15 | Regras de arquitetura (quem pode depender de quem) checadas no CI via `cargo me… | ✅ | #285 | arquitetura.toml + examples/tests/arquitetura.rs (ver log PR #285) | — |
 | 56.16 | Pacote de reforços do laço: ID inventado encerra o turno; busca sem fato novo e… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
 | 56.17 | Testes de teclado/acessibilidade por padrão (setas, tab, digitar para buscar) n… | ⬜ | — | — | — |
 
@@ -3590,3 +3590,19 @@ Achados da revisão (Opus 5.5), conferidos no código:
 - Descartados: `--base` não regrava se um arquivo crítico some (proposital: tirar um arquivo da lista é mudança consciente em `CRITICOS`); ESC dentro de OSC descartado (tudo dentro do OSC some mesmo); `\r\r\n` vira duas quebras (CR sozinho + CRLF); mutex não reentrante (nenhum método chama outro segurando a conexão); leituras serializadas no GoalStore (SQLite com uma conexão; correção antes de vazão); dependência que não compila contaria como mutação inválida (a rodada exige os testes verdes antes de mutar).
 
 Testes: xtask 39 + 7, zylos-egress 58, zylos-risco-comando (com `guardas_tests`), zylos-goals 15, zylos-agente (agui), zylos-prs 126, gateway (`telegram_recebe_texto_limpo`) verdes; `cargo check --workspace --all-targets` (menos desktop) e clippy `-D warnings` dos crates mexidos limpos. Desktop e Windows pelo CI.
+
+### 2026-12-13 — F56: 56.6, 56.5, 56.1, 56.15 + correções da 56.4 (PR #285)
+
+- 56.6 ✅ código (portão só informa até `ZYLOS_REVISAO_OBRIGATORIA=sim`).
+- 56.5 ✅ (teste real no PC ok).
+- 56.1 🟡 conector de site pronto e testado no PC (Wikipédia); falta empacotar como mod (F41 não aprovada).
+- 56.15 ✅ `arquitetura.toml` + teste. A regra da base não inclui `zylos-repo-armadilha`, que usa o egress desde a F58.1.
+- 56.4: correções vindas da régua F57.7 (8/36 → 35/36); continua 🟡 (o modelo não chama `contexto.dobrar` sozinho).
+
+#### Revisão por outro modelo (quem escreveu ≠ quem revisou)
+
+- 56.6 e 56.5: simplificador GPTAstra, depois revisão `claude-opus-5-5` (GhostCLI, conversa nova): 4 achados, conferidos no código e descartados (commit eb3625db).
+- 56.1: simplificador GPTAstra, depois revisão `claude-opus-5-5`: 7 achados, 3 reais corrigidos (commit 193ef624).
+- Correções da 56.4 e 56.15 (diff e22b2dc1..2fb0251b): revisão `claude-opus-5-5` (GhostCLI, conversa nova, 2026-12-13). 2 achados, ambos conferidos e descartados:
+  1. "`strip_prefix(COMPACTADO)` falha se a caixa mudar": `COMPACTADO` é uma constante fixa usada igual ao escrever e ao ler, e `texto_de` não muda a caixa. Não acontece.
+  2. "`Dobras::abertos` cresce sem limite entre execuções": `Dobras` nasce vazio em cada `Execucao` (`dobras: Default::default()`), só ganha um id por `contexto.desdobrar` e o perde ao dobrar de novo; fica limitado às chamadas da própria execução.
