@@ -655,7 +655,28 @@ async fn rodar_dentro(
                 r.avisos.push(txt);
             }
         }
-        match regras::avaliar(&cfg.origem(pr), &arquivos, &cfg.regras) {
+        let origem = cfg.origem(pr);
+        let mut decisao = regras::avaliar(&origem, &arquivos, &cfg.regras);
+        // F58.11: PR de bot que afrouxa teste não entra por regra; pede o sim com o motivo.
+        if matches!(decisao, Decisao::PorRegra { .. })
+            && matches!(origem, Origem::Bot(_) | Origem::TrilhaD)
+            && arquivos.iter().any(|a| a.caminho.ends_with(".rs"))
+        {
+            let afrouxa = match repo.contexto_revisao(pr) {
+                Some((_, _, diff)) => crate::eco::classificar(&diff),
+                None => (crate::eco::Mudanca::Neutra, Vec::new()),
+            };
+            if afrouxa.0 == crate::eco::Mudanca::Afrouxamento {
+                decisao = Decisao::PedirSim {
+                    motivos: afrouxa
+                        .1
+                        .into_iter()
+                        .map(|m| format!("afrouxa teste escrito por bot (F58.11): {m}"))
+                        .collect(),
+                };
+            }
+        }
+        match decisao {
             Decisao::PorRegra { .. } => {
                 if let Some(rev) = revisor_codigo {
                     let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
@@ -1464,6 +1485,7 @@ mod testes_trem {
         checks: HashMap<String, Vec<Check>>,
         logs: HashMap<u64, String>,
         entre: Option<Vec<String>>,
+        arquivos: Vec<ArquivoMudado>,
         merges: Mutex<Vec<u64>>,
         comentarios: Mutex<Vec<(u64, String)>>,
     }
@@ -1474,7 +1496,7 @@ mod testes_trem {
             Ok(self.prs.clone())
         }
         async fn arquivos(&self, _n: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {
-            Ok(vec![])
+            Ok(self.arquivos.clone())
         }
         async fn autores_commits(&self, _n: u64) -> Result<Vec<String>, ErroForja> {
             Ok(vec!["dono".into()])
@@ -1629,6 +1651,75 @@ mod testes_trem {
         f.logs
             .insert(2, "test result: ok. 7 passed; 0 failed".into());
         f
+    }
+
+    /// Repositório verde que devolve um diff fixo para a revisão e o anti-eco.
+    struct RepoComDiff(String);
+    impl Bancada for RepoComDiff {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoComDiff {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn contexto_revisao(&self, _pr: &Pr) -> Option<(String, String, String)> {
+            Some(("b".into(), "mb".into(), self.0.clone()))
+        }
+    }
+
+    async fn rodada_de_bot(diff: &str) -> Relatorio {
+        let mut f = base();
+        f.prs[0].autor = "zylos-bot".into();
+        f.prs[0].ramo = "zylos/codigo/conserto".into();
+        f.arquivos = vec![ArquivoMudado {
+            caminho: "src/lib.rs".into(),
+            adicionadas: 1,
+            removidas: 1,
+            status: crate::modelo::StatusArquivo::Modificado,
+        }];
+        let mut cfg = config();
+        cfg.regras = vec![RegraAutoMerge {
+            nome: "código pequeno".into(),
+            caminhos: vec!["src/**".into()],
+            max_linhas: None,
+            origens: vec![],
+            aprovada_em: "2026-12-13".into(),
+        }];
+        let mut repo = RepoComDiff(diff.into());
+        let amb = Ambiente {
+            forja: &f,
+            repo: &mut repo,
+            avisos: &AvisosFalsos::default(),
+            investigador: &InvestigadorBasico,
+            revisor: &SemRevisor,
+            revisao: None,
+        };
+        rodar(amb, &mut Estado::default(), &cfg, "2026-12-13T03:00:00Z").await
+    }
+
+    #[tokio::test]
+    async fn pr_de_bot_que_afrouxa_teste_pede_o_sim() {
+        let tira = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1 @@\n-    assert_eq!(soma(2, 2), 4);\n+    let _ = soma(2, 2);\n";
+        let r = rodada_de_bot(tira).await;
+        assert!(r.mesclados.is_empty(), "{r:?}");
+        let (n, motivos) = &r.esperando_sim[0];
+        assert_eq!(*n, 1);
+        assert!(
+            motivos[0].contains("afrouxa teste escrito por bot"),
+            "{motivos:?}"
+        );
+        // O mesmo PR apertando o teste entra pela regra.
+        let aperta = "diff --git a/src/lib.rs b/src/lib.rs\n--- a/src/lib.rs\n+++ b/src/lib.rs\n@@ -1 +1,2 @@\n+    assert_eq!(soma(2, 3), 5);\n";
+        let r = rodada_de_bot(aperta).await;
+        assert_eq!(r.mesclados, vec![1], "{r:?}");
     }
 
     #[tokio::test]

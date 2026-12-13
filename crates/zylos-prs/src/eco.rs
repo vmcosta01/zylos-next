@@ -1,0 +1,266 @@
+//! Anti-eco nos testes que bots escrevem (F58.11).
+//!
+//! Um bot que escreve o código e o teste tende a ajustar o teste ao que o código faz (eco),
+//! e não ao que devia fazer. O sinal mais barato de que isso aconteceu é o teste ficar mais
+//! frouxo: asserts que somem, testes ignorados ou apagados, `should_panic` tirado. Este módulo
+//! classifica o diff ([`Mudanca`]); na fila, PR de bot que afrouxa teste não entra por regra:
+//! pede o sim do Victor, com o motivo.
+
+use std::collections::BTreeMap;
+
+/// Que tipo de mudança o diff faz nos testes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Mudanca {
+    /// Não mexe em asserts nem em marcas de teste.
+    Neutra,
+    /// Arquivos novos só com acréscimos.
+    Inicial,
+    /// Troca asserts sem perder nenhum.
+    Refator,
+    /// Mais asserts ou testes do que antes.
+    Aperto,
+    /// Menos asserts, teste ignorado, apagado ou sem `should_panic`.
+    Afrouxamento,
+}
+
+/// Contagem por arquivo, para o motivo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Contagem {
+    pub asserts_tirados: u32,
+    pub asserts_postos: u32,
+    pub testes_tirados: u32,
+    pub testes_postos: u32,
+    pub ignores_postos: u32,
+    pub should_panic_tirados: u32,
+    pub novo: bool,
+}
+
+const ASSERTS: &[&str] = &[
+    "assert!(",
+    "assert_eq!(",
+    "assert_ne!(",
+    "assert_matches!(",
+    "prop_assert!(",
+    "prop_assert_eq!(",
+    "prop_assert_ne!(",
+    "debug_assert!(",
+    "debug_assert_eq!(",
+];
+
+fn eh_assert(l: &str) -> bool {
+    ASSERTS.iter().any(|a| l.contains(a))
+}
+
+/// Lê um diff unificado (`git diff`) e conta, por arquivo `.rs`, o que mudou nos testes.
+pub fn contar(diff: &str) -> BTreeMap<String, Contagem> {
+    let mut por: BTreeMap<String, Contagem> = BTreeMap::new();
+    let mut atual: Option<String> = None;
+    let mut novo = false;
+    for linha in diff.lines() {
+        if linha.starts_with("diff --git ") {
+            atual = None;
+            novo = false;
+            continue;
+        }
+        if linha.starts_with("new file mode") {
+            novo = true;
+            continue;
+        }
+        if let Some(caminho) = linha.strip_prefix("+++ ") {
+            let caminho = caminho.strip_prefix("b/").unwrap_or(caminho);
+            atual =
+                (caminho.ends_with(".rs") && caminho != "/dev/null").then(|| caminho.to_string());
+            if let Some(c) = &atual {
+                por.entry(c.clone()).or_default().novo = novo;
+            }
+            continue;
+        }
+        if linha.starts_with("--- ") || linha.starts_with("@@") {
+            continue;
+        }
+        let Some(c) = atual.as_ref().and_then(|c| por.get_mut(c)) else {
+            continue;
+        };
+        let (tirou, texto) = match linha.as_bytes().first() {
+            Some(b'-') => (true, &linha[1..]),
+            Some(b'+') => (false, &linha[1..]),
+            _ => continue,
+        };
+        let t = texto.trim();
+        if t.starts_with("//") {
+            continue;
+        }
+        if eh_assert(t) {
+            if tirou {
+                c.asserts_tirados += 1;
+            } else {
+                c.asserts_postos += 1;
+            }
+        }
+        if t.starts_with("#[test]") || t.starts_with("#[tokio::test") {
+            if tirou {
+                c.testes_tirados += 1;
+            } else {
+                c.testes_postos += 1;
+            }
+        }
+        if t.starts_with("#[ignore") && !tirou {
+            c.ignores_postos += 1;
+        }
+        if t.starts_with("#[should_panic") && tirou {
+            c.should_panic_tirados += 1;
+        }
+    }
+    por.retain(|_, c| {
+        *c != Contagem {
+            novo: c.novo,
+            ..Contagem::default()
+        }
+    });
+    por
+}
+
+/// Classe de um arquivo.
+pub fn classe(c: &Contagem) -> Mudanca {
+    let perdeu = c.asserts_tirados > c.asserts_postos
+        || c.testes_tirados > c.testes_postos
+        || c.ignores_postos > 0
+        || c.should_panic_tirados > 0;
+    if perdeu {
+        Mudanca::Afrouxamento
+    } else if c.novo {
+        Mudanca::Inicial
+    } else if c.asserts_postos > c.asserts_tirados || c.testes_postos > c.testes_tirados {
+        Mudanca::Aperto
+    } else if c.asserts_tirados > 0 {
+        Mudanca::Refator
+    } else {
+        Mudanca::Neutra
+    }
+}
+
+/// Classe do diff inteiro (a pior dos arquivos) e, se afrouxa, os motivos por arquivo.
+pub fn classificar(diff: &str) -> (Mudanca, Vec<String>) {
+    let mut pior = Mudanca::Neutra;
+    let mut motivos = Vec::new();
+    for (arq, c) in contar(diff) {
+        let k = classe(&c);
+        if k == Mudanca::Afrouxamento {
+            let mut partes = Vec::new();
+            if c.asserts_tirados > c.asserts_postos {
+                partes.push(format!(
+                    "{} assert(s) a menos",
+                    c.asserts_tirados - c.asserts_postos
+                ));
+            }
+            if c.testes_tirados > c.testes_postos {
+                partes.push(format!(
+                    "{} teste(s) apagado(s)",
+                    c.testes_tirados - c.testes_postos
+                ));
+            }
+            if c.ignores_postos > 0 {
+                partes.push(format!(
+                    "{} teste(s) passou a ser ignorado",
+                    c.ignores_postos
+                ));
+            }
+            if c.should_panic_tirados > 0 {
+                partes.push("should_panic tirado".to_string());
+            }
+            motivos.push(format!("{arq}: {}", partes.join(", ")));
+        }
+        pior = pior.max(k);
+    }
+    (pior, motivos)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn diff(arq: &str, novo: bool, linhas: &[&str]) -> String {
+        let mut d = format!("diff --git a/{arq} b/{arq}\n");
+        if novo {
+            d.push_str("new file mode 100644\n--- /dev/null\n");
+        } else {
+            d.push_str(&format!("--- a/{arq}\n"));
+        }
+        d.push_str(&format!("+++ b/{arq}\n@@ -1,3 +1,3 @@\n"));
+        for l in linhas {
+            d.push_str(l);
+            d.push('\n');
+        }
+        d
+    }
+
+    #[test]
+    fn tirar_assert_e_afrouxar() {
+        let d = diff(
+            "crates/a/tests/t.rs",
+            false,
+            &[
+                " fn t() {",
+                "-    assert_eq!(x, 2);",
+                "-    assert!(y);",
+                "+    assert!(y);",
+            ],
+        );
+        let (k, m) = classificar(&d);
+        assert_eq!(k, Mudanca::Afrouxamento);
+        assert_eq!(m, vec!["crates/a/tests/t.rs: 1 assert(s) a menos"]);
+    }
+
+    #[test]
+    fn ignorar_apagar_teste_ou_tirar_should_panic_afrouxa() {
+        for linhas in [
+            &["+#[ignore]", " #[test]"][..],
+            &["-#[test]", "-fn velho() {}"][..],
+            &["-#[should_panic]", " #[test]"][..],
+        ] {
+            let (k, m) = classificar(&diff("src/lib.rs", false, linhas));
+            assert_eq!(k, Mudanca::Afrouxamento, "{linhas:?}");
+            assert_eq!(m.len(), 1);
+        }
+    }
+
+    #[test]
+    fn aperto_inicial_refator_e_neutra() {
+        let aperto = diff("src/lib.rs", false, &["+    assert!(novo);", "+#[test]"]);
+        assert_eq!(classificar(&aperto).0, Mudanca::Aperto);
+        let inicial = diff(
+            "tests/novo.rs",
+            true,
+            &["+#[test]", "+fn a() { assert!(true); }"],
+        );
+        assert_eq!(classificar(&inicial).0, Mudanca::Inicial);
+        let refator = diff(
+            "src/lib.rs",
+            false,
+            &["-    assert_eq!(a, 1);", "+    assert_eq!(a, UM);"],
+        );
+        assert_eq!(classificar(&refator).0, Mudanca::Refator);
+        let neutra = diff("src/lib.rs", false, &["-let a = 1;", "+let a = 2;"]);
+        assert_eq!(classificar(&neutra).0, Mudanca::Neutra);
+    }
+
+    #[test]
+    fn comentario_e_arquivo_que_nao_e_rust_nao_contam() {
+        let d = diff("src/lib.rs", false, &["-    // assert!(x);"]);
+        assert_eq!(classificar(&d).0, Mudanca::Neutra);
+        let d = diff("docs/a.md", false, &["-assert!(x)"]);
+        assert_eq!(classificar(&d).0, Mudanca::Neutra);
+    }
+
+    #[test]
+    fn pior_arquivo_manda_no_diff_inteiro() {
+        let d = format!(
+            "{}{}",
+            diff("src/a.rs", false, &["+    assert!(a);"]),
+            diff("src/b.rs", false, &["-    assert!(b);"])
+        );
+        let (k, m) = classificar(&d);
+        assert_eq!(k, Mudanca::Afrouxamento);
+        assert_eq!(m, vec!["src/b.rs: 1 assert(s) a menos"]);
+    }
+}
