@@ -225,13 +225,13 @@ enum Commands {
     Doutor {
         /// Cura os bancos com defeito (copia, refaz índices e troca, guardando o original) e
         /// guarda os `-wal`/`-shm` sem banco numa pasta `orfao-<data>`. Feche o zylos antes.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "economia")]
         curar: bool,
         /// Bytes produzidos e enviados por ferramenta (44.7) de uma execução do banco local
         #[arg(long, value_name = "EXECUCAO")]
         economia: Option<String>,
-        /// Caminho alternativo para o banco de execuções
-        #[arg(long)]
+        /// Caminho alternativo para o banco de execuções (só com --economia)
+        #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
     },
     /// Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem
