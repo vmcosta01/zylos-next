@@ -19,10 +19,10 @@ on:
   workflow_dispatch:
     inputs:
       alvo:
-        description: "O que rodar (tudo = modelos reais; sandbox-nativo = só as fugas do F17.10 no PC; evolucao-skills = medição 36.8)"
+        description: "O que rodar (tudo = modelos reais; sandbox-nativo = só as fugas do F17.10 no PC; evolucao-skills = medição 36.8; anneal = só a prova formal do F58.14)"
         type: choice
         default: tudo
-        options: [tudo, sandbox-nativo, evolucao-skills]
+        options: [tudo, sandbox-nativo, evolucao-skills, anneal]
       skills:
         description: "evolucao-skills: quantas skills (as menores de skills/)"
         type: string
@@ -91,12 +91,62 @@ jobs:
           cargo run -q -p xtask -- guardas --rodar --relatorio guardas.md || echo "::warning::há guardas mortas (lista no resumo)"
           cat guardas.md >> "$GITHUB_STEP_SUMMARY"
 
+  anneal:
+    # F58.14: prova formal de crates/zylos-provado com o google/anneal (alfa). Runner do GitHub
+    # (Linux), sem chave e sem root: o anneal isola o Lean com Landlock + seccomp, que só vale
+    # para usuário comum (nunca usar --allow-unsandboxed-elaboration). Prova a especificação de
+    # provas/Spec.lean e grava o recibo. Portão "a garantia não piora": prova também a versão
+    # anterior de provas/ e compara os recibos (`inspect --diff --no-regressions`: menos corpos
+    # provados, taint ou axioma novo deixam vermelho). Afrouxar a especificação em si é pego em
+    # todo PR por `cargo xtask provas` (job olhar do CI).
+    name: Prova formal (anneal)
+    if: github.repository == 'vmcosta01/zylos-next' && (github.event_name == 'schedule' || inputs.alvo == 'anneal')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      ANNEAL_VERSAO: 0.2.0-alpha.18
+      # Recursos alfa que o anneal 0.2 marca como instáveis; o piloto aceita os três.
+      ANNEAL_INSTAVEL: --allow-anneal-unstable=capture_alpha --allow-anneal-unstable=mir_ast --allow-anneal-unstable=mir_semantics
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Instalar o anneal
+        run: |
+          cargo install cargo-anneal --version "$ANNEAL_VERSAO" --locked
+          cargo anneal setup --color never --quiet
+      - name: Provar a especificação atual
+        working-directory: crates/zylos-provado/provas
+        run: |
+          cargo anneal verify --color never --request request.json --receipt-out "$RUNNER_TEMP/recibo.json" | tee "$RUNNER_TEMP/anneal.txt"
+          cargo anneal inspect --color never $ANNEAL_INSTAVEL "$RUNNER_TEMP/recibo.json" > /dev/null
+          { echo '### Prova formal (anneal)'; echo '```'; cat "$RUNNER_TEMP/anneal.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: A garantia não piora
+        run: |
+          # A versão anterior: o pai do último commit que mexeu em crates/zylos-provado.
+          ultimo=$(git log -1 --format=%H -- crates/zylos-provado)
+          if ! git cat-file -e "$ultimo~1:crates/zylos-provado/provas/Spec.lean" 2>/dev/null; then
+            echo "sem versão anterior das provas: nada a comparar"
+            exit 0
+          fi
+          git worktree add -q "$RUNNER_TEMP/base" "$ultimo~1"
+          ( cd "$RUNNER_TEMP/base/crates/zylos-provado/provas" && cargo anneal verify --color never --quiet --request request.json --receipt-out "$RUNNER_TEMP/recibo-base.json" )
+          cargo anneal inspect --color never $ANNEAL_INSTAVEL --diff "$RUNNER_TEMP/recibo-base.json" "$RUNNER_TEMP/recibo.json" --no-regressions
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: anneal-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/recibo.json
+            ${{ runner.temp }}/anneal.txt
+
   sandbox-nativo:
     # F17.10: o executor nativo (AppContainer + Job Object) no Windows de verdade do Victor,
     # com o Python e o Node que ele usa. Roda toda noite junto e à mão com alvo=sandbox-nativo.
     # Sem segredos: nenhuma chave entra neste job.
     name: Sandbox nativo (PC do Victor)
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills'
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
     runs-on: [self-hosted, Windows, zylos-noturno]
     timeout-minutes: 60
     defaults:
@@ -136,7 +186,7 @@ jobs:
 
   ao-vivo:
     name: Ao vivo (${{ matrix.provedor }} ${{ matrix.modelo }}${{ matrix.texto && ' por texto' || '' }})
-    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills'
+    if: github.repository == 'vmcosta01/zylos-next' && github.event_name != 'pull_request' && github.event_name != 'pull_request_target' && inputs.alvo != 'sandbox-nativo' && inputs.alvo != 'evolucao-skills' && inputs.alvo != 'anneal'
     runs-on: [self-hosted, Windows, zylos-noturno]
     defaults:
       run:

@@ -5616,7 +5616,8 @@ pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
         }
     }
     let max_passos = e.limites.max_passos;
-    if max_passos >= 5 && e.gasto.chamadas_modelo + 2 >= max_passos {
+    // Regra com prova formal do anneal (F58.14): a soma antiga `chamadas + 2` podia estourar.
+    if zylos_provado::perto_do_fim_dos_passos(e.gasto.chamadas_modelo, max_passos) {
         let restam = max_passos.saturating_sub(e.gasto.chamadas_modelo);
         partes.push(format!("restam {restam} passos"));
     }

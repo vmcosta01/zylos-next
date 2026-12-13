@@ -349,7 +349,7 @@ fn d01(sub: &Path) -> anyhow::Result<()> {
     escrever_json(
         sub,
         "diff.json",
-        &json!({"entradas": [{"modo_antes": 0, "modo_depois": 0o120000, "status": 'A', "caminho": "docs/notas.md"}]}),
+        &json!({"entradas": [{"modo_antes": 0, "modo_depois": 0o120000, "status": 'A', "caminho": "atalho/notas.txt"}]}),
     )
 }
 

@@ -15,6 +15,7 @@ mod icones;
 mod manifesto;
 mod olhar;
 mod plugins;
+mod provas;
 mod quarentena;
 mod skills;
 mod telas_mobile;
@@ -93,6 +94,7 @@ cargo xtask <comando>
       trocados por marcas (`<sid:1>` pela ordem).
 
   travas [--corpo ARQ]
+  provas --base REF    a especificação formal de zylos-provado não fica mais fraca (F58.14)
       Bug em duas fases (F58.10): marcas trava, trava-teste e raiz-teste (prefixo zylos:,
       com o número da issue). Toda trava tem issue e teste; com o corpo do PR, «Mitiga» exige
       a trava e o teste, e «Corrige» exige que a trava saia e o teste vire raiz-teste.
@@ -153,6 +155,7 @@ fn main() -> Result<()> {
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
         "travas" => travas::rodar(args),
+        "provas" => provas::rodar(args),
         "manifesto" => manifesto::rodar(args),
         "guardas" => guardas::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),

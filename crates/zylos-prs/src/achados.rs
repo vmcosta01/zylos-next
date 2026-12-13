@@ -234,11 +234,10 @@ fn parecidos(a: &str, b: &str) -> bool {
     let pa = palavras(a);
     let pb = palavras(b);
     let uniao = pa.union(&pb).count();
-    if uniao == 0 {
-        return false;
-    }
     let comuns = pa.intersection(&pb).count();
-    comuns * 10 >= uniao * 6
+    // A conta mora em `zylos-provado`, com prova formal do anneal (F58.14).
+    let em_u32 = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    zylos_provado::parecidos(em_u32(comuns), em_u32(uniao))
 }
 
 fn mesmo_ponto(a: &Achado, b: &Achado) -> bool {
