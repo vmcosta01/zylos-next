@@ -240,6 +240,9 @@ fn criar_ruleset(abi: u32, l: &Lancamento) -> Result<OwnedFd, String> {
             allowed_access: NET_CONNECT_TCP,
             port: u64::from(porta),
         };
+        // SAFETY: o fd do ruleset é válido neste escopo; `&regra` aponta para a pilha, com o
+        // layout `repr(C, packed)` que o kernel espera para LANDLOCK_RULE_NET_PORT, e o kernel
+        // só lê a struct durante a chamada.
         let r = unsafe {
             libc::syscall(
                 libc::SYS_landlock_add_rule,
