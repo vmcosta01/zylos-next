@@ -345,6 +345,8 @@ pub fn agendar(st: ExecucoesState) {
             gravar_relatorios_da_semana(&st, chrono::Local::now());
             // F31: despertares do coordenador, lembretes das conversas e resumo de fora.
             crate::coordenador::relogio(&st, chrono::Utc::now()).await;
+            // 43.1: a porta do GitHub (desligada sem `<dados>/porta-github.toml`).
+            crate::porta_github::relogio(&st, chrono::Utc::now()).await;
             // 32.6: a volta noturna do curador de memória (uma por dia, por projeto).
             crate::coordenador::volta_noturna(&st, chrono::Local::now().fixed_offset()).await;
         }

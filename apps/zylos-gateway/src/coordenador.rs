@@ -515,6 +515,7 @@ async fn uma_volta(p: &Arc<Projeto>, motivos: &[String]) -> Result<(), String> {
         ..Default::default()
     };
     let inicio = Inicio {
+        vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
         tarefa,
         historico: Vec::new(),
@@ -1066,6 +1067,7 @@ async fn lancar_execucao(
         .conversas
         .insert(id_execucao.clone(), (p.clone(), id));
     let inicio = Inicio {
+        vaga: crate::cotas::Vaga::Automatica,
         profundidade_evento: 0,
         tarefa: pedido,
         historico,

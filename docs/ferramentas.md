@@ -16,7 +16,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
-| [`github`](#github) | 2 |
+| [`github`](#github) | 3 |
 | [`grafico`](#grafico) | 1 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
@@ -41,7 +41,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `agente.a2a` | rede, sai (egress), pede aprovação | `contexto`, `minutos`, `tarefa`*, `tarefa_id`, `url`* | Delega uma tarefa a um agente remoto pelo protocolo A2A (Agent2Agent): lê o cartão do agente na URL, manda a tarefa e devolve a resposta. A tarefa sai desta máquina. Se o agente pedir mais informação, chame de novo com `tarefa_id`. |
-| `agente.delegar` | leitura | `destino`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
+| `agente.delegar` | leitura | `destino`, `escopo`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
 
 ## arquivos
 
@@ -121,6 +121,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
 | `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
+| `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto ou ../ são recusados. |
 
 ## grafico
 

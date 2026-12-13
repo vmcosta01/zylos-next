@@ -8,8 +8,10 @@ description = "37.1: o zylos cuida dos próprios PRs (fila de merge em lotes com
 
 [dependencies]
 zylos-egress = { workspace = true }
+zylos-repo-armadilha = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+toml = "0.8"
 thiserror = { workspace = true }
 tracing = { workspace = true }
 async-trait = "0.1"
