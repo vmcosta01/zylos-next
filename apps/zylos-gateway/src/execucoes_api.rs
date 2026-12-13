@@ -1537,7 +1537,7 @@ pub(crate) struct Inicio {
     pub(crate) escolha: zylos_agente::EscolhaModelo,
     /// Formato da resposta (F37.10) e condição de término (F37.8).
     pub(crate) fim: FimPedido,
-    /// Pessoa ou trabalho automático (43.7: a pessoa tem uma vaga a mais).
+    /// Pessoa ou trabalho automático (43.7: o automático deixa a última vaga da cota para a pessoa).
     pub(crate) vaga: crate::cotas::Vaga,
 }
 
