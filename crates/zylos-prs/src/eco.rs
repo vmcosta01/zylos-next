@@ -218,7 +218,11 @@ mod testes {
 
     #[test]
     fn trocar_should_panic_por_um_mais_estrito_nao_afrouxa() {
-        let linhas = &["-#[should_panic]", "+#[should_panic(expected = \"vazio\")]", " #[test]"];
+        let linhas = &[
+            "-#[should_panic]",
+            "+#[should_panic(expected = \"vazio\")]",
+            " #[test]",
+        ];
         let (k, _) = classificar(&diff("src/lib.rs", false, linhas));
         assert_ne!(k, Mudanca::Afrouxamento);
     }

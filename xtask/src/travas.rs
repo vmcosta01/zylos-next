@@ -83,9 +83,7 @@ pub fn marcas(arquivo: &str, texto: &str) -> Vec<Marca> {
 /// Depois do verbo, contam os `#N` seguidos, separados só por vírgula, "e" ou "and".
 pub fn citacoes(corpo: &str) -> (Vec<u64>, Vec<u64>) {
     const MITIGA: &[&str] = &["mitiga"];
-    const CORRIGE: &[&str] = &[
-        "corrige", "fecha", "resolve", "resolves", "fixes", "closes",
-    ];
+    const CORRIGE: &[&str] = &["corrige", "fecha", "resolve", "resolves", "fixes", "closes"];
     let mut mitiga = std::collections::BTreeSet::new();
     let mut corrige = std::collections::BTreeSet::new();
     for linha in corpo.to_lowercase().lines() {
@@ -101,7 +99,11 @@ pub fn citacoes(corpo: &str) -> (Vec<u64>, Vec<u64>) {
                     if let Some(a) = alvo.as_deref_mut() {
                         a.insert(n);
                     }
-                } else if !["e", "and", "&", "issue", "issues", "o", "a", "os", "as", "the", ""].contains(&limpa) {
+                } else if ![
+                    "e", "and", "&", "issue", "issues", "o", "a", "os", "as", "the", "",
+                ]
+                .contains(&limpa)
+                {
                     // Outra palavra encerra a lista: "corrige #1 e menciona #9" só corrige #1.
                     alvo = None;
                 }
@@ -247,13 +249,18 @@ mod testes {
         let t = format!("fn a() {{}}\n// {TRAVA} #12 fecha o vazamento\n// {TRAVA} sem numero\n");
         let v = m(&t);
         assert_eq!(v.len(), 2);
-        assert_eq!((v[0].tipo, v[0].issue, v[0].linha), (Tipo::Trava, Some(12), 2));
+        assert_eq!(
+            (v[0].tipo, v[0].issue, v[0].linha),
+            (Tipo::Trava, Some(12), 2)
+        );
         assert_eq!((v[1].issue, v[1].linha), (None, 3));
     }
 
     #[test]
     fn trava_teste_nao_vira_trava_e_palavra_maior_nao_e_marca() {
-        let v = m(&format!("// {TESTE} #3\n// {RAIZ} #4\n// {TRAVA}do #5\n// {TRAVA}#6"));
+        let v = m(&format!(
+            "// {TESTE} #3\n// {RAIZ} #4\n// {TRAVA}do #5\n// {TRAVA}#6"
+        ));
         let tipos: Vec<_> = v.iter().map(|x| (x.tipo, x.issue)).collect();
         assert_eq!(
             tipos,
@@ -299,7 +306,10 @@ mod testes {
     fn regra_2_trava_precisa_de_teste() {
         let p = conferir(&[marca(Tipo::Trava, Some(4))], &[], &[]);
         assert_eq!(p, vec!["trava #4 sem teste marcado zylos:trava-teste #4"]);
-        let ok = [marca(Tipo::Trava, Some(4)), marca(Tipo::TravaTeste, Some(4))];
+        let ok = [
+            marca(Tipo::Trava, Some(4)),
+            marca(Tipo::TravaTeste, Some(4)),
+        ];
         assert!(conferir(&ok, &[], &[]).is_empty());
     }
 
@@ -311,7 +321,10 @@ mod testes {
 
     #[test]
     fn fluxo_das_duas_fases() {
-        let fase0 = [marca(Tipo::Trava, Some(9)), marca(Tipo::TravaTeste, Some(9))];
+        let fase0 = [
+            marca(Tipo::Trava, Some(9)),
+            marca(Tipo::TravaTeste, Some(9)),
+        ];
         assert!(conferir(&fase0, &[9], &[]).is_empty());
         // Mitiga sem trava nem teste.
         let p = conferir(&[], &[9], &[]);
@@ -320,7 +333,10 @@ mod testes {
         let p = conferir(&fase0, &[], &[9]);
         assert!(p.iter().any(|x| x.contains("a trava continua")), "{p:?}");
         assert!(p.iter().any(|x| x.contains("não foi invertido")), "{p:?}");
-        assert!(p.iter().any(|x| x.contains("sem teste zylos:raiz-teste")), "{p:?}");
+        assert!(
+            p.iter().any(|x| x.contains("sem teste zylos:raiz-teste")),
+            "{p:?}"
+        );
         // Fase 1 certa.
         assert!(conferir(&[marca(Tipo::RaizTeste, Some(9))], &[], &[9]).is_empty());
     }

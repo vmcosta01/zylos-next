@@ -14,11 +14,11 @@ mod guardas;
 mod icones;
 mod manifesto;
 mod olhar;
-mod travas;
 mod plugins;
 mod quarentena;
 mod skills;
 mod telas_mobile;
+mod travas;
 mod wasm_peso;
 
 use std::path::PathBuf;

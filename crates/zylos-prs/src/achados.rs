@@ -231,9 +231,14 @@ fn palavras(texto: &str) -> BTreeSet<String> {
 
 /// Jaccard das palavras de 3+ letras ≥ 60%.
 fn parecidos(a: &str, b: &str) -> bool {
-    let (pa, pb) = (palavras(a), palavras(b));
+    let pa = palavras(a);
+    let pb = palavras(b);
     let uniao = pa.union(&pb).count();
-    uniao > 0 && pa.intersection(&pb).count() * 10 >= uniao * 6
+    if uniao == 0 {
+        return false;
+    }
+    let comuns = pa.intersection(&pb).count();
+    comuns * 10 >= uniao * 6
 }
 
 fn mesmo_ponto(a: &Achado, b: &Achado) -> bool {
@@ -248,6 +253,29 @@ fn mesmo_ponto(a: &Achado, b: &Achado) -> bool {
     }
 }
 
+/// Junta `ach` ao grupo: fica a maior gravidade, o texto e a evidência mais longos, a menor linha.
+fn fundir(grupo: &mut Achado, ach: &Achado, modelo: &str) {
+    if ach.gravidade > grupo.gravidade {
+        grupo.gravidade = ach.gravidade;
+        grupo.rebaixado = ach.rebaixado;
+    } else if ach.gravidade == grupo.gravidade {
+        grupo.rebaixado &= ach.rebaixado;
+    }
+    if ach.texto.chars().count() > grupo.texto.chars().count() {
+        grupo.texto = ach.texto.clone();
+    }
+    if ach.evidencia.chars().count() > grupo.evidencia.chars().count() {
+        grupo.evidencia = ach.evidencia.clone();
+    }
+    grupo.linha = match (grupo.linha, ach.linha) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (x, y) => x.or(y),
+    };
+    if !grupo.fontes.iter().any(|f| f == modelo) {
+        grupo.fontes.push(modelo.to_string());
+    }
+}
+
 /// F50.2: junta os achados de vários revisores (`(modelo, achados)` por revisor).
 ///
 /// No grupo fica a maior gravidade, o texto e a evidência mais longos, a menor linha e as
@@ -257,33 +285,12 @@ pub fn sintetizar(por_revisor: &[(String, Vec<Achado>)]) -> Vec<Achado> {
     let mut grupos: Vec<Achado> = Vec::new();
     for (modelo, achados) in por_revisor {
         for ach in achados {
-            match grupos.iter_mut().find(|g| mesmo_ponto(g, ach)) {
-                Some(g) => {
-                    if ach.gravidade > g.gravidade {
-                        g.gravidade = ach.gravidade;
-                        g.rebaixado = ach.rebaixado;
-                    } else if ach.gravidade == g.gravidade {
-                        g.rebaixado &= ach.rebaixado;
-                    }
-                    if ach.texto.chars().count() > g.texto.chars().count() {
-                        g.texto = ach.texto.clone();
-                    }
-                    if ach.evidencia.chars().count() > g.evidencia.chars().count() {
-                        g.evidencia = ach.evidencia.clone();
-                    }
-                    g.linha = match (g.linha, ach.linha) {
-                        (Some(x), Some(y)) => Some(x.min(y)),
-                        (x, y) => x.or(y),
-                    };
-                    if !g.fontes.contains(modelo) {
-                        g.fontes.push(modelo.clone());
-                    }
-                }
-                None => {
-                    let mut novo = ach.clone();
-                    novo.fontes = vec![modelo.clone()];
-                    grupos.push(novo);
-                }
+            if let Some(g) = grupos.iter_mut().find(|g| mesmo_ponto(g, ach)) {
+                fundir(g, ach, modelo);
+            } else {
+                let mut novo = ach.clone();
+                novo.fontes = vec![modelo.clone()];
+                grupos.push(novo);
             }
         }
     }
