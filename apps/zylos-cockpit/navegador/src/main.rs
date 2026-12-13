@@ -513,10 +513,17 @@ async fn jornadas(
     }
 
     // F56.17: abas principais pelo teclado (padrão de `tablist`): só uma no Tab, → e End
-    // trocam de aba e levam o foco junto.
+    // trocam de aba e levam o foco junto. Na tela larga a casca esconde as abas do cabeçalho
+    // (a navegação fica na lateral), então a jornada usa a barra de baixo, em largura de
+    // celular.
+    s.cdp(
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width": 400, "height": 800, "deviceScaleFactor": 1, "mobile": false}),
+    )
+    .await?;
     let abas = async {
         let estado = r#"
-            const abas = [...document.querySelectorAll('.header-tabs [role=tab]')];
+            const abas = [...document.querySelectorAll('.bottom-tabs-list [role=tab]')];
             const a = document.activeElement;
             return {
               n: abas.length,
@@ -524,8 +531,16 @@ async fn jornadas(
               foco: abas.indexOf(a),
               selecionada: abas.findIndex(b => b.getAttribute('aria-selected') === 'true'),
             };"#;
+        // Clicar a aba Chat monta a conversa, que leva o foco para a caixa de texto: o foco
+        // volta para a aba depois, como faria quem chega nela pelo Tab.
         s.script(
-            "const b = document.querySelector('.header-tabs [role=tab]'); b.click(); b.focus();",
+            "document.querySelector('.bottom-tabs-list [role=tab]').click();",
+            vec![],
+        )
+        .await?;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        s.script(
+            "document.querySelector('.bottom-tabs-list [role=tab][aria-selected=true]').focus();",
             vec![],
         )
         .await?;
@@ -555,7 +570,10 @@ async fn jornadas(
         }
         anyhow::Ok(())
     };
-    if let Err(e) = abas.await {
+    let resultado = abas.await;
+    s.cdp("Emulation.clearDeviceMetricsOverride", json!({}))
+        .await?;
+    if let Err(e) = resultado {
         erros.push(format!("abas pelo teclado: {e}"));
     }
 
