@@ -16309,6 +16309,7 @@ dependencies = [
  "fontcull",
  "fontcull-skrifa",
  "image",
+ "regex",
  "reqwest 0.12.28",
  "rustc-demangle",
  "serde",
