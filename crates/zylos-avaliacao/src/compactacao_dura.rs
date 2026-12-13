@@ -5,7 +5,6 @@
 //! "sem". Aqui ficam só as contas; o exemplo `21_compactacao_dura` roda o agente.
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 /// Sem 0/O/1/I, para o modelo não confundir letras com números.
@@ -28,12 +27,8 @@ pub struct Rodada {
     pub perguntas: u32,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Ponta {
-    Sem,
-    Com,
-}
+/// As pontas e o hash do plano são os da receita de A/B (57.13).
+pub use crate::receita_ab::{hash_plano, Ponta};
 
 /// Placar de uma ponta: só contam rodadas que compactaram (sem compactação a rodada não
 /// testa nada); `invalidas` conta as outras.
@@ -192,11 +187,6 @@ pub fn decidir(rodadas: &[Rodada]) -> Decisao {
     } else {
         Decisao::NaoLiga { motivo }
     }
-}
-
-/// sha256 (hex minúsculo) do plano gravado antes de rodar; vai em cada linha de resultado.
-pub fn hash_plano(texto: &str) -> String {
-    format!("{:x}", Sha256::digest(texto.as_bytes()))
 }
 
 #[cfg(test)]

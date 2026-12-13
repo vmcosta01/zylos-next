@@ -9,13 +9,12 @@
 //!
 //! Sem `ZYLOS_BOT`, um roteiro faz o papel do modelo e o CI confere o caminho (a compactação
 //! acontece e tira o arquivo da conversa). Com `ZYLOS_BOT` (modelo real),
-//! `ZYLOS_COMPACTACAO_TAREFAS` (padrão 12) tarefas por ponta, `ZYLOS_COMPACTACAO_PARALELO`
-//! (padrão 4) ao mesmo tempo; cada rodada vira uma linha em `ZYLOS_COMPACTACAO_SAIDA` (padrão
+//! `ZYLOS_COMPACTACAO_TAREFAS` (padrão 12) tarefas por ponta, intercaladas em ordem sorteada
+//! por `ZYLOS_COMPACTACAO_SEMENTE` (padrão 57), uma por vez; cada rodada vira uma linha em `ZYLOS_COMPACTACAO_SAIDA` (padrão
 //! `target/compactacao-dura.jsonl`) e no fim sai o placar e a decisão: liga ou não liga.
 
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -25,6 +24,7 @@ use zylos_avaliacao::compactacao_dura::{
     corrigir, decidir, gerar, hash_plano, perguntas, placar, texto_arquivo, Decisao, Ponta,
     Registro, Rodada,
 };
+use zylos_avaliacao::receita_ab::{ordem, RegistroInicio};
 use zylos_exemplos::{agente, cerebro, modelo_real, CerebroRoteiro, Volta};
 use zylos_ferramentas::{
     Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Registro as Reg, Saida,
@@ -129,16 +129,33 @@ fn conversa_no_meio() -> Vec<Mensagem> {
     ]
 }
 
-/// Liga ou desliga a mudança pelas chaves que o agente lê.
-fn ponta(p: Ponta) {
-    let chaves = std::env::var("ZYLOS_COMPACTACAO_CHAVES")
-        .unwrap_or_else(|_| "ZYLOS_DOBRAS,ZYLOS_GRAFO_TRABALHO".into());
-    for k in chaves.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+/// As chaves que ligam a mudança (`ZYLOS_COMPACTACAO_CHAVES`).
+fn chaves() -> Vec<String> {
+    std::env::var("ZYLOS_COMPACTACAO_CHAVES")
+        .unwrap_or_else(|_| "ZYLOS_DOBRAS,ZYLOS_GRAFO_TRABALHO".into())
+        .split(',')
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+        .map(String::from)
+        .collect()
+}
+
+/// Liga ou desliga a mudança pelas chaves que o agente lê e devolve o registro de início,
+/// já conferido (57.13: a ponta vale pelo que estava no ambiente, não pelo que se pediu).
+fn ponta(p: Ponta) -> RegistroInicio {
+    let chaves = chaves();
+    for k in &chaves {
         match p {
             Ponta::Com => std::env::remove_var(k),
             Ponta::Sem => std::env::set_var(k, "0"),
         }
     }
+    let nomes: Vec<&str> = chaves.iter().map(String::as_str).collect();
+    let inicio = RegistroInicio::agora(p, &nomes, &|k| std::env::var(k).ok());
+    if let Err(e) = inicio.confere() {
+        panic!("registro de início não bate: {e}");
+    }
+    inicio
 }
 
 fn pedido(tarefa: String, historico: Vec<Mensagem>) -> PedidoExecucao {
@@ -281,28 +298,21 @@ async fn main() {
     } else {
         1
     };
-    let paralelo = numero_env("ZYLOS_COMPACTACAO_PARALELO", 4).max(1);
+    let semente = numero_env("ZYLOS_COMPACTACAO_SEMENTE", 57) as u64;
     println!("plano {}", hash_plano(PLANO));
     let mut rodadas = Vec::new();
     let mut linhas = Vec::new();
-    for p in [Ponta::Sem, Ponta::Com] {
-        // As chaves são do processo: uma ponta inteira por vez, tarefas em paralelo dentro dela.
-        ponta(p);
-        let sem = Arc::new(tokio::sync::Semaphore::new(paralelo));
-        let mut js = tokio::task::JoinSet::new();
-        for t in 1..=tarefas as u64 {
-            let sem = sem.clone();
-            js.spawn(async move {
-                let _vez = sem.acquire_owned().await;
-                uma(t, p).await
-            });
-        }
-        while let Some(r) = js.join_next().await {
-            let (rodada, linha) = r.expect("tarefa");
-            println!("{linha}");
-            rodadas.push(rodada);
-            linhas.push(linha);
-        }
+    // 57.13: as pontas intercaladas em ordem sorteada pela semente, uma rodada por vez (as
+    // chaves são do processo, então duas rodadas ao mesmo tempo misturariam as pontas).
+    let ids: Vec<u64> = (1..=tarefas as u64).collect();
+    for (t, p) in ordem(semente, &ids) {
+        let inicio = ponta(p);
+        let (rodada, mut linha) = uma(t, p).await;
+        linha["inicio"] = json!(inicio);
+        linha["semente_ordem"] = json!(semente);
+        println!("{}", linha.to_string().chars().take(300).collect::<String>());
+        rodadas.push(rodada);
+        linhas.push(linha);
     }
     if let Some(dir) = std::path::Path::new(&saida).parent() {
         let _ = std::fs::create_dir_all(dir);

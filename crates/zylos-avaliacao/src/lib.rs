@@ -8,6 +8,7 @@ use zylos_agente::{Execucao, TipoPasso};
 
 pub mod compactacao_dura;
 pub mod nota_economia;
+pub mod receita_ab;
 
 /// Uma nota de 0.0 (ruim) a 1.0 (ótimo) com o valor medido e o porquê.
 pub struct Nota {

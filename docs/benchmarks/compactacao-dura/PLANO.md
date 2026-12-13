@@ -25,6 +25,11 @@ para 6% com ela, porque o resumo saiu sem as fontes.
 5. Duas pontas, com as mesmas tarefas: **sem** (as chaves da mudança valem `0`) e **com**
    (as chaves ficam no padrão). As chaves vêm de `ZYLOS_COMPACTACAO_CHAVES`; padrão
    `ZYLOS_DOBRAS,ZYLOS_GRAFO_TRABALHO` (56.4).
+6. Receita fixa (57.13): as rodadas das duas pontas são intercaladas, cada tarefa com as duas
+   pontas seguidas, em ordem sorteada pela semente `ZYLOS_COMPACTACAO_SEMENTE` (padrão 57),
+   uma rodada por vez. Antes de cada rodada grava-se o registro de início (ponta e valor de
+   cada chave); se as chaves não batem com a ponta, a rodada não roda. A semente e o registro
+   vão em cada linha.
 
 ## Nota
 
