@@ -330,8 +330,10 @@ pub async fn revisar(
 ) -> (DecisaoRevisao, RegistroRevisao) {
     let chave = pedido.chave();
     if let Some(reg) = estado.revisoes.get(&chave) {
-        let reg = reg.clone();
-        return (decidir_com_abertos(estado, &reg), reg);
+        let mut reg = reg.clone();
+        let decisao = decidir_com_abertos(estado, &reg);
+        reg.liberado = matches!(decisao, DecisaoRevisao::Liberado);
+        return (decisao, reg);
     }
 
     let (autor_parecer, auditor_parecer) = match revisor {

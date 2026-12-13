@@ -59,8 +59,10 @@ impl Fim {
     pub fn de_finish_reason(s: Option<&str>) -> Fim {
         match s {
             Some("stop") | Some("end_turn") => Fim::Completo,
-            Some("length") | Some("max_tokens") => Fim::Cortado,
-            _ => Fim::Desconhecido,
+            None => Fim::Desconhecido,
+            // length, max_tokens, content_filter, tool_calls ou um motivo novo: a resposta não
+            // terminou normalmente e não conta como revisão.
+            Some(_) => Fim::Cortado,
         }
     }
 }
@@ -122,7 +124,7 @@ fn fora_do_formato(texto: &str, erro: &str) -> Leitura {
 pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
     if fim == Fim::Cortado {
         return Leitura::NaoRevisado {
-            motivo: "resposta cortada no teto de tokens".into(),
+            motivo: "resposta cortada ou interrompida antes do fim".into(),
         };
     }
     if texto.trim().is_empty() {
@@ -364,8 +366,9 @@ mod testes {
         let j = r#"{"revisado":true,"achados":[]}"#;
         assert_eq!(
             motivo(ler_resposta(j, Fim::Cortado)),
-            "resposta cortada no teto de tokens"
+            "resposta cortada ou interrompida antes do fim"
         );
+        assert_eq!(Fim::de_finish_reason(Some("content_filter")), Fim::Cortado);
         assert_eq!(Fim::de_finish_reason(Some("length")), Fim::Cortado);
         assert_eq!(Fim::de_finish_reason(Some("max_tokens")), Fim::Cortado);
         assert_eq!(Fim::de_finish_reason(Some("stop")), Fim::Completo);

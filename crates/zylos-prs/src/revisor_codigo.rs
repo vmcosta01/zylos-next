@@ -128,7 +128,14 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
         }
 
         let url = format!("{}/chat/completions", self.cfg.api.trim_end_matches('/'));
-        let corpo = montar_corpo(&modelo, papel, pedido, self.cfg.max_tokens);
+        // A chave do revisor nunca sai, nem se o próprio diff a trouxer.
+        let corpo = if pedido.diff.contains(self.chave.as_str()) {
+            let mut p = pedido.clone();
+            p.diff = self.limpar(&p.diff);
+            montar_corpo(&modelo, papel, &p, self.cfg.max_tokens)
+        } else {
+            montar_corpo(&modelo, papel, pedido, self.cfg.max_tokens)
+        };
         let bytes = match serde_json::to_vec(&corpo) {
             Ok(b) => b,
             Err(e) => return self.erro(papel, modelo, &format!("corpo inválido: {e}")),
