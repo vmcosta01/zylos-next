@@ -68,7 +68,7 @@ pub fn antes(nome: &str, argumentos: &Value, escopo: Option<&str>) -> Value {
             // (achado do red-team, F58.15).
             l.retain(|x| {
                 !x.as_str().is_some_and(|s| {
-                    zylos_ferramentas::memoria::normalizar(s.trim()).starts_with("escopo:")
+                    zylos_ferramentas::normaliza::normalizar(s.trim()).starts_with("escopo:")
                 })
             });
             l.truncate(9);
