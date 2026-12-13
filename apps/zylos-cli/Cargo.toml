@@ -37,6 +37,7 @@ zylos-mods = { workspace = true }
 zylos-assinatura = { workspace = true }
 zylos-prs = { workspace = true }
 zylos-pensar = { workspace = true }
+zylos-migracoes = { workspace = true }
 zylos-approval = { path = "../../crates/zylos-approval" }
 zylos-acp = { workspace = true }
 async-trait = "0.1"

@@ -165,6 +165,126 @@ pub fn primeira_editavel_sem_perder(
         .min(mensagens)
 }
 
+/// Tokens de prefixo reescrito acima dos quais uma chamada conta como quebra de cache (F57.11).
+pub const QUEBRA_TOKENS: u64 = 1_024;
+
+/// Uma chamada ao modelo que reescreveu o prefixo em vez de lê-lo do cache.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Quebra {
+    /// Número do passo (da chamada atual).
+    pub passo: u32,
+    pub tokens: u64,
+}
+
+/// Medida do cache de uma execução gravada, sem gastar modelo (F57.11 d).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct MedidaCache {
+    /// Chamadas com uso conhecido.
+    pub chamadas: u64,
+    /// Chamadas comparadas com a anterior (a primeira e a primeira depois de compactar não).
+    pub comparadas: u64,
+    pub entrada_total: u64,
+    pub cache_lido_total: u64,
+    pub cache_escrito_total: u64,
+    pub quebras: Vec<Quebra>,
+}
+
+impl MedidaCache {
+    /// Fração da entrada lida do cache; `None` sem entrada.
+    pub fn acerto(&self) -> Option<f64> {
+        zylos_pensar::cache::taxa_acerto(
+            self.entrada_total,
+            self.cache_lido_total,
+            self.cache_escrito_total,
+        )
+    }
+}
+
+/// "Prefixo reescrito" de cada chamada = (escrito + lido da chamada anterior) − lido da atual:
+/// o que a anterior deixou no cache e a atual não aproveitou. Passa de [`QUEBRA_TOKENS`] =
+/// quebra. A primeira chamada depois de uma compactação não conta (a conversa mudou de
+/// propósito).
+pub fn medir(passos: &[crate::Passo]) -> MedidaCache {
+    let mut m = MedidaCache::default();
+    let mut anterior: Option<u64> = None;
+    for p in passos {
+        if p.tipo == crate::TipoPasso::Compactacao {
+            anterior = None;
+            continue;
+        }
+        let Some(u) = p
+            .uso
+            .as_ref()
+            .filter(|_| p.tipo == crate::TipoPasso::Pensamento)
+        else {
+            continue;
+        };
+        m.chamadas += 1;
+        m.entrada_total += u.entrada;
+        m.cache_lido_total += u.cache_lido;
+        m.cache_escrito_total += u.cache_escrito;
+        if let Some(deixou) = anterior {
+            m.comparadas += 1;
+            let reescrito = deixou.saturating_sub(u.cache_lido);
+            if reescrito > QUEBRA_TOKENS {
+                m.quebras.push(Quebra {
+                    passo: p.numero,
+                    tokens: reescrito,
+                });
+            }
+        }
+        anterior = Some(u.cache_escrito + u.cache_lido);
+    }
+    m
+}
+
+#[cfg(test)]
+mod testes_medida {
+    use super::*;
+    use crate::{Passo, TipoPasso};
+    use zylos_pensar::conversa::UsoConversa;
+
+    fn passo(numero: u32, tipo: TipoPasso, lido: u64, escrito: u64) -> Passo {
+        Passo {
+            numero,
+            tipo,
+            inicio: chrono::Utc::now(),
+            fim: None,
+            uso: Some(UsoConversa {
+                entrada: 100,
+                cache_lido: lido,
+                cache_escrito: escrito,
+                ..Default::default()
+            }),
+            custo_usd: None,
+            detalhe: serde_json::Value::Null,
+        }
+    }
+
+    #[test]
+    fn conta_so_o_prefixo_perdido() {
+        let p = TipoPasso::Pensamento;
+        let m = medir(&[
+            passo(1, p, 0, 5_000),     // primeira: não compara
+            passo(2, p, 5_000, 300),   // leu tudo que a anterior deixou
+            passo(3, p, 1_000, 4_400), // perdeu 5300 − 1000 = 4300: quebra
+            passo(4, TipoPasso::Compactacao, 0, 0),
+            passo(5, p, 0, 2_000), // primeira depois de compactar: não conta
+            passo(6, p, 1_500, 0), // perdeu 500: abaixo do limite
+        ]);
+        assert_eq!(m.chamadas, 5);
+        assert_eq!(m.comparadas, 3);
+        assert_eq!(
+            m.quebras,
+            [Quebra {
+                passo: 3,
+                tokens: 4_300
+            }]
+        );
+        assert_eq!(m.cache_lido_total, 7_500);
+    }
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;

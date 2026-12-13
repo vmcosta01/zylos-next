@@ -233,10 +233,56 @@ pub fn taxa_acerto(entrada: u64, cache_lido: u64, cache_escrito: u64) -> Option<
     Some(cache_lido as f64 / total as f64)
 }
 
+/// Pedaços de um texto que mudam de um início para outro e quebram o cache de prompt
+/// quando estão na parte fixa (sistema, lista de ferramentas): datas, horas, caminhos de
+/// pasta de usuário, UUIDs e números hexadecimais longos (F57.11). Devolve cada achado.
+pub fn valores_variaveis(texto: &str) -> Vec<String> {
+    static PADROES: std::sync::OnceLock<Vec<regex::Regex>> = std::sync::OnceLock::new();
+    let padroes = PADROES.get_or_init(|| {
+        [
+            r"\b\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?",
+            r"\b\d{1,2}/\d{1,2}/\d{4}\b",
+            r"\b\d{1,2}:\d{2}:\d{2}\b",
+            r"(?i)\b[a-z]:\\users\\[^\\\s]+",
+            r"(?:/home|/Users)/[A-Za-z0-9._-]+",
+            r"(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+            r"\b[0-9a-f]{24,}\b",
+        ]
+        .iter()
+        .filter_map(|p| regex::Regex::new(p).ok())
+        .collect()
+    });
+    padroes
+        .iter()
+        .flat_map(|r| r.find_iter(texto).map(|m| m.as_str().to_string()))
+        .collect()
+}
+
 #[cfg(test)]
 mod testes {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn acha_o_que_muda_entre_inicios() {
+        let achados = valores_variaveis(
+            "Hoje é 2026-12-12 14:03. Pasta C:\\Users\\ana\\proj e /home/bia/x; \
+             id 3f2b1c4d-1111-2222-3333-444455556666; sha 0123456789abcdef0123456789; às 10:11:12",
+        );
+        assert_eq!(
+            achados,
+            [
+                "2026-12-12 14:03",
+                "10:11:12",
+                "C:\\Users\\ana",
+                "/home/bia",
+                "3f2b1c4d-1111-2222-3333-444455556666",
+                "0123456789abcdef0123456789",
+            ]
+        );
+        // Versões, portas e números comuns não contam.
+        assert!(valores_variaveis("zylos 1.0.0, porta 3000, limite 4096, 12/2026").is_empty());
+    }
 
     fn corpo_exemplo(content: Value) -> Value {
         json!({

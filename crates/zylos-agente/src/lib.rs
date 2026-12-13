@@ -36,6 +36,7 @@ pub mod contaminacoes;
 pub mod contexto;
 pub mod coordenacao;
 pub mod cuidadoso;
+pub mod decisao_forma;
 pub mod dobras;
 pub mod duravel;
 pub mod economia;
@@ -2366,7 +2367,7 @@ impl Agente {
             // F25.2: resultados velhos menores e só as ferramentas que o modelo precisa ver.
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
             dobras::encurtar_reversivel(e);
-            economia::encurtar_resultados_antigos(&mut e.mensagens);
+            economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos);
             let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
@@ -4883,7 +4884,16 @@ impl Agente {
                 _ => String::new(),
             };
             // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
-            let marcador = arquivar_texto(e, &id, t, "poda");
+            let mut marcador = arquivar_texto(e, &id, t, "poda");
+            // F56.4: com dobras ligadas, o original também vira dobra (desdobrar devolve tudo).
+            if dobras::dobras_ligadas() {
+                if let Some(m) = e
+                    .dobras
+                    .guardar_resultado(&id, vec![Parte::texto(t.clone())])
+                {
+                    marcador = format!("{marcador} {m}");
+                }
+            }
             let total = t.chars().count();
             let comeco: String = t.chars().take(PODA_MANTEM).collect();
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[*i] {
@@ -5228,7 +5238,8 @@ impl Agente {
                     let mut inteiro: Vec<&str> = Vec::new();
                     for p in partes.iter() {
                         if let Parte::Texto { texto } = p {
-                            textos.push(texto.chars().take(4_000).collect());
+                            // Corta na linha inteira e avisa: o resumo literal copia este texto (57.7).
+                            textos.push(cortar_resumo(texto, 4_000));
                             inteiro.push(texto);
                         }
                     }
@@ -5237,7 +5248,16 @@ impl Agente {
                 _ => continue,
             };
             // F39.18: o texto inteiro fica no arquivo da execução, recuperável por faixa.
-            let marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            let mut marcador = arquivar_texto(e, &id, &inteiro, motivo);
+            // F56.4: com dobras ligadas, o original também vira dobra (o desdobrar devolve o
+            // texto inteiro e o marcador atravessa as próximas compactações).
+            if dobras::dobras_ligadas() {
+                if let Mensagem::ResultadoFerramenta { partes, .. } = &e.mensagens[i] {
+                    if let Some(m) = e.dobras.guardar_resultado(&id, partes.clone()) {
+                        marcador = format!("{marcador}\n{m}");
+                    }
+                }
+            }
             if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
                 *partes = vec![Parte::texto(format!("{COMPACTADO} {marcador}"))];
                 primeiro.get_or_insert(i);
@@ -5303,7 +5323,13 @@ impl Agente {
                     None => recusado = true,
                     Some(resumo) => {
                         if let Mensagem::ResultadoFerramenta { partes, .. } = &mut e.mensagens[i] {
-                            *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}"))];
+                            // O resumo entra no lugar do primeiro removido sem apagar o
+                            // marcador dele (arquivo e dobra), senão o original some da vista.
+                            let marcas = texto_de(partes)
+                                .strip_prefix(COMPACTADO)
+                                .map(|m| m.trim().to_string())
+                                .unwrap_or_default();
+                            *partes = vec![Parte::texto(format!("{RESUMIDO} {resumo}\n{marcas}"))];
                             resumiu = true;
                         }
                     }
@@ -5449,7 +5475,44 @@ async fn resumir(
     .ok()?;
     let t = r.texto();
     let teto = if literal { 4_000 } else { 2_000 };
-    (!t.trim().is_empty()).then(|| (t.trim().chars().take(teto).collect(), r.uso))
+    (!t.trim().is_empty()).then(|| (cortar_resumo(t.trim(), teto), r.uso))
+}
+
+/// Marca de resumo cortado no teto (o modelo não deve copiar o fim como se fosse inteiro).
+const RESUMO_CORTADO: &str = "[resumo cortado no limite: o texto inteiro está no arquivo abaixo]";
+
+/// Corta o resumo no teto sem partir linha no meio (régua 57.7: um valor saiu com 7 de 10
+/// letras e o modelo o copiou) e avisa o corte.
+fn cortar_resumo(t: &str, teto: usize) -> String {
+    if t.chars().count() <= teto {
+        return t.to_string();
+    }
+    let cabe: String = t.chars().take(teto).collect();
+    let fim = match cabe.rfind('\n') {
+        Some(i) if i >= cabe.len() / 2 => i,
+        _ => cabe.len(),
+    };
+    format!("{}\n{RESUMO_CORTADO}", cabe[..fim].trim_end())
+}
+
+#[cfg(test)]
+mod testes_cortar_resumo {
+    use super::*;
+
+    #[test]
+    fn corta_na_linha_inteira_e_avisa() {
+        let t: String = (0..200)
+            .map(|i| format!("registro r{i:03}: valor=W6VWYP5ABC\n"))
+            .collect();
+        let c = cortar_resumo(&t, 2_057);
+        assert!(c.ends_with(RESUMO_CORTADO), "{c}");
+        let antes = c.trim_end_matches(RESUMO_CORTADO).trim_end();
+        assert!(antes.ends_with("valor=W6VWYP5ABC"), "{antes}");
+        assert!(c.chars().count() <= 2_057 + RESUMO_CORTADO.len() + 1);
+        assert_eq!(cortar_resumo("curto", 2_000), "curto");
+        let sem_linhas = "x".repeat(3_000);
+        assert!(cortar_resumo(&sem_linhas, 2_000).starts_with(&"x".repeat(2_000)));
+    }
 }
 
 /// O resultado que o modelo vê depois de uma pessoa atender um pedido `humano.*`.

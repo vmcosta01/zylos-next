@@ -38,6 +38,7 @@ pub mod mitm;
 pub mod proxy_saida;
 pub mod recibo;
 pub mod saida;
+pub mod relatorio;
 pub mod schema;
 pub mod varredura;
 

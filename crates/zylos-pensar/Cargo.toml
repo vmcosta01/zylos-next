@@ -7,6 +7,7 @@ license.workspace = true
 description = "O zylos pensa sozinho: fichas de provedor, chaves do Hermes, duas linguas (OpenAI chat / Anthropic messages) e bots com personalidade."
 
 [dependencies]
+regex = "1"
 serde = { workspace = true }
 async-trait = "0.1"
 tracing = { workspace = true }

@@ -11,6 +11,7 @@ pub mod chaves;
 pub mod ciclo_local;
 pub mod conversa;
 pub mod descoberta;
+pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;
 pub mod linguas;

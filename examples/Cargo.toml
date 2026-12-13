@@ -15,6 +15,7 @@ zylos-ferramentas = { workspace = true }
 zylos-rag = { workspace = true }
 zylos-fluxos = { workspace = true }
 zylos-evolucao = { workspace = true }
+zylos-avaliacao = { path = "../crates/zylos-avaliacao" }
 serde = { workspace = true }
 zylos-gateway = { path = "../apps/zylos-gateway" }
 tokio = { workspace = true, features = ["full"] }
@@ -124,3 +125,7 @@ path = "20_busca_contexto.rs"
 [[example]]
 name = "21_busca_entre_saidas"
 path = "21_busca_entre_saidas.rs"
+
+[[example]]
+name = "21_compactacao_dura"
+path = "21_compactacao_dura.rs"

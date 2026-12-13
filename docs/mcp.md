@@ -90,6 +90,8 @@ curl -X POST http://127.0.0.1:3000/api/v1/tokens -H "Authorization: Bearer $JWT"
   -d '{"nome": "claude-code", "escopos": ["mcp:ferramentas", "mcp:bots"]}'
 ```
 
+**Atalho** (F57.1): `zylos-cli mcp inscrever <claude-code|claude-desktop|cursor|vscode|zed> [--bot X]` põe a entrada abaixo no arquivo do programa sem estragá-lo (grava de uma vez, guarda o original em `<arquivo>.zylos-<carimbo>.bak`, mantém comentários, BOM e CRLF e volta ao original se o resultado não conferir). `--desfazer` tira só a entrada do zylos; `--arquivo` aponta outro arquivo. O comando gravado é o caminho completo do `zylos-cli` em uso. O Codex (TOML) fica à mão.
+
 **Claude Code**
 
 ```bash

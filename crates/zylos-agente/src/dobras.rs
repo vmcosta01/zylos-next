@@ -49,6 +49,11 @@ pub struct Dobras {
     pub itens: Vec<Dobra>,
     #[serde(default)]
     pub proxima: u32,
+    /// Resultados que o modelo desdobrou (ids das chamadas): ficam inteiros até o fim da
+    /// execução; o encurtamento automático não volta a mexer neles, senão o texto
+    /// desdobrado encolhia de novo na volta seguinte (e virava d2, d3...).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub abertos: Vec<String>,
 }
 
 /// Tipo de no no grafo de trabalho.
@@ -103,6 +108,23 @@ pub fn marcador(chave: &str, resumo: &str) -> String {
         "[dobrado {}: {} | contexto.desdobrar chave={} devolve o texto exato]",
         chave, resumo, chave
     )
+}
+
+/// Aceita a chave como o modelo costuma escrever: "d3", "D3", "3", "[dobrado d3]",
+/// "dobrado d3: ..."; devolve "d3". Sem número, devolve o texto como veio.
+pub fn chave_normalizada(bruta: &str) -> String {
+    let t = bruta.trim().to_lowercase();
+    let depois = t
+        .strip_prefix("[dobrado ")
+        .or_else(|| t.strip_prefix("dobrado "))
+        .unwrap_or(&t);
+    let depois = depois.strip_prefix('d').unwrap_or(depois);
+    let num: String = depois.chars().take_while(char::is_ascii_digit).collect();
+    if num.is_empty() {
+        bruta.trim().to_string()
+    } else {
+        format!("d{num}")
+    }
 }
 
 /// O texto é um marcador de dobra (`[dobrado d<n>:` ou `[dobrado d<n>]`)? Uma saída de
@@ -295,10 +317,11 @@ impl Dobras {
 
     /// Restaura as mensagens originais de uma dobra.
     pub fn desdobrar(&mut self, msgs: &mut [Mensagem], chave: &str) -> Result<String, String> {
+        let chave = &chave_normalizada(chave);
         let pos = self
             .itens
             .iter()
-            .position(|d| d.chave == chave)
+            .position(|d| &d.chave == chave)
             .ok_or_else(|| {
                 let chaves: Vec<&str> = self
                     .itens
@@ -307,8 +330,8 @@ impl Dobras {
                     .map(|d| d.chave.as_str())
                     .collect();
                 format!(
-                    "chave desconhecida: {}. Chaves existentes: {:?}",
-                    chave, chaves
+                    "chave desconhecida: {chave}. Chaves desta execução: {chaves:?}. Dobra que veio de \
+                     outra execução (histórico) não tem o original aqui: peça o dado de novo."
                 )
             })?;
 
@@ -340,6 +363,9 @@ impl Dobras {
                                     *partes = original.partes.clone();
                                     achou = true;
                                     restauradas += 1;
+                                    if !self.abertos.contains(&original.id_chamada) {
+                                        self.abertos.push(original.id_chamada.clone());
+                                    }
                                     break;
                                 }
                             }
@@ -394,6 +420,40 @@ impl Dobras {
             resultado.push_str(&fora.join("\n---\n"));
         }
         Ok(resultado)
+    }
+
+    /// Guarda o original de um resultado que a compactação vai tirar da conversa e devolve o
+    /// marcador para pôr no lugar (o desdobrar devolve o texto inteiro). `None` se já há
+    /// dobras demais.
+    pub fn guardar_resultado(&mut self, id_chamada: &str, partes: Vec<Parte>) -> Option<String> {
+        if self.itens.len() >= MAX_DOBRAS {
+            return None;
+        }
+        self.proxima += 1;
+        let chave = format!("d{}", self.proxima);
+        self.abertos.retain(|a| a != id_chamada);
+        self.itens.push(Dobra {
+            chave: chave.clone(),
+            resumo: RESUMO_COMPACTADO.into(),
+            originais: vec![Original {
+                id_chamada: id_chamada.into(),
+                papel: Papel::Resultado,
+                partes,
+            }],
+        });
+        Some(marcador(&chave, RESUMO_COMPACTADO))
+    }
+
+    /// Conversa com todas as dobras abertas: para levar as mensagens desta execução como
+    /// histórico de outra (as dobras não vão junto, então os marcadores ficariam órfãos).
+    pub fn conversa_desdobrada(&self, msgs: &[Mensagem]) -> Vec<Mensagem> {
+        let mut copia = self.clone();
+        let mut saida = msgs.to_vec();
+        let chaves: Vec<String> = copia.itens.iter().rev().map(|d| d.chave.clone()).collect();
+        for c in chaves {
+            let _ = copia.desdobrar(&mut saida, &c);
+        }
+        saida
     }
 
     /// Retorna referencia para a dobra com a chave informada.
@@ -962,7 +1022,7 @@ pub fn definicoes(e: &crate::Execucao, tokens: usize) -> Vec<DefinicaoFerramenta
                 .into(),
             esquema: json!({
                 "type": "object",
-                "properties": {"chave": {"type": "string", "pattern": "^d[0-9]+$"}},
+                "properties": {"chave": {"type": "string", "minLength": 1, "description": "A chave do marcador, por exemplo d1"}},
                 "required": ["chave"],
                 "additionalProperties": false
             }),
@@ -1024,6 +1084,16 @@ pub fn executar(e: &mut crate::Execucao, nome: &str, args: &Value) -> Result<Str
 /// Resumo das dobras que a economia (F25.2) faz sozinha nos resultados antigos.
 pub const RESUMO_ENCURTADO: &str = "resultado antigo encurtado";
 
+/// Resumo das dobras que a compactação cria.
+pub const RESUMO_COMPACTADO: &str = "resultado tirado na compactação";
+
+/// Algum texto do resultado já traz um marcador de dobra (inteiro ou no fim)?
+fn tem_marcador(partes: &[Parte]) -> bool {
+    partes
+        .iter()
+        .any(|p| matches!(p, Parte::Texto { texto } if texto.contains("[dobrado d")))
+}
+
 /// F56.4 + F25.2: encurta os resultados antigos como a economia, mas guarda o texto
 /// inteiro numa dobra e põe o marcador no fim, para o modelo pedir `contexto.desdobrar`
 /// em vez de reler a fonte (o que a trava de F56.16 contava como volta sem fato novo).
@@ -1043,6 +1113,11 @@ pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
         else {
             continue;
         };
+        // Desdobrado pelo modelo fica inteiro; o que já tem marcador (compactação) não dobra
+        // de novo, senão o "original" da dobra nova seria o resumo.
+        if e.dobras.abertos.contains(id_chamada) || tem_marcador(partes) {
+            continue;
+        }
         let curtos: Vec<Option<String>> = partes
             .iter()
             .map(|p| match p {
@@ -1187,6 +1262,105 @@ mod testes_laco {
         assert!(matches!(&e.mensagens[e.mensagens.len() - 5],
             Mensagem::ResultadoFerramenta { partes, .. }
                 if matches!(&partes[0], Parte::Texto { texto } if *texto == grande)));
+    }
+
+    /// Achado da régua 57.7: o texto desdobrado encolhia de novo na volta seguinte (virava
+    /// d2) e o modelo nunca o via inteiro.
+    #[test]
+    fn desdobrado_fica_inteiro_nas_voltas_seguintes() {
+        let mut e = execucao(100_000);
+        let grande: String = (0..300)
+            .map(|i| format!("registro r{i:03}: valor=V{i:03}\n"))
+            .collect();
+        let volta = |e: &mut Execucao, i: usize| {
+            e.mensagens.push(Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![],
+            });
+            e.mensagens.push(Mensagem::ResultadoFerramenta {
+                id_chamada: format!("c{i}"),
+                partes: vec![Parte::texto(if i == 0 {
+                    grande.clone()
+                } else {
+                    "ok".into()
+                })],
+                erro: false,
+            });
+        };
+        for i in 0..3 {
+            volta(&mut e, i);
+        }
+        assert_eq!(encurtar_reversivel(&mut e), 1);
+        executar(&mut e, DESDOBRAR, &json!({"chave": "[dobrado d1]"})).unwrap();
+        for i in 3..6 {
+            volta(&mut e, i);
+            encurtar_reversivel(&mut e);
+            crate::economia::encurtar_resultados_antigos_exceto(
+                &mut e.mensagens,
+                &e.dobras.abertos,
+            );
+        }
+        let texto = e
+            .mensagens
+            .iter()
+            .find_map(|m| match m {
+                Mensagem::ResultadoFerramenta {
+                    id_chamada, partes, ..
+                } if id_chamada == "c0" => match &partes[0] {
+                    Parte::Texto { texto } => Some(texto.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("resultado c0");
+        assert_eq!(texto, grande, "o desdobrado tem os 300 registros");
+        assert!(
+            e.dobras.vazio(),
+            "nenhuma dobra nova sobre ele: {:?}",
+            e.dobras.itens
+        );
+    }
+
+    #[test]
+    fn chave_no_jeito_do_modelo() {
+        for bruta in [
+            "d7",
+            "D7",
+            " d7 ",
+            "7",
+            "[dobrado d7]",
+            "[dobrado d7: x | y]",
+            "dobrado d7",
+        ] {
+            assert_eq!(chave_normalizada(bruta), "d7", "{bruta}");
+        }
+        assert_eq!(chave_normalizada("xyz"), "xyz");
+    }
+
+    #[test]
+    fn conversa_desdobrada_leva_os_originais_para_outra_execucao() {
+        let mut e = execucao(100_000);
+        let grande = "x".repeat(5_000);
+        for i in 0..3 {
+            e.mensagens.push(Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![],
+            });
+            e.mensagens.push(Mensagem::ResultadoFerramenta {
+                id_chamada: format!("c{i}"),
+                partes: vec![Parte::texto(grande.clone())],
+                erro: false,
+            });
+        }
+        assert_eq!(encurtar_reversivel(&mut e), 1);
+        let historico = e.dobras.conversa_desdobrada(&e.mensagens);
+        assert!(historico.iter().all(|m| !matches!(m,
+            Mensagem::ResultadoFerramenta { partes, .. }
+                if matches!(&partes[0], Parte::Texto { texto } if texto.contains("[dobrado d")))));
+        assert_eq!(e.dobras.itens.len(), 1, "a execução original não muda");
+        let mut outra = execucao(100_000);
+        let erro = executar(&mut outra, DESDOBRAR, &json!({"chave": "d1"})).unwrap_err();
+        assert!(erro.contains("outra execução"), "{erro}");
     }
 
     #[test]

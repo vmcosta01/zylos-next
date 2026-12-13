@@ -3126,6 +3126,10 @@ pub fn banco_do_ambiente() -> Option<Arc<Banco>> {
         Ok(v) => std::path::PathBuf::from(v),
         Err(_) => zylos_pensar::casa_zylos(&crate::bots_api::ambiente).join("execucoes.db"),
     };
+    // F57.2: só o doutor conserta; aqui só avisa.
+    if let Some(aviso) = zylos_migracoes::saude::aviso(&caminho) {
+        tracing::warn!("{aviso}");
+    }
     match Banco::abrir(&caminho) {
         Ok(b) => {
             if let Err(e) = b.limpar(30) {

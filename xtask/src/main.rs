@@ -5,6 +5,7 @@
 
 mod aneis;
 mod capturas;
+mod casos;
 mod deriva;
 mod docs;
 mod icones;
@@ -71,6 +72,12 @@ cargo xtask <comando>
       Confere o bloco «o que o Victor precisa olhar» no corpo do PR (F58.3) contra os
       arquivos mudados desde REF.
 
+  casos [--desde <ref>] [--json]
+      Os casos ao vivo (examples/NN_*) tocados pelo diff desde <ref> (padrão origin/master),
+      pelos crates que cada um usa e as dependências deles (F57.16).
+      `casos --normalizar <arquivo>` mostra a saída com data, hora, PID, caminho e id
+      trocados por marcas (`<sid:1>` pela ordem).
+
   ajuda
       Mostra esta lista.
 ";
@@ -122,6 +129,7 @@ fn main() -> Result<()> {
         "links" => docs::rodar_links(args),
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
+        "casos" => casos::rodar(args),
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
