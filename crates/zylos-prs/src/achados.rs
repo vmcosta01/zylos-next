@@ -308,7 +308,7 @@ pub fn impede(achados: &[Achado]) -> bool {
     achados.iter().any(|a| a.gravidade >= Gravidade::Maior)
 }
 
-/// Linha curta para aviso: "[bloqueador] src/a.rs:12 — texto (evidência: ...)".
+/// Linha curta para aviso: "\[bloqueador\] src/a.rs:12 — texto (evidência: ...)".
 pub fn resumo(a: &Achado) -> String {
     let local = match (&a.arquivo, a.linha) {
         (Some(arq), Some(l)) => format!("{arq}:{l}"),
