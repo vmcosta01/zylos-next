@@ -233,6 +233,24 @@ async fn chamar(
     valores: &serde_json::Map<String, serde_json::Value>,
 ) -> anyhow::Result<(u16, String)> {
     let (metodo, url, cabecalhos, corpo) = preencher(c, valores).map_err(anyhow::Error::msg)?;
+    // Leva dados para fora (valores preenchidos e credenciais): recibo antes de enviar. A
+    // pessoa pediu esta chamada pelo próprio comando (`--verificar` ou `--aprovar`).
+    {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        let mut dados = url.clone().into_bytes();
+        if let Some(c) = &corpo {
+            dados.push(b'\n');
+            dados.extend_from_slice(c.as_bytes());
+        }
+        recibo::registrar(
+            &Destino::de_url(TipoDestino::Conector, &url),
+            &dados,
+            Consentimento::Aprovacao {
+                id: format!("zylos rotina conector {}", c.nome),
+            },
+        )
+        .map_err(|b| anyhow::anyhow!("saída bloqueada antes do envio: {b:?}"))?;
+    }
     let cliente = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(std::time::Duration::from_secs(30))

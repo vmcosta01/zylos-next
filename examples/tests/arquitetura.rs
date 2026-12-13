@@ -75,7 +75,13 @@ fn pacotes_do_workspace() -> BTreeMap<String, Pacote> {
     let raiz = raiz();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let saida = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--no-deps", "--offline"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
         .current_dir(&raiz)
         .output()
         .expect("rodar cargo metadata");
@@ -158,13 +164,15 @@ fn dependencia_proibida_falha_citando_a_regra() {
         .push("zylos-gateway".into());
     let v = violacoes(&regras, &pacotes);
     assert!(
-        v.iter().any(|l| l.starts_with("zylos-sandbox depende de zylos-agente")
-            && l.contains("guarda-nao-depende-do-cerebro")),
+        v.iter()
+            .any(|l| l.starts_with("zylos-sandbox depende de zylos-agente")
+                && l.contains("guarda-nao-depende-do-cerebro")),
         "{v:#?}"
     );
     assert!(
-        v.iter().any(|l| l.starts_with("zylos-rag depende de zylos-gateway")
-            && l.contains("biblioteca-nao-depende-de-app")),
+        v.iter()
+            .any(|l| l.starts_with("zylos-rag depende de zylos-gateway")
+                && l.contains("biblioteca-nao-depende-de-app")),
         "{v:#?}"
     );
     assert_eq!(v.len(), 2, "{v:#?}");
