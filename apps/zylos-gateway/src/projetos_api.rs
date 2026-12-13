@@ -17,6 +17,8 @@
 //! - `GET /api/v1/projetos/:nome/memoria`; `GET/PUT/DELETE .../memoria/:assunto`.
 //! - `POST /api/v1/projetos/:nome/presenca`: marca que a pessoa está olhando; se ela estava
 //!   fora, devolve o resumo dos avisos que esperaram.
+//! - `GET /api/v1/projetos/:nome/precisa-de-mim` (F44.11): três listas (resposta, decisão,
+//!   mudança), até 5 por lista, com a fonte de cada item; só lê, não envia nada.
 //! - `GET /api/v1/projetos/:nome/eventos`: SSE com o que muda no projeto (`mensagem`,
 //!   `cartao`, `conversa`, `aviso`, `memoria`).
 //!
@@ -94,6 +96,7 @@ pub fn rotas() -> Router<ExecucoesState> {
             get(get_assunto).put(put_assunto).delete(delete_assunto),
         )
         .route("/projetos/:nome/presenca", post(post_presenca))
+        .route("/projetos/:nome/precisa-de-mim", get(get_precisa_de_mim))
         .route("/projetos/:nome/eventos", get(get_eventos))
 }
 
@@ -1354,6 +1357,63 @@ async fn post_presenca(
         }
     }
     ok(json!({"estava_fora": estava_fora, "resumo": resumo}))
+}
+
+/// F44.11: o que precisa da pessoa em três listas (resposta, decisão, mudança), até 5 por
+/// lista, cada item com a fonte. Só lê: não envia nada nem esvazia a fila de avisos. Aviso
+/// de uma conversa que já não espera a pessoa (ela respondeu, a conversa seguiu) não aparece.
+async fn get_precisa_de_mim(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    use std::collections::BTreeSet;
+    use zylos_empresa::precisa_de_mim::{self, Item, Lista};
+    let loja = match loja_com(&st, &quem, &nome) {
+        Ok(l) => l,
+        Err(e) => return resposta_erro(e),
+    };
+    let cs = conversas(&st, &loja, &nome).await;
+    let esperando = |estado: &Value| {
+        *estado == json!(EstadoConversa::PrecisaDeVoce)
+            || *estado == json!(EstadoConversa::ProntaParaRevisao)
+    };
+    let feitos: BTreeSet<String> = cs
+        .iter()
+        .filter(|c| !esperando(&c["estado"]))
+        .filter_map(|c| c["id"].as_u64())
+        .map(|t| format!("conversa:{t}"))
+        .collect();
+    let link = |t: Option<u64>| match t {
+        Some(t) => format!("/projetos/{nome}/conversas/{t}"),
+        None => format!("/projetos/{nome}"),
+    };
+    let avisos = loja.avisos(&nome).pendentes;
+    // O que mudou não some quando a conversa segue: só as decisões são conferidas. Cartão
+    // aberto de uma conversa tem a chave dela, e o mais novo dos dois fica.
+    let mut itens: Vec<Item> = precisa_de_mim::de_avisos(&avisos, &link)
+        .into_iter()
+        .map(|mut i| {
+            if i.lista == Lista::Mudanca {
+                i.chave = format!("mudou:{}", i.chave);
+            }
+            i
+        })
+        .collect();
+    itens.extend(loja.cartoes(&nome).abertos(None).into_iter().map(|c| {
+        Item {
+            lista: Lista::Decisao,
+            chave: c
+                .tarefa
+                .map(|t| format!("conversa:{t}"))
+                .unwrap_or_else(|| format!("cartao:{}", c.id)),
+            titulo: c.pergunta.clone(),
+            fonte: format!("/projetos/{nome}/cartoes/{}", c.id),
+            em: c.criado_em.clone(),
+        }
+    }));
+    let r = precisa_de_mim::montar(&itens, &feitos);
+    ok(json!({"texto": precisa_de_mim::texto(&r), "listas": r}))
 }
 
 /// A pessoa está olhando este projeto agora? (usado por quem gera avisos).
