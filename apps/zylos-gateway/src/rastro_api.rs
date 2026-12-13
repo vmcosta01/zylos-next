@@ -2,6 +2,7 @@
 //!
 //! - `GET /api/v1/execucoes/:id/rastro` → spans da execução (convenções GenAI do OpenTelemetry)
 //! - `GET /api/v1/execucoes/:id/rastro/otlp` → o mesmo rastro no formato OTLP/HTTP JSON
+//! - `GET /api/v1/execucoes/:id/economia` → bytes produzidos e enviados por ferramenta (44.7)
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
 
 use std::collections::BTreeMap;
@@ -23,6 +24,7 @@ pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
         .route("/execucoes/:id/rastro", get(get_rastro))
         .route("/execucoes/:id/rastro/otlp", get(get_rastro_otlp))
+        .route("/execucoes/:id/economia", get(get_economia))
         .route("/execucoes/:id/trajetoria", get(get_trajetoria))
         .route("/custos", get(get_custos))
 }
@@ -72,6 +74,18 @@ async fn get_trajetoria(
         return nao_achou(&id);
     };
     Json(rastro::eventos(&e, &f)).into_response()
+}
+
+/// 44.7: economia por ferramenta e subagente.
+async fn get_economia(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(e) = copia(&st, &quem, &id) else {
+        return nao_achou(&id);
+    };
+    Json(zylos_agente::economia_ferramentas::relatorio(&e)).into_response()
 }
 
 async fn get_rastro_otlp(

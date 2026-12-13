@@ -12,11 +12,11 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`arquivos`](#arquivos) | 7 |
 | [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
-| [`contexto`](#contexto) | 2 |
+| [`contexto`](#contexto) | 3 |
 | [`design`](#design) | 1 |
 | [`documentos`](#documentos) | 2 |
 | [`git`](#git) | 5 |
-| [`github`](#github) | 3 |
+| [`github`](#github) | 2 |
 | [`grafico`](#grafico) | 1 |
 | [`http`](#http) | 2 |
 | [`humano`](#humano) | 4 |
@@ -41,7 +41,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `agente.a2a` | rede, sai (egress), pede aprovação | `contexto`, `minutos`, `tarefa`*, `tarefa_id`, `url`* | Delega uma tarefa a um agente remoto pelo protocolo A2A (Agent2Agent): lê o cartão do agente na URL, manda a tarefa e devolve a resposta. A tarefa sai desta máquina. Se o agente pedir mais informação, chame de novo com `tarefa_id`. |
-| `agente.delegar` | leitura | `destino`, `escopo`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma cópia própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim o trabalho passa por uma quarentena (sem merge, sem link, sem mexer em configuração de build) e você recebe a branch para juntar com git merge. Com `isolar`, `escopo` (lista de pastas) limita onde ele pode mexer; fora dela o trabalho é recusado. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
+| `agente.delegar` | leitura | `destino`, `herdar`, `isolar`, `max_passos`, `perfil`, `skill`, `tarefa`* | Passa uma parte do trabalho a um subagente, que começa com a conversa limpa (ou, com `herdar: true`, com um resumo do que esta execução já fez: o pedido original, o que você respondeu e as ferramentas que chamou) e devolve só o resultado final. Escreva a tarefa completa, com todo o contexto que ele precisa. Várias delegações na mesma resposta rodam em paralelo. `perfil` é o nome do bot ou do agente declarado que faz o papel (pesquisador, revisor...); sem ele, uma cópia de você mesmo. `skill` faz o subagente seguir uma skill (as marcadas [subagente]). `isolar: true` dá ao subagente uma worktree própria do repositório (pasta e branch só dele): use para dividir uma mudança grande entre vários subagentes sem conflito; no fim você recebe a branch para juntar com git merge. `destino = "acp:<agente>"` (ex.: acp:claude, acp:gemini, acp:hermes, acp:antigravity) entrega a tarefa, só leitura, a um agente ACP desta máquina. |
 
 ## arquivos
 
@@ -51,7 +51,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `arquivos.editar` | escrita local | `antigo`*, `caminho`*, `novo`*, `todas` | Troca um trecho exato de um arquivo por outro. O trecho precisa aparecer uma vez só, a não ser que todas = true. |
 | `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
 | `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |
-| `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes. |
+| `arquivos.ler` | leitura | `caminho`*, `inicio_linha`, `intencao`, `max_linhas` | Lê um arquivo de texto do espaço de trabalho. Use inicio_linha e max_linhas para arquivos grandes. |
 | `arquivos.listar` | leitura | `caminho`, `recursivo` | Lista arquivos e pastas do espaço de trabalho. |
 | `arquivos.procurar` | leitura | `caminho`, `padrao`*, `regex` | Procura um texto (ou expressão regular) nos arquivos do espaço de trabalho e devolve caminho:linha: conteúdo. |
 
@@ -66,9 +66,9 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `codigo.delegar_codex` | escrita local, sai (egress), pede aprovação | `caminho`, `minutos`, `modelo`, `permissoes`, `retomar`, `tarefa`* | Entrega uma tarefa de código ao Codex CLI instalado nesta máquina e devolve a resposta dele. Com permissão de edição, ele trabalha numa cópia (git worktree) do repositório e o resultado traz o diff com um id; nada muda na pasta real até `codigo.aplicar_delegacao` com esse id. Use `so_leitura` para perguntas sobre o código. `retomar` continua a sessão de uma delegação anterior. |
 | `codigo.diagnosticos` | leitura | `caminho`*, `espera_s` | Obtém erros e avisos do servidor de linguagem para um arquivo. |
 | `codigo.empacotar_contexto` | leitura | `arquivos_recentes`, `caminho`, `orcamento_tokens`, `pergunta`* | Pacote de contexto de código que cabe num orçamento de tokens: os símbolos mais relevantes para a pergunta, com corpo inteiro, só assinatura ou só referência quando não cabem; cada omissão traz um marcador para arquivos.ler. |
-| `codigo.executar` | escrita local | `codigo`*, `linguagem`*, `rede`, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. Com rede=true, o código alcança só os hosts de `[http] hosts` do bot, por um proxy local: as chaves de `[http] segredos` aparecem no ambiente como marcadores e viram a chave real só a caminho desses hosts (sandbox nativo do Linux, macOS ou Windows). Mande um User-Agent              próprio: alguns sites recusam o do urllib do Python. |
+| `codigo.executar` | escrita local | `codigo`*, `intencao`, `linguagem`*, `sessao`, `tempo_limite_s` | Executa código Python, JavaScript (Node) ou Bash isolado e sem rede. A pasta atual é o espaço de trabalho: leia e grave arquivos ali com caminhos relativos. Usa Docker ou Podman quando existem; senão o Python/Node instalados no computador dentro do sandbox do sistema (executor nativo, com pacotes como numpy); senão WebAssembly (Python só com a biblioteca padrão, JavaScript sem os módulos do Node, sem Bash). Devolve o executor usado, a saída, o código de saída e os arquivos criados. Com sessao, as variáveis (que dão para salvar) ficam entre chamadas da mesma sessão. |
 | `codigo.executar_wasm` | escrita local | `argumentos`, `argv`, `funcao`, `modulo`*, `tempo_limite_s` | Roda um módulo WebAssembly (.wasm) do espaço de trabalho, isolado e sem rede. Sem `funcao`, roda como programa WASI (argv opcional; o espaço é /work). Com `funcao`, chama a função exportada com argumentos numéricos e devolve o retorno. |
-| `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `linguagem`*, `rede`, `sessao`, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
+| `codigo.executar_wsl` | escrita externa, sai (egress) | `codigo`*, `intencao`, `linguagem`*, `sessao`, `tempo_limite_s` | Executa Python, Node ou Bash na distro WSL do zylos (Windows), com pacotes nativos (pip/npm instalados na distro), sem rede e sem acesso aos discos do Windows além do espaço de trabalho (/work). Use quando codigo.executar não tiver o que precisa. Pede aprovação: o isolamento é mais fraco que o de um contêiner. |
 | `codigo.impacto` | leitura | `caminho`, `desde`, `diff`, `limite`, `profundidade`, `simbolos` | Raio de impacto de uma mudança: quem chama o que mudou, direta ou indiretamente, com arquivo e linha. Passe uma fonte: 'simbolos' (nomes), 'diff' (texto de git diff) ou 'desde' (ref git, ex.: HEAD~1). |
 | `codigo.ligacoes` | leitura | `caminho`, `simbolo`*, `so_firmes` | Quem chama um símbolo e o que ele chama, com arquivo, linha e trecho de cada ligação. Aceita 'nome' ou 'Dono::nome'. Confiança alta/média é ligação firme; baixa é possível (nome repetido em vários lugares). |
 | `codigo.mapa` | leitura | `caminho`, `consulta`, `max` | Mapa do código: funções, tipos e classes de cada arquivo, com a linha. Use antes de ler arquivos para achar onde mexer. 'consulta' filtra pelo nome do símbolo. |
@@ -89,6 +89,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
+| `contexto.buscar` | leitura | `consulta`*, `pagina` | Busca por palavras em tudo o que as ferramentas devolveram nesta execução, inclusive saídas que já saíram da conversa (<<ccr:...>> e textos arquivados). Devolve até 5 trechos literais com a origem e as linhas; peça a página seguinte com pagina. Use antes de rodar de novo uma ferramenta só para reler o que ela já mostrou. |
 | `contexto.recuperar` | leitura | `ate`, `busca`, `chave`*, `de`, `max_linhas` | Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar. |
 | `contexto.recuperar_faixa` | leitura | `ate`, `chave`*, `de`, `termo` | Lê de volta, por chave, uma faixa de linhas (de, ate) ou as linhas com um termo, do conteúdo que a compactação tirou da conversa (aparece como [arquivado chave=...]). Limite de 4 pedidos e 12 mil caracteres por passo. |
 
@@ -121,7 +122,6 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `github.abrir_pr` | escrita externa, sai (egress) | `base`, `caminho`, `corpo`, `rascunho`, `titulo`* | Abre um pull request do ramo atual no repositório do 'origin' (GitHub). Envie o ramo antes com git.enviar. |
 | `github.comentar_pr` | escrita externa, sai (egress) | `caminho`, `comentarios`, `corpo`*, `numero` | Publica uma revisão no pull request do ramo atual (ou no número dado): um resumo e, se quiser, comentários em linhas do diff. |
-| `github.gh` | escrita externa, sai (egress) | `args`*, `caminho` | Roda a CLI gh do GitHub só no repositório da tarefa (o origin da pasta): api repos/<dono>/<repo>/..., issue, pr, run, workflow, release, label, repo view. Outro repositório, caminho absoluto ou ../ são recusados. |
 
 ## grafico
 

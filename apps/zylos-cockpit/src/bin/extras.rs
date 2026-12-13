@@ -27,6 +27,12 @@ fn panel_for(key: &str) -> AnyView {
         let id = id.to_string();
         return view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any();
     }
+    // 44.7: economia por ferramenta da execução, montada pela linha do tempo.
+    if let Some(id) = key.strip_prefix("economia:") {
+        let id = id.to_string();
+        return view! { <zylos_cockpit::components::economia::Economia execucao_id=id /> }
+            .into_any();
+    }
     match key {
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
         "chat-cartoes" => view! {

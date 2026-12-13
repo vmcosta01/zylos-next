@@ -116,3 +116,11 @@ path = "19_dobras_turnos.rs"
 [[example]]
 name = "20_proxy_saida"
 path = "20_proxy_saida.rs"
+
+[[example]]
+name = "20_busca_contexto"
+path = "20_busca_contexto.rs"
+
+[[example]]
+name = "21_busca_entre_saidas"
+path = "21_busca_entre_saidas.rs"

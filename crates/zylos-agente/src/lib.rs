@@ -19,6 +19,7 @@ pub mod arriscada;
 pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
+pub mod busca_contexto;
 pub mod cache_pedidos;
 pub mod cache_prefixo;
 pub mod capturas;
@@ -38,6 +39,7 @@ pub mod cuidadoso;
 pub mod dobras;
 pub mod duravel;
 pub mod economia;
+pub mod economia_ferramentas;
 pub mod efeitos;
 pub mod estimador;
 pub mod experiencia;
@@ -84,6 +86,7 @@ pub mod skills_uso;
 pub mod subagentes;
 pub mod tipos;
 pub mod trajetorias;
+pub mod trechos;
 pub mod verificador;
 pub mod worktree;
 
@@ -3796,6 +3799,17 @@ impl Agente {
                     .map(Saida::texto)
                     .map_err(ErroFerramenta::falhou);
                 prontos.insert(c.id.clone(), r);
+            } else if c.nome == zylos_ferramentas::CONTEXTO_BUSCAR && !prontos.contains_key(&c.id) {
+                // 44.1: busca em todas as saídas desta execução, inclusive as que saíram.
+                let r = self
+                    .ferramentas
+                    .validar(&c.nome, &c.argumentos)
+                    .and_then(|()| {
+                        busca_contexto::executar(e, &*self.deposito_ccr, &c.argumentos)
+                            .map(Saida::texto)
+                            .map_err(ErroFerramenta::falhou)
+                    });
+                prontos.insert(c.id.clone(), r);
             } else if c.nome == zylos_ferramentas::CONTEXTO_RECUPERAR_FAIXA
                 && !prontos.contains_key(&c.id)
             {
@@ -4071,6 +4085,8 @@ impl Agente {
                 }
                 Err(err) => (vec![Parte::texto(err.to_string())], true),
             };
+            // 44.7: o que a ferramenta produziu, antes de ganchos, depósito e corte.
+            let produzidos = economia_ferramentas::bytes_texto(&partes);
             if !erro {
                 self.registrar_arquivos(e, &c, gravacoes.remove(&c.id));
             }
@@ -4103,6 +4119,11 @@ impl Agente {
             // F39.41: a política da ferramenta decide compactar, cortar ou manter inteiro;
             // o teto duro vale sempre.
             let max = e.limites.max_caracteres_resultado;
+            // 44.2: a saída inteira, antes do depósito e do corte, para os trechos pela intenção.
+            let saida_inteira = (rodou
+                && trechos::usa_intencao(&c.nome, &c.argumentos)
+                && economia_ferramentas::bytes_texto(&partes) as usize > trechos::LIMIAR_INTENCAO)
+                .then(|| texto_de(&partes));
             let pol = self.retencao.para(&c.nome, max);
             let compactou = if pol.modo == retencao::Modo::Compactar
                 && self
@@ -4110,6 +4131,7 @@ impl Agente {
                     .perfil(zylos_ferramentas::CONTEXTO_RECUPERAR)
                     .is_some()
                 && c.nome != zylos_ferramentas::CONTEXTO_RECUPERAR
+                && c.nome != zylos_ferramentas::CONTEXTO_BUSCAR
             {
                 // F56.16: lista grande vai compactada mesmo abaixo do limite; inteira só por
                 // `contexto.recuperar`.
@@ -4123,6 +4145,15 @@ impl Agente {
                 Vec::new()
             };
             cortar_partes(&mut partes, corte_de(pol, max));
+            if let Some(t) = saida_inteira.and_then(|s| {
+                let intencao = c.argumentos["intencao"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| ultimo_pedido(e));
+                trechos::pela_intencao(&s, &intencao)
+            }) {
+                partes.push(Parte::texto(t));
+            }
             // F56.16: ids inventados e resultados de leitura (antes de cercas e recibos, que
             // mudam a cada chamada).
             if rodou && erro && reforcos::erro_de_id_inexistente(&texto_de(&partes)) {
@@ -4413,6 +4444,19 @@ impl Agente {
             if let Some(u) = uso_ajudante {
                 e.gasto.somar_uso(&u);
             }
+            // 44.7: quanto foi ao modelo, já com cercas, notas e recibo.
+            let bytes = economia_ferramentas::Bytes {
+                produzidos,
+                enviados: economia_ferramentas::bytes_texto(&partes),
+                usd_por_token: self.precificador.as_deref().and_then(|p| {
+                    economia_ferramentas::usd_por_token(
+                        p,
+                        self.cerebro.provedor(),
+                        self.cerebro.modelo(),
+                    )
+                }),
+            };
+            e.passos[i].detalhe["bytes"] = json!(bytes);
             e.fechar_passo(i);
             self.registrar_filhos(e, numero, filhos).await;
             e.mensagens.push(Mensagem::ResultadoFerramenta {
@@ -5596,6 +5640,18 @@ fn preencher_gancho(v: Value, chamada: &str, resposta: &str) -> Value {
         ),
         outro => outro,
     }
+}
+
+/// O texto do último pedido da pessoa (44.2: a intenção quando a ferramenta não diz).
+fn ultimo_pedido(e: &Execucao) -> String {
+    e.mensagens
+        .iter()
+        .rev()
+        .find_map(|m| match m {
+            Mensagem::Usuario { partes } => Some(texto_de(partes)),
+            _ => None,
+        })
+        .unwrap_or_else(|| e.tarefa.clone())
 }
 
 fn texto_de(partes: &[Parte]) -> String {

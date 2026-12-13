@@ -736,7 +736,9 @@ fn eco(texto: &str) -> RespostaConversa {
 /// grande) e, quando entra, o modelo é avisado uma vez.
 #[tokio::test]
 async fn programa_sob_demanda_so_aparece_quando_a_execucao_pede() {
-    let (r, _) = registro();
+    let (mut r, _) = registro();
+    // Abaixo do carregamento preguiçoso (F25.2), que esconderia a categoria `programa`.
+    r.remover_prefixo("notas.");
     let c = Arc::new(Vigia {
         falas: Mutex::new(vec![eco("pequeno"), eco(&"x".repeat(9_000)), texto("pronto")].into()),
         vistas: Mutex::new(vec![]),
@@ -755,7 +757,11 @@ async fn programa_sob_demanda_so_aparece_quando_a_execucao_pede() {
     };
     assert!(!tem(0), "antes de qualquer sinal, sem programa");
     assert!(!tem(1), "resultado pequeno não liga");
-    assert!(tem(2), "depois do resultado grande, o programa aparece");
+    assert!(
+        tem(2),
+        "depois do resultado grande, o programa aparece: {:?}",
+        vistas[2]
+    );
     let avisos = e
         .mensagens
         .iter()
@@ -768,7 +774,8 @@ async fn programa_sob_demanda_so_aparece_quando_a_execucao_pede() {
     assert_eq!(avisos, 1);
 
     // Sem o sob demanda, o programa aparece desde a primeira volta (o modo `sempre`).
-    let (r, _) = registro();
+    let (mut r, _) = registro();
+    r.remover_prefixo("notas.");
     let c = Arc::new(Vigia {
         falas: Mutex::new(vec![texto("pronto")].into()),
         vistas: Mutex::new(vec![]),

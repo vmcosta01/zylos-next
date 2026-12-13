@@ -217,7 +217,14 @@ enum Commands {
         action: ModelosAcao,
     },
     /// Diagnóstico desta máquina: executores de código e agentes de código externos
-    Doutor,
+    Doutor {
+        /// Bytes produzidos e enviados por ferramenta (44.7) de uma execução do banco local
+        #[arg(long, value_name = "EXECUCAO")]
+        economia: Option<String>,
+        /// Caminho alternativo para o banco de execuções
+        #[arg(long)]
+        banco: Option<std::path::PathBuf>,
+    },
     /// Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains,
     /// Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
     Acp {
@@ -356,7 +363,7 @@ fn precisa_gateway(c: &Commands) -> bool {
         c,
         Commands::Login
             | Commands::Logout
-            | Commands::Doutor
+            | Commands::Doutor { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
@@ -600,7 +607,9 @@ async fn main() -> Result<()> {
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
-        Commands::Doutor => doutor::doutor(cli.format == "json").await?,
+        Commands::Doutor { economia, banco } => {
+            doutor::doutor(cli.format == "json", economia.as_deref(), banco.as_deref()).await?
+        }
         Commands::Acp { bot } => acp::acp(&gateway_url, &bot).await?,
         Commands::Sandbox { action } => doutor::sandbox(action).await?,
         Commands::Execucao { acao } => execucao::rodar(acao, cli.format == "json")?,
@@ -618,7 +627,10 @@ mod testes_gateway {
     fn comandos_locais_nao_precisam_de_gateway() {
         assert!(!precisa_gateway(&Commands::Login));
         assert!(!precisa_gateway(&Commands::Logout));
-        assert!(!precisa_gateway(&Commands::Doutor));
+        assert!(!precisa_gateway(&Commands::Doutor {
+            economia: None,
+            banco: None
+        }));
         assert!(!precisa_gateway(&Commands::Sandbox {
             action: doutor::SandboxAcao::BaixarRuntimes
         }));

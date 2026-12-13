@@ -11,6 +11,7 @@ pub mod cartoes_chat;
 pub mod chat_panel;
 pub mod configuracao;
 pub mod documentos_panel;
+pub mod economia;
 pub mod employee_governance_panel;
 pub mod empresas_panel;
 pub mod evidence_ledger_panel;

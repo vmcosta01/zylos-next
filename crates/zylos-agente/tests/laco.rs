@@ -4640,6 +4640,75 @@ async fn lista_grande_volta_compacta_por_padrao() {
 }
 
 #[tokio::test]
+async fn saida_grande_traz_o_trecho_que_casa_com_o_pedido() {
+    // 44.2: a linha pedida, no meio de um log de 5.000 linhas, chega literal ao modelo.
+    let log: Vec<String> = (0..5_000)
+        .map(|i| match i {
+            2_600 => "ERRO conexao recusada em db_principal porta 5432".to_string(),
+            _ => format!("passo {i} terminou sem novidade"),
+        })
+        .collect();
+    let roteiro = vec![
+        chamadas(&[("1", "codigo.executar", json!({"n": 1}))]),
+        texto("pronto"),
+    ];
+    let a = Agente::novo(
+        Roteiro::com(roteiro),
+        com_fixa("codigo.executar", &log.join("\n")),
+    );
+    let e = a
+        .executar(
+            pedido("rode e diga por que a conexão com db_principal foi recusada"),
+            CancellationToken::new(),
+        )
+        .await;
+    let r = &resultados(&e)[0].1;
+    assert!(r.contains("Trechos literais"), "{r}");
+    assert!(r.contains("ERRO conexao recusada em db_principal"), "{r}");
+    assert!(r.contains("de 5000]"), "{r}");
+}
+
+#[tokio::test]
+async fn cada_chamada_grava_bytes_produzidos_e_enviados() {
+    // 44.7: a lista grande vai compactada; o relatório mostra quanto ficou de fora.
+    let itens: Vec<Value> = (0..40)
+        .map(|i| json!({"id": i, "nome": format!("item número {i} com um nome comprido")}))
+        .collect();
+    let lista = serde_json::to_string(&itens).unwrap();
+    let roteiro = vec![
+        chamadas(&[("1", "x.listar", json!({"n": 1}))]),
+        chamadas(&[("2", "x.listar", json!({"n": 2}))]),
+        texto("pronto"),
+    ];
+    let a = Agente::novo(Roteiro::com(roteiro), com_fixa("x.listar", &lista));
+    let e = a.executar(pedido("liste"), CancellationToken::new()).await;
+    let r = zylos_agente::economia_ferramentas::relatorio(&e);
+    assert_eq!(r.linhas.len(), 1);
+    let l = &r.linhas[0];
+    assert_eq!((l.chave.as_str(), l.chamadas), ("x.listar", 2));
+    assert_eq!(l.produzidos, 2 * lista.len() as u64);
+    let enviados: u64 = e
+        .mensagens
+        .iter()
+        .map(|m| match m {
+            Mensagem::ResultadoFerramenta { partes, .. } => {
+                zylos_agente::economia_ferramentas::bytes_texto(partes)
+            }
+            _ => 0,
+        })
+        .sum();
+    assert_eq!(l.enviados, enviados);
+    assert!(l.diferenca_tokens > 0);
+    assert_eq!(
+        r.total,
+        zylos_agente::economia_ferramentas::Linha {
+            chave: "total".into(),
+            ..l.clone()
+        }
+    );
+}
+
+#[tokio::test]
 async fn humano_assumiu_a_tela_o_agente_para_na_hora() {
     let mut p = pedido("clique no botão");
     p.bot = "teste-humano-assumiu".into();
