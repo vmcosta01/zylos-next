@@ -94,13 +94,13 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F41 Mods do zylos | 15 | 0 | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 17 | 0 | 🟡 | #205 (plano), #207 |
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 2 | 12 | 🟡 | #222 (plano), #280 |
-| F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 2 | 1 | 9 | 🟡 | #223 (plano), #281 |
+| F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 2 | 2 | 🟡 | #223 (plano), #281, #288 |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 0 | 0 | 10 | ⬜ | #233 (plano) |
 | F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 0 | 11 | ⬜ | #235, #237 (plano) |
 | F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 0 | 0 | 6 | ⬜ | #236 (plano) |
 | F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 0 | 0 | 18 | ⬜ | #238 (plano) |
-| F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | 0 | 12 | ⬜ | #239 (plano) |
+| F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | 2 | 10 | 🟡 | #239 (plano), #287 |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 0 | 7 | ⬜ | #240 (plano) |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 0 | 0 | 8 | ⬜ | #241 (plano) |
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
@@ -108,9 +108,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
 | F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 6 | 5 | 5 | 🟡 | #272 (plano), #278 |
-| F58 Confiança verificável (ideias do anneal do Google) | 15 | 2 | 7 | 6 | 🟡 | #277 (plano), #279, #284 |
+| F58 Confiança verificável (ideias do anneal do Google) | 15 | 3 | 10 | 2 | 🟡 | #277 (plano), #279, #284, #287 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **735** | **277** | **202** | **251** | | |
+| **Total** | **735** | **284** | **208** | **238** | | |
 
 ---
 
@@ -984,16 +984,16 @@ Aprovada pelo Victor em 2026-12-09 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 |---|---|---|---|---|---|
 | 44.1 | `contexto.buscar`: depósitos do CCR, textos podados (F39.18) e páginas lidas in… | 🟡 | #281 | contexto.buscar pronto e testado; rodada real: meta de −30% de tokens não atingida (ver log PR #281) | — |
 | 44.2 | Trecho literal pela intenção: saída > 16 KB mostra também 1-3 blocos inteiros q… | ✅ | #281 | trechos pela intenção em codigo.executar/_wsl e arquivos.ler; testes trechos (7) (ver log PR #281) | — |
-| 44.3 | Fatiamento por estrutura (amplia o 22.4): pedaços ≤ 4 KB, Markdown não cruza tí… | ⬜ | — | — | — |
-| 44.4 | Resumo de forma para JSON e log grandes (modo do CCR, é como se faz o F39.22):… | ⬜ | — | — | — |
+| 44.3 | Fatiamento por estrutura (amplia o 22.4): pedaços ≤ 4 KB, Markdown não cruza tí… | ✅ | #288 | ver log PR #288 | — |
+| 44.4 | Resumo de forma para JSON e log grandes (modo do CCR, é como se faz o F39.22):… | ✅ | #288 | ver log PR #288 | — |
 | 44.5 | Estado de 2 KB na compactação, sem modelo (detalha o C10): último pedido, erros… | ⬜ | — | — | — |
 | 44.6 | Lembrança empurrada: depois da compactação, cada pedido novo busca (44.1) no hi… | ⬜ | — | — | — |
 | 44.7 | Economia por ferramenta e subagente: bytes produzidos, bytes enviados, diferenç… | ✅ | #281 | economia por ferramenta/subagente, rota /economia, `doutor --economia` (ver log PR #281) | — |
-| 44.8 | Aposta perdida: se o modelo paginou uma saída compactada, a próxima leitura igu… | ⬜ | — | — | — |
-| 44.9 | Lint de escrita de skills no `zylos-skills`: regras invioláveis no topo, autoco… | ⬜ | — | — | — |
-| 44.10 | Formato fixo do conselho da 34.11: revisores com papéis fixos e citação exata,… | ⬜ | — | — | — |
-| 44.11 | Resumo "o que precisa de mim" em três listas (formato do 31.6 e da tela 43.11):… | ⬜ | — | — | — |
-| 44.12 | Portão anti-sorte nos laços de melhoria (F33, 34.18, F36, 43.14): fatia selada… | ⬜ | — | — | — |
+| 44.8 | Aposta perdida: se o modelo paginou uma saída compactada, a próxima leitura igu… | ✅ | #288 | ver log PR #288 | — |
+| 44.9 | Lint de escrita de skills no `zylos-skills`: regras invioláveis no topo, autoco… | ✅ | #288 | ver log PR #288 | — |
+| 44.10 | Formato fixo do conselho da 34.11: revisores com papéis fixos e citação exata,… | ✅ | #288 | ver log PR #288 | — |
+| 44.11 | Resumo "o que precisa de mim" em três listas (formato do 31.6 e da tela 43.11):… | ✅ | #288 | ver log PR #288 | — |
+| 44.12 | Portão anti-sorte nos laços de melhoria (F33, 34.18, F36, 43.14): fatia selada… | 🟡 | #288 | ver log PR #288 | — |
 
 ### F45 — Ideias do icm-architect: etapas com contrato e checagem que para o fluxo
 
@@ -1095,8 +1095,8 @@ Aprovada pelo Victor em 2026-12-10 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 50.1 | Gravidade em cada achado (Bloqueador/Maior/Detalhe) no veredito de `zylos-prs/s… | ⬜ | — | — | — |
-| 50.2 | Sintetizador: junta achados de vários revisores, tira repetidos, padroniza `cam… | ⬜ | — | — | — |
+| 50.1 | Gravidade em cada achado (Bloqueador/Maior/Detalhe) no veredito de `zylos-prs/s… | 🟡 | #287 | ver log PR #287 | — |
+| 50.2 | Sintetizador: junta achados de vários revisores, tira repetidos, padroniza `cam… | 🟡 | #287 | ver log PR #287 | — |
 | 50.3 | Triagem do autor por achado: consertar / contestar / escalar / recusar; gravida… | ⬜ | — | — | — |
 | 50.4 | Laço de revisão com parada: 2 rodadas limpas seguidas (sem Bloqueador/Maior pen… | ⬜ | — | — | — |
 | 50.5 | Lentes de revisão com instruções próprias (zoom out, compreensão com paráfrase … | ⬜ | — | — | — |
@@ -1257,11 +1257,11 @@ Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 58.6 | Anéis de confiança entre crates checados no CI: anel 0 = sandbox, approval, agen… | ✅ | #279 | ver log PR #279 | — |
 | 58.7 | Manifesto SHA-256 dos arquivos críticos (Cargo.lock, workflows, deny.toml, quare… | ✅ | #284 | ver log PR #284 | — |
 | 58.8 | Mutação das guardas no CI noturno, começando pelo classificador de risco (depois… | 🟡 | #284 | ver log PR #284 | — |
-| 58.9 | Revisão cega e evidência com identidade completa (amplia F50): revisor não receb… | ⬜ | — | — | — |
-| 58.10 | Bug em duas fases: fase 0 trava que fecha a falha + teste ("Mitiga #N"); fase 1 … | ⬜ | — | — | — |
-| 58.11 | Anti-eco quando bots escrevem specs, skills ou testes: ≥2 fontes além do código … | ⬜ | — | — | — |
+| 58.9 | Revisão cega e evidência com identidade completa (amplia F50): revisor não receb… | 🟡 | #287 | ver log PR #287 | — |
+| 58.10 | Bug em duas fases: fase 0 trava que fecha a falha + teste ("Mitiga #N"); fase 1 … | 🟡 | #287 | ver log PR #287 | — |
+| 58.11 | Anti-eco quando bots escrevem specs, skills ou testes: ≥2 fontes além do código … | 🟡 | #287 | ver log PR #287 | — |
 | 58.12 | Auditoria do unsafe: `#![forbid(unsafe_code)]` nos crates que não usam (hoje nen… | 🟡 | #284 | ver log PR #284 | — |
-| 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ⬜ | — | — | — |
+| 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ✅ | #287 | ver log PR #287 | — |
 | 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | ⬜ | — | — | — |
 | 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ⬜ | — | — | — |
 
@@ -3668,3 +3668,35 @@ Testes: xtask 39 + 7, zylos-egress 58, zylos-risco-comando (com `guardas_tests`)
 - ✅ Análise de código do google/anneal @514b6ef (verificador formal de Rust, repositório escrito em boa parte por agentes): 6 pacotes lidos pelo GLM-5.3 (GhostCLI, conversa nova cada), achados conferidos no master e66717e, revisão Opus 5.5 (6 correções: estimativas, 58.6 subiu para P0, plataformas).
 - ✅ 2026-12-12 19:05Z: Victor aprovou os 15 itens; F58 no fim do PLANO-100 e no TRACKRECORD (total 735, 284 ⬜). Só documentação.
 - ❌ Nenhum item implementado ainda (58.1 e 58.4 primeiro).
+
+### 2026-12-13 — F58 (P1) + F50 (base): revisão às cegas com achados, bug em duas fases, PR de bot que afrouxa teste (PR #287)
+
+Ordem: primeiro o que destrava os outros. 50.1 + 58.13 (formato dos achados) servem de base para 50.2, 58.9 e para o revisor real.
+
+| Item | Status | Evidência |
+|---|---|---|
+| 50.1 Gravidade por achado | 🟡 | `zylos_prs::achados`: detalhe / maior / bloqueador, com arquivo, linha e evidência; bloqueador sem arquivo ou sem evidência cai para maior (marcado "era bloqueador, sem prova"). Detalhe sozinho aprova; maior ou bloqueador reprova. Falta: uso real na fila do PC. |
+| 58.13 Resposta incompleta nunca libera | ✅ | `Fim::de_finish_reason` (stop/end_turn = completo; qualquer outro motivo = cortado) + `ler_resposta`: cortada, vazia, fora do formato ou `"revisado": false` vira `NaoRevisado`, que não conta como revisão. Teste `revisao_cortada_ou_vazia_nunca_libera`. |
+| 50.2 Sintetizador | 🟡 | `sintetizar`: junta por id (FNV-1a de arquivo + texto normalizado) ou pelo mesmo arquivo, com linhas a até 3 de distância e Jaccard ≥ 60%; fica a maior gravidade, as fontes somadas, e "rebaixado" só se nenhum revisor provou. |
+| 58.9 Achado aberto entre rodadas | 🟡 | `Estado.achados_abertos` por PR; um achado só fecha quando o revisor o põe em `resolvidos` e não o repete na mesma rodada; enquanto aberto, bloqueia. A chave da revisão passou a ser número:sha:base:merge-base. Revisão às cegas: o pedido não tem a defesa do autor. Testes: `achado_aberto_so_fecha_quando_o_revisor_diz_que_resolveu`, `resolvido_mas_repetido_na_mesma_rodada_continua_aberto`, `mesma_head_sobre_outra_base_e_outra_revisao`. |
+| Revisor real (39.9 / 39.10) | 🟡 | `zylos_prs::revisor_codigo` (API compatível com OpenAI, dois modelos diferentes, teto de 150 mil caracteres de diff vindo do `git diff merge-base..sha`, segredos e a própria chave mascarados, recibo de saída antes de enviar). Ligado no CLI e no gateway; só liga com `revisao_codigo` na configuração da fila. Falta: rodar de verdade no PC. |
+| 58.10 Bug em duas fases | 🟡 | `cargo xtask travas [--corpo ARQ]`: toda trava tem issue e teste; «Mitiga #N» exige trava e teste; «Corrige #N» exige que a trava saia e que haja teste da raiz; Mitiga e Corrige no mesmo número é erro. Passo no job `olhar` do CI. 7 testes. |
+| 58.11 PR de bot que afrouxa teste | 🟡 | `zylos_prs::eco`: conta asserts, testes, `#[ignore]` e `should_panic` por arquivo .rs do diff. PR de bot ou da trilha D que entraria por regra e afrouxa teste passa a pedir o sim, com o motivo. Teste `pr_de_bot_que_afrouxa_teste_pede_o_sim`. Falta: regra de duas fontes antes de ler o corpo, polaridade dupla. |
+
+Revisão por outro modelo (o código foi escrito pelo Claude; GPTAstra caiu duas vezes), em conversas novas da GhostCLI, com os achados conferidos no código:
+- GLM-5.3 (58.13 / 58.9 / revisor). Corrigidos: `finish_reason` desconhecido (length, content_filter) agora conta como cortado; a chave do revisor é mascarada também dentro do diff; registro reaproveitado recalcula `liberado`. Descartados: contagem de um teste (estava certa); `revisado` ausente vale como sim (decisão da especificação; a falta de `achados` já barra); PR com base que não é a principal (a fila já recusa antes, em `seguranca.rs`).
+- GPTAstra (58.10 / 58.11). Corrigidos: trocar `#[should_panic]` por um mais estrito não conta mais como afrouxamento; «Corrige o #5» (com artigo) agora conta. Descartados: adicionar `should_panic` nunca contou como afrouxamento; `# 12` com espaço (o formato da marca é fixo); arquivo não UTF-8 sem aviso (ninguém escreve marca nesses arquivos); reinício de estado por arquivo (o diff vem sempre do git).
+- Simplificador (GPTAstra): `fundir` separado de `sintetizar` e `parecidos` mais legível; o bloco que clonava sempre o pedido foi recusado.
+
+Testes: zylos-prs 188 + 3 + 1, xtask 46 + 7; clippy `-D warnings` em zylos-prs, xtask e zylos-cli limpo; `cargo check -p zylos-gateway` ok; manifesto ok (25); travas ok.
+
+### 2026-12-13 — F44 lote 2: 44.3, 44.4, 44.8, 44.9, 44.10, 44.11 e 44.12 (PR #288)
+
+- ✅ 44.4 resumo de forma na compactação (`zylos-agente/src/forma.rs`): logs com ≥200 linhas em que 5 moldes cobrem ≥80% viram moldes com contagem, linhas raras e extremos; JSON com ≥20 objetos de chaves iguais vira presença por chave, faixa numérica e contagem de valores. `contexto.buscar` não indexa a visão compactada quando o original está no depósito (corrigiu `vinte_perguntas`, que tinha caído para 10/20).
+- ✅ 44.3 fatiamento estrutural no `zylos-rag`: cerca de código inteira ou repetida/fechada em cada pedaço (cerca maior guarda cerca menor, CommonMark), linhas-pai em JSON e texto recuado, HTML vira texto, teto de 4 KB; testes `bloco_de_codigo_longo_*`, `json_longo_leva_as_linhas_pai`, `html_vira_texto_com_secoes`, `cerca_maior_guarda_cerca_menor_*`, `nunca_passa_do_teto_*`.
+- ✅ 44.8 aposta perdida: `contexto.recuperar` de uma chave marca a aposta; a mesma leitura volta inteira nesta execução (`leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao`).
+- ✅ 44.9 lint de escrita de skills (`zylos-skills/src/escrita.rs`): recusa sem autoconferência no fim e número sem rótulo de origem; avisa regras fora do topo, links fora de referências e diagnóstico sem causas fechadas. Ligado em `skills.propor`/`melhorar` (recusa, avisos na saída) e no proponente do laço de melhoria (descarta candidato com mais recusas que o atual). As 29 skills do repositório passam (eram 0 de 29); teste `nenhuma_skill_do_repositorio_e_recusada`.
+- 🟡 44.12 portão anti-sorte (`zylos-evolucao/src/anti_sorte.rs`): exigido = 0,02·(1+ln n), bootstrap P10 > 0, segundo conjunto confirma, vizinhos, custo ×1,5, ganho > 0,30 vai para auditoria, fatia selada que abre uma vez. Ruído puro: 0 aceites em 50 rodadas; efeito real +0,15 aceito em ≥9 de 10 sementes. Ligado em `portao::avaliar` (`Regras.anti_sorte`, fatia selada = casos separados, custo por rodada), mas **desligado por padrão** (`ZYLOS_ANTI_SORTE=1` liga no gateway): ligado, recusa a melhoria que o aceite da F33 manda aceitar. Falta rodada real antes de ligar.
+- ✅ 44.10 formato fixo do conselho: `POST /api/v1/enxame/conselho/revisao`, papéis correção/segurança/simplicidade nunca no modelo do autor, 3 mudanças com citação literal (mínimo 8 caracteres e presente no texto), antes/depois/custo e "não fazer"; fora do formato, pede de novo uma vez com o motivo (`conselho_revisao_com_papeis_fixos_e_formato_conferido`).
+- ✅ 44.11 "o que precisa de mim": `GET /api/v1/projetos/:nome/precisa-de-mim`, três listas até 5, cada item com fonte, decisão já resolvida some, lista vazia diz "nada nas fontes conferidas", só lê (`precisa_de_mim_em_tres_listas_com_fonte`).
+- Revisão: simplificador (GPTAstra) só cosmético, recusado. Opus 5.5, rodada 1 (bibliotecas): aplicados índice do P10, recusa de nota não finita, cercas aninhadas e citação mínima; recusados viés do módulo (desprezível), Integral em todas as partes (resultado costuma ser um texto só), asserção já existente e `quem` vazio na fatia selada. Rodada 2 (ligações): 8 achados conferidos no código, nenhum bug real (lock solto antes de qualquer await; truncamento < 1 token por rodada; "feitos" inclui Trabalhando de propósito; nomes das regras batem; regra estrita `>` não trava o laço; `revisar` tenta no máximo 2 vezes por papel; prefixos de chave fixos).
