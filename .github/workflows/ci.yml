@@ -114,6 +114,8 @@ jobs:
           exigir=""
           case "$HEAD_REF" in zylos/*) exigir="--exigir" ;; esac
           cargo xtask olhar --corpo "$RUNNER_TEMP/corpo.md" --base FETCH_HEAD $exigir
+      - name: Conferir as travas do bug em duas fases (F58.10)
+        run: cargo xtask travas --corpo "$RUNNER_TEMP/corpo.md"
 
   rag-modelo:
     # F22: a busca com os modelos locais de verdade (multilingual-e5-large int8, 562 MB, e

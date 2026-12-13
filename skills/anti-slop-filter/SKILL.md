@@ -52,15 +52,15 @@ metadata:
 - Rejeitar sem motivo específico = agente não aprende
 - Anti-slop como sugestão (não gate) = slop entra
 
+## No zylos
+- **Onde o resultado mora:** qualquer entrega, antes do PR.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler anti-slop-filter` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. Checklist cobre os 7 princípios
 2. Procedimento de validação documentado
 3. Log de auditoria configurado
 4. Links para verification-loop/SANTA funcionam
 5. Teste de entrega boa (passa) e ruim (rejeita) executado
-
-## No zylos
-- **Onde o resultado mora:** qualquer entrega, antes do PR.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler anti-slop-filter` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

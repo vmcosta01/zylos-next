@@ -41,15 +41,15 @@ metadata:
 - Decisão sem alternativas rejeitadas = escolha não fundamentada
 - Arquitetura desatualizada = agente trabalha com contexto falso (violação #17)
 
+## No zylos
+- **Onde o resultado mora:** `ARCHITECTURE.md` (raiz) e `docs/ADR-*.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler architecture-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. Diagrama UML presente (se sistema complexo)
 2. Tech stack completo
 3. Tabela de decisões com alternativas
 4. Links cruzados funcionam
 5. Data de última revisão preenchida
-
-## No zylos
-- **Onde o resultado mora:** `ARCHITECTURE.md` (raiz) e `docs/ADR-*.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler architecture-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

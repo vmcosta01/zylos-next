@@ -115,7 +115,8 @@ const SISTEMA_PROPONENTE: &str = "Você melhora o texto de uma skill (instruçõ
 com frontmatter `name:` e `description:`). Responda SÓ com um JSON no formato \
 {\"candidatos\":[{\"texto\":\"<a skill inteira>\",\"motivo\":\"<uma linha>\"}]}. \
 Mantenha o frontmatter. Não inclua segredos, dados pessoais nem regras feitas para passar \
-num teste específico.";
+num teste específico. A última seção `##` é a autoconferência, e todo número como 72% ou 3x \
+leva o rótulo de origem na mesma linha (fonte:, medido, estimado, exemplo ou regra).";
 
 const SISTEMA_JUIZ: &str = "Você confere respostas. Responda só PASSA ou FALHA, sem mais nada.";
 
@@ -211,6 +212,8 @@ impl Proponente for ProponenteModelo {
         };
         let provedor = self.cerebro.provedor();
         let modelo = self.cerebro.modelo();
+        // F44.9: um candidato não pode escrever pior que o texto atual.
+        let bloqueios_atual = bloqueios_de_escrita(&atual);
         let mut vistos = BTreeSet::new();
         let mut saida = Vec::new();
         for (i, c) in bruto.candidatos.into_iter().enumerate() {
@@ -222,6 +225,7 @@ impl Proponente for ProponenteModelo {
                 || t.trim() == atual.trim()
                 || t.chars().count() > LIMITE_TEXTO
                 || tripwire_gabarito(&t, MARCADORES_VEREDITO).is_err()
+                || bloqueios_de_escrita(&t) > bloqueios_atual
             {
                 continue;
             }
@@ -250,6 +254,14 @@ impl Proponente for ProponenteModelo {
         }
         saida
     }
+}
+
+/// Quantos achados do lint de escrita (F44.9) recusariam o texto.
+fn bloqueios_de_escrita(texto: &str) -> usize {
+    zylos_skills::escrita::lint(texto)
+        .iter()
+        .filter(|a| a.bloqueia)
+        .count()
 }
 
 /// Linhas diferentes entre `a` e `b`, contando repetições (diferença de multiconjuntos).
@@ -498,6 +510,17 @@ mod testes {
         assert_eq!(textos, ["bom", "outro bom"]);
         // Os descartados também custaram: a chamada inteira fica com os aceitos.
         assert_eq!(v.iter().map(|c| c.tokens).sum::<u64>(), 140);
+    }
+
+    #[tokio::test]
+    async fn proponente_descarta_quem_escreve_pior_que_o_atual() {
+        let pior = format!("{SKILL}\nCorta 72% do erro.");
+        let rotulado = format!("{SKILL}\nCorta 72% do erro (exemplo).");
+        let conferida = format!("{SKILL}\n\n## Autoconferência\n- Cumprimentei?");
+        let corpo = json(&[&pior, &rotulado, &conferida]);
+        let v = prop(fila(&[&corpo]), 5).propor(1, &BTreeSet::new()).await;
+        let textos: Vec<_> = v.iter().map(|c| c.texto.as_str()).collect();
+        assert_eq!(textos, [rotulado.as_str(), conferida.as_str()]);
     }
 
     #[tokio::test]

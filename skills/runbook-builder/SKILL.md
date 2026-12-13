@@ -83,3 +83,11 @@ Pitfall: Create all six docs in parallel batches when finishing a phase — defe
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler runbook-builder` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Autoconferência
+1. O runbook segue os três níveis (Senior, Pleno, Júnior), mais Visão Geral e Referências Cruzadas.
+2. Todo passo tem entrada e saída explícitas.
+3. Há gates de decisão entre as fases críticas.
+4. O runbook aponta o playbook pai e o workflow SOAR correspondente, quando houver.
+5. Os comandos de build e teste foram rodados e os resultados reais estão no documento, sem marcadores.
+6. O índice `runbooks/README.md` foi atualizado na mesma sessão.

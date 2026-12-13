@@ -284,6 +284,12 @@ pub fn compactar(
         }
     }
 
+    // F44.4: contagens por molde, raras e extremos quando a saída tem forma repetitiva.
+    if let Some(forma) = crate::forma::resumo(texto) {
+        partes.push(String::new());
+        partes.push(forma);
+    }
+
     // Seção de erros/avisos.
     if !com_erro.is_empty() {
         partes.push(String::new());

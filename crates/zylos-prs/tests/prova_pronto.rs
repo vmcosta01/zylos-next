@@ -368,6 +368,7 @@ async fn dez_prs_dois_conflitos_um_quebrado() {
         carimbar_no_merge: true,
         simular: false,
         revisor: None,
+        revisao_codigo: None,
     };
 
     let mut estado = Estado::default();
@@ -555,6 +556,7 @@ impl zylos_prs::revisao::Revisor for RevisorFalso {
         let veredito = if pedido.numero == self.bloquear {
             zylos_prs::revisao::Veredito::Reprova {
                 pontos: vec!["bloqueado pelo revisor falso".into()],
+                achados: vec![],
             }
         } else {
             zylos_prs::revisao::Veredito::Aprova
@@ -564,6 +566,7 @@ impl zylos_prs::revisao::Revisor for RevisorFalso {
                 papel,
                 modelo: self.modelo(papel),
                 veredito,
+                resolvidos: vec![],
             },
             0.0,
         )
@@ -673,6 +676,7 @@ async fn revisor_bloqueia_e_libera() {
         carimbar_no_merge: false,
         simular: false,
         revisor: None,
+        revisao_codigo: None,
     };
 
     let mut estado = Estado::default();

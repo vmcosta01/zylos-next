@@ -99,6 +99,10 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             let agora = chrono::Utc::now().to_rfc3339();
             let (revisor, falha_revisor) =
                 zylos_prs::revisor::montar(c.fila.revisor.clone(), &|k| std::env::var(k).ok());
+            let (revisao_codigo, falha_revisao) =
+                zylos_prs::revisor_codigo::montar(c.fila.revisao_codigo.clone(), &|k| {
+                    std::env::var(k).ok()
+                });
             // O teste do lote é síncrono e longo: fora das threads do tokio.
             let mut r = tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(zylos_prs::rodar(
@@ -108,7 +112,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                         avisos: &SemAvisos,
                         investigador: &InvestigadorBasico,
                         revisor: revisor.as_ref(),
-                        revisao: None,
+                        revisao: revisao_codigo.as_deref(),
                     },
                     &mut estado,
                     &c.fila,
@@ -116,6 +120,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 ))
             });
             r.erros.extend(falha_revisor);
+            r.erros.extend(falha_revisao);
             estado.gravar(&estado_arq)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r)?);

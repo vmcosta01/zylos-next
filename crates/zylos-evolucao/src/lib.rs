@@ -45,6 +45,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod anti_sorte;
 mod arquivo;
 pub mod autonomia;
 pub mod cacador;

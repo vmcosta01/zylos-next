@@ -730,6 +730,33 @@ impl GitLocal {
     /// objetos. Sem conflito devolve texto vazio. Com conflito, devolve os blocos `<<<<<<<` …
     /// `>>>>>>>` (com 3 linhas de contexto) de até 8 arquivos, cada um sob `### <caminho>`,
     /// sem segredos e com no máximo 12000 caracteres.
+    /// Commit da base (master remoto), merge-base com o head do PR e o diff entre os dois
+    /// (cortado em `teto` caracteres, guardando o começo), para a revisão de código presa ao par
+    /// base × head (F58.9).
+    pub fn contexto_revisao(
+        &self,
+        pr: &Pr,
+        teto: usize,
+    ) -> Result<(String, String, String), ErroGit> {
+        self.buscar()?;
+        let principal = self.ref_remota(&self.principal);
+        let base = self.git(&["rev-parse", &principal])?.trim().to_string();
+        let mb = self
+            .git(&["merge-base", &base, &pr.sha])?
+            .trim()
+            .to_string();
+        let diff = self.git(&["diff", "--no-color", "--no-ext-diff", &mb, &pr.sha])?;
+        let diff = mascarar(&diff, &self.segredos);
+        let diff = if diff.chars().count() > teto {
+            let mut d: String = diff.chars().take(teto).collect();
+            d.push_str("\n[… diff cortado aqui; o resto não foi enviado]\n");
+            d
+        } else {
+            diff
+        };
+        Ok((base, mb, diff))
+    }
+
     pub fn trechos_conflito(&self, pr: &Pr) -> Result<String, ErroGit> {
         self.buscar()?;
         let principal = self.ref_remota(&self.principal);
@@ -1251,6 +1278,45 @@ mod testes_publicar {
         a.extend(args.iter().map(|s| s.to_string()));
         let refs: Vec<&str> = a.iter().map(|s| s.as_str()).collect();
         git_t(Path::new("."), &refs)
+    }
+
+    #[test]
+    fn contexto_da_revisao_traz_base_merge_base_e_diff_do_pr() {
+        let (_dir, _bare, trabalho, clone) = montar();
+        let (_, inicial) = git_t(&trabalho, &["rev-parse", "HEAD"]);
+        git_t(&trabalho, &["checkout", "-qb", "pr-1"]);
+        std::fs::write(trabalho.join("novo.txt"), "linha do PR\n").expect("escrever");
+        git_t(&trabalho, &["add", "--", "novo.txt"]);
+        git_t(&trabalho, &["commit", "-q", "-m", "pr"]);
+        let (_, head) = git_t(&trabalho, &["rev-parse", "HEAD"]);
+        git_t(&trabalho, &["push", "-q", "origin", "pr-1"]);
+        // O master anda depois: a base muda, o merge-base continua o commit inicial.
+        git_t(&trabalho, &["checkout", "-q", "master"]);
+        std::fs::write(trabalho.join("outro.txt"), "do master\n").expect("escrever");
+        git_t(&trabalho, &["add", "--", "outro.txt"]);
+        git_t(&trabalho, &["commit", "-q", "-m", "master anda"]);
+        let (_, base) = git_t(&trabalho, &["rev-parse", "HEAD"]);
+        git_t(&trabalho, &["push", "-q", "origin", "master"]);
+
+        let gl = GitLocal::novo(clone, vec![]);
+        let pr = Pr {
+            numero: 1,
+            titulo: "t".into(),
+            ramo: "pr-1".into(),
+            base: "master".into(),
+            sha: head.trim().into(),
+            autor: "zylos".into(),
+            rascunho: false,
+            de_fork: false,
+            criado_em: String::new(),
+        };
+        let (b, mb, diff) = gl.contexto_revisao(&pr, 10_000).expect("contexto");
+        assert_eq!(b, base.trim());
+        assert_eq!(mb, inicial.trim());
+        assert!(diff.contains("+linha do PR"), "{diff}");
+        assert!(!diff.contains("do master"), "o diff é só do PR: {diff}");
+        let (_, _, cortado) = gl.contexto_revisao(&pr, 20).expect("contexto");
+        assert!(cortado.contains("diff cortado aqui"));
     }
 
     #[test]
