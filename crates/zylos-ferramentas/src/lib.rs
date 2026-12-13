@@ -21,6 +21,7 @@ pub mod design;
 pub mod diff;
 pub mod embutidas;
 pub mod fundo;
+pub mod gh;
 pub mod grafo;
 pub mod http;
 pub mod idempotencia;

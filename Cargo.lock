@@ -16323,6 +16323,7 @@ dependencies = [
  "woff2-patched",
  "zylos-browser",
  "zylos-documentos",
+ "zylos-prs",
  "zylos-skills",
 ]
 
@@ -17382,12 +17383,24 @@ dependencies = [
 name = "zylos-egress"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "pem",
  "rand 0.8.8",
+ "rcgen",
  "regex",
+ "reqwest 0.12.28",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
  "tokio",
+ "tokio-rustls",
+ "tracing",
+ "webpki-root-certs",
 ]
 
 [[package]]
@@ -17463,12 +17476,14 @@ dependencies = [
  "tokio-util",
  "toml 0.8.23",
  "zylos-agente",
+ "zylos-egress",
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-fluxos",
  "zylos-gateway",
  "zylos-pensar",
  "zylos-rag",
+ "zylos-sandbox",
 ]
 
 [[package]]
@@ -17954,8 +17969,10 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "toml 0.8.23",
  "tracing",
  "zylos-egress",
+ "zylos-repo-armadilha",
 ]
 
 [[package]]
@@ -18027,6 +18044,8 @@ name = "zylos-repo-armadilha"
 version = "1.0.0"
 dependencies = [
  "tempfile",
+ "unicode-normalization",
+ "zylos-egress",
 ]
 
 [[package]]
@@ -18066,6 +18085,7 @@ dependencies = [
  "wasmtime",
  "wasmtime-wasi",
  "windows-sys 0.59.0",
+ "zylos-egress",
 ]
 
 [[package]]

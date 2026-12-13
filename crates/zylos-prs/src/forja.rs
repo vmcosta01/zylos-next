@@ -3,6 +3,7 @@
 //! que a REST não tem).
 
 use crate::modelo::{ArquivoMudado, Check, EstadoCheck, Pr, StatusArquivo};
+use crate::pedido::Evento;
 use crate::seguranca::mascarar;
 use async_trait::async_trait;
 use serde_json::{json, Value};
@@ -58,6 +59,15 @@ pub trait Forja: Send + Sync {
         _ponta: &str,
     ) -> Result<Option<Vec<String>>, ErroForja> {
         Ok(None)
+    }
+    /// 43.1: issues e comentários de issue/PR criados ou editados desde `desde` (RFC 3339),
+    /// do mais antigo ao mais novo.
+    async fn eventos_desde(&self, _desde: &str) -> Result<Vec<Evento>, ErroForja> {
+        Ok(Vec::new())
+    }
+    /// Corpos dos comentários de uma issue ou PR (para achar o marcador escondido da resposta).
+    async fn comentarios(&self, _numero: u64) -> Result<Vec<String>, ErroForja> {
+        Ok(Vec::new())
     }
 }
 
@@ -485,6 +495,92 @@ impl Forja for Github {
             .map(String::from)
             .ok_or_else(|| ErroForja::Resposta("ramo principal sem commit".into()))
     }
+
+    async fn eventos_desde(&self, desde: &str) -> Result<Vec<Evento>, ErroForja> {
+        let desde = desde.replace(':', "%3A").replace('+', "%2B");
+        let filtro = format!("sort=updated&direction=asc&per_page={POR_PAGINA}&since={desde}");
+        let issues = self.get(&format!("issues?state=all&{filtro}")).await?;
+        let comentarios = self.get(&format!("issues/comments?{filtro}")).await?;
+        let issues: Vec<Evento> = lista(&issues).iter().filter_map(evento_de_issue).collect();
+        let comentarios: Vec<Evento> = lista(&comentarios)
+            .iter()
+            .filter_map(evento_de_comentario)
+            .collect();
+        Ok(juntar_eventos(issues, comentarios))
+    }
+
+    async fn comentarios(&self, numero: u64) -> Result<Vec<String>, ErroForja> {
+        let v = self
+            .get(&format!("issues/{numero}/comments?per_page=100"))
+            .await?;
+        Ok(v.as_array()
+            .map(|l| {
+                l.iter()
+                    .map(|c| c["body"].as_str().unwrap_or("").to_string())
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+}
+
+/// Itens por página nas consultas de eventos.
+const POR_PAGINA: usize = 100;
+
+fn lista(v: &Value) -> Vec<Value> {
+    v.as_array().cloned().unwrap_or_default()
+}
+
+/// Junta as duas listas em ordem de atualização. Uma lista que veio cheia pode ter mais
+/// eventos depois do último dela: os da outra lista mais novos que esse ficam para a próxima
+/// consulta, senão `desde` passaria por cima dos que faltam.
+fn juntar_eventos(issues: Vec<Evento>, comentarios: Vec<Evento>) -> Vec<Evento> {
+    let corte = [&issues, &comentarios]
+        .into_iter()
+        .filter(|l| l.len() >= POR_PAGINA)
+        .filter_map(|l| l.last().map(|e| e.atualizado.clone()))
+        .min();
+    let mut eventos: Vec<Evento> = issues
+        .into_iter()
+        .chain(comentarios)
+        .filter(|e| corte.as_ref().is_none_or(|c| e.atualizado <= *c))
+        .collect();
+    eventos.sort_by(|a, b| a.atualizado.cmp(&b.atualizado));
+    eventos
+}
+
+/// Uma issue (ou PR) da lista `issues` como pedido possível (43.1).
+pub fn evento_de_issue(v: &Value) -> Option<Evento> {
+    let titulo = v["title"].as_str().unwrap_or("");
+    let corpo = v["body"].as_str().unwrap_or("");
+    evento(
+        v,
+        "issue",
+        v["number"].as_u64()?,
+        format!("{titulo}\n\n{corpo}"),
+    )
+}
+
+/// Um comentário de issue/PR como pedido possível (43.1); o número sai do fim de `issue_url`.
+pub fn evento_de_comentario(v: &Value) -> Option<Evento> {
+    let numero = v["issue_url"].as_str()?.rsplit('/').next()?.parse().ok()?;
+    evento(
+        v,
+        "comentario",
+        numero,
+        v["body"].as_str().unwrap_or("").to_string(),
+    )
+}
+
+fn evento(v: &Value, tipo: &str, numero: u64, corpo: String) -> Option<Evento> {
+    Some(Evento {
+        id: format!("{tipo}:{}", v["id"].as_u64()?),
+        numero,
+        autor: v["user"]["login"].as_str()?.to_string(),
+        robo: v["user"]["type"].as_str() == Some("Bot"),
+        corpo,
+        url: v["html_url"].as_str().unwrap_or("").to_string(),
+        atualizado: v["updated_at"].as_str().unwrap_or("").to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -564,5 +660,62 @@ mod tests {
             "master",
         );
         assert!(!format!("{g:?}").contains("segredo"));
+    }
+
+    #[test]
+    fn eventos_de_issue_e_de_comentario() {
+        let issue = json!({
+            "id": 100, "number": 10, "title": "Arrumar bug", "body": null,
+            "html_url": "https://github.com/d/r/issues/10",
+            "updated_at": "2026-12-13T10:00:00Z",
+            "user": {"login": "paulo", "type": "User"}
+        });
+        let e = evento_de_issue(&issue).unwrap();
+        assert_eq!(
+            (
+                e.id.as_str(),
+                e.numero,
+                e.autor.as_str(),
+                e.robo,
+                e.corpo.as_str()
+            ),
+            ("issue:100", 10, "paulo", false, "Arrumar bug\n\n")
+        );
+        let comentario = json!({
+            "id": 200, "body": "atualize as deps",
+            "html_url": "https://github.com/d/r/issues/5#issuecomment-200",
+            "updated_at": "2026-12-13T11:00:00Z",
+            "issue_url": "https://api.github.com/repos/d/r/issues/5",
+            "user": {"login": "renovate[bot]", "type": "Bot"}
+        });
+        let e = evento_de_comentario(&comentario).unwrap();
+        assert_eq!(
+            (e.id.as_str(), e.numero, e.robo, e.corpo.as_str()),
+            ("comentario:200", 5, true, "atualize as deps")
+        );
+        assert_eq!(evento_de_comentario(&json!({"id": 1, "body": "x"})), None);
+    }
+
+    #[test]
+    fn pagina_cheia_segura_os_eventos_mais_novos_da_outra_lista() {
+        let ev = |id: &str, hora: &str| Evento {
+            id: id.into(),
+            numero: 1,
+            autor: "a".into(),
+            robo: false,
+            corpo: String::new(),
+            url: String::new(),
+            atualizado: format!("2026-12-12T{hora}Z"),
+        };
+        let issues = vec![ev("issue:1", "10:00:00"), ev("issue:2", "12:00:00")];
+        let comentarios: Vec<Evento> = (0..POR_PAGINA)
+            .map(|i| ev(&format!("comentario:{i}"), "11:00:00"))
+            .collect();
+        let juntos = juntar_eventos(issues.clone(), comentarios);
+        assert_eq!(juntos.len(), POR_PAGINA + 1);
+        assert_eq!(juntos[0].id, "issue:1");
+        assert!(juntos.iter().all(|e| e.id != "issue:2"));
+        // Sem lista cheia, nada fica de fora.
+        assert_eq!(juntar_eventos(issues, vec![]).len(), 2);
     }
 }

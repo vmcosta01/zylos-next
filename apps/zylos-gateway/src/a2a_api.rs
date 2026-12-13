@@ -312,6 +312,7 @@ async fn enviar(
         };
     }
     let inicio = Inicio {
+        vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
         tarefa: texto,
         historico: Vec::new(),

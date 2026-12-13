@@ -983,6 +983,7 @@ impl zylos_agente::subagentes::Delegador for DelegadorGateway {
         let negar = pai.as_ref().map(|(_, _, n)| n.clone()).unwrap_or_default();
         let quem = pai.map(|(q, _, _)| q).unwrap_or_else(Identidade::local);
         let inicio = Inicio {
+            vaga: crate::cotas::Vaga::Pessoa,
             profundidade_evento: 0,
             tarefa: p.tarefa,
             historico: Vec::new(),
@@ -1536,6 +1537,8 @@ pub(crate) struct Inicio {
     pub(crate) escolha: zylos_agente::EscolhaModelo,
     /// Formato da resposta (F37.10) e condição de término (F37.8).
     pub(crate) fim: FimPedido,
+    /// Pessoa ou trabalho automático (43.7: a pessoa tem uma vaga a mais).
+    pub(crate) vaga: crate::cotas::Vaga,
 }
 
 /// O que a execução precisa entregar no fim: formato garantido (F37.10) e condição de
@@ -2024,6 +2027,7 @@ async fn montar(
         .com_politica_http(pronto.bot.agente.http.clone())
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.recibos.clone())
+        .com_contaminacoes(contaminacoes_do_processo(&pronto, &cofre))
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
         .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"))
@@ -2606,6 +2610,23 @@ pub(crate) type CerebrosDoBot = (
     Option<Arc<dyn zylos_agente::Cerebro>>,
 );
 
+/// F58.2: o que está afrouxado no processo para esta execução. A chave do modelo principal
+/// conta como fora do cofre quando o provedor pede chave e o cofre do tenant não tem.
+fn contaminacoes_do_processo(
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+) -> zylos_agente::contaminacoes::Ambiente {
+    let no_cofre = pronto
+        .provedor
+        .nome_chave
+        .as_deref()
+        .is_none_or(|k| cofre.get(k).is_some_and(|v| !v.trim().is_empty()));
+    zylos_agente::contaminacoes::Ambiente {
+        chave_fora_do_cofre: !no_cofre,
+        ..zylos_agente::contaminacoes::Ambiente::do_processo(&crate::bots_api::ambiente)
+    }
+}
+
 pub(crate) fn cerebros_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
@@ -3041,6 +3062,7 @@ pub(crate) async fn iniciar_ajustado(
         st.cotas.da(&execucao.tenant),
         uso,
         execucao.pai_id.is_some(),
+        pedido.vaga,
     ) {
         Err(motivo) => {
             return Err(Box::new(problema_simples(
@@ -3821,6 +3843,7 @@ async fn post_executar(
         }
     }
     let inicio = Inicio {
+        vaga: crate::cotas::Vaga::Pessoa,
         profundidade_evento: 0,
         tarefa,
         historico,
@@ -4246,6 +4269,8 @@ async fn get_recibos(
     let rel = zylos_agente::recibos::verificar(&st.recibos, &e, nomes.iter().map(String::as_str));
     Json(json!({
         "marcado": rel.marcado(),
+        "selo_verde": rel.selo_verde(),
+        "selo": zylos_agente::contaminacoes::selo(&rel.contaminacoes),
         "relatorio": rel,
         "recibos": e.recibos.values().map(|r| json!({
             "id_chamada": r.id_chamada,

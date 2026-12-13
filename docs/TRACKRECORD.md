@@ -93,7 +93,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 17 | 0 | 🟡 | #205 (plano), #207 |
-| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 0 | 0 | 17 | ⬜ | #222 (plano) |
+| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 2 | 12 | 🟡 | #222 (plano), #280 |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 0 | 0 | 12 | ⬜ | #223 (plano) |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 0 | 0 | 10 | ⬜ | #233 (plano) |
@@ -106,10 +106,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
-| F56 Ideias da rodada de 40 repositórios | 17 | 5 | 1 | 11 | 🟡 | #265 (plano), #266, #269 |
+| F56 Ideias da rodada de 40 repositórios | 17 | 6 | 1 | 10 | 🟡 | #265 (plano), #266, #269, #274 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 0 | 0 | 16 | ⬜ | #272 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **720** | **260** | **186** | **269** | | |
+| **Total** | **720** | **264** | **188** | **263** | | |
 
 ---
 
@@ -957,13 +957,13 @@ Aprovada pelo Victor em 2026-12-09 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 43.1 | Pedidos vindos do GitHub: o gateway consulta issues e comentários do repositóri… | ⬜ | — | — | — |
-| 43.2 | Lista de quem pode pedir, por lugar (repositório, chat do Telegram, mensagem di… | ⬜ | — | — | — |
-| 43.3 | Texto citado ou encaminhado não vale como pedido; imagem só se veio na própria… | ⬜ | — | — | — |
-| 43.4 | Credenciais isoladas para o agente: invólucro de `gh`/`git` preso ao repositóri… | ⬜ | — | — | — |
+| 43.1 | Pedidos vindos do GitHub: o gateway consulta issues e comentários do repositóri… | 🟡 | #280 | ver log 2026-12-12 (PR #280) | — |
+| 43.2 | Lista de quem pode pedir, por lugar (repositório, chat do Telegram, mensagem di… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
+| 43.3 | Texto citado ou encaminhado não vale como pedido; imagem só se veio na própria… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
+| 43.4 | Credenciais isoladas para o agente: invólucro de `gh`/`git` preso ao repositóri… | 🟡 | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.5 | Modo desligado / observar / automático para trabalho inferido (proativo), começ… | ⬜ | — | — | — |
 | 43.6 | Cada tarefa guarda a regra que a autorizou; quando a regra muda, a permissão é… | ⬜ | — | — | — |
-| 43.7 | Uma vaga de agente sempre livre para mensagem de pessoa (limite de paralelos +… | ⬜ | — | — | — |
+| 43.7 | Uma vaga de agente sempre livre para mensagem de pessoa (limite de paralelos +… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.8 | Nota "confira o que já foi feito (git, PR) antes de repetir" injetada na retoma… | ⬜ | — | — | — |
 | 43.9 | Prazo na triagem de pedidos: travou, volta para a fila até 2 vezes, depois apar… | ⬜ | — | — | — |
 | 43.10 | Motivo da parada por tarefa: espera resposta, espera revisão, bloqueada, falhou… | ⬜ | — | — | — |
@@ -1212,7 +1212,7 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 56.9 | Rodízio das 3 chaves GhostCLI em `zylos-pensar`: limite marca espera (pedida ou… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
 | 56.10 | Avisar só quando o Victor está ausente (>90 s sem sinal do cockpit/desktop) ant… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
 | 56.11 | Aprender com sessões de Claude Code/Codex/Cursor do PC: propostas de memória/sk… | ⬜ | — | — | — |
-| 56.12 | Proxy de saída que injeta a credencial real: ligar o cofre de marcadores (`zylo… | ⬜ | — | — | — |
+| 56.12 | Proxy de saída que injeta a credencial real: ligar o cofre de marcadores (`zylo… | ✅ | #274 | ver log 2026-12-12 (PR #274); aceite real no PC (Windows) | — |
 | 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com … | ⬜ | — | — | — |
 | 56.14 | Testar a chave da integração com chamada grátis antes de salvar; tabela de preç… | ⬜ | — | — | — |
 | 56.15 | Regras de arquitetura (quem pode depender de quem) checadas no CI via `cargo me… | ⬜ | — | — | — |
@@ -3419,3 +3419,65 @@ Escrita por GPTAstra (GhostCLI), simplificador GPTAstra e revisão Opus 5.5 (Gho
 ### 2026-12-12 — F57: context-mode por completo (PR #272)
 
 - 2026-12-12: análise completa do context-mode além da F44; 16 itens aprovados pelo Victor; F57 no PLANO-100 e no TRACKRECORD (total 720, 275 ⬜). Só documentação.
+
+### 2026-12-12: F56.12, proxy de saída que injeta a credencial real (PR #274)
+
+- ✅ 56.12 Proxy de saída.
+  - Código:
+    - `zylos-egress/src/saida.rs`: política com casos de teste antes de valer, versão (sha256), histórico e log por versão.
+    - `mitm.rs`: CA efêmera; as folhas levam Authority Key Identifier.
+    - `proxy_saida.rs`: HTTP, CONNECT com MITM só para injetar, túnel com aviso, 403 com a versão, destinos internos negados sem regra exata.
+    - `Cofre` implementa `Injetor`.
+    - `PedidoExecucao.rede`. Linux: Landlock ABI 4 com regra de porta, mais seccomp (só socket TCP, `listen` barrado). macOS: Seatbelt `remote ip "localhost:PORTA"`. Windows: ponte por cano nomeado (`zylos-sandbox/src/ponte/`).
+    - `codigo.executar` com `rede: true` usa `[http] hosts/segredos` do bot.
+  - Evidência:
+    - 7 testes em `zylos-egress/tests/proxy_saida.rs`, entre eles `python_estrito_aceita_o_certificado_do_proxy`.
+    - `sandbox_nativo::rede_so_pela_porta_do_proxy` e `codigo::rede_pelo_proxy_so_o_marcador_no_sandbox`, nos 3 sistemas.
+  - Aceite real no PC (Windows 11, Python 3.14, 2026-12-12):
+    - Os testes do sandbox passaram (9 de 9).
+    - `codigo.executar` real fez `GET https://ghostcli.cloud/v1/models` e recebeu 200, com só o marcador dentro do sandbox. Resumo da ferramenta: "4 com chave, 0 negado(s)".
+    - No exemplo 20: o liberado recebeu a chave injetada, o túnel saiu sem a chave e o negado levou 403.
+  - macOS ainda não rodou num Mac (o job diário confere).
+- Achados do aceite real, corrigidos neste PR:
+  - A folha sem AKI fazia o Python 3.13+ recusar todo HTTPS.
+  - O arquivo de CAs não tinha as raízes públicas para o túnel. Agora leva as raízes da Mozilla (`webpki-root-certs`).
+  - O Cloudflare da GhostCLI recusa o User-Agent do urllib (erro 1010), então a descrição da ferramenta pede um User-Agent próprio.
+
+### 2026-12-12 — F43 (43.1, 43.2, 43.3, 43.4, 43.7): porta do GitHub segura (PR #280)
+
+| Item | Status | Evidência |
+|---|---|---|
+| 43.1 Pedidos vindos do GitHub | 🟡 | `apps/zylos-gateway/src/porta_github.rs`; testes `porta_github::testes` (3 consultas = 1 resposta e 1 tarefa; reinício sem estado não repete pelo marcador; resposta que falhou vai na rodada seguinte; histórico antigo ignorado). Leitura real da API do GitHub em 2026-12-12 (repositório público do projeto, só leitura): 126 eventos de issues e comentários lidos, página cheia cortada sem pular eventos, comentários de uma issue lidos. Falta: resposta real numa issue (escreve no repositório público) e a tarefa no coordenador com modelo real no PC. |
+| 43.2 Quem pode pedir | ✅ | `crates/zylos-prs/src/quem_pode.rs`; testes: fora da lista e `[bot]` não geram, listado que chama gera, explícito sem chamar não gera, regra exata vence `*`, lugar inválido recusado; decisões com motivo em `<dados>/porta-github/decisoes.jsonl`. Ligado à porta do GitHub; Telegram e mensagem direta ainda não leem a lista. |
+| 43.3 Citado não é pedido | ✅ | `crates/zylos-prs/src/pedido.rs`; testes: citação com "@zylos" + "concordo" não gera, resposta de e-mail e encaminhamento viram contexto, `>` dentro de código fica, imagens só do texto próprio e `https://`; teste da porta com citação do Victor: nenhuma tarefa. |
+| 43.4 Credenciais isoladas | 🟡 | `programador::git` sem tokens, askpass, `GIT_CONFIG_*`, identidade por variável, `credential.helper` zerado e sem `SSH_AUTH_SOCK`; `.git/config` com `credential.helper` ou URL http(s) com credencial recusado (testes `testes_credenciais`); `github.gh` (`crates/zylos-ferramentas/src/gh.rs`) recusa outro repositório, `api` fora de `repos/<dono>/<repo>`, caminho absoluto, `~`, drive, `../`, `auth`/`config`/`gist`/`secret` (testes `gh::testes`). Falta: rodada real no Windows (Git Credential Manager) com push do token do zylos. |
+| 43.7 Vaga da pessoa | ✅ | `cotas::Vaga`; teste `conferir_simultaneas_e_custo`: cota 2 com 2 rodando, automático recusado e pessoa começa; com 3, pessoa também recusada. Conversas do coordenador e avaliação marcadas como automáticas. |
+
+Método: rascunhos GPTAstra (GhostCLI, conversa nova por tarefa), simplificador GPTAstra, revisão Opus 5.5 do diff inteiro (2 defeitos reais corrigidos, 6 falsos positivos conferidos no código).
+
+### 2026-12-12 — F58 (P0): higiene do diff, quarentena do subagente, contaminações, bloco "o que olhar", anéis de crates (PR #279)
+
+O plano da F58 ainda não está no PLANO-100 nem tem seção neste registro; as linhas 58.1-58.6 entram quando o PR do plano juntar.
+
+Base: plano F58 "Confiança verificável" (análise do google/anneal). Rascunhos do GPTAstra
+(GhostCLI), reescritos e conferidos; passada do simplificador (GPTAstra); revisão por outro
+modelo (Opus 5.5 nos dois lotes, GPTAstra nas partes escritas à mão).
+
+| Item | Status | Evidência |
+|---|---|---|
+| 58.1 Higiene do diff antes de rodar código de PR | 🟡 | `zylos_repo_armadilha::diff` (puro: link simbólico, submódulo, colisão de maiúsculas e NFC, nome invisível/bidi, configuração, build novo, fora do escopo; no disco: junção e hardlink). A fila de PRs (`GitLocal::auditar_pr`) recusa antes de `preparar`; `higiene_aceitos` na config. Testes no crate e em zylos-prs. Falta uso real no PC. |
+| 58.4 Quarentena do trabalho do subagente | 🟡 | `worktree.rs`: clone separado (sem remoto, sem ganchos); o pai monta o commit num repositório próprio (alternates + `--work-tree`), nunca usa o `.git` do subagente; bundle → `refs/quarentena/<nome>` → `auditar_quarentena` (base certa, sem merge, higiene por commit, escopo) → ramo. Testes de ataque: `.git` trocado por gitdir do pai, filtro e fsmonitor no config, merge, história órfã, `.cargo`, link, gancho. Falta uso real. |
+| 58.2 Contaminações no recibo | 🟡 | `zylos_agente::contaminacoes` (sem sandbox, aprovação pulada, rede privada liberada, revisor do mesmo modelo, chave fora do cofre); só cresce; `Relatorio.selo_verde()`; gateway manda `selo_verde`/`selo`. Teste `contaminacoes_ligadas_entram_no_recibo_e_tiram_o_selo_verde`. Falta mostrar o selo no cockpit. |
+| 58.3 Bloco "o que o Victor precisa olhar" | 🟡 | `zylos_prs::olhar` (superfície, ler/conferir/gerar); PRs do carimbo e da trilha D já saem com o bloco; `cargo xtask olhar` + job `olhar` no CI (corpo do PR via env → arquivo; ramos `zylos/` sempre exigem). Pendente: PR de reversão sem bloco; mexer na superfície reabrir achados da revisão. |
+| 58.6 Anéis de confiança entre crates | ✅ | `cargo xtask aneis [--base]` + `aneis.toml` (anel 0: sandbox, approval, agent-shield, risco-comando, egress, repo-armadilha; base: migracoes) + job `aneis` no CI. Hoje: 467 pacotes alcançados, 0 problemas. Mutação: tirar `zylos-migracoes` da base deixa vermelho (`zylos-agent-shield -> zylos-migracoes`). 7 testes. |
+
+Achados da revisão descartados (conferidos no código):
+- "ref de quarentena gravada antes da auditoria": proposital, e sempre apagada no fim.
+- "diff acumulado do PR": a fila só monta a árvore final, então o acumulado é o certo.
+- "conferência no disco desnecessária": os objetos do git já registram link e submódulo; a do disco cobre junção/hardlink.
+- "head_ref interpolado no shell" e "corpo nulo no CI": os dois já vão por `env:`; nulo vira texto vazio.
+- "revisor trocado no meio da execução": o revisor é do `Agente`, fixo no início; `da_execucao` cobre.
+- "dependências do registro sem checagem nos anéis": a checagem de git/proc-macro/build vale para todo pacote alcançado.
+Corrigido: o pai usava o `.git` e o config do clone (que o subagente controla) — agora monta o commit num repositório dele; bloco "olhar" aberto sem fechamento agora diz isso em vez de "falta o bloco".
+
+Testes: zylos-repo-armadilha, zylos-prs (126), zylos-agente (lib 486 + recibos 5), zylos-ferramentas, xtask (30 + 7) verdes; clippy `-D warnings` e fmt limpos; `cargo check -p zylos-gateway` ok. Windows pelo CI do PR.

@@ -967,7 +967,13 @@ async fn abrir_carimbo(
         }
     };
     let numeros: Vec<u64> = prs.iter().map(|p| p.0).collect();
-    let corpo = format!(
+    // F58.3: o carimbo só mexe nesses arquivos, nenhum de superfície.
+    let tocados = [
+        "docs/TRACKRECORD.md".to_string(),
+        "CHANGELOG.md".to_string(),
+    ];
+    let corpo = crate::olhar::gerar(&tocados)
+        + &format!(
         "Carimbo da fila (54.11): junta no fim do `docs/TRACKRECORD.md` os registros de `docs/trackrecord.d/` dos PRs {} e põe uma linha para cada um na seção \"Não lançado\" do `CHANGELOG.md`. Só mexe nesses arquivos.",
         numeros.iter().map(|n| format!("#{n}")).collect::<Vec<_>>().join(", ")
     );
