@@ -919,7 +919,10 @@ mod testes {
                     assert!(texto.contains(comentario), "{texto:?}");
                     jsonc_valido(&texto[3..]).unwrap();
                     leituras += 1;
-                    std::thread::sleep(Duration::from_millis(1));
+                    // "De vez em quando": preso ~3 ms a cada ~28 ms. Com 1 ms de folga o
+                    // arquivo ficava preso ~75% do tempo e as 5 tentativas da escrita (50 ms a
+                    // 400 ms) esgotavam no runner Windows do CI.
+                    std::thread::sleep(Duration::from_millis(25));
                 }
                 leituras
             })
