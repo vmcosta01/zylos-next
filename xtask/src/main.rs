@@ -14,6 +14,7 @@ mod guardas;
 mod icones;
 mod manifesto;
 mod olhar;
+mod travas;
 mod plugins;
 mod quarentena;
 mod skills;
@@ -91,6 +92,11 @@ cargo xtask <comando>
       `casos --normalizar <arquivo>` mostra a saída com data, hora, PID, caminho e id
       trocados por marcas (`<sid:1>` pela ordem).
 
+  travas [--corpo ARQ]
+      Bug em duas fases (F58.10): marcas trava, trava-teste e raiz-teste (prefixo zylos:,
+      com o número da issue). Toda trava tem issue e teste; com o corpo do PR, «Mitiga» exige
+      a trava e o teste, e «Corrige» exige que a trava saia e o teste vire raiz-teste.
+
   ajuda
       Mostra esta lista.
 ";
@@ -146,6 +152,7 @@ fn main() -> Result<()> {
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),
         "olhar" => olhar::rodar(args),
+        "travas" => travas::rodar(args),
         "manifesto" => manifesto::rodar(args),
         "guardas" => guardas::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
