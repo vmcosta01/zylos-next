@@ -91,6 +91,12 @@ metadata:
 - Doc como fonte primária = herdar desatualização
 - Sem becos documentados = próximo auditor repete eliminações
 
+## No zylos
+- **Onde o resultado mora:** `evals/audits/fN-audit.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler isolated-audit` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Execução
 1. Contexto isolado confirmado (nova sessão/subagente)
 2. Alegações derivadas do artefato (não do gerador)
@@ -99,9 +105,3 @@ metadata:
 5. Becos documentados (o que foi eliminado)
 6. Relatório salvo em evals/audits/
 7. Gerador NÃO escreveu o prompt da auditoria
-
-## No zylos
-- **Onde o resultado mora:** `evals/audits/fN-audit.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler isolated-audit` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

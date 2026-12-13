@@ -65,6 +65,12 @@ Todo sistema multiusuário DEVE ter:
 - Sem logs de acesso negado = intrusão não detectada
 - Approval implícito ("admin pode tudo") = risco de abuso
 
+## No zylos
+- **Onde o resultado mora:** `SECURITY.md` e `docs/seguranca.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler access-control-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. Matriz RBAC completa (roles × operações)
 2. Boundaries negativos explícitos
@@ -72,9 +78,3 @@ Todo sistema multiusuário DEVE ter:
 4. Logs de auditoria configurados
 5. Links para SECURITY.md e AGENTS.md funcionam
 6. Teste de acesso negado passa
-
-## No zylos
-- **Onde o resultado mora:** `SECURITY.md` e `docs/seguranca.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler access-control-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

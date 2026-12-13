@@ -79,6 +79,12 @@ Toda spec DEVE conter:
 - Spec criada depois do código = documentação pós-fato (violação)
 - Especificar solução em vez de problema = limita criatividade do agente
 
+## No zylos
+- **Onde o resultado mora:** `specs/*.md`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler spec-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. Todas as 6 seções presentes
 2. Critérios de aceitação são testáveis (não subjetivos)
@@ -86,9 +92,3 @@ Toda spec DEVE conter:
 4. Out of scope da tarefa definido
 5. Links para PRD e Implementation Plan funcionam
 6. Review aprovado por auditor antes de implementar
-
-## No zylos
-- **Onde o resultado mora:** `specs/*.md`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler spec-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

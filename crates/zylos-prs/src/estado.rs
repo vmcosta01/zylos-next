@@ -73,6 +73,10 @@ pub struct Estado {
     /// tentativa. O pior é avisado uma vez por dia, para corrigir a causa de verdade.
     #[serde(default)]
     pub instaveis: BTreeMap<String, u32>,
+    /// Achados da revisão de código ainda abertos, por PR e id (F58.9). Só fecham quando um
+    /// revisor os dá como resolvidos; uma rodada que não fala deles não fecha nada.
+    #[serde(default)]
+    pub achados_abertos: BTreeMap<u64, BTreeMap<String, crate::achados::Achado>>,
 }
 
 impl Estado {

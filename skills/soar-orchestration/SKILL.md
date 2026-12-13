@@ -54,11 +54,11 @@ Don't use for: escrever runbook/playbook/SOP/POP (use skills específicas: `runb
 - Add `tower = { version = "0.5", features = ["util"] }` to `[dev-dependencies]` when using axum's `Router::oneshot()` in tests — the `ServiceExt` trait providing `oneshot` lives in tower, not axum, and is not re-exported.
 - Orchestrator holding `Arc<RwLock<State>>` cannot pass `&mut state.audit_trail` through a read lock — use a local `AuditTrail` instance per execution or redesign with interior mutability (`Mutex<AuditTrail>` inside the shared state).
 
-## Verification
-Eventos normalizados em <500ms; triagem >95% precisa; audit trail 100% assinado; kill switch <2s; dry-run passa.
-
 ## No zylos
 - **Onde o resultado mora:** `docs/soar/` e `playbooks/soar/`.
 - **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler soar-orchestration` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
 - **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
 - **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
+## Verification
+Eventos normalizados em <500ms; triagem >95% precisa [regra]; audit trail 100% assinado; kill switch <2s; dry-run passa.

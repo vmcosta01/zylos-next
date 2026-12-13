@@ -4885,3 +4885,43 @@ async fn compactacao_guarda_o_original_numa_dobra() {
     }
     assert!(abertos >= 1, "a compactação tirou algum resultado");
 }
+
+#[tokio::test]
+async fn leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao() {
+    // 44.8: o modelo paginou a saída compactada; a mesma leitura de novo vem inteira.
+    let log: String = (0..3_000)
+        .map(|i| format!("passo {i} terminou sem novidade\n"))
+        .collect();
+    let k = zylos_agente::ccr::chave(&log);
+    let roteiro = vec![
+        chamadas(&[("1", "x.ler", json!({}))]),
+        chamadas(&[(
+            "2",
+            "contexto.recuperar",
+            json!({"chave": k, "de": 1, "ate": 50}),
+        )]),
+        chamadas(&[("3", "x.ler", json!({}))]),
+        texto("pronto"),
+    ];
+    let a = Agente::novo(Roteiro::com(roteiro), com_fixa("x.ler", &log));
+    let e = a.executar(pedido("leia"), CancellationToken::new()).await;
+    let r = resultados(&e);
+    assert!(r[0].1.contains(&format!("<<ccr:{k}>>")), "{}", r[0].1);
+    assert!(e.apostas_perdidas.contains(&k), "{:?}", r[1]);
+    assert!(
+        !r[2].1.contains("<<ccr:"),
+        "a segunda leitura veio compactada"
+    );
+    assert!(r[2].1.contains("passo 1500 terminou"), "não veio inteira");
+
+    // Outra execução não herda a aposta.
+    let a = Agente::novo(
+        Roteiro::com(vec![
+            chamadas(&[("1", "x.ler", json!({}))]),
+            texto("pronto"),
+        ]),
+        com_fixa("x.ler", &log),
+    );
+    let e = a.executar(pedido("leia"), CancellationToken::new()).await;
+    assert!(resultados(&e)[0].1.contains("<<ccr:"));
+}

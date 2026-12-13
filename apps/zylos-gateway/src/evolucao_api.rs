@@ -653,6 +653,7 @@ pub async fn laco_ocioso(
         suporte_do_alvo: suporte,
         regras: zylos_evolucao::portao::Regras {
             rodadas_total: 6,
+            anti_sorte: zylos_evolucao::anti_sorte::RegrasAntiSorte::do_ambiente(),
             ..Default::default()
         },
     };

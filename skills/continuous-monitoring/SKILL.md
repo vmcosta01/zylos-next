@@ -75,6 +75,12 @@ Todo agente de monitoramento contínuo DEVE verificar diariamente:
 - Alertas sem ação definida = ruído ignorado
 - Backup sem teste de restore = falsa segurança
 
+## No zylos
+- **Onde o resultado mora:** `runbooks/` (sentinela) e `docs/soar/`.
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler continuous-monitoring` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. Checklist cobre as 5 categorias obrigatórias
 2. Verificações são automatizadas (script/cron)
@@ -82,9 +88,3 @@ Todo agente de monitoramento contínuo DEVE verificar diariamente:
 4. Thresholds definidos com rationale
 5. Links para dashboards e runbooks funcionam
 6. Teste de execução bem-sucedido
-
-## No zylos
-- **Onde o resultado mora:** `runbooks/` (sentinela) e `docs/soar/`.
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler continuous-monitoring` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

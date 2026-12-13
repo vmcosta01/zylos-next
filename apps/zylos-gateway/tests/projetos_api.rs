@@ -787,3 +787,90 @@ async fn artefato_abre_isolado_e_comentario_vai_para_a_conversa() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// F44.11: três listas com fonte; decisão já resolvida some; não esvazia a fila.
+#[tokio::test]
+async fn precisa_de_mim_em_tres_listas_com_fonte() {
+    let (d, app) = montar();
+    let t = criar(&app).await;
+    let loja = Loja::nova(d.path().join("empresas"));
+    let aviso = |tarefa: u64, em: &str, titulo: &str, estado| Aviso {
+        em: em.into(),
+        tarefa: Some(tarefa),
+        titulo: titulo.into(),
+        estado,
+        texto: String::new(),
+    };
+    let fila = FilaAvisos {
+        pendentes: vec![
+            // A conversa t pediu revisão, mas já seguiu: não aparece.
+            aviso(
+                t,
+                "2026-12-01T10:00:00Z",
+                "Consertar o login",
+                EstadoConversa::ProntaParaRevisao,
+            ),
+            aviso(98, "2026-12-01T11:00:00Z", "Deploy", EstadoConversa::Falhou),
+            aviso(
+                99,
+                "2026-12-01T12:00:00Z",
+                "Escolher o tema",
+                EstadoConversa::PrecisaDeVoce,
+            ),
+        ],
+        ..Default::default()
+    };
+    loja.gravar_avisos("site", &fila).unwrap();
+
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/precisa-de-mim",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let l = &v["listas"];
+    assert_eq!(l["resposta"].as_array().unwrap().len(), 0, "{v}");
+    let decisao = l["decisao"].as_array().unwrap();
+    assert_eq!(decisao.len(), 1, "{v}");
+    assert_eq!(decisao[0]["titulo"], "Escolher o tema");
+    assert_eq!(decisao[0]["fonte"], "/projetos/site/conversas/99");
+    assert_eq!(l["mudanca"][0]["titulo"], "Deploy", "{v}");
+    let texto = v["texto"].as_str().unwrap();
+    assert!(texto.contains("nada nas fontes conferidas"), "{texto}");
+
+    // Cartão aberto entra como decisão, com o link do cartão.
+    let (s, c) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/projetos/site/cartoes",
+        Some(cartao(t, false)),
+    )
+    .await;
+    assert!(s.is_success(), "{c}");
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/site/precisa-de-mim",
+        None,
+    )
+    .await;
+    let decisao = v["listas"]["decisao"].as_array().unwrap();
+    assert_eq!(decisao.len(), 2, "{v}");
+    assert!(decisao.iter().any(|i| i["fonte"]
+        .as_str()
+        .unwrap()
+        .starts_with("/projetos/site/cartoes/")));
+
+    // Só lê: a fila continua lá para o resumo de quando a pessoa voltar.
+    assert_eq!(loja.avisos("site").pendentes.len(), 3);
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        "/api/v1/projetos/nada/precisa-de-mim",
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

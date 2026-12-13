@@ -79,6 +79,12 @@ Todo AGENTS.md/RULES.md DEVE conter:
 - Loop profissional omitido = agente pula etapas
 - Comandos desatualizados = agente usa flags erradas
 
+## No zylos
+- **Onde o resultado mora:** `AGENTS.md` e `RULES.md` (raiz).
+- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler agents-rules-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
+- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
+- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).
+
 ## Verificação Pós-Criação
 1. Todas as 8 seções presentes
 2. Convenções específicas (não genéricas)
@@ -86,9 +92,3 @@ Todo AGENTS.md/RULES.md DEVE conter:
 4. Loop profissional documentado
 5. Comandos testados e funcionais
 6. Links cruzados funcionam
-
-## No zylos
-- **Onde o resultado mora:** `AGENTS.md` e `RULES.md` (raiz).
-- **Como o bot carrega:** `skills.listar` mostra o nome e a descrição; `skills.ler agents-rules-author` traz estas instruções. A pasta `skills/` do repositório é lida sem reiniciar.
-- **Índice e links:** todo documento novo entra em [docs/INDICE.md](../../docs/INDICE.md) (`cargo xtask indice`) e passa pela checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask`).
-- **Manifesto:** [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e a tabela de gatilhos em [AGENTS.md](../../AGENTS.md).

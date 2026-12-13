@@ -432,3 +432,64 @@ fn juiz_que_so_cai_com_o_candidato_num_caso_que_passava_e_regressao() {
         "{d:?}"
     );
 }
+
+/// F44.12 ligado: melhorar só os casos que o proponente mirou não basta; a fatia separada
+/// também tem de melhorar, e o custo por rodada não pode comer o ganho.
+#[tokio::test]
+async fn anti_sorte_ligado_exige_ganho_tambem_na_fatia_separada() {
+    let r = Regras {
+        anti_sorte: Some(zylos_evolucao::anti_sorte::RegrasAntiSorte::default()),
+        ..Regras::default()
+    };
+    let laco = Laco::default();
+    let casos: Vec<CasoAval> = (0..6)
+        .map(|i| caso(&format!("a{i}"), false))
+        .chain((0..6).map(|i| caso(&format!("h{i}"), true)))
+        .collect();
+    let mut com = BTreeMap::new();
+    // só_alvo: corrige a1..a2, nada muda nos separados.
+    com.insert("so_alvo", ["a0", "a1", "a2", "h0"].into_iter().collect());
+    // geral: corrige a1, a2, h1, h2, h3.
+    com.insert(
+        "geral",
+        ["a0", "a1", "a2", "h0", "h1", "h2", "h3"]
+            .into_iter()
+            .collect(),
+    );
+    // modesto: corrige a1, a2 e h1 (+1/6 nos separados, mas um caso só pode ser sorte).
+    com.insert(
+        "modesto",
+        ["a0", "a1", "a2", "h0", "h1"].into_iter().collect(),
+    );
+    let t = Tabela {
+        base: ["a0", "h0"].into_iter().collect(),
+        com,
+    };
+    let (d, _, _) = avaliar(&t, &candidato("modesto"), &casos, 3, &laco, &r)
+        .await
+        .unwrap();
+    assert!(
+        matches!(&d, Decisao::Recusado { motivo } if motivo.contains("percentil 10")),
+        "{d:?}"
+    );
+    let (d, _, _) = avaliar(&t, &candidato("so_alvo"), &casos, 3, &laco, &r)
+        .await
+        .unwrap();
+    assert!(
+        matches!(&d, Decisao::Recusado { motivo } if motivo.starts_with("anti-sorte:")),
+        "{d:?}"
+    );
+    let (d, _, _) = avaliar(&t, &candidato("geral"), &casos, 3, &laco, &r)
+        .await
+        .unwrap();
+    // 3 de 6 separados a mais = +0,5: grande demais para aceitar sem olhar.
+    assert!(
+        matches!(&d, Decisao::Indecisivo { razao, .. } if razao.contains("auditoria")),
+        "{d:?}"
+    );
+    let sem = Regras::default();
+    let (d, _, _) = avaliar(&t, &candidato("so_alvo"), &casos, 3, &laco, &sem)
+        .await
+        .unwrap();
+    assert!(matches!(d, Decisao::Aceito { .. }), "{d:?}");
+}

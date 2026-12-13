@@ -23,6 +23,7 @@ zylos-agente = { workspace = true }
 zylos-pensar = { workspace = true }
 zylos-regressao = { workspace = true }
 zylos-ferramentas = { workspace = true }
+zylos-skills = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

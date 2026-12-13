@@ -10,6 +10,7 @@ pub mod contract;
 /// Módulo debt.
 pub mod debt;
 /// Módulo eval.
+pub mod escrita;
 pub mod eval;
 /// Módulo evolution — SkillEvolutionGraph com merge/retire/add_validator (T8.4.2).
 pub mod evolution;

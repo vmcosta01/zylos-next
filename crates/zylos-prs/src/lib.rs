@@ -11,12 +11,16 @@
 //! - [`git`]: clone dedicado e worktree da fila; nunca força push.
 //! - [`forja`]: GitHub (REST) atrás de um trait.
 //! - [`ciclo`]: a rodada completa que o daemon chama.
+//! - [`eco`]: PR de bot que afrouxa teste pede o sim (F58.11).
+//! - [`revisao`], [`revisor_codigo`] e [`achados`]: revisão de código por dois modelos, às
+//!   cegas, com achados por gravidade e evidência; não revisado nunca libera (F58.9/58.13).
 //! - [`pedido`] e [`quem_pode`]: a porta do GitHub (F43): texto citado não pede nada e só
 //!   quem está na lista do lugar gera tarefa.
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 #![forbid(unsafe_code)]
 
+pub mod achados;
 pub mod arquivo;
 pub mod aviso;
 pub mod carimbo;
@@ -24,6 +28,7 @@ pub mod ci;
 pub mod ciclo;
 pub mod conflitos;
 pub mod conversa;
+pub mod eco;
 pub mod estado;
 pub mod fila;
 pub mod forja;
@@ -37,6 +42,7 @@ pub mod quem_pode;
 pub mod regras;
 pub mod revisao;
 pub mod revisor;
+pub mod revisor_codigo;
 pub mod seguranca;
 pub mod vazamento;
 
