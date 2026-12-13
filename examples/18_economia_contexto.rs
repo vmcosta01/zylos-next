@@ -107,6 +107,12 @@ fn roteiro(msgs: &[Mensagem]) -> Volta {
             argumentos: json!({"chave": chave, "busca": "Z ", "max_linhas": 2000}),
         };
     }
+    // As linhas de molde do resumo de forma (F44.4) trocam dígitos por `#`: não são do log.
+    let t: String = t
+        .lines()
+        .filter(|l| !l.contains('#'))
+        .collect::<Vec<_>>()
+        .join("\n");
     let codigo = t
         .split("codigo=")
         .nth(1)
