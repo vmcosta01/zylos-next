@@ -4884,6 +4884,7 @@ async fn compactacao_guarda_o_original_numa_dobra() {
         abertos += 1;
     }
     assert!(abertos >= 1, "a compactação tirou algum resultado");
+}
 
 #[tokio::test]
 async fn leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao() {

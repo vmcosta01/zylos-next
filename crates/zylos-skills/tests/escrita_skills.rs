@@ -68,5 +68,8 @@ fn nenhuma_skill_do_repositorio_e_recusada() {
             recusadas.push(e.file_name().to_string_lossy().into_owned());
         }
     }
-    assert!(recusadas.is_empty(), "skills recusadas pelo lint: {recusadas:?}");
+    assert!(
+        recusadas.is_empty(),
+        "skills recusadas pelo lint: {recusadas:?}"
+    );
 }
