@@ -522,7 +522,7 @@ pub fn de_registro(reg: &crate::revisao::RegistroRevisao, arquivos: &[String]) -
         .map(|p| {
             let (veredito, pontos) = match &p.veredito {
                 Veredito::Aprova => (VereditoMarcador::Aprova, Vec::new()),
-                Veredito::Reprova { pontos } => (VereditoMarcador::Reprova, pontos.clone()),
+                Veredito::Reprova { pontos, .. } => (VereditoMarcador::Reprova, pontos.clone()),
                 Veredito::Pulado { motivo } => (
                     VereditoMarcador::PrecisaDiscutir,
                     vec![match motivo {
@@ -531,6 +531,9 @@ pub fn de_registro(reg: &crate::revisao::RegistroRevisao, arquivos: &[String]) -
                         }
                         MotivoPulo::SemRevisor => "revisão pulada: sem revisor".into(),
                         MotivoPulo::Erro { detalhe } => format!("revisão pulada: {detalhe}"),
+                        MotivoPulo::NaoRevisado { motivo } => {
+                            format!("revisão não conta: {motivo}")
+                        }
                     }],
                 ),
             };
@@ -573,6 +576,7 @@ mod testes_registro {
             papel,
             modelo: modelo.into(),
             veredito: Veredito::Aprova,
+            resolvidos: vec![],
         };
         let reg = RegistroRevisao {
             numero: 7,
@@ -582,6 +586,9 @@ mod testes_registro {
             liberado: true,
             divergencia: None,
             quando: "2026-12-12T20:00:00Z".into(),
+            base: String::new(),
+            merge_base: String::new(),
+            achados: vec![],
         };
         let m = de_registro(&reg, &["crates/a/src/lib.rs".into(), "Cargo.lock".into()]);
         let texto = renderizar(&m);
