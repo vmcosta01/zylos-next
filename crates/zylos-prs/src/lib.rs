@@ -18,6 +18,7 @@
 //!   quem está na lista do lugar gera tarefa.
 //! - [`instrucoes`]: instruções de revisão por pasta (`.zylos/revisao.toml`) e guias
 //!   `AGENTS.md`/`CLAUDE.md` das pastas mudadas (48.1).
+//! - [`portao`]: portão de gravidade (`--portao`) e saída NDJSON da revisão (48.3).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 #![forbid(unsafe_code)]
@@ -41,6 +42,7 @@ pub mod marcador;
 pub mod modelo;
 pub mod olhar;
 pub mod pedido;
+pub mod portao;
 pub mod quem_pode;
 pub mod regras;
 pub mod revisao;
