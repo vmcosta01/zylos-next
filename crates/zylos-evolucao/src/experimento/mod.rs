@@ -1,0 +1,4 @@
+//! Experimentos noturnos: alvo medido por comando selado, uma tentativa por vez,
+//! mantendo só o que melhora a nota.
+
+pub mod alvo;
