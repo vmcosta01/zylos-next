@@ -223,9 +223,11 @@ impl Deposito for DepositoMemoria {
     }
 
     fn segurar(&self, dono: &str, chaves: &[String]) {
+        let agora = Instant::now();
         let mut mapa = self.travar();
         for c in chaves {
-            if let Some(e) = mapa.get_mut(c) {
+            // Só segura o que ainda vale: uma saída já vencida não ganha vida nova.
+            if let Some(e) = mapa.get_mut(c).filter(|e| e.viva(agora, self.ttl)) {
                 e.donos.insert(dono.to_string());
             }
         }

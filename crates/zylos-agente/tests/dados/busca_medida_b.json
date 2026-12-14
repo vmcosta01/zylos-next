@@ -1,1 +1,162 @@
-[]
+[
+ {
+  "pergunta": "Qual é o código do erro de conexão recusada no serviço de pagamentos com a réplica Abreu em 13/12/2026?",
+  "resposta": "E1233"
+ },
+ {
+  "pergunta": "Qual é o limite de crédito do cliente com id cac5aeb em Florianópolis (Barros)?",
+  "resposta": "36621"
+ },
+ {
+  "pergunta": "Qual é o valor da constante TENTATIVAS_REENVIO_FATURAS_2 da filial Campos para reenvio de faturas?",
+  "resposta": "94"
+ },
+ {
+  "pergunta": "Qual é o código de rastreio da encomenda P031 retida na alfândega do porto Dantas?",
+  "resposta": "BR8890ABF082"
+ },
+ {
+  "pergunta": "Qual é o código do erro de conexão recusada no serviço de envio com a réplica Esteves às 10:01?",
+  "resposta": "E7528"
+ },
+ {
+  "pergunta": "Qual é o limite de crédito do cliente com id cbdef77 em Florianópolis (Falcão)?",
+  "resposta": "41238"
+ },
+ {
+  "pergunta": "Quantas tentativas de reenvio ao agenda faz a filial Gusmão na constante TENTATIVAS_REENVIO_AGENDA_6?",
+  "resposta": "64"
+ },
+ {
+  "pergunta": "Qual é o código de rastreio da encomenda P046 atrasada na alfândega do porto Holanda?",
+  "resposta": "BR13AED9A871"
+ },
+ {
+  "pergunta": "Qual é o código do erro de pagamentos com conexão recusada na réplica Igarashi?",
+  "resposta": "E1442"
+ },
+ {
+  "pergunta": "Qual é o limite de crédito do cliente c0823b2 de Florianópolis (Jardim)?",
+  "resposta": "12209"
+ },
+ {
+  "pergunta": "Quantas tentativas de reenvio de faturas faz a filial Kowalski conforme TENTATIVAS_REENVIO_FATURAS_10?",
+  "resposta": "22"
+ },
+ {
+  "pergunta": "Qual é o código de rastreio do pacote P040 parado na alfândega do porto Lacerda?",
+  "resposta": "BR276AB8A0E2"
+ },
+ {
+  "pergunta": "Qual é o código do erro de conexão recusada no envio com a réplica Macedo?",
+  "resposta": "E6220"
+ },
+ {
+  "pergunta": "Qual é o limite de crédito do cliente c3795bb em Florianópolis (Nogueira)?",
+  "resposta": "75728"
+ },
+ {
+  "pergunta": "Qual é o valor de TENTATIVAS_REENVIO_AGENDA_14 para reenvio ao agenda da filial Orsini?",
+  "resposta": "91"
+ },
+ {
+  "pergunta": "Qual é o código de rastreio da remessa P003 atrasada na alfândega do porto Peixoto?",
+  "resposta": "BRCCD54EEBF6"
+ },
+ {
+  "pergunta": "Qual é o código do erro de pagamentos com a réplica Quintana às 10:36?",
+  "resposta": "E5592"
+ },
+ {
+  "pergunta": "Qual é o limite de crédito do cliente cd1418d de Florianópolis (Rebouças)?",
+  "resposta": "54154"
+ },
+ {
+  "pergunta": "Quantas tentativas de reenvio de faturas faz a filial Sampaio em TENTATIVAS_REENVIO_FATURAS_18?",
+  "resposta": "85"
+ },
+ {
+  "pergunta": "Qual é o código de rastreio da carga P030 retida na alfândega do porto Toledo?",
+  "resposta": "BR3FD4160784"
+ },
+ {
+  "pergunta": "Qual é o código do erro na falha de conexão com a réplica do banco no envio, segundo o registro de 10:54 do dia 13/12, o do banco do Uchoa?",
+  "resposta": "E4385"
+ },
+ {
+  "pergunta": "De quanto é o limite de crédito do cliente de Florianópolis que aparece no cadastro com sobrenome Valadares?",
+  "resposta": "41146"
+ },
+ {
+  "pergunta": "Quantas tentativas de reenvio são feitas ao sistema de agenda da unidade Werneck quando dá erro?",
+  "resposta": "28"
+ },
+ {
+  "pergunta": "Qual o código de rastreio da encomenda P034, que está parada na alfândega no porto com nome Xavier?",
+  "resposta": "BRC7CF0EA53D"
+ },
+ {
+  "pergunta": "Qual foi o código de erro retornado quando o serviço de pagamentos não conseguiu se conectar à réplica do banco Yamada?",
+  "resposta": "E1864"
+ },
+ {
+  "pergunta": "Qual é o limite de crédito do cliente da cidade de Florianópolis vinculado ao nome Zanetti?",
+  "resposta": "49183"
+ },
+ {
+  "pergunta": "Em caso de falha, quantas vezes o envio para o faturas da filial chamada Amaral é refeito?",
+  "resposta": "17"
+ },
+ {
+  "pergunta": "Qual é o código de rastreamento do pacote P025 que está preso na alfândega do porto Bezerra?",
+  "resposta": "BR2E64A02021"
+ },
+ {
+  "pergunta": "Que código de erro apareceu no log de envio ao tentar conectar no banco réplica Coutinho?",
+  "resposta": "E2086"
+ },
+ {
+  "pergunta": "Qual o valor do limite de crédito registrado para o cliente de Florianópolis chamado Drummond?",
+  "resposta": "53885"
+ },
+ {
+  "pergunta": "Quantas novas tentativas são realizadas no reenvio para o agenda da filial Esperança após uma falha?",
+  "resposta": "33"
+ },
+ {
+  "pergunta": "Qual é o código de rastreio da carga P015, retida na alfândega do porto Figueira?",
+  "resposta": "BR0829C448EB"
+ },
+ {
+  "pergunta": "Qual código de erro foi registrado quando os pagamentos tiveram a conexão negada com a réplica Guimarães?",
+  "resposta": "E7903"
+ },
+ {
+  "pergunta": "De quanto é o limite de crédito do cliente de Florianópolis associado ao sobrenome Hartmann?",
+  "resposta": "46839"
+ },
+ {
+  "pergunta": "Quantas vezes o sistema reenvia ao faturas da filial Iório quando a primeira tentativa falha?",
+  "resposta": "56"
+ },
+ {
+  "pergunta": "Qual o número de rastreio do item P007 que está atrasado na alfândega do porto Jacinto?",
+  "resposta": "BR8BA223FA2B"
+ },
+ {
+  "pergunta": "Qual é o código do erro na tentativa frustrada de conexão com o banco réplica Klein no serviço de envio?",
+  "resposta": "E8962"
+ },
+ {
+  "pergunta": "Qual o limite de crédito cadastrado para o cliente da cidade de Florianópolis chamado Leme?",
+  "resposta": "87319"
+ },
+ {
+  "pergunta": "Quantas re tentativas de envio ao agenda da filial Moura o sistema faz depois de um erro?",
+  "resposta": "25"
+ },
+ {
+  "pergunta": "Qual é o código de rastreio da remessa P043 parada na alfândega do porto Neves?",
+  "resposta": "BRC2433C988C"
+ }
+]
