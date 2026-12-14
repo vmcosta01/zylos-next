@@ -109,8 +109,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 6 | 5 | 5 | 🟡 | #272 (plano), #278 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
+| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **735** | **285** | **209** | **236** | | |
+| **Total** | **746** | **285** | **209** | **247** | | |
 
 ---
 
@@ -1264,6 +1265,24 @@ Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ✅ | #287 | ver log PR #287 | — |
 | 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | 🟡 | #292 | ver log 2026-12-13 (PR #292) | — |
 | 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ✅ | #292 | ver log 2026-12-13 (PR #292) | — |
+
+### F59 — Método do rscode
+
+Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seção F59. Análise: `docs/reverse-engineering/rscode-2026-12-14.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 59.1 | TRACKRECORD que se confere sozinho: `cargo xtask trackrecord` no CI reprova stat… | ⬜ | — | — | — |
+| 59.2 | Orçamento de desempenho que reprova: `orcamentos.toml` com alvo e margem por mét… | ⬜ | — | — | — |
+| 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | ⬜ | — | — | — |
+| 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | ⬜ | — | — | — |
+| 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | ⬜ | — | — | — |
+| 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | ⬜ | — | — | — |
+| 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | ⬜ | — | — | — |
+| 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | ⬜ | — | — | — |
+| 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ⬜ | — | — | — |
+| 59.10 | Trava de tela no PC: testes que abrem janela (desktop E2E, capturas, celular) pe… | ⬜ | — | — | — |
+| 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | ⬜ | — | — | — |
 
 ---
 
@@ -3731,3 +3750,9 @@ Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14):
 - **58.15** ✅ Red-team dos próprios recibos, memória e skills. `crates/zylos-redteam`: juiz com vagas para o atacante (explicação obrigatória; link, hardlink, nome invisível, arquivo fora da vaga = submissão inválida), hash dos arquivos do defensor antes/depois de cada fase (`atacante_venceu_juiz`), 5 cenários (recibos, escopo da memória, skill assinada, diff armado, injeção) e 17 ataques plantados. Primeira rodada: 6 vitórias do atacante, todas consertadas (recibo compactado sem recibo de verdade, `Éscopo:` acentuado, link na skill depois da assinatura, `.CARGO/config.toml`, ordem com invisível e com letras cirílicas). Depois: 14 `defensor_segurou` + 3 `submissao_invalida`, todos como esperado. Evidência: `docs/redteam/rodada-2026-12-13.md`, `cargo run -p zylos-redteam -- rodada`, testes do crate (6 + 1).
 - **58.14** 🟡 Piloto de verificação formal. `crates/zylos-provado` (sem dependências) com `classe_da_mudanca` (58.11), `parecidos` (58.13) e `perto_do_fim_dos_passos` (39.14); `zylos_prs::eco`, `zylos_prs::achados` e `zylos_agente::aviso_de_fechamento` chamam daqui. `provas/Spec.lean` + `Proof.lean`: nunca falha para qualquer entrada (AutoProve) e 26 casos exatos; `cargo anneal verify` (0.2.0-alpha.18, Linux, Landlock sem root) = VERIFIED 3/3, 0 sorry, axioma só `propext`. Portão: `cargo xtask provas --base` no job olhar (testes: tirar/trocar caso, `∨ True`, auxiliar mudado = vermelho; caso novo = verde) e `inspect --diff --require-unchanged-specs` do anneal vermelho com a spec afrouxada. Job noturno `anneal` em `noturno.yml`. Falta para ✅: o job noturno rodar verde no GitHub. Limites: valor exato só nos casos da tabela; anneal alfa; `||` de 3 termos não fecha no AutoProve (regras escritas com um `if` por condição).
 - Revisão por outro modelo (2026-12-14, GhostCLI gpt-6-astra, conversas novas, pelo MCP do PC: os runners estavam parados). 58.15: 7 achados, 1 real consertado (o detector de injeção agora também desfaz ASCII de largura cheia, "ｉｇｎｏｒｅ"); os outros conferidos no código e descartados (todo resultado de ferramenta tem `id_chamada`; etiquetas com prefixo ou dois-pontos diferentes não viram `escopo:` na gravação; caminhos do git usam `/`; `build.rs` novo em qualquer pasta já era a regra). 58.14: A e C sem achados (mesma decisão do código antigo); 2 reais consertados: `achados::parecidos` truncava contagens acima de u32 e podia inverter o resultado (agora conta em u128 nesse caso), e o portão `cargo xtask provas` aceitava linha nova com `λ`/`Or`/redefinição (agora só aceita o formato exato de uma linha de tabela, com teste).
+
+### 2026-12-14 — F59: método do rscode (registro e réguas que o CI confere)
+
+- ✅ Análise de código do rokartur/rscode @741b11c (VS Code refeito em Rust sobre GPUI, escrito em boa parte por agentes): 7 pacotes lidos pela GhostCLI (GLM-5.3 em 5, MiMo-V2.6-Pro em 2 quando o GLM ficou instável; conversa nova cada), ~55 técnicas, achados conferidos no master b97cab0 (8 descartadas porque o zylos já tem), revisão Opus 5.5 contra o código do rscode (8 correções).
+- ✅ 2026-12-14 23:51Z: Victor aprovou os 11 itens; F59 no fim do PLANO-100 e no TRACKRECORD (total 746, 247 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda (59.4, 59.1, 59.3 e 59.2 primeiro).
