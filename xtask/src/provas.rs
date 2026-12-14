@@ -86,12 +86,19 @@ fn linhas(texto: &str) -> Vec<String> {
     texto.lines().map(normalizar).filter(|l| conta(l)).collect()
 }
 
-/// Caso novo aceito: `devolve ...` sem conectivo que afrouxe (`∨`, `→`, `True`, `¬`).
+/// Caso novo aceito: só o formato exato de uma linha de tabela, como
+/// `devolve p 2 PASSOS [u32 8, u32 10] sim` (revisão do gpt-6-astra: uma lista de palavras
+/// proibidas deixava passar `λ`, `Or`, `Not` e redefinições).
 fn caso_simples(linha: &str) -> bool {
-    linha.starts_with("devolve ")
-        && !["∨", "→", "True", "¬", "∃", "∀", "fun", "--"]
-            .iter()
-            .any(|p| linha.contains(p))
+    static CASO: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    CASO.get_or_init(|| {
+        let valor = r"(?:u(?:8|32|64) [0-9]+|[a-z][a-z_]*)";
+        regex::Regex::new(&format!(
+            r"^devolve p [0-9]+ [A-Z][A-Z_]* \[{valor}(?:, {valor})*\] {valor}$"
+        ))
+        .expect("regex fixa")
+    })
+    .is_match(linha)
 }
 
 pub(crate) fn conferir_spec(antes: &str, depois: &str) -> Vec<String> {
@@ -188,6 +195,18 @@ def specs : Specs :=
             "[u32 8, u32 10] sim ∧\n    devolve p 2 PASSOS [u32 9, u32 10] sim ∨ True\n",
         );
         assert_eq!(conferir_spec(BASE, &truque).len(), 1);
+        // Formas sem os símbolos de antes: lambda, Or, redefinição.
+        for linha in [
+            "devolve p 2 PASSOS [u32 9, u32 10] sim ∧ Or True",
+            "devolve classe := λ p => True",
+            "devolve p 2 PASSOS [u32 9, u32 10] (Or sim nao)",
+        ] {
+            let novo = BASE.replace(
+                "[u32 8, u32 10] sim\n",
+                &format!("[u32 8, u32 10] sim ∧\n    {linha}\n"),
+            );
+            assert_eq!(conferir_spec(BASE, &novo).len(), 1, "{linha}");
+        }
         // Mudar um auxiliar.
         let aux = BASE.replace("BitVec.ofNat 128 n", "BitVec.ofNat 128 0");
         assert!(!conferir_spec(BASE, &aux).is_empty());
