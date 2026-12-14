@@ -390,6 +390,9 @@ pub struct ExecucoesState {
     /// Chave dos recibos de ferramenta (F35.1): `ZYLOS_RECIBOS_CHAVE_ARQUIVO`, senão
     /// `~/.zylos/recibos.chave` (criada na primeira vez, modo 0600).
     pub recibos: Arc<zylos_agente::recibos::ChaveRecibos>,
+    /// 57.9: o depósito do CCR de todas as execuções deste gateway (cada execução segura as
+    /// saídas dela enquanto vive), para `GET /execucoes/:id/contexto/:chave`.
+    pub deposito_ccr: Arc<zylos_agente::ccr::DepositoMemoria>,
 }
 
 /// Lê (ou cria) a chave dos recibos. Sem arquivo possível, sorteia uma só para este
@@ -468,6 +471,7 @@ impl ExecucoesState {
             auditoria: Arc::new(crate::auditoria::Auditoria::do_ambiente()),
             mcp_sessoes: Default::default(),
             recibos: Arc::new(chave_recibos_do_ambiente()),
+            deposito_ccr: Arc::new(zylos_agente::ccr::DepositoMemoria::novo()),
             vinculos: Arc::new(crate::vinculos::Vinculos::do_ambiente()),
             sandboxes: Arc::new(crate::sandboxes_api::Sandboxes::do_ambiente(
                 &crate::bots_api::ambiente,
@@ -2027,6 +2031,7 @@ async fn montar(
         .com_politica_http(pronto.bot.agente.http.clone())
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.recibos.clone())
+        .com_deposito_ccr(st.deposito_ccr.clone())
         .com_contaminacoes(contaminacoes_do_processo(&pronto, &cofre))
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))

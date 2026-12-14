@@ -403,6 +403,44 @@ fn juntar_linhas(linhas: &[&str], de_linha: usize, com_numeros: bool) -> String 
 
 // ---------- recuperação ----------
 
+/// Folga para o cabeçalho da página dentro de `max_chars`.
+const CABECALHO_PAGINA: usize = 120;
+
+/// 57.9: a página de `texto` que começa no byte `inicio`, com até `max_chars` (menos o
+/// cabeçalho) bytes, cortada no último fim de linha da segunda metade da janela quando há
+/// um (senão no último limite de caractere). O cabeçalho diz `bytes a-b de N`; os trechos
+/// depois do cabeçalho, juntos em ordem, são o texto exato.
+pub fn pagina_bytes(texto: &str, inicio: usize, max_chars: usize) -> Result<String, String> {
+    let n = texto.len();
+    if inicio > n || !texto.is_char_boundary(inicio) {
+        return Err(format!(
+            "a_partir_de={inicio} não é um começo de página válido (o texto tem {n} bytes; use o número que a página anterior deu)"
+        ));
+    }
+    let janela = max_chars.saturating_sub(CABECALHO_PAGINA).max(64);
+    let mut fim = (inicio + janela).min(n);
+    while !texto.is_char_boundary(fim) {
+        fim -= 1;
+    }
+    if fim < n {
+        if let Some(q) = texto[inicio..fim].rfind('\n') {
+            if q + 1 > janela / 2 {
+                fim = inicio + q + 1;
+            }
+        }
+    }
+    if fim == inicio && fim < n {
+        // Janela menor que um caractere: avança um caractere inteiro.
+        fim += texto[inicio..].chars().next().map_or(1, char::len_utf8);
+    }
+    let cabecalho = if fim < n {
+        format!("[bytes {inicio}-{fim} de {n}; continue com a_partir_de={fim}]")
+    } else {
+        format!("[bytes {inicio}-{fim} de {n}; fim]")
+    };
+    Ok(format!("{cabecalho}\n{}", &texto[inicio..fim]))
+}
+
 /// Pedido da ferramenta `contexto.recuperar`.
 pub fn recuperar(
     pedido: &serde_json::Value,
@@ -433,6 +471,17 @@ pub fn recuperar_limitado(
                 deposito.ttl().as_secs().div_ceil(60)
             )
         })?;
+
+    // 57.9: a saída inteira, em ordem, por bytes.
+    if let Some(inicio) = pedido.get("a_partir_de").and_then(|v| v.as_u64()) {
+        if ["busca", "de", "ate"]
+            .iter()
+            .any(|k| pedido.get(*k).is_some())
+        {
+            return Err("\"a_partir_de\" não combina com \"busca\", \"de\" ou \"ate\"".into());
+        }
+        return pagina_bytes(&texto, inicio as usize, max_chars);
+    }
 
     let linhas = separar_linhas(&texto);
     let total = linhas.len();
@@ -877,5 +926,87 @@ mod tests {
         );
         let erro = r.expect_err("chave errada não devolve nada");
         assert!(!erro.contains("ultimo texto guardado"));
+    }
+
+    fn juntar_paginas(texto: &str, max: usize) -> (String, usize) {
+        let mut juntas = String::new();
+        let mut a = 0;
+        let mut chamadas = 0;
+        loop {
+            chamadas += 1;
+            let p = pagina_bytes(texto, a, max).expect("página");
+            let (cab, corpo) = p.split_once('\n').expect("cabeçalho");
+            juntas.push_str(corpo);
+            match cab.split("a_partir_de=").nth(1) {
+                Some(r) => a = r.trim_end_matches(']').parse().expect("número"),
+                None => return (juntas, chamadas),
+            }
+            assert!(chamadas < 10_000, "não termina");
+        }
+    }
+
+    #[test]
+    fn paginas_juntas_sao_o_texto_exato() {
+        // Propriedade em vários textos e tamanhos de janela (inclui UTF-8 de vários bytes,
+        // linhas longas e texto sem fim de linha).
+        let mut semente: u64 = 57;
+        let mut proximo = || {
+            semente ^= semente << 13;
+            semente ^= semente >> 7;
+            semente ^= semente << 17;
+            semente
+        };
+        let pedacos = [
+            "linha",
+            "\n",
+            "ç",
+            "ã",
+            "🦀",
+            "{\"a\": 1}",
+            " ",
+            "\r\n",
+            "x".repeat(300).leak(),
+        ];
+        for _ in 0..200 {
+            let mut t = String::new();
+            for _ in 0..(proximo() % 400) {
+                t.push_str(pedacos[(proximo() % pedacos.len() as u64) as usize]);
+            }
+            let max = 1 + (proximo() % 700) as usize;
+            assert_eq!(juntar_paginas(&t, max).0, t, "max={max}");
+        }
+    }
+
+    #[test]
+    fn documento_de_24_5_kb_em_duas_chamadas() {
+        let doc: String = (0..1200)
+            .map(|i| format!("registro {i:04}: valor {}\n", i * 7))
+            .collect::<String>();
+        let doc = &doc[..24_500.min(doc.len())];
+        assert!(doc.len() >= 24_000);
+        let (juntas, chamadas) = juntar_paginas(doc, 20_000);
+        assert_eq!(juntas, doc);
+        assert!(chamadas <= 2, "{chamadas}");
+        let d = DepositoMemoria::novo();
+        let k = chave(doc);
+        d.guardar_em(&k, doc, Instant::now());
+        let r = recuperar_limitado(
+            &serde_json::json!({"chave": k, "a_partir_de": 0}),
+            &d,
+            Instant::now(),
+            20_000,
+        )
+        .unwrap();
+        assert!(
+            r.starts_with("[bytes 0-") && r.contains(&format!(" de {}", doc.len())),
+            "{}",
+            &r[..80]
+        );
+        assert!(recuperar(
+            &serde_json::json!({"chave": k, "a_partir_de": 3, "de": 1}),
+            &d,
+            Instant::now()
+        )
+        .is_err());
     }
 }
