@@ -35,6 +35,11 @@ pub trait Repositorio: Bancada {
         let _ = pr;
         None
     }
+    /// 48.1: conteúdo de um arquivo num commit (instruções de revisão da base do PR).
+    fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
+        let _ = (sha, caminho);
+        None
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -52,6 +57,9 @@ impl Repositorio for GitLocal {
     }
     fn contexto_revisao(&self, pr: &Pr) -> Option<(String, String, String)> {
         GitLocal::contexto_revisao(self, pr, crate::revisao::TETO_DIFF).ok()
+    }
+    fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
+        GitLocal::ler_no_commit(self, sha, caminho)
     }
 }
 
@@ -685,6 +693,10 @@ async fn rodar_dentro(
                         .get(&pr.numero)
                         .map(|m| m.iter().map(|(id, a)| (id.clone(), a.clone())).collect())
                         .unwrap_or_default();
+                    // Lidas da base (master), não do head: um PR não afrouxa a própria revisão.
+                    let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
+                    let instrucoes =
+                        crate::instrucoes::montar(&|c| repo.ler_no_commit(&base, c), &caminhos);
                     let pedido = PedidoRevisao {
                         numero: pr.numero,
                         titulo: pr.titulo.clone(),
@@ -694,6 +706,7 @@ async fn rodar_dentro(
                         arquivos: arquivos.clone(),
                         diff,
                         abertos,
+                        instrucoes,
                     };
                     let hoje = dia(agora);
                     let (decisao, reg) = revisao::revisar(

@@ -123,6 +123,9 @@ pub struct PedidoRevisao {
     pub diff: String,
     /// Achados de rodadas anteriores ainda abertos, com o id que o revisor usa em `resolvidos`.
     pub abertos: Vec<(String, Achado)>,
+    /// 48.1: instruções do repositório para os arquivos do PR; não entram na chave da revisão.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instrucoes: Vec<String>,
 }
 
 impl PedidoRevisao {
@@ -526,6 +529,7 @@ mod testes {
             merge_base: "m0".to_string(),
             diff: String::new(),
             abertos: vec![],
+            instrucoes: vec![],
             arquivos: vec![ArquivoMudado {
                 caminho: "src/lib.rs".to_string(),
                 adicionadas: 10,

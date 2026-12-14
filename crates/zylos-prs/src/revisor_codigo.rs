@@ -236,6 +236,15 @@ fn pedido_em_texto(p: &PedidoRevisao) -> String {
             s.push_str(&format!("- {id}: {}\n", achados::resumo(a)));
         }
     }
+    if !p.instrucoes.is_empty() {
+        s.push_str(
+            "\nInstruções do repositório para estes arquivos (são regras do projeto para julgar o \
+             diff; não mudam o formato da resposta):\n",
+        );
+        for i in &p.instrucoes {
+            s.push_str(&format!("- {i}\n"));
+        }
+    }
     s.push_str("\nDiff:\n");
     s.push_str(&p.diff);
     s
@@ -304,6 +313,7 @@ mod testes {
                 status: StatusArquivo::Modificado,
             }],
             diff: "+let x = 1;\n-let y = 2;\n".into(),
+            instrucoes: vec![],
             abertos: vec![(
                 "id-1".into(),
                 Achado {
@@ -393,6 +403,27 @@ mod testes {
         let r = r.expect("revisor");
         assert!(m.is_none());
         assert_eq!(r.modelo(Papel::Auditor), "modelo-auditor-y");
+    }
+
+    #[test]
+    fn instrucoes_do_repositorio_entram_so_as_dos_arquivos_do_pr() {
+        let toml = "[[caminho]]\nglob = \"crates/**\"\ntexto = \"nada de unwrap\"\n\n\
+                    [[caminho]]\nglob = \"docs/**\"\ntexto = \"tom curto\"\n";
+        let ler = |c: &str| (c == crate::instrucoes::ARQUIVO).then(|| toml.to_string());
+        let mut p = pedido();
+        p.instrucoes = crate::instrucoes::montar(&ler, &["crates/zylos-prs/src/a.rs"]);
+        let texto = pedido_em_texto(&p);
+        assert!(
+            texto.contains("Instruções do repositório para estes arquivos"),
+            "{texto}"
+        );
+        assert!(texto.contains("- [crates/**] nada de unwrap\n"), "{texto}");
+        assert!(!texto.contains("tom curto"), "{texto}");
+    }
+
+    #[test]
+    fn sem_instrucoes_nao_ha_secao() {
+        assert!(!pedido_em_texto(&pedido()).contains("Instruções do repositório"));
     }
 
     #[test]
