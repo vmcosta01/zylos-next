@@ -242,6 +242,7 @@ pub fn create_bots_router_with_precos(
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
         .route("/provedores/:nome/modelos", get(get_modelos))
         .route("/modelos", get(crate::modelos_api::get_modelos_todos))
+        .route("/modelos/precos", get(crate::precos::get_tabela))
         .route(
             "/modelos/local/:provedor",
             get(crate::modelo_local_api::get_estado),

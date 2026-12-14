@@ -28,8 +28,8 @@ use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 use zylos_agente::governanca::{CtxGov, Feito, Governanca, GovernancaEgress, Veredito};
 use zylos_agente::{Decisao, EstadoExecucao};
-use zylos_approval::{ApprovalDecision, CreateApprovalRequest, MotivoAprovacao};
-use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta};
+use zylos_approval::ApprovalDecision;
+use zylos_ferramentas::{Contexto, Efeito};
 use zylos_mcp_servidor::{
     self as nucleo, codigo, ArgPrompt, Backend, CancellationToken, Conteudo, ConteudoRecurso, Ctx,
     Dicas, ErroMcp, Ferramenta, InfoServidor, MensagemPrompt, ModeloRecurso, Prompt, PromptObtido,
@@ -153,13 +153,6 @@ impl Opcoes {
     }
 }
 
-fn casa(padrao: &str, nome: &str) -> bool {
-    match padrao.strip_suffix('*') {
-        Some(p) => nome.starts_with(p),
-        None => padrao == nome,
-    }
-}
-
 /// O backend MCP do zylos para uma pessoa e uma conexão.
 pub struct Zylos {
     pub st: ExecucoesState,
@@ -244,27 +237,19 @@ impl Zylos {
         format!("mcp-{}", ctx.sessao.id)
     }
 
-    /// As ferramentas nativas que esta conexão vê.
+    /// As ferramentas nativas que esta conexão vê: o catálogo único de operações (F56.8).
     fn nativas(&self) -> Vec<zylos_ferramentas::Perfil> {
-        if !self.pode_ferramentas() {
-            return Vec::new();
-        }
         let filtro = self.opcoes.filtro();
         // Com `--bot` e sem `--ferramentas`, só o bot aparece.
         if self.opcoes.bot.is_some() && filtro.is_none() {
             return Vec::new();
         }
-        let outro_tenant = self.quem.tenant != zylos_agente::TENANT_LOCAL;
-        let Ok(r) = self.st.ferramentas.read() else {
-            return Vec::new();
-        };
-        r.nomes()
-            .filter(|n| !zylos_ferramentas::pedido_humano(n) && !zylos_ferramentas::interna(n))
-            // As integrações da instalação não são de outro tenant (cada um tem o cofre dele).
-            .filter(|n| !(outro_tenant && n.starts_with("integracoes.")))
-            .filter(|n| filtro.as_ref().is_none_or(|f| f.iter().any(|p| casa(p, n))))
-            .filter_map(|n| r.perfil(n).cloned())
-            .collect()
+        crate::catalogo_operacoes::visiveis(
+            &self.st,
+            &self.quem,
+            self.escopos.as_deref(),
+            filtro.as_deref(),
+        )
     }
 
     /// Os bots desta conexão: `expor_bots` do `mcp.toml` mais o `--bot`, se existem.
@@ -366,132 +351,56 @@ impl Zylos {
         f
     }
 
-    /// Chamada direta de uma ferramenta: egress → aprovação → ferramenta → evidência.
+    /// Chamada direta de uma ferramenta: o mesmo caminho da API (`operacoes::chamar`), com a
+    /// aprovação que também aceita a resposta do cliente MCP.
     async fn chamar_ferramenta(
         &self,
         ctx: &Ctx,
         nome: &str,
         args: Value,
     ) -> Result<Resultado, ErroMcp> {
-        let Some(perfil) = self.nativas().into_iter().find(|p| p.nome == nome) else {
-            return Err(ErroMcp::params(format!("ferramenta desconhecida: {nome}")));
-        };
-        if !perfil.efeito.so_le() && !self.quem.pode_executar() {
-            return Ok(Resultado::falha(format!(
-                "{nome} muda algo e o seu papel no zylos só lê"
-            )));
-        }
-        let registro = match self.st.ferramentas.read() {
-            Ok(r) => r.clone(),
-            Err(_) => return Err(ErroMcp::interno("registro de ferramentas indisponível")),
-        };
-        if let Err(e) = registro.validar(nome, &args) {
-            return Ok(Resultado::falha(e.to_string()));
-        }
-        let execucao_id = Self::id_execucao(ctx);
-        let gov = self.governanca().await;
-        let chamada = ChamadaFerramenta {
-            id: uuid::Uuid::new_v4().to_string(),
-            nome: nome.to_string(),
-            argumentos: args.clone(),
-        };
-        let cg = CtxGov {
-            execucao_id: &execucao_id,
+        use crate::catalogo_operacoes::{self as operacoes, Ambiente, Fim};
+        let amb = Ambiente {
+            execucao_id: Self::id_execucao(ctx),
             bot: BOT_MCP,
-        };
-        let decisao = gov.antes(&chamada, &perfil, &cg).await;
-        if let Veredito::Bloquear { motivo } = &decisao.veredito {
-            let partes = vec![Parte::texto(motivo.clone())];
-            let feito = Feito {
-                passo: 1,
-                partes: &partes,
-                erro: true,
-                decisao: &decisao,
-                injecao_suspeita: false,
-                aprovacao: None,
-            };
-            let _ = gov.depois(&chamada, &feito, &cg).await;
-            return Ok(Resultado::falha(format!("bloqueado pelo egress: {motivo}")));
-        }
-        let motivos = match &decisao.veredito {
-            Veredito::ExigirAprovacao { motivos } => motivos.clone(),
-            _ => Vec::new(),
-        };
-        let mut aprovado_por: Option<String> = None;
-        if perfil.pede_aprovacao_por_padrao() || !motivos.is_empty() {
-            match self.esperar_aprovacao(ctx, &perfil, &args, &motivos).await {
-                Ok(quem) => aprovado_por = Some(quem),
-                Err(motivo) => return Ok(Resultado::falha(motivo)),
-            }
-        }
-        let pasta = self
-            .st
-            .espacos_do_tenant(&self.quem.tenant)
-            .join(format!("mcp-{}", ctx.sessao.id));
-        let contexto = Contexto {
-            id_execucao: execucao_id.clone(),
+            dono_memoria: self.dono_da_memoria(),
+            pasta: self
+                .st
+                .espacos_do_tenant(&self.quem.tenant)
+                .join(format!("mcp-{}", ctx.sessao.id)),
             cancelar: ctx.cancelar.clone(),
-            pasta_trabalho: Some(pasta),
-            bot: Some(self.dono_da_memoria()),
-            tenant: Some(self.quem.tenant.clone()),
-            ..Default::default()
         };
-        let (partes, erro) = match registro.chamar(nome, args, &contexto).await {
-            Ok(s) => (s.partes, false),
-            Err(ErroFerramenta::Desconhecida(n)) => {
-                return Err(ErroMcp::params(format!("ferramenta desconhecida: {n}")))
-            }
-            Err(e) => (vec![Parte::texto(e.to_string())], true),
-        };
-        let feito = Feito {
-            passo: 1,
-            partes: &partes,
-            erro,
-            decisao: &decisao,
-            injecao_suspeita: false,
-            aprovacao: aprovado_por.as_deref().map(|q| (1, Some(q))),
-        };
-        if let Some(Err(e)) = gov.depois(&chamada, &feito, &cg).await {
-            tracing::warn!(erro = %e, ferramenta = nome, "evidência da chamada MCP não gravada");
+        let aprovador = PeloMcp { z: self, ctx };
+        let perfis = self.nativas();
+        match operacoes::chamar(
+            &self.st, &self.quem, &perfis, nome, args, None, amb, &aprovador,
+        )
+        .await
+        {
+            Fim::Feita { partes, erro, .. } => Ok(Resultado {
+                conteudo: partes
+                    .into_iter()
+                    .filter_map(|p| match p {
+                        Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
+                        Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
+                        // Raciocínio do modelo não sai pelo MCP.
+                        Parte::Raciocinio { .. } => None,
+                    })
+                    .collect(),
+                estruturado: None,
+                erro,
+            }),
+            Fim::Recusada(m) => Ok(Resultado::falha(m)),
+            Fim::VersaoMudou { atual, .. } => Ok(Resultado::falha(format!(
+                "{nome} mudou durante a chamada (versão {atual}); chame de novo"
+            ))),
+            Fim::Desconhecida => Err(ErroMcp::params(format!("ferramenta desconhecida: {nome}"))),
         }
-        Ok(Resultado {
-            conteudo: partes
-                .into_iter()
-                .filter_map(|p| match p {
-                    Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
-                    Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
-                    // Raciocínio do modelo não sai pelo MCP.
-                    Parte::Raciocinio { .. } => None,
-                })
-                .collect(),
-            estruturado: None,
-            erro,
-        })
     }
 
     /// O egress com o `[egress]` padrão e os segredos do operador e do cofre do tenant.
     async fn governanca(&self) -> GovernancaEgress {
-        let cofres = self.st.seguranca.cofres.clone();
-        let t = self.quem.tenant.clone();
-        let cofre = tokio::task::spawn_blocking(move || cofres.valores(&t))
-            .await
-            .ok()
-            .and_then(Result::ok);
-        let segredos = match cofre {
-            Some(c) if !c.is_empty() => {
-                let mut s = (*self.st.seguranca.segredos).clone();
-                for v in c.values() {
-                    s.acrescentar(v);
-                }
-                Arc::new(s)
-            }
-            _ => self.st.seguranca.segredos.clone(),
-        };
-        let mut g = GovernancaEgress::novo(&Default::default(), segredos);
-        if let Some(l) = &self.st.seguranca.livro {
-            g = g.com_livro(l.clone());
-        }
-        g
+        crate::catalogo_operacoes::governanca(&self.st, &self.quem).await
     }
 
     /// Abre o pedido na caixa e espera: decisão na caixa (cockpit, desktop, Telegram, CLI),
@@ -510,45 +419,18 @@ impl Zylos {
             ));
         };
         let cliente = Self::nome_cliente(ctx);
-        let categoria = if motivos_egress.is_empty() {
-            crate::caixa_aprovacoes::categoria(perfil.efeito)
-        } else {
-            "send_message"
-        };
-        let mut texto_args = args.to_string();
-        if texto_args.chars().count() > 160 {
-            texto_args = format!("{}…", texto_args.chars().take(160).collect::<String>());
-        }
+        let texto_args = crate::catalogo_operacoes::resumo_args(args);
         let prazo = prazo_aprovacao();
-        let pedido = CreateApprovalRequest {
-            bot_id: BOT_MCP.to_string(),
-            tool_name: perfil.nome.clone(),
-            action_category: categoria.to_string(),
-            summary: format!("{cliente} (MCP) quer usar {} {texto_args}", perfil.nome),
-            arguments_json: json!({
-                "origem": "mcp",
-                "sessao": ctx.sessao.id,
-                "cliente": cliente,
-                "ferramenta": perfil.nome,
-                "argumentos": args,
-            })
-            .to_string(),
-            expires_in_seconds: Some(prazo.as_secs()),
-            tenant: Some(self.quem.tenant.clone()),
-            dono: Some(self.quem.dono.clone()),
-            hash_equivalencia: Some(zylos_approval::politica::hash_do_pedido(
-                BOT_MCP,
-                &perfil.nome,
-                categoria,
-                &args.to_string(),
-            )),
-            motivos: motivos_egress
-                .iter()
-                .map(|m| MotivoAprovacao::Egress { detalhe: m.clone() })
-                .collect(),
-            canal_origem: Some(zylos_approval::CanalAprovacao::Api),
-            ..Default::default()
-        };
+        let pedido = crate::catalogo_operacoes::pedido_de_aprovacao(
+            &self.quem,
+            BOT_MCP,
+            perfil,
+            args,
+            motivos_egress,
+            format!("{cliente} (MCP) quer usar {} {texto_args}", perfil.nome),
+            json!({"origem": "mcp", "sessao": ctx.sessao.id, "cliente": cliente}),
+            prazo,
+        );
         let (id, mut rx) = ponte
             .abrir_avulso(pedido)
             .await
@@ -624,14 +506,7 @@ impl Zylos {
     }
 
     async fn quem_decidiu(&self, ponte: &crate::caixa_aprovacoes::Ponte, id: &str) -> String {
-        ponte
-            .store
-            .do_tenant(&self.quem.tenant)
-            .get(id)
-            .await
-            .ok()
-            .and_then(|p| p.decidido_por)
-            .unwrap_or_else(|| "caixa de aprovações".to_string())
+        crate::catalogo_operacoes::quem_decidiu(ponte, &self.quem.tenant, id).await
     }
 
     /// `bot.<nome>`: uma execução normal do bot, esperada até o fim.
@@ -1791,15 +1666,38 @@ pub async fn servir_stdio(st: ExecucoesState, opcoes: Opcoes) -> std::io::Result
     nucleo::stdio::servir(b, tokio::io::stdin(), tokio::io::stdout()).await
 }
 
+/// A aprovação do MCP: caixa única ou resposta do cliente (elicitation).
+struct PeloMcp<'a> {
+    z: &'a Zylos,
+    ctx: &'a Ctx,
+}
+
+#[async_trait]
+impl crate::catalogo_operacoes::Aprovador for PeloMcp<'_> {
+    async fn aprovar(
+        &self,
+        perfil: &zylos_ferramentas::Perfil,
+        args: &Value,
+        motivos_egress: &[String],
+    ) -> Result<String, String> {
+        self.z
+            .esperar_aprovacao(self.ctx, perfil, args, motivos_egress)
+            .await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn padroes_e_uris() {
-        assert!(casa("web.*", "web.buscar"));
-        assert!(casa("matematica.calcular", "matematica.calcular"));
-        assert!(!casa("web.*", "arquivos.ler"));
+        assert!(crate::catalogo_operacoes::casa("web.*", "web.buscar"));
+        assert!(crate::catalogo_operacoes::casa(
+            "matematica.calcular",
+            "matematica.calcular"
+        ));
+        assert!(!crate::catalogo_operacoes::casa("web.*", "arquivos.ler"));
         assert_eq!(decodificar("Manual%20do%20Produto"), "Manual do Produto");
         assert_eq!(
             decodificar(&codificar("Manual do Produto/ç")),

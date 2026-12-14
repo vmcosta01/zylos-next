@@ -17,6 +17,7 @@ toml = "0.8"
 chrono = { workspace = true }
 tracing = { workspace = true }
 zylos-memory-system = { workspace = true }
+zylos-egress = { workspace = true }
 uuid = { workspace = true }
 async-trait = "0.1"
 zylos-agente = { workspace = true }

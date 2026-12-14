@@ -172,7 +172,15 @@ pub fn agente(
     roteiro: Arc<CerebroRoteiro>,
     registro: zylos_ferramentas::Registro,
 ) -> zylos_agente::Agente {
-    let a = zylos_agente::Agente::novo(cerebro(roteiro), registro);
+    agente_com(cerebro(roteiro), registro)
+}
+
+/// O agente do exemplo com um cérebro já montado (por exemplo, embrulhado num gravador).
+pub fn agente_com(
+    cerebro: Arc<dyn Cerebro>,
+    registro: zylos_ferramentas::Registro,
+) -> zylos_agente::Agente {
+    let a = zylos_agente::Agente::novo(cerebro, registro);
     if modelo_real() {
         a.com_precificador(Arc::new(PrecoPessimista {
             entrada: numero("ZYLOS_TESTE_PRECO_ENTRADA", 15.0),
@@ -189,7 +197,8 @@ pub fn limites() -> zylos_agente::Limites {
     let mut l = zylos_agente::Limites::default();
     if modelo_real() {
         l.max_passos = 8;
-        l.max_segundos = 120;
+        // `ZYLOS_TESTE_MAX_SEGUNDOS` alonga o teto quando o provedor está lento.
+        l.max_segundos = numero("ZYLOS_TESTE_MAX_SEGUNDOS", 120.0) as u64;
         l.max_custo_usd = Some(numero("ZYLOS_TETO_CUSTO_USD", 0.10));
     }
     l

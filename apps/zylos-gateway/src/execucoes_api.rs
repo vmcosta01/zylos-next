@@ -1305,6 +1305,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::apis_api::rotas())
         .merge(crate::composio_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
+        .merge(crate::catalogo_operacoes::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
