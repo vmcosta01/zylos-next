@@ -1,0 +1,163 @@
+# Preset F55: servidores MCP oficiais do Google Workspace.
+# `zylos-cli mcp preset google` acrescenta estes servidores ao mcp.toml (os que ainda não existem).
+# Todos são do grupo de login "google": um só `zylos-cli mcp login google` pede todos os escopos.
+# O segredo do cliente OAuth fica só no arquivo baixado do Google Cloud, nunca neste arquivo.
+# Sem classificação, a ferramenta é escrita_externa (pede aprovação). `sempre_aprovar` não se
+# dispensa com `[aprovacao] nunca` nem com modo nenhum: envia, apaga, compartilha ou avisa outras pessoas.
+# Ferramentas conferidas no tools/list de cada servidor em 2026-12-11.
+
+[[servidor]]
+nome = "gmail"
+url = "https://gmailmcp.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", "https://www.googleapis.com/auth/gmail.modify"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = ["send_message", "reply", "forward", "trash_thread", "trash_message", "apply_sensitive_thread_label", "apply_sensitive_message_label", "mark_thread_spam", "mark_message_spam", "unlabel_thread", "unlabel_message", "create_filter"]
+
+[servidor.efeitos]
+list_drafts = "leitura"
+get_draft = "leitura"
+get_thread = "leitura"
+get_message = "leitura"
+search_threads = "leitura"
+list_labels = "leitura"
+list_filters = "leitura"
+send_message = "irreversivel"
+reply = "irreversivel"
+forward = "irreversivel"
+trash_thread = "irreversivel"
+trash_message = "irreversivel"
+apply_sensitive_thread_label = "irreversivel"
+apply_sensitive_message_label = "irreversivel"
+mark_thread_spam = "irreversivel"
+mark_message_spam = "irreversivel"
+unlabel_thread = "irreversivel"
+unlabel_message = "irreversivel"
+create_filter = "irreversivel"
+
+[[servidor]]
+nome = "agenda"
+url = "https://calendarmcp.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/calendar.calendarlist.readonly", "https://www.googleapis.com/auth/calendar.events.freebusy", "https://www.googleapis.com/auth/calendar.events.readonly", "https://www.googleapis.com/auth/calendar.events"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = ["create_event", "update_event", "delete_event", "respond_to_event"]
+
+[servidor.efeitos]
+list_events = "leitura"
+get_event = "leitura"
+list_calendars = "leitura"
+suggest_time = "leitura"
+search_events = "leitura"
+create_event = "irreversivel"
+update_event = "irreversivel"
+delete_event = "irreversivel"
+respond_to_event = "irreversivel"
+
+[[servidor]]
+nome = "drive"
+url = "https://drivemcp.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = ["share_file", "request_access", "trash_file", "update_file", "upload_file_revision", "add_comment_reply", "resolve_comment_thread"]
+
+[servidor.efeitos]
+download_file_content = "leitura"
+get_file_metadata = "leitura"
+get_file_permissions = "leitura"
+get_shared_drive_metadata = "leitura"
+list_file_revisions = "leitura"
+list_recent_files = "leitura"
+list_shared_drives = "leitura"
+read_file_content = "leitura"
+search_files = "leitura"
+share_file = "irreversivel"
+request_access = "irreversivel"
+trash_file = "irreversivel"
+update_file = "irreversivel"
+upload_file_revision = "irreversivel"
+add_comment_reply = "irreversivel"
+resolve_comment_thread = "irreversivel"
+
+[[servidor]]
+nome = "docs"
+url = "https://docsmcp.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/documents.readonly", "https://www.googleapis.com/auth/documents"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = ["update_doc"]
+
+[servidor.efeitos]
+read_doc = "leitura"
+update_doc = "irreversivel"
+
+[[servidor]]
+nome = "planilhas"
+url = "https://sheetsmcp.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/spreadsheets.readonly", "https://www.googleapis.com/auth/spreadsheets"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = ["batch_clear_values"]
+
+[servidor.efeitos]
+get_values = "leitura"
+get_spreadsheet = "leitura"
+batch_clear_values = "irreversivel"
+
+[[servidor]]
+nome = "apresentacoes"
+url = "https://slidesmcp.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/drive.readonly", "https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/presentations.readonly", "https://www.googleapis.com/auth/presentations"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = ["update_presentation"]
+
+[servidor.efeitos]
+read_presentation = "leitura"
+read_slide_page = "leitura"
+read_slide_page_thumbnail = "leitura"
+update_presentation = "irreversivel"
+
+[[servidor]]
+nome = "tarefas"
+url = "https://tasksmcp.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/tasks.readonly", "https://www.googleapis.com/auth/tasks"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = ["delete_task"]
+
+[servidor.efeitos]
+list_task_lists = "leitura"
+list_tasks = "leitura"
+get_task = "leitura"
+delete_task = "irreversivel"
+
+[[servidor]]
+nome = "contatos"
+url = "https://people.googleapis.com/mcp/v1"
+oauth_grupo = "google"
+oauth_cliente_arquivo = "~/.zylos/google-cliente.json"
+oauth_escopos = ["https://www.googleapis.com/auth/contacts.readonly", "https://www.googleapis.com/auth/userinfo.profile"]
+oauth_extras = { access_type = "offline", prompt = "consent" }
+efeito = "escrita_externa"
+sempre_aprovar = []
+
+[servidor.efeitos]
+search_directory_people = "leitura"
+search_contacts = "leitura"
+get_user_profile = "leitura"
