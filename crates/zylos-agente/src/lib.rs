@@ -2206,6 +2206,8 @@ impl Agente {
             tracing::info!(execucao = %e.id, sobras, ?motivo, "orientações não entregues: a execução acabou");
         }
         self.orientacoes.descartar(&e.id);
+        // 57.8: as saídas guardadas desta execução voltam à janela ociosa comum.
+        self.deposito_ccr.soltar(&e.id);
 
         e.estado = estado;
         e.motivo_fim = Some(motivo);
@@ -4171,7 +4173,10 @@ impl Agente {
                 } else {
                     pol.limite
                 };
-                compactar_partes(&mut partes, limite, &*self.deposito_ccr)
+                let chaves = compactar_partes(&mut partes, limite, &*self.deposito_ccr);
+                // 57.8: a saída fica guardada enquanto esta execução viver.
+                self.deposito_ccr.segurar(&e.id, &chaves);
+                chaves
             } else {
                 Vec::new()
             };

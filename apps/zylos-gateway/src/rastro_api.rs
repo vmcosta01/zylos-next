@@ -3,6 +3,8 @@
 //! - `GET /api/v1/execucoes/:id/rastro` → spans da execução (convenções GenAI do OpenTelemetry)
 //! - `GET /api/v1/execucoes/:id/rastro/otlp` → o mesmo rastro no formato OTLP/HTTP JSON
 //! - `GET /api/v1/execucoes/:id/economia` → bytes produzidos e enviados por ferramenta (44.7)
+//! - `GET /api/v1/execucoes/:id/contexto/:chave?a_partir_de=N` → a saída guardada `<<ccr:chave>>`
+//!   desta execução, inteira e em ordem, uma página por vez (57.9)
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
 
 use std::collections::BTreeMap;
@@ -25,6 +27,7 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/execucoes/:id/rastro", get(get_rastro))
         .route("/execucoes/:id/rastro/otlp", get(get_rastro_otlp))
         .route("/execucoes/:id/economia", get(get_economia))
+        .route("/execucoes/:id/contexto/:chave", get(get_contexto))
         .route("/execucoes/:id/trajetoria", get(get_trajetoria))
         .route("/custos", get(get_custos))
 }
@@ -86,6 +89,55 @@ async fn get_economia(
         return nao_achou(&id);
     };
     Json(zylos_agente::economia_ferramentas::relatorio(&e)).into_response()
+}
+
+#[derive(Deserialize)]
+struct PaginaContexto {
+    #[serde(default)]
+    a_partir_de: usize,
+}
+
+/// Tamanho da página de `GET /execucoes/:id/contexto/:chave`.
+const PAGINA_CONTEXTO: usize = 20_000;
+
+/// 57.9: uma página da saída guardada `<<ccr:chave>>`, só se a chave aparece nesta execução
+/// (chave de outra execução ou desconhecida = 404, nunca outra saída).
+async fn get_contexto(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((id, chave)): Path<(String, String)>,
+    Query(q): Query<PaginaContexto>,
+) -> Response {
+    use zylos_agente::ccr::{self, Deposito};
+    let Some(e) = copia(&st, &quem, &id) else {
+        return nao_achou(&id);
+    };
+    let marca = ccr::marcador(&chave);
+    let citada = e.mensagens.iter().any(|m| {
+        serde_json::to_string(m)
+            .map(|t| t.contains(&marca))
+            .unwrap_or(false)
+    });
+    let texto = citada
+        .then(|| st.deposito_ccr.ler_em(&chave, std::time::Instant::now()))
+        .flatten();
+    let Some(texto) = texto else {
+        return problema_simples(
+            StatusCode::NOT_FOUND,
+            "contexto-inexistente",
+            "Saída não guardada",
+            format!("a execução {id} não tem a saída {marca} guardada (chave errada ou expirou)"),
+        );
+    };
+    match ccr::pagina_bytes(&texto, q.a_partir_de, PAGINA_CONTEXTO) {
+        Ok(p) => p.into_response(),
+        Err(m) => problema_simples(
+            StatusCode::BAD_REQUEST,
+            "pagina-invalida",
+            "Página inválida",
+            m,
+        ),
+    }
 }
 
 async fn get_rastro_otlp(

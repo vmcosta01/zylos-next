@@ -2941,3 +2941,38 @@ async fn previas_do_app_listam_e_recusam_chave_alheia() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// 57.9: chave que a execução não citou não devolve nada, mesmo guardada no depósito.
+#[tokio::test]
+async fn contexto_de_chave_que_a_execucao_nao_citou_e_404() {
+    use zylos_agente::ccr::Deposito;
+    let d = pasta().await;
+    let st = estado(d.path());
+    let deposito = st.deposito_ccr.clone();
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let chave = zylos_agente::ccr::chave("segredo de outra execução");
+    deposito.guardar_em(
+        &chave,
+        "segredo de outra execução",
+        std::time::Instant::now(),
+    );
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/contexto/{chave}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
+    assert!(!v.to_string().contains("segredo de outra"));
+    let (s, _) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/nao-existe/contexto/{chave}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

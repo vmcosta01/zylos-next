@@ -22,6 +22,7 @@ mod aprovacoes;
 mod autoinicio;
 mod avaliar;
 mod canais;
+mod contexto;
 mod doutor;
 mod evidencias;
 mod evolucao;
@@ -239,6 +240,11 @@ enum Commands {
         /// Caminho alternativo para o banco de execuções (só com --economia)
         #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
+    },
+    /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
+    Contexto {
+        #[command(subcommand)]
+        acao: contexto::ContextoAcao,
     },
     /// Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem
     /// dado pessoal (nada é enviado: só mostra)
@@ -679,6 +685,7 @@ async fn principal() -> Result<()> {
             )
             .await?
         }
+        Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {
             comando,
             erro,
