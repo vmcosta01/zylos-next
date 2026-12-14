@@ -274,7 +274,13 @@ fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) {
     linhas.extend(
         registros
             .iter()
-            .filter_map(|r| serde_json::to_string(r).ok())
+            .filter_map(|r| {
+                serde_json::to_string(r)
+                    .inspect_err(|e| {
+                        tracing::warn!(erro = %e, evento = %r.evento, "porta do GitHub: decisão ilegível")
+                    })
+                    .ok()
+            })
             .map(|l| l + "\n"),
     );
     if let Err(e) = registrar(pasta, &linhas) {
