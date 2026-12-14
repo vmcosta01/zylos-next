@@ -361,7 +361,7 @@ pub fn normalizar(origem: &str, evento: Option<&str>, corpo: &Value) -> Result<V
 // ---------------------------------------------------------------------------
 
 async fn evidencia(st: &ExecucoesState, tipo: &str, actor: &str, desc: &str, p: Value) -> Value {
-    let Some(livro) = &st.livro else {
+    let Some(livro) = &st.seguranca.livro else {
         return Value::Null;
     };
     let tags = [p["tenant"].as_str(), p["incidente"].as_str()]
@@ -391,10 +391,11 @@ async fn evidencia(st: &ExecucoesState, tipo: &str, actor: &str, desc: &str, p: 
 /// (fluxo do tenant com gatilho de incidente) cujo filtro casa. Devolve o incidente com
 /// as execuções.
 pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Result<Value, String> {
-    match st.soar.admitir(tenant, &inc) {
+    match st.areas.soar.admitir(tenant, &inc) {
         Admissao::Novo => {}
         Admissao::Repetido(id) => {
             let mut v = st
+                .areas
                 .soar
                 .ler(tenant, &id)
                 .unwrap_or_else(|| json!({"id": id, "execucoes": [], "evidencia": null}));
@@ -429,7 +430,7 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Resul
         tokio::task::spawn_blocking(move || crate::manifesto_api::sugestoes_para(&para_busca, 3))
             .await
             .unwrap_or_else(|_| json!([]));
-    let fl = st.fluxos.do_tenant(tenant);
+    let fl = st.areas.fluxos.do_tenant(tenant);
     let todos = fl.listar();
     // Um filtro inválido (arquivo mexido à mão: a API valida ao salvar) nunca dispara;
     // avisa no log em vez de calar.
@@ -459,7 +460,7 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Resul
         fins.push((fid, eid, fim));
     }
     inc["execucoes"] = json!(execucoes);
-    if let Err(e) = st.soar.gravar(tenant, &inc) {
+    if let Err(e) = st.areas.soar.gravar(tenant, &inc) {
         tracing::warn!(erro = %e, "SOAR: incidente não gravado");
     }
     // F33 (33.15): com `ZYLOS_CORRECAO=auto`, o ciclo de correção pelos documentos.
@@ -485,7 +486,7 @@ pub async fn receber(st: &ExecucoesState, tenant: &str, mut inc: Value) -> Resul
                 }),
             )
             .await;
-            st.soar.mudar(&tenant, &id, |v| {
+            st.areas.soar.mudar(&tenant, &id, |v| {
                 if let Some(l) = v["execucoes"].as_array_mut() {
                     for x in l.iter_mut().filter(|x| x["execucao_id"] == eid.as_str()) {
                         x["situacao"] = json!(situacao);
@@ -508,7 +509,7 @@ fn tenant_da_execucao(st: &ExecucoesState, execucao_id: &str) -> Option<String> 
 
 /// Liga o egress ao SOAR: chamada barrada com segredo vira incidente `segredo_vazado`.
 pub fn ligar_egress(st: &ExecucoesState) {
-    let Some(livro) = st.livro.clone() else {
+    let Some(livro) = st.seguranca.livro.clone() else {
         return;
     };
     let st2 = st.clone();
@@ -593,7 +594,7 @@ async fn aprovado_antes(
     humanos: &[Value],
     exige_papel_amplo: bool,
 ) -> bool {
-    let Some(caixa) = st.caixa.as_ref() else {
+    let Some(caixa) = st.seguranca.caixa.as_ref() else {
         return false;
     };
     let store = caixa.store.do_tenant(tenant);
@@ -671,14 +672,14 @@ pub async fn rodar_acao(
 /// Texto que vai sair da máquina (Telegram, GitHub) passa pelo egress: segredos do operador,
 /// valores do cofre do tenant e formatos de chave (`sk-`, `ghp_`...) barram o envio.
 async fn barrar_saida(st: &ExecucoesState, tenant: &str, textos: &[&str]) -> Result<(), String> {
-    let (c, t) = (st.cofres.clone(), tenant.to_string());
+    let (c, t) = (st.seguranca.cofres.clone(), tenant.to_string());
     // Falha fechado: sem conseguir ler o cofre, não dá para saber o que é segredo.
     let cofre = tokio::task::spawn_blocking(move || c.valores(&t))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r)
         .map_err(|e| format!("o cofre do tenant não abriu ({e}); o envio foi barrado"))?;
-    let mut segredos = (*st.segredos).clone();
+    let mut segredos = (*st.seguranca.segredos).clone();
     for (nome, v) in cofre.iter() {
         segredos.acrescentar_nomeado(nome, v);
     }
@@ -755,7 +756,7 @@ async fn revogar(
         return Err("soar.revogar_segredo precisa de nome (ou nomes)".into());
     }
     let (c, t, d) = (
-        st.cofres.clone(),
+        st.seguranca.cofres.clone(),
         tenant.to_string(),
         format!("soar:{dono}"),
     );
@@ -818,7 +819,7 @@ async fn abrir_issue(st: &ExecucoesState, tenant: &str, args: &Value) -> Result<
         .map(Value::to_string)
         .unwrap_or_default();
     barrar_saida(st, tenant, &[titulo, corpo, &rotulos]).await?;
-    let (c, t) = (st.cofres.clone(), tenant.to_string());
+    let (c, t) = (st.seguranca.cofres.clone(), tenant.to_string());
     let do_cofre = tokio::task::spawn_blocking(move || c.valores(&t))
         .await
         .ok()
@@ -942,7 +943,11 @@ async fn post_webhook(
     if !origem_valida(&origem) || tenant.len() > 64 {
         return erro(StatusCode::NOT_FOUND, "origem desconhecida");
     }
-    let (c, t, nome) = (st.cofres.clone(), tenant.clone(), nome_no_cofre(&origem));
+    let (c, t, nome) = (
+        st.seguranca.cofres.clone(),
+        tenant.clone(),
+        nome_no_cofre(&origem),
+    );
     let segredo = tokio::task::spawn_blocking(move || c.valores(&t))
         .await
         .ok()
@@ -1018,7 +1023,7 @@ async fn post_origem(
     rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut b);
     let segredo = hex::encode(b);
     let (c, t, d, n, s) = (
-        st.cofres.clone(),
+        st.seguranca.cofres.clone(),
         quem.tenant.clone(),
         quem.dono.clone(),
         nome_no_cofre(&origem),
@@ -1048,7 +1053,7 @@ async fn post_origem(
 }
 
 async fn get_origens(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let (c, t) = (st.cofres.clone(), quem.tenant.clone());
+    let (c, t) = (st.seguranca.cofres.clone(), quem.tenant.clone());
     match tokio::task::spawn_blocking(move || c.listar(&t)).await {
         Ok(Ok(l)) => {
             let origens: Vec<Value> = l
@@ -1075,7 +1080,7 @@ async fn delete_origem(
         );
     }
     let (c, t, d, n) = (
-        st.cofres.clone(),
+        st.seguranca.cofres.clone(),
         quem.tenant.clone(),
         quem.dono.clone(),
         nome_no_cofre(&origem),
@@ -1136,7 +1141,7 @@ async fn get_incidentes(
     Query(q): Query<QLimite>,
 ) -> Response {
     let limite = q.limite.unwrap_or(100).clamp(1, MAX_INCIDENTES);
-    let soar = st.soar.clone();
+    let soar = st.areas.soar.clone();
     let t = quem.tenant.clone();
     let l = tokio::task::spawn_blocking(move || soar.listar(&t, limite))
         .await
@@ -1149,7 +1154,7 @@ async fn get_incidente(
     quem: Identidade,
     Path(id): Path<String>,
 ) -> Response {
-    match st.soar.ler(&quem.tenant, &id) {
+    match st.areas.soar.ler(&quem.tenant, &id) {
         Some(v) => Json(v).into_response(),
         None => erro(StatusCode::NOT_FOUND, "incidente não encontrado"),
     }
@@ -1172,7 +1177,7 @@ fn resumo_execucao(fluxo: &str, e: &Value) -> Value {
 }
 
 async fn get_playbooks(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let l: Vec<Value> = fl
         .listar()
         .into_iter()
@@ -1200,7 +1205,7 @@ async fn get_execucoes(
     Query(q): Query<QLimite>,
 ) -> Response {
     let limite = q.limite.unwrap_or(100).clamp(1, 500);
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let mut l: Vec<Value> = fl
         .listar()
         .into_iter()
@@ -1235,7 +1240,7 @@ pub fn modelos() -> Vec<(String, zylos_fluxos::Fluxo)> {
 }
 
 async fn get_modelos(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     let l: Vec<Value> = modelos()
         .into_iter()
         .map(|(id, f)| {
@@ -1262,7 +1267,7 @@ async fn post_instalar(
     let Some((_, f)) = modelos().into_iter().find(|(m, _)| *m == id) else {
         return erro(StatusCode::NOT_FOUND, "modelo desconhecido");
     };
-    let fl = st.fluxos.do_tenant(&quem.tenant);
+    let fl = st.areas.fluxos.do_tenant(&quem.tenant);
     match fl.gravar(f, true, &quem.dono) {
         Ok(f) => (
             StatusCode::CREATED,

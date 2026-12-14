@@ -179,8 +179,21 @@ fn tema_fora_da_pasta_e_ignorado() {
     fs::remove_file(&link).expect("remover tema antigo");
     symlink(&fora, &link).expect("criar link simbólico");
 
-    assinar_e_aprovar(casa.path());
-    let gerente = carregar_gerente(casa.path());
+    // F58.15: a assinatura recusa link simbólico na pasta, então nem dá para assinar o mod
+    // assim; e o mod que foi assinado antes do link não carrega o tema de fora.
+    let chave = Chave::gerar();
+    let erro =
+        zylos_assinatura::assinar_pasta(&casa.path().join("mods/guarda"), "guarda", 1, &chave);
+    assert!(
+        erro.is_err(),
+        "assinar pasta com link simbólico deveria falhar"
+    );
+    let (gerente, _avisos) = Gerente::carregar(Opcoes {
+        casa: casa.path().to_path_buf(),
+        projeto: None,
+        modo_seguro: false,
+        http: Arc::new(SemRede),
+    });
 
     let temas = gerente.temas();
     assert!(

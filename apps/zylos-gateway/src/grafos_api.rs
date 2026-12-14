@@ -102,7 +102,7 @@ fn memoria(st: &ExecucoesState, quem: &Identidade) -> Result<Arc<ArmazemEmPasta>
     }
     let a = Arc::new(ArmazemEmPasta::novo(
         &arq,
-        Some(st.documentos.embeddings()),
+        Some(st.areas.documentos.embeddings()),
     )?);
     m.insert(arq, a.clone());
     Ok(a)

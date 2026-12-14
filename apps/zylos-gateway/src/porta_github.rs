@@ -19,6 +19,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -56,6 +57,10 @@ pub(crate) struct RepoPorta {
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Estado {
     repos: BTreeMap<String, EstadoRepo>,
+    /// Linhas de `decisoes.jsonl` que não puderam ser gravadas: vão na próxima rodada, para
+    /// nenhum evento ficar visto sem a decisão no registro.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    registros_pendentes: Vec<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -243,28 +248,48 @@ fn carregar_estado() -> Estado {
         .unwrap_or_default()
 }
 
-fn gravar_estado(estado: &Estado) -> std::io::Result<()> {
-    let pasta = crate::dados::caminho("porta-github");
-    std::fs::create_dir_all(&pasta)?;
+fn gravar_estado(pasta: &Path, estado: &Estado) -> std::io::Result<()> {
+    std::fs::create_dir_all(pasta)?;
     let novo = pasta.join("estado.json.novo");
     std::fs::write(&novo, serde_json::to_vec_pretty(estado)?)?;
     std::fs::rename(&novo, pasta.join("estado.json"))
 }
 
-fn registrar(registros: &[Registro]) -> std::io::Result<()> {
-    if registros.is_empty() {
+fn registrar(pasta: &Path, linhas: &[String]) -> std::io::Result<()> {
+    if linhas.is_empty() {
         return Ok(());
     }
-    let pasta = crate::dados::caminho("porta-github");
-    std::fs::create_dir_all(&pasta)?;
+    std::fs::create_dir_all(pasta)?;
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(pasta.join("decisoes.jsonl"))?;
-    for r in registros {
-        writeln!(f, "{}", serde_json::to_string(r)?)?;
+    f.write_all(linhas.concat().as_bytes())
+}
+
+/// Grava as decisões e depois o estado. Decisão que não entrou no registro fica no estado e
+/// é gravada na rodada seguinte (refazer os eventos criaria a tarefa duas vezes).
+fn fechar_rodada(pasta: &Path, estado: &mut Estado, registros: &[Registro]) {
+    let mut linhas = std::mem::take(&mut estado.registros_pendentes);
+    linhas.extend(
+        registros
+            .iter()
+            .filter_map(|r| {
+                serde_json::to_string(r)
+                    .inspect_err(|e| {
+                        tracing::warn!(erro = %e, evento = %r.evento, "porta do GitHub: decisão ilegível")
+                    })
+                    .ok()
+            })
+            .map(|l| l + "\n"),
+    );
+    if let Err(e) = registrar(pasta, &linhas) {
+        tracing::warn!(erro = %e, "porta do GitHub: decisões ficam para a próxima rodada");
+        estado.registros_pendentes = linhas;
     }
-    Ok(())
+    if let Err(e) = gravar_estado(pasta, estado) {
+        tracing::warn!(erro = %e, "porta do GitHub: estado não gravado");
+    }
 }
 
 fn hora_de_consultar(intervalo: Duration) -> bool {
@@ -315,7 +340,7 @@ fn criar_no_projeto(
     )?;
     let quem = Identidade {
         tenant: tenant.to_string(),
-        dono: crate::empresas_api::dono_da_empresa(&st.empresas.do_tenant(tenant), projeto),
+        dono: crate::empresas_api::dono_da_empresa(&st.areas.empresas.do_tenant(tenant), projeto),
         papeis: vec![Papel::Operador],
     };
     let motivo = format!(
@@ -364,12 +389,11 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
         registros
             .extend(uma_rodada(&r.nome, &forja, &quem_pode, estado_repo, &agora, &mut criar).await);
     }
-    if let Err(e) = registrar(&registros) {
-        tracing::warn!(erro = %e, "porta do GitHub: decisões não registradas");
-    }
-    if let Err(e) = gravar_estado(&estado) {
-        tracing::warn!(erro = %e, "porta do GitHub: estado não gravado");
-    }
+    fechar_rodada(
+        &crate::dados::caminho("porta-github"),
+        &mut estado,
+        &registros,
+    );
 }
 
 #[cfg(test)]
@@ -552,5 +576,44 @@ mod testes {
         f.falhar_comentar.store(false, Ordering::SeqCst);
         assert_eq!(rodada(&f, &mut e).await.1, 0);
         assert_eq!(f.fio.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn decisao_que_nao_gravou_vai_na_rodada_seguinte() {
+        let d = tempfile::tempdir().unwrap();
+        let registro = |evento: &str| Registro {
+            quando: "2026-12-13T00:00:00Z".into(),
+            repo: "dono/repo".into(),
+            evento: evento.into(),
+            numero: 7,
+            autor: "ana".into(),
+            decisao: Decisao {
+                gera_tarefa: true,
+                nivel: zylos_prs::quem_pode::Nivel::Explicito,
+                motivo: "chamou".into(),
+            },
+        };
+        let log = d.path().join("decisoes.jsonl");
+        let mut estado = Estado::default();
+        // decisoes.jsonl ocupado por uma pasta: a gravação falha.
+        std::fs::create_dir(&log).unwrap();
+        fechar_rodada(d.path(), &mut estado, &[registro("issue:1")]);
+        assert_eq!(estado.registros_pendentes.len(), 1);
+        let gravado = std::fs::read_to_string(d.path().join("estado.json")).unwrap();
+        assert!(
+            gravado.contains("issue:1"),
+            "a decisão pendente fica no estado"
+        );
+
+        std::fs::remove_dir(&log).unwrap();
+        fechar_rodada(d.path(), &mut estado, &[registro("issue:2")]);
+        assert!(estado.registros_pendentes.is_empty());
+        let linhas: Vec<String> = std::fs::read_to_string(&log)
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect();
+        assert_eq!(linhas.len(), 2);
+        assert!(linhas[0].contains("issue:1") && linhas[1].contains("issue:2"));
     }
 }

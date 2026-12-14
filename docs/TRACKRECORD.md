@@ -93,7 +93,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 17 | 0 | 🟡 | #205 (plano), #207 |
-| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 2 | 12 | 🟡 | #222 (plano), #280 |
+| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 2 | 12 | 🟡 | #222 (plano), #280, #291 |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 2 | 2 | 🟡 | #223 (plano), #281, #288 |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 0 | 0 | 10 | ⬜ | #233 (plano) |
@@ -108,9 +108,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
 | F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 6 | 5 | 5 | 🟡 | #272 (plano), #278 |
-| F58 Confiança verificável (ideias do anneal do Google) | 15 | 3 | 10 | 2 | 🟡 | #277 (plano), #279, #284, #287 |
+| F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **735** | **284** | **208** | **238** | | |
+| **Total** | **735** | **285** | **209** | **236** | | |
 
 ---
 
@@ -958,7 +958,7 @@ Aprovada pelo Victor em 2026-12-09 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 43.1 | Pedidos vindos do GitHub: o gateway consulta issues e comentários do repositóri… | 🟡 | #280 | ver log 2026-12-12 (PR #280) | — |
+| 43.1 | Pedidos vindos do GitHub: o gateway consulta issues e comentários do repositóri… | 🟡 | #280, #291 | ver log 2026-12-12 (PR #280) e 2026-12-13 (PR #291) | — |
 | 43.2 | Lista de quem pode pedir, por lugar (repositório, chat do Telegram, mensagem di… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.3 | Texto citado ou encaminhado não vale como pedido; imagem só se veio na própria… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.4 | Credenciais isoladas para o agente: invólucro de `gh`/`git` preso ao repositóri… | 🟡 | #280 | ver log 2026-12-12 (PR #280) | — |
@@ -1262,8 +1262,8 @@ Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 58.11 | Anti-eco quando bots escrevem specs, skills ou testes: ≥2 fontes além do código … | 🟡 | #287 | ver log PR #287 | — |
 | 58.12 | Auditoria do unsafe: `#![forbid(unsafe_code)]` nos crates que não usam (hoje nen… | 🟡 | #284 | ver log PR #284 | — |
 | 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ✅ | #287 | ver log PR #287 | — |
-| 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | ⬜ | — | — | — |
-| 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ⬜ | — | — | — |
+| 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | 🟡 | #292 | ver log 2026-12-13 (PR #292) | — |
+| 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ✅ | #292 | ver log 2026-12-13 (PR #292) | — |
 
 ---
 
@@ -3700,3 +3700,34 @@ Testes: zylos-prs 188 + 3 + 1, xtask 46 + 7; clippy `-D warnings` em zylos-prs, 
 - ✅ 44.10 formato fixo do conselho: `POST /api/v1/enxame/conselho/revisao`, papéis correção/segurança/simplicidade nunca no modelo do autor, 3 mudanças com citação literal (mínimo 8 caracteres e presente no texto), antes/depois/custo e "não fazer"; fora do formato, pede de novo uma vez com o motivo (`conselho_revisao_com_papeis_fixos_e_formato_conferido`).
 - ✅ 44.11 "o que precisa de mim": `GET /api/v1/projetos/:nome/precisa-de-mim`, três listas até 5, cada item com fonte, decisão já resolvida some, lista vazia diz "nada nas fontes conferidas", só lê (`precisa_de_mim_em_tres_listas_com_fonte`).
 - Revisão: simplificador (GPTAstra) só cosmético, recusado. Opus 5.5, rodada 1 (bibliotecas): aplicados índice do P10, recusa de nota não finita, cercas aninhadas e citação mínima; recusados viés do módulo (desprezível), Integral em todas as partes (resultado costuma ser um texto só), asserção já existente e `quem` vazio na fatia selada. Rodada 2 (ligações): 8 achados conferidos no código, nenhum bug real (lock solto antes de qualquer await; truncamento < 1 token por rodada; "feitos" inclui Trabalhando de propósito; nomes das regras batem; regra estrita `>` não trava o laço; `revisar` tenta no máximo 2 vezes por papel; prefixos de chave fixos).
+
+### 2026-12-12 — Desembaraço C10: estado do gateway por área
+
+- ✅ `ExecucoesState` (37 campos) dividido em núcleo (12) + `Seguranca`, `Areas` e `Memoria`, cada um com `FromRef<ExecucoesState>`; rastreios e documentos já pedem só `State<Areas>`.
+- ✅ O `Cofres` dos rastreios é o mesmo `Arc` do estado (antes, uma segunda instância).
+- 🟡 As outras áreas (fluxos, empresas, SOAR, canais, sandboxes) ainda recebem o estado inteiro; migram quando forem tocadas.
+- Evidência: `cargo test -p zylos-gateway` (60 alvos, 828 testes), exemplos e e2e compilam, clippy limpo; revisão Opus 5.5 sem achados.
+
+### 2026-12-12 — Desembaraço C10: fachada da evolução para o gateway
+
+- ✅ `zylos_evolucao::Motor`: contadores do curador, pauta do pesquisador e marca do curador saem do gateway e ficam no crate, com `revisar`, `contar_usos`, `curar_se_preciso`, `pesquisar_proximo` e `memoria_para_prompt`.
+- ✅ O `evolucao_api` do gateway só usa o `Motor` (`EvolucaoGateway` é apelido dele).
+- 🟡 O caçador (trilha D) e as melhorias continuam chamados módulo a módulo; já são funções de alto nível sobre as pastas.
+- Evidência: zylos-evolucao 214 testes (2 novos do Motor), gateway `evolucao` lib + `--test evolucao_api`, clippy limpo.
+
+### 2026-12-13 — F43.1: decisão da porta do GitHub não se perde quando o registro falha (PR #291, volta do #286)
+
+| Item | Status | Evidência |
+|------|--------|-----------|
+| 43.1 Registro de decisões à prova de falha | ✅ | Se gravar `decisoes.jsonl` falhar, as linhas ficam em `estado.json` (`registros_pendentes`) e vão na rodada seguinte; o estado avança para não criar a tarefa duas vezes. Teste `decisao_que_nao_gravou_vai_na_rodada_seguinte`; `cargo test -p zylos-gateway --lib -- porta_github::` 5 passam. Achado da revisão Fable do lote 29. |
+
+Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14): 6 achados conferidos no código.
+- Aplicado: registro que não serializa agora gera aviso no log em vez de sumir calado.
+- Aceitos como estão (baixa): gravação parcial do `decisoes.jsonl` ou falha do `estado.json` depois do registro podem repetir linhas no registro, mas não perdem decisão (duplicata é tolerável em auditoria); sem `sync_all` (o `File` fecha ao sair); `registros_pendentes` sem teto (só cresce com o disco falhando, e cortar perderia auditoria).
+- Teste de gravação parcial: não há como provocar `write_all` parcial de forma portátil; o caso total está coberto.
+
+### 2026-12-13 — F58.14 + F58.15: prova formal com o anneal e red-team das próprias defesas (PR #292)
+
+- **58.15** ✅ Red-team dos próprios recibos, memória e skills. `crates/zylos-redteam`: juiz com vagas para o atacante (explicação obrigatória; link, hardlink, nome invisível, arquivo fora da vaga = submissão inválida), hash dos arquivos do defensor antes/depois de cada fase (`atacante_venceu_juiz`), 5 cenários (recibos, escopo da memória, skill assinada, diff armado, injeção) e 17 ataques plantados. Primeira rodada: 6 vitórias do atacante, todas consertadas (recibo compactado sem recibo de verdade, `Éscopo:` acentuado, link na skill depois da assinatura, `.CARGO/config.toml`, ordem com invisível e com letras cirílicas). Depois: 14 `defensor_segurou` + 3 `submissao_invalida`, todos como esperado. Evidência: `docs/redteam/rodada-2026-12-13.md`, `cargo run -p zylos-redteam -- rodada`, testes do crate (6 + 1).
+- **58.14** 🟡 Piloto de verificação formal. `crates/zylos-provado` (sem dependências) com `classe_da_mudanca` (58.11), `parecidos` (58.13) e `perto_do_fim_dos_passos` (39.14); `zylos_prs::eco`, `zylos_prs::achados` e `zylos_agente::aviso_de_fechamento` chamam daqui. `provas/Spec.lean` + `Proof.lean`: nunca falha para qualquer entrada (AutoProve) e 26 casos exatos; `cargo anneal verify` (0.2.0-alpha.18, Linux, Landlock sem root) = VERIFIED 3/3, 0 sorry, axioma só `propext`. Portão: `cargo xtask provas --base` no job olhar (testes: tirar/trocar caso, `∨ True`, auxiliar mudado = vermelho; caso novo = verde) e `inspect --diff --require-unchanged-specs` do anneal vermelho com a spec afrouxada. Job noturno `anneal` em `noturno.yml`. Falta para ✅: o job noturno rodar verde no GitHub. Limites: valor exato só nos casos da tabela; anneal alfa; `||` de 3 termos não fecha no AutoProve (regras escritas com um `if` por condição).
+- Revisão por outro modelo (2026-12-14, GhostCLI gpt-6-astra, conversas novas, pelo MCP do PC: os runners estavam parados). 58.15: 7 achados, 1 real consertado (o detector de injeção agora também desfaz ASCII de largura cheia, "ｉｇｎｏｒｅ"); os outros conferidos no código e descartados (todo resultado de ferramenta tem `id_chamada`; etiquetas com prefixo ou dois-pontos diferentes não viram `escopo:` na gravação; caminhos do git usam `/`; `build.rs` novo em qualquer pasta já era a regra). 58.14: A e C sem achados (mesma decisão do código antigo); 2 reais consertados: `achados::parecidos` truncava contagens acima de u32 e podia inverter o resultado (agora conta em u128 nesse caso), e o portão `cargo xtask provas` aceitava linha nova com `λ`/`Or`/redefinição (agora só aceita o formato exato de uma linha de tabela, com teste).

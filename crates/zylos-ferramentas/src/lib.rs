@@ -47,6 +47,7 @@ pub mod mcp_oauth;
 pub mod mcp_projeto;
 #[cfg(feature = "memoria")]
 pub mod memoria;
+pub mod normaliza;
 pub mod politica_mcp;
 
 /// Começo do texto de `memoria.liberar` (F35.6): o agente não regrava isto na memória.

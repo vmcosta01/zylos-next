@@ -1293,7 +1293,11 @@ async fn anexos_vao_para_o_espaco_da_execucao() {
 async fn colecao_solta_no_chat_vai_citada_na_tarefa() {
     let d = pasta().await;
     let st = estado(d.path()).com_documentos(d.path().join("documentos"));
-    let indice = st.documentos.indice(zylos_agente::TENANT_LOCAL).unwrap();
+    let indice = st
+        .areas
+        .documentos
+        .indice(zylos_agente::TENANT_LOCAL)
+        .unwrap();
     for n in ["manual/instalar.md", "manual/usar.md"] {
         indice
             .adicionar("Manual do Produto", n, "soltar", "# Título\ntexto")
@@ -1806,7 +1810,7 @@ async fn tokens_pessoais_com_escopo_e_revogacao() {
     })
     .unwrap();
     let st = estado(d.path());
-    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let app = Router::new()
         .nest(
             "/api/v1",
@@ -1983,7 +1987,7 @@ async fn token_do_modo_local_nao_vale_depois_do_login() {
         ..TokenConfig::default()
     })
     .unwrap();
-    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let app = Router::new()
         .nest(
             "/api/v1",
@@ -2038,7 +2042,8 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
     })
     .unwrap();
     let st = estado(d.path());
-    st.cotas
+    st.seguranca
+        .cotas
         .definir(
             "acme",
             Cota {
@@ -2048,7 +2053,8 @@ async fn cota_do_tenant_segura_execucoes_e_custo() {
             },
         )
         .unwrap();
-    st.cotas
+    st.seguranca
+        .cotas
         .definir(
             "pobre",
             Cota {
@@ -2158,7 +2164,7 @@ async fn auditoria_registra_acessos_por_tenant() {
         d.path().join("auditoria.db"),
     ));
     let st = estado(d.path()).com_auditoria(auditoria.clone());
-    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let auth = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let bootstrap = "bootstrap-de-teste-0123456789abcdef-xyz";
     let login = create_auth_router_with(
         AuthState::new(
@@ -2313,9 +2319,9 @@ async fn logout_derruba_os_tokens_pessoais_da_sessao() {
         },
         None,
     )
-    .com_tokens(st.tokens.clone());
+    .com_tokens(st.seguranca.tokens.clone());
     let svc = auth.token_service().unwrap();
-    let api = ApiAuth::new(Some(svc.clone())).com_tokens(st.tokens.clone());
+    let api = ApiAuth::new(Some(svc.clone())).com_tokens(st.seguranca.tokens.clone());
     let app = Router::new()
         .nest(
             "/api/v1",
@@ -2859,7 +2865,7 @@ async fn interruptores_da_conversa() {
 async fn assinatura_ligada_sem_caixa_recusa_aprovar_pela_execucao() {
     let d = pasta().await;
     let mut st = estado(d.path());
-    st.assinatura_ligada = true;
+    st.seguranca.assinatura_ligada = true;
     let app = Router::new().nest("/api/v1", create_execucoes_router(st));
     let id = executar(&app, "cuidadoso", "conta").await;
     esperar(&app, &id, |e| e == "aguardando_aprovacao").await;

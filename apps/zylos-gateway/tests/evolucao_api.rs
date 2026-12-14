@@ -62,8 +62,8 @@ async fn desligada_responde_503() {
 #[tokio::test]
 async fn memoria_entra_no_prompt_aparece_no_resumo_e_volta_atras() {
     let casa = tempfile::tempdir().unwrap();
-    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
-    evo.ev
+    let evo = Arc::new(evolucao_api::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    evo.evolucao()
         .propor(
             Acao::MemoriaPropria,
             memoria("A pessoa usa vírgula decimal"),
@@ -94,10 +94,10 @@ async fn memoria_entra_no_prompt_aparece_no_resumo_e_volta_atras() {
 #[tokio::test]
 async fn proposta_aprovada_e_rejeitada_pelas_rotas() {
     let casa = tempfile::tempdir().unwrap();
-    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Observar, None).unwrap());
+    let evo = Arc::new(evolucao_api::abrir(casa.path(), Nivel::Observar, None).unwrap());
     let a = app(Some(evo.clone()));
     let d1 = evo
-        .ev
+        .evolucao()
         .propor(Acao::MemoriaPropria, memoria("A pessoa prefere tabelas"))
         .await
         .unwrap();
@@ -162,13 +162,13 @@ fn resumo_sai_uma_vez_quando_o_dia_vira() {
 async fn resumo_do_dia_grava_o_arquivo_de_ontem() {
     use chrono::NaiveDate;
     let casa = tempfile::tempdir().unwrap();
-    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let evo = Arc::new(evolucao_api::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
     let ontem = NaiveDate::from_ymd_opt(2026, 12, 2).unwrap();
     let hoje = NaiveDate::from_ymd_opt(2026, 12, 3).unwrap();
     assert!(evolucao_api::resumo_do_dia(&evo, ontem).await.is_none());
     let md = evolucao_api::resumo_do_dia(&evo, hoje).await.unwrap();
     assert!(md.contains("02/12/2026"), "{md}");
-    let arq = evo.ev.pastas().estado.join("resumos/2026-12-02.md");
+    let arq = evo.evolucao().pastas().estado.join("resumos/2026-12-02.md");
     assert!(arq.exists());
     // Não repete.
     assert!(evolucao_api::resumo_do_dia(&evo, hoje).await.is_none());
@@ -180,7 +180,7 @@ async fn minerador_roda_uma_vez_por_dia_e_saude_sem_casos() {
     use zylos_gateway::execucoes_api::ExecucoesState;
     use zylos_pensar::Config;
     let casa = tempfile::tempdir().unwrap();
-    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let evo = Arc::new(evolucao_api::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
     let st = ExecucoesState::novo(
         Config {
             pasta_bots: casa.path().join("bots"),
@@ -236,7 +236,7 @@ async fn lacos_pausados_listados_e_descartados() {
     use zylos_evolucao::portao::Laco;
     use zylos_evolucao::retomada::{salvar, Checkpoint};
     let casa = tempfile::tempdir().unwrap();
-    let evo = Arc::new(EvolucaoGateway::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
+    let evo = Arc::new(evolucao_api::abrir(casa.path(), Nivel::Sozinho, None).unwrap());
     let cp = Checkpoint {
         id: "skill-relatorio".into(),
         laco: Laco {
@@ -250,7 +250,7 @@ async fn lacos_pausados_listados_e_descartados() {
         placar_base: None,
         atualizado: chrono::Utc::now(),
     };
-    salvar(&evo.ev.pastas().lacos(), &cp).unwrap();
+    salvar(&evo.evolucao().pastas().lacos(), &cp).unwrap();
     let a = app(Some(evo.clone()));
     let (st, v) = pedir(&a, Method::GET, "/api/v1/evolucao/lacos", None).await;
     assert_eq!(st, StatusCode::OK, "{v}");

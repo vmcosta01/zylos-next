@@ -63,6 +63,7 @@ pub mod melhorias;
 pub mod memoria;
 pub mod minerador;
 pub mod modos;
+pub mod motor;
 pub mod orcamento;
 pub mod orquestrador;
 pub mod pesquisador;
@@ -84,6 +85,7 @@ pub use evolucao::{
     Desfecho, EstadoProposta, Evolucao, LivroEmMemoria, LivroEvolucao, Pastas, Proposta,
     RegistroEvolucao, TIPO_EVIDENCIA,
 };
+pub use motor::Motor;
 pub use orcamento::{
     custo_usd, OrcamentoDiario, OrcamentoLaco, Reserva, Situacao, TETO_PADRAO_USD,
 };

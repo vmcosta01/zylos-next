@@ -319,7 +319,7 @@ async fn post_perfil(
             "use minúsculas, dígitos, - e _ (até 40)".into(),
         );
     }
-    let perfis = st.rastreios.perfis.clone();
+    let perfis = st.areas.rastreios.perfis.clone();
     let invalido = |m: String| {
         erro(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -355,7 +355,7 @@ async fn post_perfil(
             }
         }
         (Some(url), None) => {
-            let cofre = match st.cofres.valores(&quem.tenant) {
+            let cofre = match st.seguranca.cofres.valores(&quem.tenant) {
                 Ok(v) => v,
                 Err(e) => return erro(StatusCode::INTERNAL_SERVER_ERROR, "cofre", "Cofre", e),
             };
@@ -407,7 +407,7 @@ async fn post_perfil(
 }
 
 async fn get_perfis(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    match st.rastreios.perfis.listar(&quem.tenant).await {
+    match st.areas.rastreios.perfis.listar(&quem.tenant).await {
         Ok(v) => Json(json!({"perfis": v})).into_response(),
         Err(e) => erro(StatusCode::INTERNAL_SERVER_ERROR, "perfil", "Perfis", e),
     }
@@ -429,7 +429,7 @@ async fn delete_perfil(
     if !nome_valido(&nome) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    match st.rastreios.perfis.apagar(&quem.tenant, &nome).await {
+    match st.areas.rastreios.perfis.apagar(&quem.tenant, &nome).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => erro(
             StatusCode::NOT_FOUND,

@@ -127,20 +127,22 @@ pub fn contar(diff: &str) -> BTreeMap<String, Contagem> {
 
 /// Classe de um arquivo.
 pub fn classe(c: &Contagem) -> Mudanca {
-    let perdeu = c.asserts_tirados > c.asserts_postos
-        || c.testes_tirados > c.testes_postos
-        || c.ignores_postos > 0
-        || c.should_panic_tirados > c.should_panic_postos;
-    if perdeu {
-        Mudanca::Afrouxamento
-    } else if c.novo {
-        Mudanca::Inicial
-    } else if c.asserts_postos > c.asserts_tirados || c.testes_postos > c.testes_tirados {
-        Mudanca::Aperto
-    } else if c.asserts_tirados > 0 {
-        Mudanca::Refator
-    } else {
-        Mudanca::Neutra
+    // A regra mora em `zylos-provado`, com prova formal do anneal (F58.14).
+    match zylos_provado::classe_da_mudanca(
+        c.asserts_tirados,
+        c.asserts_postos,
+        c.testes_tirados,
+        c.testes_postos,
+        c.ignores_postos,
+        c.should_panic_tirados,
+        c.should_panic_postos,
+        c.novo,
+    ) {
+        zylos_provado::AFROUXAMENTO => Mudanca::Afrouxamento,
+        zylos_provado::INICIAL => Mudanca::Inicial,
+        zylos_provado::APERTO => Mudanca::Aperto,
+        zylos_provado::REFATOR => Mudanca::Refator,
+        _ => Mudanca::Neutra,
     }
 }
 
