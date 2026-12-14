@@ -2,3 +2,4 @@
 //! mantendo só o que melhora a nota.
 
 pub mod alvo;
+pub mod medir;
