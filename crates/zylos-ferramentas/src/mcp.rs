@@ -781,9 +781,10 @@ impl ClienteMcp {
             criado,
             chamadores,
         };
-        // Só anuncia que sabe perguntar à pessoa quando há quem pergunte.
+        // Só anuncia que sabe perguntar à pessoa quando há quem pergunte. `form` explícito: os
+        // servidores do Google recusam pedir confirmação (ex.: apagar evento) sem ele.
         let capacidades = if perguntador().is_some() {
-            json!({"elicitation": {}})
+            json!({"elicitation": {"form": {}}})
         } else {
             json!({})
         };
@@ -1320,6 +1321,24 @@ pub fn ferramentas_gerais(
         Arc::new(conhecidas.iter().cloned().collect());
     let nomes: Vec<String> = clientes.iter().map(|c| c.nome.clone()).collect();
     let servidor = json!({"type": "string", "enum": nomes});
+    // As já registradas são recusadas pelo esquema, antes de qualquer pedido de aprovação
+    // (o `executar` confere de novo, para nomes que só batem depois de `nome_interno`).
+    let mut por_servidor: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for c in conhecidas.iter() {
+        if let Some((srv, f)) = c.strip_prefix("mcp.").and_then(|r| r.split_once('.')) {
+            por_servidor.entry(srv).or_default().push(f);
+        }
+    }
+    por_servidor.values_mut().for_each(|fs| fs.sort_unstable());
+    let ja_registradas: Vec<Value> = por_servidor
+        .iter()
+        .map(|(srv, fs)| {
+            json!({
+                "if": {"properties": {"servidor": {"const": srv}}},
+                "then": {"properties": {"ferramenta": {"not": {"enum": fs}}}}
+            })
+        })
+        .collect();
     let todos: Arc<Vec<Arc<ClienteMcp>>> = Arc::new(clientes.to_vec());
     vec![
         Arc::new(Geral {
@@ -1329,7 +1348,8 @@ pub fn ferramentas_gerais(
             perfil: Perfil::novo(
                 "mcp.chamar",
                 "Lista (sem `ferramenta`) ou chama pelo nome uma ferramenta de um servidor MCP, \
-                 inclusive as que ele passou a oferecer depois de conectar.",
+                 inclusive as que ele passou a oferecer depois de conectar. Ferramenta que já \
+                 existe como `mcp.<servidor>.<nome>` se chama direto, não por aqui.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -1338,7 +1358,8 @@ pub fn ferramentas_gerais(
                         "argumentos": {"type": "object"}
                     },
                     "required": ["servidor"],
-                    "additionalProperties": false
+                    "additionalProperties": false,
+                    "allOf": ja_registradas
                 }),
                 Efeito::EscritaExterna,
             )
@@ -2064,6 +2085,19 @@ for linha in sys.stdin:
             .await
             .unwrap_err();
         assert!(e.to_string().contains("deu ruim"));
+        // Já registrada: o esquema recusa antes de chegar à aprovação.
+        assert!(r
+            .validar(
+                "mcp.chamar",
+                &json!({"servidor": "teste", "ferramenta": "somar"})
+            )
+            .is_err());
+        assert!(r
+            .validar(
+                "mcp.chamar",
+                &json!({"servidor": "teste", "ferramenta": "outra"})
+            )
+            .is_ok());
         // Ferramenta de `sempre_aprovar` ainda não anunciada: `mcp.chamar` não a chama.
         let e = r
             .chamar(
