@@ -315,7 +315,7 @@ fn criar_no_projeto(
     )?;
     let quem = Identidade {
         tenant: tenant.to_string(),
-        dono: crate::empresas_api::dono_da_empresa(&st.empresas.do_tenant(tenant), projeto),
+        dono: crate::empresas_api::dono_da_empresa(&st.areas.empresas.do_tenant(tenant), projeto),
         papeis: vec![Papel::Operador],
     };
     let motivo = format!(

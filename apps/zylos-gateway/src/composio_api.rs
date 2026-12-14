@@ -266,7 +266,7 @@ async fn cofre_de(
     st: &ExecucoesState,
     tenant: &str,
 ) -> Result<crate::cofre_tenant::Valores, Box<Response>> {
-    let cofres = st.cofres.clone();
+    let cofres = st.seguranca.cofres.clone();
     let t = tenant.to_string();
     match tokio::task::spawn_blocking(move || cofres.valores(&t)).await {
         Ok(Ok(c)) => Ok(c),

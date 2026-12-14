@@ -127,10 +127,15 @@ fn estado(d: &std::path::Path, provedores: &[(&str, &str)], nativos: Nativos) ->
     // F15 15.8: as contas dos testes já estão vinculadas à pessoa do modo local.
     for (canal, usuario) in [("discord", "u7"), ("whatsapp", "5511999")] {
         let (c, _) = st
+            .seguranca
             .vinculos
             .codigo(&zylos_gateway::identidade::Identidade::local())
             .unwrap();
-        st.vinculos.vincular(&c, canal, usuario).unwrap().unwrap();
+        st.seguranca
+            .vinculos
+            .vincular(&c, canal, usuario)
+            .unwrap()
+            .unwrap();
     }
     st
 }

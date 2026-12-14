@@ -109,7 +109,7 @@ fn gravacao(m: String) -> Erro {
 }
 
 fn loja_com(st: &ExecucoesState, quem: &Identidade, nome: &str) -> Result<Loja, Erro> {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     if loja.existe(nome) {
         Ok(loja)
     } else {
@@ -173,7 +173,7 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
 
 /// As conversas do projeto, com os lembretes vencidos já de volta.
 async fn conversas(st: &ExecucoesState, loja: &Loja, nome: &str) -> Vec<Value> {
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(nome);
     let vencidos: Vec<u64> = lembretes_vencidos(&q.tarefas, chrono::Utc::now())
         .iter()
@@ -223,7 +223,7 @@ fn contagem(cs: &[Value]) -> Value {
 }
 
 async fn get_lista(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let mut v = Vec::new();
     for e in loja.listar() {
         let cs = conversas(&st, &loja, &e.nome).await;
@@ -272,7 +272,7 @@ async fn get_projeto(
     Path(nome): Path<String>,
     Query(f): Query<FiltroConversas>,
 ) -> Response {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let Some(e) = loja.ler(&nome) else {
         return resposta_erro(nao_achou(&nome));
     };
@@ -359,7 +359,7 @@ async fn post_reagir(
     if !quem.pode_executar() {
         return sem_permissao("reagir no chat dos projetos");
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|_| {
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
@@ -382,7 +382,7 @@ async fn post_editar(
     if !quem.pode_executar() {
         return sem_permissao("corrigir mensagens dos projetos");
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|_| {
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
@@ -407,7 +407,7 @@ async fn post_chat(
     }
     // O número da mensagem sai da última linha do chat: sem a trava, duas mensagens ao mesmo
     // tempo (ou uma mensagem e um cartão) ganhavam o mesmo número.
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         if let Some(t) = p.conversa {
             if loja.quadro(&nome).tarefa(t).is_none() {
@@ -468,7 +468,7 @@ async fn acordar_conversa(st: &ExecucoesState, quem: &Identidade, nome: &str, t:
     if let Err(e) = coordenador::zerar_testes(&proj, t).await {
         tracing::warn!(conversa = t, erro = %e, "contagem de testes não zerada");
     }
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let tarefa = loja.quadro(nome).tarefa(t).cloned();
     if let Some(x) = tarefa.as_ref().filter(|x| coordenador::rodando(st, x)) {
         coordenador::orientar_conversa(st, x, &format!("{}: {}", quem.dono, texto));
@@ -528,7 +528,7 @@ async fn post_cartao(
         Ok(l) => l,
         Err(e) => return resposta_erro(e),
     };
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     if let Some(t) = c.tarefa {
         if loja.quadro(&nome).tarefa(t).is_none() {
             return resposta_erro(erro(
@@ -597,7 +597,7 @@ pub(crate) async fn responder_cartao(
     r: RespostaCartao,
 ) -> Result<zylos_empresa::projeto::Cartao, Erro> {
     let loja = loja_com(st, quem, nome)?;
-    let g = st.empresas.trava.lock().await;
+    let g = st.areas.empresas.trava.lock().await;
     let mut cs = loja.cartoes(nome);
     let feito = match r {
         RespostaCartao::Escolher(o) => cs.escolher(
@@ -657,7 +657,7 @@ fn respondido(
     if tokio::runtime::Handle::try_current().is_err() {
         return;
     }
-    if let Some(p) = st.caixa.clone() {
+    if let Some(p) = st.seguranca.caixa.clone() {
         let (tenant, nome, id, escolhido) = (
             quem.tenant.clone(),
             nome.to_string(),
@@ -682,7 +682,7 @@ fn aplicar_proposta_de_memoria(
     nome: &str,
     c: &zylos_empresa::projeto::Cartao,
 ) {
-    let loja = st.empresas.do_tenant(&quem.tenant);
+    let loja = st.areas.empresas.do_tenant(&quem.tenant);
     let mut v = loja.propostas_memoria(nome);
     let Some(i) = v.iter().position(|p| p.cartao == c.id) else {
         return;
@@ -765,7 +765,7 @@ async fn mudar_conversa(
             )
         })?;
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut q = loja.quadro(nome);
     let t = q.tarefa(id).cloned().ok_or_else(|| {
         erro(
@@ -893,7 +893,7 @@ async fn post_importar(
     if !quem.pode_executar() {
         return sem_permissao("importar conversas");
     }
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let loja = match loja_com(&st, &quem, &nome) {
         Ok(l) => l,
         Err(e) => return resposta_erro(e),
@@ -970,7 +970,7 @@ async fn post_comentario(
     if !quem.pode_executar() {
         return sem_permissao("comentar artefatos");
     }
-    let g = st.empresas.trava.lock().await;
+    let g = st.areas.empresas.trava.lock().await;
     let r = loja_com(&st, &quem, &nome).and_then(|loja| {
         let autor = Autor::Pessoa {
             nome: quem.dono.clone(),
@@ -1215,7 +1215,7 @@ async fn post_concluir(
         Err(e) => return resposta_erro(e),
     };
     let v = {
-        let _g = st.empresas.trava.lock().await;
+        let _g = st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&nome);
         let Some(t) = q.tarefa(id).cloned() else {
             return resposta_erro(erro(
@@ -1346,9 +1346,9 @@ async fn post_presenca(
     };
     let agora = chrono::Utc::now();
     let chave = chave_presenca(&quem, &nome);
-    let antes = st.empresas.presencas.insert(chave, agora);
+    let antes = st.areas.empresas.presencas.insert(chave, agora);
     let estava_fora = esta_fora(antes, agora, MINUTOS_FORA);
-    let _g = st.empresas.trava.lock().await;
+    let _g = st.areas.empresas.trava.lock().await;
     let mut f = loja.avisos(&nome);
     let resumo = if estava_fora { f.voltou() } else { None };
     if resumo.is_some() {
@@ -1419,6 +1419,7 @@ async fn get_precisa_de_mim(
 /// A pessoa está olhando este projeto agora? (usado por quem gera avisos).
 pub fn pessoa_presente(st: &ExecucoesState, quem: &Identidade, nome: &str) -> bool {
     let u = st
+        .areas
         .empresas
         .presencas
         .get(&chave_presenca(quem, nome))

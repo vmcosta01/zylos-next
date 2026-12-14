@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_rag::Indice;
 
-use crate::execucoes_api::{problema_simples, ExecucoesState};
+use crate::execucoes_api::{problema_simples, Areas, ExecucoesState};
 use crate::identidade::Identidade;
 
 /// O maior documento aceito pela API (depois de decodificar).
@@ -188,7 +188,7 @@ macro_rules! indice {
     };
 }
 
-async fn get_colecoes(State(st): State<ExecucoesState>, quem: Identidade) -> Response {
+async fn get_colecoes(State(st): State<Areas>, quem: Identidade) -> Response {
     let i = indice!(st, quem);
     match i.colecoes() {
         Ok(c) => Json(json!({"colecoes": c, "modelo": i.modelo()})).into_response(),
@@ -201,7 +201,7 @@ fn existe(i: &Indice, col: &str) -> Result<bool, String> {
 }
 
 async fn get_colecao(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
 ) -> Response {
@@ -218,7 +218,7 @@ async fn get_colecao(
 }
 
 async fn delete_colecao(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
 ) -> Response {
@@ -245,7 +245,7 @@ struct NovoDocumento {
 }
 
 async fn post_documento(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
@@ -301,7 +301,7 @@ struct QualDocumento {
 }
 
 async fn delete_documento(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     Query(q): Query<QualDocumento>,
@@ -330,7 +330,7 @@ struct Busca {
 }
 
 async fn post_buscar(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,
@@ -358,7 +358,7 @@ async fn post_buscar(
 }
 
 async fn post_reindexar(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
 ) -> Response {
@@ -385,7 +385,7 @@ struct DoRastreio {
 }
 
 async fn post_importar_rastreio(
-    State(st): State<ExecucoesState>,
+    State(st): State<Areas>,
     quem: Identidade,
     Path(col): Path<String>,
     corpo: Json<Value>,

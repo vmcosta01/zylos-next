@@ -223,7 +223,7 @@ pub async fn rodar(
     ))?;
     let inc_json = match (&p.incidente, &p.incidente_id) {
         (Some(v), _) => v.clone(),
-        (None, Some(id)) => st.soar.ler(tenant, id).ok_or((
+        (None, Some(id)) => st.areas.soar.ler(tenant, id).ok_or((
             StatusCode::NOT_FOUND,
             format!("incidente {id} não existe neste tenant"),
         ))?,
@@ -235,7 +235,7 @@ pub async fn rodar(
         }
     };
     let inc = Incidente::do_json(&inc_json);
-    let evo = st.evolucao.clone().ok_or((
+    let evo = st.memoria.evolucao.clone().ok_or((
         StatusCode::CONFLICT,
         "a evolução está desligada: o ciclo usa o teto diário dela para o modelo".to_string(),
     ))?;
@@ -274,7 +274,7 @@ pub async fn rodar(
     let indice = tokio::task::spawn_blocking(move || Indice::montar(&r2))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    let registro = RegistroGateway(st.livro.clone(), RegistroEmMemoria::default());
+    let registro = RegistroGateway(st.seguranca.livro.clone(), RegistroEmMemoria::default());
     let ciclo = Ciclo {
         raiz: &raiz,
         indice: &indice,
@@ -315,6 +315,7 @@ async fn abrir_pedido(
     rel: &zylos_documentos::correcao::RelatorioCiclo,
 ) -> Result<String, String> {
     let caixa = st
+        .seguranca
         .caixa
         .as_ref()
         .ok_or("a caixa de aprovações está desligada")?;
@@ -398,7 +399,7 @@ pub struct LivroDaCorrecao(Arc<std::sync::OnceLock<Arc<crate::livro::LivroGatewa
 impl LivroDaCorrecao {
     /// Liga o livro das execuções às correções aprovadas na caixa.
     pub fn ligar(&self, st: &ExecucoesState) {
-        if let Some(l) = &st.livro {
+        if let Some(l) = &st.seguranca.livro {
             let _ = self.0.set(l.clone());
         }
     }

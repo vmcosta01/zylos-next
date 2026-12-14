@@ -324,7 +324,7 @@ async fn post_testar(
             ),
         );
     }
-    let cofres = st.cofres.clone();
+    let cofres = st.seguranca.cofres.clone();
     let tenant = quem.tenant.clone();
     let cofre = match tokio::task::spawn_blocking(move || cofres.valores(&tenant)).await {
         Ok(Ok(c)) => c,
