@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-972 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+973 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 69 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 8, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 638 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 639 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -32,7 +32,7 @@ Obrigatórios da camada 5: todos presentes.
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (40)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (41)
 - [Operação: SOAR](#operação-soar) (15)
-- [Guias por tema](#guias-por-tema) (34)
+- [Guias por tema](#guias-por-tema) (35)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (105)
 - [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (375)
@@ -442,6 +442,7 @@ Documentação de referência de cada área do produto.
 - [Fila de PRs do zylos (37.1)](fila-de-prs.md) · `docs/fila-de-prs.md`
 - [Fluxos visuais (F8)](fluxos.md) · `docs/fluxos.md`
 - [Ganchos: regras que rodam sozinhas no laço do agente (F37.3)](ganchos.md) · `docs/ganchos.md`
+- [Google Workspace no zylos-next](google-workspace.md) · `docs/google-workspace.md`
 - [Grafos (F25.1c)](grafos.md) · `docs/grafos.md`
 - [Integrações abertas: HTTP, OpenAPI e Composio](integracoes-abertas.md) · `docs/integracoes-abertas.md`
 - [Painel de Integrações do Cockpit (T11.8.6)](integrations-cockpit-panel.md) · `docs/integrations-cockpit-panel.md`
