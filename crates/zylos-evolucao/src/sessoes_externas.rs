@@ -355,7 +355,7 @@ Rascunho tirado das sessões de outro agente desta máquina. Revise os passos an
     )
 }
 
-/// O texto de uma linha da memória: sem o "- [rótulo] " do começo nem o " (data) ‹recibo›"
+/// O texto de uma linha da memória: sem o `- [rótulo] ` do começo nem o ` (data) ‹recibo›`
 /// do fim, quando a linha tem esse formato.
 fn texto_da_linha(l: &str) -> &str {
     let l = l.trim().trim_start_matches("- ");
