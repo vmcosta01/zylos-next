@@ -53,27 +53,51 @@ async fn main() -> anyhow::Result<()> {
     let nome = c.parametros[0].nome.clone();
     let args = argumentos_de_texto(c, &[(nome, "Lisboa".into())]).map_err(anyhow::Error::msg)?;
     let (metodo, url, cabecalhos, corpo) = preencher(c, &args).map_err(anyhow::Error::msg)?;
+    // A política de User-Agent da Wikimedia pede um nome com contato; sem isso, os IPs de
+    // nuvem (runners do CI) levam 429 com facilidade.
     let cliente = reqwest::Client::builder()
-        .user_agent("zylos-exemplo-22/1.0")
+        .user_agent("zylos-exemplo-22/1.0 (+https://github.com/vmcosta01/zylos-next)")
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let mut pedido = cliente.request(reqwest::Method::from_bytes(metodo.as_bytes())?, &url);
-    for (k, v) in &cabecalhos {
-        pedido = pedido.header(k, v);
-    }
-    if let Some(corpo) = corpo {
-        pedido = pedido.body(corpo);
-    }
-    let resp = pedido.send().await?;
-    let status = resp.status().as_u16();
-    let texto = resp.text().await?;
+    // 429 = limite de pedidos do site: espera o que ele pede (Retry-After, até 30 s) e tenta
+    // de novo, no máximo 3 vezes.
+    let mut tentativa = 0;
+    let (status, texto) = loop {
+        let mut pedido = cliente.request(reqwest::Method::from_bytes(metodo.as_bytes())?, &url);
+        for (k, v) in &cabecalhos {
+            pedido = pedido.header(k, v);
+        }
+        if let Some(corpo) = corpo.clone() {
+            pedido = pedido.body(corpo);
+        }
+        let resp = pedido.send().await?;
+        let status = resp.status().as_u16();
+        let espera = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(5 << tentativa)
+            .min(30);
+        let texto = resp.text().await?;
+        if status != 429 || tentativa == 3 {
+            break (status, texto);
+        }
+        tentativa += 1;
+        println!("429 do site; nova tentativa {tentativa}/3 em {espera} s");
+        tokio::time::sleep(Duration::from_secs(espera)).await;
+    };
     println!(
         "repetido sem navegador: {url} → {status}, {} bytes",
         texto.len()
     );
     let v = verificar(c, "agora", status, &texto).clone();
     println!("diferenças da gravação: {:?}", v.diferencas);
-    anyhow::ensure!(texto.contains("Lisboa"), "a resposta não trouxe Lisboa");
+    anyhow::ensure!(
+        texto.contains("Lisboa"),
+        "a resposta não trouxe Lisboa ({status}): {}",
+        texto.chars().take(300).collect::<String>()
+    );
     anyhow::ensure!(v.diferencas.is_empty(), "verificação falhou");
     aprovar(c, "exemplo-22").map_err(anyhow::Error::msg)?;
     anyhow::ensure!(aceito(c));
