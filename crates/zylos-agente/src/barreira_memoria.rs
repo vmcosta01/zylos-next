@@ -63,10 +63,13 @@ pub fn antes(nome: &str, argumentos: &Value, escopo: Option<&str>) -> Value {
     if let Some(o) = a.as_object_mut() {
         let lista = o.entry("etiquetas").or_insert_with(|| json!([]));
         if let Some(l) = lista.as_array_mut() {
-            // Etiqueta de escopo vinda do modelo não vale: só a da conversa.
+            // Etiqueta de escopo vinda do modelo não vale: só a da conversa. Compara depois da
+            // mesma normalização que a memória faz ao gravar: "Éscopo:" vira "escopo:" lá
+            // (achado do red-team, F58.15).
             l.retain(|x| {
-                !x.as_str()
-                    .is_some_and(|s| s.trim().to_lowercase().starts_with("escopo:"))
+                !x.as_str().is_some_and(|s| {
+                    zylos_ferramentas::normaliza::normalizar(s.trim()).starts_with("escopo:")
+                })
             });
             l.truncate(9);
             l.push(Value::String(et));
@@ -153,7 +156,7 @@ mod testes {
     fn lembrar_ganha_o_escopo_e_o_modelo_nao_escolhe_outro() {
         let a = antes(
             LEMBRAR,
-            &json!({"texto": "x", "etiquetas": ["cliente", "escopo:outro"]}),
+            &json!({"texto": "x", "etiquetas": ["cliente", "escopo:outro", "Éscopo:outro", " ESCÓPO:b"]}),
             Some("telegram:42"),
         );
         assert_eq!(a["etiquetas"], json!(["cliente", "escopo:telegram:42"]));

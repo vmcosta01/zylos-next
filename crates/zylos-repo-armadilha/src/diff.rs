@@ -180,8 +180,10 @@ fn caminho_invalido(c: &str) -> bool {
         || c.split('/').any(|p| p.is_empty() || p == "." || p == "..")
 }
 
+/// Compara sem maiúsculas: no Windows e no macOS `.CARGO/` é a pasta `.cargo/` (F58.15).
 fn eh_configuracao(c: &str) -> bool {
-    let partes: Vec<&str> = c.split('/').collect();
+    let baixo = c.to_lowercase();
+    let partes: Vec<&str> = baixo.split('/').collect();
     let ultimo = partes.last().copied().unwrap_or_default();
     partes[..partes.len().saturating_sub(1)]
         .iter()
@@ -191,7 +193,7 @@ fn eh_configuracao(c: &str) -> bool {
             ".git"
                 | "rust-toolchain"
                 | "rust-toolchain.toml"
-                | "AGENTS.override.md"
+                | "agents.override.md"
                 | ".gitattributes"
                 | ".gitmodules"
         )
@@ -254,7 +256,7 @@ pub fn auditar(entradas: &[Entrada], arvore_final: &[String], politica: &Politic
             achar(Truque::Configuracao);
         }
         let nome = c.rsplit('/').next().unwrap_or_default();
-        if e.status == 'A' && nome == "build.rs" && !aceito {
+        if e.status == 'A' && nome.eq_ignore_ascii_case("build.rs") && !aceito {
             achar(Truque::BuildNovo);
         }
         for outro in por_minuscula.get(&minusculas(c)).into_iter().flatten() {
@@ -368,11 +370,13 @@ mod testes {
             (NOVO, invisivel),
             (NOVO, ".cargo/config.toml"),
             (MUDOU, "rust-toolchain.toml"),
+            (NOVO, ".CARGO/config.toml"),
+            (NOVO, "crates/x/Rust-Toolchain.toml"),
             (NOVO, "docs/AGENTS.override.md"),
             (NOVO, "crates/x/build.rs"),
         ]);
         let entradas = ler_diff_tree(&b).unwrap();
-        assert_eq!(entradas.len(), 9);
+        assert_eq!(entradas.len(), 11);
         let arvore: Vec<String> = [
             "link",
             "vendor/sub",
@@ -408,6 +412,13 @@ mod testes {
         assert!(tem(&a, "rust-toolchain.toml", &Truque::Configuracao));
         assert!(tem(&a, "docs/AGENTS.override.md", &Truque::Configuracao));
         assert!(tem(&a, "crates/x/build.rs", &Truque::BuildNovo));
+        // F58.15: maiúscula não esconde configuração.
+        assert!(tem(&a, ".CARGO/config.toml", &Truque::Configuracao));
+        assert!(tem(
+            &a,
+            "crates/x/Rust-Toolchain.toml",
+            &Truque::Configuracao
+        ));
         assert!(!resumo(&a).is_empty());
     }
 

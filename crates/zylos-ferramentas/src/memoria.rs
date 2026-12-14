@@ -39,22 +39,7 @@ fn dono(ctx: &Contexto) -> String {
     }
 }
 
-/// Minúsculas e sem acento, para comparar palavras.
-pub fn normalizar(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
-        .map(|c| match c {
-            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'í' | 'ì' | 'î' | 'ï' => 'i',
-            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-            'ú' | 'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            'ñ' => 'n',
-            c => c,
-        })
-        .collect()
-}
+pub use crate::normaliza::normalizar;
 
 fn palavras(s: &str) -> Vec<String> {
     let mut v: Vec<String> = normalizar(s)

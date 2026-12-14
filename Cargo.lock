@@ -16953,6 +16953,7 @@ dependencies = [
  "zylos-ferramentas",
  "zylos-ganchos",
  "zylos-pensar",
+ "zylos-provado",
  "zylos-repo-armadilha",
  "zylos-risco-comando",
  "zylos-sandbox",
@@ -17971,6 +17972,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-provado"
+version = "1.0.0"
+
+[[package]]
 name = "zylos-prs"
 version = "1.0.0"
 dependencies = [
@@ -17984,6 +17989,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-egress",
+ "zylos-provado",
  "zylos-repo-armadilha",
 ]
 
@@ -18033,6 +18039,25 @@ dependencies = [
  "url",
  "zylos-ferramentas",
  "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-redteam"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "unicode-normalization",
+ "zylos-agente",
+ "zylos-assinatura",
+ "zylos-egress",
+ "zylos-ferramentas",
+ "zylos-pensar",
+ "zylos-repo-armadilha",
 ]
 
 [[package]]

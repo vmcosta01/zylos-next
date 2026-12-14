@@ -250,7 +250,22 @@ pub fn verificar<'a>(
         };
         rel.resultados += 1;
         if compactado(partes) {
-            rel.compactados += 1;
+            // A compactação apaga o resultado mas o recibo fica: sem recibo válido desta
+            // chamada, a "compactação" é texto forjado com a marca (red-team, F58.15).
+            let tem_recibo = e.recibos.get(id_chamada).is_some_and(|r| {
+                mac_valido(chave, &e.id, r)
+                    && r.id_chamada == *id_chamada
+                    && args
+                        .get(id_chamada.as_str())
+                        .is_some_and(|a| hash_argumentos(a) == r.argumentos_sha256)
+            });
+            if tem_recibo {
+                rel.compactados += 1;
+            } else {
+                rel.marcas.push(Marca::SemRecibo {
+                    id_chamada: id_chamada.clone(),
+                });
+            }
             continue;
         }
         let (corpo, curto) = match partes.split_last() {
