@@ -847,26 +847,36 @@ async fn sessoes_externas(
     json_saida: bool,
 ) -> Result<()> {
     use zylos_evolucao::sessoes_externas::{self as se, Programa};
+    // Sem pasta pessoal, só lê as pastas dadas (nunca `./.claude` da pasta atual).
     let casa_pessoa = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(std::path::PathBuf::from)
-        .unwrap_or_default();
+        .map(std::path::PathBuf::from);
+    let padrao = |partes: &[&str]| {
+        casa_pessoa
+            .as_ref()
+            .map(|c| partes.iter().fold(c.clone(), |p, x| p.join(x)))
+    };
     let segredos = se::segredos_do_ambiente(std::env::vars());
     let mut sessoes = Vec::new();
     for (programa, pasta) in [
         (
             Programa::ClaudeCode,
-            claude.unwrap_or_else(|| casa_pessoa.join(".claude").join("projects")),
+            claude.or_else(|| padrao(&[".claude", "projects"])),
         ),
         (
             Programa::Codex,
-            codex.unwrap_or_else(|| casa_pessoa.join(".codex").join("sessions")),
+            codex.or_else(|| padrao(&[".codex", "sessions"])),
         ),
     ] {
+        let Some(pasta) = pasta else {
+            continue;
+        };
         for arq in se::arquivos(&pasta, max) {
-            let Ok(texto) = std::fs::read_to_string(&arq) else {
+            // Um byte inválido não descarta a sessão inteira.
+            let Ok(bytes) = std::fs::read(&arq) else {
                 continue;
             };
+            let texto = String::from_utf8_lossy(&bytes);
             let id = arq
                 .file_stem()
                 .map(|s| s.to_string_lossy().into_owned())

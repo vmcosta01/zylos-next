@@ -355,6 +355,20 @@ Rascunho tirado das sessões de outro agente desta máquina. Revise os passos an
     )
 }
 
+/// O texto de uma linha da memória: sem o "- [rótulo] " do começo nem o " (data) ‹recibo›"
+/// do fim, quando a linha tem esse formato.
+fn texto_da_linha(l: &str) -> &str {
+    let l = l.trim().trim_start_matches("- ");
+    let l = match (l.starts_with('['), l.find("] ")) {
+        (true, Some(i)) => &l[i + 2..],
+        _ => l,
+    };
+    match l.rfind(" (") {
+        Some(i) if l[i..].contains('‹') || l.ends_with(')') => &l[..i],
+        _ => l,
+    }
+}
+
 /// Vira proposta pendente (nível 2) na evolução, uma por achado diferente (repetida ou já
 /// guardada sai). Nada é escrito até aprovar.
 pub async fn propor(ev: &Evolucao, tenant: &str, achados: &[Achado]) -> Resultado<Vec<Desfecho>> {
@@ -370,12 +384,13 @@ pub async fn propor(ev: &Evolucao, tenant: &str, achados: &[Achado]) -> Resultad
         .conhecimento()
         .ler(&memoria::caminho(tenant))?
         .unwrap_or_default();
-    let atual = normal(&atual);
+    // Já guardada = uma linha da memória com o mesmo texto (não um pedaço de outra linha).
+    let guardadas: BTreeSet<String> = atual.lines().map(|l| normal(texto_da_linha(l))).collect();
     let mut vistas = BTreeSet::new();
     let mut out = Vec::with_capacity(achados.len());
     for a in achados {
         let chave = format!("{}:{}", a.tipo, normal(&a.texto));
-        if !vistas.insert(chave) || (a.tipo == "memoria" && atual.contains(&normal(&a.texto))) {
+        if !vistas.insert(chave) || (a.tipo == "memoria" && guardadas.contains(&normal(&a.texto))) {
             continue;
         }
         let componente = format!("sessoes-externas:{}", a.programa);
@@ -514,5 +529,22 @@ mod testes {
         let s = ler_sessao(Programa::ClaudeCode, "s3", &j, &seg);
         assert!(!s.falas[0].texto.contains("valor-que-nao"));
         assert!(s.falas[0].texto.contains("/usr/bin"));
+    }
+
+    #[test]
+    fn linha_da_memoria_vira_so_o_texto() {
+        assert_eq!(
+            texto_da_linha("- [preferencia] Use tabs, não espaços (2026-12-13) ‹recibo x:1#2:ab›"),
+            "Use tabs, não espaços"
+        );
+        assert_eq!(
+            texto_da_linha("- Prefiro respostas curtas"),
+            "Prefiro respostas curtas"
+        );
+        // Parênteses no meio do texto ficam.
+        assert_eq!(
+            texto_da_linha("Use o cargo (não o make) aqui"),
+            "Use o cargo (não o make) aqui"
+        );
     }
 }

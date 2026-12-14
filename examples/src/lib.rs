@@ -197,7 +197,8 @@ pub fn limites() -> zylos_agente::Limites {
     let mut l = zylos_agente::Limites::default();
     if modelo_real() {
         l.max_passos = 8;
-        l.max_segundos = 120;
+        // `ZYLOS_TESTE_MAX_SEGUNDOS` alonga o teto quando o provedor está lento.
+        l.max_segundos = numero("ZYLOS_TESTE_MAX_SEGUNDOS", 120.0) as u64;
         l.max_custo_usd = Some(numero("ZYLOS_TETO_CUSTO_USD", 0.10));
     }
     l
