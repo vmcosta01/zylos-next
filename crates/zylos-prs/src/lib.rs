@@ -16,6 +16,8 @@
 //!   cegas, com achados por gravidade e evidência; não revisado nunca libera (F58.9/58.13).
 //! - [`pedido`] e [`quem_pode`]: a porta do GitHub (F43): texto citado não pede nada e só
 //!   quem está na lista do lugar gera tarefa.
+//! - [`instrucoes`]: instruções de revisão por pasta (`.zylos/revisao.toml`) e guias
+//!   `AGENTS.md`/`CLAUDE.md` das pastas mudadas (48.1).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 #![forbid(unsafe_code)]
@@ -33,6 +35,7 @@ pub mod estado;
 pub mod fila;
 pub mod forja;
 pub mod git;
+pub mod instrucoes;
 pub mod licoes;
 pub mod marcador;
 pub mod modelo;
