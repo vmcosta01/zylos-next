@@ -54,17 +54,32 @@ async fn main() -> anyhow::Result<()> {
     let args = argumentos_de_texto(c, &[(nome, "Lisboa".into())]).map_err(anyhow::Error::msg)?;
     let (metodo, url, cabecalhos, corpo) = preencher(c, &args).map_err(anyhow::Error::msg)?;
     let cliente = reqwest::Client::builder()
-        .user_agent("zylos-exemplo-22/1.0")
+        // A Wikimedia pede um User-Agent que diga de onde vem o pedido.
+        .user_agent("zylos-exemplo-22/1.0 (+https://github.com/vmcosta01/zylos-next)")
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let mut pedido = cliente.request(reqwest::Method::from_bytes(metodo.as_bytes())?, &url);
-    for (k, v) in &cabecalhos {
-        pedido = pedido.header(k, v);
-    }
-    if let Some(corpo) = corpo {
-        pedido = pedido.body(corpo);
-    }
-    let resp = pedido.send().await?;
+    // O site pode limitar (429) quem chama muito do mesmo IP, como as máquinas do CI: tenta
+    // de novo com espera; se continuar limitado, o exemplo não conclui nada e sai sem erro.
+    let mut tentativa = 0;
+    let resp = loop {
+        let mut pedido = cliente.request(reqwest::Method::from_bytes(metodo.as_bytes())?, &url);
+        for (k, v) in &cabecalhos {
+            pedido = pedido.header(k, v);
+        }
+        if let Some(corpo) = &corpo {
+            pedido = pedido.body(corpo.clone());
+        }
+        let resp = pedido.send().await?;
+        if resp.status().as_u16() != 429 {
+            break resp;
+        }
+        tentativa += 1;
+        if tentativa == 3 {
+            println!("AVISO: o site respondeu 429 (limite de pedidos) 3 vezes; nada a concluir.");
+            return Ok(());
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(5 * tentativa)).await;
+    };
     let status = resp.status().as_u16();
     let texto = resp.text().await?;
     println!(
