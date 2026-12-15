@@ -17541,6 +17541,7 @@ dependencies = [
  "zylos-grafo-codigo",
  "zylos-memory-system",
  "zylos-pensar",
+ "zylos-prs",
  "zylos-rag",
  "zylos-repo-armadilha",
  "zylos-risco-comando",

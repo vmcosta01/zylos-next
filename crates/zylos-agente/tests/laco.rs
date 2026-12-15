@@ -3650,6 +3650,41 @@ async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
 }
 
 #[tokio::test]
+async fn objetivo_exige_testes_verdes_mesmo_com_testar_desligado() {
+    use condicao::EstadoCondicao::*;
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+        texto("Pronto."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Pronto, testes verdes."),
+    ]);
+    let desligado = pre_parada::Config {
+        testar: false,
+        exigir_mudanca: false,
+        simplificar: false,
+        podar_testes: false,
+    };
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![true])))
+        .com_pre_parada(desligado)
+        .com_avaliador_condicao(Arc::new(condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![aval(Cumprida, "ok")],
+        )));
+    let mut e = Execucao::nova(pedido("mude a.rs"));
+    e.pedir_condicao("a.rs mudado").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Pronto, testes verdes."));
+    assert_eq!(e.pre_parada.avisos, 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.contains("inclui compilar e testar"))
+    )));
+}
+
+#[tokio::test]
 async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
     let c = Roteiro::com(vec![
         texto("Já está feito."),

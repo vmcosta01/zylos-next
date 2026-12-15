@@ -5157,6 +5157,30 @@ impl Agente {
     /// condição ou cumprida (pode concluir).
     async fn conferir_condicao(&self, e: &mut Execucao, texto: &str) -> Option<FimCondicao> {
         let cond = e.condicao_termino.clone()?;
+        // F61.1: a condição inclui testes verdes depois da última mudança, mesmo com
+        // `[encerrar] testar = false`; o avaliador só é chamado depois disso.
+        let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+        if let Some(motivo) = pre_parada::falta_para_objetivo(&e.pre_parada, tem_testes) {
+            if e.pre_parada.avisos >= pre_parada::MAX_AVISOS {
+                e.erro = Some(format!(
+                    "a condição do objetivo inclui testes verdes: {motivo}, mesmo depois de {} \
+                     avisos",
+                    pre_parada::MAX_AVISOS
+                ));
+                return Some(FimCondicao::Parar(MotivoFim::SemVerificacao));
+            }
+            e.pre_parada.avisos += 1;
+            let i = e.novo_passo(
+                TipoPasso::Verificacao,
+                json!({"condicao": cond, "antes_de_conferir": e.pre_parada.detalhe()}),
+            );
+            e.fechar_passo(i);
+            return Some(FimCondicao::Continuar(format!(
+                "{} A condição de término inclui compilar e testar o que mudou: {motivo}. Rode \
+                 `testes.rodar`, corrija o que falhar e só então responda.",
+                condicao::NOTA_CONDICAO
+            )));
+        }
         let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
         let avaliador: Arc<dyn condicao::AvaliadorCondicao> = match &self.avaliador_condicao {
             Some(a) => a.clone(),
