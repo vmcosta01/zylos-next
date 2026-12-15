@@ -135,6 +135,44 @@ pub fn contestacao_aceita(
     .map(Some)
 }
 
+/// Registra a triagem do autor para um achado aberto do PR `numero` e diz o que acontece.
+/// Escalar e recusar não liberam nada: o achado continua aberto até o Victor decidir.
+pub fn registrar(estado: &mut Estado, numero: u64, t: Triagem) -> Result<String, String> {
+    let abertos = estado
+        .achados_abertos
+        .get_mut(&numero)
+        .ok_or_else(|| format!("o PR #{numero} não tem achados abertos"))?;
+    validar(abertos, &t)?;
+    if let (Some(g), Some(a)) = (t.gravidade, abertos.get_mut(&t.id)) {
+        a.gravidade = a.gravidade.max(g);
+    }
+    let id = &t.id;
+    let (palavra, motivo) = match &t.decisao {
+        Decisao::Consertar => {
+            return Ok(format!(
+                "Achado {id} do #{numero}: o próximo commit deve consertar; a revisão confere."
+            ))
+        }
+        Decisao::Contestar { motivo } => {
+            estado
+                .contestacoes
+                .entry(numero)
+                .or_default()
+                .insert(id.clone(), motivo.clone());
+            return Ok(format!(
+                "Contestação do achado {id} registrada; se a próxima rodada não repetir o \
+                 achado, ele sai e vira lição."
+            ));
+        }
+        Decisao::Escalar { motivo } => ("escalado", motivo),
+        Decisao::Recusar { motivo } => ("recusado", motivo),
+    };
+    Ok(format!(
+        "Achado {id} do #{numero} continua aberto e bloqueando: {palavra} ({motivo}); só o \
+         Victor libera, com `zylos prs rejeitar` ou `zylos prs sim`."
+    ))
+}
+
 /// Achados escalados (id e motivo), na ordem recebida, para o Victor decidir.
 pub fn precisa_do_victor(resultados: &[(String, Resultado)]) -> Vec<(String, String)> {
     resultados
@@ -296,5 +334,57 @@ mod tests {
             precisa_do_victor(&res),
             vec![("a1".to_string(), "discordo".to_string())]
         );
+    }
+
+    #[test]
+    fn contestar_grava_em_contestacoes() {
+        let mut estado = estado_com_maior();
+        let t = triagem(
+            "a1",
+            Decisao::Contestar {
+                motivo: "falso positivo".to_string(),
+            },
+            None,
+        );
+        let msg = registrar(&mut estado, 1, t).unwrap();
+        assert!(msg.contains("Contestação"));
+        assert_eq!(estado.contestacoes[&1]["a1"], "falso positivo");
+        assert!(aberto(&estado));
+    }
+
+    #[test]
+    fn subir_gravidade_muda_o_achado_no_estado() {
+        let mut estado = estado_com_maior();
+        let t = triagem("a1", Decisao::Consertar, Some(Gravidade::Bloqueador));
+        registrar(&mut estado, 1, t).unwrap();
+        assert_eq!(
+            estado.achados_abertos[&1]["a1"].gravidade,
+            Gravidade::Bloqueador
+        );
+    }
+
+    #[test]
+    fn pr_sem_abertos_e_erro() {
+        let mut estado = Estado::default();
+        assert_eq!(
+            registrar(&mut estado, 1, triagem("a1", Decisao::Consertar, None)),
+            Err("o PR #1 não tem achados abertos".to_string())
+        );
+    }
+
+    #[test]
+    fn escalar_e_recusar_deixam_o_achado_aberto() {
+        let mut estado = estado_com_maior();
+        let t = triagem(
+            "a1",
+            Decisao::Recusar {
+                motivo: "fora do escopo".to_string(),
+            },
+            None,
+        );
+        let msg = registrar(&mut estado, 1, t).unwrap();
+        assert!(msg.contains("recusado (fora do escopo)"), "{msg}");
+        assert!(aberto(&estado));
+        assert!(estado.contestacoes.is_empty());
     }
 }

@@ -80,6 +80,12 @@ pub struct Estado {
     /// 48.2: achados que uma pessoa rejeitou; não voltam iguais nas revisões seguintes.
     #[serde(default)]
     pub licoes_revisao: Vec<crate::licoes::LicaoRevisao>,
+    /// F50.4: laço de revisão de cada PR (rodadas, limpas seguidas, consertos da última rodada).
+    #[serde(default)]
+    pub lacos: BTreeMap<u64, crate::laco::Laco>,
+    /// F50.3: contestações do autor esperando a próxima rodada: PR → id do achado → motivo.
+    #[serde(default)]
+    pub contestacoes: BTreeMap<u64, BTreeMap<String, String>>,
 }
 
 impl Estado {
