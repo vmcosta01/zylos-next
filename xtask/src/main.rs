@@ -13,6 +13,7 @@ mod deriva;
 mod docs;
 mod guardas;
 mod icones;
+mod imagem_diff;
 mod manifesto;
 mod olhar;
 mod plugins;
@@ -48,6 +49,7 @@ cargo xtask <comando>
       Substitui scripts/wasm-size.mjs.
 
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
+             [--dist PASTA] [--comparar PASTA [--aprovar] [--imprimir-novas] [--do-log ARQUIVO]]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
 
