@@ -352,14 +352,42 @@ pub fn ler_veredito(texto: &str) -> Result<(), String> {
     Err("resposta do revisor não entendida".to_string())
 }
 
+/// Falha passageira do provedor (gateway cortou a resposta, limite de taxa): vale repetir.
+fn passageira(erro: &str) -> bool {
+    ["502", "503", "504", "524", "429"]
+        .iter()
+        .any(|c| erro.contains(c))
+}
+
+/// [`zylos_pensar::perguntar`] com até 2 repetições em falha passageira, para um 502 da
+/// GhostCLI não gastar uma tentativa inteira do experimento.
+async fn perguntar_repetindo(
+    cfg: &zylos_pensar::Config,
+    cliente: &zylos_pensar::reqwest::Client,
+    bot: &str,
+    pergunta: &str,
+) -> Result<Resposta, String> {
+    let mut vez = 0;
+    loop {
+        match zylos_pensar::perguntar(cfg, cliente, &ambiente, bot, pergunta).await {
+            Ok(r) => return Ok(r),
+            Err(e) => {
+                let texto = format!("o bot '{bot}' falhou: {e}");
+                vez += 1;
+                if vez > 2 || !passageira(&texto) {
+                    return Err(texto);
+                }
+                tracing::warn!("{texto}; repetindo ({vez}/2)");
+            }
+        }
+    }
+}
+
 #[async_trait]
 impl Propositor for PropositorBot {
     async fn propor(&self, c: &Contexto<'_>) -> Result<Proposta, String> {
         let pergunta = montar_pergunta_propositor(c);
-        let r: Resposta =
-            zylos_pensar::perguntar(&self.cfg, &self.cliente, &ambiente, &self.bot, &pergunta)
-                .await
-                .map_err(|e| format!("o bot '{}' falhou: {}", self.bot, e))?;
+        let r = perguntar_repetindo(&self.cfg, &self.cliente, &self.bot, &pergunta).await?;
         ler_proposta(&r.resposta)
     }
 }
@@ -368,10 +396,7 @@ impl Propositor for PropositorBot {
 impl Revisor for RevisorBot {
     async fn revisar(&self, c: &Contexto<'_>, p: &Proposta) -> Result<(), String> {
         let pergunta = montar_pergunta_revisor(c, p);
-        let r: Resposta =
-            zylos_pensar::perguntar(&self.cfg, &self.cliente, &ambiente, &self.bot, &pergunta)
-                .await
-                .map_err(|e| format!("o bot '{}' falhou: {}", self.bot, e))?;
+        let r = perguntar_repetindo(&self.cfg, &self.cliente, &self.bot, &pergunta).await?;
         ler_veredito(&r.resposta)
     }
 }
@@ -381,6 +406,13 @@ mod testes {
     use super::*;
     use crate::experimento::alvo::Alvo;
     use tempfile::tempdir;
+
+    #[test]
+    fn so_repete_falha_passageira() {
+        assert!(passageira("o bot 'p' falhou: HTTP 502 Bad Gateway"));
+        assert!(passageira("HTTP 524"));
+        assert!(!passageira("HTTP 401 chave inválida"));
+    }
 
     fn contexto_arquivos(arquivos: Vec<(String, String)>) -> Contexto<'static> {
         // O alvo é criado aqui e vazado com Box::leak para ter 'static nos testes.
