@@ -21,6 +21,7 @@ pub mod computador;
 pub(crate) mod corte;
 pub mod design;
 pub mod diff;
+pub mod em_voo;
 pub mod embutidas;
 pub mod fundo;
 pub mod gh;

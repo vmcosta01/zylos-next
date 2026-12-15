@@ -11,6 +11,7 @@ mod casos;
 mod cobertura;
 mod deriva;
 mod docs;
+mod dubles;
 mod guardas;
 mod icones;
 mod manifesto;
