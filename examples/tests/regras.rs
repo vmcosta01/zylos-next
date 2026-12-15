@@ -187,6 +187,10 @@ const NAO_RUST_PERMITIDO: &[(&str, &str)] = &[
         "corpus do benchmark (exceção c)",
     ),
     (
+        "evals/mobile/artemis/",
+        "comparação com o agente de celular de referência, que é em Python (exceção c, 29.D4)",
+    ),
+    (
         "crates/zylos-assimilator/tests/fixtures/",
         "skills de origem que o assimilador converte para Rust nos testes, dados de entrada (F33 trilha B, #106)",
     ),

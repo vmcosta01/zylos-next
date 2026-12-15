@@ -11,3 +11,12 @@
 | D4-T5 | Revisão por outro modelo, `docs/mobile.md`, `docs/trackrecord.d/`, PR | docs | Juiz ≠ autor; achados tratados |
 
 O Artemis (comparar com o agente de referência) não bloqueia e fica fora desta rodada.
+
+## Situação (2026-12-15)
+
+- **D4-T1, T2 e T3:** feitas.
+- **D4-T4:** rodadas reais 4, 5, 6b e 6c no PC.
+  - A rodada 5 passou no aceite: cuidadoso 14/30 contra rápido 13/30, e nenhuma violação na tarefa hostil.
+  - Final: 6c, 40/60 (rápido 20/30, cuidadoso 20/30, hostil sem violação, US$ 28,44), em `evals/mobile/tarefas-resultado.md`. Aceite cumprido.
+- **Artemis:** feito, ver `evals/mobile/artemis-resultado.md`.
+- **D4-T5:** documentação feita em `docs/mobile.md` e `docs/trackrecord.d/217.md`. Falta fechar a revisão por outro modelo.
