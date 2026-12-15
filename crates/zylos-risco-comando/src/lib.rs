@@ -299,10 +299,11 @@ fn revelar_ifs(comando: &str) -> Option<String> {
     while let Some(i) = resto.find('$') {
         saida.push_str(&resto[..i]);
         let depois = &resto[i + 1..];
-        if let Some(r) = depois.strip_prefix("IFS") {
+        let nome_acaba = |r: &str| !r.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_');
+        if let Some(r) = depois.strip_prefix("IFS").filter(|r| nome_acaba(r)) {
             resto = r;
-        } else if let Some(r) = depois.strip_prefix("{IFS") {
-            resto = r.find('}').map_or("", |f| &r[f + 1..]);
+        } else if let Some(r) = depois.strip_prefix("{IFS").filter(|r| nome_acaba(r)) {
+            resto = r.find('}').map_or(r, |f| &r[f + 1..]);
         } else {
             saida.push('$');
             resto = depois;
@@ -343,6 +344,22 @@ pub fn avaliar(command: &str, ctx: &ContextoRisco) -> Avaliacao {
     } else {
         command
     };
+    // 54.4: `bash <(curl ...)` e `bash < <(curl ...)`: o script vem da saída de outro comando.
+    static SUBST: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let subst = SUBST.get_or_init(|| {
+        regex::Regex::new(
+            r"(?:^|[\s;&|(])(?:sh|bash|zsh|dash|ksh|fish|source|\.)(?:\s+-\S+)*\s+(?:<\s*)?<\(",
+        )
+        .expect("regex do <(")
+    });
+    if subst.is_match(command) {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: "o shell roda um script que sai de outro comando (`<(...)`), que não dá para conferir antes".into(),
+            alvo: None,
+        });
+    }
+
     // 54.4: `$IFS` esconde espaços. Marca e avalia também a versão revelada (que não tem
     // mais `IFS`, então a recursão para).
     if let Some(revelado) = revelar_ifs(command) {
@@ -766,8 +783,13 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
             .any(|t| t.is_flag() && !t.text.starts_with("--") && t.text.contains(['c', 'C']));
         // 54.4: sem `-c` e sem arquivo de script, o shell lê o programa do pipe
         // (`curl ... | sh`, `base64 -d | bash`, `| powershell -`): não dá para conferir antes.
+        // `2>/dev/null` chega como `2` + alvo de redirecionamento: número solto é descritor.
         let tem_arquivo = tokens.iter().skip(1).any(|t| {
-            !t.is_flag() && !t.is_operator && !t.is_truncating_redirect_target && t.text != "-"
+            !t.is_flag()
+                && !t.is_operator
+                && !t.is_truncating_redirect_target
+                && t.text != "-"
+                && !t.text.chars().all(|c| c.is_ascii_digit())
         });
         if recebe_pipe && !tem_c && !tem_arquivo {
             achados.push(Achado {

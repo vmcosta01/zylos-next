@@ -27,13 +27,22 @@ fn padroes() -> &'static [(Regex, &'static str)] {
             (r"xox[baprs]-[A-Za-z0-9-]{10,}", "<segredo>"),
             (r"[0-9a-fA-F]{32,}", "<segredo>"),
             (
+                r"eyJ[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]+){1,2}",
+                "<segredo>",
+            ),
+            (
+                r"(?i)\b(bearer|token|basic)\s+[A-Za-z0-9._~+/=-]{8,}",
+                "$1 <segredo>",
+            ),
+            (r"://[^/\s:@]+:[^/\s@]+@", "://<segredo>@"),
+            (
                 r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
                 "u@exemplo.invalid",
             ),
             (r#"/home/[^/\\\s"']+"#, "/home/u"),
-            (r#"/Users/[^/\\\s"']+"#, "/Users/u"),
-            (r#"([A-Za-z]):\\Users\\[^/\\\s"']+"#, r"${1}:\Users\u"),
-            (r#"([A-Za-z]):/Users/[^/\\\s"']+"#, "${1}:/Users/u"),
+            (r#"(?i)/(users)/[^/\\\s"']+"#, "/$1/u"),
+            (r#"(?i)([a-z]):\\(users)\\[^/\\\s"']+"#, r"${1}:\${2}\u"),
+            (r#"(^|[\s"'=])~[A-Za-z][A-Za-z0-9._-]*"#, "${1}~u"),
         ]
         .into_iter()
         .map(|(p, t)| (Regex::new(p).expect("padrão da bancada"), t))
@@ -145,6 +154,17 @@ mod testes {
             ("id AKIA1234567890ABCDEF", "id <segredo>"),
             ("x xoxb-abcdefghij", "x <segredo>"),
             ("h 0123456789abcdef0123456789abcdef", "h <segredo>"),
+            (r"dir c:\users\fulano\x", r"dir c:\users\u\x"),
+            ("ls ~fulano/x ~/y", "ls ~u/x ~/y"),
+            (
+                "curl -H 'Authorization: Bearer abcdefgh123' x",
+                "curl -H 'Authorization: Bearer <segredo>' x",
+            ),
+            ("t eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc", "t <segredo>"),
+            (
+                "git clone https://fulano:senha123@host/r",
+                "git clone https://<segredo>@host/r",
+            ),
         ] {
             assert_eq!(anonimizar(de), para);
         }

