@@ -59,6 +59,8 @@ pub enum PrsAcao {
         #[arg(long)]
         simular: bool,
     },
+    /// O que cada PR aberto precisa agora, por prioridade (48.5)
+    Triagem,
     /// Revisão local do diff `base...HEAD` da pasta atual pelos dois modelos (48.3); sai 2
     /// quando o portão barra. Não grava estado nem gasta do teto da fila.
     Revisar {
@@ -123,6 +125,22 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
         }
         PrsAcao::LicoesSemana { simular } => {
             return licoes_semana(&estado_arq, simular).await;
+        }
+        PrsAcao::Triagem => {
+            let c = ler_config()?;
+            let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
+            let estado = Estado::ler(&estado_arq)?;
+            let prs = f.prs_abertos().await?;
+            let itens = zylos_prs::triagem::ordenar(
+                zylos_prs::triagem::montar(&f, &prs, &estado, &c.fila).await,
+            );
+            if json {
+                println!("{}", serde_json::to_string_pretty(&itens)?);
+            } else {
+                let hoje = chrono::Utc::now().format("%Y-%m-%d").to_string();
+                println!("{}", zylos_prs::triagem::resumo(&itens, &hoje));
+            }
+            return Ok(());
         }
         PrsAcao::Preparar { url } => {
             let destino = pasta().join("repo");

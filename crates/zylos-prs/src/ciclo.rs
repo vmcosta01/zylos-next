@@ -165,6 +165,9 @@ pub struct Config {
     /// 54.11: depois de cada lote, abrir o PR de carimbo (TRACKRECORD + CHANGELOG).
     #[serde(default = "padrao_sim")]
     pub carimbar_no_merge: bool,
+    /// 48.5: uma vez por dia, manda pelos avisos a triagem dos PRs abertos.
+    #[serde(default = "padrao_sim")]
+    pub triagem_diaria: bool,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
@@ -429,6 +432,28 @@ pub struct Ambiente<'a> {
     pub revisao: Option<&'a dyn crate::revisao::Revisor>,
 }
 
+/// 48.5: o resumo da triagem, uma vez por dia (só monta quando ainda não foi mandado hoje).
+async fn triagem_do_dia(
+    forja: &dyn Forja,
+    avisos: &dyn Avisos,
+    estado: &mut Estado,
+    cfg: &Config,
+    prs: &[Pr],
+    agora: &str,
+    r: &mut Relatorio,
+) {
+    let hoje = dia(agora);
+    let chave = crate::triagem::chave_do_dia(&hoje);
+    if !cfg.triagem_diaria || estado.avisados.contains(&chave) {
+        return;
+    }
+    let situacoes = crate::triagem::montar(forja, prs, estado, cfg).await;
+    let texto = crate::triagem::resumo(&crate::triagem::ordenar(situacoes), &hoje);
+    estado.avisar_uma_vez(chave);
+    avisos.avisar(&Aviso::texto(texto.clone())).await;
+    r.avisos.push(texto);
+}
+
 fn dia(agora: &str) -> String {
     agora.get(..10).unwrap_or(agora).to_string()
 }
@@ -477,6 +502,7 @@ async fn rodar_dentro(
         }
     };
     prs.sort_by(|a, b| a.criado_em.cmp(&b.criado_em).then(a.numero.cmp(&b.numero)));
+    triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
 
     let autores = cfg.autores();
     let mut candidatos: Vec<Pr> = vec![];
@@ -1333,6 +1359,7 @@ mod tests {
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
+            triagem_diaria: false,
         }
     }
 
@@ -1636,6 +1663,7 @@ mod testes_trem {
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
+            triagem_diaria: false,
         }
     }
 

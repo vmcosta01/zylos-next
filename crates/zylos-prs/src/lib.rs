@@ -21,6 +21,7 @@
 //! - [`portao`]: portão de gravidade (`--portao`) e saída NDJSON da revisão (48.3).
 //! - [`sintaxe`]: regras de sintaxe do repositório (`.zylos/regras-sintaxe.toml`) rodadas nos
 //!   `.rs` mudados, fora de teste (48.4).
+//! - [`triagem`]: o que cada PR aberto precisa, por prioridade, e o resumo diário (48.5).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 #![forbid(unsafe_code)]
@@ -52,6 +53,7 @@ pub mod revisor;
 pub mod revisor_codigo;
 pub mod seguranca;
 pub mod sintaxe;
+pub mod triagem;
 pub mod vazamento;
 
 pub use aviso::Aviso;
