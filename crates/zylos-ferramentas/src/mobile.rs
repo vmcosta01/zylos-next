@@ -155,6 +155,38 @@ fn des_entidades(s: &str) -> String {
     .into_owned()
 }
 
+const SEM_ARVORE: &str = "a árvore da tela não saiu";
+
+/// A árvore da tela não saiu.
+fn sem_arvore(motivo: &str) -> ErroFerramenta {
+    falha(format!(
+        "{SEM_ARVORE} (uiautomator: {motivo}); use mobile.captura e leia a imagem"
+    ))
+}
+
+/// O erro é só "a árvore não saiu" (tela que não assenta): quem tem outro jeito de ver
+/// (OCR, captura) segue sem a árvore em vez de falhar.
+fn e_sem_arvore(e: &ErroFerramenta) -> bool {
+    matches!(e, ErroFerramenta::Falhou { mensagem, .. } if mensagem.starts_with(SEM_ARVORE))
+}
+
+/// A árvore, ou vazia quando ela não sai (a comparação passa a ser pelas capturas).
+async fn tela_ou_vazia<A: Aparelho + ?Sized>(
+    ap: &A,
+    c: &Cancelamento,
+) -> Result<Vec<Elemento>, ErroFerramenta> {
+    match ap.tela(c).await {
+        Err(e) if e_sem_arvore(&e) => Ok(Vec::new()),
+        r => r,
+    }
+}
+
+/// Quantos caracteres `limpar` apaga no máximo.
+const APAGAR_ATE: usize = 120;
+
+/// Onde o `uiautomator dump` escreve quando o aparelho não escreve no terminal.
+const ARQUIVO_TELA: &str = "/sdcard/zylos-tela.xml";
+
 /// Lê o XML do `uiautomator dump`.
 pub fn ler_tela(xml: &str) -> Vec<Elemento> {
     static NO: OnceLock<Regex> = OnceLock::new();
@@ -618,6 +650,15 @@ pub trait Aparelho: Send + Sync {
     async fn digitar(&self, texto: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
     /// `codigo` é o número do keyevent (veja [`codigo_tecla`]).
     async fn tecla(&self, codigo: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
+    /// Apaga o campo em foco: cursor no fim e [`APAGAR_ATE`] vezes "apagar" (o `adb` não
+    /// seleciona tudo com CTRL+A em todos os campos).
+    async fn limpar_campo(&self, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+        self.tecla("123", c).await?;
+        for _ in 0..APAGAR_ATE {
+            self.tecla("67", c).await?;
+        }
+        Ok(())
+    }
     async fn deslizar(
         &self,
         de: (i32, i32),
@@ -678,11 +719,16 @@ pub trait Aparelho: Send + Sync {
         if let Alvo::Ponto(..) = alvo {
             let loc =
                 localizar::localizar(&[], alvo, None).ok_or_else(|| falha("ponto inválido"))?;
-            return Ok((loc, self.tela(c).await?));
+            return Ok((loc, tela_ou_vazia(self, c).await?));
         }
+        // Sem árvore, um texto ainda pode ser achado pelo OCR da captura.
+        let pelo_ocr = matches!(alvo, Alvo::Texto(_)) && self.leitor().is_some();
         let fim = Instant::now() + espera;
         loop {
-            let tela = self.tela(c).await?;
+            let tela = match self.tela(c).await {
+                Err(e) if pelo_ocr && e_sem_arvore(&e) => Vec::new(),
+                r => r?,
+            };
             if let Some(loc) = localizar::localizar(&tela, alvo, None) {
                 return Ok((loc, tela));
             }
@@ -789,18 +835,26 @@ async fn ler_captura<A: Aparelho + ?Sized>(
     ap: &A,
     c: &Cancelamento,
 ) -> Result<Option<Vec<localizar::LinhaLida>>, ErroFerramenta> {
+    Ok(ler_captura_ou_motivo(ap, c).await?.ok())
+}
+
+/// Como [`ler_captura`], mas diz por que não leu (para o erro que o modelo vê).
+async fn ler_captura_ou_motivo<A: Aparelho + ?Sized>(
+    ap: &A,
+    c: &Cancelamento,
+) -> Result<Result<Vec<localizar::LinhaLida>, String>, ErroFerramenta> {
     let Some(l) = ap.leitor() else {
-        return Ok(None);
+        return Ok(Err("OCR desligado neste zylos".into()));
     };
     let png = match ap.captura(c).await {
         Ok(p) => p,
         Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
         Err(e) => {
             tracing::warn!("captura para o OCR falhou: {e}");
-            return Ok(None);
+            return Ok(Err(format!("captura para o OCR falhou: {e}")));
         }
     };
-    Ok(ler_png(l, png).await)
+    Ok(ler_png_ou_motivo(l, png).await)
 }
 
 /// Passa uma captura já tirada pelo OCR (erro do leitor = `None`, com aviso).
@@ -808,17 +862,21 @@ async fn ler_png(
     l: Arc<dyn localizar::LeitorTexto>,
     png: Vec<u8>,
 ) -> Option<Vec<localizar::LinhaLida>> {
-    match tokio::task::spawn_blocking(move || l.ler(&png)).await {
-        Ok(Ok(v)) => Some(v),
-        Ok(Err(m)) => {
-            tracing::warn!("OCR falhou: {m}");
-            None
-        }
-        Err(e) => {
-            tracing::warn!("OCR falhou: {e}");
-            None
-        }
-    }
+    ler_png_ou_motivo(l, png).await.ok()
+}
+
+async fn ler_png_ou_motivo(
+    l: Arc<dyn localizar::LeitorTexto>,
+    png: Vec<u8>,
+) -> Result<Vec<localizar::LinhaLida>, String> {
+    let r = match tokio::task::spawn_blocking(move || l.ler(&png)).await {
+        Ok(r) => r,
+        Err(e) => Err(e.to_string()),
+    };
+    r.map_err(|m| {
+        tracing::warn!("OCR falhou: {m}");
+        format!("OCR falhou: {m}")
+    })
 }
 
 /// Resumo da tela para saber se ela mudou: texto, descrição, id, limites e marcado, em ordem.
@@ -852,7 +910,7 @@ async fn verificar_depois(
         _ = tokio::time::sleep(ap.intervalo()) => {}
         _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
     }
-    let depois = ap.tela(c).await?;
+    let depois = tela_ou_vazia(ap, c).await?;
     // Uma captura só depois da ação: serve para comparar com a de antes e para o OCR.
     let mut png_depois: Option<Vec<u8>> = None;
     let mut tela_mudou = assinatura(antes) != assinatura(&depois);
@@ -883,6 +941,28 @@ async fn verificar_depois(
         tela_mudou,
         alvo_esperado_visto,
     })
+}
+
+/// A ação já aconteceu: se a conferência falhar, diz isso sem virar erro da ferramenta
+/// (senão o modelo acha que não agiu e repete o toque).
+fn com_verificacao(
+    feito: String,
+    mut dados: Value,
+    v: Result<Verificacao, ErroFerramenta>,
+    esperar_ver: Option<&Alvo>,
+) -> Result<Saida, ErroFerramenta> {
+    let texto = match v {
+        Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+        Err(e) => format!(
+            "{feito} Não deu para conferir depois ({e}); veja com mobile.captura antes de repetir."
+        ),
+        Ok(v) => {
+            let t = format!("{feito} {}", texto_verificacao(&v, esperar_ver));
+            dados["verificacao"] = json!(v);
+            t
+        }
+    };
+    Ok(Saida::texto(texto).com_dados(dados))
 }
 
 /// Texto curto da verificação para o modelo.
@@ -949,19 +1029,47 @@ impl Aparelho for Dispositivo {
             .await
             .unwrap_or_default();
         let mut xml = String::from_utf8_lossy(&o).into_owned();
-        if !xml.contains("<hierarchy") {
-            // Alguns aparelhos não escrevem no terminal: passa por um arquivo.
-            self.shell(&["uiautomator", "dump", "/sdcard/zylos-tela.xml"], c)
+        let mut motivo = String::new();
+        // "could not get idle state": a tela não para de animar e cada dump leva ~11 s para
+        // desistir. Tentar de novo só gasta o tempo da ferramenta: desiste já.
+        if xml.contains("idle state") {
+            return Err(sem_arvore(xml.trim()));
+        }
+        // Alguns aparelhos não escrevem no terminal: passa por um arquivo. O `uiautomator`
+        // pode falhar ("could not get idle state" numa tela que não para de animar) e ainda
+        // sair com 0 sem reescrever o arquivo: apaga antes, senão lê a tela de outra hora.
+        // Inteira: um dump cortado no meio da escrita não conta.
+        let inteira = |x: &str| x.contains("<hierarchy") && x.contains("</hierarchy>");
+        for tentativa in 0..3 {
+            if inteira(&xml) {
+                break;
+            }
+            if tentativa > 0 {
+                tokio::time::sleep(Duration::from_millis(700)).await;
+            }
+            self.shell(&["rm", "-f", ARQUIVO_TELA], c).await?;
+            let saida = self
+                .shell(&["uiautomator", "dump", ARQUIVO_TELA], c)
                 .await?;
+            if saida.contains("ERROR") {
+                motivo = saida.trim().to_string();
+                if saida.contains("idle state") {
+                    break;
+                }
+                continue;
+            }
             let o = self
-                .rodar(&["exec-out", "cat", "/sdcard/zylos-tela.xml"], c)
-                .await?;
+                .rodar(&["exec-out", "cat", ARQUIVO_TELA], c)
+                .await
+                .unwrap_or_default();
             xml = String::from_utf8_lossy(&o).into_owned();
         }
-        if !xml.contains("<hierarchy") {
-            return Err(falha(
-                "o uiautomator não devolveu a tela (o aparelho está destravado?)",
-            ));
+        if !inteira(&xml) {
+            return Err(sem_arvore(if motivo.is_empty() {
+                "o aparelho está destravado?"
+            } else {
+                &motivo
+            }));
         }
         Ok(ler_tela(&xml))
     }
@@ -990,6 +1098,13 @@ impl Aparelho for Dispositivo {
         self.shell(&["input", "keyevent", codigo], c)
             .await
             .map(|_| ())
+    }
+
+    async fn limpar_campo(&self, c: &Cancelamento) -> Result<(), ErroFerramenta> {
+        // Um `input keyevent` só com todas as teclas: MOVE_END e depois DEL repetido.
+        let mut args = vec!["input", "keyevent", "123"];
+        args.extend(std::iter::repeat_n("67", APAGAR_ATE));
+        self.shell(&args, c).await.map(|_| ())
     }
 
     async fn deslizar(
@@ -1029,19 +1144,44 @@ impl Aparelho for Dispositivo {
                 "{pacote:?} não é um nome de pacote"
             )));
         }
-        self.shell(
-            &[
-                "monkey",
-                "-p",
-                pacote,
-                "-c",
-                "android.intent.category.LAUNCHER",
-                "1",
-            ],
-            c,
-        )
-        .await
-        .map(|_| ())
+        let r = self
+            .shell(
+                &[
+                    "monkey",
+                    "-p",
+                    pacote,
+                    "-c",
+                    "android.intent.category.LAUNCHER",
+                    "1",
+                ],
+                c,
+            )
+            .await
+            .map(|_| ());
+        let Err(e) = r else { return Ok(()) };
+        if matches!(e, ErroFerramenta::Cancelada) {
+            return Err(e);
+        }
+        // O monkey só diz "No activities found": aponta os pacotes de nome parecido.
+        let parte = pacote.rsplit('.').next().unwrap_or(pacote).to_lowercase();
+        // Sem a lista, não dá para afirmar que o pacote não existe: devolve o erro do monkey.
+        let Ok(lista) = self.shell(&["pm", "list", "packages"], c).await else {
+            return Err(e);
+        };
+        let parecidos: Vec<&str> = lista
+            .lines()
+            .filter_map(|l| l.trim().strip_prefix("package:"))
+            .filter(|p| *p != pacote && p.to_lowercase().contains(&parte))
+            .take(8)
+            .collect();
+        let dica = if parecidos.is_empty() {
+            String::new()
+        } else {
+            format!(". Parecidos: {}", parecidos.join(", "))
+        };
+        Err(falha(format!(
+            "não abriu {pacote}: o pacote não existe ou não tem tela inicial{dica}"
+        )))
     }
 
     async fn abrir_url(&self, url: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
@@ -1866,12 +2006,23 @@ impl Ferramenta for Tela {
     }
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let ap = escolher(&self.d, &a, false, &ctx.cancelar).await?;
-        let tela = ap.tela(&ctx.cancelar).await?;
         let filtro = a
             .get("contendo")
             .and_then(Value::as_str)
             .map(normal)
             .filter(|s| !s.is_empty());
+        let tela = match ap.tela(&ctx.cancelar).await {
+            Ok(t) => t,
+            Err(ErroFerramenta::Cancelada) => return Err(ErroFerramenta::Cancelada),
+            // Sem árvore (tela que não para de animar): com leitor, o texto vem da captura.
+            Err(e) => match ler_captura_ou_motivo(ap.as_ref(), &ctx.cancelar).await? {
+                Ok(linhas) => {
+                    return Ok(Saida::texto(tela_por_ocr(&e, &linhas, filtro.as_deref())))
+                }
+                // Diz por que o OCR não ajudou: sem isso, leitor desligado parece tela ruim.
+                Err(motivo) => return Err(ErroFerramenta::falhou(format!("{e} ({motivo})"))),
+            },
+        };
         let linhas: Vec<String> = tela
             .iter()
             .filter(|e| e.relevante())
@@ -1893,6 +2044,33 @@ impl Ferramenta for Tela {
         };
         Ok(Saida::texto(t))
     }
+}
+
+/// A tela lida pela captura quando a árvore não sai: uma linha por texto, com o centro para
+/// tocar por coordenada.
+fn tela_por_ocr(
+    erro: &ErroFerramenta,
+    linhas: &[localizar::LinhaLida],
+    filtro: Option<&str>,
+) -> String {
+    let lidas: Vec<String> = linhas
+        .iter()
+        .filter(|l| filtro.is_none_or(|f| normal(&l.texto).contains(f)))
+        .take(300)
+        .map(|l| {
+            let [x1, y1, x2, y2] = l.caixa;
+            format!("\"{}\" em ({}, {})", l.texto, (x1 + x2) / 2, (y1 + y2) / 2)
+        })
+        .collect();
+    let corpo = if lidas.is_empty() {
+        "(nenhum texto lido)".to_string()
+    } else {
+        lidas.join("\n")
+    };
+    format!(
+        "A árvore da tela não saiu ({erro}). Texto lido pela captura (OCR); toque por \
+         coordenada com mobile.tocar {{x, y}} e role com mobile.deslizar se faltar algo:\n{corpo}"
+    )
 }
 
 /// O aparelho do pedido: o argumento `aparelho` (serial do adb) ou o padrão do ambiente.
@@ -2020,7 +2198,8 @@ impl Ferramenta for Tocar {
         );
         let c = &ctx.cancelar;
         let (loc, antes) = ap.localizar_alvo(&alvo, espera, c).await?;
-        let png_antes = if loc.fonte == localizar::Fonte::Ocr {
+        // Sem árvore (ou alvo achado pelo OCR), a conferência compara as capturas.
+        let png_antes = if loc.fonte == localizar::Fonte::Ocr || antes.is_empty() {
             Some(ap.captura(c).await?)
         } else {
             None
@@ -2028,6 +2207,12 @@ impl Ferramenta for Tocar {
         let (x, y) = loc.ponto;
         ap.tocar_em(x, y, c).await?;
         let esperar_ver = a.get("esperar_ver").and_then(Alvo::de_json);
+        let feito = format!(
+            "Toquei em {} ({x},{y}) pela {}.",
+            alvo.descrever(),
+            nome_fonte(loc.fonte)
+        );
+        let dados = json!({"ponto": [x, y], "fonte": loc.fonte, "achado": loc.achado});
         let v = verificar_depois(
             ap.as_ref(),
             &antes,
@@ -2035,19 +2220,8 @@ impl Ferramenta for Tocar {
             esperar_ver.as_ref(),
             c,
         )
-        .await?;
-        Ok(Saida::texto(format!(
-            "Toquei em {} ({x},{y}) pela {}. {}",
-            alvo.descrever(),
-            nome_fonte(loc.fonte),
-            texto_verificacao(&v, esperar_ver.as_ref())
-        ))
-        .com_dados(json!({
-            "ponto": [x, y],
-            "fonte": loc.fonte,
-            "achado": loc.achado,
-            "verificacao": v,
-        })))
+        .await;
+        Ok(com_verificacao(feito, dados, v, esperar_ver.as_ref())?)
     }
 }
 
@@ -2068,15 +2242,24 @@ impl Ferramenta for Digitar {
         let antes = match Alvo::de_json(&a) {
             Some(alvo) => {
                 let (loc, tela) = ap.localizar_alvo(&alvo, Duration::from_secs(3), c).await?;
-                if loc.fonte == localizar::Fonte::Ocr {
+                if loc.fonte == localizar::Fonte::Ocr || tela.is_empty() {
                     png_antes = Some(ap.captura(c).await?);
                 }
                 dados["fonte"] = json!(loc.fonte);
                 ap.tocar_em(loc.ponto.0, loc.ponto.1, c).await?;
                 tela
             }
-            None => ap.tela(c).await?,
+            None => {
+                let tela = tela_ou_vazia(ap.as_ref(), c).await?;
+                if tela.is_empty() {
+                    png_antes = Some(ap.captura(c).await?);
+                }
+                tela
+            }
         };
+        if a.get("limpar").and_then(Value::as_bool).unwrap_or(false) {
+            ap.limpar_campo(c).await?;
+        }
         ap.digitar(texto, c).await?;
         if a.get("enter").and_then(Value::as_bool).unwrap_or(false) {
             ap.tecla("66", c).await?;
@@ -2089,14 +2272,9 @@ impl Ferramenta for Digitar {
             esperar_ver.as_ref(),
             c,
         )
-        .await?;
-        let t = format!(
-            "Digitei {} caracteres. {}",
-            texto.chars().count(),
-            texto_verificacao(&v, esperar_ver.as_ref())
-        );
-        dados["verificacao"] = json!(v);
-        Ok(Saida::texto(t).com_dados(dados))
+        .await;
+        let feito = format!("Digitei {} caracteres.", texto.chars().count());
+        com_verificacao(feito, dados, v, esperar_ver.as_ref())
     }
 }
 
@@ -2302,10 +2480,11 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Digitar {
             perfil: p(
                 "mobile.digitar",
-                "Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII.",
+                "Digita no campo em foco, ou toca antes no campo indicado (texto, id, elemento). Só ASCII. Para trocar o que já está escrito, use limpar: true.",
                 esquema(json!({
                     "valor": {"type": "string", "maxLength": 2000, "description": "o que digitar"},
                     "enter": {"type": "boolean", "description": "aperta enter no fim"},
+                    "limpar": {"type": "boolean", "description": "apaga o que já está no campo antes de digitar"},
                     "esperar_ver": {"description": "o que deve aparecer depois da ação; a verificação diz se apareceu (texto, ou {texto|id|elemento})", "type": ["string", "object"]}
                 }), &["valor"]),
                 Efeito::EscritaLocal,

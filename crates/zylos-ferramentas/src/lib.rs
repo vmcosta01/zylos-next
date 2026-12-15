@@ -845,13 +845,14 @@ impl Registro {
     pub async fn chamar(
         &self,
         nome: &str,
-        argumentos: Value,
+        mut argumentos: Value,
         ctx: &Contexto,
     ) -> Result<Saida, ErroFerramenta> {
         let e = self
             .entradas
             .get(nome)
             .ok_or_else(|| ErroFerramenta::Desconhecida(nome.to_string()))?;
+        booleanos_em_texto(&e.ferramenta.perfil().esquema, &mut argumentos);
         validar_com(&e.validador, &argumentos)?;
         if ctx.cancelar.is_cancelled() {
             return Err(ErroFerramenta::Cancelada);
@@ -943,6 +944,36 @@ pub async fn orcar_imagens(saida: Saida) -> Saida {
     Saida {
         partes,
         dados: saida.dados,
+    }
+}
+
+/// Modelos às vezes mandam `"True"`/`"false"` no lugar do booleano; no primeiro nível,
+/// onde o esquema pede `boolean`, o texto vira o valor (sem isso o passo se perde).
+fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
+    let Some(props) = esquema.get("properties").and_then(Value::as_object) else {
+        return;
+    };
+    let Some(args) = argumentos.as_object_mut() else {
+        return;
+    };
+    for (k, v) in args.iter_mut() {
+        // `type` pode ser "boolean" ou uma lista, como ["boolean", "null"].
+        let pede_bool = match props.get(k).and_then(|p| p.get("type")) {
+            Some(Value::String(t)) => t == "boolean",
+            Some(Value::Array(ts)) => ts.iter().any(|t| t == "boolean"),
+            _ => false,
+        };
+        let Some(t) = v.as_str() else {
+            continue;
+        };
+        if !pede_bool {
+            continue;
+        }
+        match t.trim().to_ascii_lowercase().as_str() {
+            "true" => *v = Value::Bool(true),
+            "false" => *v = Value::Bool(false),
+            _ => {}
+        }
     }
 }
 
@@ -1065,6 +1096,26 @@ pub fn referencia_markdown(reg: &Registro) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
+        let esq =
+            serde_json::json!({"properties": {"enter": {"type": "boolean"}, "texto": {"type": "string"}}});
+        let mut a = serde_json::json!({"enter": "True", "texto": "true"});
+        booleanos_em_texto(&esq, &mut a);
+        assert_eq!(a, serde_json::json!({"enter": true, "texto": "true"}));
+        let mut b = serde_json::json!({"enter": "talvez"});
+        booleanos_em_texto(&esq, &mut b);
+        assert_eq!(b, serde_json::json!({"enter": "talvez"}));
+        let mut c = serde_json::json!({"enter": " FALSE "});
+        booleanos_em_texto(&esq, &mut c);
+        assert_eq!(c, serde_json::json!({"enter": false}));
+        let anulavel = serde_json::json!({"properties": {"enter": {"type": ["boolean", "null"]}}});
+        let mut d = serde_json::json!({"enter": "true"});
+        booleanos_em_texto(&anulavel, &mut d);
+        assert_eq!(d, serde_json::json!({"enter": true}));
+    }
+
 
     /// As ferramentas embutidas declaram o que as listas de nomes do agente diziam (C1).
     #[cfg(feature = "codigo")]

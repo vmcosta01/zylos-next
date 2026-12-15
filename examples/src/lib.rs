@@ -10,6 +10,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod tarefas_celular;
+
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
