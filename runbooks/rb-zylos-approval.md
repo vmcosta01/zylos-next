@@ -1,107 +1,153 @@
 # RB-zylos-approval: Runbook Operacional
 
-**Version:** 1.0.0
+**Version:** 1.1.0
 **Crate:** [zylos-approval](../crates/zylos-approval/)
-**Last Updated:** 2026-11-11
+**Last Updated:** 2026-12-15
 **Related Playbook:** [pb-approval-gate-setup.md](../playbooks/pb-approval-gate-setup.md)
 **Related POP:** [pop-approval-decide.md](../playbooks/pop-approval-decide.md)
-**Related SOAR:** [soar-approval-timeout.md](../docs/soar/soar-approval-timeout.md)
+**Related SOAR:** soar-approval-timeout.md (em `docs/soar/`, se existir na instalação)
 
-> **Atualização 2026-12-01 (F15, #77/#79):** a operação da caixa única (rotas `/api/v1/aprovacoes`, regras
-> lembradas, prazo, lote e Sentinela) está em [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md).
-> A rota `/api/v1/approvals/pending` citada abaixo não existe no gateway; a lista de pendentes é
-> `GET /api/v1/aprovacoes?estado=pendente`.
+> **Correção 2026-12-15:** as rotas antigas `/api/v1/approvals/*` continuam funcionando só por
+> compatibilidade (RFC 9745 e RFC 8594); a caixa única de aprovações usa as rotas
+> `/api/v1/aprovacoes/*`. A rota `/api/v1/approvals/pending` nunca existiu; a lista de pendentes
+> é `GET /api/v1/aprovacoes?estado=pendente`. A operação completa da caixa única (prazo, lote,
+> lembretes e Sentinela) está em `runbooks/rb-zylos-aprovacao-unica.md`.
 
-## Deploy
+## Visão Geral
 
-### Pré-requisitos
-- Rust 1.95+ instalado
-- SQLite com WAL mode habilitado
-- Crate registrado no workspace (`Cargo.toml` members)
+O `zylos-approval` é o portão de aprovação humana (HITL) do zylos: quando o agente vai fazer
+uma ação externa (enviar mensagem, deploy, pagamento, assinar documento), o pedido para aqui
+até uma pessoa decidir. Uma pessoa só, que não programa, usa o cockpit (`http://127.0.0.1:3000`)
+ou a CLI `zylos`; o próprio agente zylos executa os passos de diagnóstico deste runbook.
 
-### Build
-```bash
-cargo build -p zylos-approval --release
+Módulos do crate: `schema` (tipos), `store` (SQLite via sqlx), `politica` (hash de equivalência
+e níveis de decisão), `regras` (regras "sempre permitir" lembradas), `assinatura_local`
+(Ed25519 para decisões de alta consequência), `relogio` (resiste a relógio voltado) e `error`.
+Integração: o gateway (`apps/zylos-gateway`) monta as rotas em `src/approvals_api.rs`; a vigia
+de prazos (`iniciar_vigia`) lembra na metade e expira no fim.
+
+## Nível Senior
+
+Decisões de arquitetura e por quê:
+
+- **Caixa única (ADR-014):** só existe um tipo de pedido (`ApprovalRequest`); o painel HITL, a
+caixa das execuções, o SOAR e os canais usam o mesmo store. Rotas antigas (`/approvals`,
+`/approval/resolve`, `/approvals/rules`, `/approvals/handled`) continuam por uma versão e
+respondem com cabeçalhos apontando para a rota nova.
+- **Hash de equivalência:** pedidos iguais (mesmo `[quem, bot, ferramenta, efeito, escopo,
+alvo, argumentos]`) ficam agrupados e podem ser decididos de uma vez
+(`POST /api/v1/aprovacoes/grupos/:hash/decidir`). Campos voláteis saem antes do hash.
+- **Níveis de política:** segurança vence regra, que vence revisão automática; sem decisão,
+o pedido vai para uma pessoa. Risco alto (pagamento, deploy, assinatura) **nunca** vira regra
+"sempre permitir": o gateway recusa com 422, mesmo que a tela mostre o botão.
+- **Assinatura local (F39.48):** com `ZYLOS_APROVACAO_ASSINADA=1` e chaves em
+`ZYLOS_APROVACAO_CHAVES`, decisões de alta consequência exigem uma assinatura Ed25519 feita
+nesta máquina (chave em `ZYLOS_APROVACAO_CHAVE_ARQUIVO`, senão `~/.zylos/aprovacao.chave`);
+cada nonce vale uma vez (contra replay).
+- **Relógio:** validades usam `ApprovalStore::agora`, que nunca volta atrás da maior marca
+gravada no banco; voltar o relógio não ressuscita aprovação vencida.
+- **Trade-off aceito:** o modo local (sem `ZYLOS_AUTH_SECRET`) aceita decisão de quem conecta
+pelo loopback; `ZYLOS_APROVACAO_LOCAL=0` fecha isso. Só é seguro porque o gateway escuta em
+127.0.0.1, no PC da própria pessoa.
+
+## Nível Pleno
+
+### Build e teste
+
 ```
-
-### Integração ao Gateway
-Adicionar em `apps/zylos-gateway/src/lib.rs`:
-```rust
-use zylos_approval::ApprovalStore;
-
-// No build_router():
-let approval_store = ApprovalStore::new(pool.clone());
-approval_store.run_migrations().await?;
-let approval_router = create_approval_router(approval_store);
-app.merge(approval_router)
+cargo build -p zylos-approval
+cargo test -p zylos-approval
 ```
+Esperado: compila sem aviso novo; os testes do crate passam.
 
-### Health Check
-```bash
-curl -sf http://localhost:3000/api/v1/approvals/pending | jq 'length'
-# Esperado: número inteiro (0 ou mais)
-# Falha: HTTP 500 ou connection refused
-```
+### Variáveis de ambiente
 
-## Migration
+| Variável | Para quê |
+|---|---|
+| `ZYLOS_APPROVALS_DB` | Caminho do banco SQLite de aprovações |
+| `ZYLOS_APROVACAO_LOCAL` | `0` fecha decisões pelo loopback no modo local |
+| `ZYLOS_APROVACAO_ASSINADA` | `1` exige assinatura local nas decisões de alta consequência |
+| `ZYLOS_APROVACAO_CHAVES` | Chaves públicas Ed25519 (hex, separadas por vírgula) |
+| `ZYLOS_APROVACAO_CHAVE_ARQUIVO` | Caminho da chave local (padrão `~/.zylos/aprovacao.chave`) |
+| `ZYLOS_APROVACAO_VIGIA_MS` | Intervalo da vigia de prazos |
+| `ZYLOS_LINKS_SEGREDO` | Segredo dos links assinados de decisão (`/aprovacoes/:id/link`) |
 
-Migrations são aplicadas via `ApprovalStore::run_migrations()` — statements individuais para compatibilidade com sqlx SQLite (multi-statement strings são silenciosamente ignoradas pelo driver).
+### Rotas reais (as de hoje)
 
-Se migration falhar:
-1. Verificar se tabelas já existem: `SELECT name FROM sqlite_master WHERE type='table' AND name='approval_requests';`
-2. Se parcial, dropar e reaplicar: `DROP TABLE IF EXISTS approval_requests; DROP TABLE IF EXISTS approval_rules;`
-3. Reiniciar gateway para reaplicar
+| Método | Rota | Descrição |
+|---|---|---|
+| GET | `/api/v1/aprovacoes?estado=pendente` | Lista pendentes (`aprovada`, `negada`, `expirada`, `todas`) |
+| GET | `/api/v1/aprovacoes/:id` | Um pedido |
+| POST | `/api/v1/aprovacoes/:id/decidir` | Decide (`allow_once`, `allow_session`, `allow_always`, `refuse`) |
+| GET | `/api/v1/aprovacoes/grupos` | Pendentes agrupados por hash |
+| POST | `/api/v1/aprovacoes/grupos/:hash/decidir` | Decide o grupo de uma vez |
+| GET | `/api/v1/aprovacoes/regras` | Regras ativas (`historico=true` traz revogadas e vencidas) |
+| POST | `/api/v1/aprovacoes/regras/:id/revogar` | Revoga (fica no histórico) |
+| GET | `/api/v1/aprovacoes/tratadas` | Resolvidas por regra sem perguntar |
+| POST | `/api/v1/aprovacoes/:id/link` | Cria link assinado de uso único |
+| GET/POST | `/api/v1/aprovacoes/link/:token` | Mostra e decide pelo link |
 
-## Troubleshooting
+### Checklist de saúde
 
-### Erro 500 em /approvals/pending
-**Causa:** Migration não aplicada ou schema corrompido
-**Solução:** Reiniciar gateway (fora da sessão ativa via `hermes gateway restart`)
+- `curl -sf http://127.0.0.1:3000/api/v1/health` → `ok`
+- `curl -sf http://127.0.0.1:3000/api/v1/aprovacoes?estado=pendente` → lista (pode ser vazia)
 
-### Decisão retorna 409 AlreadyDecided
-**Causa:** Card de approval já foi decidido (duplo clique ou retry)
-**Solução:** Verificar estado atual via `GET /approvals/:id` — se já decidido, não há ação necessária
+## Nível Júnior (passo a passo)
 
-### Decisão retorna 410 Expired
-**Causa:** Request expirou antes da decisão humana
-**Solução:** Agente deve gerar novo request se ação ainda for necessária. Verificar `default_expiry_seconds` no config se expiry é muito curto.
+### 1. Ver se há aprovações esperando
 
-### Regra allow_always não funciona
-**Causa:** arguments_pattern regex não matcheia argumentos atuais
-**Solução:** Verificar regra via `GET /approvals/rules?bot_id=X` — se pattern existe mas não matcheia, ajustar regex ou remover pattern para match exato por tool+category
+**Entrada:** gateway rodando. **Ação:** abrir `http://127.0.0.1:3000` no cockpit, caixa de
+aprovações; ou pela CLI `zylos aprovacoes`. **Saída esperada:** lista de pedidos pendentes ou
+vazia. Pela rota: `GET /api/v1/aprovacoes?estado=pendente`.
 
-### Cockpit não mostra cards de approval
-**Causa:** URL absoluta incorreta ou CORS bloqueado
-**Solução:** Verificar Network tab no DevTools — requests devem ir para `http://localhost:3000/api/v1/approvals/pending`. Se CORS error, verificar gateway config `cors.allowed_origins` inclui `http://localhost:8080`.
+### 2. Decidir um pedido
 
-## Performance Tuning
+**Entrada:** o `id` do pedido. **Ação:** no cockpit, escolher aprovar ou negar; ou pela CLI
+`zylos aprovar <id>` (ver `zylos aprovacoes --help` para as variantes). A rota é
+`POST /api/v1/aprovacoes/:id/decidir` com `{decisao, motivo, lembrar}`. **Saída esperada:**
+pedido sai da lista de pendentes; a execução parada nele destrava; se escolheu lembrar com
+`bot` ou `sempre`, a regra aparece em `GET /api/v1/aprovacoes/regras`.
 
-- **Índices:** `idx_approval_pending` (partial index) otimiza list_pending() — verificar com `EXPLAIN QUERY PLAN`
-- **Cleanup:** Requests expirados devem ser limpos periodicamente (cron job ou background task a cada 5 min)
-- **Pool size:** SqlitePool com max_connections=10 é suficiente para approval load típico (<100 req/min)
+**Gate:** decidir não é automático. O agente zylos nunca decide sozinho; só a pessoa (ou o
+link assinado dela) decide.
 
-## Monitoring
+### 3. Decidir vários pedidos iguais de uma vez
 
-| Métrica | Query | Alerta Se |
-|---------|-------|-----------|
-| Pending approvals | `SELECT COUNT(*) FROM approval_requests WHERE status='pending'` | >50 acumulado |
-| Avg decision time | `SELECT AVG(julianday(decided_at) - julianday(created_at)) * 86400 FROM approval_requests WHERE decided_at IS NOT NULL` | >1800s (30min) |
-| Expired rate | `SELECT COUNT(*) FILTER (WHERE status='expired') * 100.0 / COUNT(*) FROM approval_requests WHERE created_at > datetime('now', '-24 hours')` | >20% |
-| Rule count per bot | `SELECT bot_id, COUNT(*) FROM approval_rules GROUP BY bot_id` | >100 regras/bot (possível leak) |
+**Entrada:** nada. **Ação:** `GET /api/v1/aprovacoes/grupos`, escolher o grupo, e
+`POST /api/v1/aprovacoes/grupos/:hash/decidir` com o mesmo corpo da decisão única.
+**Saída esperada:** todos os pedidos do grupo recebem a decisão.
 
-## Backup/Restore
+### 4. Revogar uma regra que se arrependeu
 
-```bash
-# Backup
-sqlite3 zylos.db ".backup approval_backup_$(date +%Y%m%d).db"
+**Entrada:** o `id` da regra (de `GET /api/v1/aprovacoes/regras`). **Ação:**
+`POST /api/v1/aprovacoes/regras/:id/revogar`. **Saída esperada:** a regra para de aprovar e
+fica no histórico (`historico=true`). Rota antiga equivalente: `POST /approvals/rules/revoke`.
 
-# Restore específico
-sqlite3 zylos.db ".restore approval_backup_20261111.db"
-```
+### 5. Se algo der errado
 
-## References
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| Lista de pendentes não abre | Gateway parado | Ver o daemon (`zylos-daemon`) reiniciou o `zylos-gateway`; conferir `/api/v1/health` |
+| Decisão devolve erro "já decidido" (`AlreadyDecided`) | Duplo clique ou retry | Conferir em `GET /api/v1/aprovacoes/:id`; se já decidido, não fazer nada |
+| Decisão devolve "expirada" (`Expired`) | Prazo venceu | O agente deve abrir pedido novo se a ação ainda for precisa |
+| Regra "sempre permitir" não vale | Regra vencida ou revogada | Ver `GET /api/v1/aprovacoes/regras?historico=true`; recriar com `lembrar` na próxima decisão |
+| Aprovar pagamento/deploy devolve 422 | Risco alto não vira regra "sempre" | É de propósito (decisão D1); decidir `allow_once` ou `allow_session` |
+| Assinatura recusada | Relógio muito atrás/frente ou chave errada | Conferir a chave em `ZYLOS_APROVACAO_CHAVES` e o relógio da máquina (tolerância de 120 s) |
 
-- [IMPLEMENTATION_PLAN_DETAILED.md](../docs/IMPLEMENTATION_PLAN_DETAILED.md) §2.1
-- [DOCUMENT_COMPLIANCE_FASE9.md](../docs/DOCUMENT_COMPLIANCE_FASE9.md)
-- [sqlx SQLite docs](https://docs.rs/sqlx/latest/sqlx/sqlite/)
-- [OpenDots HITL pattern](https://github.com/CopilotKit/OpenDots/blob/main/src/client/PageReviewCard.tsx)
+### 6. Banco de dados
+
+As migrações são aplicadas pelo padrão do `zylos-migracoes` (a versão é o `PRAGMA
+user_version` de cada banco; cada migração roda numa transação). Não existe comando de
+reparo de migration do approval na CLI ainda. Se o banco `ZYLOS_APPROVALS_DB` estiver
+corrompido, restaurar um backup do gateway (`zylos-gateway dados restaurar <arquivo.zip>`,
+com o gateway parado).
+
+## Referências Cruzadas
+
+- Código: `crates/zylos-approval/src/` (`store.rs`, `politica.rs`, `regras.rs`,
+`assinatura_local.rs`, `relogio.rs`, `schema.rs`, `error.rs`)
+- Rotas no gateway: `apps/zylos-gateway/src/approvals_api.rs`
+- Runbook irmão: `runbooks/rb-zylos-aprovacao-unica.md` (caixa única na prática)
+- Migrações: `crates/zylos-migracoes`
+- Índice: `docs/INDICE.md` (atualizar com `cargo xtask indice`; links com `cargo xtask links`)
+- Playbook pai: `playbooks/pb-approval-gate-setup.md`; POP: `playbooks/pop-approval-decide.md`

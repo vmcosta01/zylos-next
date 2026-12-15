@@ -52,12 +52,12 @@
 ## Runbooks SOAR Criados nesta Fase
 
 - `docs/soar/runbooks/memory-consolidation.runbook.yaml`
-- `docs/soar/runbooks/dag-execution.runbook.yaml`
+- `arquivo/operacao/docs/soar/runbooks/dag-execution.runbook.yaml`
 - `docs/soar/runbooks/verification-proof.runbook.yaml`
 - `docs/soar/runbooks/sandbox-management.runbook.yaml`
 - `docs/soar/runbooks/skills-registry.runbook.yaml`
 - `docs/soar/runbooks/live-comm-gateway.runbook.yaml`
 - `docs/soar/runbooks/mobile-mcp.runbook.yaml`
-- `docs/soar/runbooks/cortex-patterns.runbook.yaml`
+- `arquivo/operacao/docs/soar/runbooks/cortex-patterns.runbook.yaml`
 - `docs/soar/runbooks/hitl-approval.runbook.yaml`
-- `docs/soar/runbooks/task-durability.runbook.yaml`
+- `arquivo/operacao/docs/soar/runbooks/task-durability.runbook.yaml`

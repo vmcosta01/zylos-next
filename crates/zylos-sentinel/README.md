@@ -27,7 +27,7 @@ AIOps health scanner com detectors pure functions, normalized signatures, privac
 
 ## Runbook SOAR
 
-[`cortex-patterns.runbook.yaml`](../../docs/soar/runbooks/cortex-patterns.runbook.yaml) (integrado)
+[`cortex-patterns.runbook.yaml`](../../arquivo/operacao/docs/soar/runbooks/cortex-patterns.runbook.yaml) (integrado)
 
 ## Fonte
 

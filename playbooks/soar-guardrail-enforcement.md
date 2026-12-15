@@ -1,164 +1,105 @@
-# SOAR Workflow: Guardrail Enforcement Automation (Fase 8)
+# Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)
 
-**Versão:** 1.0
-**Data:** 2026-11-11
-**Autor:** Implementation Agent (Fase 8)
-**Skill:** `soar-orchestration`
-**Módulos:** `zylos-personalities::guardrails`, `zylos-agent-shield::{capability_token,output_sanitizer}`
+**Versão:** 2.2 · **Data:** 2026-12-15 · **Próxima revisão obrigatória:** após qualquer incidente SEV-1/SEV-2 ou 2027-03-15
+**Skill:** `playbook-author` · **Relacionadas:** `soar-orchestration`, `adversarial-panel`, `runbook-builder`
 
 ---
 
-## 1. Objetivo
+## 1. Visão Geral
 
-Automatizar a resposta a violações de guardrail detectadas pelo `GuardrailEnforcer`, integrando com capability tokens, output sanitization e notificações HITL para contenção automática sem intervenção humana imediata.
+**Cenário coberto:** um bot (AI employee) tentou fazer algo que uma regra de segurança proíbe, e o sistema precisa decidir entre deixar passar, bloquear ou pedir aprovação — e conter o bot quando a regra foi violada de verdade.
 
-## 2. Gatilhos do Workflow
+**Gatilhos de ativação:**
+- Uma decisão `Block` ou `RequireApproval` do `GuardrailEnforcer` (`crates/zylos-personalities/src/guardrails.rs`), que avalia cada ação contra regras por papel, rotina e recurso, em ordem de prioridade; a primeira regra que casa decide, e sem regra nenhuma a ação é permitida.
+- Uso de um capability token revogado ou expirado (`crates/zylos-agent-shield/src/capability_token.rs`).
+- Saída de bot com secrets ou PII detectados (`output_sanitizer` e `AgentShield::check_outbound` em `crates/zylos-agent-shield`).
+- Conexão outbound para host não autorizado (`NetworkEgressFilter` em `crates/zylos-agent-shield/src/network_egress.rs`).
+- Pedido de execução de rotina sem plano aprovado (`PlanFirstGate` em `crates/zylos-personalities/src/plan_first_gate.rs`).
 
-| Evento | Fonte | Severidade |
-|--------|-------|------------|
-| `GuardrailAction::Block` | GuardrailEnforcer decision log | High |
-| `GuardrailAction::RequireApproval` sem resposta em 5min | PlanFirstGate timeout | Medium |
-| Capability token usado após revogação | CapabilityTokenStore | Critical |
-| Output sanitizer redactou >3 secrets em 1min | OutputSanitizer pipeline | High |
-| Rate limit excedido 3x em 10min | EmployeeRateLimiter | Medium |
+**SLA/RTO:** contenção automática em segundos (os módulos rodam no mesmo processo do gateway, sem fila externa). Não existe RPO aplicável: os eventos ficam no log de auditoria do shield (SQLite) e no livro de evidências. Não existe ainda um SLA formal medido por ferramenta.
 
-## 3. Workflow Steps
+**Runbooks referenciados (todos existem no repositório):**
+- [runbooks/rb-zylos-egress.md](../runbooks/rb-zylos-egress.md) — regras de egress por agente e resposta a bloqueios.
+- [runbooks/rb-zylos-approval.md](../runbooks/rb-zylos-approval.md) — aprovação humana (HITL) de ações paradas.
+- [runbooks/rb-zylos-audit-log.md](../runbooks/rb-zylos-audit-log.md) — trilha de auditoria das ações.
+- [runbooks/rb-zylos-governanca-agente.md](../runbooks/rb-zylos-governanca-agente.md) — governança e pisos do agente.
+- [playbooks/pop-guardrail-rule-update.md](pop-guardrail-rule-update.md) — procedimento tático para mudar uma regra de guardrail.
+- [playbooks/pop-egress-false-positive.md](pop-egress-false-positive.md) — quando um bloqueio de egress foi engano.
+- [playbooks/pop-relay-token-revoke.md](pop-relay-token-revoke.md) — revogação de tokens de sessão.
+- Arquitetura SOAR: [docs/soar/SOAR_ARCHITECTURE.md](../docs/soar/SOAR_ARCHITECTURE.md).
 
-### Step 1: Detect & Classify
+---
 
-```yaml
-trigger: guardrail_decision OR capability_violation OR sanitize_alert
-action:
-  - classify_severity:
-      block_action: high
-      approval_timeout: medium
-      revoked_token: critical
-      mass_redaction: high
-      rate_limit_trip: medium
-  - enrich_context:
-      employee_id: from_event
-      role: from_employee_registry
-      routine: from_event
-      resource: from_event
-      timestamp: from_event
-```
+## 2. Nível Senior (papel: o dono do sistema, que decide)
 
-### Step 2: Contain (Automático)
+**RACI:** como o zylos-next é de uso pessoal de UMA pessoa, há dois papéis:
 
-```yaml
-if severity == critical:
-  - revoke_all_tokens(employee_id)
-  - disable_employee(employee_id)
-  - alert_oncall(severity=critical)
-  
-elif severity == high:
-  - suspend_capability_tokens(employee_id, scope=matched_resource)
-  - force_output_sanitizer(strategy=redact, rules=all)
-  - notify_admin(channel=#security-alerts)
-  
-elif severity == medium:
-  - throttle_rate_limit(employee_id, factor=0.5)
-  - queue_for_review(priority=high)
-  - log_to_evidence_ledger(event_type=guardrail_warning)
-```
+| Atividade | Responsável | Aprova | Consultado | Informado |
+|---|---|---|---|---|
+| Decidir falso positivo × violação real | o dono | o dono | o agente zylos (resumo) | — |
+| Contenção automática (revogar token, bloquear saída) | o agente zylos (sozinho) | — | — | o dono |
+| Mudar ou desativar uma regra de guardrail | o dono | o dono | — | o agente zylos |
+| Reaproveitar/relaxar egress e sanitizer | o dono | o dono | — | — |
 
-### Step 3: Investigate (Semi-Automático)
+**Severidade:**
+- **SEV-1:** token revogado usado com sucesso, ou secrets reais saindo para fora. Ação imediata, sem esperar aprovação.
+- **SEV-2:** bloqueio de egress para host interno (tentativa de SSRF, IP interno via `is_internal_ip`) ou saída com vários segredos mascarados.
+- **SEV-3:** `RequireApproval` pendente no `PlanFirstGate` ou no fluxo de aprovações.
+- **SEV-4:** bloqueio isolado de uma rotina sem repetição.
 
-```yaml
-actions:
-  - pull_recent_decisions(employee_id, limit=20)
-  - correlate_with_mental_models(employee_id)
-  - check_skill_evolution_graph(affected_routine)
-  - generate_incident_summary(template=guardrail_violation)
-```
+**Gates de decisão (objetivos, não subjetivos):**
+- Gate 1 (detectar → conter): conter automaticamente SE desde que a decisão veio do `GuardrailEnforcer`, do `CapabilityTokenStore::validate_for_agent`, do `check_outbound` ou do `NetworkEgressFilter::check`. Não conter por chute de modelo.
+- Gate 2 (conter → investigar): investigar SE o mesmo bot repetiu bloqueio parecido nas últimas decisões (`GuardrailEnforcer::recent_decisions`).
+- Gate 3 (investigar → fechar): só fechar como falso positivo SE a mesma ação, repetida após ajuste de regra (pelo `pop-guardrail-rule-update.md`), retorna `Allow`; senão permanece bloqueada.
 
-### Step 4: Remediate
+**Trade-offs:** o enforcement é em memória dentro do gateway (rápido, mas some ao reiniciar o processo); a trilha auditável durável é o log do shield e as evidências. Prioridade alta da regra vence: uma regra de `Block` com prioridade maior ganha de qualquer `Allow` — por isso regras novas entram com prioridade alta e o dono revisa.
 
-```yaml
-options:
-  false_positive:
-    - whitelist_routine(pattern, duration=24h)
-    - adjust_guardrail_priority(rule_name, delta=-10)
-    - acknowledge_false_positive(incident_id)
-    
-  true_positive:
-    - update_guardrail_rule(action=block, add_roles=[...])
-    - retrain_skill_contract(skill_id, new_assertions=[...])
-    - schedule_employee_retraining(employee_id, module=security)
-    
-  escalation_needed:
-    - create_jira_ticket(project=SEC, type=incident)
-    - assign_to(on_call_security_engineer)
-    - sla_timer(start, breach_after=4h)
-```
+---
 
-### Step 5: Verify & Close
+## 3. Nível Pleno (papel: o agente zylos executando o procedimento)
 
-```yaml
-verification:
-  - replay_decision_with_updated_rules(expect=allow|block)
-  - confirm_capability_tokens_restored(if false_positive)
-  - validate_output_sanitizer_no_longer_triggering
-  
-closure:
-  - update_evidence_ledger(status=resolved)
-  - notify_stakeholders(resolution_summary)
-  - archive_incident(retention=90d)
-```
+**Fluxo de decisão:**
+- SE severidade SEV-1 → revogar todos os tokens do bot (`CapabilityTokenStore::revoke_all_for_agent`), bloquear a ação, registrar evento crítico no log do shield → ir à investigação.
+- SENÃO SE SEV-2 → validar a saída contra as regras do `OutputSanitizer::builtin`, recusar a conexão quando o `NetworkEgressFilter` devolver decisão de bloqueio (`EgressDecision::Bloqueado`) e registrar no audit → ir à investigação.
+- SENÃO (SEV-3/4) → deixar a ação parada no gate de aprovação e notificar o dono.
 
-## 4. Integrações
+**Onde olhar (comandos que existem hoje):**
+- Saúde do gateway: `GET /api/v1/health` — espera-se `200`.
+- Estatísticas do shield e auditoria: `GET /auditoria` — espera-se a lista de eventos de segurança recentes.
+- Evidências: `GET /evidence/stats` e `GET /evidence/entries` — espera-se entradas das decisões tomadas.
+- Aprovações pendentes: `GET /aprovacoes` e `GET /aprovacoes/tratadas` — decide-se com `POST /aprovacoes/:id/decidir`.
+- Regras de egress: `GET /hermes/security/egress/rules` e `POST /hermes/security/egress/rules` — espera-se a regra por agente (`allowed_hosts`, `allowed_ports`, `deny_all`).
 
-| Sistema | Integração | Direção |
-|---------|-----------|---------|
-| GuardrailEnforcer | Decision log stream | Input |
-| CapabilityTokenStore | Revoke/suspend API | Output |
-| OutputSanitizer | Force strategy override | Output |
-| EmployeeRateLimiter | Throttle API | Output |
-| EvidenceLedger | Event logging | Bidirectional |
-| MentalModelStore | Correlation queries | Input |
-| SkillEvolutionGraph | Contract updates | Output |
-| Slack/Notion | Alert notifications | Output |
-| Jira/Linear | Incident tickets | Output |
+**Checklist de comunicação:** não existe canal externo integrado; a notificação ao dono é pela tela (cockpit/desktop) e pelas entradas de auditoria. Não existe ainda envio automático de mensagem para o dono em todos os casos.
 
-## 5. Escalação Automática
+**Procedimentos por fase:** diagnóstico e contenção usando os módulos de `crates/zylos-agent-shield`; ajuste de regras de personalidade/guardrail em `crates/zylos-personalities/src/guardrails.rs` (adicionar/remover regra via `GuardrailEnforcer::add_rule` / `remove_rule`, detalhado em `playbooks/pop-guardrail-rule-update.md`); revisão de bloqueios de egress em `playbooks/pop-egress-false-positive.md` e detalhes de runtime em `runbooks/rb-zylos-egress.md`. A contenção automática em caso de incidente maior segue o fluxo de `runbooks/rb-zylos-soar.md`.
 
-| Condição | Ação |
-|----------|------|
-| 3+ violations same employee em 1h | Disable employee + page on-call |
-| 5+ false positives same rule em 24h | Auto-lower rule priority by 20 |
-| Critical violation fora de horário comercial | Page on-call immediately |
-| Violation envolve financial-* routine | Always require human sign-off |
+**Métricas de sucesso:** taxa de falsos positivos abaixo de 5% (revisão pelo dono a cada mês); zero `Allow` após um `Block` confirmado para o mesmo recurso. Não existe ainda coleta automática dessas métricas para este fluxo.
 
-## 6. Métricas do Workflow
+---
 
-| Métrica | Target | Medição |
-|---------|--------|---------|
-| Mean Time to Contain (MTTC) | <30s | Timestamp diff trigger→contain |
-| False Positive Rate | <5% | Monthly review |
-| Manual Escalation Rate | <10% | Incidents requiring human / total |
-| Rule Adjustment Frequency | <2/week | Guardrail PATCH count |
-| Employee Retraining Triggered | Track only | Count per month |
+## 4. Nível Júnior (passo a passo mecânico)
 
-## 7. Rollback do Workflow
+1. Veja se o gateway está de pé: `GET /api/v1/health`. Esperado: resposta `200`. Se não responder, pare e siga `runbooks/zylos-gateway.md` (queda do gateway).
+2. Liste as decisões recentes de segurança: `GET /auditoria`. Esperado: eventos com tipo e severidade; procure os de severidade `Critical` ou `High`.
+3. Liste as aprovações paradas: `GET /aprovacoes`. Esperado: ids pendentes. Não decida sozinho; apresente ao dono (a decisão usa `POST /aprovacoes/:id/decidir`, descrito em `runbooks/rb-zylos-approval.md`).
+4. NUNCA faça isto sem o dono: mudar regras de guardrail, desativar regras, reemitir tokens revogados ou apagar entradas de auditoria.
+5. Escale imediatamente ao dono se: o mesmo bot aparece em dois ou mais eventos críticos, OU um token revogado voltou a ser aceito, OU um segredo saiu sem máscara.
 
-Se o SOAR workflow causa ação indevida:
+**Glossário:**
+- **Guardrail:** regra que diz se uma ação de um bot é permitida, bloqueada ou precisa de aprovação.
+- **Capability token:** permissão granular de um bot (domínio, ação, recurso), com TTL e revogação.
+- **Sanitizer:** pipeline que troca segredos por `[REDACTED:<label>]` antes da saída.
+- **Egress:** conexão que o bot faz para fora; só hosts na whitelist passam.
 
-1. **Pause workflow:** `POST /api/v1/soar/workflows/guardrail-enforcement/pause`
-2. **Revert containments:** Batch restore tokens + re-enable employees
-3. **Audit log:** Review all actions taken during incident window
-4. **Adjust thresholds:** Increase severity classification criteria
-5. **Resume:** `POST /api/v1/soar/workflows/guardrail-enforcement/resume`
+---
 
-## 8. Cross-References
+## 5. Referências Cruzadas
 
-- **POP:** `pop-guardrail-rule-update.md`
-- **Runbook:** `runbooks/zylos-personalities.md`, `runbooks/zylos-desktop-fase8.md`
-- **Handoff:** `docs/handoffs/HANDOFF_FASE8.md` §2.5, §2.7
-- **Código:** `crates/zylos-personalities/src/guardrails.rs`, `crates/zylos-agent-shield/src/{capability_token,output_sanitizer}.rs`
-- **Playbook relacionado:** `skill-evolution-lifecycle.md`
-
-## 9. Histórico
-
-| Versão | Data | Autor | Mudança |
-|--------|------|-------|---------|
-| 1.0 | 2026-11-11 | Implementation Agent | Criação inicial |
+- **Runbooks:** `runbooks/rb-zylos-egress.md`, `runbooks/rb-zylos-approval.md`, `runbooks/rb-zylos-audit-log.md`, `runbooks/rb-zylos-governanca-agente.md`, `runbooks/rb-zylos-soar.md`, `runbooks/zylos-gateway.md`. Não existe ainda um runbook dedicado só a este cenário; quando for criado (padrão de `docs/soar/runbook-schema.yaml`), deve linkar de volta para cá.
+- **SOAR/automação:** os módulos `crates/zylos-personalities/src/guardrails.rs`, `crates/zylos-personalities/src/plan_first_gate.rs`, `crates/zylos-personalities/src/rate_limiter.rs` e `crates/zylos-agent-shield/src/{capability_token,output_sanitizer,network_egress}.rs` executam a contenção dentro do gateway. Não existe ainda um workflow SOAR persistido no banco que orquestre estes passos sozinho (ver `playbooks/soar-workflows.md` e `docs/soar/SOAR_ARCHITECTURE.md`).
+- **SOP/POP:** `playbooks/pop-guardrail-rule-update.md` (mudança de regras), `playbooks/pop-egress-false-positive.md` (bloqueio enganado), `playbooks/pop-approval-decide.md` (decidir aprovação), `playbooks/pop-audit-log-export.md` (exportar auditoria) e `playbooks/pop-relay-token-revoke.md` (revogar tokens).
+- **Monitoramento:** `GET /evidence/stats`, `GET /evidence/entries`, `GET /auditoria`, `GET /hermes/security/egress/rules`. Não há dashboard externo; a visualização é pelo cockpit.
+- **Código:** `crates/zylos-agent-shield/src/lib.rs` (`AgentShield`, log de auditoria em SQLite), `crates/zylos-personalities/src/guardrails.rs` (`GuardrailEnforcer`, `GuardrailRule`, `GuardrailDecision`).
+- **Índice:** este documento está listado em `docs/INDICE.md` (`cargo xtask indice`; checagem de links por `cargo xtask links`).
+- **Última revisão:** 2026-12-15 (2.2: substituída a referência a `runbooks/soar-guardrail-enforcement.md`, que não existe, por runbooks e POPs que existem; a 2.1 já descartara integrações inexistentes como Jira, Linear, Slack e rotas `POST /api/v1/soar/workflows/...`).

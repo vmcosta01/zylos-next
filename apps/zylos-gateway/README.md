@@ -283,5 +283,5 @@ e o painel mostra "—": nunca um zero. `cost_covered_actions` diz de quantas re
 
 ## Runbooks
 
-- [`zylos-gateway.runbook.yaml`](../../docs/soar/runbooks/zylos-gateway.runbook.yaml)
+- [`zylos-gateway.runbook.yaml`](../../runbooks/zylos-gateway.md)
 - [`zylos-gateway.md`](../../runbooks/zylos-gateway.md)

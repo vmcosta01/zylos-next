@@ -89,5 +89,5 @@ zylos-cli/
 
 ## Runbook
 
-- [`zylos-cli.runbook.yaml`](../../docs/soar/runbooks/zylos-cli.runbook.yaml)
+- [`zylos-cli.runbook.yaml`](../../runbooks/zylos-cli.md)
 - [`zylos-cli.md`](../../runbooks/zylos-cli.md)

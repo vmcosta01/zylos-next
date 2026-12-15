@@ -2,76 +2,150 @@
 metadata:
   name: sandbox-management
   version: "1.0"
-  trigger: "sandbox_spawn OR sandbox_health_degraded"
-  audience: ["dev_pleno", "dev_senior", "sre"]
-  estimated_duration_minutes: 10
-  tags: ["sandbox", "wasm", "docker", "security"]
-  related_playbooks:
-    - "../playbooks/security-incident-response.md"
-  playbook_ref: "../../playbooks/deploy-release.md"
-  runbook_refs:
-    []
-
+  trigger: "manual"
 preconditions:
-  - check: "WASM runtime available"
-    command: "cargo build -p zylos-sandbox 2>&1 | tail -1"
-    expected: "exit_code:0"
-    on_failure: "abort"
-  - check: "Docker daemon running"
-    command: "docker info >/dev/null 2>&1 && echo ok || echo skip"
-    expected: "ok|skip"
-    on_failure: "warn"
-
+  - check: "O crate zylos-sandbox compila"
+    command: "cargo build -p zylos-sandbox"
+    expected: "termina sem erro (Finished)"
+  - check: "O gateway está de pé"
+    command: "zylos doutor"
+    expected: "diagnóstico sem erro apontando o gateway"
 steps:
-  - id: "check_sandbox_pool"
-    action: "execute"
-    command: "cargo run -p zylos-sandbox --bin pool-status"
-    timeout_seconds: 30
-    on_success: "validate_isolation"
-    on_failure: "spawn_new"
-  - id: "validate_isolation"
-    action: "validate"
-    command: "cargo run -p zylos-sandbox --bin verify-isolation"
-    expected: "exit_code:0"
-    timeout_seconds: 30
-  - id: "spawn_new"
-    action: "execute"
-    command: "cargo run -p zylos-sandbox --bin spawn -- --type wasm --timeout 300"
+  - id: "testes_crate"
+    action: "rodar os testes do crate de sandbox e registrar a contagem real no resultado do passo"
+    command: "cargo test -p zylos-sandbox"
+    timeout_seconds: 600
+    retry:
+      max_attempts: 2
+      delay_seconds: 5
+    on_failure: "avisar_dono"
+    on_success: "plugins_wasm"
+  - id: "plugins_wasm"
+    action: "compilar os plugins de exemplo para WebAssembly"
+    command: "cargo xtask plugins"
+    timeout_seconds: 600
+    on_failure: "avisar_dono"
+    on_success: "estado_sandboxes"
+  - id: "estado_sandboxes"
+    action: "consultar a CLI sobre o estado das sandboxes"
+    command: "zylos sandbox"
     timeout_seconds: 60
-    human_approval_required: false
-    on_success: "validate_isolation"
-  - id: "cleanup_stale"
-    action: "execute"
-    command: "cargo run -p zylos-sandbox --bin cleanup -- --older-than 3600"
+    on_failure: "avisar_dono"
+    on_success: "execucao_isolada"
+  - id: "execucao_isolada"
+    action: "abrir uma sandbox de teste pelo gateway (POST /sandboxes) e executar algo dentro dela (POST /sandboxes/:id/exec) contra 127.0.0.1:3000; subcomando de CLI dedicado não existe ainda, então o agente chama as rotas pelo cliente HTTP do gateway e, se não conseguir, para e pede aprovação"
+    timeout_seconds: 300
+    human_approval_required: true
+    on_failure: "avisar_dono"
+    on_success: "validar_listagem"
+  - id: "validar_listagem"
+    action: "conferir que a listagem de arquivos da sandbox só traz o que está dentro dela"
+    command: "zylos sandbox"
     timeout_seconds: 60
-
+    on_failure: "avisar_dono"
+  - id: "avisar_dono"
+    action: "mostrar ao dono a saída completa do passo que falhou, sem corrigir código por conta própria"
 validation:
-  - check: "No sandbox escapes detected"
-    command: "cargo run -p zylos-sandbox --bin audit-escapes"
-    expected: "exit_code:0"
-  - check: "Resource limits enforced"
-    command: "cargo run -p zylos-sandbox --bin check-limits"
-    expected: "exit_code:0"
-
+  - check: "A listagem da sandbox só tem arquivos da própria sandbox"
+    command: "zylos sandbox"
+    expected: "nenhum arquivo fora da pasta de trabalho da sandbox"
+  - check: "Nenhuma alteração no PC do dono fora da sandbox"
+    command: "zylos estado"
+    expected: "estado geral sem anomalia apontada"
 rollback:
-  - id: "kill_all_sandboxes"
-    action: "execute"
-    command: "cargo run -p zylos-sandbox --bin kill-all -- --force"
-  - id: "purge_wasm_cache"
-    action: "execute"
-    command: "rm -rf ~/.local/share/zylos/sandbox/cache/*"
+  - id: "esperar_ttl"
+    action: "deixar a sandbox terminar pelo tempo de vida configurado (ZYLOS_SANDBOX_TTL_MAX_S); o gateway não tem rota de exclusão de sandbox (não existe ainda DELETE /sandboxes/:id)"
+    command: "zylos sandbox"
+  - id: "reiniciar_gateway"
+    action: "se algo ficou estranho no ambiente, verificar o estado geral e deixar o daemon reiniciar o gateway (ele monitora GET /api/v1/health)"
+    command: "zylos estado"
+documentation: |
+    # Runbook: gestão de sandboxes do zylos
 
-escalation:
-  max_retries: 2
-  escalation_path:
-    - level: "sre"
-      contact: "#zylos-infra Slack"
-      timeout_minutes: 5
-    - level: "tech_lead"
-      contact: "#zylos-emergency Slack"
-      timeout_minutes: 15
+    Data: 2026-12-15. Este runbook é para UMA pessoa que não programa, com o agente zylos
+    executando os comandos no PC Windows dela (gateway local em 127.0.0.1:3000). Não existe
+    equipe, plantão ou nuvem: tudo acontece na máquina do dono.
 
-audit:
-  log_level: "info"
-  capture_output: true
-  immutable_log: true
+    ## Visão Geral
+
+    A sandbox é o lugar isolado onde o agente executa código que veio de fora. O código
+    real está em `crates/zylos-sandbox/`. O que ele faz hoje:
+
+    - **Executores**: WASM (wasmtime, componentes do mundo `zylos:skill/skill`, plugins
+      compilados por `cargo xtask plugins`), Docker (via bollard), nativo (AppContainer +
+      Job Object no Windows; Landlock + seccomp no Linux; Seatbelt no macOS) e WSL.
+    - **Sandboxes ativas**: criadas e consultadas pelas rotas do gateway `POST /sandboxes`,
+      `GET /sandboxes/:id`, `GET /sandboxes/:id/arquivos`, `POST /sandboxes/:id/exec`,
+      `POST /sandboxes/:id/instantaneo` e `POST /sandboxes/:id/renovar`.
+    - **Controle por variáveis de ambiente**: `ZYLOS_SANDBOX_IMAGENS`,
+      `ZYLOS_SANDBOX_MAX_POR_TENANT`, `ZYLOS_SANDBOX_TTL_MAX_S`, `ZYLOS_SANDBOX_HOST`,
+      `ZYLOS_SANDBOX_API`, `ZYLOS_EXIGIR_DOCKER`, `ZYLOS_COTA_SANDBOXES`.
+    - **Segredos**: `crates/zylos-sandbox/src/segredos.rs` injeta apenas o necessário, e o
+      egress (`zylos-egress`) filtra o que sai.
+
+    ## Nível Senior
+
+    | Escolha | Alternativa descartada | Motivo |
+    | --- | --- | --- |
+    | wasmtime como runtime WASM (versão 36) | Interpretador JS | isolamento por componentes com WIT estável |
+    | Sandbox nativa no Windows (AppContainer + Job Object) | Depender só do Docker | no PC do dono o Docker nem sempre está instalado |
+    | Docker por bollard, imagem escolhida por `ZYLOS_SANDBOX_IMAGENS` | Imagem fixa no código | o dono troca a imagem sem recompilar |
+    | Snapshot/resume (`POST /sandboxes/:id/instantaneo`) | Recriar do zero | economiza tempo em execuções longas |
+
+    Modelo de segurança: cada executor roda isolado (WASM sem sistema de arquivos real;
+    Docker com contêiner próprio; nativo com isolamento do sistema operacional). Nada
+    escapa sem passar pelo filtro de egress. `ZYLOS_EXIGIR_DOCKER` força só o executor de
+    contêiner quando o dono quer mais isolamento.
+
+    ## Nível Pleno
+
+    | Verificar | Comando | Esperado |
+    | --- | --- | --- |
+    | Compila | `cargo build -p zylos-sandbox` | termina sem erro |
+    | Testes do crate | `cargo test -p zylos-sandbox` | linhas `test result: ok`, com a contagem real anotada no resultado do passo |
+    | Plugin WASM de exemplo | `cargo xtask plugins` | componente em `crates/zylos-sandbox/tests/plugins/` |
+    | Estado das sandboxes | `zylos sandbox` | lista (possivelmente vazia) com `id` por sandbox |
+
+    ## Nível Júnior — passos para o agente executar
+
+    1. `testes_crate` — entrada: crate compilado; comando `cargo test -p zylos-sandbox`;
+      esperado: todas as linhas `test... ok` e a linha final `test result: ok`. O agente
+      anota a contagem real de testes no resultado do passo; a exigência da skill é
+      resultado conferido, não prometido. Se falhar após 2 tentativas, vá para `avisar_dono`.
+    2. `plugins_wasm` — entrada: testes verdes; comando `cargo xtask plugins`; esperado:
+      componentes `.wasm` gravados em `crates/zylos-sandbox/tests/plugins/`.
+    3. `estado_sandboxes` — entrada: gateway de pé; comando `zylos sandbox`; esperado:
+      lista (possivelmente vazia) das sandboxes, cada uma com `id`.
+    4. `execucao_isolada` — entrada: passo 3 sem erro; abrir sandbox com `POST /sandboxes`
+      e executar com `POST /sandboxes/:id/exec` no gateway 127.0.0.1:3000; esperado:
+      resposta JSON com o `id` e a saída da execução com código de saída 0. Este passo
+      exige aprovação humana e não tem subcomando de CLI dedicado (não existe ainda).
+      Gate: se o gateway responder erro de cota (`ZYLOS_COTA_SANDBOXES` ou
+      `ZYLOS_SANDBOX_MAX_POR_TENANT`), pare e mostre a mensagem ao dono.
+    5. `validar_listagem` — comando `zylos sandbox`; esperado: nenhum arquivo fora da
+      pasta de trabalho da sandbox.
+    6. `avisar_dono` — em qualquer falha: mostrar a saída completa ao dono; não corrigir
+      código por conta própria sem aprovação.
+
+    ## Rollback
+
+    A sandbox termina pelo tempo de vida (`ZYLOS_SANDBOX_TTL_MAX_S`) ou quando o gateway
+    reinicia — o gateway não expõe rota de exclusão de sandbox (não existe ainda
+    `DELETE /sandboxes/:id`). Se o ambiente ficou estranho, rode `zylos estado` e deixe o
+    daemon reiniciar o gateway (ele monitora `GET /api/v1/health` e sobe o processo de novo).
+
+    ## Referências Cruzadas
+
+    - Código: `crates/zylos-sandbox/` (executores em `src/executor_wasm.rs`,
+      `src/executor_conteiner.rs`, `src/executor_nativo.rs`, `src/executor_wsl.rs`;
+      níveis Docker em `src/niveis_docker.rs`; segredos em `src/segredos.rs`).
+    - Plugins WASM: `crates/zylos-sandbox/plugins/` e `crates/zylos-sandbox/tests/plugins/`.
+    - Rotas: `POST /sandboxes`, `POST /sandboxes/:id/exec`, `GET /sandboxes/:id/arquivos`,
+      `POST /sandboxes/:id/instantaneo`, `POST /sandboxes/:id/renovar`.
+    - Subcomando da CLI: `zylos sandbox`.
+    - Formato deste arquivo: `crates/zylos-documentos/src/runbook.rs` (`RunbookSpec`).
+    - Guia de autoria: `arquivo/operacao/docs/soar/RUNBOOK_AUTHORING_GUIDE.md`.
+    - Playbook pai: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (manifesto de documentos;
+      não existe ainda um playbook dedicado de sandbox para linkar).
+    - Workflow SOAR correspondente: não existe ainda um workflow específico de sandbox;
+      este runbook é o ponto de partida.

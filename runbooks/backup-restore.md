@@ -1,329 +1,172 @@
 # Runbook de Backup e Restore — Zylos-Next
 
-## Objetivo
+## Visão Geral
 
-Garantir a recuperação completa e segura dos dados persistidos no sistema de memória (`zylos-memory-system`, SQLite WAL), com conformidade LGPD, criptografia em repouso e testes mensais de restauração.
+Este runbook descreve como a pessoa dona do zylos-next (e o próprio agente zylos, quando
+executar o procedimento) protege e recupera os bancos SQLite do sistema. O zylos-next roda
+no PC Windows da dona: o gateway atende em `127.0.0.1:3000`, o `zylos-daemon` mantém o
+gateway vivo, e os dados ficam em bancos SQLite locais (WAL), um por store, com migrações
+versionadas pelo crate `crates/zylos-migracoes` (a versão do banco é a `PRAGMA user_version`).
 
-## Escopo
+O memória persistente vive no crate `crates/zylos-memory-system` (`ContextGraph`, SQLite
+WAL + petgraph). Cada store tem seu próprio banco, apontado por variáveis `ZYLOS_*`
+(por exemplo `ZYLOS_MEMORY_DB`, `ZYLOS_EXECUCOES_DB`, `ZYLOS_CHANNELS_DB`,
+`ZYLOS_GOALS_DB`, `ZYLOS_EVIDENCIAS_DB`).
 
-- Backup incremental (diário) e full (semanal) dos bancos SQLite WAL.
-- Restore parcial (por agente, skill ou intervalo de tempo) e completo.
-- Retenção conforme LGPD: 30 dias hot, 90 dias cold, exclusão definitiva.
-- Criptografia at-rest de todos os artefatos de backup.
-- Testes mensais obrigatórios de restore em ambiente isolado.
+**O que este runbook cobre:** backup dos bancos, verificação de integridade, restore
+completo e teste de restauração.
+**O que não existe ainda no código:** comando de backup nativo do zylos, criptografia
+dedicada de backups e rotação automática de cópias. O backup é feito com ferramentas
+comuns (`sqlite3`) sobre os arquivos de banco; não há script de backup no repositório
+(`scripts/` não tem nenhum de backup).
 
-## Pré-requisitos
+## Nível Senior
 
-- Acesso SSH ao host onde roda o `zylos-memory-system`.
-- Chave de criptografia simétrica (AES-256-GCM) armazenada no cofre (Vault/Secrets Manager).
-- `sqlite3` >= 3.44 instalado no host de backup.
-- `gpg` ou `age` disponível para criptografia dos artefatos.
-- Bucket S3-compatível ou volume NFS montado em `/mnt/zylos-backup`.
-- Cron ou systemd timer configurado com permissão de escrita nos diretórios de backup.
+**Decisões de arquitetura relevantes:**
 
----
+- Cada store tem migrações individuais (`crates/zylos-migracoes`), aplicadas na abertura
+dentro de uma transação junto com a nova `user_version`. Consequência: um banco
+restaurado na versão anterior continua íntegro e as migrações que faltam rodam sozinhas
+na próxima abertura — não é preciso recriar esquema na mão.
+- O `ContextGraph` usa SQLite em modo WAL. Um backup consistente precisa do comando
+`.backup` do sqlite3 (não basta copiar o arquivo `.db` com o serviço rodando, porque
+o `-wal` pode ter páginas ainda não aplicadas).
+- Não há serviço de backup no código: qualquer automação é externa (Agendador de Tarefas
+do Windows) e o restore é manual.
 
-## Procedimento
+**Trade-offs:**
 
-### 1. Schedule de Backups
+| Opção | Prós | Contras |
+|---|---|---|
+| `sqlite3.backup` com gateway rodando | Consistente, sem parar nada | Cópia maior; WAL não é incluído no `.db` copiado |
+| Copiar arquivos com gateway parado | Cópia exata (db + wal) | Exige parar o gateway (`zylos-stop.sh` ou `POST /api/v1/sistema/encerrar`) |
 
-| Tipo       | Frequência | Horário (BRT) | Retenção        |
-|------------|------------|----------------|-----------------|
-| Incremental | Diário     | 02:00          | 30 dias (hot)   |
-| Full        | Semanal    | Domingo 03:00  | 90 dias (cold)  |
+Recomendado: `.backup` no dia a dia; cópia completa de arquivos só com o gateway parado.
 
-### 2. Backup Incremental Diário
+## Nível Pleno
 
-> **🟢 Júnior** — Execute o script agendado via cron. Não modifique parâmetros sem aprovação.
+**Comandos e variáveis usados:**
 
-```bash
-# /opt/zylos-next/scripts/backup-incremental.sh
-#!/usr/bin/env bash
-set -euo pipefail
+| Item | Onde |
+|---|---|
+| Subir / parar o sistema | `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` |
+| Encerrar limpo via API | `POST /api/v1/sistema/encerrar` |
+| Saúde do gateway | `GET /api/v1/health` e `GET /health/detalhada` |
+| Diagnóstico pela CLI | `zylos doutor`, `zylos diagnostico`, `zylos status` |
+| Pasta dos bancos | controlada pelas variáveis `ZYLOS_*_DB` (por store) |
+| Saúde contínua | `zylos-sentinel` (`GET /sentinel/stats`, `GET /sentinel/metrics`) |
 
-DB_PATH="/var/lib/zylos/memory/main.db"
-BACKUP_DIR="/mnt/zylos-backup/incremental/$(date +%Y%m%d)"
-mkdir -p "$BACKUP_DIR"
+**Checklist de backup:**
+1. Anotar os caminhos dos bancos (das variáveis `ZYLOS_*_DB` ou os padrões em `~/.zylos`).
+2. Rodar `sqlite3 "<banco>" ".backup '<destino>.db'"` para cada banco.
+3. Rodar `sqlite3 "<destino>.db" "PRAGMA integrity_check;"` — espera-se `ok`.
+4. Conferir a versão do esquema: `sqlite3 "<destino>.db" "PRAGMA user_version;"`.
 
-# SQLite WAL backup consistente usando .backup command
-sqlite3 "$DB_PATH" ".backup '${BACKUP_DIR}/main-snapshot.db'"
+**Problemas comuns:**
 
-# Capturar WAL delta (apenas páginas modificadas desde o último snapshot)
-sqlite3 "$DB_PATH" "PRAGMA wal_checkpoint(TRUNCATE);"
+| Sintoma | Causa provável | Ação |
+|---|---|---|
+| `integrity_check` não retorna `ok` | Cópia feita sem `.backup` | Refazer o backup com o gateway parado |
+| Gateway não sobe após restore | Pasta de banco com `-wal`/`-shm` antigos | Apagar `-wal` e `-shm` do banco restaurado e subir de novo |
+| Rota `/api/v1/health` não responde | Gateway não está rodando | `scripts/zylos-start.sh`; o `zylos-daemon` também reinicia sozinho |
 
-# Compactar e criptografar
-tar czf "${BACKUP_DIR}/backup.tar.gz" -C "$BACKUP_DIR" main-snapshot.db
-age -r "$(cat /etc/zylos/backup-pubkey.txt)" \
-    -o "${BACKUP_DIR}/backup.tar.gz.age" \
-    "${BACKUP_DIR}/backup.tar.gz"
+## Nível Júnior — passo a passo
 
-# Upload para cold storage após 30 dias
-find /mnt/zylos-backup/incremental/ -mtime +30 -exec mv {} /mnt/zylos-backup/cold/ \;
-```
+Todos os comandos rodam no PC da dona, num terminal comum. Nenhuma etapa precisa de
+equipe ou de ambiente externo.
 
-```cron
-# /etc/cron.d/zylos-backup
-0 2 * * * root /opt/zylos-next/scripts/backup-incremental.sh >> /var/log/zylos/backup.log 2>&1
-```
+### Passo 1 — Backup dos bancos
 
-### 3. Backup Full Semanal
-
-> **🟡 Pleno** — Valide o checksum do backup full e registre no ledger de auditoria.
-
-```bash
-# /opt/zylos-next/scripts/backup-full.sh
-#!/usr/bin/env bash
-set -euo pipefail
-
-DB_PATH="/var/lib/zylos/memory/main.db"
-BACKUP_DIR="/mnt/zylos-backup/full/$(date +%G-W%V)"
-mkdir -p "$BACKUP_DIR"
-
-# Parar writers temporariamente (lock advisory)
-flock -x /var/lock/zylos-writer.lock -c "
-  sqlite3 '$DB_PATH' '.backup \"${BACKUP_DIR}/main-full.db\"'
-"
-
-# Verificação de integridade obrigatória
-INTEGRITY=$(sqlite3 "${BACKUP_DIR}/main-full.db" "PRAGMA integrity_check;")
-if [ "$INTEGRITY" != "ok" ]; then
-  echo "FALHA DE INTEGRIDADE: $INTEGRITY" >&2
-  exit 1
-fi
-
-# Checksum SHA-256
-sha256sum "${BACKUP_DIR}/main-full.db" > "${BACKUP_DIR}/SHA256SUMS"
-
-# Criptografia at-rest
-age -r "$(cat /etc/zylos/backup-pubkey.txt)" \
-    -o "${BACKUP_DIR}/main-full.db.age" \
-    "${BACKUP_DIR}/main-full.db"
-
-# Rotação: deletar full backups com mais de 90 dias
-find /mnt/zylos-backup/full/ -mtime +90 -type f -delete
-
-echo "Backup full concluído: ${BACKUP_DIR}"
-```
-
-```cron
-0 3 * * 0 root /opt/zylos-next/scripts/backup-full.sh >> /var/log/zylos/backup.log 2>&1
-```
-
-### 4. Verificação de Integridade
-
-> **🟢 Júnior** — Execute a verificação pós-backup e reporte qualquer resultado diferente de `ok`.
-
-```bash
-# Integridade do banco principal
-sqlite3 /var/lib/zylos/memory/main.db "PRAGMA integrity_check;"
-# Saída esperada: ok
-
-# Integridade do backup
-sqlite3 /mnt/zylos-backup/full/$(date +%G-W%V)/main-full.db "PRAGMA integrity_check;"
-
-# Quick check (mais rápido, menos exaustivo)
-sqlite3 /var/lib/zylos/memory/main.db "PRAGMA quick_check;"
-
-# Verificar WAL mode ativo
-sqlite3 /var/lib/zylos/memory/main.db "PRAGMA journal_mode;"
-# Saída esperada: wal
-
-# Verificar page_size e foreign_keys
-sqlite3 /var/lib/zylos/memory/main.db "PRAGMA page_size; PRAGMA foreign_key_check;"
-```
-
-### 5. Restore Completo
-
-> **🔴 Senior** — Apenas Seniors devem executar restores em produção. Confirme janela de manutenção e comunique o time antes de iniciar.
-
-```bash
-# /opt/zylos-next/scripts/restore-full.sh
-#!/usr/bin/env bash
-set -euo pipefail
-
-BACKUP_FILE="${1:?Uso: restore-full.sh <caminho-backup.age>}"
-DB_PATH="/var/lib/zylos/memory/main.db"
-RESTORE_DIR="/tmp/zylos-restore-$(date +%s)"
-mkdir -p "$RESTORE_DIR"
-
-# 1. Descriptografar
-age -d -i /etc/zylos/backup-key.txt "$BACKUP_FILE" > "${RESTORE_DIR}/main-restored.db"
-
-# 2. Verificar integridade antes de aplicar
-INTEGRITY=$(sqlite3 "${RESTORE_DIR}/main-restored.db" "PRAGMA integrity_check;")
-if [ "$INTEGRITY" != "ok" ]; then
-  echo "Backup corrompido: $INTEGRITY" >&2
-  rm -rf "$RESTORE_DIR"
-  exit 1
-fi
-
-# 3. Parar o zylos-memory-system
-systemctl stop zylos-memory-system
-
-# 4. Backup de segurança do estado atual
-cp "$DB_PATH" "${DB_PATH}.pre-restore-$(date +%s)"
-
-# 5. Aplicar restore
-cp "${RESTORE_DIR}/main-restored.db" "$DB_PATH"
-
-# 6. Recriar WAL e SHM
-rm -f "${DB_PATH}-wal" "${DB_PATH}-shm"
-sqlite3 "$DB_PATH" "PRAGMA wal_checkpoint(RESTART);"
-
-# 7. Reiniciar serviço
-systemctl start zylos-memory-system
-
-# 8. Verificar health
-sleep 5
-curl -sf http://localhost:3000/api/v1/ready || { echo "Falha no health check"; exit 1; }
-
-rm -rf "$RESTORE_DIR"
-echo "Restore completo com sucesso"
-```
-
-### 6. Restore Parcial
-
-> **🟡 Pleno** — Use restore parcial para recuperar dados específicos sem afetar o banco inteiro.
-
-```bash
-# Restaurar apenas skills de um agente específico
-sqlite3 /tmp/zylos-partial.db <<'SQL'
-ATTACH DATABASE '/mnt/zylos-backup/full/2026-W44/main-full.db' AS backup;
-ATTACH DATABASE '/var/lib/zylos/memory/main.db' AS live;
-
--- Copiar skills do agente alvo
-INSERT OR REPLACE INTO live.skills
-SELECT * FROM backup.skills
-WHERE agent_id = 'agent-0042';
-
--- Copiar memórias associadas (30 dias)
-INSERT OR REPLACE INTO live.memories
-SELECT * FROM backup.memories
-WHERE agent_id = 'agent-0042'
-  AND created_at >= datetime('now', '-30 days');
-
-DETACH DATABASE backup;
-DETACH DATABASE live;
-SQL
-
-# Verificar integridade após restore parcial
-sqlite3 /var/lib/zylos/memory/main.db "PRAGMA integrity_check;"
-sqlite3 /var/lib/zylos/memory/main.db "PRAGMA foreign_key_check;"
-```
-
-### 7. Retenção LGPD
-
-> **🔴 Senior** — A exclusão definitiva de dados pessoais deve ser aprovada pelo DPO e registrada no ledger de auditoria.
+Entrada: caminhos dos bancos (variáveis `ZYLOS_MEMORY_DB`, `ZYLOS_EXECUCOES_DB` etc.).
+Para cada banco, rodar:
 
 ```
-Política de Retenção:
-┌──────────┬─────────────┬────────────────────────────────────────────┐
-│ Camada   │ Retenção    │ Ação                                       │
-├──────────┼─────────────┼────────────────────────────────────────────┤
-│ Hot      │ 30 dias     │ Acesso imediato, storage local/NVMe        │
-│ Cold     │ 90 dias     │ S3 Glacier / storage econômico             │
-│ Delete   │ > 90 dias   │ Exclusão definitiva (shred + crypto-shred) │
-└──────────┴─────────────┴────────────────────────────────────────────┘
+sqlite3 "%USERPROFILE%\.zylos\<banco>.db" ".backup '%USERPROFILE%\.zylos\backup\<banco>-<data>.db'"
 ```
 
-```bash
-# Exclusão LGPD por titular (crypto-shred + delete)
-# Identificar chaves do titular
-TENANT_ID="${1:?Uso: lgpd-delete.sh <tenant-id>}"
+Saída esperada: o comando termina sem mensagem; o arquivo do backup aparece na pasta
+`backup`. Se a pasta não existir, criá-la antes.
 
-# 1. Crypto-shred: rotacionar a chave de criptografia do tenant
-# (dados se tornam irrecuperáveis mesmo que o arquivo persista)
-vault write transit/keys/zylos-tenant-${TENANT_ID}/rotate
+### Passo 2 — Verificar integridade do backup
 
-# 2. Delete físico dos registros
-sqlite3 /var/lib/zylos/memory/main.db <<SQL
-DELETE FROM memories WHERE tenant_id = '${TENANT_ID}';
-DELETE FROM conversations WHERE tenant_id = '${TENANT_ID}';
-DELETE FROM skills WHERE tenant_id = '${TENANT_ID}';
-VACUUM;
-SQL
+Rodar, para cada cópia:
 
-# 3. Registrar no ledger de auditoria
-echo "$(date -Iseconds) LGPD_DELETE tenant=${TENANT_ID} operator=$(whoami)" \
-  >> /var/log/zylos/lgpd-audit.log
+```
+sqlite3 "<copia>.db" "PRAGMA integrity_check;"
+sqlite3 "<copia>.db" "PRAGMA user_version;"
 ```
 
-### 8. Teste Mensal de Restore (Obrigatório)
+Saída esperada: `ok` e um número de versão. Qualquer coisa diferente de `ok`: descartar a
+cópia e refazer o Passo 1.
 
-> **🔴 Senior** — Agende e execute o teste de restore na primeira semana de cada mês. Documente o resultado.
+### Passo 3 — Teste de restauração (sem substituir o banco real)
 
-```bash
-# /opt/zylos-next/scripts/monthly-restore-test.sh
-#!/usr/bin/env bash
-set -euo pipefail
+Abrir a cópia e contar registros de uma tabela conhecida para confirmar que a cópia tem
+dados:
 
-TEST_ENV="/opt/zylos-test"
-BACKUP_LATEST=$(ls -t /mnt/zylos-backup/full/*/main-full.db.age | head -1)
-
-# Provisionar ambiente isolado
-docker compose -f "$TEST_ENV/docker-compose.yml" down -v 2>/dev/null || true
-docker compose -f "$TEST_ENV/docker-compose.yml" up -d zylos-test-db
-
-sleep 10
-
-# Restaurar no ambiente de teste
-age -d -i /etc/zylos/backup-key.txt "$BACKUP_LATEST" \
-  | docker exec -i zylos-test-db sqlite3 /data/test.db
-
-# Validações
-INTEGRITY=$(docker exec zylos-test-db sqlite3 /data/test.db "PRAGMA integrity_check;")
-ROW_COUNT=$(docker exec zylos-test-db sqlite3 /data/test.db "SELECT count(*) FROM memories;")
-SCHEMA_VER=$(docker exec zylos-test-db sqlite3 /data/test.db "PRAGMA user_version;")
-
-echo "=== RELATÓRIO DE TESTE MENSAL ==="
-echo "Data: $(date -Iseconds)"
-echo "Backup testado: $BACKUP_LATEST"
-echo "Integridade: $INTEGRITY"
-echo "Total de memórias: $ROW_COUNT"
-echo "Versão do schema: $SCHEMA_VER"
-
-if [ "$INTEGRITY" = "ok" ] && [ "$ROW_COUNT" -gt 0 ]; then
-  echo "STATUS: ✅ APROVADO"
-  echo "APROVADO $(date +%Y%m%d) $BACKUP_LATEST" >> /var/log/zylos/restore-tests.log
-else
-  echo "STATUS: ❌ REPROVADO — AÇÃO IMEDIATA NECESSÁRIA"
-  echo "FALHOU $(date +%Y%m%d) $BACKUP_LATEST" >> /var/log/zylos/restore-tests.log
-  exit 1
-fi
-
-# Cleanup
-docker compose -f "$TEST_ENV/docker-compose.yml" down -v
+```
+sqlite3 "<copia>.db" "SELECT count(*) FROM sqlite_master;"
 ```
 
----
+Saída esperada: um número maior que zero. Não há comando nativo do zylos para teste de
+restore; este passo é manual mesmo.
+
+**Gate:** só siga para o Passo 4 se o Passo 2 devolveu `ok` em todas as cópias.
+
+### Passo 4 — Restore completo
+
+Entrada: uma cópia com integridade `ok`.
+
+1. Parar o zylos: `scripts/zylos-stop.sh` (ou `curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar`).
+Esperado: gateway e daemon param.
+2. Guardar o banco atual de lado (renomear, não apagar): `ren <banco>.db <banco>-antes-do-restore.db`.
+3. Copiar a cópia de backup por cima do caminho original do banco.
+4. Se sobraram arquivos `<banco>.db-wal` ou `<banco>.db-shm` da sessão anterior, apagá-los.
+5. Subir de novo: `scripts/zylos-start.sh`.
+Esperado: as migrações que faltarem aplicam sozinhas na abertura (crate `zylos-migracoes`).
+6. Conferir a saúde: `curl http://127.0.0.1:3000/api/v1/health` — esperado resposta de
+saúde ok. Opcional: `curl http://127.0.0.1:3000/health/detalhada`.
+7. Pela CLI: `zylos doutor` e `zylos status` — esperado diagnóstico sem erro apontado.
+
+**Gate:** se `GET /api/v1/health` não responder ou o `zylos doutor` apontar problema,
+voltar o banco renomeado no passo 2 e repetir do início com outra cópia.
+
+### Passo 5 — Registro
+
+Anotar num arquivo próprio da dona (por exemplo em `%USERPROFILE%\.zylos\`) a data, quais
+bancos foram copiados e o resultado do `integrity_check`. Não existe ainda no código um
+registro automático de backups; não invente comando para isso.
+
+## Regras de segurança
+
+- Só copiar bancos com `.backup` ou com o gateway parado; nunca copiar o `.db` "a quente" direto.
+- As cópias ficam na máquina da dona; não contêm chaves de API (elas estão no arquivo de
+chaves do Hermes e no vault `crates/zylos-vault`), mas mesmo assim não devem sair do PC.
+- Em caso de perda de senha do cofre (`ZYLOS_COFRE_SENHA`), os segredos do
+`crates/zylos-vault` não são recuperáveis do backup: a chave mestra é derivada da senha
+e não é persistida.
 
 ## Rollback
 
-| Cenário                          | Ação                                                    |
-|----------------------------------|---------------------------------------------------------|
-| Restore falhou no health check   | `cp ${DB_PATH}.pre-restore-* $DB_PATH` e reiniciar     |
-| Backup corrompido detectado      | Restaurar do último backup full válido (max 7 dias)     |
-| WAL corrompido pós-restore       | `rm -f *.db-wal *.db-shm` + `PRAGMA wal_checkpoint`    |
-| Perda de chave de criptografia   | Acionar DPO, declarar incidente LGPD, crypto-shred      |
+| Cenário | Ação |
+|---|---|
+| Restore e o gateway não sobe | Devolver o banco renomeado no Passo 4.2 e subir de novo |
+| Banco restaurado reclama de WAL | Apagar `<banco>.db-wal` e `<banco>.db-shm` |
+| Cópia sem integridade `ok` | Refazer o backup com o gateway parado |
 
----
+## Verificação final
 
-## Verificação
+1. `GET /api/v1/health` responde ok.
+2. `zylos status` mostra o sistema em funcionamento.
+3. Cada cópia de backup passou no `PRAGMA integrity_check;` com `ok`.
+4. A versão das cópias (`PRAGMA user_version;`) está anotada.
 
-1. `sqlite3 main.db "PRAGMA integrity_check;"` → deve retornar `ok`.
-2. `systemctl status zylos-memory-system` → active (running).
-3. `curl -s http://localhost:3000/api/v1/ready` → `{"status":"ready"}`.
-4. `curl -s http://localhost:3000/api/v1/health` → todos os checks green.
-5. `/var/log/zylos/restore-tests.log` → último teste com status APROVADO há menos de 31 dias.
-6. `find /mnt/zylos-backup/ -name "*.age" -mtime +90` → nenhum arquivo (rotação funcionando).
-7. Ledger de auditoria em `/var/log/zylos/lgpd-audit.log` com entradas recentes de operações de exclusão.
+## Referências Cruzadas
 
----
-
-## Referências
-
-- [SQLite WAL Documentation](https://www.sqlite.org/wal.html)
-- [SQLite Online Backup API](https://www.sqlite.org/backup.html)
-- LGPD — Lei nº 13.709/2018, Art. 15 (Término do tratamento)
-- [age encryption tool](https://github.com/FiloSottile/age)
-- Zylos-Next Architecture: `zylos-memory-system` crate (SQLite WAL + petgraph)
+- Migrações dos bancos: `crates/zylos-migracoes` (padrão `PRAGMA user_version`).
+- Memória persistente: `crates/zylos-memory-system` (`context_graph.rs`, SQLite WAL + petgraph).
+- Supervisão do gateway: `apps/zylos-daemon` (usa `GET /api/v1/health` e `POST /api/v1/sistema/encerrar`).
+- Subir e parar: `scripts/zylos-start.sh`, `scripts/zylos-stop.sh`.
+- Saúde e diagnóstico: `GET /api/v1/health`, `GET /health/detalhada`, `zylos doutor`, `zylos diagnostico`.
+- Documentos e índice: `crates/zylos-documentos` (registro deste runbook; atualizar
+`runbooks/README.md` na mesma sessão e rodar `cargo xtask indice`).

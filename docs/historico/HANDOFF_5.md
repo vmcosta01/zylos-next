@@ -89,7 +89,7 @@ Nenhuma claim foi REFUTED.
 
 ## 5. Gate de Entrada para Fase 6
 
-Conforme PLAYBOOK.md §3.1, validação pré-Fase 6:
+Conforme arquivo/operacao/PLAYBOOK.md §3.1, validação pré-Fase 6:
 
 - [x] Todos os documentos obrigatórios da Fase 5 estão APPROVED
 - [x] HANDOFF_5.md existe com 5 seções completas

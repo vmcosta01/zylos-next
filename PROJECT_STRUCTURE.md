@@ -41,7 +41,7 @@ zylos-next/
 │
 ├── PRD.md  ARCHITECTURE.md  SECURITY.md  PROJECT_STRUCTURE.md  DESIGN_SYSTEM.md
 ├── AGENTS.md  RULES.md  APP_FLOW.md  TESTING.md  EVALUATION.md
-├── MEMORY.md  DECISIONS.md  TASKS.md  PLAYBOOK.md  CHANGELOG.md  README.md  LICENSE
+├── MEMORY.md  DECISIONS.md  TASKS.md  arquivo/operacao/PLAYBOOK.md  CHANGELOG.md  README.md  LICENSE
 │
 ├── apps/
 │   ├── zylos-gateway/      # Axum; src/*_api.rs por área, livro.rs, caixa_aprovacoes.rs, api_auth.rs, local_guard.rs

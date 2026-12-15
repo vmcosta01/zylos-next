@@ -185,10 +185,10 @@ assert_eq!(alerts.len(), 1);
 ## 7. Referências
 
 - [`crates/zylos-sentinel/src/alert_rules.rs`](../crates/zylos-sentinel/src/alert_rules.rs) — Implementação do engine
-- [`docs/soar/soar-production-alerts.md`](../docs/soar/soar-production-alerts.md) — Regras de produção pré-definidas
-- [`runbooks/rb-production-incident-response.md`](../runbooks/rb-production-incident-response.md) — Resposta a incidentes
+- [`docs/soar/soar-incident-notification-workflow.md`](../docs/soar/soar-incident-notification-workflow.md) — Regras de produção pré-definidas
+- [`arquivo/operacao/runbooks/rb-production-incident-response.md`](../arquivo/operacao/runbooks/rb-production-incident-response.md) — Resposta a incidentes
 - [`playbooks/pb-sentry-integration.md`](../playbooks/pb-sentry-integration.md) — Integração Sentry
-- [`playbooks/pb-axiom-logging-setup.md`](../playbooks/pb-axiom-logging-setup.md) — Fonte de métricas via Axiom
+- [`arquivo/operacao/playbooks/pb-axiom-logging-setup.md`](../arquivo/operacao/playbooks/pb-axiom-logging-setup.md) — Fonte de métricas via Axiom
 
 ---
 

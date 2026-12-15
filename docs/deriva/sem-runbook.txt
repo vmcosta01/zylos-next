@@ -1,0 +1,10 @@
+# Pacotes sem documento operacional (cargo xtask cobertura; --base regrava).
+# Formato: nome-do-pacote # motivo (obrigatório). A lista é uma catraca: só encolhe.
+# Para tirar uma linha, escreva o runbook ou POP do pacote em runbooks/ ou playbooks/.
+zylos-adapters # pendente: escrever runbook
+zylos-browser-persistent # pendente: escrever runbook
+zylos-grafo-codigo # pendente: escrever runbook
+zylos-memory-sync # pendente: escrever runbook
+zylos-modelo-falso # só para testes: modelo de IA falso usado pelos testes, não roda na operação
+zylos-rastreador # pendente: escrever runbook
+zylos-visual-qa # pendente: escrever runbook

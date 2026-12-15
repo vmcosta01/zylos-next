@@ -1,139 +1,89 @@
 # PB-005: Configuração do Computer View Panel
 
-**Version:** 1.0.0
-**Owner:** Zylos Platform Team
-**Last Updated:** 2026-11-11
+**Version:** 1.1.0
+**Owner:** a pessoa dona do zylos (uma única pessoa; quem executa no dia a dia é o próprio agente zylos)
+**Last Updated:** 2026-12-15
 **Related POPs:** [pop-computer-control-emergency.md](./pop-computer-control-emergency.md)
 **Related Runbooks:** [rb-zylos-computer-view.md](../runbooks/rb-zylos-computer-view.md)
-**Related SOAR:** [soar-computer-control-breach.md](../docs/soar/soar-computer-control-breach.md)
+**Related SOAR:** `docs/soar/soar-computer-control-breach.md`
 
-## Objective
+## 1. Visão Geral
 
-Configurar o sistema de computer view para que usuários possam visualizar e controlar remotamente o desktop/browser dos agentes em tempo real. Este playbook cobre provisionamento de sessões VNC, configuração de leases de controle, validação de fallback para screenshots e integração com o cockpit.
+**Cenário coberto:** configurar e validar o Computer View Panel — o painel do cockpit que mostra a tela do agente (desktop/browser) e permite que a pessoa assuma o controle por um tempo combinado (lease), com devolução automática depois.
 
-## Prerequisites
+**Gatilho de ativação:** pedido manual da dona no cockpit, ou o próprio agente zylos seguindo o runbook associado depois de instalar/atualizar o gateway.
 
-- Crate `zylos-computer-view` compilado e integrado ao gateway
-- Endpoint `/api/v1/computer/sessions` acessível via localhost:3000
-- Agente com desktop/browser disponível para conexão VNC (ou screenshot API)
-- Cockpit servindo na porta 8080
+**SLA/RTO/RPO:** este é um sistema pessoal em uma máquina Windows, sem SLA de serviço. Referências práticas: retomar após reinício do gateway leva cerca de 2 minutos; sessões são efêmeras (ficam em memória, no `ComputerSessionManager`), então não há dados persistentes a recuperar (RPO 0).
 
-## Steps
+**Runbooks referenciados:**
+- [rb-zylos-computer-view.md](../runbooks/rb-zylos-computer-view.md) — os passos técnicos de verificação e criação de sessão.
+- [pop-computer-control-emergency.md](./pop-computer-control-emergency.md) — o que fazer se o controle remoto se comporta mal.
 
-### 1. Verificar integridade do endpoint
+**O que existe no código (e o que não existe):**
+- Existe o crate `crates/zylos-computer-view` (sessões em memória, lease de controle, captura real de tela com `xcap`, cliente RFB/VNC só de leitura em `rfb.rs`).
+- Existe a rota WebSocket `/ws/computer-view/:session_id` no gateway (rota real, listada nos fatos).
+- **Não existem ainda** rotas REST `POST/GET/DELETE /api/v1/computer/sessions`, nem `take-control`/`release-control` por HTTP: a criação e o controle de sessão hoje passam pela API interna do crate e pelo WebSocket acima. Se um documento pedir essas rotas, está errado.
+- A captura de tela é **real** (monitor primário via `xcap`, PNG em base64), não um placeholder.
 
-```bash
-curl -sf "http://localhost:3000/api/v1/computer/sessions" | jq 'length'
-# Esperado: 0 ou array válido (não erro 500)
-```
+## 2. Nível Senior (o agente zylos como responsável técnico)
 
-Se retornar erro, verificar se o router foi integrado no gateway `lib.rs`.
+**RACI (uma pessoa; papéis nomeados, sem "equipe"):**
 
-### 2. Criar sessão de computer view
+| Papel | Responsabilidade |
+|---|---|
+| Dona do zylos (Accountable) | aprova ligar o computer view e decide limites |
+| Agente zylos (Responsible) | executa o runbook, valida sessões e leases |
+| Gateway `zylos-gateway` (Consulted/Informed) | fornece `/ws/computer-view/:session_id` e o estado do `ComputerSessionManager` |
 
-```bash
-curl -X POST http://localhost:3000/api/v1/computer/sessions \
- -H "Content-Type: application/json" \
- -d '{
- "bot_id": "bot-1",
- "vnc_endpoint": "ws://localhost:5900",
- "metadata": {"resolution": "1920x1080"}
- }'
-```
+**Severidade:**
+- **SEV-1:** a pessoa assume controle e o agente continua digitando/movendo o mouse ao mesmo tempo (conflito de controle real). Interromper o agente na hora (POP associado).
+- **SEV-2:** sessões que não encerram (lease nunca expira) ou captura que trava o gateway.
+- **SEV-3:** captura falha (sem display, sem permissão) — `ErroCaptura` claro, degradar para sem visual.
+- **SEV-4:** estilo/renderização do painel.
 
-Resposta esperada: objeto `ComputerSession` com `state: "connecting"` e `id` UUID.
+**Gates de decisão (condições objetivas):**
+- Gate 1 → ligar o recurso: só depois de `cargo build -p zylos-gateway` verde e de uma sessão de teste criada e encerrada sem erro.
+- Gate 2 → liberar uso: captura de tela devolve PNG válido (tamanho igual a `tamanho_do_monitor_primario()`) e o lease expira sozinho no teste.
+- Gate 3 → bloquear: qualquer SEV-1/SEV-2 desliga o recurso até correção.
 
-### 3. Validar transição de estado
+**Trade-offs documentados:** o `rfb.rs` é cliente VNC **só de leitura** (RFB 3.3/3.7/3.8, sem senha, codificação Raw) — escolheu-se segurança e simplicidade: ele nunca envia mouse/teclado. A entrada real de mouse/teclado vive no gateway, atrás da feature `input-injection` (desligada por padrão), governada por `ZYLOS_COMPUTER_VIEW_INPUT`. A captura local via `xcap` substitui VNC na maioria dos casos nesta máquina.
 
-Após conexão VNC estabelecida (ou timeout):
+## 3. Nível Pleno (o agente zylos executando a configuração)
 
-```bash
-# Atualizar estado para active (normalmente feito pelo proxy VNC)
-curl -X POST http://localhost:3000/api/v1/computer/sessions/{session_id}/state \
- -H "Content-Type: application/json" \
- -d '{"state": "active"}'
+**Fluxo de decisão (texto estruturado):**
+- IF o gateway não está de pé → rodar o runbook de saúde (health check em `GET /api/v1/health`) antes de qualquer coisa.
+- ELSE IF captura de tela retorna `ErroCaptura` → não insistir: registrar a causa e seguir sem visual (o resto do agente funciona).
+- ELSE IF lease venceu durante uso → o `expire_leases` devolve o controle ao agente automaticamente; renovar só com pedido novo da dona.
+- ELSE → seguir o runbook na ordem.
 
-# Verificar
-curl -s "http://localhost:3000/api/v1/computer/sessions" | jq '.[] | select(.id == "{session_id}") | .state'
-# Esperado: "active"
-```
+**Escalação:** nesta instalação não há plantão nem PagerDuty. A "escalação" é: o agente zylos para, registra o problema e a dona decide no cockpit (ou pela caixa de aprovações em `/api/v1/aprovacoes` quando envolve ação externa).
 
-### 4. Testar take/release control
+**Checklist de comunicação:** nada de Slack/e-mail corporativo. Todo achado vai para a linha do tempo de eventos da execução (`/api/v1/execucoes/:id/eventos`) e, se virar falha reprodutível, para um caso de regressão (`zylos-regressao`).
 
-```bash
-# Usuário assume controle (lease de 10 min)
-curl -X POST http://localhost:3000/api/v1/computer/sessions/{session_id}/take-control \
- -H "Content-Type: application/json" \
- -d '{"user_id": "user-1", "duration_minutes": 10, "reason": "Debugging UI"}'
+**Variáveis de configuração reais (todas em `fatos-codigo.md`):**
+- `ZYLOS_COMPUTER_VIEW_CAPTURE` — liga/desliga a captura.
+- `ZYLOS_COMPUTER_VIEW_CAPTURE_MS` — intervalo de captura.
+- `ZYLOS_COMPUTER_VIEW_INPUT` — governa a entrada remota (a feature `input-injection` do gateway é opcional e desligada por padrão).
+- `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT` — limite de sessões por tenant.
 
-# Verificar estado mudou para user_control
-curl -s "http://localhost:3000/api/v1/computer/sessions/{session_id}" | jq '.state'
-# Esperado: "user_control"
+**Métricas de sucesso:** sessão de teste criada e encerrada sem erro; lease expira no prazo configurado (máximo absoluto `MAX_LEASE_MINUTES` = 8 h, definido no código); zero SEV-1.
 
-# Usuário devolve controle
-curl -X POST http://localhost:3000/api/v1/computer/sessions/{session_id}/release-control \
- -H "Content-Type: application/json" \
- -d '{"user_id": "user-1"}'
+## 4. Nível Júnior (passo a passo de triagem — quem executa é o agente zylos)
 
-# Verificar estado voltou para active
-curl -s "http://localhost:3000/api/v1/computer/sessions/{session_id}" | jq '.state'
-# Esperado: "active"
-```
+Comandos detalhados ficam no runbook [rb-zylos-computer-view.md](../runbooks/rb-zylos-computer-view.md). Aqui só a triagem e o que esperar:
 
-### 5. Testar fallback screenshot
+1. Conferir que o gateway responde em `GET /api/v1/health`. Esperado: `ok`.
+2. Conferir que a rota WebSocket `/ws/computer-view/:session_id` está no router do gateway (está nos fatos do código).
+3. Pedir uma captura de teste ao `ComputerSessionManager`. Esperado: PNG válido; se vier `ErroCaptura`, anotar a variante (sem sessão / tela ilegível) e não repetir em laço.
+4. **Quando NÃO agir:** se a dona não pediu, nunca abrir sessão nem injetar entrada; se houver qualquer conflito de controle, parar e escalar (POP).
+5. Glossário: **lease** = tempo em que a pessoa controla a tela; **sessão** = a visualização de um bot; **captura** = o PNG do monitor primário; **RFB** = o protocolo do VNC (aqui, só leitura).
 
-Quando VNC está indisponível:
+## 5. Referências Cruzadas
 
-```bash
-curl -s "http://localhost:3000/api/v1/computer/sessions/{session_id}/screenshot" | jq '.format'
-# Esperado: "png" (placeholder 1x1 pixel)
-```
-
-Em produção, o proxy VNC deve fornecer screenshots reais quando o stream falha.
-
-### 6. Configurar expiry automático de leases
-
-No gateway, adicionar background task periódica:
-
-```rust
-tokio::spawn(async move {
- loop {
- let expired = session_manager.expire_leases();
- if expired > 0 {
- tracing::info!(expired = expired, "Control leases expired");
- }
- tokio::time::sleep(Duration::from_secs(30)).await;
- }
-});
-```
-
-Intervalo recomendado: 30 segundos. Lease padrão: 5 minutos.
-
-## Decision Points
-
-| Situação | Decisão | Critério |
-|----------|---------|----------|
-| VNC indisponível permanentemente | Usar screenshot polling (1-5 FPS) | Latência aceitável para monitoramento passivo |
-| Lease expira durante operação crítica | Renovar automaticamente se usuário ainda ativo | Heartbeat do cockpit a cada 60s |
-| Múltiplos usuários querem controle | Fila de espera com notificação | Primeiro a pedir tem prioridade após expiry |
-| Sessão órfã (bot desconectado) | Cleanup automático após 5 min sem heartbeat | Background task periódica |
-
-## Rollback Procedure
-
-1. Encerrar todas as sessões ativas: iterar sobre `/computer/sessions` e `DELETE` cada uma
-2. Desativar router no gateway se necessário (comentar `.merge(computer_router)`)
-3. Reiniciar gateway
-4. Investigar causa raiz antes de reativar
-
-## SLA/RTO/RPO
-
-- **SLA:** 99% disponibilidade (não crítico — fallback é screenshot estático)
-- **RTO:** 2 minutos (restart do gateway + reconexão VNC)
-- **RPO:** 0 (sessões são efêmeras, sem dados persistentes críticos)
-
-## References
-
-- [IMPLEMENTATION_PLAN_DETAILED.md](../docs/IMPLEMENTATION_PLAN_DETAILED.md) §3.4
-- [DOCUMENT_COMPLIANCE_FASE9.md](../docs/DOCUMENT_COMPLIANCE_FASE9.md)
-- [OpenMausBot CanvasComputers.tsx](https://github.com/milind-soni/OpenMausBot/blob/main/src/components/CanvasComputers.tsx)
-- [OpenDots ComputerPanel.tsx](https://github.com/CopilotKit/OpenDots/blob/main/src/client/ComputerPanel.tsx)
+- Runbook de execução: [rb-zylos-computer-view.md](../runbooks/rb-zylos-computer-view.md)
+- POP de emergência: [pop-computer-control-emergency.md](./pop-computer-control-emergency.md)
+- SOAR de automação: `docs/soar/soar-computer-control-breach.md`
+- Código: `crates/zylos-computer-view/src/lib.rs`, `schema.rs`, `session.rs`, `rfb.rs`; no gateway, `apps/zylos-gateway/src/computer_view_api.rs` e a rota `/ws/computer-view/:session_id`.
+- Monitoramento: nesta instalação pessoal não há Grafana nem dashboards externos; o acompanhamento é a aba de eventos da execução no cockpit e o health do gateway (`GET /api/v1/health`).
+- Manifesto e gatilhos: [docs/CONCEITOS-DESENVOLVIMENTO-IA.md](../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) e [AGENTS.md](../AGENTS.md).
+- **Última revisão:** 2026-12-15. **Próxima revisão obrigatória:** 2027-03-15, ou imediatamente após qualquer SEV-1/SEV-2.
