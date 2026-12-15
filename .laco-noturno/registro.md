@@ -55,3 +55,21 @@ por outro modelo (conversa nova), testes `cargo test -p zylos-evolucao` + clippy
   não achar `medir.cmd` na pasta atual (o teste usa `.\medir.cmd`); o tsv tem cabeçalho + 8
   linhas (base + 7), o teste contava 8 no total; import sem uso.
 - Testes: `cargo test -p zylos-evolucao` inteiro verde (259 unitários + integração); clippy limpo.
+
+## T5 — propositor e revisor por bot (`experimento/bots.rs`)
+- Escreveu: gpt-6-astra. Simplificador: XiaomiMiMo/MiMo-V2.6-Pro[1m] (gpt-6-astra "instável"),
+  2 blocos aplicados.
+- `zylos-pensar` ganhou só `pub use reqwest;` (o zylos-evolucao usa o cliente sem depender do
+  reqwest direto; sem dependência nova no Cargo.toml).
+- Revisou: claude-fable-5.2[1m] (claude-opus-5-5[1m] "instável"). Achados reais (corrigidos
+  pelo gpt-6-astra numa conversa nova, mais ajustes meus): motivo de recusa com quebra de linha
+  bagunçava a tabela na pergunta; a pergunta podia passar do teto em silêncio. Achado meu na
+  conferência: o teto é em bytes e o código contava chars (texto acentuado passaria do limite);
+  o corte jogava fora o arquivo inteiro (agora guarda o começo). Meio-real: JSON quebrado numa
+  linha `{` aborta a proposta — agora só aborta se a linha tiver `"arquivo"` (senão é prosa).
+  Achado falso: "`Config::de` não existe" (existe no zylos-pensar).
+- Correções minhas: as respostas trouxeram linhas grudadas com `¦` no meio e `fn` perdido no
+  começo de testes; o teste de modelos gravava `a.toml`/`b.toml` soltos (o zylos-pensar lê
+  `<bot>/bot.toml` + `ALMA.md`) e comparava bots com modelos diferentes esperando erro; `Alvo` de
+  teste com campos que não existem; a marca de corte perdeu um espaço.
+- Testes: 37 unitários do módulo verdes; clippy limpo.

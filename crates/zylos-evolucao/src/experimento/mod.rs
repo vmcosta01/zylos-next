@@ -3,6 +3,7 @@
 
 pub mod alvo;
 pub mod blocos;
+pub mod bots;
 pub mod git;
 pub mod laco;
 pub mod medir;
