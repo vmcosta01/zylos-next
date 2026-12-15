@@ -111,8 +111,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
+| F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 0 | 0 | 16 | ⬜ | PR do plano |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **760** | **301** | **213** | **241** | | |
+| **Total** | **776** | **301** | **213** | **257** | | |
 
 ---
 
@@ -1305,6 +1306,29 @@ Aprovada pelo Victor em 2026-12-15 (14 itens). Plano: `docs/PLANO-100.md`, seç�
 | 60.12 | Erros iguais em todo lugar. Sobre o núcleo compartilhado da 27.1: as mesmas oper… | ⬜ | — | — | — |
 | 60.13 | Arquivo de configuração vale inteiro ou não vale. O que os ganchos já fazem vira… | ⬜ | — | — | — |
 | 60.14 | Nada trava sem tela. Um modo não interativo para o CLI inteiro, com respostas pa… | ⬜ | — | — | — |
+
+### F61 — Terminar direito e lembrar melhor (rodada de 26 repositórios)
+
+Aprovada pelo Victor em 2026-12-15 (16 itens). Plano: `docs/PLANO-100.md`, seção F61. Análise: `docs/reverse-engineering/rodada-26-repos-2026-12-15.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 61.1 | Regra no 37.8/38.9: se o bot mexeu em arquivos, a condição de término inclui bui… | ⬜ | — | — | — |
+| 61.2 | "Promete e não faz", no pacote 56.16: 3 respostas seguidas dizendo "vou fazer" s… | ⬜ | — | — | — |
+| 61.3 | Resposta "não lida" em todos os canais: o resultado final fica marcado até o Vic… | ⬜ | — | — | — |
+| 61.4 | Memória com força: cada lembrança ganha força que cai com o tempo e sobe quando… | ⬜ | — | — | — |
+| 61.5 | Memória que guarda a mudança: quando um fato novo contradiz um antigo, fica "ant… | ⬜ | — | — | — |
+| 61.6 | Perto do teto de gasto, trocar sozinho para um modelo mais barato, avisando no r… | ⬜ | — | — | — |
+| 61.7 | Ritmo por provedor: limite de pedidos e tokens por minuto declarado por provedor… | ⬜ | — | — | — |
+| 61.8 | Avisos que não incomodam: evento simples vira aviso pronto sem modelo, só o impo… | ⬜ | — | — | — |
+| 61.9 | Gravar e repetir: tarefa de celular ou navegador resolvida uma vez vira roteiro… | ⬜ | — | — | — |
+| 61.10 | Robô explorador sem modelo: percorre o app, evita botões perigosos (apagar, paga… | ⬜ | — | — | — |
+| 61.11 | Conferir clique pela mudança na tela (captura antes e depois): sinal barato de q… | ⬜ | — | — | — |
+| 61.12 | Teste de acessibilidade do cockpit: botões sem nome, alvos pequenos e simulação… | ⬜ | — | — | — |
+| 61.13 | Orçamento de bytes por rota no CI: o PR que fizer o fluxo de eventos ou a API ma… | ⬜ | — | — | — |
+| 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expi… | ⬜ | — | — | — |
+| 61.15 | Acordar o PC pela rede (Wake-on-LAN) pelo celular, via outro aparelho ligado na… | ⬜ | — | — | — |
+| 61.16 | Servidor MCP que sobe mesmo sem um recurso e responde "indisponível, faça X" em… | ⬜ | — | — | — |
 
 ---
 
