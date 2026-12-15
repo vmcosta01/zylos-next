@@ -109,8 +109,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 8 | 6 | 2 | 🟡 | #272 (plano), #278, #293 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
+| F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **735** | **297** | **212** | **221** | | |
+| **Total** | **749** | **297** | **212** | **235** | | |
 
 ---
 
@@ -1264,6 +1265,27 @@ Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ✅ | #287 | ver log PR #287 | — |
 | 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | 🟡 | #292 | ver log 2026-12-13 (PR #292) | — |
 | 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ✅ | #292 | ver log 2026-12-13 (PR #292) | — |
+
+### F60 — Especificar antes de programar (spec-kit)
+
+Aprovada pelo Victor em 2026-12-15 (14 itens). Plano: `docs/PLANO-100.md`, seção F60. Análise: `docs/reverse-engineering/spec-kit-2026-12-14.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 60.1 | Plano e tarefas a partir da spec, e retomada. Depois que a mudança é aprovada no… | ⬜ | — | — | — |
+| 60.2 | Perguntar antes de adivinhar, com limite. Na spec, no máximo 3 dúvidas marcadas,… | ⬜ | — | — | — |
+| 60.3 | Conferência de consistência entre spec, plano e tarefas. Só leitura: aponta requ… | ⬜ | — | — | — |
+| 60.4 | Checklist do texto do requisito. Antes de aprovar, o zylos pergunta ao texto: dá… | ⬜ | — | — | — |
+| 60.5 | Arquivos com dono. Estende a 51.4 (`skills.lock`) e a 46.10 (artefatos com SHA-2… | ⬜ | — | — | — |
+| 60.6 | Levar o zylos para outros agentes de código. Um registro com um arquivo pequeno… | ⬜ | — | — | — |
+| 60.7 | Regras do projeto com versão. O `ZYLOS.md` ganha número de versão e, quando uma… | ⬜ | — | — | — |
+| 60.8 | Prompts e skills em camadas. Sobre a pilha da 37.2 e os escopos da 41.9: modos p… | ⬜ | — | — | — |
+| 60.9 | Catálogo comunitário só para descobrir. Sobre a assinatura da 35.4 e o catálogo… | ⬜ | — | — | — |
+| 60.10 | Instalar skill com volta atrás. Prepara numa pasta temporária, troca de uma vez… | ⬜ | — | — | — |
+| 60.11 | Fluxos: chamar outro fluxo, encaixes e condição bem explicada. Um fluxo pode cha… | ⬜ | — | — | — |
+| 60.12 | Erros iguais em todo lugar. Sobre o núcleo compartilhado da 27.1: as mesmas oper… | ⬜ | — | — | — |
+| 60.13 | Arquivo de configuração vale inteiro ou não vale. O que os ganchos já fazem vira… | ⬜ | — | — | — |
+| 60.14 | Nada trava sem tela. Um modo não interativo para o CLI inteiro, com respostas pa… | ⬜ | — | — | — |
 
 ---
 
