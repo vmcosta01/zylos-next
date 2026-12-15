@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub const ARQUIVO: &str = ".zylos/revisao.toml";
 
 /// Teto total de caracteres das instruções que vão para o revisor.
-const TETO: usize = 12_000;
+pub const TETO: usize = 12_000;
 
 const MARCA_CORTE: &str = "\n[instruções cortadas]";
 
