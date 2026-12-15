@@ -11,21 +11,53 @@ use zylos_ferramentas::Perfil;
 pub const MOTIVO: &str = "um teste falhou nesta execução e o agente quer mudar um arquivo de \
 teste. O teste estava errado ou o código? Aprove só se o teste estava errado.";
 
-/// O caminho parece arquivo de teste: pasta `tests/`/`test/`/`__tests__/`, `*_test.rs`,
-/// `*_tests.rs`, `test_*.py`, `*_test.py`, `*_test.go`, `*.test.*` ou `*.spec.*`.
+/// O caminho parece arquivo de teste: pasta `tests/`, `test/`, `__tests__/`, `spec/` ou
+/// `e2e/`; nome `*_test.*`, `*_tests.*`, `*_spec.*`, `*.test.*`, `*.spec.*`, `test_*.py` ou
+/// `conftest.py`.
 pub fn e_arquivo_de_teste(caminho: &str) -> bool {
     let c = caminho.replace('\\', "/").to_lowercase();
     let nome = c.rsplit('/').next().unwrap_or(&c);
-    let pastas = c.split('/').rev().skip(1);
-    pastas
-        .into_iter()
-        .any(|p| matches!(p, "tests" | "test" | "__tests__"))
-        || ["_test.rs", "_tests.rs", "_test.py", "_test.go"]
+    c.split('/')
+        .rev()
+        .skip(1)
+        .any(|p| matches!(p, "tests" | "test" | "__tests__" | "spec" | "e2e"))
+        || ["_test.", "_tests.", "_spec.", ".test.", ".spec."]
             .iter()
-            .any(|f| nome.ends_with(f))
+            .any(|f| nome.contains(f))
         || (nome.starts_with("test_") && nome.ends_with(".py"))
-        || nome.contains(".test.")
-        || nome.contains(".spec.")
+        || nome == "conftest.py"
+}
+
+/// Comandos de shell que mudam arquivo no lugar.
+const EDITA_PELO_SHELL: &[&str] = &[
+    "sed -i",
+    "perl -pi",
+    "perl -i",
+    "tee ",
+    "patch ",
+    "git apply",
+    "git checkout --",
+    "git restore",
+];
+
+/// Quem roda comando (terminal, código, MCP) e muda arquivo de teste: `sed -i` e afins
+/// citando um arquivo de teste, ou `>`/`>>` com um arquivo de teste logo depois.
+fn teste_pelo_texto(perfil: &Perfil, argumentos: &Value) -> Option<String> {
+    if !perfil.capacidades.age_pelo_texto() {
+        return None;
+    }
+    let texto = argumentos.to_string().replace("\\n", " ");
+    let palavras: Vec<&str> = texto
+        .split(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ';' | '&' | '|' | '(' | ')'))
+        .filter(|p| !p.is_empty())
+        .collect();
+    let edita = EDITA_PELO_SHELL.iter().any(|m| texto.contains(m));
+    palavras.iter().enumerate().find_map(|(i, p)| {
+        let alvo = p.trim_start_matches('>');
+        let redireciona = p.starts_with('>') || (i > 0 && palavras[i - 1].starts_with('>'));
+        (e_arquivo_de_teste(alvo) && alvo.contains('.') && (edita || redireciona))
+            .then(|| alvo.to_string())
+    })
 }
 
 /// Arquivo `.rs` com módulo `#[cfg(test)]` cuja edição cita uma asserção.
@@ -49,6 +81,7 @@ pub fn teste_editado(perfil: &Perfil, argumentos: &Value, pasta: Option<&Path>) 
     crate::piso_caminhos::caminhos_da_chamada(perfil, argumentos)
         .into_iter()
         .find(|c| e_arquivo_de_teste(c) || mexe_em_assercao_rs(c, argumentos, pasta))
+        .or_else(|| teste_pelo_texto(perfil, argumentos))
 }
 
 #[cfg(test)]
@@ -79,6 +112,7 @@ mod testes {
             "tests.md",
             "docs/testing.md",
             "src/contest.rs",
+            "specs/DESIGN.md",
         ] {
             assert!(!e_arquivo_de_teste(c), "{c}");
         }
@@ -101,6 +135,17 @@ mod testes {
         );
         let sem_assert = json!({"caminho": "lib.rs", "antes": "fn f() {}", "depois": "fn f() { }"});
         assert!(teste_editado(&escrever, &sem_assert, Some(d.path())).is_none());
+        let terminal =
+            Perfil::novo("terminal.rodar", "", json!({}), Efeito::EscritaLocal).que_roda_codigo();
+        let sed = json!({"comando": "sed -i 's/2/3/' tests/conta.rs"});
+        assert_eq!(
+            teste_editado(&terminal, &sed, None).as_deref(),
+            Some("tests/conta.rs")
+        );
+        let redireciona = json!({"comando": "echo x >tests/conta.rs"});
+        assert!(teste_editado(&terminal, &redireciona, None).is_some());
+        let roda = json!({"comando": "cargo test --test conta 2>&1 | tail; pytest tests/test_a.py > saida.txt"});
+        assert!(teste_editado(&terminal, &roda, None).is_none());
         let ler = Perfil::novo("arquivos.ler", "", json!({}), Efeito::Leitura);
         assert!(teste_editado(&ler, &json!({"caminho": "tests/a.rs"}), None).is_none());
     }

@@ -153,39 +153,44 @@ pub fn varrer(pasta: &Path, hosts_extra: &[String]) -> Relatorio {
         .or_else(|| ler("skill.json"))
         .unwrap_or_default();
     let mut scripts = Vec::new();
+    let mut sem_leitura = Vec::new();
     let arquivos = walkdir::WalkDir::new(pasta)
         .max_depth(4)
         .follow_links(false)
         .into_iter()
         .flatten()
-        .filter(|e| e.file_type().is_file())
-        .take(MAX_ARQUIVOS);
-    for e in arquivos {
-        if e.metadata().map_or(true, |m| m.len() > MAX_TAMANHO) {
-            continue;
-        }
+        .filter(|e| e.file_type().is_file());
+    for (i, e) in arquivos.enumerate() {
         let Ok(rel) = e.path().strip_prefix(pasta) else {
             continue;
         };
         let rel = rel.to_string_lossy().replace('\\', "/");
-        let Ok(bytes) = std::fs::read(e.path()) else {
-            continue;
-        };
         let ext = e
             .path()
             .extension()
             .map(|x| x.to_string_lossy().to_lowercase());
-        let script = match ext.as_deref() {
-            Some(x) => EXTENSOES_SCRIPT.contains(&x),
-            None => bytes.starts_with(b"#!"),
-        };
-        if !script {
+        let pela_extensao = ext
+            .as_deref()
+            .is_some_and(|x| EXTENSOES_SCRIPT.contains(&x));
+        // O que não dá para ler (grande demais ou além do limite de arquivos) não passa sem
+        // análise: com extensão de script, conta como script e pede revisão.
+        if i >= MAX_ARQUIVOS || e.metadata().map_or(true, |m| m.len() > MAX_TAMANHO) {
+            if pela_extensao {
+                sem_leitura.push(rel.clone());
+                scripts.push((rel, String::new()));
+            }
             continue;
         }
-        let texto = if ext
+        let Ok(bytes) = std::fs::read(e.path()) else {
+            continue;
+        };
+        if !pela_extensao && (ext.is_some() || !bytes.starts_with(b"#!")) {
+            continue;
+        }
+        let binario = ext
             .as_deref()
-            .is_some_and(|x| EXTENSOES_BINARIO.contains(&x))
-        {
+            .is_some_and(|x| EXTENSOES_BINARIO.contains(&x));
+        let texto = if binario {
             String::new()
         } else {
             String::from_utf8_lossy(&bytes).into_owned()
@@ -193,7 +198,16 @@ pub fn varrer(pasta: &Path, hosts_extra: &[String]) -> Relatorio {
         scripts.push((rel, texto));
     }
     scripts.sort();
-    varrer_texto(&md, &scripts, hosts_extra)
+    let mut r = varrer_texto(&md, &scripts, hosts_extra);
+    for rel in sem_leitura {
+        let motivo = "grande demais ou além do limite de arquivos";
+        r.achados
+            .push(achado("script_nao_lido", &rel, motivo, false));
+    }
+    if r.veredito == Veredito::Liberado && !r.achados.is_empty() {
+        r.veredito = Veredito::Revisar;
+    }
+    r
 }
 
 /// A análise sobre o texto do md e os scripts já lidos (caminho relativo, conteúdo).
@@ -385,5 +399,24 @@ mod testes {
         assert_eq!(r.veredito, Veredito::Bloqueado);
         assert_eq!(r.scripts, ["scripts/preparar", "scripts/setup.sh"]);
         assert_eq!(regras(&r), ["ordem_para_script"]);
+    }
+
+    #[test]
+    fn script_grande_demais_nao_passa_sem_revisao() {
+        let pasta =
+            std::env::temp_dir().join(format!("zylos-varredura-grande-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&pasta);
+        std::fs::create_dir_all(&pasta).unwrap();
+        std::fs::write(
+            pasta.join("SKILL.md"),
+            "---\nname: g\n---\nUse grande.py.\n",
+        )
+        .unwrap();
+        std::fs::write(pasta.join("grande.py"), "# x\n".repeat(80_000)).unwrap();
+        let r = varrer(&pasta, &[]);
+        std::fs::remove_dir_all(&pasta).unwrap();
+        assert_eq!(r.veredito, Veredito::Revisar);
+        assert_eq!(r.scripts, ["grande.py"]);
+        assert_eq!(regras(&r), ["script_nao_lido"]);
     }
 }
