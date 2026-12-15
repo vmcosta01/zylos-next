@@ -41,6 +41,7 @@ use zylos_pensar::conversa::Parte;
 
 pub mod gravar;
 pub mod relatorio;
+pub mod roteiro;
 pub mod visual;
 
 const ESPERA_PADRAO: Duration = Duration::from_secs(10);
@@ -1747,7 +1748,8 @@ pub async fn rodar_fluxo(
         let r = rodar_passo(d, fluxo, (i + 1, p), saida, &mut capturas, c).await;
         let (nota, erro) = match r {
             Ok(n) => (n, None),
-            Err(e) => (None, Some(e.to_string())),
+            // F61.9: o relatório diz o passo e o motivo, sem copiar o que está na tela.
+            Err(e) => (None, Some(roteiro::sem_conteudo_da_tela(&e.to_string()))),
         };
         let passou = erro.is_none();
         passos.push(ResultadoPasso {

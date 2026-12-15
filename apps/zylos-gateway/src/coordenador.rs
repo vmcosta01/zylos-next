@@ -2099,10 +2099,16 @@ async fn aviso_pelo_modelo(
     pedido: &str,
 ) -> Option<String> {
     let cerebro = crate::execucoes_api::resumidor_do_bot(st, tenant, bot).await?;
-    let mensagens = [zylos_pensar::conversa::Mensagem::usuario(pedido.to_string())];
+    let mensagens = [zylos_pensar::conversa::Mensagem::usuario(
+        pedido.to_string(),
+    )];
     let resposta = tokio::time::timeout(
         std::time::Duration::from_secs(30),
-        cerebro.pensar("Você escreve avisos curtos e fiéis ao que recebe.", &mensagens, &[]),
+        cerebro.pensar(
+            "Você escreve avisos curtos e fiéis ao que recebe.",
+            &mensagens,
+            &[],
+        ),
     )
     .await
     .ok()?

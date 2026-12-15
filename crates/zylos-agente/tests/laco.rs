@@ -4952,7 +4952,11 @@ struct PrecoPorModelo;
 impl Precificador for PrecoPorModelo {
     fn custo_usd(&self, _provedor: &str, modelo: &str, u: &UsoConversa) -> Option<f64> {
         let base = (u.entrada as f64 * 3.0 + u.saida as f64 * 15.0) / 1e6;
-        Some(if modelo == "barato" { base / 10.0 } else { base })
+        Some(if modelo == "barato" {
+            base / 10.0
+        } else {
+            base
+        })
     }
 }
 

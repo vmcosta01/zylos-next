@@ -3262,7 +3262,10 @@ mod tests {
             ..aviso(EstadoConversa::Falhou, "sem acesso ao servidor")
         });
         let p = pedido_de_aviso("x", &lote).unwrap();
-        assert!(p.contains("Falhou (1):") && p.contains("sem acesso ao servidor"), "{p}");
+        assert!(
+            p.contains("Falhou (1):") && p.contains("sem acesso ao servidor"),
+            "{p}"
+        );
         assert!(p.contains("sem inventar"), "{p}");
     }
 

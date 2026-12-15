@@ -5,6 +5,8 @@
 //! - `GET  /api/v1/execucoes?bot=&estado=&limite=` → resumo, mais novas primeiro
 //! - `GET  /api/v1/pedidos` → o que espera uma pessoa agora (pedidos tipados, F35.3)
 //! - `GET  /api/v1/execucoes/:id/recibos` → confere os recibos das ferramentas (F35.1)
+//! - `GET  /api/v1/execucoes/:id/roteiro` → as ações no celular que deram certo, como fluxo YAML
+//!   que roda sem modelo (`mobile.fluxo`); 422 com o motivo quando não dá para repetir (F61.9)
 //! - `POST /api/v1/execucoes/:id/cancelar`
 //! - `POST /api/v1/execucoes/:id/decidir` `{aprovar, motivo?}` → retoma a execução que aguarda aprovação
 //!
@@ -1347,6 +1349,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/pedidos", get(get_pedidos))
         .route("/execucoes/:id/recibos", get(get_recibos))
+        .route("/execucoes/:id/roteiro", get(get_roteiro))
         .route("/execucoes/:id/orientar", post(post_orientar))
         // F39.12: a fila das orientações que ainda não chegaram ao modelo.
         .route("/execucoes/:id/orientacoes", get(get_orientacoes))
@@ -2844,7 +2847,8 @@ fn economico_do_bot(
             .ok()
             .map(|p| cerebro_de(st, &p))
     };
-    let custo = |c: &dyn zylos_agente::Cerebro| st.precos.custo_usd(c.provedor(), c.modelo(), 1_000, 250);
+    let custo =
+        |c: &dyn zylos_agente::Cerebro| st.precos.custo_usd(c.provedor(), c.modelo(), 1_000, 250);
     let escolhido = match modelos.economico.as_deref().map(str::trim) {
         Some(alvo) if !alvo.is_empty() => preparar(alvo)?,
         _ => {
@@ -4393,6 +4397,38 @@ async fn get_memorias(
         })
         .collect();
     Json(json!({ "memorias": memorias })).into_response()
+}
+
+/// F61.9: a tarefa resolvida vira roteiro. Só as chamadas que deram certo, na ordem.
+async fn get_roteiro(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let chamadas: Vec<_> = e
+        .passos
+        .iter()
+        .filter_map(|p| p.ferramenta())
+        .filter(|f| !f.erro)
+        .collect();
+    let nome = Some(format!("roteiro de {}", e.id));
+    match zylos_ferramentas::mobile::roteiro::das_chamadas(
+        nome,
+        chamadas.iter().map(|f| (f.nome.as_str(), &f.argumentos)),
+    ) {
+        Ok(r) => Json(json!({"yaml": r.fluxo.para_yaml(), "avisos": r.avisos})).into_response(),
+        Err(motivo) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"erro": motivo})),
+        )
+            .into_response(),
+    }
 }
 
 async fn get_recibos(
