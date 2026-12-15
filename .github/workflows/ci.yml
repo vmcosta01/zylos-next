@@ -35,19 +35,21 @@ jobs:
     name: O que mudou
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # A lista de arquivos vem da API do PR: sem checkout nem histórico, roda em segundos.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       rust: ${{ steps.decisao.outputs.rust }}
       motivo: ${{ steps.decisao.outputs.motivo }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-          fetch-depth: 0
       - name: Decidir o que roda
         id: decisao
         env:
           EVENTO: ${{ github.event_name }}
-          BASE_REF: ${{ github.base_ref }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           decide() {
@@ -57,17 +59,18 @@ jobs:
             exit 0
           }
           [ "$EVENTO" = "pull_request" ] || decide true "evento $EVENTO: roda tudo"
-          git fetch --no-tags origin "$BASE_REF" || decide true "não consegui buscar $BASE_REF: roda tudo"
-          arquivos="$(git diff --name-only "origin/$BASE_REF...HEAD")" || decide true "diff falhou: roda tudo"
-          [ -n "$arquivos" ] || decide true "diff vazio: roda tudo"
-          { echo '### Arquivos alterados'; printf -- '- `%s`\n' $arquivos; echo; } >> "$GITHUB_STEP_SUMMARY"
-          total=0
+          arquivos="$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')" \
+            || decide true "não consegui listar os arquivos do PR: roda tudo"
+          [ -n "$arquivos" ] || decide true "lista vazia: roda tudo"
+          # A API devolve no máximo 3000 arquivos; PR desse tamanho roda tudo.
+          total="$(wc -l <<< "$arquivos")"
+          [ "$total" -lt 3000 ] || decide true "PR com 3000 arquivos ou mais: roda tudo"
+          { echo '### Arquivos alterados'; sed 's/.*/- `&`/' <<< "$arquivos"; echo; } >> "$GITHUB_STEP_SUMMARY"
           while IFS= read -r f; do
-            total=$((total + 1))
             case "$f" in
-              docs/*) ;;      # plano e guias; o job "aneis" (xtask) confere e sempre roda
-              analises/*) ;;  # relatórios de análise, nenhum código lê
-              reports/*) ;;   # relatórios gerados, nenhum código lê
+              # docs/: plano e guias, conferidos pelo job "aneis" (xtask), que sempre roda.
+              # analises/ e reports/: relatórios que nenhum código lê.
+              docs/* | analises/* | reports/*) ;;
               */*) decide true "mudou $f" ;;
               *.md | LICENSE) ;;  # só na raiz: dentro de crates/apps um .md pode virar doc
               *) decide true "mudou $f" ;;
