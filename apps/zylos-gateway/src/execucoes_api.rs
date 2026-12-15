@@ -77,10 +77,17 @@ impl FonteMemoria for FonteMemoriaGateway {
             scope: Some(MemoryScope::Agent),
             owner_id: Some(owner),
             tags: vec![tag_usuario.clone()],
-            limit: Some(max_fatos),
             ..Default::default()
         };
-        let nos = self.grafo.query(query).await.map_err(|e| e.to_string())?;
+        let mut nos = self.grafo.query(query).await.map_err(|e| e.to_string())?;
+        // F61.4: as lembranças frias (sem uso há muito tempo) não entram no prompt; as mais
+        // fortes vêm primeiro.
+        let agora = chrono::Utc::now();
+        let forca = |n: &zylos_memory_system::ContextNode| {
+            zylos_memory_system::forca::forca(&n.content, &n.created_at, agora)
+        };
+        nos.retain(|n| forca(n) >= zylos_memory_system::forca::LIMIAR_FRIA);
+        nos.sort_by(|a, b| forca(b).total_cmp(&forca(a)));
         let fatos: Vec<Fato> = nos
             .into_iter()
             .map(|n| {
@@ -95,7 +102,7 @@ impl FonteMemoria for FonteMemoriaGateway {
                     }
                 };
                 // F56.3: a origem e o prazo vão junto; vencida volta com aviso.
-                let texto = anotar_origem(texto, &n.content, chrono::Utc::now());
+                let texto = anotar_origem(texto, &n.content, agora);
                 Fato {
                     texto,
                     relevancia: None,
@@ -5053,6 +5060,36 @@ mod tests {
         );
         no.tags = vec![tag];
         grafo.add_node(no).await.expect("add_node");
+    }
+
+    /// F61.4: fato frio (sem uso há meses) fica fora do prompt; o mais forte vem primeiro.
+    #[tokio::test]
+    async fn buscar_fatos_pula_frios_e_ordena_pela_forca() {
+        let (fonte, grafo) = fonte_com_grafo_em_memoria().await;
+        gravar_fato(&grafo, "local", "calc", "alice", "fato comum").await;
+        let agora = chrono::Utc::now();
+        let mut forte = zylos_memory_system::ContextNode::new(
+            serde_json::json!({"texto": "fato repetido"}),
+            MemoryScope::Agent,
+            "calc",
+        );
+        zylos_memory_system::forca::repetir(&mut forte.content, agora);
+        forte.tags = vec!["usuario:alice".into()];
+        grafo.add_node(forte).await.unwrap();
+        let mut frio = zylos_memory_system::ContextNode::new(
+            serde_json::json!({"texto": "fato esquecido"}),
+            MemoryScope::Agent,
+            "calc",
+        );
+        frio.created_at = (agora - chrono::Duration::days(90)).to_rfc3339();
+        frio.tags = vec!["usuario:alice".into()];
+        grafo.add_node(frio).await.unwrap();
+        let fatos = fonte
+            .buscar_fatos("local", "calc", "alice", "", 10)
+            .await
+            .unwrap();
+        let textos: Vec<&str> = fatos.iter().map(|f| f.texto.as_str()).collect();
+        assert_eq!(textos, vec!["fato repetido", "fato comum"]);
     }
 
     /// F56.3: o fato vai para o prompt com a origem; vencido, com o aviso; antigo, igual.

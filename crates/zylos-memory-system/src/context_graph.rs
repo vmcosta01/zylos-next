@@ -248,6 +248,41 @@ impl ContextGraph {
         Ok(node_id)
     }
 
+    /// Grava a mudança de um nó que já existe (conteúdo, etiquetas, prazo, vetor), sem
+    /// criar outro nó nem mexer nas arestas. Devolve `false` se o nó não existe.
+    pub async fn update_node(&self, mut node: ContextNode) -> Result<bool> {
+        let content_str = serde_json::to_string(&node.content)?;
+        node.content_hash = format!("{:x}", md5::compute(content_str.as_bytes()));
+        let embedding_blob = node
+            .embedding
+            .as_ref()
+            .map(|vec| vec.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>());
+        let mudou = {
+            let conn = self.conn.lock().await;
+            conn.execute(
+                "UPDATE context_nodes SET content = ?2, content_hash = ?3, ttl_secs = ?4,
+                 embedding = ?5, tags = ?6 WHERE id = ?1",
+                params![
+                    node.id.as_str(),
+                    content_str,
+                    node.content_hash,
+                    node.ttl_secs.map(|t| t as i64),
+                    embedding_blob,
+                    node.tags.join(","),
+                ],
+            )?
+        };
+        if mudou == 0 {
+            return Ok(false);
+        }
+        let mut graph = self.graph.write().await;
+        let node_map = self.node_index_map.read().await;
+        if let Some(&idx) = node_map.get(&node.id) {
+            graph[idx] = node;
+        }
+        Ok(true)
+    }
+
     /// Add an edge between two nodes (persists to database)
     pub async fn add_edge(&self, edge: ContextEdge) -> Result<()> {
         let from_str = edge.from.as_str();
@@ -490,6 +525,24 @@ const MIGRACOES_GRAFO: &[&str] = &[include_str!("../migracoes/context_graph/001_
 mod tests {
     use super::*;
     use tempfile::NamedTempFile;
+
+    #[tokio::test]
+    async fn update_node_troca_sem_duplicar_e_persiste() {
+        let arquivo = NamedTempFile::new().unwrap();
+        let graph = ContextGraph::open(arquivo.path()).unwrap();
+        let mut node = ContextNode::new(serde_json::json!({"texto": "a"}), MemoryScope::Agent, "b");
+        let id = graph.add_node(node.clone()).await.unwrap();
+        node.content = serde_json::json!({"texto": "b"});
+        assert!(graph.update_node(node.clone()).await.unwrap());
+        assert_eq!(graph.stats().await.node_count, 1);
+        assert_eq!(graph.get_node(id).await.unwrap().unwrap().content["texto"], "b");
+        drop(graph);
+        let reaberto = ContextGraph::open(arquivo.path()).unwrap();
+        let lido = reaberto.get_node(id).await.unwrap().unwrap();
+        assert_eq!(lido.content["texto"], "b");
+        let outro = ContextNode::new(serde_json::json!({}), MemoryScope::Agent, "b");
+        assert!(!reaberto.update_node(outro).await.unwrap());
+    }
 
     #[tokio::test]
     async fn test_add_and_get_node() {
