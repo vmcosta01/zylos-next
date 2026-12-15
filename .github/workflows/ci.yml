@@ -768,7 +768,8 @@ jobs:
     # --do-log LOG --comparar docs/capturas-base` grava de volta). Mudança de propósito:
     # `--aprovar` e commitar as fotos no mesmo PR.
     name: Telas iguais à foto aprovada
-    runs-on: ubuntu-latest
+    # Imagem fixa: fontes e suavização mudam com a imagem do runner, e a foto aprovada junto.
+    runs-on: ubuntu-24.04
     needs: [wasm-build]
     env:
       CARGO_INCREMENTAL: "0"

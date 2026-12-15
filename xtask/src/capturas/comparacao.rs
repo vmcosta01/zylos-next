@@ -97,7 +97,7 @@ pub fn conferir(
             }
         }
         println!(
-            "{} foto(s) aprovada(s) atualizada(s) em {}",
+            "{} foto(s) aprovada(s) gravada(s) ou removida(s) em {}",
             problemas.len(),
             base.display()
         );
@@ -121,7 +121,8 @@ pub fn conferir(
     }
     if !problemas.is_empty() {
         bail!(
-            "{} tela(s) diferente(s) da foto aprovada (veja comparacao.md e diff-*.png). Se a \
+            "{} tela(s) diferente(s) da foto aprovada, sem foto ou com foto sobrando (veja \
+             comparacao.md e diff-*.png). Se a \
              mudança é de propósito: `cargo xtask capturas --dist apps/zylos-cockpit/dist \
              --comparar {} --aprovar` e commite as fotos.",
             problemas.len(),

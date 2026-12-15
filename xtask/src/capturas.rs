@@ -93,7 +93,9 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
                 .await
                 .with_context(|| format!("abrir {url}"))?;
             tokio::time::sleep(Duration::from_secs(4)).await;
-            estabilizar(&aba).await?;
+            if tema.is_some() {
+                estabilizar(&aba).await?;
+            }
             let nome = nome_da_tela(0, "offline-gateway", tema);
             capturar(&aba, &saida, &nome).await?;
             let texto = texto_de(&aba, "document.body", 300).await;
@@ -120,7 +122,9 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
             )
             .await?;
             tokio::time::sleep(Duration::from_secs(2)).await;
-            estabilizar(&aba).await?;
+            if tema.is_some() {
+                estabilizar(&aba).await?;
+            }
             let abas = aba
                 .avaliar(
                     "[...document.querySelectorAll('.sidebar-groups .sidebar-item')].map(b => ({\
@@ -232,7 +236,8 @@ async fn preparar(
         )
         .await?;
     }
-    if modo == Interceptar::Nada && servir.is_none() {
+    // Com `servir`, o modo nunca é `Nada` (o cockpit do disco só tem a saúde falsa).
+    if modo == Interceptar::Nada {
         return Ok(());
     }
     let mut eventos = aba.eventos();
@@ -262,9 +267,6 @@ async fn preparar(
                     }),
                 )
                 .await
-            } else if modo == Interceptar::Nada {
-                a.comando("Fetch.continueRequest", json!({"requestId": id}))
-                    .await
             } else if modo == Interceptar::SoSaude && u.ends_with("/api/v1/health") {
                 let corpo = json!({"status": "ok", "active_streams": 0, "version": "captura"});
                 a.comando(
