@@ -29,6 +29,7 @@ mod servico;
 #[cfg(windows)]
 mod servico_windows;
 mod supervisor;
+mod troca;
 
 use anyhow::{Context, Result};
 use axum::{extract::State, response::Json, routing::get, Router};
@@ -377,6 +378,27 @@ async fn rodar_bloqueante(
     parar_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<()> {
     let estado = supervisor::estado_inicial();
+    gravar_sentinela(&cfg_supervisor.dados);
+
+    // F57.4: quem pede a parada (sinal, serviço do Windows ou o marcador em disco) aciona o
+    // mesmo canal; o supervisor encerra o gateway limpo, que termina a resposta em curso.
+    let (parar_tx, parar_rx_local) = tokio::sync::watch::channel(false);
+    let parar_tx = std::sync::Arc::new(parar_tx);
+    let repassar = {
+        let parar_tx = parar_tx.clone();
+        let mut parar_rx = parar_rx;
+        tokio::spawn(async move {
+            while !*parar_rx.borrow_and_update() {
+                if parar_rx.changed().await.is_err() {
+                    // Quem pedia a parada sumiu: fica só o marcador.
+                    return;
+                }
+            }
+            let _ = parar_tx.send(true);
+        })
+    };
+    let marcador = tokio::spawn(vigiar_marcador(cfg_supervisor.dados.clone(), parar_tx));
+    let parar_rx = parar_rx_local;
 
     let servidor = subir_servidor_local(porta_estado, estado.clone()).await?;
 
@@ -387,11 +409,53 @@ async fn rodar_bloqueante(
     if let Some(h) = servidor {
         h.abort();
     }
+    repassar.abort();
+    marcador.abort();
     match &resultado {
         Ok(()) => info!("zylos-daemon parou"),
         Err(e) => error!("zylos-daemon parou com erro: {e:#}"),
     }
     resultado
+}
+
+/// F57.4: a cada 2 s olha `<dados>/parar-daemon`; achou, apaga e pede a parada. Um marcador
+/// que sobrou de antes de subir é apagado sem parar nada.
+async fn vigiar_marcador(
+    dados: PathBuf,
+    parar_tx: std::sync::Arc<tokio::sync::watch::Sender<bool>>,
+) {
+    let marcador = dados.join(zylos_contrato::instalacao::MARCADOR_PARAR);
+    let _ = std::fs::remove_file(&marcador);
+    let mut relogio = tokio::time::interval(std::time::Duration::from_secs(2));
+    relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    relogio.tick().await;
+    loop {
+        relogio.tick().await;
+        if marcador.exists() {
+            let _ = std::fs::remove_file(&marcador);
+            info!("marcador de parada encontrado; terminando a resposta em curso e saindo");
+            let _ = parar_tx.send(true);
+            return;
+        }
+    }
+}
+
+/// F57.4: grava `.zylos-pasta` na pasta de dados, a prova que o desinstalador exige antes de
+/// apagar a pasta. Falhar aqui só avisa.
+fn gravar_sentinela(dados: &Path) {
+    let sentinela = dados.join(zylos_contrato::instalacao::SENTINELA_PASTA);
+    if sentinela.exists() {
+        return;
+    }
+    let gravou = std::fs::create_dir_all(dados).and_then(|()| {
+        std::fs::write(
+            &sentinela,
+            "Pasta de dados do zylos. Não apague este arquivo: o desinstalador só apaga pastas que o têm.\n",
+        )
+    });
+    if let Err(e) = gravou {
+        warn!("não deu para gravar {}: {e}", sentinela.display());
+    }
 }
 
 async fn rodar_em_primeiro_plano(cli: &Cli) -> Result<()> {
@@ -692,6 +756,39 @@ mod tests {
     use axum::body::Body;
     use axum::http::{Request, StatusCode};
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn marcador_pede_a_parada_e_some() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marcador = tmp.path().join(zylos_contrato::instalacao::MARCADOR_PARAR);
+        std::fs::write(&marcador, "velho").unwrap();
+        let (tx, mut rx) = tokio::sync::watch::channel(false);
+        tokio::spawn(vigiar_marcador(
+            tmp.path().to_path_buf(),
+            std::sync::Arc::new(tx),
+        ));
+        // O velho some sem parar nada.
+        tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+        assert!(!marcador.exists());
+        assert!(!*rx.borrow());
+        std::fs::write(&marcador, "").unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), rx.wait_for(|v| *v))
+            .await
+            .expect("o marcador não parou o daemon em 5 s")
+            .unwrap();
+        assert!(!marcador.exists());
+    }
+
+    #[test]
+    fn sentinela_e_gravada_uma_vez() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dados = tmp.path().join(".zylos");
+        gravar_sentinela(&dados);
+        let s = dados.join(zylos_contrato::instalacao::SENTINELA_PASTA);
+        std::fs::write(&s, "meu").unwrap();
+        gravar_sentinela(&dados);
+        assert_eq!(std::fs::read_to_string(&s).unwrap(), "meu");
+    }
 
     fn estado_vazio() -> EstadoCompartilhado {
         supervisor::estado_inicial()

@@ -232,6 +232,18 @@ fn formatar_bancos(v: &Value) -> String {
     s
 }
 
+/// F57.4: o que sobrou de instalações do zylos (só lê).
+fn restos() -> Vec<crate::desinstalar::Resto> {
+    let ambiente = |k: &str| std::env::var(k).ok();
+    crate::desinstalar::restos(
+        &ambiente,
+        &std::env::current_dir().unwrap_or_default(),
+        &zylos_pensar::casa_zylos(&ambiente),
+        &|p| p.exists(),
+        &crate::desinstalar::pid_vivo,
+    )
+}
+
 pub async fn doutor(
     json: bool,
     curar: bool,
@@ -257,6 +269,11 @@ pub async fn doutor(
         mapa.insert("video".into(), video_status_com(&ffmpeg, &ffprobe));
         mapa.insert("saude_bancos".into(), bancos(curar));
         mapa.insert("ganchos".into(), ganchos().await);
+        mapa.insert("restos".into(), serde_json::to_value(restos())?);
+        mapa.insert(
+            "versao".into(),
+            serde_json::to_value(crate::versao::situacao().await)?,
+        );
         println!("{}", serde_json::to_string_pretty(&Value::Object(mapa))?);
     } else {
         let ffmpeg = verificar_programa("ffmpeg");
@@ -265,6 +282,11 @@ pub async fn doutor(
         print!("{}", formatar_video_com(&ffmpeg, &ffprobe));
         print!("{}", formatar_bancos(&bancos(curar)));
         print!("{}", formatar_ganchos(&ganchos().await));
+        print!("{}", crate::desinstalar::formatar_restos(&restos()));
+        print!(
+            "{}",
+            crate::versao::formatar(&crate::versao::situacao().await)
+        );
     }
     Ok(())
 }
