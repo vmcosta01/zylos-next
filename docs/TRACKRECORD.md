@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F60)
+# TRACKRECORD — Plano zylos 100% (F13 a F61)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 301 de 760 tarefas auditadas; 213 com código no master esperando teste real; 241 não começaram (tabela conferida contra o master em 2026-12-15)
+**Status geral:** 🟡 EM ANDAMENTO — 301 de 776 tarefas auditadas; 216 com código no master esperando teste real; 254 não começaram (tabela conferida contra o master em 2026-12-15; lote 36 somou a F61 e os 🟡 de 43.14, 43.15 e 29.D4)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
