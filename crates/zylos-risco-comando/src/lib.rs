@@ -31,6 +31,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bancada;
 mod codigo;
 mod gate;
 mod leitura;
@@ -286,6 +287,31 @@ const SHELL_COMMANDS: &[&str] = &[
 const CONDITIONALLY_DESTRUCTIVE: &[(&str, &[&str])] =
     &[("git", &["clean"]), ("chmod", &["-R"]), ("chown", &["-R"])];
 
+/// 54.4: troca cada `$IFS` e cada `${IFS...}` por um espaço, para revelar comandos
+/// disfarçados como `rm${IFS}-rf${IFS}~`. `None` quando o comando não usa `IFS` assim.
+fn revelar_ifs(comando: &str) -> Option<String> {
+    let mut saida = String::with_capacity(comando.len());
+    let mut resto = comando;
+    let mut achou = false;
+    while let Some(i) = resto.find('$') {
+        saida.push_str(&resto[..i]);
+        let depois = &resto[i + 1..];
+        if let Some(r) = depois.strip_prefix("IFS") {
+            resto = r;
+        } else if let Some(r) = depois.strip_prefix("{IFS") {
+            resto = r.find('}').map_or("", |f| &r[f + 1..]);
+        } else {
+            saida.push('$');
+            resto = depois;
+            continue;
+        }
+        saida.push(' ');
+        achou = true;
+    }
+    saida.push_str(resto);
+    achou.then_some(saida)
+}
+
 /// Assess a single shell command string.
 ///
 /// This is the crate's entry point and is intentionally total: any input,
@@ -314,6 +340,21 @@ pub fn avaliar(command: &str, ctx: &ContextoRisco) -> Avaliacao {
     } else {
         command
     };
+    // 54.4: `$IFS` esconde espaços. Marca e avalia também a versão revelada (que não tem
+    // mais `IFS`, então a recursão para).
+    if let Some(revelado) = revelar_ifs(command) {
+        achados.push(Achado {
+            nivel: RaioDeExplosao::Confirmar,
+            motivo: "o comando usa `$IFS` para esconder espaços (disfarce)".into(),
+            alvo: None,
+        });
+        for finding in avaliar(&revelado, ctx).achados {
+            if !achados.contains(&finding) {
+                achados.push(finding);
+            }
+        }
+    }
+
     // `cd / && rm -rf *`: depois do `cd`, o relativo é relativo à pasta nova.
     let mut atual = ctx.clone();
     for segment in tokenize::split_segments(command) {
@@ -470,6 +511,8 @@ fn assess_mover(
 }
 
 fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achado>) {
+    // 54.4: lido antes de tirar os wrappers (`echo x | sudo bash`).
+    let recebe_pipe = tokens.first().is_some_and(|t| t.receives_pipe);
     // Shell redirects happen even when a wrapper only prints information.
     for target in tokens.iter().filter(|t| t.is_truncating_redirect_target) {
         if !is_safe_redirect_sink(&target.text) {
@@ -715,15 +758,30 @@ fn assess_segment(tokens: &[Token], ctx: &ContextoRisco, achados: &mut Vec<Achad
     // A shell invoked with an inline script is opaque to this parser. Assess
     // the script text too, so `sh -c "rm -rf ~"` is not a free pass.
     if SHELL_COMMANDS.contains(&program_name.as_str()) {
+        let tem_c = tokens
+            .iter()
+            .any(|t| t.is_flag() && !t.text.starts_with("--") && t.text.contains(['c', 'C']));
+        // 54.4: sem `-c` e sem arquivo de script, o shell lê o programa do pipe
+        // (`curl ... | sh`, `base64 -d | bash`, `| powershell -`): não dá para conferir antes.
+        let tem_arquivo = tokens.iter().skip(1).any(|t| {
+            !t.is_flag() && !t.is_operator && !t.is_truncating_redirect_target && t.text != "-"
+        });
+        if recebe_pipe && !tem_c && !tem_arquivo {
+            achados.push(Achado {
+                nivel: RaioDeExplosao::Confirmar,
+                motivo: format!(
+                    "`{program_name}` roda um script que chega pelo pipe (`... | {program_name}`), que não dá para conferir antes"
+                ),
+                alvo: None,
+            });
+            return;
+        }
         if let Some(script) = script_do_windows(&program_name, tokens, achados) {
             for segment in tokenize::split_segments(&script) {
                 assess_segment(&segment, ctx, achados);
             }
             return;
         }
-        let tem_c = tokens
-            .iter()
-            .any(|t| t.is_flag() && !t.text.starts_with("--") && t.text.contains(['c', 'C']));
         for (i, token) in tokens.iter().skip(1).filter(|t| !t.is_flag()).enumerate() {
             if tem_c && i == 0 && token.text.trim_start().starts_with('$') {
                 achados.push(Achado {
@@ -1091,6 +1149,8 @@ fn script_do_windows(
 #[path = "assess_tests.rs"]
 mod assess_tests;
 
+#[cfg(test)]
+mod disfarces_54_4_tests;
 #[cfg(test)]
 mod disfarces_tests;
 

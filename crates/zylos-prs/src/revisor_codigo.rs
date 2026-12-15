@@ -90,6 +90,90 @@ impl RevisorCodigoHttp {
     }
 }
 
+/// O que voltou de uma chamada ao revisor que chegou a responder 2xx.
+enum Chamada {
+    Texto(String, achados::Fim),
+    /// Corpo que não deu para ler (não conta como revisão).
+    Ilegivel(String),
+}
+
+impl RevisorCodigoHttp {
+    /// Monta o corpo, grava o recibo e faz o POST. `Err` = a chamada não aconteceu ou falhou
+    /// (erro de rede, status não 2xx), já com a chave mascarada.
+    async fn chamar(
+        &self,
+        papel: Papel,
+        modelo: &str,
+        pedido: &PedidoRevisao,
+    ) -> Result<Chamada, String> {
+        let url = format!("{}/chat/completions", self.cfg.api.trim_end_matches('/'));
+        // A chave do revisor nunca sai, nem se o próprio diff a trouxer.
+        let corpo = if pedido.diff.contains(self.chave.as_str()) {
+            let mut p = pedido.clone();
+            p.diff = self.limpar(&p.diff);
+            montar_corpo(modelo, papel, &p, self.cfg.max_tokens)
+        } else {
+            montar_corpo(modelo, papel, pedido, self.cfg.max_tokens)
+        };
+        let bytes = serde_json::to_vec(&corpo).map_err(|e| format!("corpo inválido: {e}"))?;
+        recibo_saida(&url, &bytes, &format!("provedor:{modelo}"))?;
+        let resposta = self
+            .cliente
+            .post(&url)
+            .bearer_auth(&self.chave)
+            .header("content-type", "application/json")
+            .body(bytes)
+            .send()
+            .await
+            .map_err(|e| self.limpar(&format!("falha ao chamar o revisor: {e}")))?;
+        let status = resposta.status();
+        if !status.is_success() {
+            let texto = resposta
+                .text()
+                .await
+                .unwrap_or_else(|e| format!("(corpo ilegível: {e})"));
+            // Mascara antes de cortar: um pedaço de chave no corte escaparia da máscara.
+            let corpo = cortar_fim(&self.limpar(&texto), TETO_ERRO);
+            return Err(format!("o revisor respondeu {status}: {corpo}"));
+        }
+        // Corpo que caiu no meio do stream vira vazio: sem finish_reason, não conta como revisão.
+        let corpo = resposta.text().await.unwrap_or_default();
+        Ok(match ler_corpo(&corpo) {
+            Ok((texto, fim)) => Chamada::Texto(texto, fim),
+            Err(motivo) => Chamada::Ilegivel(motivo),
+        })
+    }
+}
+
+/// 54.7: tira os achados com âncora falsa ou citação que não está no código (vão para o log).
+fn ancorar(pedido: &PedidoRevisao, leitura: Leitura) -> Leitura {
+    let Leitura::Revisado {
+        achados,
+        resolvidos,
+    } = leitura
+    else {
+        return leitura;
+    };
+    let caminhos: Vec<String> = pedido.arquivos.iter().map(|a| a.caminho.clone()).collect();
+    let conteudo = |c: &str| {
+        let (_, t) = pedido.conteudos.iter().find(|(p, _)| p == c)?;
+        Some(t.clone())
+    };
+    let (achados, descartados) = achados::ancorar(achados, &caminhos, &pedido.diff, &conteudo);
+    for (a, recusa) in descartados {
+        tracing::info!(
+            "revisão #{}: achado descartado ({}): {}",
+            pedido.numero,
+            recusa.nome(),
+            achados::resumo(&a)
+        );
+    }
+    Leitura::Revisado {
+        achados,
+        resolvidos,
+    }
+}
+
 /// Grava o recibo de saída antes de enviar o diff para o provedor.
 fn recibo_saida(url: &str, bytes: &[u8], chave: &str) -> Result<(), String> {
     use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
@@ -127,57 +211,35 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
             return (Parecer::de_leitura(papel, modelo, leitura), 0.0);
         }
 
-        let url = format!("{}/chat/completions", self.cfg.api.trim_end_matches('/'));
-        // A chave do revisor nunca sai, nem se o próprio diff a trouxer.
-        let corpo = if pedido.diff.contains(self.chave.as_str()) {
-            let mut p = pedido.clone();
-            p.diff = self.limpar(&p.diff);
-            montar_corpo(&modelo, papel, &p, self.cfg.max_tokens)
-        } else {
-            montar_corpo(&modelo, papel, pedido, self.cfg.max_tokens)
-        };
-        let bytes = match serde_json::to_vec(&corpo) {
-            Ok(b) => b,
-            Err(e) => return self.erro(papel, modelo, &format!("corpo inválido: {e}")),
-        };
-        if let Err(e) = recibo_saida(&url, &bytes, &format!("provedor:{modelo}")) {
-            return self.erro(papel, modelo, &e);
+        // 54.8: resposta que não traz a árvore do head pode ser de outro pedido (já vimos
+        // resposta cruzada no provedor): refaz uma vez; na segunda, não conta como revisão.
+        let mut custo = 0.0;
+        let mut motivo = String::new();
+        for _ in 0..2 {
+            let leitura = match self.chamar(papel, &modelo, pedido).await {
+                Err(e) if custo == 0.0 => return self.erro(papel, modelo, &e),
+                Err(e) => Leitura::NaoRevisado { motivo: e },
+                // A chamada foi feita: o custo conta mesmo se a resposta vier ruim.
+                Ok(Chamada::Ilegivel(m)) => {
+                    custo += self.cfg.custo_por_revisao_usd;
+                    Leitura::NaoRevisado { motivo: m }
+                }
+                Ok(Chamada::Texto(texto, fim)) => {
+                    custo += self.cfg.custo_por_revisao_usd;
+                    match achados::conferir_arvore(&texto, &pedido.arvore) {
+                        Ok(resto) => {
+                            ancorar(pedido, achados::ler_resposta(&self.limpar(resto), fim))
+                        }
+                        Err(m) => {
+                            motivo = self.limpar(&m);
+                            continue;
+                        }
+                    }
+                }
+            };
+            return (Parecer::de_leitura(papel, modelo, leitura), custo);
         }
-        let resposta = match self
-            .cliente
-            .post(&url)
-            .bearer_auth(&self.chave)
-            .header("content-type", "application/json")
-            .body(bytes)
-            .send()
-            .await
-        {
-            Ok(r) => r,
-            Err(e) => return self.erro(papel, modelo, &format!("falha ao chamar o revisor: {e}")),
-        };
-        let status = resposta.status();
-        if !status.is_success() {
-            let texto = resposta
-                .text()
-                .await
-                .unwrap_or_else(|e| format!("(corpo ilegível: {e})"));
-            // Mascara antes de cortar: um pedaço de chave no corte escaparia da máscara.
-            let corpo = cortar_fim(&self.limpar(&texto), TETO_ERRO);
-            return self.erro(
-                papel,
-                modelo,
-                &format!("o revisor respondeu {status}: {corpo}"),
-            );
-        }
-
-        // A chamada foi feita: o custo conta mesmo se a resposta vier ruim.
-        let custo = self.cfg.custo_por_revisao_usd;
-        // Corpo que caiu no meio do stream vira vazio: sem finish_reason, não conta como revisão.
-        let corpo = resposta.text().await.unwrap_or_default();
-        let leitura = match ler_corpo(&corpo) {
-            Ok((texto, fim)) => achados::ler_resposta(&self.limpar(&texto), fim),
-            Err(motivo) => Leitura::NaoRevisado { motivo },
-        };
+        let leitura = Leitura::NaoRevisado { motivo };
         (Parecer::de_leitura(papel, modelo, leitura), custo)
     }
 }
@@ -256,6 +318,14 @@ fn pedido_em_texto(p: &PedidoRevisao) -> String {
         curto(&p.merge_base),
         curto(&p.sha)
     );
+    // 54.8: prova de que a resposta é deste pedido e deste estado do código.
+    if !p.arvore.is_empty() {
+        s.push_str(&format!(
+            "Árvore do head: {a}\nA PRIMEIRA linha da resposta tem de ser exatamente \
+             `arvore: {a}`; o JSON vem depois.\n",
+            a = p.arvore
+        ));
+    }
     for a in &p.arquivos {
         s.push_str(&format!(
             "- {} (+{} −{})\n",
@@ -344,6 +414,7 @@ mod testes {
             sha: "abc123def456789".into(),
             base: "master123456789abcdef".into(),
             merge_base: "merge000111222333".into(),
+            arvore: String::new(),
             arquivos: vec![ArquivoMudado {
                 caminho: "src/lib.rs".into(),
                 adicionadas: 10,
@@ -352,6 +423,7 @@ mod testes {
             }],
             diff: "+let x = 1;\n-let y = 2;\n".into(),
             instrucoes: vec![],
+            conteudos: Vec::new(),
             abertos: vec![(
                 "id-1".into(),
                 Achado {
@@ -362,6 +434,7 @@ mod testes {
                     texto: "unwrap perigoso".into(),
                     fontes: vec![],
                     rebaixado: false,
+                    recusa: None,
                 },
             )],
         }
@@ -412,44 +485,87 @@ mod testes {
 
     /// Servidor HTTP local que responde uma vez com `corpo` e `tipo`.
     fn servidor_falso(tipo: &'static str, corpo: &'static str) -> String {
+        servidor_em_sequencia(tipo, vec![corpo])
+    }
+
+    /// Servidor HTTP local que responde a cada conexão com o próximo corpo da lista.
+    fn servidor_em_sequencia(tipo: &'static str, corpos: Vec<&'static str>) -> String {
         use std::io::{Read, Write};
         let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").expect("porta");
         let porta = ouvinte.local_addr().expect("endereço").port();
         std::thread::spawn(move || {
-            let Ok((mut s, _)) = ouvinte.accept() else {
-                return;
-            };
-            let mut lido = Vec::new();
-            let mut buf = [0u8; 8192];
-            // Lê cabeçalhos e corpo (Content-Length) antes de responder.
-            loop {
-                let Ok(n) = s.read(&mut buf) else { return };
-                if n == 0 {
+            for corpo in corpos {
+                let Ok((mut s, _)) = ouvinte.accept() else {
                     return;
-                }
-                lido.extend_from_slice(&buf[..n]);
-                let texto = String::from_utf8_lossy(&lido).to_string();
-                if let Some(fim) = texto.find("\r\n\r\n") {
-                    let tamanho = texto[..fim]
-                        .lines()
-                        .find_map(|l| {
-                            l.to_ascii_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-                        })
-                        .unwrap_or(0);
-                    if lido.len() >= fim + 4 + tamanho {
-                        break;
+                };
+                let mut lido = Vec::new();
+                let mut buf = [0u8; 8192];
+                // Lê cabeçalhos e corpo (Content-Length) antes de responder.
+                loop {
+                    let Ok(n) = s.read(&mut buf) else { return };
+                    if n == 0 {
+                        return;
+                    }
+                    lido.extend_from_slice(&buf[..n]);
+                    let texto = String::from_utf8_lossy(&lido).to_string();
+                    if let Some(fim) = texto.find("\r\n\r\n") {
+                        let tamanho = texto[..fim]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if lido.len() >= fim + 4 + tamanho {
+                            break;
+                        }
                     }
                 }
-            }
-            let resposta = format!(
+                let resposta = format!(
                 "HTTP/1.1 200 OK\r\ncontent-type: {tipo}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{corpo}",
                 corpo.len()
             );
-            let _ = s.write_all(resposta.as_bytes());
+                let _ = s.write_all(resposta.as_bytes());
+            }
         });
         format!("http://127.0.0.1:{porta}/v1")
+    }
+
+    fn com_arvore(texto: &str) -> String {
+        let conteudo = serde_json::to_string(texto).unwrap();
+        format!(r#"{{"choices":[{{"message":{{"content":{conteudo}}},"finish_reason":"stop"}}]}}"#)
+    }
+
+    /// 54.8: resposta com outra árvore é refeita uma vez; a segunda, certa, vale.
+    #[tokio::test]
+    async fn arvore_errada_refaz_e_a_certa_vale() {
+        let (certa, outra) = ("a".repeat(40), "b".repeat(40));
+        let ruim: &'static str =
+            Box::leak(com_arvore(&format!("arvore: {outra}\n{{\"achados\":[]}}")).into_boxed_str());
+        let boa: &'static str =
+            Box::leak(com_arvore(&format!("arvore: {certa}\n{{\"achados\":[]}}")).into_boxed_str());
+        let mut c = cfg();
+        c.api = servidor_em_sequencia("application/json", vec![ruim, boa]);
+        let rev = RevisorCodigoHttp::novo(c, &|_| Some("sk-teste".into())).expect("revisor");
+        let mut p = pedido();
+        p.arvore = certa.clone();
+        let (parecer, custo) = rev.parecer(Papel::Auditor, &p).await;
+        assert_eq!(parecer.veredito, Veredito::Aprova);
+        assert!((custo - 0.20).abs() < 1e-9, "{custo}");
+
+        // Duas vezes errada: não conta como revisão.
+        let mut c = cfg();
+        c.api = servidor_em_sequencia("application/json", vec![ruim, ruim]);
+        let rev = RevisorCodigoHttp::novo(c, &|_| Some("sk-teste".into())).expect("revisor");
+        match rev.parecer(Papel::Auditor, &p).await.0.veredito {
+            Veredito::Pulado {
+                motivo: MotivoPulo::NaoRevisado { motivo },
+            } => {
+                assert!(motivo.contains("outra árvore"), "{motivo}")
+            }
+            outro => panic!("{outro:?}"),
+        }
     }
 
     async fn parecer_de(tipo: &'static str, corpo: &'static str) -> Veredito {
@@ -460,7 +576,7 @@ mod testes {
     }
 
     const SSE_COM_ACHADO: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"achados\\\":[{\\\"gravidade\\\":\\\"maior\\\",\"}}]}\n\n\
-        data: {\"choices\":[{\"delta\":{\"content\":\"\\\"arquivo\\\":\\\"src/a.rs\\\",\\\"linha\\\":3,\\\"evidencia\\\":\\\"x.unwrap()\\\",\\\"texto\\\":\\\"unwrap\\\"}]}\"},\"finish_reason\":null}]}\n\n\
+        data: {\"choices\":[{\"delta\":{\"content\":\"\\\"arquivo\\\":\\\"src/lib.rs\\\",\\\"linha\\\":3,\\\"evidencia\\\":\\\"let x = 1;\\\",\\\"texto\\\":\\\"unwrap\\\"}]}\"},\"finish_reason\":null}]}\n\n\
         data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
         data: [DONE]\n\n";
 
@@ -469,7 +585,7 @@ mod testes {
         match parecer_de("text/event-stream", SSE_COM_ACHADO).await {
             Veredito::Reprova { achados, .. } => {
                 assert_eq!(achados.len(), 1);
-                assert_eq!(achados[0].arquivo.as_deref(), Some("src/a.rs"));
+                assert_eq!(achados[0].arquivo.as_deref(), Some("src/lib.rs"));
             }
             outro => panic!("{outro:?}"),
         }
@@ -551,6 +667,15 @@ mod testes {
         );
         assert!(texto.contains("- [crates/**] nada de unwrap\n"), "{texto}");
         assert!(!texto.contains("tom curto"), "{texto}");
+    }
+
+    #[test]
+    fn pedido_com_arvore_pede_a_primeira_linha() {
+        let mut p = pedido();
+        p.arvore = "a1b2c3d4".repeat(5);
+        let u = pedido_em_texto(&p);
+        assert!(u.contains(&format!("arvore: {}", p.arvore)), "{u}");
+        assert!(!pedido_em_texto(&pedido()).contains("arvore:"));
     }
 
     #[test]
