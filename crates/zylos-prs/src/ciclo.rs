@@ -697,6 +697,22 @@ async fn rodar_dentro(
                     let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
                     let instrucoes =
                         crate::instrucoes::montar(&|c| repo.ler_no_commit(&base, c), &caminhos);
+                    // 48.4: regras da base, rodadas no código do head do PR.
+                    let sintaxe = match repo
+                        .ler_no_commit(&base, crate::sintaxe::ARQUIVO)
+                        .map(|t| crate::sintaxe::ler_toml(&t))
+                    {
+                        Some(Ok(regras)) => crate::sintaxe::rodar_em(
+                            &regras,
+                            &|c| repo.ler_no_commit(&pr.sha, c),
+                            &caminhos,
+                        ),
+                        Some(Err(e)) => {
+                            tracing::warn!("{} inválido: {e}", crate::sintaxe::ARQUIVO);
+                            Vec::new()
+                        }
+                        None => Vec::new(),
+                    };
                     let pedido = PedidoRevisao {
                         numero: pr.numero,
                         titulo: pr.titulo.clone(),
@@ -709,7 +725,7 @@ async fn rodar_dentro(
                         instrucoes,
                     };
                     let hoje = dia(agora);
-                    let (decisao, reg) = revisao::revisar(
+                    let (mut decisao, mut reg) = revisao::revisar(
                         Some(rev),
                         &pedido,
                         estado,
@@ -718,6 +734,7 @@ async fn rodar_dentro(
                         agora,
                     )
                     .await;
+                    crate::sintaxe::juntar(&mut decisao, &mut reg, sintaxe);
                     // F56.6: a prova da revisão fica no PR, para o check de CI conferir.
                     if estado.avisar_uma_vez(format!("{}:{}:marcador", pr.numero, pr.sha)) {
                         let caminhos: Vec<String> =

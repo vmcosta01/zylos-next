@@ -19,6 +19,8 @@
 //! - [`instrucoes`]: instruções de revisão por pasta (`.zylos/revisao.toml`) e guias
 //!   `AGENTS.md`/`CLAUDE.md` das pastas mudadas (48.1).
 //! - [`portao`]: portão de gravidade (`--portao`) e saída NDJSON da revisão (48.3).
+//! - [`sintaxe`]: regras de sintaxe do repositório (`.zylos/regras-sintaxe.toml`) rodadas nos
+//!   `.rs` mudados, fora de teste (48.4).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 #![forbid(unsafe_code)]
@@ -49,6 +51,7 @@ pub mod revisao;
 pub mod revisor;
 pub mod revisor_codigo;
 pub mod seguranca;
+pub mod sintaxe;
 pub mod vazamento;
 
 pub use aviso::Aviso;

@@ -309,8 +309,15 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
         .collect();
     let arquivos = ler_numstat(&git(&["diff", "--numstat", &intervalo])?);
     let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
-    let instrucoes =
-        zylos_prs::instrucoes::montar(&|c: &str| std::fs::read_to_string(c).ok(), &caminhos);
+    let ler_disco = |c: &str| std::fs::read_to_string(c).ok();
+    let instrucoes = zylos_prs::instrucoes::montar(&ler_disco, &caminhos);
+    let sintaxe = match ler_disco(zylos_prs::sintaxe::ARQUIVO) {
+        Some(t) => {
+            let regras = zylos_prs::sintaxe::ler_toml(&t).map_err(anyhow::Error::msg)?;
+            zylos_prs::sintaxe::rodar_em(&regras, &ler_disco, &caminhos)
+        }
+        None => Vec::new(),
+    };
     let pedido = PedidoRevisao {
         numero: 0,
         titulo: "revisão local".into(),
@@ -335,6 +342,7 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
     let achados = zylos_prs::achados::sintetizar(&[
         (autor.modelo.clone(), achados_de(&autor)),
         (auditor.modelo.clone(), achados_de(&auditor)),
+        (zylos_prs::sintaxe::FONTE.to_string(), sintaxe),
     ]);
     if ndjson {
         println!("{}", portao::ndjson(&achados, None));

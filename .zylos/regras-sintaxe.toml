@@ -1,0 +1,12 @@
+# Regras de sintaxe que o revisor de PRs roda nos .rs mudados, fora de código de teste (48.4).
+# Gravidade "detalhe" de propósito: o código que já existe tem unwrap e a fila não deve travar
+# por isso. Suba para "maior" quando o repositório estiver limpo.
+
+[[regra]]
+id = "unwrap-fora-de-teste"
+tipo = "chamada_metodo"
+nome = "unwrap"
+mensagem = "unwrap() fora de teste derruba o processo; trate o erro."
+gravidade = "detalhe"
+globs = ["crates/**/*.rs", "apps/**/*.rs"]
+ignorar_testes = true
