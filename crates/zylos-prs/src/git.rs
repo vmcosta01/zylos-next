@@ -208,6 +208,20 @@ impl GitLocal {
         self.git_em(&self.repo, args)
     }
 
+    /// 48.1: um arquivo direto de um commit (`git show {sha}:{caminho}`), sem tocar na pasta de
+    /// trabalho. Teto de 64 KiB, UTF-8 com perdas; sha vazio, caminho inseguro ou erro → None.
+    pub fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
+        const TETO_ARQUIVO: usize = 64 * 1024;
+        if sha.is_empty() || sha.starts_with('-') || !caminho_relativo_seguro(caminho) {
+            return None;
+        }
+        let bytes = self
+            .git_bytes(&["show", &format!("{sha}:{caminho}")])
+            .ok()?;
+        let fim = bytes.len().min(TETO_ARQUIVO);
+        Some(String::from_utf8_lossy(&bytes[..fim]).into_owned())
+    }
+
     /// Como [`GitLocal::git`], mas devolve a saída em bytes (nomes de arquivo podem não ser UTF-8).
     fn git_bytes(&self, args: &[&str]) -> Result<Vec<u8>, ErroGit> {
         let s = self
@@ -1125,6 +1139,27 @@ mod testes_trechos {
     #[test]
     fn sem_marcadores_e_vazio() {
         assert_eq!(blocos_com_contexto("a\nb\n", 3), "");
+    }
+
+    #[test]
+    fn ler_no_commit_le_do_commit_e_recusa_caminho_inseguro() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let r = dir.path();
+        let ok = |args: &[&str]| assert_eq!(git_teste(r, args).0, 0, "git {args:?}");
+        ok(&["init", "-q", "-b", "master"]);
+        std::fs::write(r.join("a.txt"), "conteudo\n").expect("escrever");
+        ok(&["add", "a.txt"]);
+        ok(&["commit", "-qm", "base"]);
+        let (_, sha) = git_teste(r, &["rev-parse", "HEAD"]);
+        let sha = sha.trim();
+        let gl = GitLocal::novo(r.to_path_buf(), vec![]);
+        assert_eq!(
+            gl.ler_no_commit(sha, "a.txt").as_deref(),
+            Some("conteudo\n")
+        );
+        assert_eq!(gl.ler_no_commit(sha, "../x"), None);
+        assert_eq!(gl.ler_no_commit(sha, "nao-existe.txt"), None);
+        assert_eq!(gl.ler_no_commit("", "a.txt"), None);
     }
 
     fn git_teste(dir: &Path, args: &[&str]) -> (i32, String) {

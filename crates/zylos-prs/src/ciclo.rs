@@ -35,6 +35,11 @@ pub trait Repositorio: Bancada {
         let _ = pr;
         None
     }
+    /// 48.1: conteúdo de um arquivo num commit (instruções de revisão da base do PR).
+    fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
+        let _ = (sha, caminho);
+        None
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -52,6 +57,9 @@ impl Repositorio for GitLocal {
     }
     fn contexto_revisao(&self, pr: &Pr) -> Option<(String, String, String)> {
         GitLocal::contexto_revisao(self, pr, crate::revisao::TETO_DIFF).ok()
+    }
+    fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
+        GitLocal::ler_no_commit(self, sha, caminho)
     }
 }
 
@@ -157,6 +165,9 @@ pub struct Config {
     /// 54.11: depois de cada lote, abrir o PR de carimbo (TRACKRECORD + CHANGELOG).
     #[serde(default = "padrao_sim")]
     pub carimbar_no_merge: bool,
+    /// 48.5: uma vez por dia, manda pelos avisos a triagem dos PRs abertos.
+    #[serde(default = "padrao_sim")]
+    pub triagem_diaria: bool,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
@@ -421,6 +432,28 @@ pub struct Ambiente<'a> {
     pub revisao: Option<&'a dyn crate::revisao::Revisor>,
 }
 
+/// 48.5: o resumo da triagem, uma vez por dia (só monta quando ainda não foi mandado hoje).
+async fn triagem_do_dia(
+    forja: &dyn Forja,
+    avisos: &dyn Avisos,
+    estado: &mut Estado,
+    cfg: &Config,
+    prs: &[Pr],
+    agora: &str,
+    r: &mut Relatorio,
+) {
+    let hoje = dia(agora);
+    let chave = crate::triagem::chave_do_dia(&hoje);
+    if !cfg.triagem_diaria || estado.avisados.contains(&chave) {
+        return;
+    }
+    let situacoes = crate::triagem::montar(forja, prs, estado, cfg).await;
+    let texto = crate::triagem::resumo(&crate::triagem::ordenar(situacoes), &hoje);
+    estado.avisar_uma_vez(chave);
+    avisos.avisar(&Aviso::texto(texto.clone())).await;
+    r.avisos.push(texto);
+}
+
 fn dia(agora: &str) -> String {
     agora.get(..10).unwrap_or(agora).to_string()
 }
@@ -469,6 +502,7 @@ async fn rodar_dentro(
         }
     };
     prs.sort_by(|a, b| a.criado_em.cmp(&b.criado_em).then(a.numero.cmp(&b.numero)));
+    triagem_do_dia(forja, avisos, estado, cfg, &prs, agora, &mut r).await;
 
     let autores = cfg.autores();
     let mut candidatos: Vec<Pr> = vec![];
@@ -685,6 +719,26 @@ async fn rodar_dentro(
                         .get(&pr.numero)
                         .map(|m| m.iter().map(|(id, a)| (id.clone(), a.clone())).collect())
                         .unwrap_or_default();
+                    // Lidas da base (master), não do head: um PR não afrouxa a própria revisão.
+                    let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
+                    let instrucoes =
+                        crate::instrucoes::montar(&|c| repo.ler_no_commit(&base, c), &caminhos);
+                    // 48.4: regras da base, rodadas no código do head do PR.
+                    let sintaxe = match repo
+                        .ler_no_commit(&base, crate::sintaxe::ARQUIVO)
+                        .map(|t| crate::sintaxe::ler_toml(&t))
+                    {
+                        Some(Ok(regras)) => crate::sintaxe::rodar_em(
+                            &regras,
+                            &|c| repo.ler_no_commit(&pr.sha, c),
+                            &caminhos,
+                        ),
+                        Some(Err(e)) => {
+                            tracing::warn!("{} inválido: {e}", crate::sintaxe::ARQUIVO);
+                            Vec::new()
+                        }
+                        None => Vec::new(),
+                    };
                     let pedido = PedidoRevisao {
                         numero: pr.numero,
                         titulo: pr.titulo.clone(),
@@ -694,9 +748,10 @@ async fn rodar_dentro(
                         arquivos: arquivos.clone(),
                         diff,
                         abertos,
+                        instrucoes,
                     };
                     let hoje = dia(agora);
-                    let (decisao, reg) = revisao::revisar(
+                    let (mut decisao, mut reg) = revisao::revisar(
                         Some(rev),
                         &pedido,
                         estado,
@@ -705,6 +760,7 @@ async fn rodar_dentro(
                         agora,
                     )
                     .await;
+                    crate::sintaxe::juntar(&mut decisao, &mut reg, sintaxe);
                     // F56.6: a prova da revisão fica no PR, para o check de CI conferir.
                     if estado.avisar_uma_vez(format!("{}:{}:marcador", pr.numero, pr.sha)) {
                         let caminhos: Vec<String> =
@@ -1303,6 +1359,7 @@ mod tests {
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
+            triagem_diaria: false,
         }
     }
 
@@ -1606,6 +1663,7 @@ mod testes_trem {
             checks_de_teste: padrao_checks_teste(),
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
+            triagem_diaria: false,
         }
     }
 

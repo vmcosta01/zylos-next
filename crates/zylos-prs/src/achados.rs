@@ -191,7 +191,7 @@ pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
 }
 
 /// Minúsculas, só letras e dígitos, separados por um espaço.
-fn normalizar(s: &str) -> String {
+pub(crate) fn normalizar(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .flat_map(char::to_lowercase)
@@ -243,16 +243,56 @@ fn parecidos(a: &str, b: &str) -> bool {
     }
 }
 
-fn mesmo_ponto(a: &Achado, b: &Achado) -> bool {
-    if id(a) == id(b) {
+/// `ach` (da fonte `fonte`) aponta o mesmo problema do `grupo`?
+fn mesmo_ponto(grupo: &Achado, ach: &Achado, fonte: &str) -> bool {
+    if id(grupo) == id(ach) {
         return true;
     }
-    match (&a.arquivo, &b.arquivo, a.linha, b.linha) {
-        (Some(fa), Some(fb), Some(la), Some(lb)) => {
-            fa == fb && la.abs_diff(lb) <= 3 && parecidos(&a.texto, &b.texto)
-        }
-        _ => false,
+    let (Some(fa), Some(fb), Some(la), Some(lb)) =
+        (&grupo.arquivo, &ach.arquivo, grupo.linha, ach.linha)
+    else {
+        return false;
+    };
+    if fa != fb {
+        return false;
     }
+    let distancia = la.abs_diff(lb);
+    if distancia > 3 {
+        return false;
+    }
+    if parecidos(&grupo.texto, &ach.texto) {
+        return true;
+    }
+    // 48.3: fontes diferentes descrevem o mesmo trecho com palavras diferentes.
+    if grupo.fontes.iter().any(|f| f == fonte) {
+        return false;
+    }
+    if mesma_evidencia(&grupo.evidencia, &ach.evidencia) {
+        return true;
+    }
+    let regra_no_grupo = grupo.fontes.iter().any(|f| f == crate::sintaxe::FONTE);
+    let regra_nova = fonte == crate::sintaxe::FONTE;
+    distancia <= 1
+        && match (regra_no_grupo, regra_nova) {
+            (true, false) => cita_a_regra(grupo, ach),
+            (false, true) => cita_a_regra(ach, grupo),
+            _ => false,
+        }
+}
+
+fn mesma_evidencia(a: &str, b: &str) -> bool {
+    let espacos = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let a = espacos(a);
+    !a.is_empty() && a == espacos(b)
+}
+
+/// O texto do modelo cita o nome que a regra de sintaxe achou: palavra que está no texto da
+/// regra e na linha de código dela (ex.: `unwrap`).
+fn cita_a_regra(regra: &Achado, modelo: &Achado) -> bool {
+    let do_modelo = palavras(&modelo.texto);
+    palavras(&regra.texto)
+        .intersection(&palavras(&regra.evidencia))
+        .any(|nome| do_modelo.contains(nome))
 }
 
 /// Junta `ach` ao grupo: fica a maior gravidade, o texto e a evidência mais longos, a menor linha.
@@ -287,7 +327,7 @@ pub fn sintetizar(por_revisor: &[(String, Vec<Achado>)]) -> Vec<Achado> {
     let mut grupos: Vec<Achado> = Vec::new();
     for (modelo, achados) in por_revisor {
         for ach in achados {
-            if let Some(g) = grupos.iter_mut().find(|g| mesmo_ponto(g, ach)) {
+            if let Some(g) = grupos.iter_mut().find(|g| mesmo_ponto(g, ach, modelo)) {
                 fundir(g, ach, modelo);
             } else {
                 let mut novo = ach.clone();
@@ -539,6 +579,89 @@ mod testes {
         assert_eq!(s[0].fontes, vec!["m-a".to_string(), "m-b".to_string()]);
         assert_eq!(s[0].evidencia, "evidência bem mais longa");
         assert_eq!(s[0].linha, Some(10));
+    }
+
+    /// Casos do teste real da 48.3: mesmo unwrap, linhas 451/452, textos diferentes.
+    const EV_UNWRAP: &str = "let primeira = notas.first().unwrap();";
+    const ARQ: &str = "crates/zylos-prs/src/licoes.rs";
+
+    #[test]
+    fn sintetizar_junta_mesma_evidencia_de_modelos_diferentes() {
+        let opus = ach(Gravidade::Bloqueador, ARQ, 451, EV_UNWRAP,
+            "unwrap() em código de produção viola a regra do projeto e entra em pânico com slice vazio; deve retornar erro via thiserror ou Option.");
+        let astra = ach(
+            Gravidade::Maior,
+            ARQ,
+            452,
+            "let primeira =  notas.first().unwrap();",
+            "unwrap entra em pânico",
+        );
+        let s = sintetizar(&[("opus".into(), vec![opus]), ("astra".into(), vec![astra])]);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].gravidade, Gravidade::Bloqueador);
+        assert_eq!(s[0].fontes, vec!["opus".to_string(), "astra".to_string()]);
+    }
+
+    #[test]
+    fn mesma_evidencia_do_mesmo_modelo_nao_junta() {
+        let a = ach(
+            Gravidade::Maior,
+            ARQ,
+            451,
+            EV_UNWRAP,
+            "unwrap entra em pânico",
+        );
+        let b = ach(
+            Gravidade::Detalhe,
+            ARQ,
+            452,
+            EV_UNWRAP,
+            "nome ruim para a variável",
+        );
+        assert_eq!(sintetizar(&[("opus".into(), vec![a, b])]).len(), 2);
+    }
+
+    #[test]
+    fn regra_de_sintaxe_junta_com_o_modelo_que_cita_o_nome() {
+        let regra = ach(
+            Gravidade::Detalhe,
+            ARQ,
+            451,
+            EV_UNWRAP,
+            "[unwrap-fora-de-teste] unwrap() fora de teste derruba o processo; trate o erro.",
+        );
+        let modelo = ach(
+            Gravidade::Bloqueador,
+            ARQ,
+            452,
+            "notas.first().unwrap()",
+            "o `unwrap()` quebra com lista vazia",
+        );
+        let s = sintetizar(&[
+            ("astra".into(), vec![modelo.clone()]),
+            (crate::sintaxe::FONTE.into(), vec![regra.clone()]),
+        ]);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].gravidade, Gravidade::Bloqueador);
+        // Ordem inversa também junta.
+        let s = sintetizar(&[
+            (crate::sintaxe::FONTE.into(), vec![regra.clone()]),
+            ("astra".into(), vec![modelo]),
+        ]);
+        assert_eq!(s.len(), 1);
+        // Modelo que fala de outra coisa na mesma linha não junta.
+        let outro = ach(
+            Gravidade::Maior,
+            ARQ,
+            451,
+            "x",
+            "divisão por zero com lista vazia",
+        );
+        let s = sintetizar(&[
+            (crate::sintaxe::FONTE.into(), vec![regra]),
+            ("astra".into(), vec![outro]),
+        ]);
+        assert_eq!(s.len(), 2);
     }
 
     #[test]

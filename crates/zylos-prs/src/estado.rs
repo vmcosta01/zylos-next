@@ -77,6 +77,9 @@ pub struct Estado {
     /// revisor os dá como resolvidos; uma rodada que não fala deles não fecha nada.
     #[serde(default)]
     pub achados_abertos: BTreeMap<u64, BTreeMap<String, crate::achados::Achado>>,
+    /// 48.2: achados que uma pessoa rejeitou; não voltam iguais nas revisões seguintes.
+    #[serde(default)]
+    pub licoes_revisao: Vec<crate::licoes::LicaoRevisao>,
 }
 
 impl Estado {
