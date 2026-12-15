@@ -66,32 +66,32 @@ Passo a passo executável (pela pessoa ou pelo agente zylos). Entrada: gateway n
 
 ### Passo 4 — Listar documentos colaborativos
 - O que fazer: repetir a chamada com o token.
-- Comando: `curl -s -H "Authorization: Bearer SEU_TOKEN" http://127.0.0.1:3000/crdt/documents`
+- Comando: `curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3000/crdt/documents`
 - Esperado: lista de documentos; vazia é resposta válida se ninguém editou nada ainda.
 
 ### Passo 5 — Ver versões de um documento
 - O que fazer: listar os snapshots persistidos.
-- Comando: `curl -s -H "Authorization: Bearer SEU_TOKEN" http://127.0.0.1:3000/crdt/documents/SEU_DOC/versions`
+- Comando: `curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3000/crdt/documents/SEU_DOC/versions`
 - Esperado: lista de versões, mais recente primeiro. Vazio se o documento nunca foi compactado.
 
 ### Passo 6 — Compactar um documento com muitos updates pendentes
 - O que fazer: gerar uma nova versão de snapshot.
-- Comando: `curl -s -X POST -H "Authorization: Bearer SEU_TOKEN" http://127.0.0.1:3000/crdt/documents/SEU_DOC/compact`
+- Comando: `curl -s -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3000/crdt/documents/SEU_DOC/compact`
 - Esperado: confirmação da compactação; `pending_updates` volta a zero.
 
 ### Passo 7 — Rodar a coleta de lixo do CRDT
 - O que fazer: apagar versões obsoletas (mais de 30 dias) e documentos vazios abandonados.
-- Comando: `curl -s -X POST -H "Authorization: Bearer SEU_TOKEN" http://127.0.0.1:3000/crdt/gc`
+- Comando: `curl -s -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3000/crdt/gc`
 - Esperado: um relatório (`GcReport`) com o que foi removido. A versão corrente de cada documento nunca é removida.
 
 ### Passo 8 — Sair (logout)
 - O que fazer: revogar o token em uso.
-- Comando: `curl -s -X POST -H "Authorization: Bearer SEU_TOKEN" http://127.0.0.1:3000/auth/logout`
+- Comando: `curl -s -X POST -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3000/auth/logout`
 - Esperado: confirmação; o `jti` entra na lista de revogação persistente e o token deixa de funcionar imediatamente.
 
 ### Passo 9 — Conferir a revogação
 - O que fazer: repetir uma chamada protegida com o token já revogado.
-- Comando: `curl -s -H "Authorization: Bearer SEU_TOKEN" http://127.0.0.1:3000/crdt/documents`
+- Comando: `curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:3000/crdt/documents`
 - Esperado: `401 Unauthorized`. Isso confirma que a revogação sobrevive mesmo a um reinício do gateway (o banco `ZYLOS_REVOKED_DB` mantém o registro).
 
 ### Regras de escalação (para uma pessoa só)

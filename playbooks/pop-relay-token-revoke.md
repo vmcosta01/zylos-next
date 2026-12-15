@@ -46,7 +46,7 @@ Com `ZYLOS_HERMES_TOKEN` configurado, mande o token:
 
 ```bash
 curl http://127.0.0.1:3000/hermes/desktop/relay/devices \
--H "Authorization: Bearer SEU_TOKEN"
+-H "Authorization: Bearer $TOKEN"
 ```
 
 **Output esperado:** uma lista JSON com os dispositivos pareados (cada um com id e dados de exibição). Lista vazia = não há nenhum pareado, não há nada a revogar; pare aqui.
@@ -59,7 +59,7 @@ A revogação é feita pela rota de revogação de tokens do relay:
 
 ```bash
 curl -X DELETE http://127.0.0.1:3000/hermes/desktop/relay/tokens/revoke \
--H "Authorization: Bearer SEU_TOKEN" \
+-H "Authorization: Bearer $TOKEN" \
 -H "Content-Type: application/json" \
 -d '{"token_id": "ID_DO_TOKEN"}'
 ```
@@ -82,7 +82,7 @@ Se o aparelho é bom e só o token velho foi revogado, pareie de novo:
 
 ```bash
 curl -X POST http://127.0.0.1:3000/hermes/desktop/relay/pair \
--H "Authorization: Bearer SEU_TOKEN" \
+-H "Authorization: Bearer $TOKEN" \
 -H "Content-Type: application/json" \
 -d '{}'
 ```
