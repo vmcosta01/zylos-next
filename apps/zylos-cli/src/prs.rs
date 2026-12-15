@@ -43,6 +43,22 @@ pub enum PrsAcao {
     },
     /// Instala o gancho pre-push da F54.2 no repositório da pasta atual
     InstalarGuarda,
+    /// Rejeita um achado aberto da revisão de código: vira lição e não volta igual (48.2)
+    Rejeitar {
+        /// Número do PR
+        pr: u64,
+        /// Id do achado (o que aparece na revisão)
+        id: String,
+        /// Por que o achado está errado
+        #[arg(long)]
+        motivo: String,
+    },
+    /// Junta as lições da semana em `.zylos/revisao.toml` e abre um PR com elas (48.2)
+    LicoesSemana {
+        /// Só mostra as linhas novas do arquivo
+        #[arg(long)]
+        simular: bool,
+    },
     /// Revisão local do diff `base...HEAD` da pasta atual pelos dois modelos (48.3); sai 2
     /// quando o portão barra. Não grava estado nem gasta do teto da fila.
     Revisar {
@@ -92,6 +108,21 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 std::process::exit(i32::from(codigo));
             }
             return Ok(());
+        }
+        PrsAcao::Rejeitar { pr, id, motivo } => {
+            let mut estado = Estado::ler(&estado_arq)?;
+            let agora = chrono::Utc::now().to_rfc3339();
+            let licao = zylos_prs::licoes::rejeitar(&mut estado, pr, &id, &motivo, &agora)
+                .map_err(anyhow::Error::msg)?;
+            estado.gravar(&estado_arq)?;
+            println!(
+                "Achado {id} do #{pr} rejeitado; não volta igual: {}",
+                licao.texto
+            );
+            return Ok(());
+        }
+        PrsAcao::LicoesSemana { simular } => {
+            return licoes_semana(&estado_arq, simular).await;
         }
         PrsAcao::Preparar { url } => {
             let destino = pasta().join("repo");
@@ -218,6 +249,44 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+/// `zylos prs licoes-semana`: lições dos últimos 7 dias → ramo com o toml novo → PR.
+async fn licoes_semana(estado_arq: &std::path::Path, simular: bool) -> Result<()> {
+    use zylos_prs::licoes;
+    let estado = Estado::ler(estado_arq)?;
+    let agora = chrono::Utc::now();
+    let dia = agora.format("%Y-%m-%d").to_string();
+    let semana = licoes::da_semana(&estado.licoes_revisao, &agora.to_rfc3339());
+    if semana.is_empty() {
+        println!("Nenhuma lição de revisão nos últimos 7 dias.");
+        return Ok(());
+    }
+    let c = ler_config()?;
+    let (f, repo) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
+    repo.buscar()?;
+    let principal = format!("{}/{}", repo.remoto, repo.principal);
+    let arquivo = zylos_prs::instrucoes::ARQUIVO;
+    let atual = repo.ler_no_commit(&principal, arquivo).unwrap_or_default();
+    let novo = licoes::juntar_no_toml(&atual, &licoes::em_instrucoes(&semana))
+        .map_err(anyhow::Error::msg)?;
+    if novo == atual {
+        println!("As lições da semana já estão em {arquivo}.");
+        return Ok(());
+    }
+    if simular {
+        println!("{arquivo} ganharia:");
+        for l in novo.lines().filter(|l| !atual.lines().any(|a| a == *l)) {
+            println!("+ {l}");
+        }
+        return Ok(());
+    }
+    let ramo = format!("zylos/licoes-revisao-{dia}");
+    let (titulo, corpo) = licoes::pr_da_semana(&semana, &dia);
+    repo.publicar_ramo(&ramo, &[(arquivo.to_string(), novo)], &titulo)?;
+    let numero = f.abrir_pr(&ramo, &titulo, &corpo, false).await?;
+    println!("PR #{numero} aberto com {} lição(ões).", semana.len());
     Ok(())
 }
 
