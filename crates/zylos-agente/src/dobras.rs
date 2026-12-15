@@ -21,7 +21,8 @@ pub const PREFIXO: &str = "[dobrado ";
 pub const MAX_TRECHO: usize = 2_000;
 /// Máximo de caracteres da linha de fatos que fica à vista num resultado encurtado.
 pub const MAX_FATOS: usize = 400;
-/// Voltas do assistente que um resultado desdobrado fica inteiro antes de poder encolher de novo.
+/// Voltas do assistente, contando a que pediu o desdobrar, que um resultado desdobrado fica
+/// inteiro: depois das duas seguintes ele pode encolher de novo.
 pub const VOLTAS_ABERTO: usize = 3;
 
 /// Papel da mensagem original guardada na dobra.
@@ -771,11 +772,12 @@ pub fn dobras_ligadas() -> bool {
     std::env::var("ZYLOS_DOBRAS").unwrap_or_default() != "0"
 }
 
-/// Indica se o grafo de trabalho esta ativado via variavel de ambiente.
+/// Linha de fatos no encurtamento reversível; `ZYLOS_DOBRAS_FATOS=0` desliga (A/B).
 pub fn fatos_ligados() -> bool {
     std::env::var("ZYLOS_DOBRAS_FATOS").unwrap_or_default() != "0"
 }
 
+/// Indica se o grafo de trabalho esta ativado via variavel de ambiente.
 pub fn grafo_ligado() -> bool {
     std::env::var("ZYLOS_GRAFO_TRABALHO").unwrap_or_default() != "0"
 }
