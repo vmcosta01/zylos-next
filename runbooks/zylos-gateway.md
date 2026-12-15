@@ -1,6 +1,6 @@
 # Runbook — zylos-gateway
 
-**Versão:** 2.1 · **Data:** 15 de dezembro de 2026 · **Código:** `apps/zylos-gateway`
+**Versão:** 2.2 · **Data:** 15 de dezembro de 2026 · **Código:** `apps/zylos-gateway`
 
 ## 1. Visão Geral
 
@@ -75,7 +75,7 @@ ou `~/.zylos`): `ZYLOS_EXECUCOES_DB`, `ZYLOS_APPROVALS_DB`, `ZYLOS_ANALYTICS_DB`
 
 ### 3.2 Build, teste e execução
 
-```bash
+```
 cargo build -p zylos-gateway
 cargo test -p zylos-gateway
 cargo run -p zylos-gateway
@@ -95,7 +95,11 @@ As rotas são o contrato do gateway com o cockpit e a CLI; a biblioteca expõe
 | `GET /api/v1/execucoes` · `GET /api/v1/execucoes/:id/eventos` | Execuções e eventos SSE |
 | `GET /api/v1/evidence/stats` · `GET /api/v1/evidence/verificar` | Conferir o livro de evidências |
 | `GET /api/v1/sentinel/stats` | Saúde da sentinela |
-| `POST /api/v1/sistema/encerrar` | Encerramento limpo |
+
+Nota: **não existe ainda** uma rota HTTP de encerramento limpo no gateway. O texto
+do daemon menciona `POST /api/v1/sistema/encerrar`, mas a rota não está registrada
+no roteador (só existem `GET /sistema/busca` e `GET /sistema/executores`). Para
+parar o gateway, encerre o processo ou o serviço do daemon (seção 4, Passo 6).
 
 ### 3.4 Checklist de operação diária
 
@@ -120,7 +124,7 @@ As rotas são o contrato do gateway com o cockpit e a CLI; a biblioteca expõe
 ### Passo 1 — Verificar se o gateway está de pé
 - Entrada: gateway instalado e (idealmente) rodando.
 - Comando:
-```bash
+```
 curl http://127.0.0.1:3000/api/v1/health
 ```
 - Saída esperada: resposta 200 com status saudável. Erro de conexão = gateway não está rodando.
@@ -136,7 +140,7 @@ com limite e encerra limpo.
 ### Passo 3 — Conferir a saúde pela CLI
 - Entrada: gateway rodando.
 - Comando:
-```bash
+```
 zylos diagnostico
 ```
 - Saída esperada: relatório do estado do sistema (sem erro de conexão).
@@ -144,7 +148,7 @@ zylos diagnostico
 ### Passo 4 — Resolver aprovações pendentes
 - Entrada: `GET /api/v1/aprovacoes` mostra pedidos esperando uma pessoa.
 - Comando (pelo cockpit, ou pela CLI):
-```bash
+```
 zylos aprovacoes
 zylos aprovar --id <id>
 ```
@@ -154,19 +158,20 @@ Nunca aprovar algo que não se entende.
 ### Passo 5 — Acompanhar uma execução ao vivo
 - Entrada: um `id` de execução (de `GET /api/v1/execucoes`).
 - Comando:
-```bash
+```
 curl -N http://127.0.0.1:3000/api/v1/execucoes/<id>/eventos
 ```
 - Saída esperada: stream SSE com os eventos; reconexão com `Last-Event-ID` continua sem repetir.
 
-### Passo 6 — Encerrar com segurança
+### Passo 6 — Parar o gateway
 - Entrada: precisa parar o gateway (fechamento do PC ou manutenção).
-- Comando:
-```bash
-curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar
-```
-- Saída esperada: encerramento limpo dentro de `ZYLOS_SHUTDOWN_TIMEOUT_SECS`;
-se houver daemon, ele pode subir de novo — encerre pelo serviço/daemon nesse caso.
+- Comando: não existe ainda rota de encerramento via HTTP. Feche o processo do
+gateway (Ctrl+C na janela onde roda `cargo run -p zylos-gateway`) ou encerre o
+serviço do daemon, que é quem normalmente o mantém de pé. Ao parar, o gateway
+encerra limpo dentro de `ZYLOS_SHUTDOWN_TIMEOUT_SECS`; com o daemon ativo, ele
+pode subir de novo — encerre o daemon primeiro.
+- Saída esperada: `GET /api/v1/health` para de responder; nenhuma execução fica
+presa como rodando.
 
 ### Portões de decisão (gates)
 - Entre "subir" e "usar": saúde OK (passo 1).
@@ -176,38 +181,18 @@ de categoria que exige humano nunca é aprovada por regra automática.
 ### Quando pedir ajuda ao próprio zylos
 - Erro repetido de execução: usar `zylos doutor` e, se aplicável, registrar o caso
 como regressão (ideia do `crates/zylos-regressao`).
-- Incidente de documento: `GET /api/v1/manifesto/deriva` e
-`POST /api/v1/manifesto/corrigir` ajudam a manter os runbooks em dia.
+- Incidente de documento: `GET /manifesto/deriva` mostra a deriva dos documentos e
+`POST /manifesto/corrigir` registra a correção (rotas sem o prefixo `/api/v1`).
 
 ## 5. Runbook executável (.runbook.yaml)
 
-Caminho irmão deste arquivo: `runbooks/zylos-gateway.runbook.yaml`. Os nomes dos
-campos seguem o formato exigido pelo parser de
-`crates/zylos-documentos/src/runbook.rs` (`id`, `titulo`, `passos` com
-`id`/`comando`/`esperado`, `gates` com `depois`/`criterio`); se o parser recusar,
-conferir os campos exatos nesse arquivo antes de alterar.
-
-```yaml
-id: zylos-gateway
-titulo: Subir, vigiar e encerrar o gateway local
-versao: "2.1"
-passos:
-- id: saude
-comando: curl http://127.0.0.1:3000/api/v1/health
-esperado: resposta 200 com status saudavel
-- id: subir
-comando: cargo run -p zylos-gateway
-esperado: processo em pe e passo saude com 200
-- id: aprovacoes
-comando: zylos aprovacoes
-esperado: caixa sem pendencias nao entendidas
-- id: encerrar
-comando: curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar
-esperado: encerramento limpo dentro de ZYLOS_SHUTDOWN_TIMEOUT_SECS
-gates:
-- depois: saude
-criterio: resposta 200 antes de qualquer uso do gateway
-```
+Um runbook executável deste componente existe em
+`runbooks/zylos-gateway.md` (formato validado pelo parser de
+`crates/zylos-documentos/src/runbook.rs`; o schema de referência é
+`docs/soar/runbook-schema.yaml`). Não existe ainda um arquivo irmão
+`runbooks/zylos-gateway.runbook.yaml` nesta pasta. Antes de editar ou criar um
+`.runbook.yaml`, conferir campo a campo (por exemplo, se `versao` é aceito) contra
+`crates/zylos-documentos/src/runbook.rs` — não copie campos de memória.
 
 ## 6. Referências Cruzadas
 
@@ -217,4 +202,5 @@ criterio: resposta 200 antes de qualquer uso do gateway
 - Manifesto e índice de documentos: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
 (runbook irmão no índice; atualizar `runbooks/README.md` ao editar este arquivo).
 - Contrato gateway ↔ cockpit: `crates/zylos-contrato` e `GET /api/v1/contrato`.
+- Runbook executável: `runbooks/zylos-gateway.md`.
 - Playbook pai e workflow SOAR: não existe ainda.

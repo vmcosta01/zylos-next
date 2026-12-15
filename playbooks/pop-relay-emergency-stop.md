@@ -1,9 +1,9 @@
 # POP — Parada Emergencial do Relay de Tela (Computer View)
 
-**Versão:** 2.0
+**Versão:** 2.1
 **Data:** 2026-12-15
-**Playbook Relacionado:** `playbooks/pop-computer-view.md` (não existe ainda — quando for criado, atualize este link)
-**Runbook Relacionado:** `runbooks/computer-view.md` (não existe ainda — quando for criado, atualize este link)
+**Playbook Relacionado:** [`playbooks/pb-computer-view-setup.md`](./pb-computer-view-setup.md)
+**Runbook Relacionado:** [`runbooks/rb-zylos-computer-view.md`](../runbooks/rb-zylos-computer-view.md)
 **Público:** a dona do zylos (uma pessoa, no PC Windows dela) e o próprio agente zylos executando o procedimento
 **Tempo Estimado:** 5-10 minutos
 
@@ -114,8 +114,9 @@ Anote no seu caderno de manutenção (não existe ainda um log de incidentes ded
 
 - O problema é de outro componente (navegador controlado pelo agente, sandbox, takeover de navegador) → veja a documentação de `crates/zylos-browser-takeover` e `crates/zylos-sandbox`; este POP cobre só o relay de tela de `crates/zylos-computer-view` e o WebSocket `/ws/computer-view/:session_id`.
 - Você quer apenas verificar a saúde do sistema, sem parar nada → use `GET /api/v1/health` e `GET /api/v1/health/detalhada`; não reinicie.
-- O gateway está fora e o daemon está tentando subir de novo sem parar → trate como problema do daemon (`apps/zylos-daemon`), não do relay; este POP não cobre.
+- O gateway está fora e o daemon está tentando subir de novo sem parar → trate como problema do daemon (`apps/zylos-daemon`); este POP não cobre.
 - Precisa encerrar UMA sessão específica sem derrubar o gateway → **não existe ainda** uma rota para isso; se for essencial, é uma melhoria a pedir ao zylos (nova rota no `computer_view_api`), não um procedimento.
+- A parada foi por latência ou qualidade da transmissão, não por emergência → veja [`playbooks/pot-relay-quality-tuning.md`](./pot-relay-quality-tuning.md) e o alerta de latência em `docs/soar/soar-relay-latency-alert.md`.
 
 ## Componentes
 

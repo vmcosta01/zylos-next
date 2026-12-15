@@ -72,8 +72,8 @@ Passo a passo para você mesma (ou para o próprio zylos executar). Cada passo d
 ### Passo 2 — Criar a configuração da porta
 
 - **Entrada:** o repositório que o zylos deve vigiar e o nome do projeto correspondente.
-- **O que fazer:** criar `%ZYLOS_DADOS%\porta-github.toml` com o conteúdo do exemplo acima (seção Nível Pleno). `intervalo_s` de 60 é um bom começo.
-- **Saída esperada:** arquivo existe; `projeto` aponta para um projeto que existe no zylos (confira com `zylos projetos`, se tiver dúvida).
+- **O que fazer:** criar `%ZYLOS_DADOS%\porta-github.toml` com o conteúdo do exemplo acima (seção Nível Pleno). `intervalo_s` de 60 é um bom começo. O valor de `projeto` deve ser o nome de um projeto que já existe no zylos (o mesmo que aparece nas rotas `/projetos/:nome/...` do gateway); não há comando de CLI para listar projetos — confira pelo cockpit web.
+- **Saída esperada:** arquivo existe; `projeto` aponta para um projeto que existe no zylos.
 
 ### Passo 3 — Colocar o token do GitHub
 
@@ -116,5 +116,6 @@ Passo a passo para você mesma (ou para o próprio zylos executar). Cada passo d
 - Autorização e pedidos: `crates/zylos-prs/src/quem_pode.rs` e `crates/zylos-prs/src/pedido.rs`.
 - Credenciais GitHub no ambiente: `crates/zylos-ferramentas` (módulo `repositorio`, `OpcoesGithub::do_ambiente`).
 - Scripts de reinício: `scripts/zylos-start.sh` e `scripts/zylos-stop.sh`.
+- Runbook do crate de PRs: `runbooks/rb-zylos-prs.md`.
 - Índice geral dos documentos: `docs/INDICE.md` (rodar `cargo xtask indice` depois de criar este runbook).
 - Não há playbook pai nem workflow SOAR correspondente a esta porta até agora.

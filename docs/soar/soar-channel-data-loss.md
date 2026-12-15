@@ -63,7 +63,7 @@ Mensagens não voltam sem backup. Restaure o backup mais recente:
 - Verifique a integridade depois (seção Detection) e suba o gateway.
 
 ### Cenário D: Arquivo Ausente
-O gateway recria sozinho: o store abre o banco com `create_if_missing`, roda as migrations do `zylos-migracoes` e o seed de canais padrão. Nada a fazer além de subir o gateway e conferir a lista de canais.
+O gateway recria sozinho: o store abre o banco com `create_if_missing`, roda as migrações próprias do crate `zylos-channels` (`run_migrations`, dentro do `ChannelsStore`) e o seed de canais padrão. Nada a fazer além de subir o gateway e conferir a lista de canais.
 
 ## Recovery Verification
 
@@ -73,9 +73,10 @@ O gateway recria sozinho: o store abre o banco com `create_if_missing`, roda as 
 2. Lista de canais:
 - Comando: `curl http://127.0.0.1:3000/api/v1/channels`
 - Esperado: JSON com os canais padrão do `seed_defaults()` (a lista não pode vir vazia), cada um com `member_count`.
-3. Entrar em um canal:
-- Comando: `curl -X POST http://127.0.0.1:3000/api/v1/channels/<id>/join`
-- Esperado: o membro criado (JSON com `channel_id`, `user_id`, `joined_at`). Sair: `POST /api/v1/channels/<id>/leave`.
+3. Entrar em um canal (opcional; é uma verificação de escrita, pode pular):
+- Comando: `curl -X POST http://127.0.0.1:3000/api/v1/channels/<id>/join -H "Content-Type: application/json" -d "{\"user_id\":\"eu\"}"`
+- Esperado: o membro criado (JSON com `channel_id`, `user_id`, `joined_at`). O POST precisa desse corpo com `user_id` (é o nome de quem entra no canal; pode ser qualquer texto seu).
+- Sair do canal: não existe ainda uma rota HTTP para isso (o método `leave_channel` existe no `ChannelsStore`, mas não está exposto no gateway). Se quiser tirar o usuário de teste, restaure de um backup ou ignore o membro criado neste passo.
 4. Enviar mensagem por rota REST: **não existe ainda** uma rota do gateway para enviar mensagem de canal por HTTP. Verifique o envio pelo cockpit: abra um canal e mande uma mensagem; ela deve aparecer e continuar após recarregar a página (persistência no SQLite).
 
 ## Post-Incident
@@ -96,10 +97,11 @@ O gateway recria sozinho: o store abre o banco com `create_if_missing`, roda as 
 
 ## Componentes
 
-- `crates/zylos-channels/src/store.rs` — `ChannelsStore`: migrations, `seed_defaults`, `list_channels`, `join_channel`, `leave_channel`.
+- `crates/zylos-channels/src/store.rs` — `ChannelsStore`: migrações próprias (`run_migrations`), `seed_defaults`, `list_channels`, `join_channel`, `leave_channel`.
 - `crates/zylos-channels/src/models.rs` — `Channel`, `ChannelMessage`, `ChannelMember`, `ChannelResponse`.
 - `apps/zylos-gateway/src/channels_api.rs` — rotas `/channels` do gateway.
 - `apps/zylos-gateway/src/backup.rs` — `zylos-gateway dados backup` e `dados restaurar`.
 - `apps/zylos-daemon` — daemon que mantém o gateway vivo (monitora `/api/v1/health`).
-- `crates/zylos-migracoes` — migrações versionadas dos bancos SQLite.
 - `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` — subir e parar o gateway.
+
+Arquivo final corrigido: removi a referência à rota inexistente `/channels/:id/leave` (marcada como "não existe ainda", com o método `leave_channel` citado apenas no store), corrigi o Cenário D para atribuir as migrações ao próprio crate `zylos-channels` em vez de `zylos-migracoes`, e detalhei o passo 3 da verificação de recuperação com o corpo JSON exigido pelo POST do join, marcado como verificação opcional de escrita. A referência solta ao `zylos-migracoes` também saiu da seção Componentes.

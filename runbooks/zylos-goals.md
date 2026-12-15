@@ -1,6 +1,6 @@
 # Runbook — zylos-goals (Sistema de Metas e OKRs)
 
-**Versão:** 2.1
+**Versão:** 2.2
 **Data:** 2026-12-15
 **Crate:** `crates/zylos-goals`
 **Dependências:** `rusqlite`, `tokio`, `serde`, `serde_json`, `chrono`, `uuid`, `cron`, `thiserror`, `zylos-migracoes`
@@ -190,7 +190,7 @@ cargo test -p zylos-goals
 
 ### 4.3 Ver o sumário pelo gateway
 
-A CLI não tem ainda um subcomando dedicado a metas (algo como `zylos-cli goals`). Para ver o sumário, abra no navegador:
+A CLI `zylos` não tem ainda um subcomando dedicado a metas (não existe ainda no código). Para ver o sumário, abra no navegador:
 
 ```
 http://127.0.0.1:3000/api/v1/goals/stats
@@ -229,4 +229,4 @@ Abra `http://127.0.0.1:3000/api/v1/goals` no navegador do cockpit.
 - **Migrações:** `crates/zylos-migracoes` (padrão F18.3)
 - **Runbook relacionado:** `runbooks/zylos-swarm-orchestrator.md` (tarefas de agentes ligadas a metas)
 - **Índice dos documentos:** `docs/INDICE.md` (atualize com `cargo xtask indice`; confira links com `cargo xtask links`)
-- **Autoconferência deste runbook:** estrutura nos três níveis ✔; todo passo com entrada e saída explícitas ✔; gates implícitos nas rotas de decisão (login do `/api/v1`) ✔; os comandos de build e teste dos passos 4.1 e 4.2 devem ser rodados por quem executa o runbook, que anota ali o resultado real obtido no ambiente ✔; nenhum comando, rota, variável ou método citado foge aos fatos ou ao código anexado ✔.
+- **Autoconferência deste runbook:** estrutura nos três níveis ✔; todo passo com entrada e saída explícitas ✔; gates implícitos nas rotas de decisão (login do `/api/v1`) ✔; os comandos de build e teste dos passos 4.1 e 4.2 devem ser rodados por quem executa o runbook, que anota ali o resultado real obtido no ambiente ✔; nenhum comando, rota, variável ou método citado foge aos fatos ou ao código anexado (a ausência de subcomando de metas na CLI está declarada como "não existe ainda") ✔.

@@ -1,9 +1,9 @@
 # POP — Revogação de tokens de acesso (Procedimento Operacional Padrão)
 
-**Versão:** 2.1
+**Versão:** 2.2
 **Data:** 2026-12-15
-**Playbook Relacionado:** não existe ainda um playbook pai de autenticação no repositório (`playbooks/pop-auth.md` é o nome reservado para quando for criado)
-**Runbook Relacionado:** `runbooks/pop-token-revoke.md` (este documento; não há outro runbook de autenticação no repositório ainda)
+**Playbook Relacionado:** [`playbooks/pb-auth-setup.md`](../playbooks/pb-auth-setup.md)
+**Runbook Relacionado:** [`runbooks/rb-zylos-auth.md`](../runbooks/rb-zylos-auth.md) (este documento é `runbooks/pop-token-revoke.md`)
 **Público:** a dona do zylos (a própria pessoa, sentada neste PC) e o agente zylos executando o procedimento
 **Tempo Estimado:** 10-15 minutos
 
@@ -24,7 +24,7 @@ Se qualquer pré-condição não se cumpre, resolva-a antes de começar. Em part
 ### Passo 1: Revogar o token de acesso (logout) (2 minutos)
 A rota de logout valida e revoga o token informado: o `jti` dele entra na lista de revogados em memória e no banco persistente (`crates/zylos-auth/src/revocation_store.rs`, `crates/zylos-auth/src/tokens.rs`).
 ```bash
-curl -X POST http://127.0.0.1:3000/auth/logout \
+curl -X POST http://127.0.0.1:3000/api/v1/auth/logout \
 -H "Authorization: Bearer $TOKEN_COMPROMETIDO"
 ```
 **Output esperado:** resposta HTTP `200` com corpo de confirmação em JSON.
@@ -33,7 +33,7 @@ curl -X POST http://127.0.0.1:3000/auth/logout \
 ### Passo 2: Revogar um token de atualização (refresh), se houver (1 minuto)
 O mesmo endpoint aceita o refresh token no corpo e revoga a família inteira dele (rotação com detecção de reuso está em `crates/zylos-auth/src/tokens.rs`).
 ```bash
-curl -X POST http://127.0.0.1:3000/auth/logout \
+curl -X POST http://127.0.0.1:3000/api/v1/auth/logout \
 -H "Content-Type: application/json" \
 -d '{"refresh_token": "<o refresh token comprometido>"}'
 ```
@@ -43,11 +43,11 @@ curl -X POST http://127.0.0.1:3000/auth/logout \
 ### Passo 3: Revogar tokens pessoais, se o vazamento envolver um deles (2 minutos)
 Os tokens pessoais (`zyl_pat_...`) ficam num banco próprio e são listados e apagados por rotas próprias (`apps/zylos-gateway/src/tokens_pessoais.rs`).
 ```bash
-curl http://127.0.0.1:3000/tokens -H "Authorization: Bearer $TOKEN_VALIDO"
-curl -X DELETE http://127.0.0.1:3000/tokens/<id> \
+curl http://127.0.0.1:3000/api/v1/tokens -H "Authorization: Bearer $TOKEN_VALIDO"
+curl -X DELETE http://127.0.0.1:3000/api/v1/tokens/<id> \
 -H "Authorization: Bearer $TOKEN_VALIDO"
 ```
-**Output esperado:** a listagem em JSON e, no `DELETE`, confirmação de sucesso; depois da remoção, o token apagado **deixa de aparecer** na listagem de `GET /tokens`.
+**Output esperado:** a listagem em JSON e, no `DELETE`, confirmação de sucesso; depois da remoção, o token apagado **deixa de aparecer** na listagem de `GET /api/v1/tokens`.
 **Se falhar:** `401` — use um token válido da própria dona (no modo local, conectando pelo `127.0.0.1`, as rotas comuns continuam abertas; veja `apps/zylos-gateway/src/api_auth.rs`).
 
 ### Passo 4: Rotacionar o segredo (somente se o próprio `ZYLOS_AUTH_SECRET` pode ter vazado) (5 minutos)
@@ -62,10 +62,10 @@ curl http://127.0.0.1:3000/api/v1/health
 **Se falhar:** o gateway não sobe com segredo menor que 32 bytes — verifique o valor e reinicie de novo. Em último caso, vá para § Rollback.
 
 ## Validação Pós-Execução
-- [ ] O token revogado devolve `401`: `curl http://127.0.0.1:3000/bots -H "Authorization: Bearer $TOKEN_COMPROMETIDO"` não passa do middleware (`TokenError::Revoked` → `401`).
-- [ ] Um login novo emite token válido: `POST /auth/login` com o `ZYLOS_AUTH_BOOTSTRAP_TOKEN` configurado devolve um JWT que funciona.
+- [ ] O token revogado devolve `401`: `curl http://127.0.0.1:3000/api/v1/bots -H "Authorization: Bearer $TOKEN_COMPROMETIDO"` não passa do middleware (`TokenError::Revoked` → `401`).
+- [ ] Um login novo emite token válido: `POST /api/v1/auth/login` com o `ZYLOS_AUTH_BOOTSTRAP_TOKEN` configurado devolve um JWT que funciona.
 - [ ] A revogação sobrevive a reinício: a lista persistente está em `ZYLOS_REVOKED_DB` (padrão `data/revoked.db`).
-- [ ] O evento aparece no registro de auditoria: `curl http://127.0.0.1:3000/auditoria` lista as ações de acesso (`apps/zylos-gateway/src/auditoria.rs`).
+- [ ] O evento aparece no registro de auditoria: `curl http://127.0.0.1:3000/api/v1/auditoria` lista as ações de acesso (`apps/zylos-gateway/src/auditoria.rs`).
 - [ ] Depois da rotação do segredo, o cockpit e a CLI voltam a funcionar com login novo (os tokens antigos dos dois foram invalidados de propósito).
 
 ## Rollback
@@ -82,15 +82,17 @@ curl http://127.0.0.1:3000/api/v1/health
 5. Se o problema foi a pasta de dados e você precisa restaurar um backup: pare o gateway (`scripts/zylos-stop.sh`) e rode `zylos-gateway dados restaurar <arquivo.zip>`. A pasta atual vai para `<pasta>.antes-<data>`; depois suba com `scripts/zylos-start.sh`.
 
 ## Quando NÃO Usar Este POP
-- O problema é um comando ou ferramenta perigosa em execução, não um token → use o fluxo de aprovações (`POST /aprovacoes/:id/decidir`) ou `POST /approval/resolve`.
-- O vazamento é de um segredo de provedor de modelo (chave de API de Ollama, OpenAI etc.) → revogue a chave no provedor e troque-a no cofre (`GET /cofre`, `PUT /cofre/:nome`), não neste POP.
+- O problema é um comando ou ferramenta perigosa em execução, não um token → use o fluxo de aprovações (`POST /api/v1/aprovacoes/:id/decidir`) ou `POST /api/v1/approval/resolve`.
+- O vazamento é de um segredo de provedor de modelo (chave de API de Ollama, OpenAI etc.) → revogue a chave no provedor e troque-a no cofre (`GET /api/v1/cofre`, `PUT /api/v1/cofre/:nome`), não neste POP.
 - O token comprometido é de canal (Discord, WhatsApp, Telegram) → rotacione o token no canal e atualize a variável correspondente (`ZYLOS_DISCORD_BOT`, `ZYLOS_WHATSAPP_TOKEN`, `ZYLOS_TELEGRAM_TOKEN`), depois reinicie o gateway.
+- O problema é a configuração inicial da autenticação do gateway → veja [`playbooks/pb-auth-setup.md`](../playbooks/pb-auth-setup.md) e [`runbooks/rb-zylos-auth.md`](../runbooks/rb-zylos-auth.md).
 
 ## Componentes
 - `crates/zylos-auth/src/tokens.rs` — emissão, validação, revogação por `jti` e de refresh.
 - `crates/zylos-auth/src/revocation_store.rs` — denylist persistente em SQLite (`ZYLOS_REVOKED_DB`).
 - `crates/zylos-auth/src/claims.rs` — os `Claims` (inclui `jti`, `exp`, `iss`, `aud`).
-- `apps/zylos-gateway/src/auth_api.rs` — as rotas `/auth/login`, `/auth/refresh`, `/auth/logout`.
+- `apps/zylos-gateway/src/auth_api.rs` — as rotas `/api/v1/auth/login`, `/api/v1/auth/refresh`, `/api/v1/auth/logout`.
 - `apps/zylos-gateway/src/api_auth.rs` — quem passa em cada rota, modo local e revalidação de streams.
-- `apps/zylos-gateway/src/tokens_pessoais.rs` — tokens pessoais e as rotas `/tokens` e `/tokens/:id`.
+- `apps/zylos-gateway/src/tokens_pessoais.rs` — tokens pessoais e as rotas `/api/v1/tokens` e `/api/v1/tokens/:id`.
+- `apps/zylos-gateway/src/auditoria.rs` — a rota `/api/v1/auditoria` e o registro dos eventos de acesso.
 - `apps/zylos-gateway/src/backup.rs` — `zylos-gateway dados backup` e `zylos-gateway dados restaurar`.

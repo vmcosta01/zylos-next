@@ -1,9 +1,9 @@
 # POP — Parar bot que controla o celular e revogar o pareamento (Procedimento Operacional Padrão)
 
-**Versão:** 1.0
+**Versão:** 1.1
 **Data:** 2026-12-15
-**Playbook Relacionado:** [`playbooks/pop-celular.md`](../runbooks/rb-zylos-celular.md) (não existe ainda; use o playbook pai da pasta `playbooks/` quando existir)
-**Runbook Relacionado:** `runbooks/celular.md` (não existe ainda)
+**Playbook Relacionado:** [`playbooks/pb-incidente-seguranca.md`](./pb-incidente-seguranca.md)
+**Runbook Relacionado:** [`runbooks/rb-zylos-celular.md`](../runbooks/rb-zylos-celular.md)
 **Público:** a dona do PC (que não programa) e o próprio agente zylos executando o procedimento
 **Tempo Estimado:** 5-10 minutos
 
@@ -23,7 +23,7 @@ Antes de começar, confira cada item. Se algum falhar, resolva antes ou pule par
 ```bash
 curl -s http://127.0.0.1:3000/execucoes
 ```
-**Output esperado:** uma lista JSON de execuções. Ache a da execução ativa do bot (estado em andamento, bot suspeito). Anote o `id` dela. Se a lista não mostrar claramente quem controla o celular, veja também os eventos: `curl -s http://127.0.0.1:3000/execucoes/:id/eventos` (troque `:id` pelo id anotado).
+**Output esperado:** uma lista JSON de execuções. Ache a execução ativa do bot suspeito (estado em andamento). Anote o `id` dela. Se a lista não mostrar claramente quem controla o celular, veja também os eventos: `curl -s http://127.0.0.1:3000/execucoes/:id/eventos` (troque `:id` pelo id anotado).
 **Se falhar:** gateway fora do ar → vá para § Rollback (Passo R2), que desliga a porta do celular sem precisar do gateway respondendo.
 
 ### Passo 2: Cancelar a execução do bot (1 minuto)
@@ -75,6 +75,6 @@ Notificações: neste sistema não há plantão nem canal corporativo; avise a v
 
 ## Quando NÃO Usar Este POP
 - O bot não está usando o celular, só está lento ou travado → cancele direto pela execução no cockpit; não mexa no pareamento.
-- O problema é o acesso de CONTROL DO COMPUTADOR (visão remota de tela de PC, não celular) → o POP certo é o da sessão de `ws/computer-view` (não existe ainda POP específico; veja `crates/zylos-computer-view`).
-- Você quer revogar um pareamento de DESKTOP (relay do Hermes), não do celular → use `DELETE /hermes/desktop/relay/tokens/revoke`.
+- O problema é o controle do COMPUTADOR (visão remota de tela de PC, não celular) → veja [`playbooks/pop-computer-control-emergency.md`](./pop-computer-control-emergency.md) e [`playbooks/pop-desktop-controle-computador-emergencia.md`](./pop-desktop-controle-computador-emergencia.md).
+- Você quer revogar um pareamento de DESKTOP (relay do Hermes), não do celular → veja [`playbooks/pop-relay-token-revoke.md`](./pop-relay-token-revoke.md).
 - Quer apenas impedir que o app veja dados, sem emergência → desligue "Permitir acesso do celular" no desktop; não precisa deste POP inteiro.

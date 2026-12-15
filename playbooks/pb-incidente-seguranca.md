@@ -1,6 +1,6 @@
 # Playbook: Resposta a Incidente de Segurança — Zylos-Next
 
-**Versão:** 2.0.1
+**Versão:** 2.0.2
 **Data:** 15 de dezembro de 2026
 **Próxima revisão obrigatória:** 15 de março de 2027 (ou imediatamente após qualquer incidente real)
 **Escopo:** resposta a incidente de segurança no zylos-next de uma única pessoa, rodando no próprio PC Windows (gateway em 127.0.0.1:3000, daemon, CLI `zylos`, cockpit web, desktop Tauri, app Android).
@@ -24,8 +24,11 @@
 - Investigar e corrigir: nos dias seguintes, sem pressa, com o sistema parado se necessário;
 - Registro da lição aprendida: mesma semana, num documento na pasta de documentos do repositório.
 
-**Runbooks referenciados:**
-- `playbooks/pb-incidente-seguranca.runbook.yaml` — não existe ainda; deve ser criado junto com este playbook seguindo o formato de `crates/zylos-documentos/src/runbook.rs`.
+**Runbooks referenciados (todos existem no repositório):**
+- [runbooks/evidence-ledger.md](../runbooks/evidence-ledger.md) — operação e verificação do livro de evidências;
+- [arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml](../arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml) — coleta forense de evidências (SOAR);
+- [playbooks/pop-evidencias-verificacao-independente.md](pop-evidencias-verificacao-independente.md) — verificação independente da cadeia, fora do gateway;
+- [playbooks/pop-evidencias-verificacao-independente.md](pop-evidencias-verificacao-independente.md) — consulta ao livro de evidências.
 
 **Importante:** este playbook diz O QUÊ decidir e QUANDO. Os comandos exatos de verificação estão nos níveis Pleno e Júnior abaixo; nada aqui exige programar.
 
@@ -59,7 +62,7 @@ Neste sistema não há tech lead, SRE nem equipe: a matriz RACI tem dois papéis
 ### Gates de decisão (condições objetivas entre fases)
 
 1. **Gate Triagem → Contenção:** passe para contenção quando você tiver resposta a DUAS perguntas: (a) o problema envolveu algo vindo de fora (skill, componente, site rastreado, repo aberto)? (b) alguma execução com ferramenta externa roda desde então? Se ambas "sim" = SEV-1/SEV-2. Sem resposta a ambas, fique na triagem.
-2. **Gate Contenção → Recuperação:** só volte a usar o sistema quando TODOS forem verdadeiros: verificação de saúde OK, cadeia de evidências conferida, itens suspeitos desligados, e você decide conscientemente "confio de novo".
+2. **Gate Contenção → Recuperação:** só volte a usar o sistema quando TODOS forem verdadeiros: verificação de saúde OK, cadeia de evidências conferida (`zylos evidencias verificar`), itens suspeitos desligados, e você decide conscientemente "confio de novo".
 3. **Gate Recuperação → Encerramento:** encerre o incidente só quando houver um documento escrito com: o que aconteceu, o que foi feito, o que muda (config, gancho novo, regra de aprovação). Sem documento, o incidente NÃO encerra.
 
 ### Trade-offs aceitos (por que este fluxo e não outro)
@@ -114,9 +117,9 @@ Não há canal interno nem clientes; a "comunicação" é o registro escrito:
 
 ### Runbooks acionáveis por fase
 
-- **Diagnóstico:** comandos da seção Júnior (passo a passo). Não existe ainda um runbook formal `.runbook.yaml` para este playbook; criar seguindo `crates/zylos-documentos/src/runbook.rs`.
-- **Contenção:** desligar ou desligar fonte suspeita — ver seção Júnior, passos 4 a 6.
-- **Recuperação:** voltar serviços na ordem: gateway (via daemon) → checagens → uso normal.
+- **Diagnóstico:** comandos da seção Júnior (passo a passo); monitoramento em [runbooks/rb-zylos-observabilidade.md](../runbooks/rb-zylos-observabilidade.md).
+- **Contenção:** desligar ou desligar fonte suspeita — ver seção Júnior, passos 4 a 6; coleta de evidências segue [arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml](../arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml).
+- **Recuperação:** voltar serviços na ordem: gateway (via daemon) → checagens → uso normal; detalhes em [runbooks/zylos-daemon.md](../runbooks/zylos-daemon.md) e [playbooks/pop-gateway-restart.md](pop-gateway-restart.md).
 
 ### Métricas de sucesso deste playbook
 
@@ -178,19 +181,23 @@ A rotação acontece no painel do provedor (fora do zylos). Depois de trocar a c
 
 ## 5. Referências Cruzadas
 
-**Runbooks operacionais:**
-- `playbooks/pb-incidente-seguranca.runbook.yaml` — não existe ainda; criar seguindo `crates/zylos-documentos/src/runbook.rs`, com os comandos da seção Júnior.
+**Runbooks operacionais (existentes):**
+- [runbooks/evidence-ledger.md](../runbooks/evidence-ledger.md) — operação do livro de evidências;
+- [arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml](../arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml) — coleta forense (SOAR);
+- [runbooks/rb-zylos-approval.md](../runbooks/rb-zylos-approval.md) e [runbooks/rb-zylos-aprovacao-unica.md](../runbooks/rb-zylos-aprovacao-unica.md) — decisões de aprovação;
+- [runbooks/zylos-daemon.md](../runbooks/zylos-daemon.md) — supervisor e serviço.
 
 **SOAR (automação):**
-- Playbooks SOAR são listados e executados pelo gateway nas rotas `/soar/playbooks`, `/soar/execucoes` e `/soar/events`; um playbook deste tipo pode automatizar a coleta de evidências e a verificação — não existe ainda um playbook SOAR específico de incidente de segurança.
+- Playbooks SOAR são listados e executados pelo gateway nas rotas `/soar/playbooks`, `/soar/execucoes` e `/soar/events`; coleta de evidências e verificação podem ser automatizadas seguindo [arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml](../arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml) e [arquivo/operacao/playbooks/incident-response-soar.md](../arquivo/operacao/playbooks/incident-response-soar.md).
 
 **SOPs/POPs (procedimentos táticos):**
 - Lint e regras de escrita de skills: `crates/zylos-skills/src/escrita.rs` (toda nova skill passa por lá antes de carregar).
-- Verificação de repositório hostil antes de abrir código de terceiros: `crates/zylos-repo-armadilha`.
+- Verificação de repositório hostil antes de abrir código de terceiros: `crates/zylos-repo-armadilha` e [playbooks/pop-repo-hostil-e-comandos.md](pop-repo-hostil-e-comandos.md).
 - Classificação de risco de comando de shell por raio de explosão: `crates/zylos-risco-comando` (base do revisor que pede aprovação).
+- Verificação independente de evidências: [playbooks/pop-evidencias-verificacao-independente.md](pop-evidencias-verificacao-independente.md) e [playbooks/pop-evidencias-verificacao-independente.md](pop-evidencias-verificacao-independente.md).
 
 **Dashboards/monitoramento:**
-- Não existe Grafana nem agregador externo. O monitoramento real é: `GET /api/v1/health` (vigiado pelo daemon), `/health/detalhada`, `/sentinel/metrics`, `/sentinel/stats`, `/failures` e `/auditoria` no gateway, mais o `zylos doutor` local.
+- Não existe Grafana nem agregador externo. O monitoramento real é: `GET /api/v1/health` (vigiado pelo daemon), `/health/detalhada`, `/sentinel/metrics`, `/sentinel/stats`, `/failures` e `/auditoria` no gateway, mais o `zylos doutor` local. Referência: [runbooks/rb-zylos-observabilidade.md](../runbooks/rb-zylos-observabilidade.md).
 
 **Canais de comunicação:**
 - Não existe Slack nem PagerDuty (e não devem existir). O canal é o próprio cockpit/desktop e o documento escrito no fim.

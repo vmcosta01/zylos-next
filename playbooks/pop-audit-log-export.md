@@ -1,15 +1,16 @@
 # POP — Exportar o Audit Log (Procedimento Operacional Padrão)
 
-**Versão:** 2.0
+**Versão:** 2.1
 **Data:** 2026-12-15
 **Playbook Relacionado:** [`pb-approval-gate-setup.md`](./pb-approval-gate-setup.md)
-**Runbook Relacionado:** `runbooks/audit-log.md`
+**Runbook Relacionado:** [`runbooks/rb-zylos-audit-log.md`](../runbooks/rb-zylos-audit-log.md)
 **Público:** A pessoa dona do zylos e o próprio agente zylos executando o procedimento
 **Tempo Estimado:** 10-20 minutos
 
 ## Objetivo
 
 Este POP padroniza como exportar as entradas do registro de auditoria de ações (crate `crates/zylos-audit-log`) para guardar ou conferir depois, usando o que o gateway expõe hoje.
+
 ## Pré-Condições
 
 - [ ] O gateway está de pé: rode `curl -s http://127.0.0.1:3000/api/v1/health` e veja resposta de saúde (não vazia, sem erro).
@@ -20,6 +21,7 @@ Este POP padroniza como exportar as entradas do registro de auditoria de ações
 Se qualquer pré-condição falhar, não comece: suba o gateway com o daemon ou o `zylos-start.sh` primeiro.
 
 ## Procedimento (Passos Numerados)
+
 ### Passo 1: Descobrir o que existe para exportar (2 minutos)
 
 ```bash
@@ -57,6 +59,7 @@ O livro de evidências (`crates/zylos-evidence-ledger`) tem um export próprio, 
 ```bash
 curl -s http://127.0.0.1:3000/evidence/exportar -o ~/.zylos/exports/evidencias.json
 ```
+
 **Output esperado:** `evidencias.json` criado, com as entradas de evidência (append-only, assinadas).
 
 **Se falhar:** confira a rota `/evidence/exportar` (GET) no gateway; esse é o único endpoint de export que existe hoje.
@@ -70,6 +73,7 @@ mv ~/.zylos/exports/auditoria.json ~/.zylos/exports/auditoria-20261215.json
 **Output esperado:** o arquivo renomeado com a data no nome, pronto para ser guardado junto dos demais exports.
 
 **Se falhar:** nada crítico; só garanta que o arquivo não foi sobrescrito por um export futuro sem antes renomear.
+
 ## Validação Pós-Execução
 
 - [ ] `~/.zylos/exports/` contém o arquivo `auditoria-20261215.json` com conteúdo não vazio.
@@ -95,8 +99,9 @@ Export é operação de leitura: nada no sistema é alterado. Rollback só se ap
 ## Quando NÃO Usar Este POP
 
 - Investigar uma execução específica que deu errado → use o fluxo de regressão do crate `crates/zylos-regressao` e as rotas `/execucoes` e `/execucoes/:id/eventos`.
-- Gerar prova criptográfica de um lote de evidências (Merkle + assinatura) → use `GET /evidence/exportar` com o runbook do `zylos-evidence-ledger`; este POP só o cita como passo opcional.
-- Configurar aprovações HITL de ações externas → use [`pb-approval-gate-setup.md`](./pb-approval-gate-setup.md).- Ver a saúde do sistema como um todo → use o crate `crates/zylos-sentinel` e as rotas `/sentinel/stats` e `/health/detalhada`.
+- Gerar prova criptográfica de um lote de evidências (Merkle + assinatura) → veja [`pop-evidence-ledger-query.md`](pop-evidencias-verificacao-independente.md) e [`runbooks/evidence-ledger.md`](../runbooks/evidence-ledger.md); este POP só cita o export como passo opcional.
+- Configurar aprovações HITL de ações externas → use [`pb-approval-gate-setup.md`](./pb-approval-gate-setup.md).
+- Ver a saúde do sistema como um todo → use o crate `crates/zylos-sentinel` e as rotas `/sentinel/stats` e `/health/detalhada`.
 
 ## Limitações de hoje (o que ainda não existe)
 

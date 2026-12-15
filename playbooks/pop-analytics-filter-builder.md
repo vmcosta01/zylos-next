@@ -1,9 +1,9 @@
 # POP — Construir Filtros de Analytics (Procedimento Operacional Padrão)
 
-**Versão:** 2.1
+**Versão:** 2.2
 **Data:** 2026-12-15
-**Playbook Relacionado:** `pb-analytics-preset-reports.md` (não existe ainda no repositório; citado sem link até ser criado)
-**Runbook Relacionado:** `runbooks/analytics.md` (não existe ainda; o único documento de procedimento de analytics existente é `playbooks/pop-analytics-retention-policy.md`)
+**Playbook Relacionado:** [`pb-analytics-preset-reports.md`](./pb-analytics-preset-reports.md)
+**Runbook Relacionado:** `runbooks/rb-zylos-observabilidade.md` (não há runbook dedicado de analytics; o documento de retenção é [`pop-analytics-retention-policy.md`](./pop-analytics-retention-policy.md))
 **Público:** A pessoa dona do zylos (que não programa) e o próprio agente zylos que executa o procedimento
 **Tempo Estimado:** 10-15 minutos
 
@@ -53,7 +53,7 @@ SINCE=$(( $(date +%s) - 7*86400 ))
 curl -s "http://127.0.0.1:3000/api/v1/analytics/summary?since=$SINCE&skills=pdf-extract&success=false"
 ```
 
-**Output esperado:** um JSON com `count`, taxa de sucesso, latência e custo do recorte, além de `meta.description` (por exemplo, `desde 2026-12-08 00:00 UTC · skills [pdf-extract] · ...`). Confira que a descrição é exatamente o recorte que você quer.
+**Output esperado:** um JSON com `count`, taxa de sucesso, latência e custo do recorte, além de `meta.description` (por exemplo, `desde 2026-12-08 00:00 UTC · skills [pdf-extract] ·...`). Confira que a descrição é exatamente o recorte que você quer.
 
 **Se falhar:** um filtro inválido (como `success=talvez` ou `dim.a'b=x`) devolve HTTP 400 com a mensagem do problema. Corrija o parâmetro e repita.
 
@@ -114,7 +114,7 @@ Validação pós-rollback: rode a consulta do Passo 2 e confira que `meta.descri
 
 ## Quando NÃO Usar Este POP
 
-- Configurar ou aplicar a política de retenção do analytics → use `playbooks/pop-analytics-retention-policy.md`.
+- Configurar ou aplicar a política de retenção do analytics → use [`pop-analytics-retention-policy.md`](./pop-analytics-retention-policy.md).
 - Depurar falha de execução com replay determinístico dos eventos → use o crate `crates/zylos-regressao` (casos herméticos), não filtros de analytics.
 - Ingerir eventos manualmente no banco (`POST /api/v1/analytics/events`) → isso é operação de escrita, fora do escopo deste POP de consulta.
 - Procedimento transversal a vários componentes (gateway, sandbox, cofre juntos) → escreva um SOP em `playbooks/sop-*.md` (não existe ainda um SOP para analytics).
@@ -138,4 +138,4 @@ Validação pós-rollback: rode a consulta do Passo 2 e confira que `meta.descri
 - `apps/zylos-gateway/src/analytics_api.rs` — tabela completa de rotas e parâmetros.
 - `crates/zylos-analytics/src/filter.rs` — semântica exata de cada campo do filtro.
 - `crates/zylos-analytics/src/reports.rs` — presets e formatos de saída.
-- `playbooks/pop-analytics-retention-policy.md` — o procedimento de retenção citado pelo código (`crates/zylos-analytics/src/retention.rs`).
+- [`pop-analytics-retention-policy.md`](./pop-analytics-retention-policy.md) — o procedimento de retenção citado pelo código (`crates/zylos-analytics/src/retention.rs`).

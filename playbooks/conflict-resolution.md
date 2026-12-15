@@ -1,6 +1,6 @@
 # Playbook: Estratégia de Resolução de Conflitos Multi-Agente
 
-**Versão:** 2.0
+**Versão:** 2.1
 **Data:** 2026-12-15
 **Próxima revisão obrigatória:** 2027-03-15
 **Gatilho:** Conflito entre respostas de bots, decisão com outputs divergentes ou aprovação pendente no laço do agente
@@ -15,7 +15,7 @@ Este playbook define **QUANDO** usar cada estratégia de resolução de conflito
 
 **Runbooks associados:**
 
-- `runbooks/resolver-conflictos.md` — operação do comparador de outputs e do painel adversarial (o par `.runbook.yaml` correspondente fica registrado no índice de `crates/zylos-documentos`).
+- [arquivo/operacao/runbooks/resolver-conflicts.md](../arquivo/operacao/runbooks/resolver-conflicts.md) — operação do comparador de outputs e do painel adversarial (o par `.runbook.yaml` correspondente fica registrado no índice de `crates/zylos-documentos`).
 
 **Componentes do código envolvidos:**
 
@@ -132,8 +132,11 @@ Esperado: confirmação da decisão; a execução continua ou é cancelada.
 
 ## 5. Referências Cruzadas
 
-- **Runbook:** `runbooks/resolver-conflictos.md` (execução técnica passo a passo).
-- **SOAR:** os fluxos de automação ficam em `crates/zylos-documentos` como pares `.md` ↔ `.runbook.yaml`; consulte o runbook.yaml associado a este playbook no índice.
-- **Playbook relacionado:** `playbooks/adversarial-audit.md`.
+- **Runbook:** [arquivo/operacao/runbooks/resolver-conflicts.md](../arquivo/operacao/runbooks/resolver-conflicts.md) (execução técnica passo a passo).
+- **SOAR:** os fluxos de automação ficam em [docs/soar/SOAR_ARCHITECTURE.md](../docs/soar/SOAR_ARCHITECTURE.md) e os runbooks executáveis em `docs/soar/runbooks/` (ex.: `docs/soar/runbooks/hitl-approval.runbook.yaml`); o par `.md` ↔ `.runbook.yaml` fica registrado no índice de `crates/zylos-documentos`.
+- **SOP/POP relacionado:** [playbooks/pop-approval-decide.md](pop-approval-decide.md) (como decidir uma aprovação) e [runbooks/rb-zylos-approval.md](../runbooks/rb-zylos-approval.md).
+- **Playbook relacionado:** [playbooks/adversarial-audit.md](adversarial-audit.md).
 - **Documentos do manifesto:** `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` e `AGENTS.md`.
 - **Última revisão:** 2026-12-15. **Próxima revisão obrigatória:** 2027-03-15 (ou imediatamente após qualquer SEV-1/SEV-2).
+
+Correção aplicada: o caminho inexistente `runbooks/resolver-conflictos.md` foi trocado pelo arquivo real `arquivo/operacao/runbooks/resolver-conflicts.md` (nas duas menções, agora com link relativo válido), além de ajustes menores de referências cruzadas para arquivos que existem.

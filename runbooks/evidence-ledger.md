@@ -1,6 +1,6 @@
 # Runbook: Evidence Ledger — livro de evidências à prova de violação
 
-**Versão:** 2.1
+**Versão:** 2.2
 **Data:** 2026-12-15
 **Gatilho:** consultar, verificar ou exportar evidências gravadas pelo zylos
 **Público-alvo:** a dona do zylos (uma pessoa que não programa) e o próprio agente zylos que executa o procedimento
@@ -23,7 +23,7 @@ O que o código faz hoje:
 
 No gateway, as rotas expostas são: `/evidence/entries`, `/evidence/entries/:id/prova`, `/evidence/chave`, `/evidence/stats`, `/evidence/exportar` e `/evidence/verificar`. Na CLI, existe o subcomando `Evidencias`. O banco é apontado pela variável `ZYLOS_EVIDENCIAS_DB`.
 
-**Não existe ainda:** não há rotação automática de chaves agendada, retenção por camadas (hot/warm/cold), export em CSV ou PDF, nem comando de CLI ou rota para conferir o JSONL exportado fora do gateway (a função `verificar_cadeia` existe no crate, mas só é usada dentro do código). Se precisar disso, o trabalho é no código, não por comando.
+**Não existe ainda:** não há arquivo de máquina `.runbook.yaml` deste runbook (o par `runbooks/evidence-ledger.runbook.yaml` não existe no repositório), não há rotação automática de chaves agendada, retenção por camadas, export em CSV ou PDF, nem comando de CLI ou rota para conferir o JSONL exportado fora do gateway (a função `verificar_cadeia` existe no crate, mas só é usada dentro do código). Se precisar disso, o trabalho é no código, não por comando.
 
 ---
 
@@ -103,7 +103,7 @@ Comando:
 curl http://127.0.0.1:3000/evidence/stats
 ```
 
-Entrada: nenhuma. Saída esperada: um JSON com `total`, a última `sequencia`, o `entry_hash` da última entrada e a `merkle_root` atual. Se der erro de conexão, o gateway não está de pé — veja `zylos status` ou suba pelo daemon antes de continuar.
+Entrada: nenhuma. Saída esperada: um JSON com `total`, a última `sequencia`, o `entry_hash` da última entrada e a `merkle_root` atual. Se der erro de conexão, o gateway não está de pé — suba pelo daemon (`zylos-daemon`) antes de continuar.
 
 **Portão de decisão:** se os números não fazem sentido (por exemplo, `total` menor que ontem), NÃO siga para os passos seguintes como se nada tivesse acontecido; vá direto ao Passo 4.
 
@@ -141,7 +141,7 @@ curl http://127.0.0.1:3000/evidence/exportar --output evidencias.jsonl
 
 Entrada: nenhuma. Saída esperada: um arquivo `evidencias.jsonl` com uma entrada por linha.
 
-**Importante:** a verificação real das assinaturas e da cadeia acontece **dentro do gateway**, pela rota `GET /evidence/verificar` (Passo 3). O arquivo `evidencias.jsonl` é só a cópia exportada: **não existe ainda** comando de CLI ou rota que conferia esse arquivo por fora. O que você pode rodar localmente são os testes do crate, que testam o código, não o seu arquivo:
+**Importante:** a verificação real das assinaturas e da cadeia acontece **dentro do gateway**, pela rota `GET /evidence/verificar` (Passo 3). O arquivo `evidencias.jsonl` é só a cópia exportada: **não existe ainda** comando de CLI ou rota que confira esse arquivo por fora. O que você pode rodar localmente são os testes do crate, que testam o código, não o seu arquivo:
 
 ```
 cargo test -p zylos-evidence-ledger
@@ -175,32 +175,13 @@ Entrada: nenhuma. Saída esperada: a ajuda com as subopções. Use as que a ajud
 - Guarde, em pasta diferente do banco: o JSONL exportado, a cabeça assinada e a chave pública. É esse trio que dá o máximo de prova possível hoje se o banco se perder ou for adulterado; a conferência em si, porém, roda dentro do gateway.
 - Exportar após qualquer evento importante (execução que deu errado, mudança de chave, decisão de aprovação).
 
-### Arquivo de máquina (`runbooks/evidence-ledger.runbook.yaml`)
+### Arquivo de máquina
 
-```yaml
-name: evidence-ledger
-version: "2.1"
-description: Verificar e exportar o livro de evidências do zylos
-trigger: manual
-steps:
-  - id: stats
-    action: curl http://127.0.0.1:3000/evidence/stats
-    input: nenhum
-    output: totais do livro
-  - id: verificar
-    action: curl http://127.0.0.1:3000/evidence/verificar
-    depends_on: [stats]
-    input: nenhum
-    output: resultados de verificação
-  - id: exportar
-    action: curl http://127.0.0.1:3000/evidence/exportar --output evidencias.jsonl
-    depends_on: [verificar]
-    input: nenhum
-    output: arquivo JSONL
-gates:
-  - after: verificar
-    criteria: todas as verificações ok; senão, parar e restaurar cópia
-```
+**Não existe ainda** o arquivo `.runbook.yaml` deste runbook no repositório (não há `runbooks/evidence-ledger.runbook.yaml`). O roteiro equivalente, para quando ele for criado seguindo `crates/zylos-documentos/src/runbook.rs`, é:
+
+1. `curl http://127.0.0.1:3000/evidence/stats` — entrada: nenhuma; saída: totais do livro.
+2. `curl http://127.0.0.1:3000/evidence/verificar` — entrada: nenhuma; saída: resultados de verificação. Portão: só seguir se tudo estiver verde; senão, restaurar de cópia.
+3. `curl http://127.0.0.1:3000/evidence/exportar --output evidencias.jsonl` — entrada: nenhuma; saída: arquivo JSONL.
 
 ---
 
@@ -210,8 +191,8 @@ gates:
 - Migrações do esquema: `crates/zylos-migracoes` (padrão de `PRAGMA user_version`).
 - Formato de verificação: `docs/formatos/evidencias-verificacao.md`.
 - Índice do projeto: `docs/INDICE.md` (atualize com `cargo xtask indice` e confira com `cargo xtask links`).
-- Documento pai do assunto: `runbooks/evidence-ledger.md` (este arquivo).
+- POP de consulta de evidências: [playbooks/pop-evidencias-verificacao-independente.md](../playbooks/pop-evidencias-verificacao-independente.md).
+- POP de verificação independente: [playbooks/pop-evidencias-verificacao-independente.md](../playbooks/pop-evidencias-verificacao-independente.md).
+- Playbook pai do assunto: [playbooks/evidence-chain-of-custody.md](../playbooks/evidence-chain-of-custody.md).
+- Workflow SOAR relacionado: [arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml](../arquivo/operacao/docs/soar/runbooks/forensic-evidence-collection.runbook.yaml).
 - Script de migração/restauração de bancos: `migrate-production.sh` (script do repositório).
-
-**Playbook pai:** não existe um playbook específico para evidências no repositório — não existe ainda.
-**Workflow SOAR correspondente:** não existe ainda.

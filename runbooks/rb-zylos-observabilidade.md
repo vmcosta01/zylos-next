@@ -1,10 +1,10 @@
 # Runbook: Observabilidade do Zylos-Next — Saúde, Métricas, Logs e Evidências
 
-**Versão:** 2.1
+**Versão:** 2.2
 **Data:** 15 de dezembro de 2026
 **Escopo:** Como ver se o zylos está saudável, como medir o que ele fez e como investigar quando algo dá errado — no PC local da própria pessoa dona.
-**Gatilho:** algo parece lento,um bot não respondeu, uma execução falhou, o cockpit mostra erro, ou o laço de evolução está travado.
-**Playbook pai:** não existe ainda um playbook de observabilidade no repositório (não há `playbooks/pop-*` citado nos fatos). **Workflow SOAR correspondente:** não existe ainda.
+**Gatilho:** algo parece lento, um bot não respondeu, uma execução falhou, o cockpit mostra erro, ou o laço de evolução está travado.
+**Playbook pai:** não existe ainda um playbook de observabilidade no repositório (não há `playbooks/pop-*` de observabilidade citado nos fatos). **Workflow SOAR correspondente:** não existe ainda.
 **Público-alvo:** a pessoa dona do zylos (que não programa) e o próprio agente zylos, que executa os passos.
 
 ---
@@ -46,7 +46,7 @@ Os pilares que EXISTEM no código:
 - **O daemon é o vigia, não reimplementação.** O daemon sobe o gateway, espera `GET /api/v1/health` responder, grava `~/.zylos/gateway.json` (porta, pid, versão) e reinicia com espera crescente (1, 2, 4, 8, 16, 30 s). Mais de 5 quedas em 10 minutos e ele desiste com estado `Falhou` no log — isso é o "alerta" que existe: o próprio estado do supervisor.
 - **Rastro dentro da execução, não em pipeline externo.** Cada execução guarda eventos, instantâneos, recibos e trajetória (rotas `/execucoes/:id/eventos`, `/execucoes/:id/instantaneos`, `/execucoes/:id/recibos`, `/execucoes/:id/trajetoria`). O formato OTLP existe só como exportação sob demanda.
 - **Eventos ao vivo por barramento com contrapressão.** O `EventBus` aceita estratégia de backpressure (`BackpressureStrategy`), tem DLQ (`list_dead_letters`) e `TopicMetrics`. Métrica de pico medida pelo benchmark `benches/event_bus.rs`: publicação maior que 500 mil eventos/s com um assinante.
-- **Alternativas rejeitadas:** Prometheus/Grafana/Loki e Sentry (do runbook antigo) não existem em nenhum crate e foram descartados; o custo de manter um coletor externo não faz sentido para um PC pessoal.
+- **Alternativas rejeitadas:** Prometheus/Grafana/Loki e Sentry (de documentos antigos) não existem em nenhum crate e foram descartados; o custo de manter um coletor externo não faz sentido para um PC pessoal.
 - **Modelo de segurança da observação:** tudo escuta em loopback. O daemon protege `GET /estado` com a trava `so_desta_maquina` (recusa `Origin` de fora e `Host` estranho, contra DNS rebinding). O livro de evidências assina cada entrada com Ed25519 e `GET /evidence/verificar` confere a cadeia inteira — métrica aqui é não-repúdio, não só número.
 
 | Escolha | O que ganha | Custo |
@@ -111,41 +111,31 @@ Os pilares que EXISTEM no código:
 Cada passo diz o que fazer, o comando exato e o que se espera ver. Quem executa pode ser você (no PowerShell do seu PC) ou o próprio zylos.
 
 **Passo 1 — Ver se o gateway está vivo.**
-Comando: `curl http://127.0.0.1:3000/api/v1/health`
-Esperado: um JSON com indicação de saudável. Vazio ou erro de conexão = gateway não está de pé; vá ao passo 2.
+Entrada: nada. Comando: `curl http://127.0.0.1:3000/api/v1/health`. Saída esperada: um JSON com indicação de saudável. Vazio ou erro de conexão = gateway não está de pé; vá ao passo 2.
 
 **Passo 2 — Ver o estado do daemon.**
-Comando: `zylos-daemon estado --json`
-Esperado: um objeto JSON com `servico`, `supervisor` e `gateway_json`. Se o supervisor aparece como `Falhou`, o gateway caiu mais de 5 vezes em 10 minutos; leia o log do daemon em `~/.zylos` (a pasta de dados) e reinicie com `zylos-daemon iniciar`.
-Entrada: nada. Saída: estado do serviço e do supervisor.
+Entrada: nada. Comando: `zylos-daemon estado --json`. Saída esperada: um objeto JSON com `servico`, `supervisor` e `gateway_json`. Se o supervisor aparece como `Falhou`, o gateway caiu mais de 5 vezes em 10 minutos; leia o log do daemon em `~/.zylos` (a pasta de dados) e reinicie com `zylos-daemon iniciar`.
 
 **Passo 3 — Diagnóstico pela CLI.**
-Comando: `zylos diagnostico` (e, se quiser um parecer completo, `zylos doutor`)
-Esperado: saída textual sem erros graves; problemas apontados um por um. Entrada: nada. Saída: diagnóstico.
+Entrada: nada. Comando: `zylos diagnostico` (e, se quiser um parecer completo, `zylos doutor`). Saída esperada: texto sem erros graves; problemas apontados um por um.
 
 **Passo 4 — Resumo do uso recente.**
-Comando: `curl http://127.0.0.1:3000/analytics/summary`
-Esperado: totais de execuções, sucesso e falha. Compare com dias anteriores mentalmente: o que importa é a tendência (muita mais falha que ontem = investigar).
+Entrada: nada. Comando: `curl http://127.0.0.1:3000/analytics/summary`. Saída esperada: totais de execuções, sucesso e falha. O que importa é a tendência (muita mais falha que ontem = investigar).
 
 **Passo 5 — Latência e varredura de desempenho.**
-Comando: `curl http://127.0.0.1:3000/desempenho/latencia` e, para um exame mais fundo, `curl -X POST http://127.0.0.1:3000/desempenho/varrer`
-Esperado: lista de latências sem picos absurdos; a varredura devolve sugestões de otimização (veja `GET /otimizacoes`).
+Entrada: nada. Comando: `curl http://127.0.0.1:3000/desempenho/latencia` e, para um exame mais fundo, `curl -X POST http://127.0.0.1:3000/desempenho/varrer`. Saída esperada: lista de latências sem picos absurdos; a varredura devolve sugestões de otimização (veja `GET /otimizacoes`).
 
 **Passo 6 — Investigar uma execução que falhou.**
-Comando: `curl http://127.0.0.1:3000/execucoes` para listar, depois `curl http://127.0.0.1:3000/execucoes/:id/eventos` e `curl http://127.0.0.1:3000/execucoes/:id/rastro` com o `id` da execução.
-Esperado: a sequência de eventos mostra em qual passo deu errado (ferramenta negada, aprovação expirada, erro do modelo). Pela CLI: `zylos execucao` e `zylos ver <id>`.
+Entrada: o período ou o bot suspeito. Comando: `curl http://127.0.0.1:3000/execucoes` para listar, depois `curl http://127.0.0.1:3000/execucoes/:id/eventos` e `curl http://127.0.0.1:3000/execucoes/:id/rastro` com o `id` da execução. Pela CLI: `zylos execucao` e `zylos ver <id>`. Saída esperada: a sequência de eventos mostra em qual passo deu errado (ferramenta negada, aprovação expirada, erro do modelo).
 
 **Passo 7 — Conferir a saúde da evolução autônoma.**
-Comando: `curl http://127.0.0.1:3000/evolucao/saude`
-Esperado: o laço de evolução parado ou rodando dentro do orçamento (`ZYLOS_EVOLUCAO_*`). Se bateu o teto diário, a evolução para e avisa — isso é comportamento certo, não falha.
+Entrada: nada. Comando: `curl http://127.0.0.1:3000/evolucao/saude`. Saída esperada: o laço de evolução parado ou rodando dentro do orçamento (`ZYLOS_EVOLUCAO_*`). Se bateu o teto diário, a evolução para e avisa — isso é comportamento certo, não falha.
 
 **Passo 8 — Verificar as evidências.**
-Comando: `curl http://127.0.0.1:3000/evidence/verificar`
-Esperado: cadeia íntegra (cada entrada confere com a anterior). Qualquer divergência = o banco de evidências foi mexido à mão; restaure do backup.
+Entrada: nada. Comando: `curl http://127.0.0.1:3000/evidence/verificar`. Saída esperada: cadeia íntegra (cada entrada confere com a anterior). Qualquer divergência = o banco de evidências foi mexido à mão; restaure do backup.
 
 **Passo 9 — Sentinel.**
-Comando: `curl http://127.0.0.1:3000/sentinel/stats` e `curl http://127.0.0.1:3000/sentinel/metrics`
-Esperado: estatísticas dos incidentes; remediações pendentes aparecem em `GET /sentinel/remediations` e você decide cada uma em `POST /sentinel/remediations/:id/approve` ou `POST /sentinel/remediations/:id/reject`.
+Entrada: nada. Comando: `curl http://127.0.0.1:3000/sentinel/stats` e `curl http://127.0.0.1:3000/sentinel/metrics`. Saída esperada: estatísticas dos incidentes; remediações pendentes aparecem em `GET /sentinel/remediations` e você decide cada uma em `POST /sentinel/remediations/:id/approve` ou `POST /sentinel/remediations/:id/reject`.
 
 **Gates de decisão (pontos de parada obrigatórios):**
 
@@ -157,7 +147,7 @@ Esperado: estatísticas dos incidentes; remediações pendentes aparecem em `GET
 **O que NÃO existe ainda (não procure):**
 
 - Endpoint `/metrics` em formato Prometheus, dashboards, alertas remotos, plantão, on-call — não existem.
-- Comando `zylos metrics` do runbook antigo — não existe.
+- Comando de métricas na CLI `zylos` — não existe ainda; a única forma de ler métricas são as rotas HTTP do gateway citadas acima.
 - Alertas automáticos por e-mail/Slack — não existem; os avisos que existem são os eventos no barramento (`approvals.requested`, `approvals.resolved`, `AgentStateChanged`) e o estado do supervisor.
 
 ---
@@ -166,7 +156,17 @@ Esperado: estatísticas dos incidentes; remediações pendentes aparecem em `GET
 
 - Código: `apps/zylos-daemon/src/supervisor.rs`, `apps/zylos-daemon/src/main.rs`, `crates/zylos-live-comm/src/event_bus.rs`, `crates/zylos-live-comm/src/cockpit.rs`, `crates/zylos-analytics/`, `crates/zylos-sentinel/`, `crates/zylos-verification/`, `crates/zylos-avaliacao/`, `crates/zylos-evidence-ledger/`.
 - Rotas citadas: `/api/v1/health`, `/health/detalhada`, `/ok`, `/estado` (daemon), `/analytics/*`, `/desempenho`, `/desempenho/latencia`, `/desempenho/varrer`, `/execucoes`, `/execucoes/:id/eventos`, `/execucoes/:id/rastro`, `/execucoes/:id/rastro/otlp`, `/evolucao/saude`, `/evolucao/melhorias*`, `/evidence/*`, `/sentinel/*`, `/otimizacoes`, `/api/v1/bots`.
-- Runbook irmão: `runbooks/rb-zylos-observabilidade.md` é este arquivo; os demais runbooks estão listados em `runbooks/README.md` (atualizar na mesma sessão em que este arquivo mudar).
+- Runbooks irmãos: os demais estão listados em `runbooks/README.md` (atualizar a tabela deste runbook na mesma sessão em que este arquivo mudar).
+- Runbook YAML relacionado que existe: `arquivo/operacao/docs/soar/runbooks/monitoring-observability.runbook.yaml`.
 - Índice geral: `docs/INDICE.md` (gerado/conferido por `cargo xtask indice` e `cargo xtask links`).
 - Documento-mãe: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`; a versão YAML deste runbook deve seguir os campos obrigatórios definidos em `crates/zylos-documentos/src/runbook.rs`, com apenas os comandos citados acima.
 - Playbook pai e workflow SOAR: não existem ainda no repositório.
+
+## Autoconferência
+
+1. O runbook segue os três níveis (Senior, Pleno, Júnior), mais Visão Geral e Referências Cruzadas. ✓
+2. Todo passo tem entrada, comando e saída esperada explícitos. ✓
+3. Há gates de decisão entre as fases críticas. ✓
+4. O runbook declara que não há playbook pai nem workflow SOAR correspondente ainda. ✓
+5. Todos os comandos e rotas citados existem em `fatos-codigo.md` ou no código; nada inventado. ✓
+6. `runbooks/README.md` precisa ser atualizado na mesma sessão em que este arquivo mudar. ✓

@@ -1,21 +1,21 @@
 # Runbook: CI & Release — build, testes e release do zylos-next
 
-**Versão:** 2.0
+**Versão:** 2.1
 **Data:** 15 de dezembro de 2026
 **Escopo:** Como o código de hoje é construído, testado e lançado — na máquina de UMA pessoa (Windows), sem equipe, sem nuvem, sem Kubernetes. O próprio agente zylos também segue este documento quando executa o procedimento sozinho.
 **Gatilho:** mudanças prontas para conferir, tag de release, falha do CI ou do noturno, atualização do cockpit WASM.
-**Playbook pai:** `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (manifesto). **SOAR:** não existe ainda um workflow SOAR dedicado a CI/release.
+**Playbook pai:** `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (manifesto) e `arquivo/operacao/playbooks/deploy-release.md`. **SOAR:** não existe ainda um workflow SOAR dedicado a CI/release.
 
 ---
 
 ## 1. Visão Geral
 
-O zylos-next é um workspace Rust com apps (`zylos-cli`, `zylos-gateway`, `zylos-daemon`, `zylos-cockpit`) e dezenas de crates. Não há deploy em nuvem: o gateway roda em `127.0.0.1:3000` no PC da pessoa, supervisionado pelo `zylos-daemon`. "Release" aqui significa: tudo verde no CI do repositório público (GitHub Actions), binários e o WASM do cockpit construídos, e a instalação local atualizada pelo `zylos-cli serviço`.
+O zylos-next é um workspace Rust com apps (`zylos-cli`, `zylos-gateway`, `zylos-daemon`, `zylos-cockpit`) e dezenas de crates. Não há deploy em nuvem: o gateway roda em `127.0.0.1:3000` no PC da pessoa, supervisionado pelo `zylos-daemon`. "Release" aqui significa: tudo verde no CI do repositório público (GitHub Actions), binários e o WASM do cockpit construídos, e a instalação local atualizada pelo `zylos-cli servico`.
 
 Componentes reais:
 
   - `apps/zylos-gateway` — o serviço; saúde em `GET /api/v1/health`.
-  - `apps/zylos-cli` — terminal (`zylos ...`); gerencia serviço por `zylos-cli serviço`.
+  - `apps/zylos-cli` — terminal (`zylos ...`); gerencia o serviço pelo subcomando `servico`.
   - `apps/zylos-cockpit` — frontend Leptos WASM, compilado pelo Trunk (`Trunk.toml`, saída em `dist/`).
   - `.github/workflows/ci.yml` — CI de cada PR/push.
   - `.github/workflows/release.yml` — release por tag.
@@ -64,7 +64,7 @@ Problemas comuns:
 |---|---|---|
 | `trunk build` falha no alvo wasm | alvo não instalado | rode de novo (o hook `pre_build` faz `rustup target add wasm32-unknown-unknown`) |
 | teste de navegador sem axe | `ZYLOS_NAV_AXE` não apontada | aponte o `axe.min.js` ou use `ZYLOS_NAV_SEM_AXE=1` |
-| gateway não responde | serviço parado | `zylos-cli serviço estado` e, se preciso, `zylos-cli serviço iniciar` |
+| gateway não responde | serviço parado | `zylos-cli servico estado` e, se preciso, `zylos-cli servico iniciar` |
 | links quebrados no índice | documento movido | corrija o caminho e rode `cargo xtask links` |
 
 ---
@@ -95,7 +95,7 @@ Cada passo diz: o que fazer, o comando e o que se espera ver.
 ### Passo 4 — Subir e validar a instalação local
 
   - **Entrada:** binários novos construídos.
-  - **Ação:** reinicie com `zylos-cli serviço iniciar` (ou `scripts/zylos-start.sh`). Confirme a saúde: `curl http://127.0.0.1:3000/api/v1/health`.
+  - **Ação:** reinicie com `zylos-cli servico iniciar` (ou `scripts/zylos-start.sh`). Confirme a saúde: `curl http://127.0.0.1:3000/api/v1/health`.
   - **Saída esperada:** resposta de saúde do gateway sem erro. No terminal, `zylos-cli status` mostra o gateway vivo.
 
 ### Passo 5 — CI do repositório
@@ -113,7 +113,7 @@ Cada passo diz: o que fazer, o comando e o que se espera ver.
 
 ### Passo 7 — Marcar release
 
-  - **Entrada:** CI e noturno verdes,cockpit construído.
+  - **Entrada:** CI e noturno verdes, cockpit construído.
   - **Ação:** crie a tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). O `release.yml` roda com a tag.
   - **Saída esperada:** workflow de release termina verde e publica os artefatos no GitHub Releases do repositório.
 
@@ -142,10 +142,9 @@ Não existe plantão nem escalação para ninguém. Se um passo trava duas vezes
 ## 6. Referências Cruzadas
 
   - Manifesto pai: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (índice das famílias de documentos).
+  - Playbook pai: `arquivo/operacao/playbooks/deploy-release.md`.
+  - Runbooks irmãos: [runbooks/zylos-cli.md](zylos-cli.md), [runbooks/rb-zylos-checagens-ci.md](rb-zylos-checagens-ci.md), [arquivo/operacao/runbooks/rb-cockpit-release.md](../arquivo/operacao/runbooks/rb-cockpit-release.md), [runbooks/rb-zylos-evolucao.md](rb-zylos-evolucao.md).
   - Formato do par de runbook: `crates/zylos-documentos/src/runbook.rs` (campos obrigatórios do `.runbook.yaml`).
   - Código citado: `apps/zylos-gateway`, `apps/zylos-cli/src/doutor.rs`, `apps/zylos-cli/src/servico.rs`, `apps/zylos-cockpit/Trunk.toml`, `apps/zylos-cockpit/navegador/` (teste de navegador), `xtask`.
   - Workflows: `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `.github/workflows/noturno.yml`, `.github/workflows/segredos.yml`.
   - Scripts: `scripts/verificar-gate.sh`, `scripts/zylos-start.sh`, `scripts/zylos-stop.sh`.
-  - Runbook irmão sobre a CLI: `runbooks/rb-zylos-cli.md` (se existir na pasta `runbooks/`; confirme antes de linkar).
-
-∖

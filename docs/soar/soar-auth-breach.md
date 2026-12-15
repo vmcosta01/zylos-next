@@ -79,7 +79,7 @@ Não existe ainda (não invente comando):
 - Esperado: gateway respondendo e sem alarmes novos.
 2. Registre um caso de regressão se a falha veio do próprio código, para a falha virar teste hermético (crate `crates/zylos-regressao`).
 3. Se o zylos estiver em nível de autonomia que permite, peça a ele mesmo que proponha a correção documental (`POST /manifesto/sugerir`) e confira a deriva com `GET /manifesto/deriva`.
-4. Atualize este documento e o runbook com o que aprendeu. Toda mudança de documento entra no índice com `cargo xtask indice` e passa pela checagem de links com `cargo xtask links`.
+4. Atualize este documento com o que aprendeu. Toda mudança de documento entra no índice com `cargo xtask indice` e passa pela checagem de links com `cargo xtask links`. Para detalhes de operação da autenticação, veja `runbooks/rb-zylos-auth.md`; o formato de runbook executável é definido em `docs/soar/runbook-schema.yaml`.
 
 ## Verificação
 
@@ -98,10 +98,11 @@ Não existe ainda (não invente comando):
 - `crates/zylos-evidence-ledger` — livro de evidências assinado com raiz de Merkle.
 - `crates/zylos-sentinel` — scanner de saúde e métricas (`GET /sentinel/metrics`).
 - `crates/zylos-auth/src/crdt_persistence.rs` — versões e snapshots dos documentos colaborativos.
-- `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` — reinício do gateway para aplicaro segredo novo.
+- `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` — reinício do gateway para aplicar o segredo novo.
 
 ## Referências
 
 - `crates/zylos-auth` (claims, tokens, revogação, middleware).
 - Rotas do gateway: `/auth/login`, `/auth/logout`, `/auth/refresh`, `/tokens`, `/tokens/:id`, `/auditoria`, `/evidence/*`, `/crdt/*`, `/sentinel/metrics`.
-- O runbook executável correspondente (`docs/soar/soar-auth-breach.runbook.yaml`) não existe ainda.
+- `runbooks/rb-zylos-auth.md` — operação corrente da autenticação no zylos.
+- `docs/soar/runbook-schema.yaml` — formato dos runbooks executáveis do SOAR.

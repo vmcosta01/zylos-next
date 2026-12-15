@@ -1,6 +1,6 @@
 # POP — Decidir um pedido de aprovação (Procedimento Operacional Padrão)
 
-**Versão:** 1.2
+**Versão:** 1.3
 **Data:** 2026-12-15
 **Playbook Relacionado:** [`pb-approval-gate-setup.md`](./pb-approval-gate-setup.md)
 **Runbook Relacionado:** `runbooks/rb-zylos-aprovacao-unica.md`
@@ -9,7 +9,7 @@
 
 ## Objetivo
 
-Padroniza a decisão de um pedido de aprovação pendente (HITL) no zylos: a pessoa confere o que o agente quer fazer, escolhe uma das decisões válidas (`allow_once`, `allow_session`, `allow_always`, `refuse`) e registra a decisão pela UI do cockpit ou pela rota do gateway em `http://127.0.0.1:3000`.
+Padroniza a decisão de um pedido de aprovação pendente (HITL) no zylos: a pessoa confere o que o agente quer fazer, escolhe uma das decisões válidas (`allow_once`, `allow_session`, `allow_always`, `refuse`) e registra a decisão pela UI do cockpit ou por uma das rotas de decidir do gateway em `http://127.0.0.1:3000`.
 
 ## Pré-Condições
 
@@ -48,14 +48,15 @@ curl -s http://127.0.0.1:3000/aprovacoes/{id}
 **Se falhar:** na dúvida entre `allow_once` e `allow_always`, escolha `allow_once` — dá para promover depois.
 
 ### Passo 4: Registrar a decisão (1 minuto)
-Via cockpit: clique no botão correspondente no card de approval e confirme que o card passa para o estado final.
-Via rota (esta é a única rota de decidir, com o prefixo `/api/v1/`):
+Via cockpit: clique no botão correspondente no card de approval e confirme que o card passa para o estado final. Para `allow_session`, esta é a via recomendada: o cockpit sabe a sessão em que a aprovação vale.
+Via rota — o gateway tem duas rotas de decidir, uma com o prefixo `/api/v1/` e outra sem:
 ```bash
 curl -X POST http://127.0.0.1:3000/api/v1/aprovacoes/{id}/decidir \
 -H "Content-Type: application/json" \
 -d '{"decisao": "aprovar", "lembrar": "nunca"}'
 ```
-**Output esperado:** `200` com o pedido devolvido no estado final. Mapeamento: `allow_once` = `"lembrar":"nunca"`; `allow_always` = `"lembrar":"bot"` (ou `"sempre"` para todos os bots); `refuse` = `"decisao":"negar"`.
+(A rota equivalente sem o prefixo é `POST /aprovacoes/{id}/decidir`; use uma das duas.)
+**Output esperado:** `200` com o pedido devolvido no estado final. Mapeamento documentado: `allow_once` = `"lembrar":"nunca"`; `allow_always` = `"lembrar":"bot"` (ou `"sempre"` para todos os bots); `refuse` = `"decisao":"negar"`. Para `allow_session` não existe ainda um mapeamento documentado nos campos dessa rota: use o botão do cockpit para essa decisão.
 **Se falhar:** `410` = pedido expirado (o `ao_expirar` do bot já agiu); `409` = já decidido, confira com o `GET` do passo 1; `403`/`503` = sem permissão para decidir de onde a chamada veio; se a categoria exige assinatura local, assine pela CLI (`zylos aprovacoes assinar`) em vez do curl.
 
 ### Passo 5: Confirmar o efeito (1 minuto)

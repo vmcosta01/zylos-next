@@ -37,7 +37,7 @@ em `GET /api/v1/contrato`. Isso deixa o crate utilizável pelo cockpit em WASM.
 - **Dois portões de segurança:**
 1. Mudar uma regra de `zylos-provado` sem mudar a especificação deixa a prova vermelha.
 2. Afrouxar a especificação aparece no diff de `provas/` — o portão "a garantia não
- piora".
+piora".
 - **Trade-off aceito:** cada função usa uma comparação por `if` (sem `||` encadeado),
 porque atalhos de 3 ou mais termos deixam a análise sem conclusão. O código fica um
 pouco mais longo; a prova fica possível.
@@ -53,6 +53,7 @@ pouco mais longo; a prova fica possível.
 - `crates/zylos-contrato/src/lib.rs` — vocabulário compartilhado gateway ↔ cockpit
 - `crates/zylos-prs/` — usa `classe_da_mudanca` via `zylos_prs::eco`
 - `crates/zylos-documentos/src/runbook.rs` — formato do arquivo `.runbook.yaml`
+- `runbooks/README.md` — índice central dos runbooks (tabela e métricas)
 - `.github/workflows/noturno.yml` — job noturno `anneal` (Linux) que confere as provas
 - `xtask` — tarefas `provas`, `indice` e `links` usadas neste runbook
 
@@ -70,9 +71,8 @@ pouco mais longo; a prova fica possível.
 - [ ] `cargo test -p zylos-contrato` passa (contrato de rotas e risco).
 - [ ] `cargo xtask provas` roda sem erro (conferência local das provas).
 - [ ] `cargo xtask indice` e `cargo xtask links` passam depois de qualquer documento novo.
+- [ ] `runbooks/README.md` foi atualizado na mesma sessão (entrada na tabela e métricas).
 - [ ] Nenhuma dependência nova entrou em `crates/zylos-provado/Cargo.toml`.
-- [ ] O arquivo `.runbook.yaml` deste runbook valida no formato de
-`crates/zylos-documentos/src/runbook.rs`.
 
 ### Problemas comuns
 
@@ -85,15 +85,17 @@ pouco mais longo; a prova fica possível.
 
 ### Arquivo `.runbook.yaml` correspondente
 
-Crie junto com este runbook o arquivo `runbooks/rb-zylos-provado.runbook.yaml`, no
-formato de `crates/zylos-documentos/src/runbook.rs` (campos obrigatórios: nome, título,
+O arquivo `.runbook.yaml` correspondente a este runbook **não existe ainda** no
+repositório. Quando for criado, siga exatamente o formato de
+`crates/zylos-documentos/src/runbook.rs` (campos obrigatórios: nome, título,
 descrição, caminho do documento `.md`, componentes com os caminhos do código, e os
 passos com comando e resultado esperado). Os comandos são exatamente os do Nível
 Júnior: `cargo test -p zylos-provado`, `cargo test -p zylos-contrato`,
 `cargo xtask provas`, `cargo xtask indice`, `cargo xtask links` e as chamadas
 `GET /api/v1/health` e `GET /api/v1/contrato` no gateway local. Se ao validar o campo
 exigido não existir no formato atual do `runbook.rs`, siga o formato atual e não invente
-campo.
+campo. Depois de criar o arquivo, rode `cargo xtask indice` e `cargo xtask links`
+(Passo 8) para que ele entre no índice e os links sejam checados.
 
 ## Nível Júnior
 
@@ -120,7 +122,7 @@ usa outra porta (via `ZYLOS_LISTEN`), troque o número no comando.
 - Entrada: Passo 2 verde.
 - Ação: `cargo test -p zylos-contrato`
 - Saída esperada: testes `risco_por_categoria` e
- `rotas_do_gateway_ficam_sob_o_prefixo` verdes. Estes testes garantem que rota e risco
+`rotas_do_gateway_ficam_sob_o_prefixo` verdes. Estes testes garantem que rota e risco
 batem entre gateway e cockpit.
 
 ### Passo 4 — Conferir as provas localmente
@@ -163,21 +165,37 @@ níveis, limites). Isso confirma que o cockpit está lendo o mesmo contrato.
 
 ### Passo 8 — Atualizar o índice
 
-- Entrada: este runbook e o seu `.runbook.yaml` criados.
+- Entrada: este runbook criado na pasta `runbooks/`.
 - Ação: `cargo xtask indice` e depois `cargo xtask links`
 - Saída esperada: os dois comandos terminam sem erro; o documento entra em
 `docs/INDICE.md` e todos os links passam.
+
+### Passo 9 — Atualizar o índice central dos runbooks
+
+- Entrada: Passo 8 terminou sem erro.
+- Ação: abra `runbooks/README.md` e, na mesma sessão:
+1. Acrescente a entrada deste runbook na tabela apropriada (seção de Crate-App,
+apontando para `runbooks/rb-zylos-provado.md`).
+2. Atualize a tabela de métricas (total de runbooks, crates documentados, testes
+cobertos — aqui: os testes de `zylos-provado` e `zylos-contrato`).
+3. Se o componente ainda não tem cobertura completa, anote na seção de lacunas (gaps).
+- Saída esperada: `runbooks/README.md` mostra a nova entrada e as métricas novas.
+- Gate: rode de novo `cargo xtask links` para confirmar que nenhum link quebrou com a
+edição do README.
 
 ## Autorrevisão
 
 1. O runbook segue os três níveis (Senior, Pleno, Júnior), mais Visão Geral,
 Componentes e Referências Cruzadas.
 2. Todo passo tem entrada e saída explícitas.
-3. Há gate de decisão no Passo 4 (prova vermelha vai direto ao Passo 6).
+3. Há gate de decisão no Passo 4 (prova vermelha vai direto ao Passo 6) e no Passo 9
+(reverificar links depois de editar o README).
 4. O runbook aponta o playbook pai e o workflow SOAR correspondente: não existe ainda
 no repositório.
 5. Os comandos citados existem no código ou nos fatos; nada foi inventado.
-6. O índice é atualizado no Passo 8, na mesma sessão em que o documento é criado.
+6. O índice de documentos é atualizado no Passo 8 (`cargo xtask indice`) e o índice
+central dos runbooks (`runbooks/README.md`) no Passo 9, ambos na mesma sessão em que
+o documento é criado.
 
 ## Referências Cruzadas
 
@@ -186,6 +204,7 @@ no repositório.
 - Contrato compartilhado: `crates/zylos-contrato/src/lib.rs`
 - Índice de documentos: `docs/INDICE.md` (atualize com `cargo xtask indice`; os links
 são checados por `cargo xtask links`, também rodado por `cargo test -p xtask`)
+- Índice central dos runbooks: `runbooks/README.md` (Passo 9)
 - Manifesto de documentos: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
 - Formato do `.runbook.yaml`: `crates/zylos-documentos/src/runbook.rs`
 - Automação noturna: `.github/workflows/noturno.yml`

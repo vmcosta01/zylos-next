@@ -1,80 +1,127 @@
 ---
 metadata:
   name: mobile-mcp
-  version: "1.0"
-  trigger: "mobile_device_connected OR mcp_sync_failed"
-  audience: ["dev_pleno", "dev_senior"]
-  estimated_duration_minutes: 15
-  tags: ["mobile", "mcp", "sync", "multi-device"]
-  related_playbooks:
-    - "../playbooks/incident-response.md"
-  playbook_ref: "../../playbooks/deploy-release.md"
-  runbook_refs:
-    - "../../runbooks/zylos-mobile.md"
+  version: "2.1"
+  trigger: "manual"
+
+# Runbook: servidor MCP móvel (zylos-mobile)
+#
+# Visão Geral: o crate `crates/zylos-mobile` é o servidor MCP para o app Android.
+# Fala JSON-RPC 2.0 (`initialize`, `ping`, `tools/list`, `tools/call`, recursos e
+# prompts), faz streaming por SSE com o EventBus de `crates/zylos-live-comm`, guarda
+# anexos temporários (`AttachmentStore` com TTL) e limita por cliente com
+# `RateLimiter`. A autenticação (`AuthConfig`) lê `ZYLOS_MCP_API_KEY` e
+# `ZYLOS_AUTH_SECRET`. Este runbook é executado pela própria pessoa dona do sistema
+# ou pelo agente zylos; cada passo diz o que fazer, o comando e o que se espera ver.
+#
+# Nível Senior: o servidor móvel NÃO reimplementa o gateway; ele consome o EventBus
+# e expõe tudo por MCP, como descrito no cabeçalho de `crates/zylos-mobile/src/lib.rs`.
+# A autorização passa por `AuthConfig::validate`, que lê as variáveis do ambiente;
+# os códigos de erro JSON-RPC de cada falha estão em `crates/zylos-mobile/src/error.rs`.
+# Anexos expiram por TTL; a limpeza periódica é via `spawn_attachment_cleanup` do
+# `MobileMcpServer`; não existe subcomando de CLI para limpar anexos (não existe ainda).
+# Trade-off: balde de tokens por cliente (`RateLimiter`), aceitável para uso pessoal
+# de uma pessoa.
+#
+# Nível Pleno — variáveis:
+# ZYLOS_MCP_API_KEY — chave compartilhada do MCP (AuthConfig)
+# ZYLOS_AUTH_SECRET — segredo de JWT (AuthConfig)
+# Solução de problemas (códigos de `crates/zylos-mobile/src/error.rs`):
+# -32001 = falha de autenticação (chave ausente ou errada);
+# -32600 = pedido JSON-RPC inválido;
+# -32002 = rate limit (esperar os segundos indicados em retry_after);
+# -32003 = erro de anexo;
+# -32004 = URI de anexo não encontrada (pode ter expirado);
+# -32005 = timeout.
+#
+# Nível Júnior: os passos abaixo são executáveis na ordem dada.
 
 preconditions:
-  - check: "Mobile crate compiled"
-    command: "cargo build -p zylos-mobile 2>&1 | tail -1"
-    expected: "exit_code:0"
-    on_failure: "abort"
-  - check: "MCP server reachable"
-    command: "cargo run -p zylos-search-mcp --bin health-check 2>/dev/null || echo skip"
-    expected: "exit_code:0|skip"
-    on_failure: "warn"
+- check: "crate zylos-mobile compila"
+  command: "cargo build -p zylos-mobile"
+  expected: "exit_code:0"
 
 steps:
-  - id: "detect_devices"
-    action: "execute"
-    command: "cargo run -p zylos-mobile --bin device-list"
-    timeout_seconds: 30
-    on_success: "sync_state"
-    on_failure: "register_device"
-  - id: "sync_state"
-    action: "execute"
-    command: "cargo run -p zylos-mobile --bin sync -- --all-devices"
-    timeout_seconds: 120
-    human_approval_required: false
-    on_success: "validate_consistency"
-    on_failure: "resolve_conflicts"
-  - id: "validate_consistency"
-    action: "validate"
-    command: "cargo run -p zylos-mobile --bin verify-sync -- --expect consistent"
-    expected: "exit_code:0"
-  - id: "register_device"
-    action: "execute"
-    command: "cargo run -p zylos-mobile --bin register -- --auto-discover"
-    timeout_seconds: 30
-    on_success: "sync_state"
-  - id: "resolve_conflicts"
-    action: "execute"
-    command: "cargo run -p zylos-mobile --bin resolve-conflicts -- --strategy latest-writer"
-    timeout_seconds: 60
-    human_approval_required: true
+- id: "testes"
+  action: "rodar os testes do crate móvel"
+  command: "cargo test -p zylos-mobile"
+  timeout_seconds: 300
+  on_success: "gateway_responde"
+  on_failure: "abortar"
+
+- id: "gateway_responde"
+  action: "conferir que a rota MCP do gateway responde"
+  command: "curl -s -o /dev/null -w \"%{http_code}\" -X POST http://127.0.0.1:3000/mcp -H \"Content-Type: application/json\" -d \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":1,\\\"method\\\":\\\"ping\\\"}\""
+  timeout_seconds: 30
+  on_success: "autenticacao"
+  on_failure: "abortar"
+
+- id: "autenticacao"
+  action: "conferir que um pedido sem autorização volta um erro JSON-RPC no corpo (AuthConfig::validate barre chamadas sem chave; o código exato depende da configuração)"
+  command: "curl -s -X POST http://127.0.0.1:3000/mcp -H \"Content-Type: application/json\" -d \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":2,\\\"method\\\":\\\"ping\\\"}\""
+  timeout_seconds: 30
+  on_success: "parear_celular"
+  on_failure: "abortar"
+
+- id: "parear_celular"
+  action: "parear o app Android pelo gateway (pedir aprovação humana antes de executar)"
+  command: "curl -s -X POST http://127.0.0.1:3000/celular/parear -H \"Content-Type: application/json\" -d \"{}\""
+  timeout_seconds: 60
+  human_approval_required: true
+  on_success: "conferir_pareamento"
+  on_failure: "abortar"
+
+- id: "conferir_pareamento"
+  action: "conferir os dados do aparelho pareado"
+  command: "curl -s http://127.0.0.1:3000/celular/eu"
+  timeout_seconds: 30
+  on_success: "eventos_sse"
+  on_failure: "parear_celular"
+
+- id: "eventos_sse"
+  action: "conferir que eventos chegam ao cliente móvel por SSE"
+  command: "curl -s -N http://127.0.0.1:3000/eventos/painel --max-time 10"
+  timeout_seconds: 30
+  on_success: "anexos"
+  on_failure: "abortar"
+
+- id: "anexos"
+  action: "conferir o AttachmentStore pelos testes do crate: ele guarda bytes, devolve um URI de recurso e expira entradas por TTL (metodo cleanup_expired e tarefa periódica spawn_attachment_cleanup do MobileMcpServer). Não existe comando de CLI para limpeza de anexos (não existe ainda)."
+  command: "cargo test -p zylos-mobile"
+  timeout_seconds: 300
+  human_approval_required: false
+  on_success: "fim"
+  on_failure: "abortar"
+
+- id: "fim"
+  action: "registrar resultado e encerrar o runbook"
+  command: "cargo test -p zylos-mobile"
+  timeout_seconds: 300
 
 validation:
-  - check: "All devices synced"
-    command: "cargo run -p zylos-mobile --bin sync-status -- --expect all-synced"
-    expected: "exit_code:0"
-  - check: "No data loss detected"
-    command: "cargo run -p zylos-mobile --bin verify-integrity"
-    expected: "exit_code:0"
+- check: "testes do crate móvel passam"
+  command: "cargo test -p zylos-mobile"
+  expected: "exit_code:0"
+- check: "rota MCP do gateway existe e responde"
+  command: "curl -s -o /dev/null -w \"%{http_code}\" -X POST http://127.0.0.1:3000/mcp -H \"Content-Type: application/json\" -d \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":1,\\\"method\\\":\\\"ping\\\"}\""
+  expected: "http_code nao vazio"
+- check: "pedido sem autorização é barrado (erro JSON-RPC no corpo, código conforme error.rs)"
+  command: "curl -s -X POST http://127.0.0.1:3000/mcp -H \"Content-Type: application/json\" -d \"{\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":2,\\\"method\\\":\\\"ping\\\"}\""
+  expected: "corpo com campo error"
 
 rollback:
-  - id: "disconnect_devices"
-    action: "execute"
-    command: "cargo run -p zylos-mobile --bin disconnect -- --all"
-  - id: "restore_last_known"
-    action: "execute"
-    command: "cargo run -p zylos-mobile --bin restore -- --from-backup"
+- id: "desligar_celular"
+  action: "parar o uso do canal móvel (o servidor não altera nada permanente fora dos anexos temporários)"
+  command: "cargo test -p zylos-mobile"
 
-escalation:
-  max_retries: 2
-  escalation_path:
-    - level: "dev_senior"
-      contact: "#zylos-mobile Slack"
-      timeout_minutes: 15
-
-audit:
-  log_level: "info"
-  capture_output: true
-  immutable_log: true
+# Referências Cruzadas:
+# Código: crates/zylos-mobile/src/mcp_server.rs (MobileMcpServer, AuthConfig,
+# RateLimiter, AttachmentStore), crates/zylos-mobile/src/error.rs (códigos JSON-RPC),
+# crates/zylos-mobile/src/lib.rs (reexports do crate).
+# EventBus e SSE: crates/zylos-live-comm.
+# Rotas citadas: /mcp, /celular/parear, /celular/eu, /eventos/painel.
+# CLI: a variante `Mobile(mobile::ArgsMobile)` existe na CLI zylos; conferir os
+# argumentos com `zylos mobile --help` antes de usar.
+# Playbook pai e workflow SOAR dedicados ao móvel: não existe ainda.
+# Runbooks relacionados que existem: runbooks/zylos-mobile.md,
+# docs/soar/runbooks/live-comm-gateway.runbook.yaml.

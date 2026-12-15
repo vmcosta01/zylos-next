@@ -38,60 +38,10 @@ docs/soar/runbooks/hitl-approval.runbook.yaml|pacote|zylos-hitl
 docs/soar/runbooks/hitl-approval.runbook.yaml|referência|../../playbooks/conflict-resolution.md
 docs/soar/runbooks/hitl-approval.runbook.yaml|referência|../../runbooks/resolver-conflicts.md
 docs/soar/runbooks/hitl-approval.runbook.yaml|referência|../playbooks/incident-response.md
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin device-list
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin disconnect
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin register
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin resolve-conflicts
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin restore
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin sync
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin sync-status
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin verify-integrity
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-mobile --bin verify-sync
-docs/soar/runbooks/mobile-mcp.runbook.yaml|binário|zylos-search-mcp --bin health-check
-docs/soar/runbooks/mobile-mcp.runbook.yaml|referência|../../playbooks/deploy-release.md
-docs/soar/runbooks/mobile-mcp.runbook.yaml|referência|../../runbooks/zylos-mobile.md
-docs/soar/runbooks/mobile-mcp.runbook.yaml|referência|../playbooks/incident-response.md
-docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin audit-escapes
-docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin check-limits
-docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin cleanup
-docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin kill-all
-docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin pool-status
-docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin spawn
-docs/soar/runbooks/sandbox-management.runbook.yaml|binário|zylos-sandbox --bin verify-isolation
-docs/soar/runbooks/sandbox-management.runbook.yaml|referência|../../playbooks/deploy-release.md
-docs/soar/runbooks/sandbox-management.runbook.yaml|referência|../playbooks/security-incident-response.md
-docs/soar/runbooks/verification-proof.runbook.yaml|binário|zylos-panel --bin adversarial-judge
-docs/soar/runbooks/verification-proof.runbook.yaml|pacote|zylos-proof
-docs/soar/runbooks/verification-proof.runbook.yaml|referência|../../playbooks/evidence-chain-of-custody.md
-docs/soar/runbooks/verification-proof.runbook.yaml|referência|../../runbooks/evidence-ledger.md
-docs/soar/runbooks/verification-proof.runbook.yaml|referência|../../runbooks/proof-verification.md
-docs/soar/runbooks/verification-proof.runbook.yaml|referência|../playbooks/adversarial-audit.md
-docs/soar/soar-audit-anomaly.md|caminho|docs/soar/runbooks/rb-zylos-audit-log.md
-docs/soar/soar-auth-breach.md|caminho|docs/soar/soar-auth-breach.runbook.yaml
-docs/soar/soar-computer-control-breach.md|caminho|docs/soar/soar-computer-control-breach.runbook.yaml
 playbooks/conflict-resolution.md|caminho|runbooks/resolver-conflictos.md
-playbooks/pb-auth-setup.md|caminho|playbooks/pb-auth-setup.runbook.yaml
-playbooks/pb-incidente-seguranca.md|caminho|playbooks/pb-incidente-seguranca.runbook.yaml
-playbooks/pop-analytics-filter-builder.md|caminho|runbooks/analytics.md
-playbooks/pop-analytics-retention-policy.md|caminho|runbooks/analytics.md
-playbooks/pop-audit-log-export.md|caminho|runbooks/audit-log.md
-playbooks/pop-celular-parar-controle.md|caminho|playbooks/pop-celular.md
-playbooks/pop-celular-parar-controle.md|caminho|runbooks/celular.md
-playbooks/pop-computer-control-emergency.md|caminho|runbooks/computer-view.md
-playbooks/pop-google-workspace-conectar.md|caminho|playbooks/sop-mcp-servidores.md
-playbooks/pop-google-workspace-conectar.md|caminho|runbooks/mcp.md
 playbooks/pop-guardrail-rule-update.md|caminho|playbooks/sop-governanca.md
-playbooks/pop-model-fallback.md|caminho|runbooks/gateway.md
-playbooks/pop-mods-instalar-revogar.md|caminho|playbooks/pop-mods.md
-playbooks/pop-mods-instalar-revogar.md|caminho|runbooks/mods.md
-playbooks/pop-relay-emergency-stop.md|caminho|playbooks/pop-computer-view.md
-playbooks/pop-relay-emergency-stop.md|caminho|runbooks/computer-view.md
-playbooks/pop-relay-token-revoke.md|caminho|playbooks/sop-seguranca.md
 playbooks/pop-repo-hostil-e-comandos.md|caminho|runbooks/repo-armadilha.yaml
 playbooks/pop-skill-contract-validation.md|caminho|playbooks/sop-skills.md
-playbooks/pop-skill-contract-validation.md|caminho|runbooks/zylos-skills.md
-playbooks/pop-space-page-recovery.md|caminho|apps/zylos-gateway/src/zylos-documentos
-playbooks/pot-channels-schema-evolution.md|caminho|crates/zylos-channels/migracoes
 playbooks/skill-evolution-lifecycle.md|caminho|runbooks/zylos-skills.md
 playbooks/soar-guardrail-enforcement.md|caminho|runbooks/soar-guardrail-enforcement.md
 runbooks/evidence-ledger.md|caminho|runbooks/evidence-ledger.runbook.yaml
@@ -108,14 +58,10 @@ runbooks/fase3-verification-proof.md|caminho|evals/audits/fase3-audit-v2.md
 runbooks/fase3-verification-proof.md|caminho|evals/audits/fase3-audit.md
 runbooks/fase5-skills-registry.md|caminho|skills/my-new-skill
 runbooks/fase5-skills-registry.md|caminho|skills/my-new-skill/SKILL.md
-runbooks/pop-health-check-validation.md|caminho|playbooks/sop-triagem-incidentes.md
-runbooks/pop-token-revoke.md|caminho|playbooks/pop-auth.md
 runbooks/rb-accessibility-audit.md|caminho|apps/zylos-cockpit/style.css
 runbooks/rb-zylos-aprovacao-unica.md|caminho|crates/zylos-hitl
 runbooks/rb-zylos-aprovacao-unica.md|caminho|crates/zylos-task-durability/src/approval_hash.rs
-runbooks/rb-zylos-ci-release.md|caminho|runbooks/rb-zylos-cli.md
 runbooks/rb-zylos-desktop-app.md|caminho|crates/zylos-desktop
-runbooks/rb-zylos-provado.md|caminho|runbooks/rb-zylos-provado.runbook.yaml
 runbooks/vlm-ocr-sidecar.md|caminho|crates/zylos-vlm-ocr/examples/svg_demo.rs
 runbooks/vlm-ocr-sidecar.md|caminho|crates/zylos-vlm-ocr/src/png.rs
 runbooks/vlm-ocr-sidecar.md|caminho|evals/audits/vlm-ocr-audit.md

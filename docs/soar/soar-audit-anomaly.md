@@ -43,9 +43,9 @@ WHERE created_at > datetime('now', '-1 hour');
 
 1. **Alertar a pessoa dona do sistema** pelo canal configurado no zylos (Discord, WhatsApp ou Telegram — rotas `/canais/discord`, `/canais/whatsapp` e variáveis `ZYLOS_TELEGRAM_*`). Sem Slack corporativo, sem e-mail de equipe, sem PagerDuty.
 2. **Se for crítico (vazamento de segredo, pagamento):** hoje **não existe ainda** rota para pausar ou retomar um bot (nada como `POST /api/v1/bots/{bot_id}/pause` ou `/resume` nos fatos do código). A contenção possível é:
-- Não aprovar nenhuma pendência nova: conferir `GET /aprovacoes` e recusar pelo cockpit ou por `POST /aprovacoes/:id/decidir`.
-- Revogar regras "sempre permitir" que estejam aprovando sozinhas: ver `GET /aprovacoes/regras` e revogar com `POST /aprovacoes/regras/:id/revogar` (a regra fica no histórico).
-- Bloquear a saída de dados: ajustar as regras de egress em `GET /hermes/security/egress/rules` e `POST /hermes/security/egress/rules`.
+  - Não aprovar nenhuma pendência nova: conferir `GET /aprovacoes` e recusar pelo cockpit ou por `POST /aprovacoes/:id/decidir`.
+  - Revogar regras "sempre permitir" que estejam aprovando sozinhas: ver `GET /aprovacoes/regras` e revogar com `POST /aprovacoes/regras/:id/revogar` (a regra fica no histórico).
+  - Bloquear a saída de dados: ajustar as regras de egress em `GET /hermes/security/egress/rules` e `POST /hermes/security/egress/rules`.
 3. **Preservar evidência:** exportar o livro de evidências com `GET /evidence/exportar` e conferir a integridade com `GET /evidence/verificar` (o livro é append-only e assinado com Ed25519, chave em `GET /evidence/chave`). Pela CLI: `zylos evidencias`.
 4. **Publicar o evento** de anomalia no EventBus (`crates/zylos-live-comm`), por exemplo `AuditAnomalyDetected { bot_id, anomaly_type, severity }`, para o cockpit mostrar em `GET /eventos/painel`.
 
@@ -53,15 +53,15 @@ WHERE created_at > datetime('now', '-1 hour');
 
 1. **Ver o contexto das ações suspeitas:** consultar o banco de `ZYLOS_AUDITORIA_DB` pelos registros do período e o acesso por `GET /auditoria`. Os argumentos aparecem só como hash (`arguments_hash`); para comparar com um pedido conhecido, use o mesmo cálculo de hash de `crates/zylos-approval/src/assinatura_local.rs` (`hash_argumentos`).
 2. **Correlacionar com outros sinais:**
-- Aprovações pendentes ou expiradas no mesmo período (`GET /aprovacoes`, `GET /aprovacoes/tratadas`).
-- Bloqueios de egress no mesmo período (regras em `GET /hermes/security/egress/rules`).
-- Mudanças recentes em skills (`GET /skills/instaladas`) ou em ganchos (`crates/zylos-ganchos`).
+  - Aprovações pendentes ou expiradas no mesmo período (`GET /aprovacoes`, `GET /aprovacoes/tratadas`).
+  - Bloqueios de egress no mesmo período (regras em `GET /hermes/security/egress/rules`).
+  - Mudanças recentes em skills (`GET /skills/instaladas`) ou em ganchos (`crates/zylos-ganchos`).
 3. **Classificar a causa raiz** (as mesmas cinco da arquitetura em `docs/soar/SOAR_ARCHITECTURE.md`):
-- **Falso positivo:** pico legítimo (por exemplo, um lote agendado).
-- **Bug no bot:** laço infinito, instrução mal interpretada.
-- **Prompt injection:** alguém manipulou o bot pelo chat.
-- **Credencial comprometida:** chave vazada ou uso sem autorização.
-- **Configuração errada:** regra ou approval gate mal configurado.
+  - **Falso positivo:** pico legítimo (por exemplo, um lote agendado).
+  - **Bug no bot:** laço infinito, instrução mal interpretada.
+  - **Prompt injection:** alguém manipulou o bot pelo chat.
+  - **Credencial comprometida:** chave vazada ou uso sem autorização.
+  - **Configuração errada:** regra ou approval gate mal configurado.
 
 ## Remediation
 
@@ -73,7 +73,7 @@ WHERE created_at > datetime('now', '-1 hour');
 
 ### Manual (após a investigação, sempre com a pessoa decidindo)
 
-1. **Falso positivo:** ajustar o limiar do sinal e registrar a exceção no runbook `docs/soar/runbooks/rb-zylos-audit-log.md`.
+1. **Falso positivo:** ajustar o limiar do sinal e registrar a exceção no runbook [rb-zylos-audit-log.md](../../runbooks/rb-zylos-audit-log.md).
 2. **Bug no bot:** corrigir a instrução/skill do bot e adicionar um caso de regressão (`crates/zylos-regressao`).
 3. **Prompt injection:** revisar as defesas (`crates/zylos-agent-shield`) e criar um gancho que barra o padrão (`crates/zylos-ganchos`, rotas `/ganchos/aprovar` e `/ganchos/remover`).
 4. **Credencial comprometida:** trocar o segredo no cofre (`crates/zylos-vault`, rotas `GET /cofre` e `PUT /cofre/:nome`) e auditar as ações desde o comprometimento no banco do audit log.
@@ -90,7 +90,7 @@ WHERE created_at > datetime('now', '-1 hour');
 
 | Item | Ação |
 |------|------|
-| Documentação | Atualizar `docs/soar/runbooks/rb-zylos-audit-log.md` com o novo sinal de anomalia |
+| Documentação | Atualizar o runbook [rb-zylos-audit-log.md](../../runbooks/rb-zylos-audit-log.md) com o novo sinal de anomalia |
 | Regras | Ajustar limiares de aprovação/egress se foi falso positivo |
 | Guardrails | Criar gancho de proteção em `crates/zylos-ganchos` se foi prompt injection |
 | Instruções do bot | Corrigir a skill/instrução do bot para o comportamento não se repetir |
@@ -126,6 +126,7 @@ WHERE created_at > datetime('now', '-1 hour');
 - `crates/zylos-ganchos` — regras do dono que podem barrar ação no laço do agente
 - `crates/zylos-vault` — cofre de credenciais AES-256-GCM
 - `crates/zylos-live-comm` — EventBus e eventos para o cockpit (`GET /eventos/painel`)
+- Runbook do audit log: `runbooks/rb-zylos-audit-log.md`
 - Rotas do gateway usadas aqui: `/auditoria`, `/aprovacoes`, `/aprovacoes/tratadas`, `/aprovacoes/regras`, `/aprovacoes/regras/:id/revogar`, `/aprovacoes/:id/decidir`, `/canais/discord`, `/canais/whatsapp`, `/cofre`, `/evidence/exportar`, `/evidence/verificar`, `/evidence/stats`, `/evidence/chave`, `/eventos/painel`, `/ganchos/aprovar`, `/ganchos/remover`, `/hermes/security/egress/rules`, `/skills/instaladas`
 
 **Não existe ainda:** rota para pausar/retomar um bot; rota de listagem/exportação do audit log de ações (`/api/v1/audit/actions`, `/api/v1/audit/stats`, `/api/v1/audit/export`); kill switch dedicado de SOAR. Enquanto isso, contenção e consulta seguem os passos acima.

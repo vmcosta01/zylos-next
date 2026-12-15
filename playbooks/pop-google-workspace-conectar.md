@@ -1,9 +1,9 @@
 # POP — Conectar e desconectar a conta Google Workspace (MCP) (Procedimento Operacional Padrão)
 
-**Versão:** 1.0
+**Versão:** 1.1
 **Data:** 2026-12-15
-**Playbook Relacionado:** `playbooks/sop-mcp-servidores.md` (na dúvida, consulte o índice de `playbooks/`)
-**Runbook Relacionado:** `runbooks/mcp.md`
+**Playbook Relacionado:** [`arquivo/operacao/playbooks/workflow-orchestration.md`](../arquivo/operacao/playbooks/workflow-orchestration.md)
+**Runbook Relacionado:** `runbooks/rb-zylos-servidor-mcp.md`
 **Público:** a própria pessoa dona do zylos (com ajuda do agente zylos executando este POP)
 **Tempo Estimado:** 10-20 minutos
 
@@ -114,9 +114,9 @@ zylos-cli mcp logout google
 
 ## 6. Quando NÃO Usar Este POP
 
-- Quer inscrever o zylos como servidor MCP em outro programa (Claude Code, Cursor, VS Code, Zed etc.) → use `zylos-cli mcp inscrever <cliente>`; isso é outro procedimento.
+- Quer inscrever o zylos como servidor MCP em outro programa (Claude Code, Cursor, VS Code, Zed etc.) → use `zylos-cli mcp inscrever <cliente>`; veja o POP de `playbooks/pop-mcp-conectar-cliente.md`, é outro procedimento.
 - Quer conectar servidores MCP que NÃO são do Google Workspace → o preset aqui é só o `google`; outros servidores entram à mão no `mcp.toml`.
-- Problema no gateway em si (não sobe, health falha por outro motivo) → veja o runbook do gateway, não este POP.
+- Problema no gateway em si (não sobe, health falha por outro motivo) → use `runbooks/zylos-gateway.md` ou `playbooks/pop-gateway-restart.md`, não este POP.
 - Criar ou revisar o arquivo de cliente OAuth do Google Cloud → é passo manual seu, fora do zylos; este POP só assume que ele existe.
 
 ## 7. Componentes
@@ -131,7 +131,7 @@ zylos-cli mcp logout google
 
 ```yaml
 runbook: pop-google-workspace-conectar
-versao: "1.0"
+versao: "1.1"
 data: 2026-12-15
 componente: mcp
 pop: playbooks/pop-google-workspace-conectar.md
@@ -140,24 +140,24 @@ pre_condicoes:
 - ~/.zylos/google-cliente.json existe
 passos:
 - id: preset
-comando: zylos-cli mcp preset google
-esperado: 8 servidores do google acrescentados ao ~/.zylos/mcp.toml
+  comando: zylos-cli mcp preset google
+  esperado: 8 servidores do google acrescentados ao ~/.zylos/mcp.toml
 - id: listar-antes
-comando: zylos-cli mcp listar
-esperado: 8 servidores com grupo google, sem login
+  comando: zylos-cli mcp listar
+  esperado: 8 servidores com grupo google, sem login
 - id: login
-comando: zylos-cli mcp login google
-esperado: navegador abre, consentimento aceito, login guardado
+  comando: zylos-cli mcp login google
+  esperado: navegador abre, consentimento aceito, login guardado
 - id: conferir-aprovacoes
-comando: ler ~/.zylos/mcp.toml
-esperado: sempre_aprovar confere com a lista do POP (gmail, agenda, drive, docs, planilhas, apresentacoes, tarefas; contatos sem nenhum)
+  comando: ler ~/.zylos/mcp.toml
+  esperado: sempre_aprovar confere com a lista do POP (gmail, agenda, drive, docs, planilhas, apresentacoes, tarefas; contatos sem nenhum)
 - id: listar-depois
-comando: zylos-cli mcp listar
-esperado: 8 servidores com login google guardado
+  comando: zylos-cli mcp listar
+  esperado: 8 servidores com login google guardado
 rollback:
 - id: logout
-comando: zylos-cli mcp logout google
-esperado: login do grupo google esquecido
+  comando: zylos-cli mcp logout google
+  esperado: login do grupo google esquecido
 - id: remover-servidores
-comando: apagar à mão os blocos [[servidor]] com oauth_grupo = "google" em ~/.zylos/mcp.toml
-esperado: nenhum servidor do google no mcp.toml (comando automático não existe ainda)
+  comando: apagar à mão os blocos [[servidor]] com oauth_grupo = "google" em ~/.zylos/mcp.toml
+  esperado: nenhum servidor do google no mcp.toml (comando automático não existe ainda)

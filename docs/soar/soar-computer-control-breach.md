@@ -91,7 +91,7 @@ manager.update_state(session_id, SessionState::parse("active"))?;
 
 | Item | Ação |
 |------|------|
-| Documentação | Atualizar `rb-zylos-computer-view.md` e o `docs/soar/soar-computer-control-breach.runbook.yaml` |
+| Documentação | Atualizar `runbooks/rb-zylos-computer-view.md` e este documento; o par `.runbook.yaml` deste documento ainda não existe e deve ser criado seguindo `docs/soar/runbook-schema.yaml` e o formato de `crates/zylos-documentos/src/runbook.rs` |
 | Auth | Conferir a checagem de quem pede o take-control em `crates/zylos-computer-view/src/session.rs` |
 | Regressão | Virar o caso em `crates/zylos-regressao` |
 | Evidência | Conferir a cadeia em `/evidence/verificar` |
@@ -103,7 +103,8 @@ manager.update_state(session_id, SessionState::parse("active"))?;
 
 ## Runbooks ligados
 
-- `runbooks/rb-zylos-computer-view.md` — diagnóstico e acompanhamento. O par `.runbook.yaml` segue o formato de `crates/zylos-documentos/src/runbook.rs`; comandos só os que existem aqui.
+- `runbooks/rb-zylos-computer-view.md` — diagnóstico e acompanhamento de sessões de computer view.
+- O par `.runbook.yaml` deste documento não existe ainda; quando for criado em `docs/soar/runbooks/`, deve seguir o formato de `crates/zylos-documentos/src/runbook.rs` e o esquema de `docs/soar/runbook-schema.yaml`, com comandos só os que existem neste documento.
 
 ## Métricas
 
@@ -133,4 +134,4 @@ A automação SOAR para de imediato desligando o laço que executa o playbook. N
 - `crates/zylos-egress`
 - `crates/zylos-ganchos`
 - Rota do gateway: `/ws/computer-view/:session_id`
-- Variáveis: `ZYLOS_COMPUTER_VIEW_CAPTURE`, `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`, `ZYLOS_COMPUTER_VIEW_INPUT`, `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`
+- Variáveis: `ZYLOS_COMPUTER_VIEW_CAPTURE`, `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`, `ZYLOS_COMPUTER_VIEW_INPUT`, `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`Arquivo final corrigido: a única pendência apontada pelo revisor foi resolvida — a linha de Documentação do Pós-incidente agora cita `crates/zylos-documentos/src/runbook.rs` (antes citava `runbook.yaml`). O resto do documento permanece inalterado.

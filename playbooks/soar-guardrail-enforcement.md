@@ -1,6 +1,6 @@
 # Playbook SOAR: Aplicação de Guardrails (guardrail-enforcement)
 
-**Versão:** 2.1 · **Data:** 2026-12-15 · **Próxima revisão obrigatória:** após qualquer incidente SEV-1/SEV-2 ou 2027-03-15
+**Versão:** 2.2 · **Data:** 2026-12-15 · **Próxima revisão obrigatória:** após qualquer incidente SEV-1/SEV-2 ou 2027-03-15
 **Skill:** `playbook-author` · **Relacionadas:** `soar-orchestration`, `adversarial-panel`, `runbook-builder`
 
 ---
@@ -18,7 +18,15 @@
 
 **SLA/RTO:** contenção automática em segundos (os módulos rodam no mesmo processo do gateway, sem fila externa). Não existe RPO aplicável: os eventos ficam no log de auditoria do shield (SQLite) e no livro de evidências. Não existe ainda um SLA formal medido por ferramenta.
 
-**Runbooks referenciados:** este projeto documenta procedimentos em pares `.md` ↔ `.runbook.yaml` (padrão de `crates/zylos-documentos`). Não há runbook verificado para este cenário ainda; os procedimentos táticos estão nas seções 3 e 4 deste documento. Se um runbook for criado (ex.: `runbooks/soar-guardrail-enforcement.md`), ele deve linkar de volta para cá.
+**Runbooks referenciados (todos existem no repositório):**
+- [runbooks/rb-zylos-egress.md](../runbooks/rb-zylos-egress.md) — regras de egress por agente e resposta a bloqueios.
+- [runbooks/rb-zylos-approval.md](../runbooks/rb-zylos-approval.md) — aprovação humana (HITL) de ações paradas.
+- [runbooks/rb-zylos-audit-log.md](../runbooks/rb-zylos-audit-log.md) — trilha de auditoria das ações.
+- [runbooks/rb-zylos-governanca-agente.md](../runbooks/rb-zylos-governanca-agente.md) — governança e pisos do agente.
+- [playbooks/pop-guardrail-rule-update.md](pop-guardrail-rule-update.md) — procedimento tático para mudar uma regra de guardrail.
+- [playbooks/pop-egress-false-positive.md](pop-egress-false-positive.md) — quando um bloqueio de egress foi engano.
+- [playbooks/pop-relay-token-revoke.md](pop-relay-token-revoke.md) — revogação de tokens de sessão.
+- Arquitetura SOAR: [docs/soar/SOAR_ARCHITECTURE.md](../docs/soar/SOAR_ARCHITECTURE.md).
 
 ---
 
@@ -42,7 +50,7 @@
 **Gates de decisão (objetivos, não subjetivos):**
 - Gate 1 (detectar → conter): conter automaticamente SE desde que a decisão veio do `GuardrailEnforcer`, do `CapabilityTokenStore::validate_for_agent`, do `check_outbound` ou do `NetworkEgressFilter::check`. Não conter por chute de modelo.
 - Gate 2 (conter → investigar): investigar SE o mesmo bot repetiu bloqueio parecido nas últimas decisões (`GuardrailEnforcer::recent_decisions`).
-- Gate 3 (investigar → fechar): só fechar como falso positivo SE a mesma ação, repetida após ajuste de regra, retorna `Allow`; senão permanece bloqueada.
+- Gate 3 (investigar → fechar): só fechar como falso positivo SE a mesma ação, repetida após ajuste de regra (pelo `pop-guardrail-rule-update.md`), retorna `Allow`; senão permanece bloqueada.
 
 **Trade-offs:** o enforcement é em memória dentro do gateway (rápido, mas some ao reiniciar o processo); a trilha auditável durável é o log do shield e as evidências. Prioridade alta da regra vence: uma regra de `Block` com prioridade maior ganha de qualquer `Allow` — por isso regras novas entram com prioridade alta e o dono revisa.
 
@@ -52,7 +60,7 @@
 
 **Fluxo de decisão:**
 - SE severidade SEV-1 → revogar todos os tokens do bot (`CapabilityTokenStore::revoke_all_for_agent`), bloquear a ação, registrar evento crítico no log do shield → ir à investigação.
-- SENÃO SE SEV-2 → validar a saída contra as regras do `OutputSanitizer::builtin`, recusar a conexão quando o `NetworkEgressFilter` devolver decisão de bloqueio (`EgressDecision`) e registrar no audit → ir à investigação.
+- SENÃO SE SEV-2 → validar a saída contra as regras do `OutputSanitizer::builtin`, recusar a conexão quando o `NetworkEgressFilter` devolver decisão de bloqueio (`EgressDecision::Bloqueado`) e registrar no audit → ir à investigação.
 - SENÃO (SEV-3/4) → deixar a ação parada no gate de aprovação e notificar o dono.
 
 **Onde olhar (comandos que existem hoje):**
@@ -62,9 +70,9 @@
 - Aprovações pendentes: `GET /aprovacoes` e `GET /aprovacoes/tratadas` — decide-se com `POST /aprovacoes/:id/decidir`.
 - Regras de egress: `GET /hermes/security/egress/rules` e `POST /hermes/security/egress/rules` — espera-se a regra por agente (`allowed_hosts`, `allowed_ports`, `deny_all`).
 
-**Checklist de comunicação:** não existe canal externo (Slack, PagerDuty) integrado; a notificação ao dono é pela tela (cockpit/desktop) e pelas entradas de auditoria. Não existe ainda envio automático de mensagem para o dono em todos os casos.
+**Checklist de comunicação:** não existe canal externo integrado; a notificação ao dono é pela tela (cockpit/desktop) e pelas entradas de auditoria. Não existe ainda envio automático de mensagem para o dono em todos os casos.
 
-**Procedimentos por fase:** diagnóstico e contenção usando os módulos de `crates/zylos-agent-shield`; ajuste de regras de personalidade/guardrail em `crates/zylos-personalities/src/guardrails.rs` (adicionar/remover regra via `GuardrailEnforcer::add_rule` / `remove_rule`). Quando um runbook dedicado for criado no padrão de `crates/zylos-documentos`, estes passos migram para lá.
+**Procedimentos por fase:** diagnóstico e contenção usando os módulos de `crates/zylos-agent-shield`; ajuste de regras de personalidade/guardrail em `crates/zylos-personalities/src/guardrails.rs` (adicionar/remover regra via `GuardrailEnforcer::add_rule` / `remove_rule`, detalhado em `playbooks/pop-guardrail-rule-update.md`); revisão de bloqueios de egress em `playbooks/pop-egress-false-positive.md` e detalhes de runtime em `runbooks/rb-zylos-egress.md`. A contenção automática em caso de incidente maior segue o fluxo de `runbooks/rb-zylos-soar.md`.
 
 **Métricas de sucesso:** taxa de falsos positivos abaixo de 5% (revisão pelo dono a cada mês); zero `Allow` após um `Block` confirmado para o mesmo recurso. Não existe ainda coleta automática dessas métricas para este fluxo.
 
@@ -72,9 +80,9 @@
 
 ## 4. Nível Júnior (passo a passo mecânico)
 
-1. Veja se o gateway está de pé: `GET /api/v1/health`. Esperado: resposta `200`. Se não responder, pare e siga o procedimento de queda do gateway (fora deste documento).
+1. Veja se o gateway está de pé: `GET /api/v1/health`. Esperado: resposta `200`. Se não responder, pare e siga `runbooks/zylos-gateway.md` (queda do gateway).
 2. Liste as decisões recentes de segurança: `GET /auditoria`. Esperado: eventos com tipo e severidade; procure os de severidade `Critical` ou `High`.
-3. Liste as aprovações paradas: `GET /aprovacoes`. Esperado: ids pendentes. Não decida sozinho; apresente ao dono.
+3. Liste as aprovações paradas: `GET /aprovacoes`. Esperado: ids pendentes. Não decida sozinho; apresente ao dono (a decisão usa `POST /aprovacoes/:id/decidir`, descrito em `runbooks/rb-zylos-approval.md`).
 4. NUNCA faça isto sem o dono: mudar regras de guardrail, desativar regras, reemitir tokens revogados ou apagar entradas de auditoria.
 5. Escale imediatamente ao dono se: o mesmo bot aparece em dois ou mais eventos críticos, OU um token revogado voltou a ser aceito, OU um segredo saiu sem máscara.
 
@@ -88,10 +96,10 @@
 
 ## 5. Referências Cruzadas
 
-- **Runbooks:** não existe ainda um runbook verificado para este cenário; crie no padrão de `crates/zylos-documentos` (par `.md` ↔ `.runbook.yaml`) e linkie de volta para este playbook. Até lá, os passos táticos estão nas seções 3 e 4.
-- **SOAR/automação:** os módulos `crates/zylos-personalities/src/guardrails.rs`, `crates/zylos-personalities/src/plan_first_gate.rs`, `crates/zylos-personalities/src/rate_limiter.rs` e `crates/zylos-agent-shield/src/{capability_token,output_sanitizer,network_egress}.rs` executam a contenção dentro do gateway. Não existe ainda um workflow SOAR persistido no banco que orquestre estes passos sozinho.
-- **SOP/POP:** não existe ainda um POP dedicado a atualização de regras de guardrail; o procedimento tático está nas seções 2 e 3 deste documento até o POP ser criado.
+- **Runbooks:** `runbooks/rb-zylos-egress.md`, `runbooks/rb-zylos-approval.md`, `runbooks/rb-zylos-audit-log.md`, `runbooks/rb-zylos-governanca-agente.md`, `runbooks/rb-zylos-soar.md`, `runbooks/zylos-gateway.md`. Não existe ainda um runbook dedicado só a este cenário; quando for criado (padrão de `docs/soar/runbook-schema.yaml`), deve linkar de volta para cá.
+- **SOAR/automação:** os módulos `crates/zylos-personalities/src/guardrails.rs`, `crates/zylos-personalities/src/plan_first_gate.rs`, `crates/zylos-personalities/src/rate_limiter.rs` e `crates/zylos-agent-shield/src/{capability_token,output_sanitizer,network_egress}.rs` executam a contenção dentro do gateway. Não existe ainda um workflow SOAR persistido no banco que orquestre estes passos sozinho (ver `playbooks/soar-workflows.md` e `docs/soar/SOAR_ARCHITECTURE.md`).
+- **SOP/POP:** `playbooks/pop-guardrail-rule-update.md` (mudança de regras), `playbooks/pop-egress-false-positive.md` (bloqueio enganado), `playbooks/pop-approval-decide.md` (decidir aprovação), `playbooks/pop-audit-log-export.md` (exportar auditoria) e `playbooks/pop-relay-token-revoke.md` (revogar tokens).
 - **Monitoramento:** `GET /evidence/stats`, `GET /evidence/entries`, `GET /auditoria`, `GET /hermes/security/egress/rules`. Não há dashboard externo; a visualização é pelo cockpit.
 - **Código:** `crates/zylos-agent-shield/src/lib.rs` (`AgentShield`, log de auditoria em SQLite), `crates/zylos-personalities/src/guardrails.rs` (`GuardrailEnforcer`, `GuardrailRule`, `GuardrailDecision`).
 - **Índice:** este documento está listado em `docs/INDICE.md` (`cargo xtask indice`; checagem de links por `cargo xtask links`).
-- **Última revisão:** 2026-12-15 (reescreve a versão 1.0 de 2026-11-11, descartando integrações que não existem: Jira, Linear, Slack, Notion, páginas de on-call e rotas `POST /api/v1/soar/workflows/...`; na 2.1, corrigidas as referências a variantes do `EgressDecision` e a runbooks não verificados).
+- **Última revisão:** 2026-12-15 (2.2: substituída a referência a `runbooks/soar-guardrail-enforcement.md`, que não existe, por runbooks e POPs que existem; a 2.1 já descartara integrações inexistentes como Jira, Linear, Slack e rotas `POST /api/v1/soar/workflows/...`).

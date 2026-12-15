@@ -1,9 +1,9 @@
 # POP — Política de Retenção de Analytics (Procedimento Operacional Padrão)
 
-**Versão:** 1.1
+**Versão:** 1.2
 **Data:** 2026-12-15
-**Playbook Relacionado:** `playbooks/sop-*.md` (estratégia pai; o playbook específico `pb-analytics-preset-reports.md` não existe ainda)
-**Runbook Relacionado:** `runbooks/analytics.md` (não existe ainda; referência de código em `crates/zylos-analytics/src/retention.rs`)
+**Playbook Relacionado:** [`playbooks/pb-analytics-preset-reports.md`](./pb-analytics-preset-reports.md)
+**Runbook Relacionado:** [`runbooks/rb-zylos-observabilidade.md`](../runbooks/rb-zylos-observabilidade.md)
 **Público:** a própria pessoa dona do zylos e o agente zylos que executa o procedimento
 **Tempo Estimado:** 15-30 minutos
 **Fase:** 11.10 (Analytics Dashboard)
@@ -108,6 +108,6 @@ cp "$ZYLOS_ANALYTICS_DB.bak-retention" "$ZYLOS_ANALYTICS_DB"
 ## Quando NÃO Usar Este POP
 
 - Dúvida sobre interpretação dos números do dashboard (taxa de sucesso, latência, custo) → use o crate `crates/zylos-analytics` (`/analytics/summary`, `/analytics/timeseries`, `/analytics/reports`) e os relatórios preset, não mexa na retenção.
-- Backup e restauração gerais do sistema → não existe um POP dedicado no repositório ainda; faça cópia manual dos bancos antes de qualquer operação destrutiva.
-- Criar relatórios ou exportar CSV/PDF → use as rotas `/analytics/export` e `/analytics/reports`, este POP não trata de exportação.
+- Backup e restauração gerais do sistema → veja [`playbooks/pop-backup-restore.md`](./pop-backup-restore.md) e [`runbooks/backup-restore.md`](../runbooks/backup-restore.md); faça cópia manual dos bancos antes de qualquer operação destrutiva.
+- Criar relatórios ou exportar CSV/PDF → use as rotas `/analytics/export` e `/analytics/reports`, veja [`playbooks/pop-analytics-export.md`](./pop-analytics-export.md); este POP não trata de exportação.
 - Limpar outros bancos (memória, execuções, evidências) → este POP cobre apenas `ZYLOS_ANALYTICS_DB`.

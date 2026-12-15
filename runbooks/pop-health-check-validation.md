@@ -1,9 +1,9 @@
 # POP — Validação dos Health Checks do Gateway (Procedimento Operacional Padrão)
 
-**Versão:** 1.1
+**Versão:** 1.2
 **Data:** 2026-12-15
-**Playbook Relacionado:** `playbooks/sop-triagem-incidentes.md` (se não existir ainda, use o índice do manifesto em `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`)
-**Runbook Relacionado:** `runbooks/pop-health-check-validation.md` (este documento; o runbook do componente é o par `.runbook.yaml` da pasta `runbooks/`)
+**Playbook Relacionado:** [`arquivo/operacao/playbooks/sop-incident-triage.md`](../arquivo/operacao/playbooks/sop-incident-triage.md)
+**Runbook Relacionado:** [`runbooks/zylos-gateway.md`](zylos-gateway.md) (o par `.runbook.yaml` deste documento vive na pasta `runbooks/`)
 **Público:** a dona do Zylos (que não programa) e o próprio agente zylos, que executa o procedimento
 **Tempo Estimado:** 5–10 minutos
 
@@ -118,6 +118,7 @@ cargo run -p zylos-gateway
 - ❌ Uma execução de agente travou ou um bot está dando erro → use o painel de execuções do cockpit (`GET /api/v1/execucoes` no gateway) e o runbook de execuções, não este POP.
 - ❌ Suspeita de problema de segurança, chave vazada ou dado saindo para fora → use o runbook de segurança (cofre `zylos-vault`, egress `zylos-egress`, auditoria `GET /api/v1/auditoria`).
 - ❌ Quer monitorar continuamente → isso já é papel do daemon (`apps/zylos-daemon`), que vigia `GET /api/v1/health` e reinicia o gateway sozinho. Não crie script de monitoramento à parte.
+- ❌ Falha durante a execução de um fluxo do editor visual → trate pelo painel de fluxos do cockpit (`GET /fluxos/:id/execucoes`), não por este POP.
 
 ---
 
@@ -129,4 +130,4 @@ cargo run -p zylos-gateway
 - `crates/zylos-documentos` — índice dos documentos e o formato do `.runbook.yaml` (`src/runbook.rs`)
 
 
-*Documento conforme a skill `pop-author` (versão 1.1, atualizado em 2026-12-15). Próxima revisão: se os endpoints de saúde mudarem ou após qualquer execução que acione o rollback.*
+*Documento conforme a skill `pop-author` (versão 1.2, atualizado em 2026-12-15). Próxima revisão: se os endpoints de saúde mudarem ou após qualquer execução que acione o rollback.*

@@ -1,10 +1,10 @@
 # POP — Revogação de Tokens do Relay do Desktop (Procedimento Operacional Padrão)
 
-**Versão:** 2.0
+**Versão:** 2.1
 **Data:** 2026-12-15
 **Skill:** `pop-author`
-**Runbook Relacionado:** `runbooks/rb-zylos-desktop-app.md`
-**Playbook Relacionado:** `playbooks/sop-seguranca.md` (se não existir ainda, o índice de `playbooks/` é a referência)
+**Runbook Relacionado:** [`runbooks/rb-zylos-desktop-app.md`](../runbooks/rb-zylos-desktop-app.md)
+**Playbook Relacionado:** [`playbooks/pb-incidente-seguranca.md`](./pb-incidente-seguranca.md)
 **Público:** a dona do zylos (a pessoa sentada neste PC) e o próprio agente zylos executando o procedimento
 **Tempo Estimado:** 10-15 minutos
 
@@ -74,7 +74,7 @@ Use o token revogado num pedido ao relay e confira que ele é recusado (o relay 
 
 **Output esperado:** erro de autorização (não 200) para o token revogado.
 
-**Se falhar (o token revogado ainda é aceito):** reinicie o gateway para limpar estado em memória e repita o Passo 2. Se persistir, anote o caso e siga para § Rollback não é o caminho — registre o problema no livro de evidências do gateway (`GET /evidence/stats` confirma que o registro funciona) e revise `relay_api.rs` antes de nova tentativa.
+**Se falhar (o token revogado ainda é aceito):** reinicie o gateway para limpar estado em memória e repita o Passo 2. Se persistir, anote o caso no livro de evidências do gateway (`GET /evidence/stats` confirma que o registro funciona) e revise `relay_api.rs` antes de nova tentativa.
 
 ### Passo 4: Reparear o dispositivo legítimo, se for o caso (5 min)
 
@@ -113,8 +113,9 @@ Não há comando de desfazer a revogação no código (não existe ainda). O rol
 
 ## 6. Quando NÃO Usar Este POP
 
-- Problema geral do relay (sessões não conectam, sem envolvimento de token) → veja o diagnóstico do desktop, não este POP.
-- Revogar tokens de login do gateway (JWT / tokens pessoais) → use `POST /auth/logout` e `zylos tokens` (rotas `/tokens` e `/tokens/:id`), não as rotas do relay.
+- Problema geral do relay (sessões não conectam, sem envolvimento de token) → veja [`runbooks/rb-zylos-desktop-app.md`](../runbooks/rb-zylos-desktop-app.md) e [`playbooks/pot-relay-quality-tuning.md`](./pot-relay-quality-tuning.md), não este POP.
+- Revogar tokens de login do gateway (JWT / tokens pessoais) → use as rotas `/tokens` (listagem) e `DELETE /tokens/:id` (revogação), não as rotas do relay; um subcomando `zylos tokens` na CLI não existe ainda. Para revogar a sessão de login inteira, vale `POST /auth/logout`.
+- Parar o relay por completo numa emergência → use [`playbooks/pop-relay-emergency-stop.md`](./pop-relay-emergency-stop.md).
 - Desligar o acesso do celular por inteiro → é a opção "Permitir acesso do celular" no desktop, não uma revogação de token.
 
 ## 7. Segurança
@@ -129,3 +130,4 @@ Não há comando de desfazer a revogação no código (não existe ainda). O rol
 |--------|------|---------|
 | 1.0 | 2026-11-11 | Criação (relay server do desktop, depois apagado) |
 | 2.0 | 2026-12-15 | Reescrita sobre o relay atual do gateway (`relay_api.rs`); rotas do relay server antigo removidas |
+| 2.1 | 2026-12-15 | Playbook relacionado aponta para `playbooks/pb-incidente-seguranca.md` (que existe); referência a subcomando inexistente na CLI corrigida para as rotas `/tokens` |

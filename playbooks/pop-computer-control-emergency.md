@@ -1,9 +1,9 @@
 # POP — Controle Emergencial de Computer View (Procedimento Operacional Padrão)
 
-**Versão:** 2.0
+**Versão:** 2.1
 **Data:** 2026-12-15
 **Playbook Relacionado:** [`pb-computer-view-setup.md`](./pb-computer-view-setup.md)
-**Runbook Relacionado:** `runbooks/computer-view.md`
+**Runbook Relacionado:** [`runbooks/rb-zylos-computer-view.md`](../runbooks/rb-zylos-computer-view.md)
 **Público:** a dona do Zylos (uma pessoa que não programa) e o próprio agente zylos executando o procedimento
 **Tempo Estimado:** 10-20 minutos
 
@@ -14,7 +14,7 @@ Padroniza o que fazer quando você precisa interromper ou retomar o controle do 
 ## O que o código faz hoje (importante ler antes)
 
 - Computer View é o painel do cockpit (crate `crates/zylos-computer-view`) que mostra sessões de visualização remota do desktop do agente **com controle humano**. A rota do gateway é **`/ws/computer-view/:session_id`** (WebSocket, método `GET`).
-- **Não existe ainda** uma rota REST do tipo `POST.../take-control`, `POST.../release-control` ou `DELETE .../sessions` no gateway. Se um documento antigo mandar usar essas rotas, está desatualizado: elas não existem.
+- **Não existe ainda** uma rota REST do tipo `POST .../take-control`, `POST .../release-control` ou `DELETE .../sessions` no gateway. Se um documento antigo mandar usar essas rotas, está desatualizado: elas não existem.
 - O controle humano real hoje acontece de dois jeitos: (1) pelo painel do cockpit ligado ao WebSocket de `/ws/computer-view/:session_id`; e (2) pelo **modo assistido do desktop**: uma barra "o agente está controlando seu computador" aparece na tela, e apertar **Esc** (atalho global) para tudo imediatamente — as próximas ações daquela execução são recusadas e o desktop pede ao gateway para cancelar a execução.
 - Cada ação do agente no computador guarda um print em `<dados>/computador/<execução>/`, e o caminho vai para o rastro da execução — é a evidência para revisar o que aconteceu.
 - Variáveis de configuração que existem: `ZYLOS_COMPUTER_VIEW_CAPTURE`, `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`, `ZYLOS_COMPUTER_VIEW_INPUT`, `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`.
@@ -87,7 +87,7 @@ curl -X POST http://127.0.0.1:3000/execucoes/NOME-DA-EXECUCAO/bifurcar
 - [ ] `curl -s http://127.0.0.1:3000/api/v1/health` responde `{"status":"ok",...}`.
 - [ ] O painel de Computer View do cockpit abre e mostra a sessão (ou nenhuma sessão, se você desligou o recurso).
 - [ ] Os prints de `<dados>/computador/<execução>/` foram revisados e a causa foi anotada (próxima seção).
-- [ ] Se a causa foi uma ação perigosa, crie uma regra de gancho para impedir que se repita (CLI: `zylos ganchos`; rota: `POST /ganchos/aprovar` — veja o runbook do componente).
+- [ ] Se a causa foi uma ação perigosa, crie uma regra de gancho para impedir que se repita (CLI: `zylos ganchos`; rota: `POST /ganchos/aprovar` — veja o runbook `runbooks/rb-zylos-computer-view.md`).
 
 ## Rollback
 
@@ -102,7 +102,7 @@ Um cancelamento não tem volta por rota. A única forma de continuar o trabalho 
 Pelo desktop: menu da bandeja → abrir Zylos → botão de reiniciar o gateway. Ou simplesmente feche e reabra o app Zylos — ele sobe o gateway embutido e cuida de mantê-lo vivo (o daemon `zylos-daemon` também reinicia o processo quando ele cai).
 
 **Output esperado:** `curl -s http://127.0.0.1:3000/api/v1/health` volta a responder `{"status":"ok",...}` em até ~1 minuto.
-**Se falhar:** rode o diagnóstico do desktop e consulte o runbook do componente.
+**Se falhar:** rode o diagnóstico do desktop e consulte [`runbooks/rb-zylos-computer-view.md`](../runbooks/rb-zylos-computer-view.md).
 
 ### Passo R3: Desligar ou religar a entrada/captura do Computer View
 
@@ -115,10 +115,11 @@ Se o recurso é a fonte do problema, desligue a captura ou a entrada no ambiente
 
 ## Quando NÃO Usar Este POP
 
-- O gateway não responde em `/api/v1/health` → este POP não conserta o gateway; use o runbook do componente (`runbooks/computer-view.md`) e o diagnóstico do desktop.
+- O gateway não responde em `/api/v1/health` → este POP não conserta o gateway; use o runbook do componente ([`runbooks/rb-zylos-computer-view.md`](../runbooks/rb-zylos-computer-view.md)) e o diagnóstico do desktop.
 - O problema é uma aprovação pendente que você quer decidir → use o cartão de aprovações do cockpit (`GET /aprovacoes`, `POST /aprovacoes/:id/decidir`), não o controle emergencial.
 - Você quer uma regra permanente do tipo "nunca enviar para fora sem teste verde" → crie um gancho (`zylos ganchos`), não use este POP.
 - O agente travou numa tarefa comum sem envolver o computador → cancele direto no cockpit (`POST /execucoes/:id/cancelar`); o Passo 1 e o Passo 4 são desnecessários.
+- O problema envolve violação de segurança no controle do computador (ação fora do que foi pedido, acesso a campo de senha) → use [`docs/soar/soar-computer-control-breach.md`](../docs/soar/soar-computer-control-breach.md).
 - Você quer tomar controle de outro computador via VNC ou dar comandos administrativos de sessão (`take-control`, `release-control`) → **não existe ainda** no código; não tente rotas que não estão no gateway.
 
 ## Registro do incidente

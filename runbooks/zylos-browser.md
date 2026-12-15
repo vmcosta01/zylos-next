@@ -1,6 +1,6 @@
 # Runbook — zylos-browser (navegador real via CDP + WebMCP)
 
-**Versão:** 2.1
+**Versão:** 2.2
 **Data:** 15 de dezembro de 2026
 **Crate:** `crates/zylos-browser`
 **Dependências principais:** `tokio`, `tokio-tungstenite`, `serde`, `serde_json`, `sha2`, `hex`, `rand`, `futures`, `thiserror`, `zylos-egress`
@@ -83,7 +83,7 @@ cargo test -p zylos-browser
 use zylos_browser::cdp::{Navegador, OpcoesNavegador};
 
 // Abrir navegador (perfil temporário) e navegar
-let nav = Navegador::abrir(&OpcoesNavegador { perfil: None, .. }).await?;
+let nav = Navegador::abrir(&OpcoesNavegador { perfil: None,.. }).await?;
 let aba = nav.nova_aba().await?;
 let url_final = aba.navegar("https://example.com").await?;
 let titulo = aba.titulo().await?;
@@ -154,7 +154,7 @@ cargo test -p zylos-browser
 No Windows (PowerShell), procure o executável nos caminhos de costume, ou defina:
 
 ```
-set ZYLOS_CHROME=C:\Program Files\Google\Chrome\Application\chrome.exe
+$env:ZYLOS_CHROME = "C:\Program Files\Google\Chrome\Application\chrome.exe"
 ```
 
 **Esperado:** o caminho existe. Se não existir nenhum navegador, instalar um antes de usar qualquer ferramenta de navegador do agente.

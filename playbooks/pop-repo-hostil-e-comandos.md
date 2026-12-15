@@ -1,9 +1,9 @@
 # POP — Abrir um repositório desconhecido com segurança (Procedimento Operacional Padrão)
 
-**Versão:** 1.1
+**Versão:** 1.2
 **Data:** 2026-12-15
-**Playbook Relacionado:** [`docs/CONCEITOS-DESENVOLVIMENTO-IA.md`](../docs/CONCEITOS-DESENVOLVIMENTO-IA.md) (documento pai de estratégia e gatilhos; não existe ainda um playbook pai dedicado em `playbooks/`)
-**Runbook Relacionado:** `runbooks/repo-armadilha.yaml` (formato `.runbook.yaml` de `crates/zylos-documentos/src/runbook.rs`; veja o Apêndice)
+**Playbook Relacionado:** [`playbooks/adversarial-audit.md`](./adversarial-audit.md) (estratégia pai de auditoria adversarial; a estratégia geral de desenvolvimento está em [`docs/CONCEITOS-DESENVOLVIMENTO-IA.md`](../docs/CONCEITOS-DESENVOLVIMENTO-IA.md); não existe ainda um playbook pai dedicado em `playbooks/` para este POP)
+**Runbook Relacionado:** [`runbooks/rb-zylos-aprovacao-unica.md`](../runbooks/rb-zylos-aprovacao-unica.md) (runbook existente mais próximo: aprovação e decisão de comandos pelo portão de risco; um runbook dedicado ao scanner de repo hostil não existe ainda — o formato `.runbook.yaml` segue `crates/zylos-documentos/src/runbook.rs`, veja o Apêndice)
 **Público:** a dona do zylos (pessoa que não programa) e o próprio agente zylos que executa o procedimento
 **Tempo Estimado:** 10-20 minutos
 
@@ -40,7 +40,7 @@ O que o scanner procura (tudo por leitura de arquivo, sem rodar git nem processo
 
 ### Passo 2: Entender o risco de cada comando antes de aprovar (5 minutos)
 
-Quando o agente propõe rodar um comando do repositório (build, teste, script), o classificador do crate `crates/zylos-risco-comando` avalia o **raio de explosão** antes de qualquer coisa. O cartão de aprovação que aparece no cockpit mostra a explicação (`Avaliacao::explicacao`) e o caminho que disparou o nível.
+Quando o agente propõe rodar um comando do repositório (build, teste, script), o classificador do crate `crates/zylos-risco-comando` avalia o **raio de explosão** antes de qualquer coisa. O cartão de aprovação que aparece no cockpit mostra a explicação (`Avaliacao::explicacao`) e o caminho que disparou o nível. Detalhes do fluxo de decisão de aprovação estão no runbook [`runbooks/rb-zylos-aprovacao-unica.md`](../runbooks/rb-zylos-aprovacao-unica.md).
 
 Os níveis e o que significam para você:
 - **Seguro / Baixo:** roda na hora, não precisa de você.
@@ -108,7 +108,9 @@ zylos evidencias
 - Para checar **saúde geral do sistema** (não é risco de repo nem de comando) → use o scanner de saúde do `crates/zylos-sentinel`.
 - Para aprovar ações externas do dia a dia (email, deploy) que não envolvem repositório desconhecido → use o fluxo de aprovação HITL do `crates/zylos-approval` sem este procedimento.
 
-## Apêndice — Runbook da máquina (`runbooks/repo-armadilha.yaml`)
+## Apêndice — Rascunho de runbook da máquina (não existe ainda como arquivo)
+
+O runbook dedicado (`runbooks/repo-armadilha.yaml`) não existe ainda no repositório; o conteúdo abaixo é o rascunho a ser salvo nesse caminho no formato `.runbook.yaml` de `crates/zylos-documentos/src/runbook.rs`.
 
   runbook: repo-armadilha
   versao: "1.1"

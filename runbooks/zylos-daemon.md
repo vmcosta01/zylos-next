@@ -99,7 +99,7 @@ Entrada: nada. Comando: abrir `~/.zylos/gateway.json`. Saída esperada: JSON com
 **Passo 4 — Serviço não está instalado? Instalar.**
 Entrada: terminal aberto **como administrador**. Comando: `zylos-daemon instalar` (a senha da conta pode ser lida da entrada padrão; pode-se informar uma conta específica, ex.: `.\maria`). Saída esperada: mensagem de instalação ok; conferir com `zylos-daemon estado`.
 
-**Gate de decisão:** só continue para os passos de recuperação se o Passo 1 mostra o serviço parado OU o supervisor em `Falhou`. Se está tudo rodando, o problema está no gateway (ver `runbooks/zylos-gateway.md`, se existir — não existe ainda nos fatos deste repositório).
+**Gate de decisão:** só continue para os passos de recuperação se o Passo 1 mostra o serviço parado OU o supervisor em `Falhou`. Se está tudo rodando, o problema está no gateway: siga [runbooks/zylos-gateway.md](zylos-gateway.md) e, se for reiniciar o gateway manualmente, o procedimento de [playbooks/pop-gateway-restart.md](../playbooks/pop-gateway-restart.md).
 
 **Passo 5 — Reiniciar o serviço depois de corrigir a causa.**
 Entrada: terminal como administrador. Comandos: `zylos-daemon parar` e depois `zylos-daemon iniciar`. Saída esperada: mensagens de parada e início; `zylos-daemon estado` volta a mostrar em execução.
@@ -126,8 +126,10 @@ Entrada: terminal como administrador. Comando: `zylos-daemon remover`. Saída es
 
 - Código: `apps/zylos-daemon/src/main.rs`, `apps/zylos-daemon/src/supervisor.rs`, `apps/zylos-daemon/src/servico_windows.rs`, `apps/zylos-daemon/src/servico.rs`, `apps/zylos-daemon/src/processo.rs`, `apps/zylos-daemon/src/local_guard.rs`.
 - Gateway supervisionado: `apps/zylos-gateway/src/main.rs` (rota `/api/v1/health` e `POST /api/v1/sistema/encerrar`).
-- Backup usado na atualização (F18.4): módulo `apps/zylos-gateway/src/backup.rs` (comandos `zylos-gateway dados backup` e `zylos-gateway dados restaurar`).
-- Runbook irmão do gateway (`runbooks/zylos-gateway.md`): não existe ainda; quando criado, ligar nos dois sentidos.
-- Playbook pai (`playbooks/pop-*.md`) e workflow SOAR correspondente: não existe ainda; quando criados, ligar nos dois sentidos.
-- Arquivo de máquina executável `runbooks/zylos-daemon.runbook.yaml`: não existe ainda; quando criado, seguir o formato de `crates/zylos-documentos/src/runbook.rs`.
+- Backup usado na atualização (F18.4): módulo `apps/zylos-gateway/src/backup.rs` (comandos `zylos-gateway dados backup` e `zylos-gateway dados restaurar`); procedimento completo em [runbooks/backup-restore.md](backup-restore.md).
+- Runbook irmão do gateway: [runbooks/zylos-gateway.md](zylos-gateway.md).
+- Runbook da CLI, que descobre o gateway pelo anúncio: [runbooks/zylos-cli.md](zylos-cli.md).
+- Playbook pai: [arquivo/operacao/playbooks/deploy-release.md](../arquivo/operacao/playbooks/deploy-release.md) (instalação e atualização) e [arquivo/operacao/playbooks/disaster-recovery.md](../arquivo/operacao/playbooks/disaster-recovery.md) (queda prolongada).
+- Arquivo de máquina executável: [runbooks/zylos-daemon.md](zylos-daemon.md), no formato de `crates/zylos-documentos/src/runbook.rs` (o caminho `runbooks/zylos-daemon.runbook.yaml` não existe; o arquivo executável vive em `docs/soar/runbooks/`).
+- Workflow SOAR correspondente: [docs/soar/runbooks/live-comm-gateway.runbook.yaml](../docs/soar/runbooks/live-comm-gateway.runbook.yaml) (estado do gateway para o painel).
 - Índice: atualizar `runbooks/README.md` e `docs/INDICE.md` (`cargo xtask indice`; conferir links com `cargo xtask links`).

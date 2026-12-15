@@ -1,9 +1,9 @@
 # POP — Validação de Skill Contracts (Procedimento Operacional Padrão)
 
-**Versão:** 2.1
+**Versão:** 2.2
 **Data:** 2026-12-15
-**Playbook Relacionado:** não existe ainda um playbook pai de skills em `playbooks/` (`playbooks/sop-skills.md` ainda não foi criado); atualize esta linha quando existir
-**Runbook Relacionado:** não existe ainda (`runbooks/zylos-skills.md` está por criar); a referência é o código em `crates/zylos-skills`
+**Playbook Relacionado:** [`playbooks/skill-evolution-lifecycle.md`](./skill-evolution-lifecycle.md)
+**Runbook Relacionado:** [`runbooks/fase5-skills-registry.md`](../runbooks/fase5-skills-registry.md) (complemento: `docs/soar/runbooks/skills-registry.runbook.yaml`)
 **Público:** você (dona do zylos) e o próprio agente zylos executando o procedimento
 **Tempo Estimado:** 10-15 minutos
 
@@ -128,11 +128,13 @@ Validação pós-rollback: repita todos os itens de § Validação Pós-Execuç�
 - Você quer minar novas skills dos logs de execução → consulte o módulo `miner.rs` (`crates/zylos-skills/src/miner.rs`) e os candidatos em `GET /skills/sugeridas`; o miner já tem gate próprio de aprovação.
 - Você quer agendar rotinas de skills → veja o scheduler (`crates/zylos-skills/src/scheduler.rs`); este POP não agenda nada.
 - Você quer validar um comando antes de executar → use os aprovadores HITL (`crates/zylos-approval` e as rotas `/aprovacoes`).
+- Você quer gerenciar o ciclo de vida (merge, deprecação, substituição) de skills ao longo do tempo → use o playbook pai [`playbooks/skill-evolution-lifecycle.md`](./skill-evolution-lifecycle.md).
 
 ## 7. Histórico
 
 | Versão | Data | Mudança |
 |--------|------|---------|
+| 2.2 | 2026-12-15 | Playbook pai corrigido para `playbooks/skill-evolution-lifecycle.md` e runbook para `runbooks/fase5-skills-registry.md` (o caminho `playbooks/sop-skills.md` não existe e foi removido). |
 | 2.1 | 2026-12-15 | Playbook pai e runbook do componente marcados como "não existe ainda" (não há link para arquivo não confirmado). |
 | 2.0 | 2026-12-15 | Reescrita sobre o código atual: rotas reais (`/skills/instaladas`, `/skills/contracts`, `/skills/sugeridas`, `/hermes/skill-evolution/graph`), remoção de rotas de validação e revert por HTTP que não existem, ajuste para uso pessoal no Windows. |
 | 1.0 | 2026-11-11 | Criação inicial. |

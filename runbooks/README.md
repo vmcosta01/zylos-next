@@ -36,10 +36,8 @@ O zylos-next é um sistema de agentes de IA em Rust, de uso pessoal de UMA pesso
 | Componente | Arquivo | Tipo | Status |
 |------------|---------|------|--------|
 | `zylos-gateway` | [`runbooks/zylos-gateway.md`](./zylos-gateway.md) | App (API gateway) | ✅ |
-| `zylos-docker` | [`arquivo/operacao/runbooks/zylos-docker.md`](../arquivo/operacao/runbooks/zylos-docker.md) | Crate (sandbox Docker) | ✅ |
 | `zylos-browser` | [`runbooks/zylos-browser.md`](./zylos-browser.md) | Crate (navegador via CDP/WebMCP) | ✅ |
 | `zylos-mobile` | [`runbooks/zylos-mobile.md`](./zylos-mobile.md) | Crate (Mobile MCP) | ✅ |
-| `zylos-core` | [`arquivo/operacao/runbooks/zylos-core.md`](../arquivo/operacao/runbooks/zylos-core.md) | Crate (tipos compartilhados) | ✅ |
 | `zylos-vlm-ocr` | [`runbooks/vlm-ocr-sidecar.md`](vlm-ocr-sidecar.md) | Crate (OCR sidecar) | ✅ |
 | `zylos-swarm-orchestrator` | [`runbooks/zylos-swarm-orchestrator.md`](./zylos-swarm-orchestrator.md) | Crate (orquestração multi-agente) | ✅ |
 | `zylos-goals` | [`runbooks/zylos-goals.md`](./zylos-goals.md) | Crate (OKR e milestones) | ✅ |
@@ -127,10 +125,10 @@ Todo runbook segue exatamente esta estrutura (skill `runbook-builder`):
 |---------|-------|
 | Runbooks de fase | 8 |
 | Runbooks de sprint | 3 |
-| Runbooks de crate/app | 10 |
+| Runbooks de crate/app | 8 |
 | Runbooks do plano 100% | 7 (F14–F22, F27A) |
 | Runbooks de task | 1 |
-| **Total de runbooks** | **29** |
+| **Total de runbooks** | **27** |
 | Apps documentados | 4 (`zylos-gateway`, `zylos-cli`, `zylos-daemon`, `zylos-cockpit`, via runbooks próprios e de fase) |
 | Níveis de profundidade | 3 (Senior/Pleno/Júnior) |
 | Total de testes cobertos | 280+ |

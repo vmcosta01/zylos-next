@@ -1,6 +1,6 @@
-# Runbook: Zylos Sentinel — AIOps e detecção de anomalias
+# Runbook: Sentinel do zylos — AIOps e detecção de anomalias
 
-**Versão:** 1.1
+**Versão:** 1.2
 **Data:** 2026-12-15
 **Gatilho:** Anomalia detectada pelo Sentinel, proposta de remediação pendente ou degradação de métricas
 **Público-alvo:** A dona do zylos (que não programa) e o próprio agente zylos, que executa o procedimento
@@ -58,8 +58,8 @@ window_minutes: 5
 severity: SEV-2
 cooldown_minutes: 15
 remediation:
-  action: restart:zylos-gateway
-  gated: true
+action: restart:zylos-gateway
+gated: true
 ```
 
 ### Runbook YAML
@@ -69,21 +69,21 @@ name: sentinel-aiops
 trigger: manual
 agents:
 - role: operadora
-  profile: dona-do-zylos
-  input: alerta ou proposta de remediação pendente
-  output: decisão (aprovar, rejeitar ou apenas observar)
+profile: dona-do-zylos
+input: alerta ou proposta de remediação pendente
+output: decisão (aprovar, rejeitar ou apenas observar)
 steps:
 - id: checar-saude
-  agent: operadora
-  action: conferir /api/v1/health e /sentinel/metrics
-  depends_on: []
+agent: operadora
+action: conferir /api/v1/health e /sentinel/metrics
+depends_on: []
 - id: decidir-remediacao
-  agent: operadora
-  action: revisar propostas em /sentinel/remediations e aprovar ou rejeitar
-  depends_on: [checar-saude]
+agent: operadora
+action: revisar propostas em /sentinel/remediations e aprovar ou rejeitar
+depends_on: [checar-saude]
 gates:
 - after: checar-saude
-  criteria: gateway respondeu ok antes de qualquer decisão de remediação
+criteria: gateway respondeu ok antes de qualquer decisão de remediação
 ```
 
 ---
@@ -134,7 +134,7 @@ curl -X POST http://127.0.0.1:3000/sentinel/remediations/<id>/reject
 
 O log de auditoria fica no arquivo `sentinel.jsonl` no diretório de saída configurado em `SentinelConfig` (cada linha é um evento `scan_complete` ou `incident`, com alvo protegido por hash de privacidade).
 
-**Não existe ainda:** subcomando `zylos sentinel` na CLI, e nem comandos de `backtest`, `silence`, `export`, `recalibrate` ou `feedback`. Não invente esses comandos.
+**Não existe ainda:** subcomando dedicado do Sentinel na CLI `zylos`, e nem comandos de `backtest`, `silence`, `export`, `recalibrate` ou `feedback` para ele. Não invente esses comandos: o Sentinel se opera pelas rotas do gateway acima.
 
 ### Tabela de problemas comuns
 
@@ -177,8 +177,9 @@ Aqui não há plantão nem pager: a responsabilidade é de uma pessoa. Então:
 ## 5. Referências Cruzadas
 
 - **Crate:** `crates/zylos-sentinel` — `src/lib.rs` (scanner, incidentes, sanitização, log JSONL), `src/metrics.rs` (métricas e Z-score), `src/alert_rules.rs` (motor de regras YAML), `src/remediation.rs` (gate de remediação HITL).
-- **Playbook pai:** não existe ainda.
-- **Workflow SOAR:** não existe ainda; o gate já emite `SoarRemediationEvent` para o orquestrador quando houver.
+- **Playbook pai:** [playbooks/aiops-anomaly-response.md](../playbooks/aiops-anomaly-response.md).
+- **Workflow SOAR:** [docs/soar/soar-sentinel-auto-remediation.md](../docs/soar/soar-sentinel-auto-remediation.md); o gate também emite `SoarRemediationEvent` para o orquestrador SOAR.
+- **POPs e runbooks relacionados:** [playbooks/pop-sentinel-alert-investigation.md](../playbooks/pop-sentinel-alert-investigation.md), [runbooks/rb-sentinel-threshold-tuning.md](rb-sentinel-threshold-tuning.md), [runbooks/fase7c-sentinel-aiops.md](fase7c-sentinel-aiops.md).
 - **Documentação de conceitos:** `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`.
 - **Índice de runbooks:** `runbooks/README.md` (atualizar a tabela deste runbook na mesma sessão em que ele mudar).
 
