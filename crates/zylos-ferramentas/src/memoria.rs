@@ -254,7 +254,11 @@ impl Ferramenta for Lembrar {
             if let Some(v) = &self.vetores {
                 let col = colecao(&dono);
                 let _ = v.indice.remover(&col, &n.id.as_str());
-                if let Err(e) = v.indice.adicionar_sem_titulo(&col, &n.id.as_str(), "memoria", &texto).await {
+                if let Err(e) = v
+                    .indice
+                    .adicionar_sem_titulo(&col, &n.id.as_str(), "memoria", &texto)
+                    .await
+                {
                     tracing::warn!(erro = %e, "memória sem vetor");
                 }
             }
@@ -291,8 +295,12 @@ fn quase_iguais(a: &str, b: &str) -> bool {
     }
     let comuns = pa.iter().filter(|p| pb.contains(p)).count();
     let total = pa.len() + pb.len() - comuns;
-    let mut diferenca = pa.iter().chain(&pb).filter(|p| !(pa.contains(p) && pb.contains(p)));
-    let muda_sentido = diferenca.any(|p| VIRA_SENTIDO.contains(&p.as_str()) || p.chars().any(|c| c.is_ascii_digit()));
+    let mut diferenca = pa
+        .iter()
+        .chain(&pb)
+        .filter(|p| !(pa.contains(p) && pb.contains(p)));
+    let muda_sentido = diferenca
+        .any(|p| VIRA_SENTIDO.contains(&p.as_str()) || p.chars().any(|c| c.is_ascii_digit()));
     !muda_sentido && comuns as f64 >= 0.8 * total as f64
 }
 
@@ -756,20 +764,32 @@ mod tests {
         fs[0].executar(fato.clone(), &a).await.unwrap();
         fs[0].executar(fato, &a).await.unwrap();
         let s = fs[0]
-            .executar(json!({"texto": "O deploy roda às 23h", "chave": "horario do deploy"}), &a)
+            .executar(
+                json!({"texto": "O deploy roda às 23h", "chave": "horario do deploy"}),
+                &a,
+            )
             .await
             .unwrap();
         assert!(texto(&s).starts_with("Atualizado"), "{}", texto(&s));
         assert_eq!(grafo.stats().await.node_count, 1);
-        let b = fs[1].executar(json!({"consulta": "deploy"}), &a).await.unwrap();
+        let b = fs[1]
+            .executar(json!({"consulta": "deploy"}), &a)
+            .await
+            .unwrap();
         let t = texto(&b);
         assert!(t.contains("O deploy roda às 23h"), "{t}");
-        assert!(t.contains("agora (1 prova); antes: \"O deploy roda às 22h\" (2 provas"), "{t}");
+        assert!(
+            t.contains("agora (1 prova); antes: \"O deploy roda às 22h\" (2 provas"),
+            "{t}"
+        );
         assert_eq!(dados(&b)["itens"][0]["historico"][0]["origem"], "pessoa");
         // `substitui` pelo id faz o mesmo sem chave.
         let id = dados(&b)["itens"][0]["id"].as_str().unwrap().to_string();
         let s = fs[0]
-            .executar(json!({"texto": "O deploy roda à meia-noite", "substitui": id}), &a)
+            .executar(
+                json!({"texto": "O deploy roda à meia-noite", "substitui": id}),
+                &a,
+            )
             .await
             .unwrap();
         assert!(texto(&s).starts_with("Atualizado"), "{}", texto(&s));
@@ -785,11 +805,22 @@ mod tests {
         let grafo = Arc::new(ContextGraph::open(":memory:").unwrap());
         let fs = ferramentas(grafo.clone());
         let a = ctx("ana");
-        let mut velha = ContextNode::new(json!({"texto": "A senha do wifi fica na geladeira"}), MemoryScope::Agent, "ana");
+        let mut velha = ContextNode::new(
+            json!({"texto": "A senha do wifi fica na geladeira"}),
+            MemoryScope::Agent,
+            "ana",
+        );
         velha.created_at = (chrono::Utc::now() - chrono::Duration::days(90)).to_rfc3339();
         grafo.add_node(velha).await.unwrap();
-        let b = fs[1].executar(json!({"consulta": "wifi"}), &a).await.unwrap();
-        assert!(texto(&b).contains("1 lembrança(s) arquivada(s)"), "{}", texto(&b));
+        let b = fs[1]
+            .executar(json!({"consulta": "wifi"}), &a)
+            .await
+            .unwrap();
+        assert!(
+            texto(&b).contains("1 lembrança(s) arquivada(s)"),
+            "{}",
+            texto(&b)
+        );
         let b = fs[1]
             .executar(json!({"consulta": "wifi", "incluir_arquivadas": true}), &a)
             .await
@@ -797,7 +828,10 @@ mod tests {
         assert!(texto(&b).contains("geladeira"), "{}", texto(&b));
         assert_eq!(dados(&b)["itens"][0]["arquivada"], true);
         // Achada, conta uso: deixa de estar fria.
-        let b = fs[1].executar(json!({"consulta": "wifi"}), &a).await.unwrap();
+        let b = fs[1]
+            .executar(json!({"consulta": "wifi"}), &a)
+            .await
+            .unwrap();
         assert!(texto(&b).contains("geladeira"), "{}", texto(&b));
     }
 
@@ -807,11 +841,26 @@ mod tests {
         let grafo = Arc::new(ContextGraph::open(":memory:").unwrap());
         let fs = ferramentas(grafo.clone());
         let a = ctx("ana");
-        fs[0].executar(json!({"texto": "Projeto Alfa usa Rust"}), &a).await.unwrap();
-        fs[0].executar(json!({"texto": "Projeto Beta usa Go"}), &a).await.unwrap();
-        fs[1].executar(json!({"consulta": "alfa"}), &a).await.unwrap();
-        fs[1].executar(json!({"consulta": "alfa"}), &a).await.unwrap();
-        let b = fs[1].executar(json!({"consulta": "projeto"}), &a).await.unwrap();
+        fs[0]
+            .executar(json!({"texto": "Projeto Alfa usa Rust"}), &a)
+            .await
+            .unwrap();
+        fs[0]
+            .executar(json!({"texto": "Projeto Beta usa Go"}), &a)
+            .await
+            .unwrap();
+        fs[1]
+            .executar(json!({"consulta": "alfa"}), &a)
+            .await
+            .unwrap();
+        fs[1]
+            .executar(json!({"consulta": "alfa"}), &a)
+            .await
+            .unwrap();
+        let b = fs[1]
+            .executar(json!({"consulta": "projeto"}), &a)
+            .await
+            .unwrap();
         assert_eq!(dados(&b)["itens"][0]["texto"], "Projeto Alfa usa Rust");
     }
 
@@ -821,7 +870,10 @@ mod tests {
         let grafo = Arc::new(ContextGraph::open(":memory:").unwrap());
         let fs = ferramentas(grafo.clone());
         let a = ctx("ana");
-        let f = fs[0].executar(json!({"texto": "Cliente X paga em 30 dias"}), &a).await.unwrap();
+        let f = fs[0]
+            .executar(json!({"texto": "Cliente X paga em 30 dias"}), &a)
+            .await
+            .unwrap();
         let id = dados(&f)["id"].as_str().unwrap().to_string();
         let r = fs[0]
             .executar(json!({"texto": "Resumo: clientes pagam em 30 dias", "origem": "resumo", "fontes": [id]}), &a)
@@ -830,14 +882,20 @@ mod tests {
         let id_resumo = dados(&r)["id"].as_str().unwrap().to_string();
         let e = fs[2].executar(json!({ "id": id }), &a).await.unwrap();
         assert!(texto(&e).contains(&id_resumo), "{}", texto(&e));
-        let b = fs[1].executar(json!({"consulta": "resumo"}), &a).await.unwrap();
+        let b = fs[1]
+            .executar(json!({"consulta": "resumo"}), &a)
+            .await
+            .unwrap();
         assert!(texto(&b).contains("desatualizado"), "{}", texto(&b));
         // Refeito por cima, o aviso some.
         fs[0]
             .executar(json!({"texto": "Resumo: só o cliente Y é conhecido", "origem": "resumo", "substitui": id_resumo}), &a)
             .await
             .unwrap();
-        let b = fs[1].executar(json!({"consulta": "resumo"}), &a).await.unwrap();
+        let b = fs[1]
+            .executar(json!({"consulta": "resumo"}), &a)
+            .await
+            .unwrap();
         assert!(!texto(&b).contains("desatualizado"), "{}", texto(&b));
     }
 

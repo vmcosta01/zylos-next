@@ -116,7 +116,12 @@ pub fn fontes(content: &Value) -> Vec<String> {
     content
         .get(CAMPO_FONTES)
         .and_then(Value::as_array)
-        .map(|l| l.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|l| {
+            l.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -241,7 +246,10 @@ mod tests {
         assert!(marcar_desatualizado(&mut v, "a"));
         assert_eq!(fontes(&v), vec!["b".to_string()]);
         let d = descrever(&v, Utc::now());
-        assert!(d.contains("desatualizado (a fonte a foi apagada): refaça este resumo"), "{d}");
+        assert!(
+            d.contains("desatualizado (a fonte a foi apagada): refaça este resumo"),
+            "{d}"
+        );
     }
 
     #[test]

@@ -253,10 +253,11 @@ impl ContextGraph {
     pub async fn update_node(&self, mut node: ContextNode) -> Result<bool> {
         let content_str = serde_json::to_string(&node.content)?;
         node.content_hash = format!("{:x}", md5::compute(content_str.as_bytes()));
-        let embedding_blob = node
-            .embedding
-            .as_ref()
-            .map(|vec| vec.iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>());
+        let embedding_blob = node.embedding.as_ref().map(|vec| {
+            vec.iter()
+                .flat_map(|f| f.to_le_bytes())
+                .collect::<Vec<u8>>()
+        });
         let mudou = {
             let conn = self.conn.lock().await;
             conn.execute(
@@ -535,7 +536,10 @@ mod tests {
         node.content = serde_json::json!({"texto": "b"});
         assert!(graph.update_node(node.clone()).await.unwrap());
         assert_eq!(graph.stats().await.node_count, 1);
-        assert_eq!(graph.get_node(id).await.unwrap().unwrap().content["texto"], "b");
+        assert_eq!(
+            graph.get_node(id).await.unwrap().unwrap().content["texto"],
+            "b"
+        );
         drop(graph);
         let reaberto = ContextGraph::open(arquivo.path()).unwrap();
         let lido = reaberto.get_node(id).await.unwrap().unwrap();

@@ -49,9 +49,8 @@ pub fn provas(content: &Value) -> u32 {
 /// Força agora: `(1 + 0,5·usos + repetições) · 0,5^(dias desde o último uso / 30)`.
 /// `criada_em` é o `created_at` do nó (vale quando nunca foi usada).
 pub fn forca(content: &Value, criada_em: &str, agora: DateTime<Utc>) -> f64 {
-    let base = 1.0
-        + PESO_USO * f64::from(usos(content))
-        + f64::from(contador(content, "repeticoes"));
+    let base =
+        1.0 + PESO_USO * f64::from(usos(content)) + f64::from(contador(content, "repeticoes"));
     let ultimo = data(
         content
             .get(CAMPO_FORCA)
