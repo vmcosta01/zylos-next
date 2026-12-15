@@ -3,7 +3,7 @@
 **Auditor Refutador:** Hermes Agent (default profile)
 **Data:** 2 de novembro de 2026
 **Escopo:** Refutar claims da Fase 6 (Sprints 6.1–6.3 + Task 5.3.1)
-**Referência:** arquivo/operacao/PLAYBOOK.md §4.2, runbooks/fase6-live-communication.md §3.1
+**Referência:** PLAYBOOK.md §4.2, runbooks/fase6-live-communication.md §3.1
 
 ---
 
