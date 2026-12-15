@@ -70,6 +70,8 @@ pub const RESERVADOS: &[&str] = &[
     "watch",
     "conselheiro",
     "advisor",
+    "despedida",
+    "farewell",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
