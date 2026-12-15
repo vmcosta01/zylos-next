@@ -1,8 +1,8 @@
-# TRACKRECORD — Plano zylos 100% (F13 a F52)
+# TRACKRECORD — Plano zylos 100% (F13 a F60)
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 255 de 649 tarefas auditadas; 178 com código no master esperando teste real; 211 não começaram (tabela conferida contra o master em 2026-12-10)
+**Status geral:** 🟡 EM ANDAMENTO — 301 de 760 tarefas auditadas; 213 com código no master esperando teste real; 241 não começaram (tabela conferida contra o master em 2026-12-15)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -1106,7 +1106,7 @@ Aprovada pelo Victor em 2026-12-10 (12 itens). Plano: `docs/PLANO-100.md`, seç�
 | 50.7 | Duas cópias independentes do mesmo revisor, achados unidos pela 50.2 | ⬜ | — | — | — |
 | 50.8 | Relatório de desvio plano × código (função ausente, modelo incompleto, atalho/s… | ⬜ | — | — | — |
 | 50.9 | Prova de isolamento do revisor por marcador aleatório plantado na conversa do a… | ⬜ | — | — | — |
-| 50.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferi… | ⬜ | — | — | — |
+| 50.10 | Revisor sem bajulação: começa pelo erro; elogios e desculpas proibidos, conferi… | ⬜ | — | só a instrução no prompt do revisor (`achados::INSTRUCOES_FORMATO`, #287); falta barrar a saída com elogio, que é o critério | — |
 | 50.11 | Roteador de fluxos (ideia, rascunho, revisão, execução); texto dentro de docume… | ⬜ | — | — | — |
 | 50.12 | Documentação inicial por pasta com leitores só de leitura; >15 pastas pede conf… | ⬜ | — | — | — |
 
@@ -3742,14 +3742,14 @@ Testes: zylos-prs 188 + 3 + 1, xtask 46 + 7; clippy `-D warnings` em zylos-prs, 
 - ✅ 44.11 "o que precisa de mim": `GET /api/v1/projetos/:nome/precisa-de-mim`, três listas até 5, cada item com fonte, decisão já resolvida some, lista vazia diz "nada nas fontes conferidas", só lê (`precisa_de_mim_em_tres_listas_com_fonte`).
 - Revisão: simplificador (GPTAstra) só cosmético, recusado. Opus 5.5, rodada 1 (bibliotecas): aplicados índice do P10, recusa de nota não finita, cercas aninhadas e citação mínima; recusados viés do módulo (desprezível), Integral em todas as partes (resultado costuma ser um texto só), asserção já existente e `quem` vazio na fatia selada. Rodada 2 (ligações): 8 achados conferidos no código, nenhum bug real (lock solto antes de qualquer await; truncamento < 1 token por rodada; "feitos" inclui Trabalhando de propósito; nomes das regras batem; regra estrita `>` não trava o laço; `revisar` tenta no máximo 2 vezes por papel; prefixos de chave fixos).
 
-### 2026-12-12 — Desembaraço C10: estado do gateway por área
+### 2026-12-12 — Desembaraço C10: estado do gateway por área (PR #275)
 
 - ✅ `ExecucoesState` (37 campos) dividido em núcleo (12) + `Seguranca`, `Areas` e `Memoria`, cada um com `FromRef<ExecucoesState>`; rastreios e documentos já pedem só `State<Areas>`.
 - ✅ O `Cofres` dos rastreios é o mesmo `Arc` do estado (antes, uma segunda instância).
 - 🟡 As outras áreas (fluxos, empresas, SOAR, canais, sandboxes) ainda recebem o estado inteiro; migram quando forem tocadas.
 - Evidência: `cargo test -p zylos-gateway` (60 alvos, 828 testes), exemplos e e2e compilam, clippy limpo; revisão Opus 5.5 sem achados.
 
-### 2026-12-12 — Desembaraço C10: fachada da evolução para o gateway
+### 2026-12-12 — Desembaraço C10: fachada da evolução para o gateway (PR #276)
 
 - ✅ `zylos_evolucao::Motor`: contadores do curador, pauta do pesquisador e marca do curador saem do gateway e ficam no crate, com `revisar`, `contar_usos`, `curar_se_preciso`, `pesquisar_proximo` e `memoria_para_prompt`.
 - ✅ O `evolucao_api` do gateway só usa o `Motor` (`EvolucaoGateway` é apelido dele).
@@ -3862,3 +3862,13 @@ Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14):
 - ⬜ **48.6** verificar a jornada do PR em sandbox: depois de F19/F23 e 32.5 estáveis, como o plano manda.
 
 Método: tarefas pequenas; simplificador (GPTAstra) e revisão por outro modelo (Opus 5.5, Fable na T4) pelo GhostCLI depois de cada tarefa; achados conferidos no código (reais: corte acima do teto, caso de portão faltando, toml inválido dizendo "já está lá", datas inexistentes, desempate da triagem). `cargo test -p zylos-prs`, clippy `-D warnings`, fmt, `cargo xtask aneis` e `manifesto` ok.
+
+### 2026-12-15 — Conferência do TRACKRECORD contra o master (43ea450, depois do lote 35)
+
+- ✅ `docs/trackrecord.d/` só tem o README: todas as entradas dos lotes 25 a 35 já estão dobradas aqui.
+- ✅ Resumo por fase recontado a partir das linhas: bate em todas as fases. Total 760: 301 ✅, 213 🟡, 241 ⬜ (mais 3 🔵 e 2 ➖ fora das colunas). O cabeçalho ainda dizia "F13 a F52" e "255 de 649": corrigido.
+- ✅ F43 a F60 conferidas no código: cada número de item citado nos `.rs`, `.toml` e `.yml` do master comparado com o status da linha. Todo item ✅/🟡 de F43-F58 tem código que o cita, menos F55 (o código está em `zylos-ferramentas/src/mcp.rs`, `mcp_oauth.rs`, `presets/google.toml` e `zylos-cli/src/mcp_login.rs`, que não citam o número; conferido pelo #270). Nenhum item ⬜ tem código que o cumpra: as citações achadas são de outros itens que mencionam o ⬜ como futuro (43.5, 43.11, 43.14, 44.5) ou falsos positivos (45.2 e 60.3 são números no código). 50.10 tem só a instrução no prompt (#287); continua ⬜ e a linha agora diz o que falta.
+- PRs fora do plano, sem linha a mudar: #295 (grafo de memória abre pela URL `sqlite:`), #305/#306 (rodada de runbooks, playbooks, POPs e SOAR: 208 documentos conferidos, 86 corrigidos, 15 novos, `cargo xtask cobertura` no CI; não mexe em item do plano), desembaraço C3/C10 (#247, #250, #255, #256, #258-#263, #268, #275, #276; C10 agora com o número do PR no título).
+- Ainda abertos (as linhas continuam ⬜ até o merge): #302 (43.14 + 43.15, laço noturno), #304 (45.1-45.4, 45.8), #251 (aceite com modelo real, rodada 2).
+- Método: conferência mecânica no Linux (sem modelo) por número de item; a passada de GLM/Sonnet e Fable pelo `delegar` foi cancelada no limite de 30 min do job e não foi usada.
+
