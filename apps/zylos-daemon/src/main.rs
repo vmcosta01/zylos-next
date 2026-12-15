@@ -296,8 +296,24 @@ impl std::io::Write for DupWriter {
 #[derive(Debug, Clone, Serialize)]
 struct RespostaEstado {
     daemon_versao: String,
+    /// F62.4: se o laço do daemon travou (`null` antes de o vigia começar).
+    vigia: serde_json::Value,
     #[serde(flatten)]
     supervisor: serde_json::Value,
+}
+
+static VIGIA: std::sync::OnceLock<zylos_relogio::vigia::VigiaAtivo> = std::sync::OnceLock::new();
+
+fn vigia_json() -> serde_json::Value {
+    VIGIA.get().map_or(serde_json::Value::Null, |v| {
+        let r = v.relatorio();
+        serde_json::json!({
+            "voltas": r.voltas,
+            "travamentos": r.travamentos,
+            "pior_atraso_ms": r.pior.map(|t| t.atraso.as_millis() as u64),
+            "dormido_s": r.dormido.as_secs(),
+        })
+    })
 }
 
 /// Roteador com as rotas do daemon. Separada para testes.
@@ -317,6 +333,7 @@ async fn handler_estado(State(estado): State<EstadoCompartilhado>) -> Json<Respo
     let valor = serde_json::to_value(snap).unwrap_or_else(|_| serde_json::json!({}));
     Json(RespostaEstado {
         daemon_versao: env!("CARGO_PKG_VERSION").to_string(),
+        vigia: vigia_json(),
         supervisor: valor,
     })
 }
@@ -377,6 +394,14 @@ async fn rodar_bloqueante(
     parar_rx: tokio::sync::watch::Receiver<bool>,
 ) -> Result<()> {
     let estado = supervisor::estado_inicial();
+    // F62.4: vigia de travamento do laço do daemon (aparece em GET /estado).
+    VIGIA.get_or_init(|| {
+        zylos_relogio::vigia::iniciar(
+            "daemon",
+            std::sync::Arc::new(zylos_relogio::RelogioSistema),
+            zylos_relogio::vigia::Config::default(),
+        )
+    });
 
     let servidor = subir_servidor_local(porta_estado, estado.clone()).await?;
 
