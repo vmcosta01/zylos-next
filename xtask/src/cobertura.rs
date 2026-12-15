@@ -18,7 +18,8 @@ use anyhow::{bail, Context, Result};
 
 const EXCECOES: &str = "docs/deriva/sem-runbook.txt";
 const PASTAS_DOCS: [&str; 3] = ["runbooks", "playbooks", "docs/soar"];
-const CABECALHO: &str = "# Pacotes sem documento operacional (cargo xtask cobertura; --base regrava).\n\
+const CABECALHO: &str =
+    "# Pacotes sem documento operacional (cargo xtask cobertura; --base regrava).\n\
 # Formato: nome-do-pacote # motivo (obrigatório). A lista é uma catraca: só encolhe.\n\
 # Para tirar uma linha, escreva o runbook ou POP do pacote em runbooks/ ou playbooks/.\n";
 const PENDENTE: &str = "pendente: escrever runbook";
@@ -35,7 +36,9 @@ pub(crate) struct Relatorio {
 
 impl Relatorio {
     fn vazio(&self) -> bool {
-        self.sem_documento.is_empty() && self.excecao_vencida.is_empty() && self.linha_ruim.is_empty()
+        self.sem_documento.is_empty()
+            && self.excecao_vencida.is_empty()
+            && self.linha_ruim.is_empty()
     }
 
     fn texto(&self) -> String {
@@ -59,7 +62,9 @@ impl Relatorio {
 fn pacotes(raiz: &Path) -> Result<BTreeSet<String>> {
     let mut nomes = BTreeSet::new();
     for pai in ["crates", "apps"] {
-        let Ok(entradas) = fs::read_dir(raiz.join(pai)) else { continue };
+        let Ok(entradas) = fs::read_dir(raiz.join(pai)) else {
+            continue;
+        };
         for e in entradas {
             let p = e.with_context(|| format!("lendo {pai}/"))?.path();
             if p.join("Cargo.toml").is_file() {
@@ -73,7 +78,9 @@ fn pacotes(raiz: &Path) -> Result<BTreeSet<String>> {
 }
 
 fn arquivos(dir: &Path, saida: &mut Vec<PathBuf>) {
-    let Ok(entradas) = fs::read_dir(dir) else { return };
+    let Ok(entradas) = fs::read_dir(dir) else {
+        return;
+    };
     for e in entradas.flatten() {
         let p = e.path();
         if e.file_name() == "target" || e.file_name() == ".git" {
@@ -92,12 +99,21 @@ fn documentos(raiz: &Path) -> Vec<String> {
     for pasta in PASTAS_DOCS {
         arquivos(&raiz.join(pasta), &mut lista);
     }
-    lista.iter().filter_map(|p| fs::read(p).ok()).map(|b| String::from_utf8_lossy(&b).into_owned()).collect()
+    lista
+        .iter()
+        .filter_map(|p| fs::read(p).ok())
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .collect()
 }
 
 fn coberto(nome: &str, docs: &[String]) -> bool {
-    let (c, a, q) = (format!("crates/{nome}"), format!("apps/{nome}"), format!("`{nome}`"));
-    docs.iter().any(|d| d.contains(&c) || d.contains(&a) || d.contains(&q))
+    let (c, a, q) = (
+        format!("crates/{nome}"),
+        format!("apps/{nome}"),
+        format!("`{nome}`"),
+    );
+    docs.iter()
+        .any(|d| d.contains(&c) || d.contains(&a) || d.contains(&q))
 }
 
 /// Exceções válidas (nome → motivo) e linhas sem motivo. Lista ausente = vazia.
@@ -108,7 +124,11 @@ fn excecoes(raiz: &Path) -> Result<(BTreeMap<String, String>, Vec<String>)> {
         return Ok((validas, ruins));
     }
     let texto = fs::read_to_string(&caminho).with_context(|| format!("lendo {EXCECOES}"))?;
-    for linha in texto.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+    for linha in texto
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+    {
         match linha.split_once(" # ").map(|(n, m)| (n.trim(), m.trim())) {
             Some((n, m)) if !n.is_empty() && !m.is_empty() => {
                 validas.insert(n.to_string(), m.to_string());
@@ -124,8 +144,16 @@ pub(crate) fn conferir(raiz: &Path) -> Result<Relatorio> {
     let docs = documentos(raiz);
     let (exc, linha_ruim) = excecoes(raiz)?;
     Ok(Relatorio {
-        sem_documento: pacotes.iter().filter(|p| !exc.contains_key(*p) && !coberto(p, &docs)).cloned().collect(),
-        excecao_vencida: exc.keys().filter(|n| !pacotes.contains(*n) || coberto(n, &docs)).cloned().collect(),
+        sem_documento: pacotes
+            .iter()
+            .filter(|p| !exc.contains_key(*p) && !coberto(p, &docs))
+            .cloned()
+            .collect(),
+        excecao_vencida: exc
+            .keys()
+            .filter(|n| !pacotes.contains(*n) || coberto(n, &docs))
+            .cloned()
+            .collect(),
         linha_ruim,
     })
 }
@@ -187,10 +215,20 @@ mod testes {
     #[test]
     fn cobertura_excecoes_e_catraca() {
         let r = pasta();
-        for p in ["crates/por-caminho", "apps/por-crase", "crates/solto", "crates/isento", "crates/ja-coberto"] {
+        for p in [
+            "crates/por-caminho",
+            "apps/por-crase",
+            "crates/solto",
+            "crates/isento",
+            "crates/ja-coberto",
+        ] {
             escrever(&r, &format!("{p}/Cargo.toml"), "[package]\n");
         }
-        escrever(&r, "runbooks/a.md", "veja crates/por-caminho e crates/ja-coberto");
+        escrever(
+            &r,
+            "runbooks/a.md",
+            "veja crates/por-caminho e crates/ja-coberto",
+        );
         escrever(&r, "playbooks/b.md", "reinicie o `por-crase`");
         escrever(&r, EXCECOES, "# comentário\nisento # só biblioteca de teste\nja-coberto # velho\nsumiu # apagado\nsem-motivo\n");
         let rel = conferir(&r).unwrap();
@@ -200,7 +238,10 @@ mod testes {
 
         regravar(&r).unwrap();
         let novo = fs::read_to_string(r.join(EXCECOES)).unwrap();
-        assert!(novo.ends_with("isento # só biblioteca de teste\nsolto # pendente: escrever runbook\n"), "{novo}");
+        assert!(
+            novo.ends_with("isento # só biblioteca de teste\nsolto # pendente: escrever runbook\n"),
+            "{novo}"
+        );
         assert!(conferir(&r).unwrap().vazio());
         let _ = fs::remove_dir_all(&r);
     }
