@@ -25,6 +25,8 @@ regexes = [
   '''^dGVzdGtleXRlc3RrZXl0ZXN0a2V5''',
   # Nome de variável do .env.example, não um valor
   '''^ZYLOS_GITLEAKS''',
+  # Marcador de documentação ("Bearer SEU_TOKEN" nos runbooks), não um valor
+  '''^SEU_TOKEN$''',
   # Texto de plano ("token no keystore, biometria/PIN"), não um valor
   '''^biometria/''',
 ]
