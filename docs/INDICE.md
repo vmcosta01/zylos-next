@@ -930,6 +930,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Rodada de repositórios urgentes e novos concorrentes (02/12/2026)](reverse-engineering/rodada-urgentes-2026-12-02.md) · `docs/reverse-engineering/rodada-urgentes-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: google-research/rrsi](reverse-engineering/rrsi-report.md) · `docs/reverse-engineering/rrsi-report.md`
 - [rscode → zylos: o que vale copiar (análise de 2026-12-14)](reverse-engineering/rscode-2026-12-14.md) · `docs/reverse-engineering/rscode-2026-12-14.md`
+- [GPUI do Zed → zylos: o que vale copiar e por que a tela não muda (análise de 2026-12-15)](reverse-engineering/gpui-2026-12-15.md) · `docs/reverse-engineering/gpui-2026-12-15.md`
 - [ruflo: relatório factual de engenharia reversa](reverse-engineering/ruflo-report.md) · `docs/reverse-engineering/ruflo-report.md`
 - [Relatório de engenharia reversa por leitura: RunMaestro/Maestro (AGPL-3.0: só ideias)](reverse-engineering/runmaestro-maestro-report.md) · `docs/reverse-engineering/runmaestro-maestro-report.md`
 - [Relatório de engenharia reversa por leitura: erkamyaman/rust-anything](reverse-engineering/rust-anything-report.md) · `docs/reverse-engineering/rust-anything-report.md`
