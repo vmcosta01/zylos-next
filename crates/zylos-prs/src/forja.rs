@@ -65,6 +65,10 @@ pub trait Forja: Send + Sync {
     async fn eventos_desde(&self, _desde: &str) -> Result<Vec<Evento>, ErroForja> {
         Ok(Vec::new())
     }
+    /// 48.5: `Some(true)` quando o PR conflita com a base; `None` quando a forja não sabe.
+    async fn conflito(&self, _numero: u64) -> Result<Option<bool>, ErroForja> {
+        Ok(None)
+    }
     /// Corpos dos comentários de uma issue ou PR (para achar o marcador escondido da resposta).
     async fn comentarios(&self, _numero: u64) -> Result<Vec<String>, ErroForja> {
         Ok(Vec::new())
@@ -89,6 +93,11 @@ impl std::fmt::Debug for Github {
             .field("token", &"***")
             .finish()
     }
+}
+
+/// 48.5: `mergeable` de `GET /pulls/{n}`; null (o GitHub ainda calcula) é "não sei".
+fn conflito_de(pr: &Value) -> Option<bool> {
+    pr["mergeable"].as_bool().map(|pode| !pode)
 }
 
 /// Converte o estado de um check run do GitHub.
@@ -488,6 +497,11 @@ impl Forja for Github {
         ))
     }
 
+    async fn conflito(&self, numero: u64) -> Result<Option<bool>, ErroForja> {
+        let v = self.get(&format!("pulls/{numero}")).await?;
+        Ok(conflito_de(&v))
+    }
+
     async fn sha_principal(&self) -> Result<String, ErroForja> {
         let v = self.get(&format!("branches/{}", self.principal)).await?;
         v["commit"]["sha"]
@@ -586,6 +600,19 @@ fn evento(v: &Value, tipo: &str, numero: u64, corpo: String) -> Option<Evento> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conflito_pelo_mergeable() {
+        assert_eq!(
+            conflito_de(&serde_json::json!({"mergeable": false})),
+            Some(true)
+        );
+        assert_eq!(
+            conflito_de(&serde_json::json!({"mergeable": true})),
+            Some(false)
+        );
+        assert_eq!(conflito_de(&serde_json::json!({"mergeable": null})), None);
+    }
 
     #[test]
     fn le_pr_e_detecta_fork() {

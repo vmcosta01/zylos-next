@@ -10,6 +10,9 @@ use std::path::PathBuf;
 use zylos_prs::arquivo::{self, ConfigArquivo};
 use zylos_prs::ciclo::{Ambiente, InvestigadorBasico, SemAvisos};
 use zylos_prs::forja::Forja;
+use zylos_prs::modelo::{ArquivoMudado, StatusArquivo};
+use zylos_prs::portao::{self, Limiar};
+use zylos_prs::revisao::{MotivoPulo, Papel, Parecer, PedidoRevisao, Veredito};
 use zylos_prs::Estado;
 
 #[derive(Subcommand)]
@@ -40,6 +43,37 @@ pub enum PrsAcao {
     },
     /// Instala o gancho pre-push da F54.2 no repositório da pasta atual
     InstalarGuarda,
+    /// Rejeita um achado aberto da revisão de código: vira lição e não volta igual (48.2)
+    Rejeitar {
+        /// Número do PR
+        pr: u64,
+        /// Id do achado (o que aparece na revisão)
+        id: String,
+        /// Por que o achado está errado
+        #[arg(long)]
+        motivo: String,
+    },
+    /// Junta as lições da semana em `.zylos/revisao.toml` e abre um PR com elas (48.2)
+    LicoesSemana {
+        /// Só mostra as linhas novas do arquivo
+        #[arg(long)]
+        simular: bool,
+    },
+    /// O que cada PR aberto precisa agora, por prioridade (48.5)
+    Triagem,
+    /// Revisão local do diff `base...HEAD` da pasta atual pelos dois modelos (48.3); sai 2
+    /// quando o portão barra. Não grava estado nem gasta do teto da fila.
+    Revisar {
+        /// Base do diff
+        #[arg(long, default_value = "origin/master")]
+        base: String,
+        /// Uma linha JSON por achado e uma linha final
+        #[arg(long)]
+        ndjson: bool,
+        /// Gravidade que barra: detalhe, grave ou bloqueador
+        #[arg(long)]
+        portao: Option<String>,
+    },
 }
 
 fn pasta() -> PathBuf {
@@ -64,6 +98,48 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
         PrsAcao::InstalarGuarda => {
             let msg = zylos_prs::vazamento::instalar_guarda().map_err(anyhow::Error::msg)?;
             println!("{msg}");
+            return Ok(());
+        }
+        PrsAcao::Revisar {
+            base,
+            ndjson,
+            portao,
+        } => {
+            let codigo = revisar_local(base, ndjson, portao.as_deref()).await?;
+            if codigo != 0 {
+                std::process::exit(i32::from(codigo));
+            }
+            return Ok(());
+        }
+        PrsAcao::Rejeitar { pr, id, motivo } => {
+            let mut estado = Estado::ler(&estado_arq)?;
+            let agora = chrono::Utc::now().to_rfc3339();
+            let licao = zylos_prs::licoes::rejeitar(&mut estado, pr, &id, &motivo, &agora)
+                .map_err(anyhow::Error::msg)?;
+            estado.gravar(&estado_arq)?;
+            println!(
+                "Achado {id} do #{pr} rejeitado; não volta igual: {}",
+                licao.texto
+            );
+            return Ok(());
+        }
+        PrsAcao::LicoesSemana { simular } => {
+            return licoes_semana(&estado_arq, simular).await;
+        }
+        PrsAcao::Triagem => {
+            let c = ler_config()?;
+            let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
+            let estado = Estado::ler(&estado_arq)?;
+            let prs = f.prs_abertos().await?;
+            let itens = zylos_prs::triagem::ordenar(
+                zylos_prs::triagem::montar(&f, &prs, &estado, &c.fila).await,
+            );
+            if json {
+                println!("{}", serde_json::to_string_pretty(&itens)?);
+            } else {
+                let hoje = chrono::Utc::now().format("%Y-%m-%d").to_string();
+                println!("{}", zylos_prs::triagem::resumo(&itens, &hoje));
+            }
             return Ok(());
         }
         PrsAcao::Preparar { url } => {
@@ -192,4 +268,184 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `zylos prs licoes-semana`: lições dos últimos 7 dias → ramo com o toml novo → PR.
+async fn licoes_semana(estado_arq: &std::path::Path, simular: bool) -> Result<()> {
+    use zylos_prs::licoes;
+    let estado = Estado::ler(estado_arq)?;
+    let agora = chrono::Utc::now();
+    let dia = agora.format("%Y-%m-%d").to_string();
+    let semana = licoes::da_semana(&estado.licoes_revisao, &agora.to_rfc3339());
+    if semana.is_empty() {
+        println!("Nenhuma lição de revisão nos últimos 7 dias.");
+        return Ok(());
+    }
+    let c = ler_config()?;
+    let (f, repo) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
+    repo.buscar()?;
+    let principal = format!("{}/{}", repo.remoto, repo.principal);
+    let arquivo = zylos_prs::instrucoes::ARQUIVO;
+    let atual = repo.ler_no_commit(&principal, arquivo).unwrap_or_default();
+    let novo = licoes::juntar_no_toml(&atual, &licoes::em_instrucoes(&semana))
+        .map_err(anyhow::Error::msg)?;
+    if novo == atual {
+        println!("As lições da semana já estão em {arquivo}.");
+        return Ok(());
+    }
+    if simular {
+        println!("{arquivo} ganharia:");
+        for l in novo.lines().filter(|l| !atual.lines().any(|a| a == *l)) {
+            println!("+ {l}");
+        }
+        return Ok(());
+    }
+    let ramo = format!("zylos/licoes-revisao-{dia}");
+    let (titulo, corpo) = licoes::pr_da_semana(&semana, &dia);
+    repo.publicar_ramo(&ramo, &[(arquivo.to_string(), novo)], &titulo)?;
+    let numero = f.abrir_pr(&ramo, &titulo, &corpo, false).await?;
+    println!("PR #{numero} aberto com {} lição(ões).", semana.len());
+    Ok(())
+}
+
+/// `zylos prs revisar`: devolve o código do portão (0 passa, 2 barra).
+async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Result<u8> {
+    // Erro de uso antes de ler config, git ou chamar modelo.
+    let limiar = limiar(portao)?;
+    let c = ler_config()?;
+    let revisor = match zylos_prs::revisor_codigo::montar(c.fila.revisao_codigo, &|k| {
+        std::env::var(k).ok()
+    }) {
+        (Some(r), _) => r,
+        (None, Some(falha)) => bail!("revisão de código mal configurada: {falha}"),
+        (None, None) => bail!("configure [revisao_codigo] na config da fila para revisar"),
+    };
+    let intervalo = format!("{base}...HEAD");
+    let diff: String = git(&["diff", &intervalo])?
+        .chars()
+        .take(zylos_prs::revisao::TETO_DIFF)
+        .collect();
+    let arquivos = ler_numstat(&git(&["diff", "--numstat", &intervalo])?);
+    let caminhos: Vec<&str> = arquivos.iter().map(|a| a.caminho.as_str()).collect();
+    let ler_disco = |c: &str| std::fs::read_to_string(c).ok();
+    let instrucoes = zylos_prs::instrucoes::montar(&ler_disco, &caminhos);
+    let sintaxe = match ler_disco(zylos_prs::sintaxe::ARQUIVO) {
+        Some(t) => {
+            let regras = zylos_prs::sintaxe::ler_toml(&t).map_err(anyhow::Error::msg)?;
+            zylos_prs::sintaxe::rodar_em(&regras, &ler_disco, &caminhos)
+        }
+        None => Vec::new(),
+    };
+    let pedido = PedidoRevisao {
+        numero: 0,
+        titulo: "revisão local".into(),
+        sha: git(&["rev-parse", "HEAD"])?.trim().to_string(),
+        merge_base: git(&["merge-base", &base, "HEAD"])?.trim().to_string(),
+        base,
+        arquivos,
+        diff,
+        abertos: Vec::new(),
+        instrucoes,
+    };
+    let (autor, _) = revisor.parecer(Papel::Autor, &pedido).await;
+    let (auditor, _) = revisor.parecer(Papel::Auditor, &pedido).await;
+    if let Some(motivo) = nao_revisado(&autor).or_else(|| nao_revisado(&auditor)) {
+        if ndjson {
+            println!("{}", portao::ndjson(&[], Some(&motivo)));
+        } else {
+            println!("não revisado: {motivo}");
+        }
+        return Ok(portao::codigo_saida_nao_revisado(limiar));
+    }
+    let achados = zylos_prs::achados::sintetizar(&[
+        (autor.modelo.clone(), achados_de(&autor)),
+        (auditor.modelo.clone(), achados_de(&auditor)),
+        (zylos_prs::sintaxe::FONTE.to_string(), sintaxe),
+    ]);
+    if ndjson {
+        println!("{}", portao::ndjson(&achados, None));
+    } else {
+        println!("{}", portao::texto(&achados));
+    }
+    Ok(portao::codigo_saida(&achados, limiar))
+}
+
+fn limiar(texto: Option<&str>) -> Result<Option<Limiar>> {
+    texto
+        .map(|t| Limiar::ler(t).map_err(anyhow::Error::msg))
+        .transpose()
+}
+
+/// Roda git na pasta atual e devolve a saída (UTF-8 com perdas).
+fn git(args: &[&str]) -> Result<String> {
+    let s = std::process::Command::new("git")
+        .args(args)
+        .output()
+        .context("rodar git")?;
+    if !s.status.success() {
+        bail!(
+            "git {} falhou: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&s.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&s.stdout).into_owned())
+}
+
+/// Linhas de `git diff --numstat` (adicionadas, removidas, caminho); binário ("-") conta 0.
+fn ler_numstat(saida: &str) -> Vec<ArquivoMudado> {
+    saida
+        .lines()
+        .filter_map(|l| {
+            let mut partes = l.splitn(3, '\t');
+            let (a, r, caminho) = (partes.next()?, partes.next()?, partes.next()?);
+            Some(ArquivoMudado {
+                caminho: caminho.to_string(),
+                adicionadas: a.parse().unwrap_or(0),
+                removidas: r.parse().unwrap_or(0),
+                status: StatusArquivo::Modificado,
+            })
+        })
+        .collect()
+}
+
+/// Motivo de um parecer que não conta como revisão.
+fn nao_revisado(p: &Parecer) -> Option<String> {
+    let Veredito::Pulado { motivo } = &p.veredito else {
+        return None;
+    };
+    Some(match motivo {
+        MotivoPulo::NaoRevisado { motivo } => motivo.clone(),
+        MotivoPulo::Erro { detalhe } => detalhe.clone(),
+        MotivoPulo::SemRevisor => "sem revisor".into(),
+        MotivoPulo::Orcamento { .. } => "sem orçamento".into(),
+    })
+}
+
+fn achados_de(p: &Parecer) -> Vec<zylos_prs::achados::Achado> {
+    match &p.veredito {
+        Veredito::Reprova { achados, .. } => achados.clone(),
+        _ => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portao_invalido_e_erro_de_uso() {
+        assert!(limiar(Some("xyz")).is_err());
+        assert_eq!(limiar(Some("grave")).ok(), Some(Some(Limiar::Grave)));
+        assert_eq!(limiar(None).ok(), Some(None));
+    }
+
+    #[test]
+    fn numstat_le_binario_como_zero() {
+        let v = ler_numstat("3\t1\tsrc/a.rs\n-\t-\timg.png\n");
+        assert_eq!(v.len(), 2);
+        assert_eq!((v[0].adicionadas, v[0].removidas), (3, 1));
+        assert_eq!(v[1].caminho, "img.png");
+        assert_eq!(v[1].adicionadas, 0);
+    }
 }

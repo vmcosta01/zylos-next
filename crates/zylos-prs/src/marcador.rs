@@ -579,6 +579,7 @@ mod testes_registro {
             resolvidos: vec![],
         };
         let reg = RegistroRevisao {
+            filtrados_por_licao: 0,
             numero: 7,
             sha: "abcdef1234567".into(),
             autor: p(Papel::Autor, "gpt-6-astra"),

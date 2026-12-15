@@ -16,6 +16,12 @@
 //!   cegas, com achados por gravidade e evidência; não revisado nunca libera (F58.9/58.13).
 //! - [`pedido`] e [`quem_pode`]: a porta do GitHub (F43): texto citado não pede nada e só
 //!   quem está na lista do lugar gera tarefa.
+//! - [`instrucoes`]: instruções de revisão por pasta (`.zylos/revisao.toml`) e guias
+//!   `AGENTS.md`/`CLAUDE.md` das pastas mudadas (48.1).
+//! - [`portao`]: portão de gravidade (`--portao`) e saída NDJSON da revisão (48.3).
+//! - [`sintaxe`]: regras de sintaxe do repositório (`.zylos/regras-sintaxe.toml`) rodadas nos
+//!   `.rs` mudados, fora de teste (48.4).
+//! - [`triagem`]: o que cada PR aberto precisa, por prioridade, e o resumo diário (48.5).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 #![forbid(unsafe_code)]
@@ -33,17 +39,21 @@ pub mod estado;
 pub mod fila;
 pub mod forja;
 pub mod git;
+pub mod instrucoes;
 pub mod licoes;
 pub mod marcador;
 pub mod modelo;
 pub mod olhar;
 pub mod pedido;
+pub mod portao;
 pub mod quem_pode;
 pub mod regras;
 pub mod revisao;
 pub mod revisor;
 pub mod revisor_codigo;
 pub mod seguranca;
+pub mod sintaxe;
+pub mod triagem;
 pub mod vazamento;
 
 pub use aviso::Aviso;
