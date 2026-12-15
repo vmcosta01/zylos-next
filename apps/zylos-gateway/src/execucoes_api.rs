@@ -2849,19 +2849,21 @@ fn economico_do_bot(
     };
     let custo =
         |c: &dyn zylos_agente::Cerebro| st.precos.custo_usd(c.provedor(), c.modelo(), 1_000, 250);
+    // A reserva mais barata que o principal; vale também quando o `economico` dito não sobe.
+    let da_reserva = || {
+        let teto = custo(principal)?;
+        modelos
+            .reserva
+            .iter()
+            .filter_map(|a| preparar(a))
+            .filter_map(|c| custo(c.as_ref()).map(|v| (v, c)))
+            .filter(|(v, _)| *v < teto)
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))
+            .map(|(_, c)| c)
+    };
     let escolhido = match modelos.economico.as_deref().map(str::trim) {
-        Some(alvo) if !alvo.is_empty() => preparar(alvo)?,
-        _ => {
-            let teto = custo(principal)?;
-            modelos
-                .reserva
-                .iter()
-                .filter_map(|a| preparar(a))
-                .filter_map(|c| custo(c.as_ref()).map(|v| (v, c)))
-                .filter(|(v, _)| *v < teto)
-                .min_by(|(a, _), (b, _)| a.total_cmp(b))?
-                .1
-        }
+        Some(alvo) if !alvo.is_empty() => preparar(alvo).or_else(da_reserva)?,
+        _ => da_reserva()?,
     };
     let mut segredos = (*st.seguranca.segredos).clone();
     for v in cofre.values() {

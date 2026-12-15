@@ -97,6 +97,11 @@ pub fn das_chamadas<'a>(
             "mobile.digitar" => {
                 let em = alvo_estavel(args, n, &mut avisos)?;
                 let valor = texto("valor").unwrap_or_default();
+                if !matches!(em, Some(Alvo::Texto(_) | Alvo::Id(_))) {
+                    avisos.push(format!(
+                        "chamada {n}: digitou sem dizer o campo pelo nome; se for senha, troque o valor por {SENHA}"
+                    ));
+                }
                 let texto = if campo_secreto(em.as_ref()) {
                     avisos.push(format!(
                         "chamada {n}: troque {SENHA} pelo valor certo antes de rodar"
@@ -219,6 +224,8 @@ mod tests {
         assert!(roteiro(&[("mobile.tela", json!({}))]).is_err());
         let r = roteiro(&[("mobile.tocar", json!({"x": 10, "y": 20}))]).unwrap();
         assert!(r.avisos[0].contains("coordenada"), "{:?}", r.avisos);
+        let r = roteiro(&[("mobile.digitar", json!({"valor": "abc"}))]).unwrap();
+        assert!(r.avisos[0].contains("sem dizer o campo"), "{:?}", r.avisos);
     }
 
     #[test]

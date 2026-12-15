@@ -4988,6 +4988,12 @@ async fn perto_do_teto_troca_para_o_modelo_economico() {
         .iter()
         .find(|p| p.detalhe["aviso"] == "modelo_economico")
         .expect("troca no rastro");
+    let trocas = e
+        .passos
+        .iter()
+        .filter(|p| p.detalhe["aviso"] == "modelo_economico")
+        .count();
+    assert_eq!(trocas, 1, "troca uma vez só");
     assert_eq!(troca.detalhe["de"], "falso/modelo-falso");
     assert_eq!(troca.detalhe["para"], "falso/barato");
     let modelos: Vec<&str> = e

@@ -654,7 +654,9 @@ impl Agente {
         let Some(c) = &self.economico else {
             return;
         };
-        if !modelo_economico::deve_trocar(e) || c.modelo() == self.cerebro.modelo() {
+        if !modelo_economico::deve_trocar(e)
+            || (c.provedor(), c.modelo()) == (self.cerebro.provedor(), self.cerebro.modelo())
+        {
             return;
         }
         e.modelo_economico = true;
