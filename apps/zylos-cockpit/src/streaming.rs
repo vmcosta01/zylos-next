@@ -185,7 +185,10 @@ pub fn classify_gateway_event(raw: &str) -> Option<GatewayNotice> {
 /// AG-UI event types matching backend AgUiEvent enum
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "variantes completas do protocolo AG-UI; a tela consome só parte"
+)]
 pub enum AgUiStreamEvent {
     #[serde(rename = "heartbeat")]
     Heartbeat { timestamp: String },
@@ -264,7 +267,10 @@ pub enum AgUiStreamEvent {
 
 /// Connection state for the streaming client
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "estados do cliente de stream; nem todos aparecem na tela, mas são contrato"
+)]
 pub enum StreamState {
     Disconnected,
     Connecting,
@@ -275,7 +281,7 @@ pub enum StreamState {
 
 /// Accumulated text buffer for delta-compressed messages
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "buffer de mensagens delta; a tela ainda não usa")]
 pub struct MessageBuffer {
     pub message_id: String,
     pub agent_id: String,
@@ -285,7 +291,10 @@ pub struct MessageBuffer {
 
 /// Statistics for streaming performance monitoring
 #[derive(Debug, Clone, Default)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "métricas de diagnóstico do stream sem painel que as mostre"
+)]
 pub struct StreamStats {
     pub events_received: u64,
     pub bytes_received: u64,
@@ -296,7 +305,10 @@ pub struct StreamStats {
 
 /// AG-UI Streaming Client configuration
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "configuração completa do cliente; os padrões servem aos testes e ao provedor"
+)]
 pub struct StreamConfig {
     pub endpoint: String,
     pub max_reconnect_attempts: u32,
@@ -319,7 +331,10 @@ impl Default for StreamConfig {
 
 /// Global streaming context provided to component tree
 #[derive(Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "contexto global do stream; parte dos campos não é lida por nenhum painel"
+)]
 pub struct StreamContext {
     state: RwSignal<StreamState>,
     stats: RwSignal<StreamStats>,
@@ -332,7 +347,7 @@ pub struct StreamContext {
     config: StreamConfig,
 }
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "métodos do contexto usados pelos testes")]
 impl StreamContext {
     pub fn new(config: StreamConfig) -> Self {
         Self {

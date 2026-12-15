@@ -134,7 +134,7 @@ pub fn estado_inicial() -> EstadoCompartilhado {
 /// Resposta parcial do endpoint de health do gateway.
 #[derive(Deserialize)]
 struct HealthResposta {
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "campo lido só para validar o contrato do health")]
     status: Option<String>,
     version: Option<String>,
 }
@@ -774,7 +774,10 @@ async fn remover_anuncio_se_nosso(caminho: &Path, pid_esperado: Option<u32>) {
 }
 
 /// Aplica flags específicas de plataforma ao comando.
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(unused_variables))]
+#[cfg_attr(
+    not(any(windows, target_os = "linux")),
+    allow(unused_variables, reason = "parâmetro usado só no Windows e no Linux")
+)]
 fn aplicar_flags_plataforma(cmd: &mut Command) {
     #[cfg(windows)]
     {
@@ -782,7 +785,7 @@ fn aplicar_flags_plataforma(cmd: &mut Command) {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(target_os = "linux")]
-    #[allow(unsafe_code)]
+    #[allow(unsafe_code, reason = "prctl entre fork e exec, onde é seguro")]
     {
         // SAFETY: o fecho só chama prctl, que é seguro entre fork e exec.
         unsafe {
@@ -1008,7 +1011,7 @@ mod tests {
         let pid_original = estado.read().await.pid.expect("deve ter pid");
 
         #[cfg(unix)]
-        #[allow(unsafe_code)]
+        #[allow(unsafe_code, reason = "o teste mata o processo que ele mesmo abriu")]
         // SAFETY: kill num pid que o próprio teste acabou de ler.
         unsafe {
             libc::kill(pid_original as i32, libc::SIGKILL);

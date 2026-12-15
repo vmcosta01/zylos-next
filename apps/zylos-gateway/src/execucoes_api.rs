@@ -1759,7 +1759,10 @@ pub(crate) struct Ajustes {
 }
 
 /// Carrega o bot e monta o agente com as ferramentas, os preços e os observadores.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "montar o agente exige bot, ajustes, modelo, preços e observadores"
+)]
 async fn montar(
     st: &ExecucoesState,
     tenant: &str,
@@ -4033,7 +4036,10 @@ pub(crate) fn visivel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Optio
 }
 
 /// Confere se `quem` pode mexer na execução: 404 se não a vê, 403 se vê mas não pode.
-#[allow(clippy::result_large_err)] // o Err já é a resposta pronta
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 pub(crate) fn alteravel(st: &ExecucoesState, quem: &Identidade, id: &str) -> Result<(), Response> {
     let Some(entrada) = visivel(st, quem, id) else {
         return Err(nao_encontrada(id));

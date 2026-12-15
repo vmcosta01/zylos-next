@@ -525,7 +525,10 @@ mod tests {
     }
 
     #[tokio::test]
-    #[allow(clippy::approx_constant)]
+    #[allow(
+        clippy::approx_constant,
+        reason = "2.718 é valor de teste do vaivém de f32, não a constante de Euler"
+    )]
     async fn test_f32_blob_roundtrip() {
         let original = vec![0.1, -0.5, 2.718, 0.0, -1.0];
         let blob = f32_vec_to_blob(&original);

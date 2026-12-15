@@ -636,7 +636,13 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let computer_view_base = computer_view_api::ComputerViewHandle::new()
         .with_vnc_permitidos(computer_view_api::vnc_permitidos_do_ambiente());
     let auth_state = auth_api::AuthState::from_env();
-    #[cfg_attr(not(feature = "input-injection"), allow(unused_mut))]
+    #[cfg_attr(
+        not(feature = "input-injection"),
+        allow(
+            unused_mut,
+            reason = "o mut só é preciso com a feature input-injection ligada"
+        )
+    )]
     let mut relay_state = webrtc_relay::WebRtcRelayState::new()
         // Logout e token vencido derrubam a entrada de uma conexão que já estava aberta.
         .with_verificador(auth_state.token_service());

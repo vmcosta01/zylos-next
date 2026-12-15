@@ -65,7 +65,10 @@ pub(crate) struct Lancamento {
     pub pasta: PathBuf,
     /// Temporários desta execução (fica dentro de `pasta`, apagada no fim). No Windows ela
     /// já herda o acesso da pasta.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(
+        windows,
+        allow(dead_code, reason = "só lido no Windows, onde herda o acesso da pasta")
+    )]
     pub temporaria: PathBuf,
     /// Pastas só de leitura e execução além das do sistema (instalação do interpretador).
     pub leitura: Vec<PathBuf>,
@@ -80,12 +83,18 @@ pub(crate) struct Lancamento {
     /// `RLIMIT_DATA` mas não usam memória. O heap do JS continua preso no
     /// `--max-old-space-size`. Windows (memória confirmada) e macOS (memória física) não
     /// precisam dela.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(
+        not(target_os = "linux"),
+        allow(dead_code, reason = "a reserva virtual só vale no Linux")
+    )]
     pub reserva_virtual_bytes: u64,
     /// F56.12: única porta TCP em que o código pode conectar (o proxy de saída). Linux
     /// (Landlock) e macOS (Seatbelt) prendem a rede assim; o Windows usa a ponte por cano
     /// (`ponte/`), porque o AppContainer já não alcança o 127.0.0.1 de fora.
-    #[cfg_attr(windows, allow(dead_code))]
+    #[cfg_attr(
+        windows,
+        allow(dead_code, reason = "a porta do proxy só é usada no Windows")
+    )]
     pub porta_proxy: Option<u16>,
 }
 
@@ -605,7 +614,13 @@ async fn rodar_com(
     let arquivo = pasta.join(&relativo);
     let temporaria = pasta.join(".zylos").join(format!("tmp-{id}"));
     std::fs::create_dir(&temporaria).map_err(|e| ErroExecucao::Falha(e.to_string()))?;
-    #[cfg_attr(not(windows), allow(unused_mut))]
+    #[cfg_attr(
+        not(windows),
+        allow(
+            unused_mut,
+            reason = "args só precisa de mut no Windows, que acrescenta argumentos da ponte"
+        )
+    )]
     let mut args = argumentos(p.linguagem, &arquivo, p.memoria_bytes);
     let mut amb = ambiente(&pasta, &temporaria, i);
     // No Windows o código fala com a ponte de dentro do sandbox, não com o proxy direto.

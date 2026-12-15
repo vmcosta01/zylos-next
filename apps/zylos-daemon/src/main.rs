@@ -18,12 +18,13 @@
 //! - `zylos-daemon instalar/remover/iniciar/parar/estado`: subcomandos de
 //!   gerenciamento do serviço do sistema.
 
-#![deny(clippy::undocumented_unsafe_blocks)]
-
 mod local_guard;
 // F39.53: guarda de identidade antes de sinalizar um PID; o supervisor passa a usá-la ao
 // limpar gateways órfãos (próximo passo).
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "guarda de identidade usada só em parte dos sistemas"
+)]
 mod processo;
 mod servico;
 #[cfg(windows)]
@@ -495,7 +496,10 @@ struct SemEco {
 
 impl SemEco {
     #[cfg(windows)]
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "FFI do console sobre o stdin do próprio processo"
+    )]
     fn ligar() -> Option<Self> {
         use windows_sys::Win32::System::Console::{
             GetConsoleMode, GetStdHandle, SetConsoleMode, ENABLE_ECHO_INPUT, STD_INPUT_HANDLE,
@@ -520,7 +524,10 @@ impl SemEco {
 
 impl Drop for SemEco {
     #[cfg(windows)]
-    #[allow(unsafe_code)]
+    #[allow(
+        unsafe_code,
+        reason = "Drop só devolve o modo anterior do console via FFI"
+    )]
     fn drop(&mut self) {
         use windows_sys::Win32::System::Console::{GetStdHandle, SetConsoleMode, STD_INPUT_HANDLE};
         // SAFETY: devolve o modo que estava antes.

@@ -148,7 +148,10 @@ impl AgentDivision {
     }
 
     /// Parse de string para divisão (case-insensitive)
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "leitor de rótulo usado pelos testes e por entrada externa, sem chamador direto"
+    )]
     pub fn from_label(label: &str) -> Self {
         match label.to_lowercase().as_str() {
             "engineering" | "engenharia" | "eng" => Self::Engineering,

@@ -3,6 +3,11 @@
 //!
 //! Binário de teste próprio: mexe em variáveis do processo (`ZYLOS_CLAUDE_BIN`, `HOME`,
 //! `ZYLOS_ASSINATURA_COMO_CEREBRO`), o que atrapalharia os testes do `execucoes_api`.
+
+#![allow(
+    unsafe_code,
+    reason = "set_var no processo deste binário, que tem um teste só"
+)]
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;

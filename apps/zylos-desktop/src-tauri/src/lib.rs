@@ -7,7 +7,10 @@
 //!   para o cockpit saber onde está o gateway;
 //! - vive na bandeja ([`bandeja`]), abre uma instância só e lembra tamanho e posição da janela.
 
-#![deny(clippy::undocumented_unsafe_blocks)]
+#![allow(
+    unsafe_code,
+    reason = "FFI do sistema (processo filho, job do Windows, entrada do computador); cada bloco tem SAFETY"
+)]
 
 pub mod atalhos;
 pub mod atualizacao;

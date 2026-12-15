@@ -94,7 +94,7 @@ fn avanca_espaco(text: &str, mut i: usize) -> usize {
 
 fn raw_decode(text: &str, i: usize) -> Option<(Value, usize)> {
     let mut de = serde_json::Deserializer::from_str(&text[i..]).into_iter::<Value>();
-    #[allow(clippy::while_let_on_iterator)]
+    #[allow(clippy::while_let_on_iterator, reason = "laço sobre o leitor do serde para decodificar aos pedaços")]
     while let Some(resultado) = de.next() {
         match resultado {
             Ok(v) => {

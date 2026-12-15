@@ -1,6 +1,11 @@
 //! Ciclo de vida do gateway embutido contra um processo de verdade (o gateway falso).
 //! `cargo test -p zylos-desktop-app --features teste`
 
+#![allow(
+    unsafe_code,
+    reason = "kill com sinal 0 do libc para ver se o processo vive; o bloco tem SAFETY"
+)]
+
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
@@ -76,6 +81,7 @@ async fn ate(g: &GatewayControle, fase: Fase, prazo: Duration) {
 
 #[cfg(unix)]
 fn vivo(pid: u32) -> bool {
+    // SAFETY: sinal 0 só pergunta se o processo existe; não mexe em memória.
     unsafe { libc::kill(pid as i32, 0) == 0 }
 }
 

@@ -551,7 +551,10 @@ async fn aplicar_decisao(
 }
 
 /// Como [`aplicar_decisao`], com a opção escolhida quando o pedido é um cartão de projeto.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a assinatura espelha os campos da decisão"
+)]
 async fn aplicar_decisao_com(
     state: &ApprovalsState,
     identidade: &Identidade,
