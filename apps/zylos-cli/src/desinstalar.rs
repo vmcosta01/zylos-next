@@ -452,11 +452,14 @@ mod testes {
     #[test]
     fn acha_entrada_do_zylos_sem_programa_e_ignora_outras() {
         let tmp = TempDir::new().unwrap();
-        fs::write(
-            tmp.path().join(".claude.json"),
-            r#"{"mcpServers":{"zylos":{"command":"/nao/existe"},"zylos-b":{"command":"zylos-cli"},"outro":{"command":"/nao/tambem"}}}"#,
-        )
-        .unwrap();
+        // Caminho absoluto nos dois sistemas (no Windows "/x" não é absoluto).
+        let sumiu = tmp.path().join("sumiu").display().to_string();
+        let cfg = serde_json::json!({"mcpServers": {
+            "zylos": {"command": sumiu},
+            "zylos-b": {"command": "zylos-cli"},
+            "outro": {"command": tmp.path().join("tambem").display().to_string()},
+        }});
+        fs::write(tmp.path().join(".claude.json"), cfg.to_string()).unwrap();
         fs::write(tmp.path().join(".claude.json.bak-1"), "{}").unwrap();
         let r = restos(
             &casa(&tmp),
