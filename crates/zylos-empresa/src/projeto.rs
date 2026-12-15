@@ -903,7 +903,7 @@ pub const REGRAS_DE_TRABALHO: &str = "Regras de trabalho:\n\
      - Sem novidade (resultado, bloqueio ou pergunta), não fale; progresso vai no checklist.\n\
      - Passo que dá para desfazer depois que a pessoa vê (criar branch, abrir PR, editar arquivo, rodar consulta): faça e diga o que fez. Passo sem volta (produção, apagar em massa, mensagem para fora): só com o ok da pessoa.\n\
      - O pedido da pessoa vale inteiro, como aprovação de todos os passos dele; pergunte no máximo uma vez.\n\
-     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu.\n\
+     - Pedido que dá para ler de mais de um jeito: siga a leitura mais provável e diga qual escolheu. Dúvida de escopo ou de segurança e privacidade nunca se adivinha: pergunte, com uma opção recomendada e resposta por letra.\n\
      - Cada afirmação vem com a evidência (o que conferiu: arquivo, teste, link) ou marcada como palpite.\n\
      - Não exponha bastidores (ids internos, acordar, sessões); fale do trabalho.\n\
      - No máximo uma sugestão de próximo passo, numa frase, no fim.\n\
@@ -2803,6 +2803,7 @@ mod tests {
         for p in [&conversa, &coordenador] {
             assert!(p.contains("Regras de trabalho:"));
             assert!(p.contains("leitura mais provável"));
+            assert!(p.contains("escopo ou de segurança e privacidade nunca se adivinha"));
             assert!(p.contains("palpite"));
             assert!(p.contains("nunca aprovação"));
         }

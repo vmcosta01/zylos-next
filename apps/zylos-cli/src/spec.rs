@@ -6,6 +6,9 @@
 //! - `mudancas/<nome>/proposta.md` e `mudancas/<nome>/especificacoes/<capacidade>/spec.md`;
 //! - `mudancas/<nome>/aprovacao.json`: quem aprovou e a impressão digital do texto aprovado;
 //! - `mudancas/arquivo/<data>-<nome>/`: mudanças já aplicadas.
+//!
+//! Antes de aprovar (F60): as dúvidas da seção `## Dúvidas` da proposta precisam de resposta
+//! (`esclarecer`, 60.2) e o texto dos requisitos precisa passar no `checklist` (60.4).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -14,6 +17,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde_json::json;
+use zylos_agente::checklist_requisito as checklist;
+use zylos_agente::esclarecer;
 use zylos_agente::especificacao::{self as esp, Aprovacao, Delta, Estado};
 
 #[derive(Subcommand)]
@@ -35,6 +40,24 @@ pub enum SpecAcao {
     },
     /// Mostra o estado: proposta, válida, aprovada ou mudou depois de aprovada
     Estado {
+        nome: String,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Pergunta as dúvidas da proposta, uma por vez, e grava as respostas (60.2)
+    Esclarecer {
+        nome: String,
+        /// Respostas em ordem, por letra (ex.: `a,b`), sem perguntar no terminal
+        #[arg(long)]
+        respostas: Option<String>,
+        /// Fica com a opção recomendada em experiência e técnico (nunca em escopo e segurança)
+        #[arg(long)]
+        aceitar_recomendadas: bool,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Confere o texto dos requisitos: obrigação, medida, caso de erro, ambiguidade (60.4)
+    Checklist {
         nome: String,
         #[arg(long, default_value = ".")]
         raiz: PathBuf,
@@ -152,7 +175,99 @@ fn problemas(raiz: &Path, m: &Mudanca) -> Result<Vec<esp::Problema>> {
     for (cap, d) in &m.deltas {
         out.extend(esp::validar(cap, spec_atual(raiz, cap)?.as_ref(), d));
     }
+    for motivo in esclarecer::problemas(&esclarecer::ler_duvidas(&m.arquivos["proposta.md"])) {
+        out.push(esp::Problema {
+            capacidade: String::new(),
+            requisito: "proposta.md › Dúvidas".into(),
+            motivo,
+        });
+    }
     Ok(out)
+}
+
+/// O que ainda impede aprovar uma mudança válida: dúvida sem resposta e checklist sujo.
+fn bloqueios_de_aprovacao(m: &Mudanca) -> Vec<String> {
+    let duvidas = esclarecer::ler_duvidas(&m.arquivos["proposta.md"]);
+    let mut out = esclarecer::bloqueios_para_aprovar(&duvidas);
+    let itens = checklist::conferir(&m.deltas);
+    if !itens.is_empty() {
+        out.push(format!(
+            "checklist com {} item(ns):\n{}",
+            itens.len(),
+            checklist::escrever(&itens)
+        ));
+    }
+    out
+}
+
+/// De onde vem a resposta de cada dúvida no `zylos spec esclarecer`.
+struct Respondedor {
+    respostas: Vec<char>,
+    aceitar_recomendadas: bool,
+    terminal: bool,
+}
+
+impl Respondedor {
+    /// A letra para a dúvida, ou `None` para deixá-la pendente.
+    fn responder(&mut self, d: &esclarecer::Duvida) -> Result<Option<char>> {
+        if !self.respostas.is_empty() {
+            return Ok(Some(self.respostas.remove(0)));
+        }
+        let pode = d.categoria.is_some_and(|c| c.pode_adivinhar());
+        if self.aceitar_recomendadas && pode {
+            return Ok(d.recomendada().map(|o| o.letra));
+        }
+        if !self.terminal {
+            return Ok(None);
+        }
+        perguntar_no_terminal(d).map(Some)
+    }
+}
+
+fn mostrar_duvida(d: &esclarecer::Duvida) -> String {
+    let cat = d.categoria.map_or("sem categoria", |c| c.nome());
+    let mut texto = format!("{} ({cat}) {}", d.id, d.pergunta);
+    for o in &d.opcoes {
+        let marca = if o.recomendada {
+            "  ← recomendada"
+        } else {
+            ""
+        };
+        texto.push_str(&format!("\n  {}) {}{marca}", o.letra, o.texto));
+    }
+    texto
+}
+
+fn perguntar_no_terminal(d: &esclarecer::Duvida) -> Result<char> {
+    eprintln!("{}", mostrar_duvida(d));
+    loop {
+        eprint!("letra: ");
+        let mut linha = String::new();
+        if std::io::stdin().read_line(&mut linha)? == 0 {
+            bail!("entrada terminou antes da resposta de {}", d.id);
+        }
+        let letra = linha.trim().chars().next().map(|c| c.to_ascii_lowercase());
+        match letra {
+            Some(l) if d.opcoes.iter().any(|o| o.letra == l) => return Ok(l),
+            _ => eprintln!("responda com a letra de uma das opções"),
+        }
+    }
+}
+
+fn ler_respostas(texto: Option<&str>) -> Result<Vec<char>> {
+    let Some(texto) = texto else {
+        return Ok(Vec::new());
+    };
+    texto
+        .split(',')
+        .map(|r| {
+            let mut letras = r.trim().chars();
+            match (letras.next(), letras.next()) {
+                (Some(l), None) => Ok(l.to_ascii_lowercase()),
+                _ => bail!("--respostas: use uma letra por dúvida, separadas por vírgula"),
+            }
+        })
+        .collect()
 }
 
 fn estado_de(raiz: &Path, m: &Mudanca) -> Result<Estado> {
@@ -217,7 +332,7 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
             fs::create_dir_all(&delta)?;
             fs::write(
                 pasta.join("proposta.md"),
-                format!("# {nome}\n\n## Por quê\n\n\n## O que muda\n\n"),
+                format!("# {nome}\n\n## Por quê\n\n\n## O que muda\n\n\n## Dúvidas\n\n"),
             )?;
             fs::write(
                 delta.join("spec.md"),
@@ -259,6 +374,70 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
             };
             mostrar(json_saida, serde_json::to_value(&e)?, texto);
         }
+        SpecAcao::Esclarecer {
+            nome,
+            respostas,
+            aceitar_recomendadas,
+            raiz,
+        } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let caminho = m.pasta.join("proposta.md");
+            let mut texto = m.arquivos["proposta.md"].clone();
+            let duvidas = esclarecer::ler_duvidas(&texto);
+            let ps = esclarecer::problemas(&duvidas);
+            if !ps.is_empty() {
+                bail!("dúvidas mal escritas:\n- {}", ps.join("\n- "));
+            }
+            let mut quem = Respondedor {
+                respostas: ler_respostas(respostas.as_deref())?,
+                aceitar_recomendadas,
+                terminal: std::io::IsTerminal::is_terminal(&std::io::stdin()),
+            };
+            if quem.respostas.is_empty() && !quem.aceitar_recomendadas && !quem.terminal {
+                bail!(
+                    "sem terminal para perguntar: passe --respostas a,b ou --aceitar-recomendadas"
+                );
+            }
+            let pendentes = esclarecer::pendentes(&duvidas);
+            if quem.respostas.len() > pendentes.len() {
+                bail!(
+                    "--respostas tem {} letra(s), mas só {} dúvida(s) estão pendentes",
+                    quem.respostas.len(),
+                    pendentes.len()
+                );
+            }
+            let mut respondidas = Vec::new();
+            for d in pendentes {
+                let Some(letra) = quem.responder(d)? else {
+                    continue;
+                };
+                texto = esclarecer::responder(&texto, &d.id, letra).map_err(anyhow::Error::msg)?;
+                fs::write(&caminho, &texto)?;
+                respondidas.push(json!({"id": d.id, "resposta": letra.to_string()}));
+            }
+            let faltam = esclarecer::bloqueios_para_aprovar(&esclarecer::ler_duvidas(&texto));
+            let mut saida = format!("{} resposta(s) gravada(s)", respondidas.len());
+            for f in &faltam {
+                saida.push_str(&format!("\n- {f}"));
+            }
+            mostrar(
+                json_saida,
+                json!({"respondidas": respondidas, "faltam": faltam}),
+                saida,
+            );
+        }
+        SpecAcao::Checklist { nome, raiz } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let itens = checklist::conferir(&m.deltas);
+            mostrar(
+                json_saida,
+                json!({"itens": itens}),
+                checklist::escrever(&itens),
+            );
+            if !itens.is_empty() {
+                std::process::exit(1);
+            }
+        }
         SpecAcao::Aprovar { nome, por, raiz } => {
             let m = ler_mudanca(&raiz, &nome)?;
             let ps = problemas(&raiz, &m)?;
@@ -267,6 +446,10 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
                     "não dá para aprovar com {} problema(s): rode `zylos spec validar`",
                     ps.len()
                 );
+            }
+            let bloqueios = bloqueios_de_aprovacao(&m);
+            if !bloqueios.is_empty() {
+                bail!("ainda não dá para aprovar:\n- {}", bloqueios.join("\n- "));
             }
             let ap = Aprovacao {
                 impressao: esp::impressao(&m.arquivos),
