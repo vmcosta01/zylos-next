@@ -206,7 +206,7 @@ fn cabecalho(md: &str) -> (Option<String>, Option<String>) {
     (nome, desc)
 }
 
-fn nome_valido(n: &str) -> bool {
+pub fn nome_valido(n: &str) -> bool {
     !n.is_empty()
         && n.len() <= 64
         && n.chars()
