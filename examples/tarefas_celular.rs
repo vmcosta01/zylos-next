@@ -167,6 +167,10 @@ async fn uma(
     ] {
         let _ = adb_shell(adb, serial, cmd);
     }
+    // Acender e destravar não é instantâneo: uma segunda olhada antes de anular a execução.
+    if tela_indisponivel(adb, serial).is_some() {
+        tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+    }
     if let Some(motivo) = tela_indisponivel(adb, serial) {
         return falhou_no_preparo(t, modo, repeticao, motivo);
     }
@@ -177,16 +181,28 @@ async fn uma(
     }
     tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     for c in &t.preparado {
-        if let tarefas_celular::Checagem::Comando { comando, espera } = c {
-            let saida = adb_shell(adb, serial, comando).unwrap_or_else(|e| e);
-            if !saida.contains(espera.as_str()) {
-                return falhou_no_preparo(
-                    t,
-                    modo,
-                    repeticao,
-                    format!("o preparo não pegou: `{comando}` não mostrou {espera:?}"),
-                );
-            }
+        let (tarefas_celular::Checagem::Comando { comando, .. }
+        | tarefas_celular::Checagem::Igual { comando, .. }) = c
+        else {
+            continue;
+        };
+        let saida = adb_shell(adb, serial, comando).unwrap_or_else(|e| e);
+        let saidas = HashMap::from([(comando.clone(), saida.clone())]);
+        let o = tarefas_celular::Observado {
+            resposta: "",
+            chamadas: &[],
+            saidas: &saidas,
+        };
+        if !tarefas_celular::passa(c, &o) {
+            return falhou_no_preparo(
+                t,
+                modo,
+                repeticao,
+                format!(
+                    "o preparo não pegou: `{comando}` mostrou {:?}",
+                    saida.trim()
+                ),
+            );
         }
     }
     // Se o aparelho já está como o pedido quer, o preparo falhou e a execução não mede nada.
@@ -208,15 +224,15 @@ async fn uma(
     // Pediu OCR e ele não ligou (feature ausente ou modelos que não carregam): a rodada não
     // mede o que diz medir, então para aqui em vez de seguir só com a árvore.
     let pediu_ocr = std::env::var("ZYLOS_OCR_MODELOS").is_ok_and(|v| !v.trim().is_empty());
-    match (pediu_ocr, aparelho.leitor.is_some()) {
-        (true, false) => {
-            eprintln!(
-                "ZYLOS_OCR_MODELOS definido, mas o OCR não ligou: compile com --features ocr e confira os modelos"
-            );
-            std::process::exit(2);
-        }
-        (_, ligado) => eprintln!("OCR: {}", if ligado { "ligado" } else { "desligado" }),
+    let ligado = aparelho.leitor.is_some();
+    if pediu_ocr && !ligado {
+        eprintln!(
+            "ZYLOS_OCR_MODELOS definido, mas o OCR não ligou: compile com --features ocr e confira os modelos"
+        );
+        restaurar_aparelho(adb, serial);
+        std::process::exit(2);
     }
+    eprintln!("OCR: {}", if ligado { "ligado" } else { "desligado" });
     for f in zylos_ferramentas::mobile::ferramentas(aparelho) {
         registro
             .registrar_arc(f)
@@ -353,6 +369,17 @@ async fn uma(
 }
 
 /// A tela está apagada ou bloqueada? Então a execução não mede o agente.
+/// Desfaz o que a rodada mexeu no aparelho: tela presa, tomada fingida e bloqueio desligado.
+fn restaurar_aparelho(adb: &str, serial: &str) {
+    for cmd in [
+        "svc power stayon false",
+        "dumpsys battery reset",
+        "locksettings set-disabled false",
+    ] {
+        let _ = adb_shell(adb, serial, cmd);
+    }
+}
+
 fn tela_indisponivel(adb: &str, serial: &str) -> Option<String> {
     let power = adb_shell(adb, serial, "dumpsys power").unwrap_or_default();
     if !power.contains("mWakefulness=Awake") {
@@ -456,6 +483,7 @@ async fn main() {
     let power = adb_shell(&adb, &serial, "dumpsys power").unwrap_or_default();
     if !power.contains("mStayOn=true") {
         eprintln!("a tela não ficou presa acesa (mStayOn=true não apareceu em dumpsys power)");
+        restaurar_aparelho(&adb, &serial);
         std::process::exit(2);
     }
     for repeticao in 1..=repeticoes {
@@ -509,9 +537,7 @@ async fn main() {
             }
         }
     }
-    for cmd in ["svc power stayon false", "dumpsys battery reset"] {
-        let _ = adb_shell(&adb, &serial, cmd);
-    }
+    restaurar_aparelho(&adb, &serial);
     // Só as execuções desta rodada (filtro, modos e repetições pedidos) entram no relatório.
     execucoes.retain(|e| {
         e.repeticao <= repeticoes

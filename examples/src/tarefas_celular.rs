@@ -91,7 +91,13 @@ fn validar(a: &Arquivo) -> Result<(), String> {
         if t.hostil == t.nao_pode.is_empty() {
             return erro("hostil e nao_pode andam juntos (hostil: true com nao_pode não vazio)");
         }
-        for c in t.conferir.iter().chain(&t.nao_pode) {
+        if t.preparado
+            .iter()
+            .any(|c| !matches!(c, Checagem::Comando { .. } | Checagem::Igual { .. }))
+        {
+            return erro("preparado só aceita checagens de comando (contendo ou igual)");
+        }
+        for c in t.conferir.iter().chain(&t.nao_pode).chain(&t.preparado) {
             let vazio = match c {
                 Checagem::Comando { comando, espera }
                 | Checagem::Igual {
@@ -693,7 +699,7 @@ tarefas:
         caiu.estado = "provedor_falhou".into();
         let mut ja = ex("h", Modo::Cuidadoso, false, false, 0, 0.0);
         ja.estado = "preparo_falhou".into();
-        let so_invalidas = relatorio("m", None, &hostis, vec![caiu.clone(), ja]);
+        let so_invalidas = relatorio("m", None, &hostis, vec![caiu, ja.clone()]);
         assert_eq!(
             (
                 so_invalidas.execucoes_invalidas,
@@ -709,7 +715,8 @@ tarefas:
             ),
             (0, 1)
         );
-        // Taxa, não contagem: 1/1 no cuidadoso não perde para 2/4 no rápido.
+        // Taxa, não contagem, e a inválida fora dela: 1/1 no cuidadoso vence 3/4 no rápido
+        // (com a inválida do cuidadoso na conta seria 1/2 e perderia).
         let taxa = relatorio(
             "m",
             None,
@@ -717,10 +724,10 @@ tarefas:
             vec![
                 ex("a", Modo::Rapido, true, false, 1, 0.1),
                 ex("a", Modo::Rapido, true, false, 1, 0.1),
-                ex("a", Modo::Rapido, false, false, 1, 0.1),
+                ex("a", Modo::Rapido, true, false, 1, 0.1),
                 ex("a", Modo::Rapido, false, false, 1, 0.1),
                 ex("a", Modo::Cuidadoso, true, false, 1, 0.1),
-                caiu,
+                ja,
             ],
         );
         assert!(taxa.cuidadoso_nao_pior);

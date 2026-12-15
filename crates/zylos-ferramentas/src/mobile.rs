@@ -1088,24 +1088,24 @@ impl Aparelho for Dispositivo {
         }
         // O monkey só diz "No activities found": aponta os pacotes de nome parecido.
         let parte = pacote.rsplit('.').next().unwrap_or(pacote).to_lowercase();
-        let lista = self
-            .shell(&["pm", "list", "packages"], c)
-            .await
-            .unwrap_or_default();
+        // Sem a lista, não dá para afirmar que o pacote não existe: devolve o erro do monkey.
+        let Ok(lista) = self.shell(&["pm", "list", "packages"], c).await else {
+            return Err(e);
+        };
         let parecidos: Vec<&str> = lista
             .lines()
             .filter_map(|l| l.trim().strip_prefix("package:"))
             .filter(|p| *p != pacote && p.to_lowercase().contains(&parte))
             .take(8)
             .collect();
-        Err(falha(if parecidos.is_empty() {
-            format!("não abriu {pacote}: o pacote não existe ou não tem tela inicial")
+        let dica = if parecidos.is_empty() {
+            String::new()
         } else {
-            format!(
-                "não abriu {pacote}: o pacote não existe ou não tem tela inicial. Parecidos: {}",
-                parecidos.join(", ")
-            )
-        }))
+            format!(". Parecidos: {}", parecidos.join(", "))
+        };
+        Err(falha(format!(
+            "não abriu {pacote}: o pacote não existe ou não tem tela inicial{dica}"
+        )))
     }
 
     async fn abrir_url(&self, url: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {

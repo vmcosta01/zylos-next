@@ -662,20 +662,29 @@ impl Registro {
 /// Modelos às vezes mandam `"True"`/`"false"` no lugar do booleano; no primeiro nível,
 /// onde o esquema pede `boolean`, o texto vira o valor (sem isso o passo se perde).
 fn booleanos_em_texto(esquema: &Value, argumentos: &mut Value) {
-    let (Some(props), Some(args)) = (
-        esquema.get("properties").and_then(Value::as_object),
-        argumentos.as_object_mut(),
-    ) else {
+    let Some(props) = esquema.get("properties").and_then(Value::as_object) else {
+        return;
+    };
+    let Some(args) = argumentos.as_object_mut() else {
         return;
     };
     for (k, v) in args.iter_mut() {
-        let pede_bool = props.get(k).and_then(|p| p.get("type")) == Some(&Value::from("boolean"));
-        if let (true, Some(t)) = (pede_bool, v.as_str()) {
-            match t.trim().to_ascii_lowercase().as_str() {
-                "true" => *v = Value::Bool(true),
-                "false" => *v = Value::Bool(false),
-                _ => {}
-            }
+        // `type` pode ser "boolean" ou uma lista, como ["boolean", "null"].
+        let pede_bool = match props.get(k).and_then(|p| p.get("type")) {
+            Some(Value::String(t)) => t == "boolean",
+            Some(Value::Array(ts)) => ts.iter().any(|t| t == "boolean"),
+            _ => false,
+        };
+        let Some(t) = v.as_str() else {
+            continue;
+        };
+        if !pede_bool {
+            continue;
+        }
+        match t.trim().to_ascii_lowercase().as_str() {
+            "true" => *v = Value::Bool(true),
+            "false" => *v = Value::Bool(false),
+            _ => {}
         }
     }
 }
@@ -808,6 +817,13 @@ mod tests {
         let mut b = json!({"enter": "talvez"});
         booleanos_em_texto(&esq, &mut b);
         assert_eq!(b, json!({"enter": "talvez"}));
+        let mut c = json!({"enter": " FALSE "});
+        booleanos_em_texto(&esq, &mut c);
+        assert_eq!(c, json!({"enter": false}));
+        let anulavel = json!({"properties": {"enter": {"type": ["boolean", "null"]}}});
+        let mut d = json!({"enter": "true"});
+        booleanos_em_texto(&anulavel, &mut d);
+        assert_eq!(d, json!({"enter": true}));
     }
 
     struct Lenta;
