@@ -1487,7 +1487,8 @@ pub async fn relogio(st: &ExecucoesState, agora: chrono::DateTime<chrono::Utc>) 
             n += prs(st, &loja, &quem, &e.nome, agora);
             n += despertares(st, &loja, &tenant, &e.nome, agora).await;
             n += checkins(st, &loja, &quem, &e.nome, agora).await;
-            resumo_de_fora(st, &loja, &quem, &e.nome, agora).await;
+            let chefe = e.chefe_geral().map(|c| c.bot.clone());
+            resumo_de_fora(st, &loja, &quem, &e.nome, chefe.as_deref(), agora).await;
         }
     }
     n
@@ -2047,6 +2048,7 @@ async fn resumo_de_fora(
     loja: &Loja,
     quem: &Identidade,
     nome: &str,
+    chefe: Option<&str>,
     agora: chrono::DateTime<chrono::Utc>,
 ) {
     if !crate::canais_api::telegram_para_avisos(st, quem) {
@@ -2055,21 +2057,61 @@ async fn resumo_de_fora(
     if crate::projetos_api::pessoa_presente(st, quem, nome) {
         return;
     }
-    let r = {
+    let avisos = {
         let _g = st.areas.empresas.trava.lock().await;
         let mut f = loja.avisos(nome);
-        let r = f.resumo_de_fora(agora, quieto_min());
-        if r.is_some() {
+        let avisos = f.de_fora(agora, quieto_min());
+        if avisos.is_some() {
             if let Err(m) = loja.gravar_avisos(nome, &f) {
                 tracing::warn!(projeto = %nome, erro = %m, "resumo não marcado");
                 return;
             }
         }
-        r
+        avisos
     };
-    if let Some(r) = r {
-        crate::canais_api::aviso_no_telegram(st, quem, &format!("Projeto {nome}\n\n{r}")).await;
-    }
+    let Some(avisos) = avisos else {
+        return;
+    };
+    // F61.8: os avisos de todas as conversas (bots) do projeto viram um aviso só. Lote
+    // simples sai pronto, sem modelo; com algo que pede a pessoa ou falhou, o modelo barato
+    // do coordenador reescreve curto (sem ele, ou se falhar, vale o pronto).
+    let Some(pronto) = zylos_empresa::projeto::resumo(&avisos) else {
+        return;
+    };
+    let texto = match zylos_empresa::projeto::pedido_de_aviso(nome, &avisos) {
+        Some(pedido) => match chefe {
+            Some(bot) => aviso_pelo_modelo(st, &quem.tenant, bot, &pedido)
+                .await
+                .unwrap_or(pronto),
+            None => pronto,
+        },
+        None => pronto,
+    };
+    crate::canais_api::aviso_no_telegram(st, quem, &format!("Projeto {nome}\n\n{texto}")).await;
+}
+
+/// F61.8: o modelo barato (`[modelos] resumo`) do bot do coordenador escreve o aviso.
+/// `None` sem modelo barato, com erro, demora (30 s) ou resposta vazia ou longa demais.
+async fn aviso_pelo_modelo(
+    st: &ExecucoesState,
+    tenant: &str,
+    bot: &str,
+    pedido: &str,
+) -> Option<String> {
+    let cerebro = crate::execucoes_api::resumidor_do_bot(st, tenant, bot).await?;
+    let mensagens = [zylos_pensar::conversa::Mensagem::usuario(pedido.to_string())];
+    let resposta = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        cerebro.pensar("Você escreve avisos curtos e fiéis ao que recebe.", &mensagens, &[]),
+    )
+    .await
+    .ok()?
+    .map_err(|e| tracing::debug!(erro = ?e, "aviso sem modelo"))
+    .ok()?;
+    let texto = resposta.texto();
+    let texto = texto.trim();
+    (!texto.is_empty() && texto.chars().count() <= zylos_empresa::projeto::MAX_AVISO_MODELO)
+        .then(|| texto.to_string())
 }
 
 // ---------------------------------------------------------------------------

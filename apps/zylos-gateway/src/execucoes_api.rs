@@ -2440,6 +2440,33 @@ pub(crate) async fn cerebro_do_bot(
     Ok(cerebros_do_bot(st, &pronto, &cofre).0)
 }
 
+/// F61.8: o modelo barato (`[modelos] resumo`) de um bot, mascarado; `None` sem ele.
+pub(crate) async fn resumidor_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Option<Arc<dyn zylos_agente::Cerebro>> {
+    let cfg = st.cfg.clone();
+    let n = nome.to_string();
+    let cofres = st.seguranca.cofres.clone();
+    let t = tenant.to_string();
+    let (pronto, cofre) = tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t).ok()?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .ok()
+        .map(|p| (p, cofre))
+    })
+    .await
+    .ok()??;
+    pronto.bot.agente.modelos.resumo.as_ref()?;
+    cerebros_do_bot(st, &pronto, &cofre).1
+}
+
 /// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
 pub(crate) async fn alma_do_bot(
     st: &ExecucoesState,
