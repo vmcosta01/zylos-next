@@ -98,7 +98,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 0 | 0 | 10 | ⬜ | #233 (plano) |
 | F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 0 | 11 | ⬜ | #235, #237 (plano) |
-| F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 0 | 0 | 6 | ⬜ | #236 (plano) |
+| F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 4 | 1 | 1 | 🟡 | #236 (plano), #300 |
 | F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 0 | 0 | 18 | ⬜ | #238 (plano) |
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | 2 | 10 | 🟡 | #239 (plano), #287 |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 0 | 7 | ⬜ | #240 (plano) |
@@ -112,7 +112,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **760** | **297** | **212** | **246** | | |
+| **Total** | **760** | **301** | **213** | **241** | | |
 
 ---
 
@@ -1059,11 +1059,11 @@ Aprovada pelo Victor em 2026-12-10 (6 itens). Plano: `docs/PLANO-100.md`, seçã
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 48.1 | Instruções de revisão por pasta (glob → texto) num arquivo do repositório, mais… | ⬜ | — | — | — |
-| 48.2 | Aprendizados de revisão: quando a pessoa rejeita ou corrige um achado, guardar … | ⬜ | — | — | — |
-| 48.3 | Portão de gravidade na CLI: revisão local com saída NDJSON para agentes e `--po… | ⬜ | — | — | — |
-| 48.4 | Regras de sintaxe (estilo ast-grep, em Rust) guardadas no repositório e rodadas… | ⬜ | — | — | — |
-| 48.5 | Triagem: lista dos PRs abertos ordenada pelo que cada um precisa (CI vermelho, … | ⬜ | — | — | — |
+| 48.1 | Instruções de revisão por pasta (glob → texto) num arquivo do repositório, mais… | ✅ | #300 | ver log 2026-12-15 (PR #300) | — |
+| 48.2 | Aprendizados de revisão: quando a pessoa rejeita ou corrige um achado, guardar … | ✅ | #300 | ver log 2026-12-15 (PR #300) | — |
+| 48.3 | Portão de gravidade na CLI: revisão local com saída NDJSON para agentes e `--po… | ✅ | #300 | ver log 2026-12-15 (PR #300) | — |
+| 48.4 | Regras de sintaxe (estilo ast-grep, em Rust) guardadas no repositório e rodadas… | ✅ | #300 | ver log 2026-12-15 (PR #300) | — |
+| 48.5 | Triagem: lista dos PRs abertos ordenada pelo que cada um precisa (CI vermelho, … | 🟡 | #300 | ver log 2026-12-15 (PR #300) | — |
 | 48.6 | Verificar a jornada do PR: subir o app do PR numa sandbox (32.5) e repetir os p… | ⬜ | — | — | — |
 
 ### F49 — Sala de reunião própria do zylos, no lugar do Google Meet
@@ -3851,3 +3851,14 @@ Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14):
 - ✅ Análise de código do github/spec-kit @88a1d6c (MIT): 10 pacotes, cada um lido numa conversa nova da GhostCLI (GLM-5.3 em 8, MiMo-V2.6-Pro em 2). Achados conferidos no master b97cab0 e no PR #290; 7 ideias que o zylos já tem ficaram de fora. Revisão por outro modelo (MiMo; Opus e Fable instáveis): 10 correções aplicadas.
 - ✅ 2026-12-15 00:22Z: Victor aprovou os 14 itens. F60 no fim do PLANO-100 e no TRACKRECORD (total 749, 250 ⬜). Só documentação.
 - ❌ Nenhum item implementado ainda. A ordem começa por 60.2 e 60.4, e tudo depende do PR #290.
+
+### 2026-12-15 — F48 (ideias do CodeRabbit): 48.1 a 48.5 na revisão de PRs (`zylos-prs`)
+
+- ✅ **48.1** instruções de revisão por pasta (`.zylos/revisao.toml`, glob → texto) + `AGENTS.md`/`CLAUDE.md` da raiz e das pastas mexidas, no pedido do revisor só para os arquivos do PR, lidas do commit base. Evidência: testes de `instrucoes.rs` (PR em `crates/**` recebe a instrução de `crates/**` e não a de `docs/**`; teto de 12 mil caracteres com texto multibyte) e de `revisor_codigo::pedido_em_texto`. Falta um teste no nível do ciclo provando base ≠ head (hoje: função pura + comentário).
+- ✅ **48.3** portão de gravidade: `portao.rs` (NDJSON, código 2 quando há achado ≥ limiar, não revisado nunca passa), `zylos-revisao portao` (teste de CLI `tests/portao_cli.rs`) e `zylos prs revisar --ndjson --portao`. Evidência com modelos reais (GhostCLI, autor gpt-6-astra, auditor Opus 5.5) num ramo descartável: commit com unwrap e divisão por zero → 7 achados (2 bloqueadores, 2 maiores, 3 detalhes) e **código 2**; commit limpo → 0 achados e **código 0**; uma tentativa em que o provedor devolveu 502 → não revisado → **código 2**. Um servidor de eco local mostrou a instrução de `crates/**` no pedido dos dois revisores e a de `docs/**` fora. Melhorias que o teste real pediu: (A) o revisor pede `stream: true` e junta os deltas SSE (JSON normal continua aceito; stream sem `finish_reason` não conta como revisão), contra o 502 do proxy em resposta longa; (B) `sintetizar` junta achados de fontes diferentes com a mesma evidência a até 3 linhas e o achado da regra de sintaxe com o do modelo que cita o mesmo nome (±1 linha), com a maior gravidade.
+- ✅ **48.2** achado rejeitado vira lição (`licoes::rejeitar`/`filtrar`, `Estado.licoes_revisao`) e não volta igual no PR seguinte, nem em outro arquivo; `zylos prs rejeitar` e `zylos prs licoes-semana [--simular]` (abre PR com as lições em `.zylos/revisao.toml`). Limite: regravar o toml perde comentários manuais.
+- ✅ **48.4** regras de sintaxe com `syn` (`sintaxe.rs`, `.zylos/regras-sintaxe.toml`): `unwrap()` fora de teste achado com a linha; `#[cfg(test)]`, `#[test]` e `tests/` ignorados. Limite: `#[cfg(all(test, ..))]` não é reconhecido (falso positivo de gravidade detalhe).
+- 🟡 **48.5** triagem (`triagem.rs`): ordem por necessidade, `Forja::conflito` pelo `mergeable` do GitHub, resumo diário pelos avisos e `zylos prs triagem`. Rodada real (só leitura) no repositório: 7 PRs abertos (1 CI vermelho, 1 conflito, 1 CI rodando, 4 rascunhos), conferidos um a um com o `gh`. Falta só ver o resumo diário chegar no Telegram.
+- ⬜ **48.6** verificar a jornada do PR em sandbox: depois de F19/F23 e 32.5 estáveis, como o plano manda.
+
+Método: tarefas pequenas; simplificador (GPTAstra) e revisão por outro modelo (Opus 5.5, Fable na T4) pelo GhostCLI depois de cada tarefa; achados conferidos no código (reais: corte acima do teto, caso de portão faltando, toml inválido dizendo "já está lá", datas inexistentes, desempate da triagem). `cargo test -p zylos-prs`, clippy `-D warnings`, fmt, `cargo xtask aneis` e `manifesto` ok.
