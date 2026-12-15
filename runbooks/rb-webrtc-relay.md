@@ -1,257 +1,128 @@
-# RB-012: WebRTC Relay — Troubleshooting e Monitoramento
+# RB-012: WebRTC Relay — Diagnóstico e Monitoramento
 
-**Version:** 1.0.0
-**Owner:** Zylos Platform Team
-**Last Updated:** 2026-11-12
-**Related Playbook:** [pb-webrtc-setup.md](../playbooks/pb-webrtc-setup.md)
-**Related POP:** [pop-relay-emergency-stop.md](../playbooks/pop-relay-emergency-stop.md)
-**Related SOAR:** [soar-relay-latency-alert.md](../docs/soar/soar-relay-latency-alert.md)
+**Version:** 2.0.0
+**Owner:** dono do zylos (uma pessoa; o procedimento pode ser executado pelo próprio agente zylos)
+**Last Updated:** 2026-12-15
+**Playbook pai:** não existe ainda (`pb-webrtc-setup.md` não está no repositório)
+**POP:** não existe ainda
+**SOAR:** não existe ainda
 
-## Scope
+## Visão Geral
 
-Este runbook cobre diagnóstico, troubleshooting e monitoramento contínuo do sistema de WebRTC relay via WebSocket no zylos-gateway. Aplica-se quando o phone_relay_panel do cockpit falha em conectar, exibe frames corrompidos, tem latência excessiva, ou quando o gateway apresenta consumo anômalo de recursos relacionado ao relay.
+Este runbook cobre diagnóstico e acompanhamento do relay de tela via WebSocket no zylos-gateway. Serve quando o painel de relay do cockpit não conecta, mostra a imagem parada ou travada, ou quando as sessões de computer view ficam órfãs. É para UMA pessoa que não programa, rodando no próprio PC Windows: nada de plantão, nuvem ou equipe. Quem executa é você (pelo cockpit ou pela CLI `zylos`) ou o agente zylos seguindo os passos.
 
-## Architecture Overview
+## Nível Sênior (decisões e arquitetura)
 
-```
-┌─────────────┐     WebSocket      ┌──────────────────┐    broadcast     ┌─────────────┐
-│  Cockpit     │ ◄──────────────── │  zylos-gateway   │ ◄────────────── │  Agente      │
-│  Canvas +    │   JSON frames     │  webrtc_relay.rs │   base64 PNG    │  Screenshot  │
-│  Controls    │ ──────────────── ► │  WebRtcRelayState│                 │  Producer    │
-└─────────────┘   click/touch/key  └──────────────────┘                 └─────────────┘
-                                         │
-                                    DashMap<session_id, broadcast::Sender>
-```
+O relay funciona assim: o gateway mantém uma sessão de computer view (`zylos-computer-view`), captura a tela local (ou lê um VNC externo) e empurra quadros para o cockpit por WebSocket em JSON, com o PNG em base64. O estado das sessões vive em `DashMap` (sessão → canal de broadcast); um canal criado sob demanda some quando para de ser usado.
 
-### Componentes
+Decisões relevantes:
 
-| Componente | Arquivo | Responsabilidade |
-|-----------|---------|-----------------|
-| `webrtc_relay.rs` | `apps/zylos-gateway/src/webrtc_relay.rs` | Handler WS, broadcast, protocolo JSON |
-| `WebRtcRelayState` | `apps/zylos-gateway/src/webrtc_relay.rs` | Estado compartilhado (DashMap de canais) |
-| `phone_relay_panel.rs` | `apps/zylos-cockpit/src/components/phone_relay_panel.rs` | Canvas rendering, controle remoto, métricas |
-| `computer_view_api.rs` | `apps/zylos-gateway/src/computer_view_api.rs` | REST API para sessões (subjacente ao relay) |
+| Decisão | Alternativa recusada | Por quê |
+|---|---|---|
+| WebSocket/JSON com base64 | VNC puro no navegador | o cockpit é WASM (Leptos); WebSocket simples e auditável |
+| `zylos-computer-view` como crate próprio | tudo dentro do gateway | o gateway só expõe as rotas; captura e leases ficam isoladas |
+| Cliente RFB só leitura (Raw, sem senha) | cliente VNC completo | menor superfície de risco; envio de entrada é separado (`remote_input.rs`, feature `input-injection`) |
 
-## Health Checks
+Segurança: as rotas sob `/api/v1` passam pelo login (`api_auth`). Em WebSocket o navegador não manda cabeçalho, então o token vai como `?access_token=` na URL. No modo local (sem `ZYLOS_AUTH_SECRET`), quem conecta pelo loopback (127.0.0.1) é a pessoa sentada na máquina.
 
-### 1. Endpoint WebSocket responde a upgrade
+## Nível Pleno (comandos e verificação)
 
-```bash
-curl -s -o /dev/null -w "%{http_code}" \
- -H "Connection: Upgrade" \
- -H "Upgrade: websocket" \
- -H "Sec-WebSocket-Version: 13" \
- -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
- "http://localhost:3000/api/v1/ws/computer-view/health-check"
-# Esperado: 101 (Switching Protocols)
-# Se 404: módulo não registrado no router
-# Se 500: panic no handler — verificar logs
-```
+Componentes:
 
-### 2. Broadcast channel ativo para sessão
+| Componente | Caminho |
+|---|---|
+| Handler do relay WS | `apps/zylos-gateway/src/webrtc_relay.rs` |
+| API REST de sessões | `apps/zylos-gateway/src/computer_view_api.rs` |
+| Painel do cockpit | `apps/zylos-cockpit/src/components/phone_relay_panel.rs` |
+| Sessões, leases e captura | `crates/zylos-computer-view/src/session.rs` |
+| Tipos | `crates/zylos-computer-view/src/schema.rs` |
+| Cliente VNC (só leitura) | `crates/zylos-computer-view/src/rfb.rs` |
+| Injetor de entrada | `apps/zylos-gateway/src/remote_input.rs` |
 
-```bash
-# Verificar nos logs do gateway
-grep "WebRTC relay channel created" /var/log/zylos-gateway.log | tail -5
-grep "WebRTC relay channel cleaned up" /var/log/zylos-gateway.log | tail -5
-```
+Variáveis de ambiente úteis:
 
-Canais devem ser criados sob demanda e limpos quando não há consumidores.
+| Variável | Efeito |
+|---|---|
+| `ZYLOS_COMPUTER_VIEW_CAPTURE` | liga/desliga a captura de tela |
+| `ZYLOS_COMPUTER_VIEW_CAPTURE_MS` | intervalo entre capturas (ms) |
+| `ZYLOS_COMPUTER_VIEW_INPUT` | liga/desliga a entrada remota |
+| `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT` | limite de sessões simultâneas |
+| `ZYLOS_VNC_ALLOW_HOSTS` | servidores VNC externos permitidos |
+| `ZYLOS_LISTEN` | endereço/porta do gateway (padrão 127.0.0.1:3000) |
 
-### 3. Métricas de qualidade
+## Nível Júnior (passo a passo)
 
-Conectar via websocat e enviar ping:
+### 1. O gateway está vivo?
+
+**Entrada:** nada. **Saída:** o gateway responde ou não.
 
 ```bash
-echo '{"type":"ping","ts":'$(date +%s%3N)'}' | \
- websocat ws://localhost:3000/api/v1/ws/computer-view/{session_id}
-# Esperado: {"type":"quality","fps":N.N,"latency_ms":NN,"bitrate_kbps":NNN}
+curl -s http://127.0.0.1:3000/api/v1/health
 ```
 
-## Troubleshooting
+Esperado: `ok` (ou JSON de saúde). Se não responder, rode `zylos` (CLI) para administrar, ou suba o gateway de novo; o daemon (`apps/zylos-daemon`) reinicia o gateway sozinho quando ele cai.
 
-### Sintoma: Cockpit não conecta ao relay (WS fecha imediatamente)
+### 2. A sessão de computer view existe?
 
-**Causas possíveis:**
-1. Sessão não existe no computer-view REST API
-2. CORS bloqueando upgrade WebSocket
-3. Gateway sem feature `ws` do axum
+**Entrada:** o gateway de pé. **Saída:** lista de sessões ativas.
 
-**Diagnóstico:**
 ```bash
-# 1. Verificar sessão existe
-curl -s "http://localhost:3000/api/v1/computer-view/sessions/{session_id}" | jq '.session.state'
-# Esperado: "active" ou "connecting"
-
-# 2. Verificar CORS headers
-curl -v -X OPTIONS "http://localhost:3000/api/v1/ws/computer-view/{session_id}" 2>&1 | grep -i "access-control"
-
-# 3. Verificar compilação com ws
-cargo check -p zylos-gateway 2>&1 | grep -i "websocket\|ws"
+curl -s http://127.0.0.1:3000/api/v1/computer/sessions
 ```
 
-**Resolução:**
-- Se sessão não existe: criar via `POST /api/v1/computer-view/sessions`
-- Se CORS: verificar `local_guard::cors_origem_local` em `lib.rs`
-- Se compilação: confirmar `axum = { features = ["ws"] }` no workspace Cargo.toml
+Esperado: JSON com as sessões (`SessionResponse`). Se vier vazio, crie uma sessão nova:
 
-### Sintoma: Frames chegam mas canvas não renderiza
-
-**Causas possíveis:**
-1. Base64 inválido ou formato não-PNG
-2. Canvas dimensions não definidas
-3. Erro JS no decode/render
-
-**Diagnóstico:**
 ```bash
-# Capturar frame raw via websocat
-websocat ws://localhost:3000/api/v1/ws/computer-view/{session_id} | head -1 | jq -r '.data' | base64 -d > /tmp/frame.png
-file /tmp/frame.png
-# Esperado: PNG image data
-
-# Verificar console do browser (F12 → Console)
-# Procurar por: "Failed to decode frame" ou "Canvas context null"
+curl -s -X POST http://127.0.0.1:3000/api/v1/computer/sessions -H "Content-Type: application/json" -d "{}"
 ```
 
-**Resolução:**
-- Se base64 inválido: verificar producer no agente (deve usar `base64::engine::general_purpose::STANDARD`)
-- Se canvas null: verificar que `<canvas>` tem `width` e `height` attributes setados
-- Se erro JS: verificar `phone_relay_panel.rs` — função de renderização deve usar `create_image_bitmap` ou `draw_image`
+O corpo aceita os campos de `CreateSessionRequest` (ver `crates/zylos-computer-view/src/schema.rs`). Anote o `id` da sessão criada.
 
-### Sintoma: Latência > 500ms sustentada
+### 3. Captura estática (fallback) funciona?
 
-**Causas possíveis:**
-1. Producer enviando frames muito grandes (>2MB base64)
-2. Broadcast channel lagged (capacity 64 insuficiente)
-3. Rede entre gateway e cockpit congestionada
-4. GC pressure no gateway (muitas alocações de String)
+**Entrada:** o `id` da sessão. **Saída:** um PNG em base64.
 
-**Diagnóstico:**
 ```bash
-# Verificar tamanho dos frames
-websocat ws://localhost:3000/api/v1/ws/computer-view/{session_id} | \
- jq -r '.data | length' | sort -n | tail -5
-# Se > 2_000_000 chars: frames muito grandes
-
-# Verificar warnings de lag nos logs
-grep "Client lagged" /var/log/zylos-gateway.log | wc -l
-# Se > 0: aumentar broadcast capacity ou reduzir FPS
-
-# Verificar métricas de qualidade
-echo '{"type":"ping","ts":'$(date +%s%3N)'}' | \
- websocat ws://localhost:3000/api/v1/ws/computer-view/{session_id} | \
- jq '.latency_ms'
+curl -s http://127.0.0.1:3000/api/v1/computer/sessions/SEU_ID/screenshot
 ```
 
-**Resolução:**
-- Reduzir resolução do screenshot no agente (max 1280x720)
-- Aumentar broadcast capacity: `broadcast::channel(128)` em `get_or_create_channel`
-- Implementar adaptive quality: reduzir FPS quando latência sobe
-- Verificar `pot-relay-quality-tuning.md` para parâmetros ótimos
+Esperado: JSON com a imagem em base64. Se der erro e a sessão existir, a captura falhou (sem display ou sem permissão do Windows — confira `ZYLOS_COMPUTER_VIEW_CAPTURE`).
 
-### Sintoma: Controle remoto não funciona (clicks ignorados)
+### 4. O WebSocket conecta?
 
-**Causas possíveis:**
-1. Mensagem JSON malformada (campo faltando)
-2. Coordenadas fora dos bounds do canvas
-3. TODO não implementado no handler (encaminhamento para agente)
+**Entrada:** o `id` da sessão e o token, se houver login. **Saída:** o navegador do cockpit recebe quadros.
 
-**Diagnóstico:**
-```bash
-# Enviar click válido e verificar log
-echo '{"type":"click","x":100,"y":100,"button":"left"}' | \
- websocat ws://localhost:3000/api/v1/ws/computer-view/{session_id}
+A rota do relay é `GET /api/v1/ws/computer-view/:session_id` (WebSocket). Não existe comando de teste de WebSocket pronto na CLI: verifique abrindo o cockpit e observando o painel de relay. No cockpit, o token vai na URL como `?access_token=` (feito automaticamente pelo `auth.rs`). Se o painel não conecta: confira o passo 2 (sessão precisa existir) e se há login exigido (`ZYLOS_AUTH_SECRET` definido) — então use um token válido.
 
-# Verificar log
-grep "Remote click received" /var/log/zylos-gateway.log | tail -1
-# Se presente mas nada acontece: TODO não implementado
-# Se ausente: JSON malformado ou WS não conectado
-```
+### 5. A imagem está travada ou ruim?
 
-**Resolução:**
-- Verificar schema `RelayClientMsg` em `webrtc_relay.rs`
-- Implementar encaminhamento: chamar `computer_view_api::take_control` + enviar comando VNC/input
-- Validar coordenadas no cockpit antes de enviar (clamp to canvas bounds)
+**Entrada:** o painel aberto. **Saída:** diagnóstico.
 
-### Sintoma: Memory leak no gateway (RSS cresce continuamente)
+- Imagem nunca aparece: a captura está falhando — volte ao passo 3.
+- Imagem travada: a captura parou — confira `ZYLOS_COMPUTER_VIEW_CAPTURE_MS` (intervalo em ms) e recarregue o painel.
+- Latência alta: reduza a frequência (aumente `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`) ou feche sessões que não usa (limite de `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`).
+- Não há endpoint de métricas de qualidade (fps/latência) exposto no relay: não existe ainda.
 
-**Causas possíveis:**
-1. Canais broadcast não sendo limpos após desconexão
-2. Strings base64 acumuladas em memória
-3. Tasks spawnadas não terminam na desconexão
+### 6. Controle remoto não funciona?
 
-**Diagnóstico:**
-```bash
-# Monitorar RSS do gateway
-watch -n 5 'ps -o rss= -p $(pgrep -f zylos-gateway)'
+**Entrada:** painel aberto. **Saída:** clique/teclado chega ao desktop.
 
-# Verificar canais ativos
-grep "relay channel" /var/log/zylos-gateway.log | grep -c "created"
-grep "relay channel" /var/log/zylos-gateway.log | grep -c "cleaned up"
-# Diferença deve ser ≈ número de sessões ativas
+A entrada remota depende da feature `input-injection` do gateway (`remote_input.rs`, via `enigo`) e das variáveis `ZYLOS_COMPUTER_VIEW_INPUT` e `ZYLOS_COMPUTER_VIEW_CAPTURE`. Se o binário foi compilado sem a feature, cliques no painel não chegam: não existe ainda nesse binário. Se as variáveis estão desligadas, ligue-as e reinicie o gateway. O relay WS não encaminha cliques por si só — o caminho de entrada é o `remote_input.rs`.
 
-# Verificar tasks órfãs
-grep "WebSocket relay connection closed" /var/log/zylos-gateway.log | wc -l
-# Deve igualar número de conexões estabelecidas
-```
+### 7. Sessões órfãs (limpeza)
 
-**Resolução:**
-- Verificar `cleanup_session` é chamado no fim de `handle_ws_socket`
-- Usar `tokio::select!` para garantir cleanup em qualquer path de saída
-- Considerar `Arc<str>` ou bytes pool para frames grandes
+**Entrada:** nada. **Saída:** contagem de sessões coerente.
 
-## Monitoring Dashboard
+O `ComputerSessionManager` tem `cleanup_stale_sessions` (remove sessões encerradas/erro) e `expire_leases` (vence concessões de controle; máximo de 8 h por lease). Não há rota de admin para disparar essas limpezas manualmente: não existe ainda. Se as sessões crescerem sem fim, reinicie o gateway — o daemon faz isso de forma controlada.
 
-Métricas recomendadas para observabilidade:
+### 8. Porta de decisão
 
-| Métrica | Fonte | Alert Threshold |
-|---------|-------|----------------|
-| `relay_connections_active` | Gauge (DashMap len) | > 100 |
-| `relay_frames_per_second` | Counter / window | < 5 ou > 60 |
-| `relay_latency_ms_p99` | Histogram (ping RTT) | > 500ms |
-| `relay_bytes_sent_total` | Counter | Rate > 50MB/s |
-| `relay_lagged_clients_total` | Counter | > 0/min |
-| `relay_errors_total` | Counter (serialize fail) | > 0/min |
+**Gatilho:** depois dos passos 1–7. **Critério:** se o problema persistir após reiniciar o gateway com as variáveis conferidas, pare e registre o que observou (passos que falharam, mensagens de erro) em vez de tentar mudar código.
 
-## Maintenance
+## Referências Cruzadas
 
-### Limpeza periódica de sessões órfãs
-
-Adicionar background task no gateway:
-
-```rust
-tokio::spawn(async move {
-    loop {
-        // Iterar sobre sessões e remover as sem consumidores
-        let orphaned: Vec<String> = state.sessions.iter()
-            .filter(|entry| entry.value().receiver_count() == 0)
-            .map(|entry| entry.key().clone())
-            .collect();
-        for session_id in orphaned {
-            state.cleanup_session(&session_id);
-        }
-        tokio::time::sleep(Duration::from_secs(60)).await;
-    }
-});
-```
-
-### Rotação de logs
-
-Logs de relay podem ser verbosos. Configurar rotação:
-
-```toml
-# tracing-subscriber config
-[log_rotation]
-max_size_mb = 100
-max_files = 5
-compress = true
-```
-
-## References
-
-- [pb-webrtc-setup.md](../playbooks/pb-webrtc-setup.md) — setup inicial
-- [pop-relay-emergency-stop.md](../playbooks/pop-relay-emergency-stop.md) — parada emergencial
-- [soar-relay-latency-alert.md](../docs/soar/soar-relay-latency-alert.md) — alerta automático
-- [pot-relay-quality-tuning.md](../playbooks/pot-relay-quality-tuning.md) — tuning de qualidade
-- [AXUM WebSocket docs](https://docs.rs/axum/latest/axum/extract/ws/index.html)
-- [tokio broadcast docs](https://docs.rs/tokio/latest/tokio/sync/broadcast/index.html)
+- Crate de sessões: `crates/zylos-computer-view` (`src/session.rs`, `src/schema.rs`, `src/rfb.rs`)
+- Gateway: `apps/zylos-gateway/src/webrtc_relay.rs`, `src/computer_view_api.rs`, `src/remote_input.rs`
+- Cockpit: `apps/zylos-cockpit/src/components/phone_relay_panel.rs`
+- Documentos do manifesto: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md` (índice via `cargo xtask indice`)
+- Playbook, POP e SOAR correspondentes: não existem ainda no repositório.

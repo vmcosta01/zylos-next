@@ -1,194 +1,142 @@
-# SOAR Workflow: Zylos-Next Incident Response & Automation
+# SOAR Workflow: Resposta a Incidentes e Automação do Zylos-Next
 
 ## Visão Geral
-Este documento define os workflows SOAR (Security Orchestration, Automation and Response) para o Zylos-Next, integrando Sentinel health scanning, approval gating, e incident response automatizado.
+
+- **Cenário coberto:** como o zylos detecta um problema de saúde da máquina, decide se pode corrigir sozinho e quando pede aprovação da dona do computador.
+- **Gatilho de ativação:** o Sentinel roda uma varredura de saúde em intervalos fixos (padrão de 120 segundos no código de `crates/zylos-sentinel`). Também pode ser consultado manualmente pelas rotas do gateway.
+- **SLA/RTO/RPO:** não existe SLA formal (nada disso no código). Objetivo prático: incidente visto no mesmo ciclo de varredura; correção automática só de ação não destrutiva; tudo que reinicia serviço ou muda infraestrutura espera a dona aprovar.
+- **Runbooks referenciados:** `runbooks/rb-zylos-approval.md` e `playbooks/pop-approval-decide.md` (citados no código de `crates/zylos-approval`).
+- Este sistema é pessoal: UMA pessoa usa o zylos no próprio PC Windows, com o gateway em 127.0.0.1:3000, supervisionado pelo daemon (`apps/zylos-daemon`). Não há plantão, equipe nem serviço externo de alerta.
 
 ---
 
-## Workflow 1: Health Anomaly Detection → Triage → Approval → Remediation
+## Nível Senior
 
-### Trigger
-Sentinel detector identifica finding com severity ≥ Warning.
+Neste sistema, quem decide é sempre a dona do computador (ou o próprio zylos, quando a ação é segura). Não há cargos de equipe, então a matriz usa papéis do código.
 
-### Steps
-```yaml
-workflow: health_anomaly_response
-trigger: sentinel.finding.severity >= Warning
-steps:
-  - id: dedup
-    action: sentinel.issue_store.upsert
-    input: finding
-    output: issue
-    
-  - id: rate_check
-    action: sentinel.rate_limiter.try_report
-    input: now()
-    condition: issue.count == 1  # Only on first occurrence
-    on_fail: skip_to: notify_suppressed
-    
-  - id: triage
-    action: triage.engine.triage
-    input:
-      item: issue.to_triage_input()
-      initiator: System("sentinel")
-    output: verdict
-    
-  - id: auto_handle
-    condition: verdict == CanWait || verdict == AutoHandle
-    action: execute_remediation(verdict)
-    
-  - id: approval_gate
-    condition: verdict == NeedsYou
-    action: equivalence_approval.submit
-    input:
-      actor: "sentinel-bot"
-      tool_ref: "remediation.execute"
-      effect: "write"
-      scope: issue.severity
-    output: approval_hash
-    
-  - id: wait_approval
-    condition: approval.state == Pending
-    action: wait_for_resolution(timeout: 3600s)
-    
-  - id: execute_approved
-    condition: approval.state == Approved
-    action: remediation.execute(approval.continuation)
-    
-  - id: log_outcome
-    action: outcome.classify(result)
-    
-  - id: notify_suppressed
-    condition: rate_check.suppressed
-    action: log.info("Incident suppressed by rate limiter")
-```
+### Matriz RACI
 
-### Safety Rules
-- **Never auto-execute** severity=Critical without human approval
-- **Rate limit** incident reports to 5/hour per signature
-- **PII strip** all summaries before logging or notifying
-- **Escalation ungated** — always available as fallback
+| Papel | Detectar (Sentinel) | Classificar (triage) | Aprovar | Executar (remediação) |
+|---|---|---|---|---|
+| Sentinel (`zylos-sentinel`) | R | C | I | I |
+| Triage engine (`zylos-live-comm/src/triage.rs`) | I | R | C | I |
+| Dona do computador | I | C | A/R | A |
+| Gate de remediação (`zylos-sentinel/src/remediation.rs`) | I | I | R | R |
+
+R = faz, A = responde pelo resultado, C = é consultado, I = é informado.
+
+### Severidade
+
+O crate `crates/zylos-sentinel` usa três níveis (`Severity`): `Healthy`, `Warning`, `Critical`. As regras YAML do motor de alertas (`crates/zylos-sentinel/src/alert_rules.rs`) aceitam `SEV-1` a `SEV-4`. Regra prática:
+
+- **Warning:** um detector falhou, o sistema ainda funciona. O gate pode registrar em dry-run.
+- **Critical:** serviço falhando ou inacessível. Ação destrutiva (`restart`, `scale`) sempre exige aprovação humana, mesmo com a regra YAML dizendo `gated: false`.
+
+### Gates de decisão
+
+- **Gate 1 — pode automatizar?** O modo do gate é lido da variável `SENTINEL_REMEDIATION_MODE` (`dry_run` | `require_approval` | `auto`). Valor ausente ou inválido volta para `dry_run` (à prova de falha).
+- **Gate 2 — ação destrutiva?** `restart` e `scale` nunca executam sem aprovação, em nenhum modo.
+- **Gate 3 — já foi decidido antes?** O `EquivalenceApprovalService` (`crates/zylos-live-comm/src/equivalence_approval.rs`) calcula um hash BLAKE3 da ação; pedido equivalente e ainda válido reusa a aprovação existente em vez de perguntar de novo. No `zylos-approval` (ADR-014) o mesmo pedido tem o `hash_equivalencia` em SHA-256, e pedidos iguais ficam agrupados.
+
+### Trade-offs
+
+- Prefere-se `dry_run` como padrão porque o custo de perder um incidente é menor que o de executar uma correção errada sozinho.
+- A escalação (`EscalationTool` em `crates/zylos-live-comm/src/equivalence_approval.rs`) é o único caminho sempre aberto: funciona mesmo sem nenhuma permissão configurada, como saída de emergência.
 
 ---
 
-## Workflow 2: Task Failure Recovery with Equivalence Approval
+## Nível Pleno
 
-### Trigger
-Task durability maintenance loop detects stale lease or failed task.
+### Fluxo de decisão (texto estruturado)
 
-### Steps
-```yaml
-workflow: task_failure_recovery
-trigger: task_durability.maintenance.detect_stale()
-steps:
-  - id: classify_outcome
-    action: outcome.classify_write_result(task.last_result)
-    output: outcome
-    
-  - id: retry_if_unknown
-    condition: outcome == OutcomeUnknown && task.retry_count < max_retries
-    action: task_durability.requeue(task.id)
-    
-  - id: escalate_if_failed
-    condition: outcome == Failed || task.retry_count >= max_retries
-    action: equivalence_approval.escalate
-    input:
-      from_actor: "maintenance-loop"
-      to_target: "on-call-engineer"
-      urgency: High
-      related_approval_hash: task.original_approval_hash
-      
-  - id: notify_human
-    condition: outcome == Failed
-    action: notification.send(team_channel, task.failure_summary)
-```
+1. O Sentinel roda o ciclo: `run_scan_cycle` executa os detectores, gera incidentes com assinatura normalizada (`IncidentSignature`) e aplica o limitador de taxa (padrão de 5 incidentes por hora por assinatura, no `SentinelConfig`).
+2. SE a assinatura já foi reportada dentro do intervalo, ENTÃO o incidente é suprimido e só entra no log JSONL (`sentinel.jsonl`).
+3. O item vai para o triage engine (`crates/zylos-live-comm/src/triage.rs`), que devolve um veredito.
+4. SE o veredito permite automação, ENTÃO o gate de remediação propõe a ação conforme o modo.
+5. SE o veredito é que precisa da dona, ENTÃO abre-se um pedido de aprovação HITL no `zylos-approval` (o único tipo de pedido do sistema, ADR-014).
+6. A dona decide pelo cockpit (rotas `/aprovacoes` e `/aprovacoes/:id/decidir`) ou pela CLI (`zylos aprovacoes`), possivelmente com assinatura local Ed25519 quando `ZYLOS_APROVACAO_ASSINADA=1`.
+7. Aprovado: o gate executa via executor. Negado: registra e não repete.
 
----
+### Escalação
 
-## Workflow 3: Triage Model Drift Detection
+Não há equipe para escalar. A escalação existe como **ferramenta sempre disponível** (`EscalationTool`): quando o zylos não pode decidir, ele registra uma `EscalationRequest` e para, esperando a dona.
 
-### Trigger
-Scheduled eval run (daily) detects accuracy drop > 10%.
+| Condição | O que acontece | Onde ver | Timeout |
+|---|---|---|---|
+| Veredito precisa de pessoa | Pedido de aprovação HITL criado | `/aprovacoes` no cockpit | O prazo é o `expires_at` do próprio pedido |
+| Proposta de remediação pendente | Aparece em `/sentinel/remediations` | Cockpit | `approval_ttl_secs` do `GateConfig`; expira sem decisão |
+| Ação destrutiva em modo `auto` | Ainda assim espera aprovação | `/sentinel/remediations` | Sem timeout automático além do TTL |
 
-### Steps
-```yaml
-workflow: triage_model_drift
-trigger: schedule(daily) AND triage.eval.accuracy < threshold
-steps:
-  - id: run_eval
-    action: triage.eval.run(corpus: labeled_corpus)
-    output: result
-    
-  - id: check_drift
-    condition: result.accuracy < baseline * 0.9
-    action: alert.create(severity: Warning)
-    
-  - id: snapshot_model
-    action: model.snapshot(current_version)
-    
-  - id: rollback_if_critical
-    condition: result.accuracy < baseline * 0.7
-    action: model.rollback(last_known_good)
-    
-  - id: notify_team
-    action: notification.send(ml_team, drift_report)
-```
+### Checklist de comunicação
+
+Não existe Slack, PagerDuty nem canal externo. A comunicação com a dona acontece por:
+
+- Cockpit: aprovações pendentes em `/aprovacoes`; eventos no barramento (`approvals.requested` e `approvals.resolved`, publicados pelo `crates/zylos-live-comm/src/approval.rs`).
+- Log JSONL do Sentinel (`sentinel.jsonl`, append-only), com dados sensíveis removidos por `sanitize_for_output`.
+
+### Métricas de sucesso
+
+- Nenhum incidente `Critical` com ação destrutiva executado sem aprovação humana (invariante do código).
+- Incidentes suprimidos pelo limitador de taxa não devem esconder falhas novas: a assinatura volta a reportar após `IncidentRateLimiter::reset`.
+- Toda decisão gera `RemediationAuditEntry` e `SoarRemediationEvent`, rastreáveis na trilha de auditoria do gate.
+
+### Runbooks por fase
+
+- Diagnóstico: rota `/sentinel/metrics` (métricas canônicas do Sentinel) e `/health/detalhada` (saúde do gateway).
+- Contenção: decidir aprovações pendentes (runbook `runbooks/rb-zylos-approval.md`).
+- Recuperação: aprovar ou recusar proposta em `/sentinel/remediations/:id/approve` ou `/sentinel/remediations/:id/reject`.
 
 ---
 
-## Integration Points
+## Nível Júnior
 
-### Sentinel → Triage
-```rust
-// Sentinel findings feed into triage as System-initiated items
-let input = TriageInput {
-    id: issue.signature.clone(),
-    subject: format!("Health: {}", issue.summary),
-    body: serde_json::to_string(&issue).unwrap(),
-    sender: "sentinel@zylos".into(),
-    initiator: Initiator::System("health-scanner".into()),
-    ..Default::default()
-};
-let verdict = triage_engine.triage(&input)?;
-```
+Aqui o executor é o próprio agente zylos, seguindo o passo a passo. A dona só precisa entender o que cada aviso significa.
 
-### Triage → Approval
-```rust
-// NeedsYou verdicts create equivalence-hashed approval requests
-if matches!(verdict.verdict, TriageVerdict::NeedsYou) {
-    let hash = compute_equivalence_hash(
-        "sentinel", "zylos-bot", "remediate", "write", 
-        &issue.severity.to_string(), &target, &args
-    );
-    approval_service.submit_approval(/* ... */);
-}
-```
+### Triagem inicial (passo a passo)
 
-### Approval → Task Durability
-```rust
-// Approved actions claim durable tasks via SQL leases
-if approval.state == ApprovalState::Approved {
-    let task = durable_store.enqueue(action.to_task());
-    durable_store.try_claim(&task.id)?;
-}
-```
+1. Olhe a tela de aprovações do cockpit ou peça `GET /aprovacoes`. Esperado: lista de pedidos pendentes, o mais antigo primeiro.
+2. Veja os grupos de pedidos iguais em `GET /aprovacoes/grupos`: pedidos com o mesmo hash de equivalência podem ser decididos de uma vez em `/aprovacoes/grupos/:hash/decidir`.
+3. Para cada pedido, leia o resumo e a categoria da ação. Categorias `send_message`, `deploy`, `payment`, `sign_document` e `delete_resource` **sempre** pedem aprovação — isso é do código (`crates/zylos-approval/src/schema.rs`), não de configuração.
+4. Confira se existe regra "sempre permitir" que cobre o pedido: `GET /aprovacoes/regras`. Se existir regra ativa, o pedido é resolvido sozinho (`auto_resolve`) e aparece em `/aprovacoes/tratadas`.
+5. Para decidir: `POST /aprovacoes/:id/decidir` com a decisão (`allow_once`, `allow_session`, `allow_always` ou `refuse`). Pela CLI, use o subcomando `zylos aprovacoes`.
+6. Verifique o estado das remediações do Sentinel: `GET /sentinel/remediations`. Proposta pendente espera você; proposta em dry-run não executou nada.
+
+### Comandos de verificação rápida
+
+- `curl http://127.0.0.1:3000/api/v1/health` — esperado: resposta com o estado do gateway.
+- `curl http://127.0.0.1:3000/sentinel/stats` — esperado: contadores do Sentinel.
+- `curl http://127.0.0.1:3000/sentinel/remediations` — esperado: lista de propostas com estado e quem decidiu.
+
+### Quando NÃO agir
+
+- Não force o modo `auto` via `SENTINEL_REMEDIATION_MODE` para tentar "resolver mais rápido". Modo inválido ou ausente já volta para `dry_run` de propósito.
+- Não aprove um pedido sem entender a ação descrita no resumo. Recusar é seguro; aprovar sem ler não.
+- Não repita manualmente uma ação que falhou com resultado desconhecido (timeout ou 5xx): o `Resultado::Desconhecido` (`crates/zylos-approval/src/politica.rs`) existe justamente porque não se sabe se o efeito aconteceu. Deixe o triage e o gate classificarem.
+
+### Glossário
+
+- **Assinatura de incidente:** marca normalizada de um incidente; mesma causa raiz produz a mesma assinatura e evita alerta repetido.
+- **Hash de equivalência:** impressão digital de um pedido de aprovação; pedidos iguais são decididos juntos.
+- **Dry-run:** o gate registra o que faria, mas não executa nada.
+- **HITL:** human-in-the-loop — a dona decide.
+- **DLQ:** fila de mortos do barramento de eventos (`list_dead_letters` do `EventStore` em `crates/zylos-live-comm/src/event_persistence.rs`), para eventos que não conseguiram ser entregues.
 
 ---
 
-## Rate Limiting Configuration
+## Referências Cruzadas
 
-| Resource | Limit | Window | Action on Exceed |
-|----------|-------|--------|------------------|
-| Incident reports | 5 | 1 hour | Suppress + log |
-| Approval requests | 100 | 1 hour | Queue with backoff |
-| Triage model calls | 1000 | 1 hour | Fallback to rules only |
-| Escalations | Unlimited | N/A | Never rate-limit |
-
----
-
-## Referências
-- Sentinel: `crates/zylos-live-comm/src/sentinel.rs`
-- Triage: `crates/zylos-live-comm/src/triage.rs`
-- Approval: `crates/zylos-live-comm/src/equivalence_approval.rs`
-- Task Durability: `crates/zylos-live-comm/src/task_durability.rs`
-- Outcome: `crates/zylos-live-comm/src/outcome.rs`
+- **Runbooks e POPs:** `runbooks/rb-zylos-approval.md` — como decidir aprovações; `playbooks/pop-approval-decide.md` — procedimento de decisão. Os dois apontam de volta para este playbook.
+- **SOAR:** o `soar_bridge` (`crates/zylos-live-comm/src/soar_bridge.rs`) e os `SoarRemediationEvent` do gate conectam este documento ao orquestrador SOAR.
+- **Componentes:**
+- `crates/zylos-sentinel/src/lib.rs` — scanner, incidentes, limitador de taxa, log JSONL.
+- `crates/zylos-sentinel/src/alert_rules.rs` — regras YAML, severidade, cooldown.
+- `crates/zylos-sentinel/src/metrics.rs` — métricas canônicas e detecção de anomalia por Z-score.
+- `crates/zylos-sentinel/src/remediation.rs` — gate HITL de remediação.
+- `crates/zylos-live-comm/src/sentinel.rs` — integração do Sentinel com o gateway.
+- `crates/zylos-live-comm/src/triage.rs` — motor de triagem.
+- `crates/zylos-live-comm/src/equivalence_approval.rs` — hash de equivalência e escalação.
+- `crates/zylos-live-comm/src/task_durability.rs` — tarefas duráveis.
+- `crates/zylos-live-comm/src/outcome.rs` — classificação de resultado.
+- `crates/zylos-approval/src/store.rs` — store de aprovações e grupos equivalentes.
+- **Dashboards:** não existe Grafana nem monitoração externa. A visão é o cockpit web local (`apps/zylos-cockpit`) e as rotas `/sentinel/metrics`, `/sentinel/stats` e `/eventos/painel`.
+- **Versão e revisão:** playbook versão 1.0.0. Última revisão em 2026-12-15. Próxima revisão obrigatória: 2027-01-15, ou imediatamente após qualquer incidente `Critical`.

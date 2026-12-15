@@ -1,268 +1,231 @@
----
-# SOAR Runbook Schema v1.0
+# SOAR Runbook Schema v1.1
 # Formato executável para orquestração automática pelo SOAR Zylos
-# Referência: docs/soar/SOAR_ARCHITECTURE.md §2.3 (Playbook Orchestrator)
+# Atualizado em 2026-12-15
+
+# Visão Geral
+# Este arquivo define o formato YAML que um runbook do SOAR precisa seguir para ser
+# carregado pelo portão do zylos. A verdade sobre os campos é o struct `RunbookSpec`
+# em `crates/zylos-documentos/src/runbook.rs`: o serde lê `metadata` (com `name`,
+# `version` e `trigger` obrigatórios) e ignora qualquer campo a mais. `preconditions`,
+# `steps`, `validation` e `rollback` têm `#[serde(default)]` no código, então nenhum
+# deles é obrigatório na prática — mas um runbook sem passos não serve para nada.
+# Referências cruzadas:
+# - Código: `crates/zylos-documentos/src/runbook.rs` (RunbookSpec, o que o portão confere).
+# - Documento pai (arquitetura SOAR): `docs/soar/SOAR_ARCHITECTURE.md` (seção do
+# Playbook Orchestrator).
+# - Playbook pai: `docs/soar/playbooks/security-incident-response.md` (quando o runbook
+# trata de recuperação de incidente); cada runbook concreto aponta o playbook dele.
+# - Crate da habilidade: `zylos-skills` (registro) e `zylos-documentos` (índice e portão).
+
+# Nível Senior — decisões do formato
+# - Só `metadata` é obrigatório no código. O schema abaixo declara `required` igual ao
+# que o portão confere de verdade; `steps` é opcional no parser, e o schema mantém
+# isso (sem `minItems`), porque exigir mais que o código seria mentir.
+# - Não existe ainda no código: `audience`, `estimated_duration_minutes`, `tags`,
+# `related_playbooks` como campos lidos, além das seções `escalation` e `audit`.
+# O serde ignora campos a mais, então escrevê-los não causa erro, mas o portão
+# não os usa. Este schema só declara o que o código lê.
+# - `action` não é validado contra enum pelo código; por convenção use `execute`,
+# `validate` ou `pause_for_approval`.
+# - Aprovação humana é da própria dona do PC (uso pessoal, sem equipe nem plantão):
+# `human_approval_required: true` pausa o passo, e a decisão passa pelas rotas
+# `/aprovacoes` e `/aprovacoes/:id/decidir` do gateway ou pelo cockpit.
+
+# Nível Pleno — referência dos campos
+# metadata: `name`, `version`, `trigger` (strings; obrigatórios no código).
+# preconditions / validation: itens com `check` e `command` obrigatórios,
+# `expected` opcional (string; o portão não compara automaticamente).
+# steps: itens com `id` e `action` obrigatórios; opcionais: `command`,
+# `timeout_seconds`, `retry.max_attempts`, `retry.delay_seconds`, `on_success`,
+# `on_failure`, `human_approval_required`.
+# rollback: itens com `id`, `action` e `command` obrigatórios (command não é opcional aqui).
+
+# Nível Júnior — como usar
+# 1. Copie o bloco `examples` abaixo como ponto de partida e troque os comandos.
+# 2. Use só comandos que existem (subcomandos reais do `zylos-daemon`, rotas reais
+# do gateway). Se um passo precisar de algo que não existe, escreva "não existe
+# ainda" na descrição em vez de inventar.
+# 3. Salve como YAML em `docs/soar/runbooks/` e confira os links com `cargo xtask links`.
 
 $schema: "https://json-schema.org/draft/2020-12/schema"
 type: object
 required:
   - metadata
-  - preconditions
-  - steps
-  - validation
-  - rollback
-
 properties:
   metadata:
+   type: object
+   required:
+    - name
+    - version
+    - trigger
+   properties:
+     name:
+      type: string
+      description: "Nome do runbook (deve corresponder ao arquivo sem extensão)"
+     version:
+      type: string
+      pattern: "^[0-9]+\\.[0-9]+$"
+      description: "Versão do runbook no formato MAIOR.MENOR (ex: \"1.0\"); o portão de documentos confere este padrão"
+     trigger:
+      type: string
+      description: "Condição que ativa este runbook (ex: 'gateway_health_falha_3_vezes')"
+  preconditions:
+   type: array
+   description: "Verificações que devem passar antes da execução (opcional no código)"
+   items:
     type: object
     required:
-      - name
-      - version
-      - trigger
-      - audience
-      - estimated_duration_minutes
+     - check
+     - command
     properties:
-      name:
+      check:
         type: string
-        description: "Nome do runbook (deve corresponder ao arquivo .md sem extensão)"
-      version:
+        description: "Descrição legível da pré-condição"
+      command:
         type: string
-        pattern: "^[0-9]+\\.[0-9]+$"
-      trigger:
+        description: "Comando para validar"
+      expected:
         type: string
-        description: "Condição que ativa este runbook (ex: 'daemon_health_check_fails')"
-      audience:
-        type: array
-        items:
-          type: string
-          enum: ["dev_junior", "dev_pleno", "dev_senior", "sre", "tech_lead"]
-      estimated_duration_minutes:
-        type: integer
-        minimum: 1
-      tags:
-        type: array
-        items:
-          type: string
-      related_playbooks:
-        type: array
-        items:
-          type: string
-          description: "Caminho relativo para playbooks relacionados"
-
-  preconditions:
-    type: array
-    description: "Verificações que devem passar antes da execução"
-    items:
-      type: object
-      required:
-        - check
-        - command
-        - expected
-      properties:
-        check:
-          type: string
-          description: "Descrição legível da pré-condição"
-        command:
-          type: string
-          description: "Comando shell para validar"
-        expected:
-          type: string
-          description: "Output ou exit code esperado"
-        on_failure:
-          type: string
-          enum: ["abort", "warn", "retry"]
-          default: "abort"
-
+        description: "Saída esperada (opcional no código; descreva o que o comando realmente imprime)"
   steps:
-    type: array
-    minItems: 1
-    items:
-      type: object
-      required:
-        - id
-        - action
-        - command
-      properties:
-        id:
-          type: string
-          description: "Identificador único do passo (ex: 'step_1', 'restart_daemon')"
-        action:
-          type: string
-          enum: ["execute", "validate", "notify", "pause_for_approval"]
-        command:
-          type: string
-          description: "Comando shell ou referência a script"
-        timeout_seconds:
-          type: integer
-          default: 300
-        retry:
-          type: object
-          properties:
-            max_attempts:
-              type: integer
-              default: 1
-            delay_seconds:
-              type: integer
-              default: 10
-        on_success:
-          type: string
-          description: "Próximo step ID se sucesso (default: próximo sequencial)"
-        on_failure:
-          type: string
-          description: "Próximo step ID se falha (default: abort)"
-        human_approval_required:
-          type: boolean
-          default: false
-          description: "Se true, pausa e aguarda aprovação humana antes de executar"
-
-  validation:
-    type: array
-    description: "Checklist final para confirmar sucesso do runbook"
-    items:
-      type: object
-      required:
-        - check
-        - command
-        - expected
-      properties:
-        check:
-          type: string
-        command:
-          type: string
-        expected:
-          type: string
-
-  rollback:
-    type: array
-    description: "Passos para reverter se algo der errado durante execução"
-    items:
-      type: object
-      required:
-        - id
-        - action
-        - command
-      properties:
-        id:
-          type: string
-        action:
-          type: string
-          enum: ["execute", "validate"]
-        command:
-          type: string
-        timeout_seconds:
-          type: integer
-          default: 300
-
-  escalation:
+   type: array
+   description: "Passos do runbook (opcional no parser, mas todo runbook real precisa)"
+   items:
     type: object
+    required:
+     - id
+     - action
     properties:
-      max_retries:
-        type: integer
-        default: 2
-      escalation_path:
-        type: array
-        items:
-          type: object
-          required:
-            - level
-            - contact
-            - timeout_minutes
-          properties:
-            level:
-              type: string
-              enum: ["dev_senior", "tech_lead", "sre_on_call", "executive"]
-            contact:
-              type: string
-              description: "Canal de comunicação (Slack, email, phone)"
-            timeout_minutes:
-              type: integer
-
-  audit:
-    type: object
-    properties:
-      log_level:
+      id:
         type: string
-        enum: ["info", "debug", "trace"]
-        default: "info"
-      capture_output:
+        description: "Identificador único do passo"
+      action:
+        type: string
+        description: "Tipo do passo (o código não valida enum; use 'execute' ou 'validate')"
+      command:
+        type: string
+        description: "Comando a executar (opcional no código)"
+      timeout_seconds:
+        type: integer
+      retry:
+        type: object
+        required:
+         - max_attempts
+        properties:
+          max_attempts:
+            type: integer
+          delay_seconds:
+            type: integer
+      on_success:
+        type: string
+        description: "Próximo step ID se sucesso"
+      on_failure:
+        type: string
+        description: "Próximo step ID se falha"
+      human_approval_required:
         type: boolean
-        default: true
-      immutable_log:
-        type: boolean
-        default: true
-        description: "Se true, cada ação gera evento HMAC assinado no audit trail"
+        description: "Se true, o passo espera a dona do PC aprovar (via cockpit ou /aprovacoes/:id/decidir)"
+  validation:
+   type: array
+   description: "Checklist final para confirmar sucesso do runbook (opcional)"
+   items:
+    type: object
+    required:
+     - check
+     - command
+    properties:
+      check:
+        type: string
+      command:
+        type: string
+      expected:
+        type: string
+  rollback:
+   type: array
+   description: "Passos para reverter se algo der errado (opcional; command aqui é obrigatório)"
+   items:
+    type: object
+    required:
+     - id
+     - action
+     - command
+    properties:
+      id:
+        type: string
+      action:
+        type: string
+      command:
+        type: string
 
 examples:
-  - metadata:
-      name: "zylos-daemon"
-      version: "1.0"
-      trigger: "daemon_health_check_fails"
-      audience: ["dev_pleno", "dev_senior", "sre"]
-      estimated_duration_minutes: 15
-      tags: ["recovery", "daemon", "critical"]
-      related_playbooks:
-        - "../playbooks/security-incident-response.md"
-        - "../playbooks/disaster-recovery.md"
-    preconditions:
-      - check: "Daemon binary exists"
-        command: "which zylos-daemon"
-        expected: "exit_code:0"
-        on_failure: "abort"
-      - check: "Config file valid"
-        command: "zylos config validate"
-        expected: "exit_code:0"
-        on_failure: "warn"
-    steps:
-      - id: "check_process"
-        action: "execute"
-        command: "pgrep -f zylos-daemon"
-        on_success: "health_check"
-        on_failure: "start_daemon"
-      - id: "health_check"
-        action: "execute"
-        command: "curl -s --unix-socket ~/.local/share/zylos/daemon.sock http://localhost/health"
-        expected: '{"status":"ok"}'
-        on_success: "validate"
-        on_failure: "restart_daemon"
-      - id: "start_daemon"
-        action: "execute"
-        command: "zylos daemon start"
-        timeout_seconds: 30
-        on_success: "validate"
-      - id: "restart_daemon"
-        action: "execute"
-        command: "zylos daemon restart"
-        timeout_seconds: 30
-        human_approval_required: true
-        on_success: "validate"
-      - id: "validate"
-        action: "validate"
-        command: "zylos daemon status"
-        expected: "running"
-    validation:
-      - check: "Process alive"
-        command: "pgrep -f zylos-daemon"
-        expected: "exit_code:0"
-      - check: "Health OK"
-        command: "curl -s --unix-socket ~/.local/share/zylos/daemon.sock http://localhost/health"
-        expected: '{"status":"ok"}'
-    rollback:
-      - id: "force_kill"
-        action: "execute"
-        command: "pkill -9 -f zylos-daemon"
-      - id: "restore_backup"
-        action: "execute"
-        command: "cp ~/.local/bin/zylos.bak ~/.local/bin/zylos"
-    escalation:
-      max_retries: 2
-      escalation_path:
-        - level: "dev_senior"
-          contact: "#zylos-devs Slack"
-          timeout_minutes: 5
-        - level: "tech_lead"
-          contact: "#zylos-emergency Slack"
-          timeout_minutes: 10
-    audit:
-      log_level: "info"
-      capture_output: true
-      immutable_log: true
+- metadata:
+    name: "daemon-recupera-gateway"
+    version: "1.0"
+    trigger: "gateway_health_falha_3_vezes"
+  preconditions:
+  - check: "Health do gateway responde"
+    command: "curl -s -o /dev/null -w \"%{http_code}\" http://127.0.0.1:3000/api/v1/health"
+    expected: "200"
+  - check: "Estado do serviço do daemon"
+    command: "zylos-daemon estado"
+    expected: "estado do supervisor visivel na saida"
+  steps:
+  - id: "ver_estado"
+    action: "execute"
+    command: "zylos-daemon estado"
+    on_success: "confirmar_health"
+    on_failure: "reiniciar_servico"
+  - id: "confirmar_health"
+    action: "validate"
+    command: "curl -s http://127.0.0.1:3000/api/v1/health"
+    expected: "corpo JSON do health do gateway"
+    on_success: "fim"
+    on_failure: "reiniciar_servico"
+  - id: "reiniciar_servico"
+    action: "execute"
+    command: "zylos-daemon parar"
+    human_approval_required: true
+    timeout_seconds: 30
+    retry:
+      max_attempts: 2
+      delay_seconds: 10
+    on_success: "iniciar_servico"
+  - id: "iniciar_servico"
+    action: "execute"
+    command: "zylos-daemon iniciar"
+    timeout_seconds: 60
+    on_success: "confirmar_health"
+  - id: "fim"
+    action: "validate"
+    command: "zylos-daemon estado"
+  validation:
+  - check: "Gateway respondendo ao health"
+    command: "curl -s -o /dev/null -w \"%{http_code}\" http://127.0.0.1:3000/api/v1/health"
+    expected: "200"
+  - check: "Estado do daemon saudavel"
+    command: "zylos-daemon estado"
+    expected: "estado do supervisor mostra gateway rodando"
+  rollback:
+  - id: "parar_servico"
+    action: "execute"
+    command: "zylos-daemon parar"
+  - id: "iniciar_de_novo"
+    action: "execute"
+    command: "zylos-daemon iniciar"
+
+# Notas de execução
+# - O gateway escuta em 127.0.0.1:3000 e o health é `GET /api/v1/health`.
+# - Para conferir o código HTTP use `curl -s -o /dev/null -w "%{http_code}"`;
+# `curl -s` sozinho imprime o corpo da resposta, não o status.
+# - O daemon expõe `GET /estado` em 127.0.0.1:9090 (porta de estado), protegido pela
+# trava "só desta máquina" (`local_guard::so_desta_maquina`); quem lê de fora é
+# `zylos-daemon estado`.
+# - Subcomandos reais do binário: `zylos-daemon rodar`, `instalar`, `remover`,
+# `iniciar`, `parar`, `estado` (e o oculto `servico-windows`). NÃO existe
+# `zylos daemon start`, `zylos daemon restart` nem socket Unix do daemon.
+# - O próprio daemon já reinicia o gateway sozinho (esperas de 1, 2, 4, 8, 16, 30 s;
+# mais de 5 quedas em 10 minutos e ele para em `Falhou`). Este runbook é para o caso
+# de o serviço inteiro precisar de um empurrão da dona do PC.
+# - Playbook pai: `docs/soar/playbooks/security-incident-response.md`. Workflow SOAR
+# correspondente: os runbooks concretos de `docs/soar/runbooks/` executados pelo
+# Playbook Orchestrator (`docs/soar/SOAR_ARCHITECTURE.md`).

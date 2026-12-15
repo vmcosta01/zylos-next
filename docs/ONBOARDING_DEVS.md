@@ -2,7 +2,7 @@
 
 **Fase:** 11.6.3 · **Data:** 2026-11-17 · **Versão:** 1.0
 **Meta de aceitação:** novo dev faz setup local + abre o first PR em **< 4 horas**.
-**Complementa (não substitui):** `playbooks/onboarding-devs.md` (jornada cultural de 4 semanas, papéis de mentor/buddy), `docs/DEVELOPMENT.md` (loop profissional), `docs/CONTRIBUTING.md` (padrões de código), `docs/runbooks/dev-onboarding-offboarding.md`.
+**Complementa (não substitui):** `arquivo/operacao/playbooks/onboarding-devs.md` (jornada cultural de 4 semanas, papéis de mentor/buddy), `docs/DEVELOPMENT.md` (loop profissional), `docs/CONTRIBUTING.md` (padrões de código), `arquivo/operacao/docs/runbooks/dev-onboarding-offboarding.md`.
 
 > Todos os comandos abaixo foram conferidos contra o repo em 2026-11-17: `Cargo.toml` (workspace), `rust-toolchain.toml`, `apps/zylos-cockpit/Trunk.toml`, `.github/workflows/ci.yml`.
 
@@ -88,7 +88,7 @@ Testes E2E do cockpit: `apps/zylos-cockpit/tests/e2e_*.rs`; E2E do workspace: `t
 ## 5. First PR (60 min)
 
 ### Escolha da tarefa
-Siga a progressão de `playbooks/onboarding-devs.md` §4.2: comece por **fix em docs** ou **teste unitário faltante**. Boas candidatas reais, levantadas nos screenshots do USER_GUIDE:
+Siga a progressão de `arquivo/operacao/playbooks/onboarding-devs.md` §4.2: comece por **fix em docs** ou **teste unitário faltante**. Boas candidatas reais, levantadas nos screenshots do USER_GUIDE:
 - Adicionar as chaves i18n faltantes (`tab.goals`, `tab.personalities`, `tab.swarm_dag`, `tab.sentinel`, `tab.evidence_ledger`, `tab.hitl_approval`) em `apps/zylos-cockpit/src/i18n.rs`. Hoje elas aparecem cruas nas tabs.
 
 ### Fluxo
@@ -131,7 +131,7 @@ gh pr create --fill --base master
 | Teste E2E timeout | Default de 20s do runner | `WASM_BINDGEN_TEST_TIMEOUT=300` |
 
 ## Referências
-- `playbooks/onboarding-devs.md` — jornada de 4 semanas, papéis, gates de competência
+- `arquivo/operacao/playbooks/onboarding-devs.md` — jornada de 4 semanas, papéis, gates de competência
 - `docs/DEVELOPMENT.md` — loop profissional e política git
 - `docs/CONTRIBUTING.md` — padrões de código e review
 - `apps/zylos-cockpit/README.md`, `runbooks/zylos-cockpit.md`, `runbooks/zylos-gateway.md`

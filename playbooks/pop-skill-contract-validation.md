@@ -1,81 +1,156 @@
-# POP-Skill-Contract-Validation — Validação de Skill Contracts (T8.4.1)
+# POP — Validação de Skill Contracts (Procedimento Operacional Padrão)
 
-**Versão:** 1.0
-**Data:** 2026-11-11
-**Autor:** Implementation Agent (Fase 8)
-**Skill:** `pop-author`
-**Módulo:** `zylos-skills::contract`
-
----
+**Versão:** 2.1
+**Data:** 2026-12-15
+**Playbook Relacionado:** não existe ainda um playbook pai de skills em `playbooks/` (`playbooks/sop-skills.md` ainda não foi criado); atualize esta linha quando existir
+**Runbook Relacionado:** não existe ainda (`runbooks/zylos-skills.md` está por criar); a referência é o código em `crates/zylos-skills`
+**Público:** você (dona do zylos) e o próprio agente zylos executando o procedimento
+**Tempo Estimado:** 10-15 minutos
 
 ## 1. Objetivo
 
-Procedimento operacional para validar SkillContracts formais (P,O,A,V,F) antes de deploy em produção, garantindo que preconditions, output schemas e fitness metrics estejam corretos.
+Este POP padroniza a verificação de que as skills instaladas no zylos têm contratos formais (P, O, A, V, F) válidos e que o registry de skills está íntegro antes de o sistema usar essas skills em execuções.
 
-## 2. Pré-requisitos
+## 2. Pré-Condições
 
-- Acesso ao gateway API (`http://localhost:9876`)
-- Token com permissão `skills:validate`
-- SkillContract YAML/JSON definido conforme schema `(P,O,A,V,F)`
+Antes de começar, confira cada item. Se algum falhar, resolva antes de continuar:
+
+- [ ] O gateway está rodando: abra `http://127.0.0.1:3000/api/v1/health` no navegador ou rode `curl http://127.0.0.1:3000/api/v1/health`. Esperado: resposta de status saudável (JSON).
+- [ ] O código do repositório está compilado: rode `cargo build -p zylos-skills`. Esperado: `Finished` sem erro.
+- [ ] A pasta de skills existe: confira `%USERPROFILE%\.zylos\skills\` (variável `ZYLOS_SKILLS_DIR`).
+- [ ] Você sabe o nome das skills instaladas (o Passo 2 lista isso).
+- [ ] Não há execução de agente em andamento (nada rodando pelo cockpit ou pela CLI neste momento).
 
 ## 3. Procedimento
 
-### 3.1 Validar Contract Localmente
+### Passo 1: Validar os contratos no código-fonte (até 3 minutos)
+
+Rode os testes do crate de skills, que incluem os testes de `contract.rs` (estrutura `(P, O, A, V, F)`):
 
 ```bash
-cargo test -p zylos-skills contract -- --test-threads=1
+cargo test -p zylos-skills
 ```
 
-### 3.2 Validar via API
+**Output esperado:** linhas `test result: ok.` para cada módulo de teste, sem `FAILED`.
+
+**Se falhar:** leia o primeiro erro mostrado. Em geral é uma skill ou um contrato com campo faltando. Corrija o arquivo apontado pelo teste e rode de novo. Se não souber corrigir, anote o erro e vá para § Rollback.
+
+### Passo 2: Listar as skills instaladas (até 2 minutos)
+
+Pela CLI:
 
 ```bash
-curl -X POST http://localhost:9876/api/v1/skills/contracts/validate \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d @skill_contract.json
+zylos skills listar
 ```
 
-### 3.3 Verificar Evolution Graph Consistency
+Ou pela rota do gateway:
 
 ```bash
-curl http://localhost:9876/api/v1/skills/evolution/graph \
-  -H "Authorization: Bearer $TOKEN" | jq '.edges[] | select(.type == "Extends")'
+curl http://127.0.0.1:3000/skills/instaladas
 ```
 
-### 3.4 Run Trajectory Compiler (HANDOFF → Contract)
+**Output esperado:** lista em JSON com nome, versão e descrição de cada skill instalada. Anote os nomes — você vai usá-los nos passos seguintes.
+
+**Se falhar:** confira se `ZYLOS_SKILLS_DIR` aponta para a pasta certa. A rota que lista os contratos formais publicados existe no gateway (GET `/skills/contracts`); rode `curl http://127.0.0.1:3000/skills/contracts` para ver os contratos.
+
+### Passo 3: Validar uma skill contra o schema JSON (até 2 minutos)
+
+O crate tem um validador three-phase (schema, semântica, integração) em `crates/zylos-skills/src/schema.rs`, com o `DEFAULT_SKILL_SCHEMA` embutido. Ele é exercido pelos testes do Passo 1. Para conferir uma skill específica por nome:
 
 ```bash
-curl -X POST http://localhost:9876/api/v1/skills/trajectory/compile \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"source": "handoff", "path": "docs/handoffs/HANDOFF_FASE8.md"}'
+curl http://127.0.0.1:3000/skills/instaladas/NOME-DA-SKILL
 ```
 
-## 4. Critérios de Aceitação
+**Output esperado:** JSON com os metadados da skill (nome, versão, tags, digest). Um endpoint de validação de contrato por HTTP (`POST.../validate`) **não existe ainda** — a validação formal é feita em load-time pela função `validate()` do contrato, dentro do gateway, e pelos testes do Passo 1.
 
-- [ ] Todas as preconditions (P) são avaliáveis como boolean
-- [ ] Output schema (O) é válido JSON Schema draft-07
-- [ ] Assertions (A) têm pelo menos um validator registrado
-- [ ] Validators (V) retornam `ValidatorResult` dentro de 5s
-- [ ] Fitness metrics (F) têm baseline definido
+**Se falhar:** a skill não está instalada com esse nome. Volte ao Passo 2 e copie o nome exato.
+
+### Passo 4: Conferir a integridade do registry (até 3 minutos)
+
+O registry guarda um digest SHA-256 de cada `SKILL.md` e consegue detectar conteúdo alterado. Isso é coberto pelos testes do Passo 1 (`verify_integrity`). Para ver as skills sugeridas (candidatas geradas pelo miner, que só viram skills oficiais após aprovação):
+
+```bash
+curl http://127.0.0.1:3000/skills/sugeridas
+```
+
+**Output esperado:** lista de candidatos com status. Nenhum candidato deve ser promovido sem passar pela avaliação do eval flywheel.
+
+**Se falhar:** se aparecer candidato marcado como aprovado que você não reconhece, anote o nome e não instale. Rode `zylos skills listar` de novo para confirmar que nada foi instalado sozinho.
+
+### Passo 5: Conferir o grafo de evolução das skills (até 2 minutos)
+
+O grafo de evolução (Extends, Replaces, Repairs, DependsOn) fica no `zylos-skills` (arquivo `crates/zylos-skills/src/evolution.rs`). A rota para consultá-lo pelo gateway é:
+
+```bash
+curl http://127.0.0.1:3000/hermes/skill-evolution/graph
+```
+
+**Output esperado:** JSON do grafo, sem ciclo de dependência (`has_cycles` falso quando exposto nos dados).
+
+**Se falhar:** anote a resposta e vá para § Rollback. Dependência circular entre skills é motivo para não usar as skills envolvidas até corrigir.
+
+### Passo 6: Verificar o lint de escrita das skills (até 2 minutos)
+
+O módulo `escrita.rs` aplica regras de lint aos `SKILL.md` (autoconferência no fim, rótulo de origem em números, regras no topo, referências, diagnóstico). Ele roda dentro do sistema; para conferir manualmente, rode os testes que o cobrem:
+
+```bash
+cargo test -p zylos-skills escrita
+```
+
+**Output esperado:** `test result: ok.`
+
+**Se falhar:** o teste aponta qual regra de lint quebrou em qual estrutura; ajuste o `SKILL.md` indicado.
+
+## 4. Validação Pós-Execução
+
+- [ ] `cargo test -p zylos-skills` passou inteiro.
+- [ ] `curl http://127.0.0.1:3000/api/v1/health` continua respondendo bem depois de tudo.
+- [ ] `GET /skills/instaladas` lista as mesmas skills de antes (nenhuma skill sumiu ou apareceu sozinha).
+- [ ] Nenhum candidato de `/skills/sugeridas` foi instalado sem sua aprovação.
+- [ ] O grafo de evolução não mostra dependência circular.
+- [ ] Se algo foi corrigido, registre o que mudou no seu caderno de anotações (o zylos usa `crates/zylos-audit-log` para ações externas; a edição manual de `SKILL.md` não gera registro automático).
 
 ## 5. Rollback
 
-Se validação falhar em produção:
+Acione o rollback se: algum teste quebrou de um jeito que você não consegue corrigir, o grafo de evolução ficou com ciclos, ou uma skill mudou de conteúdo sem você ter mudado nada.
 
-1. Reverter skill para versão anterior via evolution graph: `POST /api/v1/skills/evolution/revert`
-2. Notificar owner da skill via Slack/Notion
-3. Criar issue com tag `skill-contract-regression`
+1. Anote o nome e o caminho de cada skill envolvida (Passo 2 e Passo 3).
+2. Não há comando de reverter skill por HTTP no gateway (**não existe ainda**; o módulo `evolution.rs` tem `retire`/`deprecate` em código, mas nenhuma rota o expõe). Reverta manualmente: devolva o arquivo `SKILL.md` alterado para o conteúdo anterior (use o histórico do git do repositório, se a pasta de skills for versionada, ou sua cópia de segurança em `%USERPROFILE%\.zylos\`).
+3. Rode `cargo test -p zylos-skills` de novo. Esperado: `test result: ok.`
+4. Rode `zylos skills listar` e confira que a lista voltou ao estado do começo.
+5. Se o problema persistir, desligue a skill problemática da lista de ativas no seu `index.json` da pasta de skills e registre o incidente no seu caderno.
 
-## 6. Cross-References
+Validação pós-rollback: repita todos os itens de § Validação Pós-Execução.
 
-- **Runbook:** `runbooks/zylos-skills.md` (a criar)
-- **Handoff:** `docs/handoffs/HANDOFF_FASE8.md` §2.6
-- **Código:** `crates/zylos-skills/src/contract.rs`, `evolution.rs`, `trajectory.rs`
-- **Playbook relacionado:** `playbooks/workflow-orchestration.md`
+## 6. Quando NÃO Usar Este POP
+
+- Você quer auditar comandos de shell ou detectar PII em saídas → isso é trabalho de `crates/zylos-risco-comando` e `crates/zylos-agent-shield`, não de contratos de skill.
+- Você quer minar novas skills dos logs de execução → consulte o módulo `miner.rs` (`crates/zylos-skills/src/miner.rs`) e os candidatos em `GET /skills/sugeridas`; o miner já tem gate próprio de aprovação.
+- Você quer agendar rotinas de skills → veja o scheduler (`crates/zylos-skills/src/scheduler.rs`); este POP não agenda nada.
+- Você quer validar um comando antes de executar → use os aprovadores HITL (`crates/zylos-approval` e as rotas `/aprovacoes`).
 
 ## 7. Histórico
 
-| Versão | Data | Autor | Mudança |
-|--------|------|-------|---------|
-| 1.0 | 2026-11-11 | Implementation Agent | Criação inicial |
+| Versão | Data | Mudança |
+|--------|------|---------|
+| 2.1 | 2026-12-15 | Playbook pai e runbook do componente marcados como "não existe ainda" (não há link para arquivo não confirmado). |
+| 2.0 | 2026-12-15 | Reescrita sobre o código atual: rotas reais (`/skills/instaladas`, `/skills/contracts`, `/skills/sugeridas`, `/hermes/skill-evolution/graph`), remoção de rotas de validação e revert por HTTP que não existem, ajuste para uso pessoal no Windows. |
+| 1.0 | 2026-11-11 | Criação inicial. |
+
+## 8. Componentes
+
+- `crates/zylos-skills/src/contract.rs` — estrutura do contrato (P, O, A, V, F) e `validate()`
+- `crates/zylos-skills/src/schema.rs` — validação three-phase, `DEFAULT_SKILL_SCHEMA`, `validate_ci`
+- `crates/zylos-skills/src/registry.rs` — `SkillRegistry`, digest SHA-256, `verify_integrity`
+- `crates/zylos-skills/src/evolution.rs` — grafo de evolução (`retire`, `merge`, `has_cycles`)
+- `crates/zylos-skills/src/escrita.rs` — lint de `SKILL.md`
+- `crates/zylos-skills/src/miner.rs` — candidatos com gate anti-falso-positivo
+- `crates/zylos-skills/src/eval.rs` — eval flywheel (LLM como juiz)
+- `crates/zylos-skills/src/trajectory.rs` — compilação de HANDOFF/playbook em contrato
+- Rotas do gateway usadas: `GET /api/v1/health`, `GET /skills/instaladas`, `GET /skills/instaladas/:nome`, `GET /skills/contracts`, `GET /skills/sugeridas`, `GET /hermes/skill-evolution/graph`
+- CLI: `zylos skills listar`
+
+## Referências
+
+- Fatos do código deste repositório (seções Crates e apps e Rotas do gateway).
+- Skill `pop-author` (em `skills/`), que define as 7 seções obrigatórias deste documento.

@@ -1,195 +1,219 @@
 # Runbook — zylos-swarm-orchestrator (Orquestração Multi-Agente)
 
-**Versão:** 1.0
-**Data:** 2026-11-10
+**Versão:** 1.1
+**Data:** 2026-12-15
 **Crate:** `crates/zylos-swarm-orchestrator`
-**Dependências:** `petgraph`, `sqlx`, `tokio`, `serde`, `chrono`, `uuid`
-**Fase:** 7 (END_TO_END_INTEGRATION)
-**Testes:** 10/10 ✅
+**Dependências:** `petgraph`, `sqlx`, `tokio`, `serde`, `serde_json`, `chrono`, `uuid`, `thiserror`, `sha2`, `hex`, `zylos-migracoes`
 
 ---
 
 ## 1. Visão Geral
 
-O `zylos-swarm-orchestrator` gerencia orquestração multi-agente com:
-- Decomposição de tarefas em unidades atômicas de trabalho
-- DAG de dependências com ordenação topológica (`petgraph`)
-- Agendamento de agentes com balanceamento de carga e matching de capacidades
-- Máquina de estados de execução com retry/backoff exponencial
-- Persistência SQLite WAL para recovery após crash
+O `zylos-swarm-orchestrator` é o orquestrador de enxame do gateway. Ele divide trabalho
+grande em unidades pequenas, guarda as dependências entre elas num DAG e entrega cada
+unidade a um agente com capacidade e folga. O que ele faz:
+
+- Decomposição de tarefas em unidades atômicas de trabalho (`Task`)
+- DAG de dependências com ordenação topológica (`petgraph`) e detecção de ciclo
+- Atribuição de agentes com balanceamento de carga e casamento de capacidades
+- Máquina de estados de execução com retry (máximo configurado por tarefa, padrão 3)
+- Persistência SQLite WAL para recuperar o estado depois de um travamento
+- Circuit breaker de hop count (`hop_count.rs`) que impede loops infinitos de spawns
+aninhados (limite padrão: 8, ajustável com `hop_count_max` no `rules.json` via
+`set_hop_limit`)
 
 **Módulos:**
-- `lib.rs` — Tipos core (Task, TaskState, SwarmAgent, ScheduleResult), SwarmOrchestrator com CRUD + scheduling
-- Testes integrados cobrindo lifecycle completo, cycle detection, capability matching, retry exhaustion
+- `src/lib.rs` — tipos (`Task`, `TaskState`, `SwarmAgent`, `ScheduleResult`, `SwarmStats`,
+`TaskQuery`) e o `SwarmOrchestrator` com CRUD, agendamento e estatísticas
+- `src/hop_count.rs` — o circuit breaker de profundidade de spawns
+- Migrações do banco no padrão do `zylos-migracoes` (versão = `PRAGMA user_version`)
 
-**Integração:** Usado pelo `zylos-gateway` para orquestrar workflows multi-agente via DAGs. Conecta-se ao `zylos-bot-system` (DAG executor) e `zylos-cerebelo` (recovery ladder).
+**Integração:** o `zylos-gateway` monta o orquestrador e expõe as rotas
+`GET /api/v1/agents`, `POST /api/v1/agents` e `GET /api/v1/swarm/topology`
+(em `apps/zylos-gateway/src/agents_api.rs`). O banco fica em `ZYLOS_SWARM_DB`.
 
 ---
 
 ## 2. Nível Senior — Arquitetura e Decisões
 
 ### 2.1 Por que petgraph + SQLite?
-| Alternativa | Rejeitada Porque |
-|-------------|-----------------|
-| Redis/Tarantool | Overkill para <100 agentes; adiciona dependência externa |
-| In-memory only | Sem crash recovery; perda de estado em restart |
-| PostgreSQL | Latência desnecessária para scheduling local; SQLite WAL suficiente |
-| Custom graph lib | petgraph é battle-tested, toposort O(V+E), cycle detection built-in |
 
-### 2.2 Máquina de Estados de Task
-```
-Pending → Ready → Running → Done
-                  ↓         ↑
-                Failed ← Retry (max 3)
-                  ↓
-              Cancelled
-Ready → Blocked (waiting external input)
-```
+| Alternativa | Rejeitada porque |
+|-------------|------------------|
+| Banco externo (PostgreSQL, Redis) | Uso pessoal numa máquina só: SQLite WAL basta e não adiciona serviço para instalar |
+| Estado só em memória | Sem recuperação: reiniciar o gateway perdia o enxame |
+| Biblioteca de grafo própria | `petgraph` é consolidado: toposort O(V+E) e detecção de ciclo prontas |
 
-Transições válidas são enforceadas em `update_task_state()`. Transições inválidas retornam `SwarmError::InvalidTransition`.
+### 2.2 Máquina de estados de tarefa
 
-### 2.3 Scheduling Algorithm
-1. Filtrar tasks em estado `Ready`
-2. Ordenar por prioridade (Critical > High > Normal > Low)
-3. Para cada task ready:
-   - Filtrar agentes com `current_load < max_concurrent_tasks`
-   - Se task tem `capabilities` requeridas, filtrar agentes com match
-   - Assignar ao agente com menor `current_load` (load balancing)
-4. Tasks sem agente elegível → `unassignable_tasks` no resultado
+`Pending → Ready → Running → Done`; de `Running` pode ir para falha após esgotar os
+retries, e `Cancelled` e `Blocked` (esperando algo de fora) fecham os estados. As
+transições são validadas em `transition_task`; transição inválida devolve
+`SwarmError::InvalidTransition`. Estado terminal se consulta com `Task::is_terminal`.
+
+### 2.3 Algoritmo de agendamento (`schedule`)
+
+1. Pega as tarefas em estado `Ready`
+2. Ordena por prioridade
+3. Para cada tarefa: filtra agentes ativos com `current_load < max_concurrent_tasks`
+(o mesmo cálculo de `SwarmAgent::available_capacity`) e, quando a tarefa declara
+`capabilities`, exige casamento exato (`SwarmAgent::can_handle`)
+4. Atribui ao agente com menor carga; tarefa sem agente elegível vai para
+`unassignable_tasks` no `ScheduleResult`
+5. O `schedule` inteiro roda sob o guard do hop count (RAII): chamadas aninhadas de
+`schedule` além do limite devolvem erro de circuito aberto — ele protege contra
+recursão infinita, não contra atribuições paralelas na mesma rodada
 
 ### 2.4 Trade-offs
-| Aspecto | Decisão | Racional |
-|---------|---------|----------|
-| Lock granularity | Row-level via SQL UPDATE WHERE state=X | Evita race conditions sem mutex global |
-| Retry strategy | Exponential backoff (1s, 2s, 4s) | Balance entre recuperação rápida e não sobrecarregar |
-| Cycle detection | toposort antes de cada schedule | Previne deadlocks; O(V+E) aceitável para <1000 nodes |
-| Capability matching | Exact match (não fuzzy) | Simplicidade; fuzzy matching adiciona complexidade sem ganho claro |
 
-### 2.5 Benchmarks Target
-| Operação | Target | Medido |
-|----------|--------|--------|
-| add_task | <1ms | ~200µs |
-| schedule (100 tasks, 10 agents) | <10ms | ~3ms |
-| cycle_detection (1000 nodes) | <50ms | ~12ms |
-| state_transition | <500µs | ~150µs |
+| Aspecto | Decisão | Motivo |
+|---------|---------|--------|
+| Casamento de capacidades | Exato, não difuso | Simples e previsível; difuso não tem ganho claro aqui |
+| Detecção de ciclo | `validate_dag` (toposort) antes de agendar | Impede deadlock; custo O(V+E) aceitável |
+| Datas | Coluna RFC 3339 obrigatória; data ilegível é erro, nunca "agora" | Estado guardado nunca mente |
+| Concorrência no `:memory:` | Pool com cuidado (regressão corrigida: conexões sem as tabelas) | Testes rápidos sem perder integridade |
+| Migrações | Padrão `zylos-migracoes` (`user_version`) | Banco antigo abre na versão nova sem perder dados |
+
+### 2.5 Medidas de desempenho
+
+Não existem benchmarks medidos e publicados para este crate ainda. Se precisar de números,
+rode os testes e meça por conta própria; não cite alvos sem medição.
 
 ---
 
 ## 3. Nível Pleno — Operação e Integração
 
 ### 3.1 Build e testes
-```bash
-cd zylos-next
-cargo test -p zylos-swarm-orchestrator
-# 10 testes: lifecycle, state transitions, DAG, scheduling, capability matching, retry
-```
 
-### 3.2 API pública
-```rust
-use zylos_swarm_orchestrator::{SwarmOrchestrator, Task, SwarmAgent, Priority};
+Comando: `cargo test -p zylos-swarm-orchestrator`
+Esperado: `test result: ok` com todos os testes passando (lifecycle, transições de estado,
+DAG, agendamento, casamento de capacidades, esgotamento de retry, hop count). Confira a
+contagem exata na saída do comando.
 
-// Criar orchestrator com SQLite in-memory (dev) ou file path (prod)
-let orch = SwarmOrchestrator::open(":memory:").await?;
+### 3.2 API pública (exemplos reais)
 
-// Adicionar tarefa com dependências
-let task = Task::new("Processar dados", "ETL pipeline")
-    .with_priority(Priority::High)
-    .with_dependencies(vec!["task-extract".into()])
-    .with_capabilities(vec!["python".into(), "data-engineering".into()]);
-orch.add_task(&task).await?;
+`SwarmOrchestrator::open(caminho)` abre ou cria o store (o caminho pode ser `:memory:`
+para testes). Depois:
 
-// Registrar agente
-let agent = SwarmAgent::new("agent-data-01", "Data Engineer")
-    .with_capabilities(vec!["python".into(), "data-engineering".into()])
-    .with_max_concurrent(3);
-orch.register_agent(&agent).await?;
+- `add_task(&task)` e `get_task(id)` / `update_task(&task)` / `query_tasks(&TaskQuery)`
+- `transition_task(...)` muda estado com validação; `complete_task(...)` conclui com
+resultado; `retry_task(id)` repete uma tarefa falhada se ainda houver retry
+- `initialize_ready_tasks()` promove tarefas sem dependências pendentes de `Pending`
+para `Ready`; `promote_ready_dependents()` faz o mesmo quando uma dependência termina
+- `register_agent(&agent)` / `get_agent(id)` / `list_agents()` / `heartbeat(agent_id)`
+- `schedule()` devolve `ScheduleResult` (pares tarefa→agente, tarefas sem dependências
+resolvidas e tarefas sem agente elegível)
+- `release_agent_slot(task_id)` libera a vaga do agente ao concluir/falhar
+- `agent_task_summaries()`, `list_child_tasks()`, `stats()` (o `SwarmStats`)
+- `validate_dag()` verifica ciclos; `set_hop_limit(max)` ajusta o circuit breaker
 
-// Inicializar tasks ready (promove Pending → Ready quando deps completas)
-orch.initialize_ready_tasks().await?;
+Construtores: `Task::new(nome, descrição)` com `with_priority`, `with_dependencies`,
+`with_capabilities`, `with_payload`, `with_parent`; `SwarmAgent::new(id, nome)` com
+capacidades e `max_concurrent` (padrão 1). Tarefa nova começa em `Pending`, 3 retries,
+UUID v4.
 
-// Executar scheduling
-let result = orch.schedule().await?;
-// result.assignments: Vec<(TaskId, AgentId)>
-// result.unassignable_tasks: Vec<TaskId>
+### 3.3 Variáveis de ambiente
 
-// Reportar conclusão
-orch.complete_task(&task.id, Some("output.json".into())).await?;
+| Variável | Papel |
+|----------|-------|
+| `ZYLOS_SWARM_DB` | Onde fica o banco SQLite do swarm (usado pelo gateway) |
 
-// Ou reportar falha (trigger retry se dentro do limite)
-orch.fail_task(&task.id, "Timeout exceeded".into()).await?;
-```
-
-### 3.3 Environment Variables
-| Variável | Default | Descrição |
-|----------|---------|-----------|
-| `SWARM_DB_PATH` | `:memory:` | Path do SQLite DB |
-| `SWARM_MAX_RETRIES` | `3` | Máximo de retries por task |
-| `SWARM_RETRY_BASE_MS` | `1000` | Base do backoff exponencial |
+Variáveis como `SWARM_MAX_RETRIES` ou `SWARM_RETRY_BASE_MS` não existem ainda: o máximo
+de retries é campo da própria `Task` e o limite de hops vem do `rules.json`
+(`hop_count_max`, lido por quem monta o orquestrador e aplicado com `set_hop_limit`).
 
 ### 3.4 Checklist operacional
-- [ ] DB acessível e íntegro (`PRAGMA integrity_check`)
-- [ ] Agentes registrados com capabilities corretas
-- [ ] Tasks sem ciclos (`validate_dag()` retorna Ok)
-- [ ] Load balancing ativo (nenhum agente com load > 80%)
-- [ ] Retry policy configurada conforme SLA do workflow
+
+- [ ] Banco acessível e na última versão de migração (padrão `zylos-migracoes`)
+- [ ] Agentes registrados com as capacidades corretas (`GET /api/v1/agents`)
+- [ ] `validate_dag()` sem erro (sem ciclo)
+- [ ] Nenhum agente com carga no teto (carga < `max_concurrent_tasks`)
+- [ ] Circuito de hops aberto? `hop_guard().is_open()` — se sim, revise spawns aninhados
 
 ### 3.5 Troubleshooting
-| Sintoma | Causa provável | Solução |
-|---------|---------------|---------|
-| `CycleDetected` | Dependências circulares | `orch.validate_dag()` para identificar ciclo; remover aresta |
-| Task stuck em `Pending` | Dependência nunca completa | Verificar task pai; completar manualmente ou cancelar |
-| `UnassignableTasks` crescente | Nenhum agente com capability match | Registrar novo agente ou relaxar capabilities da task |
-| Retry exhaustion | Falha persistente na execução | Investigar causa raiz; considerar decomposição da task |
-| Schedule lento (>100ms) | Muitos nodes no DAG | Arquivar tasks antigas; particionar por workflow |
-| State transition rejected | Transição inválida | Verificar máquina de estados; usar `get_task()` para estado atual |
+
+| Sintoma | Causa provável | O que fazer |
+|---------|----------------|-------------|
+| `CycleDetected` | Dependências circulares | `validate_dag()` para achar o ciclo; ajustar `with_dependencies` |
+| Tarefa presa em `Pending` | Dependência nunca conclui | Ver a dependência com `get_task`; concluir, cancelar ou ajustar dependências |
+| `unassignable_tasks` crescendo | Nenhum agente com capacidade ou folga | Registrar agente com as capacidades (`POST /api/v1/agents`) ou revisar as capacidades exigidas |
+| `CircuitOpen` | Spawns aninhados além do limite (padrão 8) | Redesenhar o fluxo para não aninhar tanto; se o limite é pequeno demais, aumentar `hop_count_max` no `rules.json` |
+| Retry esgotado | Falha persistente na execução | Ver o erro na tarefa (`get_task`); dividir a tarefa em partes menores (`with_parent`) |
+| Transição recusada (`InvalidTransition`) | Estado atual não permite | Consultar o estado com `get_task` antes de mover |
+| Erro "no such table" em testes | Regressão antiga do pool `:memory:` | Já corrigida; se reaparecer, rodar `cargo test -p zylos-swarm-orchestrator` e abrir caso de regressão |
 
 ---
 
-## 4. Nível Júnior — Execução Guiada
+## 4. Nível Júnior — Execução Guiada (para você ou para o agente zylos)
 
-### 4.1 Verificar se compila
-```bash
-cd zylos-next
-cargo check -p zylos-swarm-orchestrator
-```
-**Esperado:** `Finished` sem erros.
+### 4.1 Conferir que compila
 
-### 4.2 Rodar testes
-```bash
-cargo test -p zylos-swarm-orchestrator --lib
-```
-**Esperado:** `test result: ok. 10 passed; 0 failed`
+Passo: rodar a checagem do crate.
+Comando: `cargo check -p zylos-swarm-orchestrator`
+Entrada: nada. Saída esperada: `Finished` sem erro.
 
-### 4.3 Verificar status do orchestrator
-```bash
-# Via gateway API
-curl -s http://localhost:9876/api/v1/swarm/stats | jq .
-```
-**Esperado:** JSON com `total_tasks`, `total_agents`, `active_agents`, `pending_tasks`, `running_tasks`.
+### 4.2 Rodar os testes
 
-### 4.4 Quando escalar
-- Erro de compilação → verificar dependências no Cargo.toml (`petgraph`, `sqlx`)
-- Teste falhando → verificar se DB está acessível; rodar com `--nocapture` para detalhes
-- Cycle detected em produção → parar scheduling, notificar Tech Lead, seguir `playbooks/incident-response.md`
-- Unassignable tasks > 10 por minuto → verificar registro de agentes; escalar SEV-3
+Passo: rodar a suíte de testes do crate.
+Comando: `cargo test -p zylos-swarm-orchestrator`
+Entrada: nada. Saída esperada: `test result: ok` e nenhuma falha; anote a contagem que
+aparecer.
 
-### 4.5 Glossário
+### 4.3 Ver os agentes do swarm pelo gateway
+
+Passo: com o `zylos-gateway` rodando, listar os agentes registrados.
+Comando: `curl -s http://127.0.0.1:3000/api/v1/agents`
+Entrada: gateway no ar. Saída esperada: JSON com a lista de agentes (id, nome, estado,
+capacidades, carga, tarefas). Sem agente registrado, a lista vem vazia — nada é inventado.
+
+### 4.4 Ver a topologia do enxame
+
+Passo: conferir nós e arestas (controle e dependências entre tarefas).
+Comando: `curl -s http://127.0.0.1:3000/api/v1/swarm/topology`
+Entrada: gateway no ar. Saída esperada: JSON com os nós (gateway, orquestrador, agentes)
+e as arestas.
+
+Observação: não existe rota de estatísticas do swarm (tipo `stats`) exposta no gateway
+ainda; as estatísticas só saem pela API Rust (`SwarmOrchestrator::stats()`).
+
+### 4.5 Registrar um agente novo
+
+Passo: registrar (ou atualizar) um agente no swarm.
+Comando: `curl -s -X POST http://127.0.0.1:3000/api/v1/agents -H "Content-Type: application/json" -d "{\"nome\":\"meu-agente\",\"capacidades\":[\"rust\"],\"max_concurrent\":2}"`
+Entrada: o corpo com nome obrigatório (capacidades e máximo opcionais). Saída esperada:
+confirmação de registro; conferir depois com `GET /api/v1/agents`.
+
+### 4.6 Quando parar e pedir ajuda (gate humano)
+
+- Teste falhando e você não entende o porquê: pare, guarde a saída completa do
+`cargo test` e peça ao agente do zylos para investigar antes de mudar código.
+- `CircuitOpen` repetindo: não aumente o limite sem antes entender quem está aninhando
+os spawns; peça análise ao agente.
+- Banco do swarm aparentemente corrompido: não apague por conta própria; faça cópia do
+arquivo apontado por `ZYLOS_SWARM_DB` antes de qualquer tentativa.
+
+### 4.7 Glossário
+
 | Termo | Definição |
 |-------|-----------|
-| **DAG** | Directed Acyclic Graph — grafo direcionado sem ciclos que modela dependências entre tasks |
-| **Toposort** | Ordenação topológica — sequência linear onde cada task vem após suas dependências |
-| **Capability** | Habilidade declarada de um agente (ex: "python", "rust", "data-engineering") |
-| **Load balancing** | Distribuição de tasks entre agentes baseada em carga atual |
-| **Backoff exponencial** | Estratégia de retry onde espera dobra a cada tentativa (1s → 2s → 4s) |
-| **Crash recovery** | Capacidade de restaurar estado após falha via persistência SQLite WAL |
+| **DAG** | Grafo direcionado sem ciclos que modela as dependências entre tarefas |
+| **Toposort** | Ordenação em que cada tarefa vem depois das suas dependências |
+| **Capability** | Etiqueta de habilidade declarada por agente e exigida por tarefa (casamento exato) |
+| **Load balancing** | Distribuição das tarefas pelo agente com menor carga atual |
+| **Retry** | Nova tentativa de uma tarefa falhada; cada tarefa declara o máximo (padrão 3) |
+| **Hop count** | Profundidade de spawns aninhados; o circuit breaker bloqueia acima do limite |
+| **Crash recovery** | O estado do enxame sobrevive a reinícios porque fica no SQLite WAL |
 
 ---
 
 ## 5. Referências Cruzadas
 
-- **Código fonte:** `crates/zylos-swarm-orchestrator/src/lib.rs`
-- **Playbook:** `playbooks/workflow-orchestration.md`
-- **Runbook relacionado:** `cerebelo-orchestration.md` (recovery ladder integration)
-- **Runbook relacionado:** `zylos-bot-system.md` (DAG executor)
-- **SOAR workflow:** `docs/soar/runbooks/multi-agent-orchestration.runbook.yaml`
-- **HANDOFF_7:** `HANDOFF_7.md`
+- Código: `crates/zylos-swarm-orchestrator/src/lib.rs` e `crates/zylos-swarm-orchestrator/src/hop_count.rs`
+- Manifesto do crate: `crates/zylos-swarm-orchestrator/Cargo.toml`
+- Rotas do gateway: `apps/zylos-gateway/src/agents_api.rs`
+- Migrações (padrão compartilhado): `crates/zylos-migracoes`
+- Índice de documentos: `docs/INDICE.md` (atualize com `cargo xtask indice` depois de editar este runbook)
+
+Não existem ainda: playbook pai em `playbooks/`, workflow SOAR correspondente e
+`docs/soar/runbooks/*.runbook.yaml` para este crate. Quando forem criados, linque-os aqui
+e atualize o índice de runbooks.

@@ -51,10 +51,10 @@ cargo test -p zylos-channels
 | Documento | Caminho |
 |-----------|---------|
 | Playbook | `playbooks/pb-channels-migration.md` |
-| POP | `docs/pop-channel-recovery.md` |
+| POP | `playbooks/pop-channel-recovery.md` |
 | Runbook | `runbooks/rb-zylos-channels.md` |
 | SOAR | `docs/soar/soar-channel-data-loss.md` |
-| POT | `docs/pot-channels-schema-evolution.md` |
+| POT | `playbooks/pot-channels-schema-evolution.md` |
 
 ## Dependências
 

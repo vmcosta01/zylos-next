@@ -1,128 +1,131 @@
-# SOAR: Audit Anomaly Detection Response
+# SOAR: Detecção e Resposta a Anomalias no Audit Log
 
-**Trigger:** Padrão suspeito detectado no audit log (spike de ações, refused rate alto, bot executando ações fora do padrão)
+**Data:** 2026-12-15
+**Trigger:** Padrão suspeito detectado no audit log (spike de ações, recusas acima do normal, bot executando ações fora do padrão)
 **Severity:** High (potencial comprometimento ou mau uso)
-**Auto-Remediation:** Partial (alerta admin, pausa bot se crítico; não reverte ações)
+**Auto-Remediation:** Partial (alerta para a pessoa dona do sistema; o zylos NÃO reverte ações e hoje não existe rota para pausar um bot — ver Containment)
+
+Este documento é para UMA pessoa que não programa e para o próprio agente zylos que executa o procedimento. O zylos roda no PC Windows dela: gateway local em `127.0.0.1:3000`, sem equipe, sem plantão, sem Kubernetes, Slack corporativo ou PagerDuty.
 
 ## Detection
 
-Anomalias são detectadas via monitoring contínuo do audit log:
+O audit log é o banco SQLite do crate `crates/zylos-audit-log` (variável `ZYLOS_AUDITORIA_DB`). Ele grava toda ação externa com o hash SHA-256 dos argumentos (nunca o argumento em texto). As anomalias abaixo são checadas por consulta direta nesse banco ou pelas rotas de leitura do gateway.
 
 ### Sinais de anomalia
-1. **Spike de volume:** >3x média diária de ações em 1h
-2. **Refused rate alto:** >20% das ações recusadas em 24h
-3. **Bot fora do padrão:** bot executando action_type nunca visto antes
-4. **Horário incomum:** ações em horário não-trabalho sem schedule configurado
-5. **Target suspeito:** mesmo target recebido por múltiplos bots em curto período
-6. **Secret category block:** qualquer bloqueio por categoria `secret` no egress checker
 
-### Queries de detecção
+1. **Spike de volume:** mais que 3x a média diária de ações em 1 hora.
+2. **Recusas acima do normal:** mais que 20% das ações com `approval_status = "refused"` em 24 horas.
+3. **Bot fora do padrão:** um `bot_id` executando um `action_type` que nunca aparece no histórico dele.
+4. **Horário incomum:** ações em horário em que nenhuma execução agendada deveria rodar.
+5. **Alvo suspeito:** o mesmo `target` recebido por vários bots em pouco tempo.
+6. **Bloqueio de segredo:** qualquer bloqueio por categoria `secret` no verificador de egress (`crates/zylos-egress`, `crates/zylos-agent-shield`).
+
+### Como consultar
+
+O que existe hoje no gateway para leitura:
+
+- `GET /auditoria` — registros de acesso (login, tokens, decisões de aprovação, cofre, cotas; quem fez o quê e o status da resposta).
+- `GET /evidence/stats` e `GET /evidence/entries` — resumo e entradas do livro de evidências (`crates/zylos-evidence-ledger`).
+- `GET /aprovacoes/tratadas` e `GET /aprovacoes` — pedidos de aprovação decididos e pendentes.
+
+**Importante:** a rota de listagem/exportação do audit log de ações com filtro (`GET /api/v1/audit/actions`, `GET /api/v1/audit/stats`, `GET /api/v1/audit/export`, citadas na documentação do crate) **não existe ainda** no gateway. Enquanto isso não existe, a consulta é feita direto no banco SQLite apontado por `ZYLOS_AUDITORIA_DB` (por exemplo com `sqlite3 %USERPROFILE%\.zylos\auditoria.db`), usando os campos do `AuditEntry`: `bot_id`, `action_type`, `target`, `approval_status`, `arguments_hash`, `created_at`.
+
+Exemplo de checagem de spike (o zylos pode rodar e interpretar sozinho):
+
 ```sql
--- Spike de volume (última hora vs média 7d)
-SELECT COUNT(*) as last_hour FROM action_audit_log 
+SELECT COUNT(*) FROM auditoria_log
 WHERE created_at > datetime('now', '-1 hour');
-
-SELECT AVG(daily_count) as avg_7d FROM (
- SELECT DATE(created_at) as day, COUNT(*) as daily_count 
- FROM action_audit_log 
- WHERE created_at > datetime('now', '-7 days') 
- GROUP BY DATE(created_at)
-);
-
--- Refused rate
-SELECT 
- COUNT(*) FILTER (WHERE approval_status='refused') * 100.0 / COUNT(*) as refused_pct
-FROM action_audit_log 
-WHERE created_at > datetime('now', '-24 hours');
-
--- Bot com action_type novo
-SELECT bot_id, action_type, COUNT(*) as cnt
-FROM action_audit_log 
-WHERE created_at > datetime('now', '-24 hours')
- AND action_type NOT IN (
- SELECT DISTINCT action_type FROM action_audit_log 
- WHERE created_at < datetime('now', '-24 hours') AND bot_id = action_audit_log.bot_id
- )
-GROUP BY bot_id, action_type;
 ```
+
+(O nome exato da tabela vem das migrações em `crates/zylos-audit-log/migracoes/`; confira lá antes de rodar.)
 
 ## Containment
 
-1. **Alertar admin imediatamente** via messaging connector (Slack/Telegram/email)
-2. **Se severity critical** (secret leak, payment fraud):
- - Pausar bot afetado via API: `POST /api/v1/bots/{bot_id}/pause`
- - Bloquear tool específica via capability token revocation
-3. **Preservar evidência:**
- - Export audit log do período suspeito: `GET /audit/export?since=X&bot_id=Y`
- - Snapshot do estado do bot (memory, goals, pending approvals)
-4. **Publicar evento** `AuditAnomalyDetected { bot_id, anomaly_type, severity }` no EventBus
+1. **Alertar a pessoa dona do sistema** pelo canal configurado no zylos (Discord, WhatsApp ou Telegram — rotas `/canais/discord`, `/canais/whatsapp` e variáveis `ZYLOS_TELEGRAM_*`). Sem Slack corporativo, sem e-mail de equipe, sem PagerDuty.
+2. **Se for crítico (vazamento de segredo, pagamento):** hoje **não existe ainda** rota para pausar ou retomar um bot (nada como `POST /api/v1/bots/{bot_id}/pause` ou `/resume` nos fatos do código). A contenção possível é:
+- Não aprovar nenhuma pendência nova: conferir `GET /aprovacoes` e recusar pelo cockpit ou por `POST /aprovacoes/:id/decidir`.
+- Revogar regras "sempre permitir" que estejam aprovando sozinhas: ver `GET /aprovacoes/regras` e revogar com `POST /aprovacoes/regras/:id/revogar` (a regra fica no histórico).
+- Bloquear a saída de dados: ajustar as regras de egress em `GET /hermes/security/egress/rules` e `POST /hermes/security/egress/rules`.
+3. **Preservar evidência:** exportar o livro de evidências com `GET /evidence/exportar` e conferir a integridade com `GET /evidence/verificar` (o livro é append-only e assinado com Ed25519, chave em `GET /evidence/chave`). Pela CLI: `zylos evidencias`.
+4. **Publicar o evento** de anomalia no EventBus (`crates/zylos-live-comm`), por exemplo `AuditAnomalyDetected { bot_id, anomaly_type, severity }`, para o cockpit mostrar em `GET /eventos/painel`.
 
 ## Investigation
 
-1. **Verificar contexto das ações suspeitas:**
- ```bash
- curl -s "http://localhost:3000/api/v1/audit/actions?bot_id={bot_id}&since={timestamp}&limit=100" | jq '.'
- ```
+1. **Ver o contexto das ações suspeitas:** consultar o banco de `ZYLOS_AUDITORIA_DB` pelos registros do período e o acesso por `GET /auditoria`. Os argumentos aparecem só como hash (`arguments_hash`); para comparar com um pedido conhecido, use o mesmo cálculo de hash de `crates/zylos-approval/src/assinatura_local.rs` (`hash_argumentos`).
 2. **Correlacionar com outros sinais:**
- - Approval requests pendentes/expirados no mesmo período
- - Egress blocks no mesmo período
- - Mudanças recentes em skills/rules do bot
- - Acessos ao cockpit/admin UI no mesmo período
-3. **Classificar causa raiz:**
- - **Falso positivo:** spike legítimo (ex: campanha de emails agendada)
- - **Bug no bot:** loop infinito, instrução mal interpretada
- - **Prompt injection:** usuário malicioso manipulou bot via chat
- - **Credencial comprometida:** API key/token vazado, acesso não autorizado
- - **Configuração errada:** nova rule/approval gate mal configurada
+- Aprovações pendentes ou expiradas no mesmo período (`GET /aprovacoes`, `GET /aprovacoes/tratadas`).
+- Bloqueios de egress no mesmo período (regras em `GET /hermes/security/egress/rules`).
+- Mudanças recentes em skills (`GET /skills/instaladas`) ou em ganchos (`crates/zylos-ganchos`).
+3. **Classificar a causa raiz** (as mesmas cinco da arquitetura em `docs/soar/SOAR_ARCHITECTURE.md`):
+- **Falso positivo:** pico legítimo (por exemplo, um lote agendado).
+- **Bug no bot:** laço infinito, instrução mal interpretada.
+- **Prompt injection:** alguém manipulou o bot pelo chat.
+- **Credencial comprometida:** chave vazada ou uso sem autorização.
+- **Configuração errada:** regra ou approval gate mal configurado.
 
 ## Remediation
 
 ### Automática
-- Alerta enviado ao admin/security team
-- Bot pausado se severity critical
-- Evidence bundle gerado e armazenado
 
-### Manual (após investigação)
-1. **Se falso positivo:** ajustar threshold de alerta, documentar exceção
-2. **Se bug no bot:** corrigir skill/instrução, adicionar teste de regressão
-3. **Se prompt injection:** revisar guardrails, adicionar filtro de input, rotacionar credenciais
-4. **Se credencial comprometida:** revogar token, gerar novo, auditar todas as ações desde comprometimento
-5. **Se config errada:** reverter mudança, adicionar validação pré-deploy
+- Alerta enviado pelo canal configurado (item 1 do Containment).
+- Bundle de evidência gerado e conferido (`GET /evidence/exportar`, `GET /evidence/verificar`).
+- Não existe remediation automática que reverta ações: o zylos nunca desfaz efeito no mundo por conta própria.
+
+### Manual (após a investigação, sempre com a pessoa decidindo)
+
+1. **Falso positivo:** ajustar o limiar do sinal e registrar a exceção no runbook `docs/soar/runbooks/rb-zylos-audit-log.md`.
+2. **Bug no bot:** corrigir a instrução/skill do bot e adicionar um caso de regressão (`crates/zylos-regressao`).
+3. **Prompt injection:** revisar as defesas (`crates/zylos-agent-shield`) e criar um gancho que barra o padrão (`crates/zylos-ganchos`, rotas `/ganchos/aprovar` e `/ganchos/remover`).
+4. **Credencial comprometida:** trocar o segredo no cofre (`crates/zylos-vault`, rotas `GET /cofre` e `PUT /cofre/:nome`) e auditar as ações desde o comprometimento no banco do audit log.
+5. **Configuração errada:** revogar a regra que decidiu sozinha (`POST /aprovacoes/regras/:id/revogar`) — ela fica no histórico com quem revogou.
 
 ## Recovery
 
-1. Após causa raiz resolvida, despausar bot: `POST /api/v1/bots/{bot_id}/resume`
-2. Monitorar por 24h para confirmar que anomalia não recurs
-3. Atualizar thresholds/regras de detecção se necessário
-4. Documentar lições aprendidas no post-incident
+1. Como **não existe ainda** pausa/retomada de bot, a recuperação é: regras revogadas recriadas com cuidado (`POST /aprovacoes/regras/:id/revogar` só revoga; recriar é pelo fluxo normal de allow-always no cockpit), egress reajustado e pendências voltando a ser decididas pela pessoa.
+2. Monitorar por 24 horas conferindo `GET /auditoria` e `GET /evidence/stats` para ver se o padrão anômalo volta.
+3. Ajustar os limiares de detecção desta página se houve falso positivo.
+4. Anotar a lição aprendida no runbook correspondente (abaixo).
 
 ## Post-Incident
 
 | Item | Ação |
 |------|------|
-| Documentação | Atualizar `rb-zylos-audit-log.md` §Monitoring com novo sinal de anomalia |
-| Rules | Ajustar thresholds de alerta se falso positivo |
-| Guardrails | Adicionar nova regra de proteção se prompt injection confirmado |
-| Training | Atualizar instruções do bot para evitar comportamento anômalo |
-| Metrics | Adicionar nova métrica de anomalia ao dashboard |
-| Retrospective | Agendar se severity critical ou impacto financeiro/legal |
+| Documentação | Atualizar `docs/soar/runbooks/rb-zylos-audit-log.md` com o novo sinal de anomalia |
+| Regras | Ajustar limiares de aprovação/egress se foi falso positivo |
+| Guardrails | Criar gancho de proteção em `crates/zylos-ganchos` se foi prompt injection |
+| Instruções do bot | Corrigir a skill/instrução do bot para o comportamento não se repetir |
+| Métricas | Incluir o novo sinal na lista "Sinais de anomalia" desta página |
+| Retrospectiva | A pessoa revisa o caso com calma se foi critical ou teve impacto financeiro/legal |
 
 ## Bound POPs
 
-- [pop-audit-log-export.md](../../playbooks/pop-audit-log-export.md) — para gerar evidence bundle
-- [pop-approval-decide.md](../../playbooks/pop-approval-decide.md) — se anomalia envolve approvals
+- [pop-audit-log-export.md](../../playbooks/pop-audit-log-export.md) — para gerar o bundle de evidência
+- [pop-approval-decide.md](../../playbooks/pop-approval-decide.md) — se a anomalia envolve aprovações
 
 ## Bound Runbooks
 
-- [rb-zylos-audit-log.md](../../runbooks/rb-zylos-audit-log.md) — queries e troubleshooting
-- [rb-zylos-approval.md](../../runbooks/rb-zylos-approval.md) — se anomalia envolve approval system
+- [rb-zylos-audit-log.md](../../runbooks/rb-zylos-audit-log.md) — consultas e troubleshooting do audit log
+- [rb-zylos-approval.md](../../runbooks/rb-zylos-approval.md) — se a anomalia envolve o sistema de aprovação
 
 ## Metrics
 
-| Métrica | Target | Alert Threshold |
-|---------|--------|-----------------|
-| Time to detect (TTD) | <5 min | >30 min |
-| Time to contain (TTC) | <15 min | >1h |
-| False positive rate | <10% | >30% |
-| Mean time to resolve (MTTR) | <2h | >24h |
-| Recurrence rate (30d) | 0 | Qualquer recorrência requer root cause review |
+| Métrica | Alvo | Limiar de alerta |
+|---------|------|------------------|
+| Tempo até detectar | < 5 min | > 30 min |
+| Tempo até conter | < 15 min | > 1 h |
+| Taxa de falso positivo | < 10% | > 30% |
+| Tempo até resolver | < 2 h | > 24 h |
+| Recorrência em 30 dias | 0 | Qualquer recorrência pede revisão de causa raiz |
+
+## Componentes
+
+- `crates/zylos-audit-log` — audit log de ações (schema, store) e audit de acesso (`src/acesso.rs`); banco em `ZYLOS_AUDITORIA_DB`
+- `crates/zylos-approval` — pedidos, regras e decisão assinada Ed25519 (`src/assinatura_local.rs`, `src/store.rs`)
+- `crates/zylos-evidence-ledger` — livro de evidências append-only com raiz de Merkle e assinatura
+- `crates/zylos-agent-shield` e `crates/zylos-egress` — bloqueio de PII/segredo na saída
+- `crates/zylos-ganchos` — regras do dono que podem barrar ação no laço do agente
+- `crates/zylos-vault` — cofre de credenciais AES-256-GCM
+- `crates/zylos-live-comm` — EventBus e eventos para o cockpit (`GET /eventos/painel`)
+- Rotas do gateway usadas aqui: `/auditoria`, `/aprovacoes`, `/aprovacoes/tratadas`, `/aprovacoes/regras`, `/aprovacoes/regras/:id/revogar`, `/aprovacoes/:id/decidir`, `/canais/discord`, `/canais/whatsapp`, `/cofre`, `/evidence/exportar`, `/evidence/verificar`, `/evidence/stats`, `/evidence/chave`, `/eventos/painel`, `/ganchos/aprovar`, `/ganchos/remover`, `/hermes/security/egress/rules`, `/skills/instaladas`
+
+**Não existe ainda:** rota para pausar/retomar um bot; rota de listagem/exportação do audit log de ações (`/api/v1/audit/actions`, `/api/v1/audit/stats`, `/api/v1/audit/export`); kill switch dedicado de SOAR. Enquanto isso, contenção e consulta seguem os passos acima.

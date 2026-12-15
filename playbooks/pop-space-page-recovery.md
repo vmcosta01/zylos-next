@@ -1,110 +1,183 @@
-# POP-008: Recuperação de Página Deletada em Spaces
+# POP — Recuperação de Página Deletada em Spaces (Procedimento Operacional Padrão)
 
-**Version:** 1.0.0
-**Playbook:** [pb-spaces-onboarding.md](./pb-spaces-onboarding.md)
-**Last Updated:** 2026-11-11
+**Versão:** 2.0
+**Data:** 2026-12-15
+**Playbook Relacionado:** não existe ainda (nenhum playbook de Spaces foi encontrado no código)
+**Runbook Relacionado:** não existe ainda (nenhum `runbook.yaml` de Spaces foi encontrado no código)
+**Público:** a dona do zylos (uma pessoa, sem precisar programar) e o próprio agente zylos executando o procedimento
+**Tempo Estimado:** 10-25 minutos
 
-## Purpose
+## Objetivo
 
-Recuperar uma página (ou conjunto de páginas) que foi deletada acidentalmente do sistema de Spaces/Docs. Como o SQLite não tem soft-delete nativo, a recuperação depende de backups periódicos ou exportações prévias.
+Este POP padroniza a recuperação de uma página (ou de um Space inteiro) apagada por engano do sistema de Spaces do zylos. A recuperação hoje só é possível restaurando um backup `.zip` da pasta de dados; não existe comando de recuperação de página individual no código.
 
-## Trigger
+## Componentes
 
-- Usuário reporta que página desapareceu após deleção acidental
-- Deleção recursiva removeu subpáginas não intencionadas
-- Space inteiro foi deletado por engano
-- Conteúdo crítico perdido sem export recente
+- `apps/zylos-gateway/src/spaces_api.rs` — as rotas dos Spaces no gateway (`GET /api/v1/spaces`, `GET /api/v1/spaces/:id`, `PUT /api/v1/spaces/:id`).
+- `apps/zylos-gateway/src/backup.rs` — o backup e a restauração da pasta de dados (`zylos-gateway dados backup` e `zylos-gateway dados restaurar`).
+- Variável `ZYLOS_SPACES_DB` — o arquivo SQLite onde as páginas ficam guardadas.
+- Variável `ZYLOS_DADOS` — a pasta de dados (o padrão é `~/.zylos`).
+- `apps/zylos-gateway/src/zylos-documentos` (crate `crates/zylos-documentos`) — índice dos documentos, citado aqui só como referência de documentação.
 
-## Steps
+## O que o código permite hoje
 
-### 1. Verificar se há backup disponível
+O banco dos Spaces (`ZYLOS_SPACES_DB`) é SQLite e não tem comando de desfazer no código: apagar uma página é apagar de verdade. Não existe rota para restaurar uma página sozinha, não existe exportação de páginas em JSON e não existe lixeira. O único caminho é restaurar um backup `.zip` criado pelo `zylos-gateway dados backup`. O backup é feito com `VACUUM INTO`, então é uma cópia consistente mesmo com o gateway rodando.
 
-```bash
-# Listar backups recentes do SQLite
-ls -la /path/to/backups/spaces_backup_*.db
+⚠️ A restauração substitui TODA a pasta de dados (todos os bancos, não só os Spaces). Tudo o que aconteceu depois do backup se perde. A pasta atual vai para `<pasta>.antes-<data>`, então dá para voltar.
 
-# Ou verificar exports CSV/JSON
-ls -la /path/to/exports/pages_export_*.json
-```
+## Pré-Condições
 
-Se nenhum backup existe, a página **não pode ser recuperada**. Documentar incidente e implementar backup automático para prevenir recorrência.
+- [ ] O gateway está rodando e responde no `GET http://127.0.0.1:3000/api/v1/health` (esperado: `ok`).
+- [ ] Existe pelo menos um backup em `~/.zylos/backups/` com o nome `zylos-<AAAAMMDD-HHMMSS>.zip` de uma data ANTES do apagamento. Se não houver, a página não pode ser recuperada — veja § Quando NÃO Usar Este POP.
+- [ ] Você sabe a data aproximada em que a página foi apagada (para escolher o backup certo).
+- [ ] Uma janela de alguns minutos em que você pode aceitar o gateway reiniciando (a restauração é feita com o gateway parado).
+- [ ] Você guardou o arquivo `cofre.senha` fora do PC ou sabe a senha do cofre: o backup leva o `cofre.senha` junto, mas guarde o `.zip` como se guarda uma senha.
 
-### 2. Restaurar de backup SQLite
+Se qualquer pré-condição não for atendida, NÃO iniciar. Sem backup anterior ao apagamento, não há recuperação possível no código de hoje.
 
-```bash
-# Parar gateway temporariamente
-hermes gateway stop
+## Procedimento
 
-# Restaurar banco específico
-sqlite3 zylos.db ".restore /path/to/backups/spaces_backup_20261111.db"
-
-# Reiniciar gateway
-hermes gateway restart
-```
-
-⚠️ **AVISO:** Restore substitui TODO o banco. Se outras mudanças ocorreram após o backup, elas serão perdidas. Considere exportar dados atuais antes do restore.
-
-### 3. Restaurar de export JSON (alternativa segura)
-
-Se apenas páginas específicas precisam ser restauradas:
+### Passo 1: Confirmar que a página sumiu (2 minutos)
 
 ```bash
-# Ler export e recriar páginas via API
-cat pages_export_20261111.json | jq -c '.[]' | while read page; do
-  SPACE_ID=$(echo "$page" | jq -r '.space_id')
-  TITLE=$(echo "$page" | jq -r '.title')
-  CONTENT=$(echo "$page" | jq -r '.content_markdown')
-  
-  curl -X POST "http://localhost:3000/api/v1/spaces/${SPACE_ID}/pages" \
-    -H "Content-Type: application/json" \
-    -d "{\"title\": \"${TITLE}\", \"content_markdown\": $(echo "$CONTENT" | jq -Rs .)}"
-done
+curl -s http://127.0.0.1:3000/api/v1/spaces
 ```
 
-### 4. Validar restauração
+**Output esperado:** a lista dos Spaces em JSON. Abra o Space onde a página estava e confirme que ela realmente não está lá. Confira também o nome exato do Space no retorno.
+
+**Se falhar:** se o `curl` não responder, veja primeiro o POP de health/restart do gateway (não existe ainda um POP dedicado; use `zylos-gateway` reiniciado pelo daemon ou rode `zylos-gateway` de novo).
+
+### Passo 2: Listar os backups disponíveis (2 minutos)
 
 ```bash
-# Verificar que página existe
-curl -s "http://localhost:3000/api/v1/pages/{restored_page_id}" | jq '.title'
-
-# Verificar outline funciona
-curl -s "http://localhost:3000/api/v1/pages/{restored_page_id}/outline" | jq 'length'
-
-# Verificar árvore de navegação no cockpit
-# Abrir http://localhost:8080 → aba Docs → navegar até página restaurada
+dir "%USERPROFILE%\.zylos\backups\zylos-*.zip"
 ```
 
-### 5. Documentar incidente
+(Em Linux/macOS: `ls -la ~/.zylos/backups/`)
 
-Adicionar entrada no `TRACKRECORD_FASE9.md`:
-```markdown
-### YYYY-MM-DD
-- **Incident:** Página "{title}" deletada acidentalmente
-- **Cause:** {deleção manual / recursiva / bug}
-- **Recovery:** {backup SQLite / export JSON / não recuperável}
-- **Prevention:** {backup automático implementado / confirmação de deleção adicionada}
+**Output esperado:** um ou mais arquivos `zylos-<AAAAMMDD-HHMMSS>.zip`. Escolha o mais recente cuja data/hora seja ANTES de a página ter sido apagada.
+
+**Se falhar:** pasta vazia ou sem backup útil = não há recuperação. Vá para § Quando NÃO Usar Este POP e depois crie um backup automático recorrente (veja § Validação Pós-Execução, item de prevenção).
+
+### Passo 3: Conferir o manifesto do backup escolhido (1 minuto)
+
+O `.zip` tem um `manifesto.json` com o formato, a versão do zylos, a data e o `user_version` de cada banco. Antes de restaurar, confira que a data do manifesto é anterior ao apagamento.
+
+```bash
+tar -tf "%USERPROFILE%\.zylos\backups\<arquivo>.zip" | findstr manifesto
 ```
 
-## Verification
+**Output esperado:** o caminho `manifesto.json` aparece na listagem.
 
-- Página restaurada aparece na listagem `/spaces/:id/pages`
-- Conteúdo markdown íntegro (comparar com backup/export se possível)
-- Outline retorna headings corretos
-- Subpáginas restauradas mantêm hierarquia pai-filho
-- Cockpit exibe página normalmente após refresh
+**Se falhar:** arquivo corrompido ou vazio → escolha outro backup mais antigo e repita.
+
+Nota: a restauração recusa um backup de versão do zylos MAIS NOVA que a instalada (não aceita downgrade dos bancos). Se o gateway recusar por isso, use um backup da versão certa.
+
+### Passo 4: Parar o gateway (2 minutos)
+
+A restauração exige o gateway parado. Feche o processo do `zylos-gateway` (se o daemon `zylos-daemon` estiver cuidando dele, ele pode reiniciar sozinho — feche o daemon primeiro ou aguarde a janela em que ele não está rodando).
+
+```bash
+taskkill /IM zylos-gateway.exe /F
+```
+
+**Output esperado:** mensagem de sucesso do `taskkill` e o comando a seguir não responde:
+
+```bash
+curl -s http://127.0.0.1:3000/api/v1/health
+```
+
+**Se falhar:** se o daemon reiniciar o gateway, pare também o serviço do daemon antes de prosseguir.
+
+### Passo 5: Restaurar o backup (5 minutos)
+
+```bash
+zylos-gateway dados restaurar "%USERPROFILE%\.zylos\backups\<arquivo>.zip"
+```
+
+**Output esperado:** o comando termina sem erro e informa que a pasta atual foi guardada como `~/.zylos.antes-<data>` (a pasta antiga fica ali, intacta, como forma de voltar atrás).
+
+**Se falhar:** confira que o caminho do `.zip` está certo e que o gateway está parado. Em último caso, a pasta antiga está em `~/.zylos.antes-<data>` — renomeie de volta e chame por ajuda no próprio repositório (documente no `TRACKRECORD` ou documento de correção do manifesto; não há suporte externo).
+
+### Passo 6: Subir o gateway de novo (2 minutos)
+
+```bash
+zylos-gateway
+```
+
+**Output esperado:** o log de subida do gateway aparece e a porta 3000 responde.
+
+**Se falhar:** confira que nenhuma outra instância ficou presa na porta 3000 e rode de novo.
+
+### Passo 7: Conferir que a página voltou (3 minutos)
+
+```bash
+curl -s http://127.0.0.1:3000/api/v1/spaces
+```
+
+**Output esperado:** o Space aparece na lista. Abra o cockpit (a interface web servida pelo gateway na mesma origem, ou pelo app desktop) e navegue até a página recuperada: o conteúdo de antes do apagamento deve estar lá.
+
+**Se falhar:** a página pode ser mais antiga que o backup disponível; repita com um backup anterior. Ou o apagamento aconteceu depois do último backup — aí não há mais o que fazer (documente e prevena).
+
+### Passo 8: Fazer um backup novo do estado restaurado (2 minutos)
+
+```bash
+zylos-gateway dados backup
+```
+
+**Output esperado:** um novo arquivo em `~/.zylos/backups/zylos-<AAAAMMDD-HHMMSS>.zip`. Ele preserva o estado recuperado, inclusive as mudanças feitas depois do apagamento (que a restauração desfez).
+
+**Se falhar:** confira espaço em disco e permissão de escrita em `~/.zylos/backups/`.
+
+## Validação Pós-Execução
+
+- [ ] `GET http://127.0.0.1:3000/api/v1/health` responde `ok`.
+- [ ] `GET /api/v1/spaces` lista o Space com a página recuperada.
+- [ ] No cockpit, abrir a página mostra o conteúdo de antes do apagamento.
+- [ ] Um backup novo (`zylos-gateway dados backup`) foi criado depois da recuperação.
+- [ ] Registrado num documento próprio (o zylos tem o caminho de correção por documentos em `manifesto/corrigir` ou a pasta de documentos do manifesto): o que foi apagado, de que backup se restaurou e o que se perdeu no caminho. Não existe ainda uma entrada automática de incidente — registre à mão.
+- [ ] Prevenção: configurar uma rotina para rodar `zylos-gateway dados backup` com frequência (não existe ainda um agendador embutido; o próprio agente zylos pode cuidar disso por fluxo ou gatilho do `zylos-fluxos`).
 
 ## Rollback
 
-Se restauração corrompeu dados existentes:
-1. Restaurar backup anterior ao restore (se disponível)
-2. Ou deletar páginas restauradas incorretas e tentar método alternativo
-3. Se dano extenso, considerar restore completo de backup mais antigo
+Acione o rollback se a restauração trouxe um estado pior do que o atual (por exemplo, outras coisas sumiram).
 
-## Escalation
+### Passo R1: Parar o gateway
 
-| Situação | Escalar Para | Quando |
-|----------|-------------|--------|
-| Nenhum backup disponível | Platform team + DevOps | Implementar backup automático urgente |
-| Restore corrompeu outros dados | DBA / Senior dev | Recovery de emergência |
-| Página crítica perdida sem recovery possível | Product owner + Stakeholders | Comunicar perda e plano de recreação |
-| Deleção recursiva bug (removeu páginas erradas) | Dev team | Bug fix prioritário |
+```bash
+taskkill /IM zylos-gateway.exe /F
+```
+
+**Output esperado:** gateway fora do ar (`/api/v1/health` não responde).
+
+### Passo R2: Voltar a pasta anterior
+
+A restauração guardou a pasta de antes em `~/.zylos.antes-<data>`. Renomeie:
+
+```bash
+ren "%USERPROFILE%\.zylos" ".zylos-ruim"
+ren "%USERPROFILE%\.zylos.antes-<data>" ".zylos"
+```
+
+**Output esperado:** a pasta `~/.zylos` volta a ser o estado anterior à restauração.
+
+### Passo R3: Subir o gateway e conferir
+
+```bash
+zylos-gateway
+curl -s http://127.0.0.1:3000/api/v1/health
+```
+
+**Output esperado:** `ok`. Confira no cockpit que o estado voltou ao de antes do POP.
+
+### Passo R4: Registrar
+
+Anote o que deu errado e revise este POP (revisão obrigatória após toda execução que resultar em rollback).
+
+## Quando NÃO Usar Este POP
+
+- Não existe backup anterior ao apagamento → a página não pode ser recuperada; recrie o conteúdo e instale um backup recorrente. Este POP não resolve isso.
+- O problema é o gateway fora do ar ou lento → não é caso de Spaces; reinicie o serviço (não há ainda um POP dedicado de restart).
+- O problema é uma página com conteúdo errado ou um Space renomeado → corrija direto pelo cockpit ou pelo `PUT /api/v1/spaces/:id`; não restaurar banco.
+- A perda é de outro componente (memórias de bot, fluxos, cofre) → este POP é só de Spaces; a restauração de backup geral cobre, mas siga o runbook do componente correspondente (não existe ainda runbook dedicado).
+- É preciso apagar ou mover páginas de forma controlada → não existe rota de exclusão de página no código; use o cockpit e confira antes.

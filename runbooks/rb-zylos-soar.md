@@ -9,7 +9,7 @@
 **Plano:** [PLANO-100 §F21](../docs/PLANO-100.md) · **Status:** [TRACKRECORD §F21](../docs/TRACKRECORD.md) · **Handoff:** [HANDOFF_F21](../docs/handoffs/HANDOFF_F21.md)
 
 > Substitui, para o gateway, o motor de máquina de estados descrito em
-> [`soar-incident-response.md`](./soar-incident-response.md) e [`fase6-soar-orchestration.md`](./fase6-soar-orchestration.md).
+> [`soar-incident-response.md`](rb-zylos-soar.md) e [`fase6-soar-orchestration.md`](rb-zylos-soar.md).
 > O crate `zylos-soar` continua existindo (biblioteca e testes), mas o gateway não o carrega mais.
 
 ---

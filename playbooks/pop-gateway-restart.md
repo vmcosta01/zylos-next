@@ -1,115 +1,92 @@
 # POP — Restart Seguro do Gateway (Procedimento Operacional Padrão)
 
-**Versão:** 1.0
-**Data:** 2026-11-10
-**Playbook Relacionado:** [`deploy-release.md`](./deploy-release.md), [`incident-response.md`](./incident-response.md)
+**Versão:** 1.2
+**Data:** 2026-12-15
+**Playbook Relacionado:** `arquivo/operacao/playbooks/deploy-release.md`, `arquivo/operacao/playbooks/incident-response.md` (se existirem na sua instalação; confira em `playbooks/`)
 **Runbook Relacionado:** `runbooks/zylos-gateway.md`
-**Público:** SRE, DevOps, Agentes Cerebelo
+**Público:** A pessoa dona da instalação e o agente zylos que executa este procedimento
 **Tempo Estimado:** 3-5 minutos
 
 ---
 
 ## 1. Objetivo
 
-Executar restart do zylos-gateway com zero downtime percebido pelo usuário, preservando sessões ativas e garantindo rollback automático em caso de falha.
+Parar e subir de novo o `zylos-gateway` desta máquina, de forma limpa, verificando a saúde antes e depois, sem perder dados dos bancos SQLite.
 
 ## 2. Pré-Condições
+- [ ] O gateway roda nesta máquina, no endereço `127.0.0.1:3000` (padrão do zylos-next; sem servidor remoto).
+- [ ] A CLI está instalada: `zylos-cli status` responde sem erro de "comando não encontrado".
+- [ ] O serviço do zylos está instalado: `zylos-cli servico estado` mostra o estado atual (se não estiver instalado, instale com `zylos-cli servico instalar` antes de começar; este POP não cobre a instalação).
+- [ ] Backup recente da pasta de dados, se você suspeita de problema nos bancos: `zylos-gateway dados backup` cria um `.zip` em `<pasta de dados>/backups/`.
 
-- [ ] Acesso SSH/local ao host do gateway
-- [ ] Permissão de escrita em `~/Zylos/config/gateway.toml`
-- [ ] Cockpit acessível para verificação pós-restart
-- [ ] Backup recente do SQLite WAL (`cp data/zylos.db data/zylos.db.bak`)
+**Regra:** se qualquer pré-condição não se cumpre, resolva-a antes de continuar. Nada aqui exige acesso remoto, equipe ou plantão: é uma instalação pessoal, de uma pessoa.
 
 ## 3. Procedimento
-
-### Passo 1: Verificar Estado Atual
+### Passo 1: Verificar o estado atual (1 minuto)
 ```bash
-# Health check
-curl -s http://localhost:9876/api/v1/health | jq .
-
-# Contar sessões ativas
-curl -s http://localhost:9876/api/v1/sessions/count | jq .count
-
-# Salvar estado atual
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) PRE_RESTART sessions=$(curl -s http://localhost:9876/api/v1/sessions/count | jq .count)" >> ~/Zylos/logs/restart-audit.log
+zylos-cli status
+curl -s http://127.0.0.1:3000/api/v1/health
 ```
+**Output esperado:** o `status` responde sem erro de conexão; o `health` responde com o corpo de saúde do gateway (uma resposta curta de "ok/saudável").
+**Se falhar:** se nem a porta responde, o gateway já está fora do ar — siga direto para o Passo 3.
 
-### Passo 2: Drenar Conexões (Graceful Shutdown)
+### Passo 2: Parar o gateway de forma limpa (1 minuto)
+```bashzylos-cli servico parar
+zylos-cli servico estado
+```
+**Output esperado:** o `estado` mostra o serviço parado (ou o processo do gateway ausente).
+**Se falhar:** o gateway também aceita encerramento limpo pela rota `POST /api/v1/sistema/encerrar` (é o mesmo caminho que o `zylos-daemon` usa para pedir encerramento limpo). Alternativa: feche o serviço pelo sistema operacional (Serviços do Windows).
+**Atenção:** o `zylos-daemon` reinicia o gateway sozinho quando ele cai. Se o daemon estiver ativo, pare-o antes (ou use o `servico`, que cuida dos dois) para o gateway não subir no meio do procedimento.
+
+### Passo 3: Subir o gateway de novo (1 minuto)
 ```bash
-# Enviar SIGTERM para graceful shutdown (timeout 30s)
-kill -SIGTERM $(pgrep -f zylos-gateway)
-
-# Aguardar drain
-sleep 5
-
-# Verificar se processo ainda existe
-if pgrep -f zylos-gateway > /dev/null; then
-  echo "WARN: Gateway still running after 5s, waiting..."
-  sleep 10
-fi
+zylos-cli servico iniciar
+zylos-cli servico estado
 ```
+**Output esperado:** o `estado` mostra o serviço em execução e o processo `zylos-gateway` vivo.
+**Se falhar:** rode `zylos-cli doutor` (diagnóstico local, não precisa do gateway) e vá para § Rollback se apontar banco ou executores com defeito.
 
-### Passo 3: Reiniciar
+### Passo 4: Validar a saúde depois do restart (1 minuto)
 ```bash
-# Iniciar nova instância
-cd ~/Zylos && ./zylos-gateway --config config/gateway.toml &
-
-# Aguardar health check positivo (max 30s)
-for i in $(seq 1 30); do
-  if curl -sf http://localhost:9876/api/v1/health > /dev/null 2>&1; then
-    echo "✅ Gateway healthy after ${i}s"
-    break
-  fi
-  sleep 1
-done
+curl -s http://127.0.0.1:3000/api/v1/health
+curl -s http://127.0.0.1:3000/health/detalhada
+zylos-cli status
 ```
+**Output esperado:** o `health` responde normalmente; a `health/detalhada` traz o estado por subsistema; o `status` da CLI confirma.
+**Se falhar:** espere até 30 segundos (o gateway pode ainda estar subindo) e repita; se persistir, vá para § Rollback.
 
-### Passo 4: Validação Pós-Restart
-```bash
-# Verificar health
-curl -s http://localhost:9876/api/v1/health | jq .
+## 4. Validação Pós-Execução
+- [ ] `GET /api/v1/health` responde com sucesso em até 30 segundos.
+- [ ] `zylos-cli servico estado` mostra o serviço em execução.
+- [ ] `zylos-cli doutor` não aponta banco com defeito (se apontar, rode `zylos-cli doutor --curar` com o zylos fechado).
+- [ ] Uma execução de teste funciona de ponta a ponta: `zylos-cli perguntar assistente "Diga ok"` responde sem erro (subcomando de topo da CLI, sem ferramentas).
+- [ ] As evidências continuam íntegras: `zylos-cli evidencias verificar` confere a cadeia nesta máquina sem apontar quebra.
 
-# Verificar sessões recuperadas
-curl -s http://localhost:9876/api/v1/sessions/count | jq .count
+## 5. Rollback
 
-# Log de auditoria
-echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) POST_RESTART sessions=$(curl -s http://localhost:9876/api/v1/sessions/count | jq .count)" >> ~/Zylos/logs/restart-audit.log
-```
+**Quando acionar:** o gateway não sobe, o `health` não volta em 30 segundos, ou o `doutor` aponta banco corrompido.
 
-## 4. Rollback Automático
+1. Pare de novo: `zylos-cli servico parar`.
+2. Diagnóstico local, sem o gateway: `zylos-cli doutor`.
+3. Se algum banco está com defeito, cure com o zylos fechado: `zylos-cli doutor --curar` (ele copia, refaz índices e guarda o original; os `-wal`/`-shm` órfãos vão para uma pasta `orfao-<data>`).
+4. Se o problema continua e há backup recente, restaure com o gateway parado: `zylos-gateway dados restaurar <caminho-do-backup.zip>`. A pasta atual vai para `<pasta>.antes-<data>` antes da extração (é o caminho de volta).
+5. Suba de novo: `zylos-cli servico iniciar` e refaça a § Validação Pós-Execução.
+6. Registre o que aconteceu no livro de evidências do gateway (`zylos-cli evidencias listar --execucao <id>` ajuda a apontar a execução do procedimento) e, se o problema persistir, prepare um relatório com `zylos-cli problema` (mostra o texto pronto, sem enviar nada e sem dados pessoais).
 
-Se health check falhar após 30s:
-```bash
-# Matar instância nova
-pkill -f zylos-gateway
-
-# Restaurar backup do DB se necessário
-if [ -f ~/Zylos/data/zylos.db.bak ]; then
-  cp ~/Zylos/data/zylos.db.bak ~/Zylos/data/zylos.db
-fi
-
-# Reiniciar versão anterior (se disponível)
-# Ou notificar SEV-2 via playbook de incident-response
-echo "❌ ROLLBACK TRIGGERED at $(date -u +%Y-%m-%dT%H:%M:%SZ)" >> ~/Zylos/logs/restart-audit.log
-```
-
-## 5. Critérios de Sucesso
-
-- [ ] Health check retorna `{"healthy": true}` em ≤30s
-- [ ] Sessões ativas ≥ contagem pré-restart (ou diferença justificada)
-- [ ] Nenhum erro nos logs nos primeiros 60s pós-restart
-- [ ] Cockpit carrega corretamente
+**Validação pós-rollback:** mesmo checklist da § Validação Pós-Execução.
 
 ## 6. Quando NÃO Usar Este POP
 
-- **DB corrompido** → Use `runbooks/backup-restore.md` primeiro
-- **Config inválida** → Valide com `zylos-gateway --validate-config` antes
-- **Upgrade de versão** → Use `playbooks/deploy-release.md` (canary/blue-green)
-- **SEV-1 ativo** → Siga `playbooks/incident-response.md` § War Room
+- **Banco com defeito já confirmado** → pare e use diretamente `zylos-cli doutor --curar` e, se preciso, `zylos-gateway dados restaurar` (§ Rollback deste POP).
+- **Atualização de versão do zylos-next** → siga o procedimento de atualização do próprio zylos (`ZYLOS_ATUALIZACAO_URL` e os fluxos de release); este POP não troca versão.
+- **Falha de provedor ou de chave de IA** (o gateway está de pé, mas os bots falham) → verifique com `zylos-cli provedores` e `zylos-cli provedores descobrir`; restart não conserta chave.
+- **Execução presa ou esperando aprovação** → cancele ou decida na execução com os subcomandos de topo da CLI: `zylos-cli cancel <id>` (cancela a execução) e `zylos-cli decidir <id>` com `--aprovar` ou recusa (`zylos-cli decidir --help` mostra as opções); não reinicie o gateway para "destravar" execução.
+- **Configuração nova que não sobe** → valide a configuração pelo grupo `config` da CLI antes de qualquer restart: rode `zylos-cli config --help` para ver o subcomando exato de validação na sua versão (o código tem variantes `validar`/`validate`).
 
 ## 7. Referências
 
-- Runbook completo: `runbooks/zylos-gateway.md`
-- Playbook de deploy: `playbooks/deploy-release.md`
-- Logs de restart: `~/Zylos/logs/restart-audit.log`
-- Evidence Ledger: `zylos-cli evidence log --type gateway_restart`
+- Diagnóstico local: `zylos-cli doutor` (crates `zylos-cli`, `zylos-sandbox`, bancos do zylos).
+- Backup e restauração: `zylos-gateway dados backup` e `zylos-gateway dados restaurar` (módulo `backup` de `apps/zylos-gateway`).
+- Encerramento limpo: rota `POST /api/v1/sistema/encerrar`, usada pelo `zylos-daemon` (`apps/zylos-daemon`).
+- Serviço do sistema: `zylos-cli servico instalar|iniciar|parar|estado|remover`.
+- Livro de evidências: `zylos-cli evidencias` (crate `zylos-evidence-ledger`).

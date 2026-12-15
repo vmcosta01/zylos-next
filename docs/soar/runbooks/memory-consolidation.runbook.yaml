@@ -1,82 +1,169 @@
 ---
 metadata:
   name: memory-consolidation
-  version: "1.0"
-  trigger: "memory_decay_threshold OR consolidation_schedule"
-  audience: ["dev_pleno", "dev_senior", "sre"]
-  estimated_duration_minutes: 20
-  tags: ["memory", "consolidation", "maintenance"]
-  related_playbooks:
-    - "../playbooks/adversarial-audit.md"
-  playbook_ref: "../../playbooks/aiops-anomaly-response.md"
-  runbook_refs:
-    - "../../runbooks/sentinel-aiops.md"
+  version: "2.0"
+  trigger: "manual"
+  estimated_duration_minutes: 10
+  tags: ["memory", "consolidation", "manutencao"]
+  data: "2026-12-15"
+  responsavel: "a própria pessoa (uso pessoal, sem equipe)"
 
-preconditions:
-  - check: "Memory system running"
-    command: "pgrep -f zylos-memory || echo ok"
-    expected: "exit_code:0"
-    on_failure: "abort"
-  - check: "SQLite database accessible"
-    command: "sqlite3 ~/.local/share/zylos/memory.db 'SELECT count(*) FROM memories;'"
-    expected: "exit_code:0"
-    on_failure: "warn"
+visao_geral:
+- "Este runbook descreve a consolidação da memória do zylos-next: como conferir que o sistema de memória está vivo, como deixar o agente de fundo consolidar memórias e como validar que nada quebrou."
+- "A memória vive no crate `crates/zylos-memory-system`: um ContextGraph em SQLite (modo WAL) com nós, arestas, embeddings e isolamento por escopo (Global, Team, Agent, Task)."
+- "A consolidação em si é feita pelo `MemoryAgent`, um agente de fundo que roda no processo do gateway: ele aplica decaimento temporal (meia-vida em dias), reconcilia duplicatas por `content_hash` e detecta contradições."
+- "Este documento é para UMA pessoa que não programa e para o próprio agente zylos executando o procedimento. Não existe equipe, plantão ou escalonamento."
 
-steps:
-  - id: "check_decay"
-    action: "execute"
-    command: "cargo run -p zylos-memory-system --bin consolidate -- --check-decay"
-    timeout_seconds: 60
-    on_success: "run_consolidation"
-    on_failure: "notify_issue"
-  - id: "run_consolidation"
-    action: "execute"
-    command: "cargo run -p zylos-memory-system --bin consolidate -- --mode full"
-    timeout_seconds: 300
-    human_approval_required: false
-    on_success: "validate_integrity"
-    on_failure: "rollback_consolidation"
-  - id: "validate_integrity"
-    action: "validate"
-    command: "cargo test -p zylos-memory-system -- --test-threads=1"
-    expected: "exit_code:0"
-    timeout_seconds: 120
-  - id: "notify_issue"
-    action: "notify"
-    command: "echo 'Memory consolidation issue detected' >> /tmp/zylos-alerts.log"
-    on_success: "escalate"
-  - id: "rollback_consolidation"
-    action: "execute"
-    command: "cp ~/.local/share/zylos/memory.db.bak ~/.local/share/zylos/memory.db"
+nivel_senior:
+  decisao: |
+    A consolidação NÃO é um comando manual. O `MemoryAgent` (em
+    `crates/zylos-memory-system/src/memory_agent.rs`) roda um laço de fundo
+    com `MemoryAgentConfig` (intervalo do ciclo, meia-vida do decaimento,
+    confiança mínima para resolver contradição). O dono do processo
+    (gateway/daemon) é quem o inicia com `MemoryAgent::start` e consome os
+    eventos por `subscribe()`.
+  algoritmo_do_ciclo: |
+    1. detect_conflicts: nós no mesmo escopo+dono com conteúdo contraditório.
+    2. apply_decay: decaimento exponencial pelo peso do nó; nós com
+    relevância abaixo de 0.01 são removidos do grafo.
+    3. reconcile_memories: nós com o mesmo content_hash são fundidos — fica
+    a cópia mais antiga, as arestas são re-apontadas antes de apagar.
+    Cada ciclo devolve um `ConsolidationReport` com as contagens.
+  modulos_relacionados:
+  - "`lifecycle.rs` (MemoryLifecycle: Retain/Consolidate/Refresh — lógica pura, o agendamento é do caller)"
+  - "`contradiction.rs` (ContradictionDetector: direta, implícita por embedding e temporal)"
+  - "`auto_improvement.rs` (AutoImprovementLoop: detecta candidatas a consolidação por padrão de acesso)"
+  - "`migration.rs` (MigrationAdapter: valida integridade — nós órfãos e arestas quebradas)"
+  tabela_de_tradeoffs:
+  - escolha: "agente de fundo em vez de comando manual"
+    motivo: "não existe subcomando `zylos` para memória; disparo manual não existe ainda"
+  - escolha: "validação por testes do crate, não por binário próprio"
+    motivo: "o crate não expõe binário de consolidação nem de validação"
+
+nivel_pleno:
+  variaveis_ambiente:
+  - nome: "ZYLOS_MEMORY_DB"
+    uso: "caminho do banco SQLite da memória usado pelo gateway"
+  rotas_do_gateway:
+  - rota: "GET /memory/stats"
+    uso: "estatísticas da memória (servidas pelo gateway local em 127.0.0.1:3000)"
+  - rota: "GET /memory/entries"
+    uso: "listar entradas de memória"
+  - rota: "DELETE /memory/entries/:key"
+    uso: "apagar uma entrada específica (só se uma entrada ruim sobreviver à consolidação)"
+  - rota: "GET /api/v1/health"
+    uso: "conferir que o gateway está no ar antes de começar"
+  comandos_de_validacao:
+  - "cargo test -p zylos-memory-system"
+  checklist:
+  - "gateway respondendo em /api/v1/health"
+  - "/memory/stats devolvendo números"
+  - "testes do crate passando"
+
+nivel_junior:
+  intro: "Siga os passos na ordem. Cada passo diz o que fazer, o comando exato e o que você deve ver. Se algo falhar, faça o rollback."
+
+  preconditions:
+  - check: "gateway rodando"
+    command: "curl -s http://127.0.0.1:3000/api/v1/health"
+    expected: "resposta HTTP 200 com corpo JSON"
+  - check: "estatisticas de memoria acessiveis"
+    command: "curl -s http://127.0.0.1:3000/memory/stats"
+    expected: "resposta HTTP 200 com corpo JSON"
+
+  steps:
+  - id: "conferir_gateway"
+    action: "conferir que o gateway local está no ar"
+    command: "curl -s http://127.0.0.1:3000/api/v1/health"
+    timeout_seconds: 15
+    on_success: "ler_estatisticas"
+    on_failure: "rollback_nada_a_fazer"
+  - id: "ler_estatisticas"
+    action: "ler as estatísticas da memória antes do ciclo"
+    command: "curl -s http://127.0.0.1:3000/memory/stats"
     timeout_seconds: 30
+    on_success: "anotar_estado_antes"
+    on_failure: "rollback_nada_a_fazer"
+  - id: "anotar_estado_antes"
+    action: "guardar a resposta de /memory/stats como retrato do estado antes da consolidação"
+    command: "curl -s http://127.0.0.1:3000/memory/stats"
+    timeout_seconds: 30
+    on_success: "aguardar_ciclo"
+    on_failure: "rollback_nada_a_fazer"
+  - id: "aguardar_ciclo"
+    action: |
+      Deixar o agente de fundo consolidar. A consolidação é automática: o
+      `MemoryAgent` roda o laço no intervalo configurado no `MemoryAgentConfig`
+      e emite eventos `AgentEvent` e um `ConsolidationReport` por ciclo.
+      Não existe ainda um comando da CLI `zylos` ou uma rota para disparar o
+      ciclo de consolidação na mão.
+    command: ""
+    timeout_seconds: 60
+    on_success: "validar_testes"
+    on_failure: "rollback_nada_a_fazer"
+  - id: "validar_testes"
+    action: "rodar os testes do crate de memória para validar que o código está íntegro"
+    command: "cargo test -p zylos-memory-system"
+    timeout_seconds: 300
+    on_success: "ler_estatisticas_depois"
+    on_failure: "rollback_nada_a_fazer"
+  - id: "ler_estatisticas_depois"
+    action: "ler as estatísticas da memória de novo e comparar com o retrato anterior"
+    command: "curl -s http://127.0.0.1:3000/memory/stats"
+    timeout_seconds: 30
+    on_success: "fim"
+    on_failure: "rollback_nada_a_fazer"
+  - id: "fim"
+    action: "procedimento concluído; se uma entrada específica ficou ruim, apague com o comando do passo seguinte"
+    command: ""
+    timeout_seconds: 5
+
+  gates:
+  - after: "conferir_gateway"
+    criteria: "o gateway respondeu 200; se não, pare e siga o rollback"
+  - after: "validar_testes"
+    criteria: "todos os testes de zylos-memory-system passaram; se falhou, pare e siga o rollback"
 
 validation:
-  - check: "Memory count stable"
-    command: "sqlite3 ~/.local/share/zylos/memory.db 'SELECT count(*) FROM memories;'"
-    expected: "exit_code:0"
-  - check: "No orphaned vectors"
-    command: "cargo run -p zylos-memory-system --bin validate -- --check-orphans"
-    expected: "exit_code:0"
+- check: "testes do crate de memoria passam"
+  command: "cargo test -p zylos-memory-system"
+  expected: "exit_code:0"
+- check: "estatisticas de memoria devolvem numeros"
+  command: "curl -s http://127.0.0.1:3000/memory/stats"
+  expected: "resposta HTTP 200 com corpo JSON"
 
 rollback:
-  - id: "restore_backup"
-    action: "execute"
-    command: "cp ~/.local/share/zylos/memory.db.bak ~/.local/share/zylos/memory.db"
-  - id: "restart_memory"
-    action: "execute"
-    command: "systemctl restart zylos-memory 2>/dev/null || true"
+- id: "rollback_nada_a_fazer"
+  action: |
+    Nenhum passo deste runbook altera dados por conta própria: a
+    consolidação é feita pelo agente de fundo dentro do gateway. Não há
+    comando de reversão de consolidação — não existe ainda — e também não
+    existe subcomando da CLI `zylos` para encerrar o serviço. Se o gateway
+    ficou instável, peça o encerramento limpo pela rota do gateway; o daemon
+    sobe o processo de novo.
+  command: "curl -s -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar"
+- id: "apagar_entrada_ruim"
+  action: |
+    Se depois de tudo uma entrada específica de memória ficou ruim,
+    apague só essa entrada pela rota do gateway.
+  command: "curl -s -X DELETE http://127.0.0.1:3000/memory/entries/:key"
 
-escalation:
-  max_retries: 2
-  escalation_path:
-    - level: "dev_senior"
-      contact: "#zylos-devs Slack"
-      timeout_minutes: 10
-    - level: "tech_lead"
-      contact: "#zylos-emergency Slack"
-      timeout_minutes: 30
+escalacao:
+  descricao: "Não há escalonamento: é um sistema de uso pessoal. Se o problema persistir, rode `cargo test -p zylos-memory-system` de novo e, se falhar de forma estável, registre o caso como falha real para virar teste de regressão."
 
-audit:
+auditoria:
   log_level: "info"
   capture_output: true
-  immutable_log: true
+
+referencias_cruzadas:
+  codigo:
+  - "crates/zylos-memory-system/src/lib.rs"
+  - "crates/zylos-memory-system/src/memory_agent.rs"
+  - "crates/zylos-memory-system/src/lifecycle.rs"
+  - "crates/zylos-memory-system/src/contradiction.rs"
+  - "crates/zylos-memory-system/src/auto_improvement.rs"
+  - "crates/zylos-memory-system/src/context_graph.rs"
+  - "crates/zylos-memory-system/src/migration.rs"
+  runbook_formato:
+  - "crates/zylos-documentos/src/runbook.rs"
+  observacao_playbook: "Não existe playbook pai nem workflow SOAR correspondente a memória — não existe ainda."

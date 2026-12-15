@@ -28,7 +28,7 @@ Don't use for: escrever runbook de troubleshooting (use runbook-authoring), proj
 
 ## Prerequisites
 - Acesso a Grafana/Prometheus/Loki
-- `docs/runbooks/monitoring-observability.md` lido
+- `runbooks/rb-zylos-observabilidade.md` lido
 - Endpoints de métricas dos componentes conhecidos
 
 ## Procedure

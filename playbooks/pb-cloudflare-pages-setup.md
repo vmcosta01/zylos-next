@@ -3,7 +3,7 @@
 **Versão:** 1.0.0
 **Data:** 2026-11-12
 **Playbook Relacionado:** [`IMPLEMENTATION_PLAN_FASE11_MEGA.md`](../docs/IMPLEMENTATION_PLAN_FASE11_MEGA.md) §11.3
-**Runbooks Relacionados:** [`rb-cockpit-release.md`](../runbooks/rb-cockpit-release.md)
+**Runbooks Relacionados:** [`rb-cockpit-release.md`](../arquivo/operacao/runbooks/rb-cockpit-release.md)
 **Público:** Dev Pleno, SRE, Tech Lead
 **Tempo Estimado:** 15–30 minutos (setup inicial)
 

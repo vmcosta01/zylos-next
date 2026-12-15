@@ -402,7 +402,7 @@ pub type ZylosResult<T> = Result<T, ZylosError>;
 
 ### Task S4.1: Playbook de Disaster Recovery standalone
 
-**Arquivo a criar:** `docs/playbooks/disaster-recovery.md`
+**Arquivo a criar:** `arquivo/operacao/docs/playbooks/disaster-recovery.md`
 
 **Conteúdo obrigatório:**
 - Declaração formal de desastre (quem autoriza, critérios)

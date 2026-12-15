@@ -1,104 +1,100 @@
-# POP-001: Decidir Approval Gate
+# POP — Decidir um pedido de aprovação (Procedimento Operacional Padrão)
 
-**Version:** 1.0.0
-**Playbook:** [pb-approval-gate-setup.md](./pb-approval-gate-setup.md)
-**Last Updated:** 2026-11-11
+**Versão:** 1.2
+**Data:** 2026-12-15
+**Playbook Relacionado:** [`pb-approval-gate-setup.md`](./pb-approval-gate-setup.md)
+**Runbook Relacionado:** `runbooks/rb-zylos-aprovacao-unica.md`
+**Público:** a pessoa dona do zylos (e o próprio agente zylos, quando executa o procedimento)
+**Tempo Estimado:** 3-8 minutos
 
-## Purpose
+## Objetivo
 
-Procedimento operacional para decidir uma requisição de aprovação pendente no Zylos Cockpit v2. Aplica-se quando um card de approval aparece inline no chat solicitando permissão para ação externa.
+Padroniza a decisão de um pedido de aprovação pendente (HITL) no zylos: a pessoa confere o que o agente quer fazer, escolhe uma das decisões válidas (`allow_once`, `allow_session`, `allow_always`, `refuse`) e registra a decisão pela UI do cockpit ou pela rota do gateway em `http://127.0.0.1:3000`.
 
-## Trigger
+## Pré-Condições
 
-- Card de approval visível no chat com status "pending"
-- Notificação de approval pendente via SSE ou polling
-- Alerta SOAR de approval timeout (após 30 min sem decisão)
+- [ ] O gateway está no ar: `curl -s http://127.0.0.1:3000/api/v1/health` responde sem erro.
+- [ ] Existe pelo menos um pedido pendente: `curl -s http://127.0.0.1:3000/aprovacoes` lista pedidos com estado `pending` (ou `curl -s http://127.0.0.1:3000/aprovacoes/grupos` mostra grupos de pedidos equivalentes).
+- [ ] Você tem em mãos o `id` do pedido que vai decidir (do passo anterior ou do card no cockpit).
+- [ ] Se a variável `ZYLOS_APROVACAO_ASSINADA=1` estiver ligada, a chave local de aprovação existe (`ZYLOS_APROVACAO_CHAVE_ARQUIVO`, por padrão `~/.zylos/aprovacao.chave`) — categorias como `payment`, `delete_resource`, `send_message`, `sign_document` e `deploy` exigem assinatura Ed25519 da própria máquina.
 
-## Steps
+**Regra:** se o gateway não responde, não decida nada: use o daemon para trazê-lo de volta antes de continuar.
 
-### 1. Verificar contexto da ação
+## Procedimento
 
-1. Ler o **summary** do card (descrição legível da ação)
-2. Expandir **"Ver argumentos exatos"** para inspecionar o JSON completo
-3. Confirmar que os argumentos correspondem à intenção declarada
-4. Verificar o **bot_name** e **tool_name** para identificar origem
-
-### 2. Avaliar risco
-
-| Categoria | Risco | Ação Recomendada |
-|-----------|-------|------------------|
-| `send_message` | Alto (externo irreversível) | Revisar destinatário e conteúdo antes de aprovar |
-| `deploy` | Crítico (infraestrutura) | Verificar ambiente (prod vs staging), changelog |
-| `payment` | Crítico (financeiro) | Confirmar valor, destinatário, autorização |
-| `sign_document` | Crítico (legal) | Ler documento completo antes de assinar |
-| `delete_resource` | Médio-Alto | Confirmar recurso e backup existente |
-| `read_sensitive` | Médio | Verificar se PII é necessário para a tarefa |
-| `low_risk` | Baixo | Aprovar livremente, considerar allow-always |
-
-### 3. Escolher decisão
-
-- **Permitir uma vez** (`allow_once`): Ação segura mas não recorrente. Aprova apenas esta instância.
-- **Sempre permitir** (`allow_always`): Ação segura e recorrente. Cria regra persistente para bot+tool+category. Use apenas após ≥3 aprovações idênticas.
-- **Recusar** (`refuse`): Ação insegura, inesperada ou mal formada. Forneça motivo claro para o agente ajustar.
-
-### 4. Executar decisão via UI
-
-1. Clicar no botão correspondente no card de approval
-2. Aguardar spinner de processamento (< 2s esperado)
-3. Verificar card muda para estado "Aprovado" ✅ ou "Recusado" ❌
-4. Se recusou, verificar mensagem de confirmação com motivo
-
-### 5. Executar decisão via API (alternativo)
-
-> Atualizado em 2026-12-01 para a rota única do F15 (#77, #79). Detalhes: [`rb-zylos-aprovacao-unica.md`](../runbooks/rb-zylos-aprovacao-unica.md).
-> `allow_once` = `"lembrar":"nunca"`; `allow_always` = `"lembrar":"bot"` (ou `"sempre"` para todos os bots); `refuse` = `"decisao":"negar"`.
-
+### Passo 1: Ler o pedido e o contexto (1-2 minutos)
 ```bash
-curl -X POST http://localhost:3000/api/v1/aprovacoes/{id}/decidir \
-  -H "Content-Type: application/json" \
-  -d '{"decisao": "aprovar", "lembrar": "nunca"}'
+curl -s http://127.0.0.1:3000/aprovacoes/{id}
 ```
+**Output esperado:** JSON do pedido com `bot_id`, `tool_name`, `action_category`, `arguments`, o `hash` de equivalência e o estado `pending`. Se vários pedidos são "a mesma coisa", aparecem juntos em `/aprovacoes/grupos`.
+**Se falhar:** `404` = id errado ou pedido já decidido; confira a lista em `curl -s http://127.0.0.1:3000/aprovacoes`.
 
-Respostas esperadas:
-- `200`: Decisão registrada (devolve o pedido com o estado final)
-- `410`: Request expirado — o `ao_expirar` do bot já agiu
-- `409`: Request já decidido — verificar com `GET /api/v1/aprovacoes/{id}`
-- `503`/`403`: sem permissão para decidir (modo local fora do loopback / token sem papel admin)
+### Passo 2: Avaliar o risco da ação (1-2 minutos)
+```bash
+# Conferir os argumentos exatos no JSON do passo 1 antes de qualquer decisão
+```
+**Output esperado:** você entendeu o que a ferramenta faz no mundo. Categorias que sempre pedem aprovação: `send_message`, `deploy`, `payment`, `sign_document`; `delete_resource` pede em produção; `read_sensitive` pede quando há PII; `low_risk` não pede por padrão.
+**Se falhar:** se os argumentos não fazem sentido ou contêm dados sensíveis que não deveriam sair, pule direto para a decisão `refuse` no passo 4.
 
-## Verification
+### Passo 3: Escolher a decisão (1 minuto)
+```bash
+# Decisões válidas (ApprovalDecision): allow_once, allow_session, allow_always, refuse
+```
+**Output esperado:** uma escolha clara:
+- `allow_once`: aprova só esta instância.
+- `allow_session`: aprova até fechar o cockpit.
+- `allow_always`: cria uma regra persistente (bot + ferramenta + categoria, com escopo opcional). Use só para ações seguras e recorrentes.
+- `refuse`: a ação não executa; o agente recebe o motivo para ajustar.
+**Se falhar:** na dúvida entre `allow_once` e `allow_always`, escolha `allow_once` — dá para promover depois.
 
-- Card de approval mostra estado final (approved/refused/expired)
-- Se `allow_once`: ação executa imediatamente após decisão
-- Se `allow_always`: próxima ação idêntica não gera novo card
-- Se `refuse`: ação não executa, motivo registrado em `refuse_reason`
-- Audit log registra decisão em `/api/v1/audit/actions`
+### Passo 4: Registrar a decisão (1 minuto)
+Via cockpit: clique no botão correspondente no card de approval e confirme que o card passa para o estado final.
+Via rota (esta é a única rota de decidir, com o prefixo `/api/v1/`):
+```bash
+curl -X POST http://127.0.0.1:3000/api/v1/aprovacoes/{id}/decidir \
+-H "Content-Type: application/json" \
+-d '{"decisao": "aprovar", "lembrar": "nunca"}'
+```
+**Output esperado:** `200` com o pedido devolvido no estado final. Mapeamento: `allow_once` = `"lembrar":"nunca"`; `allow_always` = `"lembrar":"bot"` (ou `"sempre"` para todos os bots); `refuse` = `"decisao":"negar"`.
+**Se falhar:** `410` = pedido expirado (o `ao_expirar` do bot já agiu); `409` = já decidido, confira com o `GET` do passo 1; `403`/`503` = sem permissão para decidir de onde a chamada veio; se a categoria exige assinatura local, assine pela CLI (`zylos aprovacoes assinar`) em vez do curl.
+
+### Passo 5: Confirmar o efeito (1 minuto)
+```bash
+curl -s http://127.0.0.1:3000/aprovacoes/{id}
+```
+**Output esperado:** estado `approved` ou `refused`, com `decidido_por` e `decidida_em` preenchidos. Em caso de `allow_always`, `curl -s http://127.0.0.1:3000/aprovacoes/regras` mostra a regra nova.
+**Se falhar:** se o estado não mudou, repita o passo 4; se persistir, vá para § Rollback e verifique o histórico do pedido em `curl -s http://127.0.0.1:3000/aprovacoes/tratadas`.
+
+## Validação Pós-Execução
+
+- [ ] O pedido aparece com estado final em `curl -s http://127.0.0.1:3000/aprovacoes/tratadas`.
+- [ ] Com `allow_once`/`allow_session`: a ação executou (ou vai executar) logo após a decisão.
+- [ ] Com `allow_always`: a próxima ação idêntica é resolvida pela regra, sem card novo (aparece como resolvida automaticamente).
+- [ ] Com `refuse`: a ação não executou e o motivo ficou registrado no pedido.
+- [ ] A decisão ficou no registro de auditoria: `curl -s http://127.0.0.1:3000/auditoria`.
 
 ## Rollback
 
-### Se aprovou por engano (allow_once):
-1. Ação já executou — não há undo automático
-2. Verificar resultado da ação e mitigar manualmente
-3. Registrar incidente no audit log
+**Quando acionar:** aprovou por engano e a ação ainda não causou dano irreversível, ou criou uma regra `allow_always` errada.
 
-### Se criou regra allow_always por engano:
+1. **Se a decisão foi `allow_once` ou `allow_session` e a ação já executou:** não existe desfazer automático. Verifique o resultado da ação e mitigue manualmente o que ela fez.
+2. **Se criou uma regra `allow_always` por engano**, revogue-a:
 ```bash
-# Listar regras ativas (F15.5)
-curl -s http://localhost:3000/api/v1/aprovacoes/regras
-
-# Revogar regra específica (fica no histórico: GET /api/v1/aprovacoes/regras?historico=true)
-curl -X POST http://localhost:3000/api/v1/aprovacoes/regras/{rule_id}/revogar
+curl -X POST http://127.0.0.1:3000/aprovacoes/regras/{id_da_regra}/revogar
 ```
+**Output esperado:** a regra para de aprovar e fica só no histórico (a regra vencida/revogada não aprova nada novo).
+3. **Se recusou por engano:** reenvie o pedido ao agente; um card novo será gerado e você decide de novo.
+4. **Validação pós-rollback:** `curl -s http://127.0.0.1:3000/aprovacoes/regras` não mostra mais a regra ativa; a execução do agente seguiu ou parou como esperado.
 
-### Se recusou por engano:
-1. Reenviar comando ao agente
-2. Novo card de approval será gerado
-3. Aprovar corretamente desta vez
+## Quando NÃO Usar Este POP
 
-## Escalation
+- Vários pedidos iguais esperando decisão em lote → decida pelo grupo em `POST /aprovacoes/grupos/{hash}/decidir` (detalhes no runbook `rb-zylos-aprovacao-unica.md`).
+- Configurar as categorias e os limites que geram aprovação (política) → use o playbook `pb-approval-gate-setup.md`.
+- Depurar por que uma aprovação não foi criada ou expirou sozinha → use o runbook `rb-zylos-aprovacao-unica.md`.
+- Revisar regras que o sistema aplicou sozinho (resolvidas por regra, sem card) → veja `list_auto_resolved`/aba Activity do cockpit; não decida à mão.
 
-| Situação | Escalar Para | Quando |
-|----------|-------------|--------|
-| Approval expira repetidamente | Admin do sistema | >3 expiry em 24h para mesmo bot |
-| Arguments suspeitos (PII leak) | Security team | Imediatamente, via SOAR |
-| Bot gera approvals em loop | Platform team | >10 approvals/minuto para mesmo bot |
-| UI não responde ao clique | Frontend team | Após 3 tentativas com erro de rede |
+## Notas de operação para uma pessoa só
+
+- Não existe equipe de plantão nem escalation para "security team" ou "frontend team": quando algo repetir (pedidos expirando seguidos, cards em loop para o mesmo bot), descreva o padrão ao agente zylos e peça investigação; o histórico de decisões está em `/aprovacoes/tratadas` e a auditoria em `/auditoria`.
+- Pedidos vencidos saem da lista de pendentes e são avisados uma única vez pelo gateway; lembretes de meio de prazo também são gerados pelo próprio gateway.
+- A assinatura local (Ed25519) usa a chave de `~/.zylos/aprovacao.chave` (ou `ZYLOS_APROVACAO_CHAVE_ARQUIVO`) e vale tanto para o CLI quanto para o desktop.

@@ -1,88 +1,131 @@
-# POP-Relay-Token-Revoke — Revogação de Tokens do Relay Server (T8.6.3)
+# POP — Revogação de Tokens do Relay do Desktop (Procedimento Operacional Padrão)
 
-**Versão:** 1.0
-**Data:** 2026-11-11
-**Autor:** Implementation Agent (Fase 8)
+**Versão:** 2.0
+**Data:** 2026-12-15
 **Skill:** `pop-author`
-**Módulo:** `zylos-desktop::relay_server`
+**Runbook Relacionado:** `runbooks/rb-zylos-desktop-app.md`
+**Playbook Relacionado:** `playbooks/sop-seguranca.md` (se não existir ainda, o índice de `playbooks/` é a referência)
+**Público:** a dona do zylos (a pessoa sentada neste PC) e o próprio agente zylos executando o procedimento
+**Tempo Estimado:** 10-15 minutos
 
----
+## Componentes
+
+- `apps/zylos-gateway/src/hermes_desktop_api.rs` — rotas do relay do desktop (`/hermes/desktop/relay/...`)
+- `apps/zylos-gateway/src/relay_api.rs` — API do relay no gateway
+- `apps/zylos-gateway/src/webrtc_relay.rs` — relay WebRTC
+- `apps/zylos-desktop/src-tauri/` — app desktop que usa o relay
+- Variáveis: `ZYLOS_RELAY_DB`, `ZYLOS_MAX_RELAY_SESSIONS`, `ZYLOS_HERMES_TOKEN`
 
 ## 1. Objetivo
 
-Procedimento operacional para revogar tokens de dispositivos mobile pareados com o relay server, seja por perda de dispositivo, comprometimento ou descomissionamento.
+Revogar tokens de dispositivos pareados com o relay do desktop do zylos, por perda do aparelho, suspeita de comprometimento ou descomissionamento.
 
-## 2. Pré-requisitos
+O relay antigo (`zylos-desktop::relay_server`) foi apagado do código em 2026-11-29 (F19.A1). O relay que existe hoje fica no gateway (`relay_api.rs` e as rotas `/hermes/desktop/relay/...`), em `127.0.0.1:3000`. Este POP descreve só o que existe hoje.
 
-- Acesso ao desktop app ou gateway API (`http://localhost:9877`)
-- Credenciais admin do relay server
-- Identificação do dispositivo/token a revogar
+## 2. Pré-Condições
+
+- [ ] O gateway está de pé: `curl http://127.0.0.1:3000/api/v1/health` responde `{"status":"ok",...}`
+- [ ] Você está na mesma máquina do gateway (as rotas de decisão aceitam conexão local; com login ligado, precisa de `Authorization: Bearer <token>`)
+- [ ] Se `ZYLOS_HERMES_TOKEN` está configurado, você tem o valor dele à mão
+- [ ] Você sabe qual dispositivo quer revogar (nome ou id — veja no Passo 1)
+- [ ] O banco do relay (`ZYLOS_RELAY_DB`, por padrão na pasta de dados do gateway) não precisa de cópia antes: revogar token não apaga dados de execução
+
+Se o gateway não responde ao health, não comece: suba o gateway primeiro (pelo desktop ou pelo daemon).
 
 ## 3. Procedimento
 
-### 3.1 Listar Dispositivos Ativos
+### Passo 1: Listar os dispositivos pareados (2 min)
+
+Sem login na rede (modo local, mesma máquina):
 
 ```bash
-curl http://localhost:9877/api/v1/relay/devices \
-  -H "Authorization: Bearer $ADMIN_TOKEN" | jq '.[] | {device_name, created_at, last_used_at}'
+curl http://127.0.0.1:3000/hermes/desktop/relay/devices
 ```
 
-### 3.2 Revogar Token Específico
+Com `ZYLOS_HERMES_TOKEN` configurado, mande o token:
 
 ```bash
-curl -X DELETE http://localhost:9877/api/v1/relay/tokens/{token_id} \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
+curl http://127.0.0.1:3000/hermes/desktop/relay/devices \
+-H "Authorization: Bearer SEU_TOKEN"
 ```
 
-### 3.3 Purgar Tokens Expirados
+**Output esperado:** uma lista JSON com os dispositivos pareados (cada um com id e dados de exibição). Lista vazia = não há nenhum pareado, não há nada a revogar; pare aqui.
+
+**Se falhar:** 401/403 → o token está errado ou a rota pede identidade; confira `ZYLOS_HERMES_TOKEN`. Conexão recusada → o gateway não está de pé; volte à pré-condição.
+
+### Passo 2: Revogar o token do dispositivo (3 min)
+
+A revogação é feita pela rota de revogação de tokens do relay:
 
 ```bash
-curl -X POST http://localhost:9877/api/v1/relay/tokens/purge \
-  -H "Authorization: Bearer $ADMIN_TOKEN"
+curl -X DELETE http://127.0.0.1:3000/hermes/desktop/relay/tokens/revoke \
+-H "Authorization: Bearer SEU_TOKEN" \
+-H "Content-Type: application/json" \
+-d '{"token_id": "ID_DO_TOKEN"}'
 ```
 
-Resposta esperada: `{"purged_count": 3}`
+**Output esperado:** resposta 200 confirmando a revogação. Repita para cada token a revogar.
 
-### 3.4 Verificar Rate Limit Status
+**Se falhar:** id inexistente volta erro sem mudar nada — confira o id no Passo 1. 401/403 → mesma ação do Passo 1.
+
+### Passo 3: Conferir que o dispositivo não é mais aceito (2 min)
+
+Use o token revogado num pedido ao relay e confira que ele é recusado (o relay devolve erro de autorização em vez de atender).
+
+**Output esperado:** erro de autorização (não 200) para o token revogado.
+
+**Se falhar (o token revogado ainda é aceito):** reinicie o gateway para limpar estado em memória e repita o Passo 2. Se persistir, anote o caso e siga para § Rollback não é o caminho — registre o problema no livro de evidências do gateway (`GET /evidence/stats` confirma que o registro funciona) e revise `relay_api.rs` antes de nova tentativa.
+
+### Passo 4: Reparear o dispositivo legítimo, se for o caso (5 min)
+
+Se o aparelho é bom e só o token velho foi revogado, pareie de novo:
 
 ```bash
-curl http://localhost:9877/api/v1/relay/rate-limits \
-  -H "Authorization: Bearer $ADMIN_TOKEN" | jq '.[] | select(.blocked == true)'
+curl -X POST http://127.0.0.1:3000/hermes/desktop/relay/pair \
+-H "Authorization: Bearer SEU_TOKEN" \
+-H "Content-Type: application/json" \
+-d '{}'
 ```
 
-## 4. Validação
+Há também o pareamento por código (`POST /hermes/desktop/relay/pair-code`), que é o caminho preferido pelo app.
 
-Após revogação, confirmar que o token não é mais aceito:
+**Output esperado:** resposta de pareamento com o novo token (só uma vez; o valor não reaparece em listagens).
 
-```bash
-curl http://localhost:9877/api/v1/relay/status \
-  -H "Authorization: Bearer $REVOKED_TOKEN"
-# Esperado: 401 Unauthorized
-```
+**Se falhar:** confira que o controle do celular/acesso está ligado no desktop (Preferências) e que `ZYLOS_MAX_RELAY_SESSIONS` não está em 0.
+
+## 4. Validação Pós-Execução
+
+- [ ] `GET /hermes/desktop/relay/devices` mostra só os dispositivos que devem continuar
+- [ ] O token revogado é recusado (Passo 3)
+- [ ] O health segue bom: `curl http://127.0.0.1:3000/api/v1/health` → `{"status":"ok",...}`
+- [ ] Os logs do gateway nos minutos seguintes não mostram erro novo do relay
+- [ ] Se o gateway com login ligado: a auditoria registrou a ação — `curl http://127.0.0.1:3000/api/v1/auditoria` mostra o pedido de revogação
 
 ## 5. Rollback
 
-Se token foi revogado acidentalmente:
+Acione quando: você revogou o token do dispositivo errado e o aparelho parou de funcionar.
 
-1. Re-parear dispositivo: `POST /api/v1/relay/pair {"device_name": "..."}`
-2. Distribuir novo token ao usuário do dispositivo
-3. Logar incidente em `docs/incidents/` se revogação foi maliciosa
+1. Pareie o dispositivo de novo pelo Passo 4 (não dá para "desrevogar" um token: um token novo é gerado, e o velho continua morto — é de propósito).
+2. No app do aparelho, apague o pareamento antigo e refaça com o token/código novo.
+3. Valide: `GET /hermes/desktop/relay/devices` mostra o aparelho, e o app volta a falar com o relay.
 
-## 6. Segurança
+Não há comando de desfazer a revogação no código (não existe ainda). O rollback é sempre o reparo (novo pareamento).
 
-- Tokens revogados **não podem ser reutilizados** — novo pairing gera token diferente
-- Purge automático roda a cada 24h via background task
-- Rate limit por IP previne brute-force de tokens
+## 6. Quando NÃO Usar Este POP
 
-## 7. Cross-References
+- Problema geral do relay (sessões não conectam, sem envolvimento de token) → veja o diagnóstico do desktop, não este POP.
+- Revogar tokens de login do gateway (JWT / tokens pessoais) → use `POST /auth/logout` e `zylos tokens` (rotas `/tokens` e `/tokens/:id`), não as rotas do relay.
+- Desligar o acesso do celular por inteiro → é a opção "Permitir acesso do celular" no desktop, não uma revogação de token.
 
-- **Runbook:** `runbooks/zylos-desktop.md` §Relay Server
-- **Handoff:** `docs/handoffs/HANDOFF_FASE8.md` §2.8
-- **Código:** `crates/zylos-desktop/src/relay_server.rs` (apagado em 2026-11-29 no F19.A1, #59; o relay do gateway está em `apps/zylos-gateway/src/relay_api.rs` [VERIFICAR se cobre o mesmo token])
-- **POP relacionado:** `playbooks/pop-guardrail-rule-update.md`
+## 7. Segurança
+
+- Tokens revogados não voltam a valer; novo pareamento gera token diferente.
+- O relay atende só nesta máquina; o limite de sessões é `ZYLOS_MAX_RELAY_SESSIONS`.
+- O app pareado fala por TLS 1.3 com a impressão do certificado fixada (o certificado próprio é gerado pelo gateway na porta do celular — F29), sem depender de autoridade externa.
 
 ## 8. Histórico
 
-| Versão | Data | Autor | Mudança |
-|--------|------|-------|---------|
-| 1.0 | 2026-11-11 | Implementation Agent | Criação inicial |
+| Versão | Data | Mudança |
+|--------|------|---------|
+| 1.0 | 2026-11-11 | Criação (relay server do desktop, depois apagado) |
+| 2.0 | 2026-12-15 | Reescrita sobre o relay atual do gateway (`relay_api.rs`); rotas do relay server antigo removidas |

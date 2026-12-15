@@ -3,7 +3,7 @@
 **Versão:** 1.0.0
 **Data:** 2026-11-17
 **Plano Relacionado:** [IMPLEMENTATION_PLAN_FASE11_MEGA.md](../docs/IMPLEMENTATION_PLAN_FASE11_MEGA.md) §11.7 T11.7.4
-**Playbooks Relacionados:** [`pb-axiom-logging-setup.md`](./pb-axiom-logging-setup.md), [`pb-sentinel-rules-authoring.md`](./pb-sentinel-rules-authoring.md)
+**Playbooks Relacionados:** [`pb-axiom-logging-setup.md`](../arquivo/operacao/playbooks/pb-axiom-logging-setup.md), [`pb-sentinel-rules-authoring.md`](./pb-sentinel-rules-authoring.md)
 **Runbook Relacionado:** [`rb-sentinel-threshold-tuning.md`](../runbooks/rb-sentinel-threshold-tuning.md)
 **SOAR:** [`soar-sentinel-auto-remediation.md`](../docs/soar/soar-sentinel-auto-remediation.md)
 **Público:** SRE, DevOps, Dev Pleno

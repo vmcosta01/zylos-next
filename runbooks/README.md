@@ -1,8 +1,10 @@
-# 📚 Runbooks & Playbooks — Zylos-Next (Fases 0–7)
+# 📚 Runbooks — Zylos-Next
 
-**Última Atualização:** 2 de novembro de 2026
-**Cobertura:** Fase 0 → Fase 7 (completa)
+**Última Atualização:** 15 de dezembro de 2026
+**Cobertura:** Fase 0 → Fase 7, mais o Plano 100% (F14–F22, F27A)
 **Estrutura:** 3 níveis por runbook (Senior / Pleno / Júnior)
+
+O zylos-next é um sistema de agentes de IA em Rust, de uso pessoal de UMA pessoa que não programa. Ele roda no PC Windows dela: gateway local em `127.0.0.1:3000`, daemon, CLI `zylos`, cockpit web, desktop Tauri e app Android. Não existe equipe, plantão, Kubernetes, Helm, nuvem, staging ou produção separada. Os "níveis" dos runbooks são profundidade de leitura: quem não programa lê o **Nível Júnior** (passos com comandos exatos) e pode pedir ao próprio agente zylos para executar o procedimento.
 
 ---
 
@@ -12,8 +14,8 @@
 
 | Fase | Arquivo | Crate(s) | Testes | Status |
 |------|---------|----------|--------|--------|
-| **0** | [`runbooks/fase0-foundation.md`](./fase0-foundation.md) | Workspace Cargo, toolchain | ✅ | Completo |
-| **1** | [`runbooks/fase1-bot-system.md`](./fase1-bot-system.md) | `zylos-bot-system` | 21/21 ✅ | Completo |
+| **0** | [`runbooks/fase0-core-foundation.md`](fase0-core-foundation.md) | Workspace Cargo, toolchain | ✅ | Completo |
+| **1** | [`arquivo/operacao/runbooks/fase1-bot-system.md`](../arquivo/operacao/runbooks/fase1-bot-system.md) | `zylos-pensar` | 21/21 ✅ | Completo |
 | **2** | [`runbooks/fase2-memory-system.md`](./fase2-memory-system.md) | `zylos-memory-system` | 28/28 ✅ | Completo |
 | **3** | [`runbooks/fase3-live-comm.md`](./fase3-live-comm.md) | `zylos-live-comm`, `zylos-mobile` | 20/20 ✅ | Completo |
 | **3** | [`runbooks/fase3-verification-proof.md`](./fase3-verification-proof.md) | `zylos-verification` | 42/42 ✅ | Completo |
@@ -25,69 +27,56 @@
 
 | Sprint | Arquivo | Tópico | Status |
 |--------|---------|--------|--------|
-| 4.2.1 | [`runbooks/browser-headless-anti-detect.md`](./browser-headless-anti-detect.md) | Browser anti-detecção | 7/7 ✅ |
-| 4.2.2 | [`runbooks/webmcp-spec-compliance.md`](./webmcp-spec-compliance.md) | WebMCP spec compliance | 6/6 ✅ |
-| 4.2.3 | [`runbooks/parallel-search-mcp.md`](./parallel-search-mcp.md) | Parallel Search MCP | 8/8 ✅ |
+| 4.2.1 | [`arquivo/operacao/runbooks/browser-headless-anti-detect.md`](../arquivo/operacao/runbooks/browser-headless-anti-detect.md) | Navegador headless | 7/7 ✅ |
+| 4.2.2 | [`runbooks/webmcp-spec-compliance.md`](./webmcp-spec-compliance.md) | Conformidade WebMCP | 6/6 ✅ |
+| 4.2.3 | [`runbooks/parallel-search-mcp.md`](./parallel-search-mcp.md) | Parallel Search MCP (`zylos-search-mcp`) | 8/8 ✅ |
 
 ### Runbooks de Crate/App Individual
 
 | Componente | Arquivo | Tipo | Status |
 |------------|---------|------|--------|
-| `zylos-gateway` | [`runbooks/zylos-gateway.md`](./zylos-gateway.md) | App (API Gateway) | ✅ Novo |
-| `zylos-docker` | [`runbooks/zylos-docker.md`](./zylos-docker.md) | Crate (Sandbox Docker) | ✅ Novo |
-| `zylos-browser` | [`runbooks/zylos-browser.md`](./zylos-browser.md) | Crate (Browser Anti-Detect) | ✅ Novo |
-| `zylos-mobile` | [`runbooks/zylos-mobile.md`](./zylos-mobile.md) | Crate (Mobile MCP) | ✅ Novo |
-| `zylos-core` | [`runbooks/zylos-core.md`](./zylos-core.md) | Crate (Tipos Compartilhados) | ✅ Novo |
-| `zylos-vlm-ocr` | [`runbooks/zylos-vlm-ocr.md`](./zylos-vlm-ocr.md) | Crate (OCR Sidecar) | ✅ Novo |
-| `zylos-swarm-orchestrator` | [`runbooks/zylos-swarm-orchestrator.md`](./zylos-swarm-orchestrator.md) | Crate (Multi-Agent Orchestration) | ✅ Novo |
-| `zylos-goals` | [`runbooks/zylos-goals.md`](./zylos-goals.md) | Crate (OKR & Milestones) | ✅ Novo |
-| `zylos-personalities` | [`runbooks/zylos-personalities.md`](./zylos-personalities.md) | Crate (Agent Personalities) | ✅ Novo |
+| `zylos-gateway` | [`runbooks/zylos-gateway.md`](./zylos-gateway.md) | App (API gateway) | ✅ |
+| `zylos-docker` | [`arquivo/operacao/runbooks/zylos-docker.md`](../arquivo/operacao/runbooks/zylos-docker.md) | Crate (sandbox Docker) | ✅ |
+| `zylos-browser` | [`runbooks/zylos-browser.md`](./zylos-browser.md) | Crate (navegador via CDP/WebMCP) | ✅ |
+| `zylos-mobile` | [`runbooks/zylos-mobile.md`](./zylos-mobile.md) | Crate (Mobile MCP) | ✅ |
+| `zylos-core` | [`arquivo/operacao/runbooks/zylos-core.md`](../arquivo/operacao/runbooks/zylos-core.md) | Crate (tipos compartilhados) | ✅ |
+| `zylos-vlm-ocr` | [`runbooks/vlm-ocr-sidecar.md`](vlm-ocr-sidecar.md) | Crate (OCR sidecar) | ✅ |
+| `zylos-swarm-orchestrator` | [`runbooks/zylos-swarm-orchestrator.md`](./zylos-swarm-orchestrator.md) | Crate (orquestração multi-agente) | ✅ |
+| `zylos-goals` | [`runbooks/zylos-goals.md`](./zylos-goals.md) | Crate (OKR e milestones) | ✅ |
+| `zylos-personalities` | [`runbooks/zylos-personalities.md`](./zylos-personalities.md) | Crate (personalidades de agentes) | ✅ |
+| `zylos-egress` | [`runbooks/rb-zylos-egress.md`](./rb-zylos-egress.md) | Crate (verificador de egress) | ✅ |
 
 ### Runbooks do Plano 100% (F14–F22, desde 2026-11-29)
 
 | Fase | Arquivo | Componentes | POPs | Status |
 |------|---------|-------------|------|--------|
-| **F14** Governança no laço | [`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md) | `zylos-egress`, `zylos-agente`, livro (`livro.rs`), `zylos-cli evidencias`, `zylos-verificar` | [`pop-evidencias-verificacao-independente.md`](../playbooks/pop-evidencias-verificacao-independente.md) | ✅ (14.8 visual 🟡) |
-| **F15** Aprovação única | [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md) | `zylos-approval`, `/aprovacoes`, regras, prazo, lote, Sentinela | [`pop-approval-decide.md`](../playbooks/pop-approval-decide.md) (atualizado) | 🔵 (15.8 ⬜) |
-| **F17** Código sem Docker | [`rb-zylos-executores-codigo.md`](./rb-zylos-executores-codigo.md) | `zylos-sandbox` (WASM/Podman/WSL), `zylos-cli doutor` | [`pop-executor-wsl-preparar.md`](../playbooks/pop-executor-wsl-preparar.md) | ✅ (aceite no desktop pendente) |
+| **F14** Governança no laço | [`rb-zylos-governanca-agente.md`](./rb-zylos-governanca-agente.md) | `zylos-egress`, `zylos-agente`, livro (`livro.rs`), `zylos-cli evidencias` | [`pop-evidencias-verificacao-independente.md`](../playbooks/pop-evidencias-verificacao-independente.md) | ✅ (14.8 visual 🟡) |
+| **F15** Aprovação única | [`rb-zylos-aprovacao-unica.md`](./rb-zylos-aprovacao-unica.md) | `zylos-approval`, rotas `/aprovacoes`, regras, prazo, lote, Sentinela | [`pop-approval-decide.md`](../playbooks/pop-approval-decide.md) | 🔵 (15.8 ⬜) |
+| **F17** Código sem Docker | [`rb-zylos-executores-codigo.md`](./rb-zylos-executores-codigo.md) | `zylos-sandbox` (executores WASM/Podman/WSL), `zylos-cli doutor` | [`pop-executor-wsl-preparar.md`](../playbooks/pop-executor-wsl-preparar.md) | ✅ |
 | **F19** App desktop | [`rb-zylos-desktop-app.md`](./rb-zylos-desktop-app.md) | `apps/zylos-desktop` (Tauri v2), atualizador, logs, diagnóstico, cofre, `computador.*` | [`pop-desktop-atualizacao.md`](../playbooks/pop-desktop-atualizacao.md), [`pop-desktop-controle-computador-emergencia.md`](../playbooks/pop-desktop-controle-computador-emergencia.md) | 🔵 36/42 |
-| **F21** SOAR real | [`rb-zylos-soar.md`](./rb-zylos-soar.md) | `soar_api.rs` (incidentes, webhook HMAC, ações `soar.*`), `zylos-fluxos::expressao`, gatilho `incidente`, painel SOAR | [`pop-soar-ligar-origem.md`](../playbooks/pop-soar-ligar-origem.md) | 🔵 auditoria pendente |
-| **F22** Memória semântica | [`rb-zylos-memoria-semantica.md`](./rb-zylos-memoria-semantica.md) | `zylos-rag` (e5 + reordenador, sqlite-vec, busca híbrida) | [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md) | ✅ 88% top-5 |
-| **F27A** Servidor MCP | [`rb-zylos-servidor-mcp.md`](./rb-zylos-servidor-mcp.md) | `zylos-mcp-servidor`, `/api/v1/mcp` (`mcp_servidor_api.rs`, `oauth_mcp.rs`), `zylos-cli mcp`, `zylos-gateway --mcp-stdio` | [`pop-mcp-conectar-cliente.md`](../playbooks/pop-mcp-conectar-cliente.md) | 🟡 27.1–27.7 entregues |
+| **F21** SOAR real | [`rb-zylos-soar.md`](./rb-zylos-soar.md) | `soar_api.rs` (incidentes, webhook HMAC, ações `soar.*`), `zylos-fluxos::expressao`, gatilho `incidente` | [`pop-soar-ligar-origem.md`](../playbooks/pop-soar-ligar-origem.md) | 🔵 auditoria pendente |
+| **F22** Memória semântica | [`rb-zylos-memoria-semantica.md`](./rb-zylos-memoria-semantica.md) | `zylos-rag` (embeddings locais ou remotos, reordenador BM25, busca híbrida) | [`pop-memoria-trocar-modelo-reindexar.md`](../playbooks/pop-memoria-trocar-modelo-reindexar.md) | ✅ 88% top-5 |
+| **F27A** Servidor MCP | [`rb-zylos-servidor-mcp.md`](./rb-zylos-servidor-mcp.md) | `zylos-mcp-servidor`, rota `/mcp`, `zylos-cli mcp` | [`pop-mcp-conectar-cliente.md`](../playbooks/pop-mcp-conectar-cliente.md) | 🟡 27.1–27.7 entregues |
 
 Status de cada tarefa: [`docs/TRACKRECORD.md`](../docs/TRACKRECORD.md). Desenho: [`docs/PLANO-100.md`](../docs/PLANO-100.md).
-Marcados como desatualizados por estas fases (nota no topo): `zylos-desktop.md`, `zylos-desktop-fase8.md`, `desktop-installer-build.md` (F19.A1), `fase7b-task-durability.md`, `fase7c-external-patterns.md` (F15), `rb-zylos-approval.md` (aponta para o F15), `soar-incident-response.md` e `fase6-soar-orchestration.md` (F21).
+
+Marcados como desatualizados por fases mais novas (nota no topo do arquivo): `zylos-desktop.md`, `zylos-desktop-fase8.md`, `desktop-installer-build.md`, `fase7b-task-durability.md`, `fase7c-external-patterns.md`, `rb-zylos-approval.md` (aponta para o F15), `soar-incident-response.md` e `fase6-soar-orchestration.md` (F21).
 
 ### Runbooks Específicos de Task
 
 | Task | Arquivo | Tópico | Status |
 |------|---------|--------|--------|
-| VLM OCR | [`runbooks/vlm-ocr-sidecar.md`](./vlm-ocr-sidecar.md) | SVG parser + OCR engine | 17/17 ✅ |
+| VLM OCR | [`runbooks/vlm-ocr-sidecar.md`](./vlm-ocr-sidecar.md) | Parser SVG + motor OCR | 17/17 ✅ |
 
 ---
 
 ## 🎯 Como Usar Este Índice
 
-### Para Devs Seniores
-Comece pela seção "NÍVEL SENIOR" de cada runbook. Foco em:
-- Decisões arquiteturais e alternativas rejeitadas
-- Benchmarks e critérios de performance
-- Auditorias de segurança e isolamento
-- Contratos de API e invariants
+### Se você é a pessoa que usa o zylos (não programa)
+Comece pelo **Nível Júnior** de cada runbook. Lá cada passo diz o que fazer, o comando exato (na CLI `zylos` ou no `cargo`) e o que se espera ver. Pode também pedir ao próprio agente zylos: "siga o runbook X, nível júnior". Se um comando não existir, o runbook diz "não existe ainda" em vez de inventar.
 
-### Para Devs Plenos
-Comece pela seção "NÍVEL PLENO". Foco em:
-- Procedimentos de implementação e validação
-- Cenários de integração multi-crate
-- Checklists de testes e qualidade
-- Otimização de hot paths
-
-### Para Devs Júniores
-Comece pela seção "NÍVEL JÚNIOR". Foco em:
-- Execução passo-a-passo com comandos exatos
-- Glossário de termos técnicos
-- Regras claras de quando escalar
-- Exemplos executáveis sem modificação
+### Se você está mantendo o sistema (você ou o agente)
+O **Nível Pleno** traz comandos de build e teste (`cargo test -p <crate>`, `cargo xtask <tarefa>`), variáveis `ZYLOS_*` e checklists. O **Nível Senior** explica as decisões de arquitetura, alternativas rejeitadas e trade-offs — leia quando algo parecer estranho antes de mudar.
 
 ---
 
@@ -95,38 +84,39 @@ Comece pela seção "NÍVEL JÚNIOR". Foco em:
 
 ```
 Fase 0 (Foundation)
-    ↓
-Fase 1 (BOT_SYSTEM) ──────────────────────┐
-    ↓                                      │
-Fase 2 (MEMORY_SYSTEM) ←──────────────────┤
-    ↓                                      │
-Fase 3 (VERIFICATION_PROOF) ←─────────────┤
-    ↓                                      │
-Fase 4 (SANDBOX_ISOLATION) ←──────────────┘
+↓
+Fase 1 (zylos-pensar) ─────────────────────┐
+↓·····································│
+Fase 2 (zylos-memory-system) ←─────────────┤
+↓·····································│
+Fase 3 (zylos-verification) ←──────────────┤
+↓·····································│
+Fase 4 (zylos-sandbox) ←───────────────────┘
 ```
 
-**Regra:** Cada fase depende da anterior estar completa e auditada. Não pule fases.
+**Regra:** cada fase depende da anterior estar completa e auditada. Não pule fases.
 
 ---
 
 ## 📋 Convenções
 
 ### Estrutura de Cada Runbook
-Todo runbook segue exatamente esta estrutura:
+Todo runbook segue exatamente esta estrutura (skill `runbook-builder`):
 1. **Visão Geral** — contexto para todos os níveis
-2. **Nível Senior** — arquitetura, decisões, auditorias, benchmarks
-3. **Nível Pleno** — implementação, integração, checklists
-4. **Nível Júnior** — execução guiada, glossário, escalonamento
-5. **Referências Cruzadas** — links para Master Plan, auditorias, manifesto
+2. **Nível Senior** — arquitetura, decisões, benchmarks
+3. **Nível Pleno** — comandos de build/teste, variáveis de ambiente, checklists
+4. **Nível Júnior** — execução guiada passo a passo, glossário, quando pedir ajuda
+5. **Referências Cruzadas** — links para o plano, o playbook pai e o SOAR (quando houver)
 
 ### Nomenclatura
 - Runbooks de fase: `fase{N}-{nome-sistema}.md`
-- Runbooks de sprint: `{nome-tarefa}.md`
+- Runbooks de crate/app: `zylos-{crate}.md` ou `rb-zylos-{tema}.md`
+- Runbooks de task: `{nome-tarefa}.md`
 - Auditorias: `evals/audits/fase{N}-audit{-v2}.md`
 
 ### Status
 - ✅ Completo — runbook escrito e validado
-- ⏳ Pendente — runbook escrito mas auditoria/tests faltando
+- ⏳ Pendente — runbook escrito, mas auditoria ou testes faltando
 - ❌ Bloqueado — dependência externa não resolvida
 
 ---
@@ -137,62 +127,40 @@ Todo runbook segue exatamente esta estrutura:
 |---------|-------|
 | Runbooks de fase | 8 |
 | Runbooks de sprint | 3 |
-| Runbooks de crate/app | 6 |
+| Runbooks de crate/app | 10 |
+| Runbooks do plano 100% | 7 (F14–F22, F27A) |
 | Runbooks de task | 1 |
-| Runbooks do plano 100% (F14–F22) | 5 (2026-12-01) |
-| **Total de runbooks** | **18** |
-| Crates documentados | 12/12 |
-| Apps documentados | 1/4 (gateway; cli/daemon/cockpit cobertos por fase6) |
+| **Total de runbooks** | **29** |
+| Apps documentados | 4 (`zylos-gateway`, `zylos-cli`, `zylos-daemon`, `zylos-cockpit`, via runbooks próprios e de fase) |
 | Níveis de profundidade | 3 (Senior/Pleno/Júnior) |
-| Auditorias realizadas | 12 (Fase 0-6 completas) |
 | Total de testes cobertos | 280+ |
 
 ---
 
 ## 🔄 Manutenção
 
-Este índice deve ser atualizado sempre que:
-- Um novo runbook for criado
+Atualize este índice sempre que:
+- Um novo runbook for criado (na mesma sessão, pela skill `runbook-builder`)
 - Uma fase for concluída ou revisada
-- Métricas de testes mudarem significativamente
-- Novos sprints forem adicionados
-- Novos crates/apps forem criados
+- Os números de testes mudarem
 
-**Responsável:** Tech Lead (Senior) ou qualquer dev que crie/modifique um runbook.
+Depois de editar, rode `cargo xtask indice` (recarrega o índice de documentos) e `cargo xtask links` (confere os links relativos; também roda em `cargo test -p xtask`). O documento novo entra em `docs/INDICE.md`.
 
 ---
 
-## 🔗 Playbooks Estratégicos Relacionados
+## 🔗 Playbooks e POPs Relacionados
 
-Runbooks são guias operacionais ("como fazer"). Para decisões estratégicas ("o quê", "quando", "quem"), consulte os playbooks:
-
-| Domínio | Playbook | Quando Consultar |
-|---------|----------|------------------|
-| Resposta a Incidentes | [`playbooks/incident-response.md`](../playbooks/incident-response.md) | Antes de executar runbooks de troubleshooting em produção |
-| Deploy e Release | [`playbooks/deploy-release.md`](../playbooks/deploy-release.md) | Antes de qualquer deploy ou rollback |
-| Onboarding | [`playbooks/onboarding-devs.md`](../playbooks/onboarding-devs.md) | Ao iniciar no projeto ou mentorar novos devs |
-| Auditoria Adversarial | [`playbooks/adversarial-audit.md`](../playbooks/adversarial-audit.md) | Antes de submeter artefatos críticos para aprovação |
-| Governança Geral | [`PLAYBOOK.md`](../PLAYBOOK.md) | Para entender valores, RACI e gates de fase |
-| Desktop Installer Build | [`desktop-installer-build.md`](desktop-installer-build.md) | Build e distribuição de instaladores cross-platform (NSIS/WiX/DMG/AppImage/deb/rpm) |
-| Finance CSV Skill | [`finance-csv-skill.md`](finance-csv-skill.md) | Operação da skill de importação e categorização de extratos financeiros BR |
-| Web Research Adapters | [`web-research-adapters.md`](web-research-adapters.md) | Configuração e troubleshooting dos adapters Parallel/Exa/Firecrawl |
-| Helm Hardened Deployment | [`helm-hardened-deployment.md`](helm-hardened-deployment.md) | Deploy do chart Helm com HPA custom, PDB, NetworkPolicy e ServiceMonitor |
-| Sentinel AIOps | [`sentinel-aiops.md`](sentinel-aiops.md) | Detecção de anomalias, thresholds e recalibração do módulo AIOps |
-| Cerebelo Orchestration | [`cerebelo-orchestration.md`](cerebelo-orchestration.md) | Debug de DAGs, checkpoints e recovery de workflows multi-agente |
-| Proof Verification | [`proof-verification.md`](proof-verification.md) | Verificação de integridade de evidências e certificados de conformidade |
-| Resolver Conflicts | [`resolver-conflicts.md`](resolver-conflicts.md) | Resolução de conflitos multi-agente via majority vote/adversarial/HITL |
-| Evidence Ledger | [`evidence-ledger.md`](evidence-ledger.md) | Consulta, exportação e verificação do registro imutável de evidências |
-
-**Regra:** Todo runbook de troubleshooting deve referenciar o playbook de incident-response. Todo runbook de deploy deve referenciar o playbook de deploy-release.
+Runbooks são guias operacionais ("como fazer"). As decisões ficam nos playbooks e os procedimentos padronizados nos POPs de `playbooks/`. Os POPs citados nas tabelas acima são os vínculos atuais. Todo runbook de troubleshooting deve apontar o playbook pai correspondente, e todo runbook de crate deve apontar seu POP, quando existir.
 
 ---
 
-## ⚠️ Gaps Conhecidos (Fase 7)
+## ⚠️ Gaps Conhecidos
 
-Todos os componentes listados anteriormente como stub foram implementados e testados:
+Componentes antes listados como stub estão implementados e testados:
 
-- ✅ `zylos-swarm-orchestrator` — Implementado com task decomposition, dependency DAG, agent scheduling, 10 testes passando
-- ✅ `zylos-goals` — Implementado com OKR model, milestones, cron watchers, audit log, 20 testes passando
-- ✅ `zylos-personalities` — Implementado com division taxonomy, communication styles, behavioral traits, 20 testes passando
+- ✅ `zylos-swarm-orchestrator` — decomposição de tarefas, DAG de dependências, agendamento
+- ✅ `zylos-goals` — modelo OKR, milestones, watchers cron, log de auditoria
+- ✅ `zylos-personalities` — taxonomia de divisões, estilos de comunicação, traços
+- ✅ `zylos-search-mcp` — fan-out paralelo, merge por score, dedupe por URL; provedores reais em `reais.rs` (SearXNG padrão em `http://127.0.0.1:8888`, configurado por `ZYLOS_BUSCA_PROVEDORES` e `ZYLOS_SEARXNG_URL`)
 
-**Status:** Zero gaps restantes. Workspace pronto para validação E2E e tag v1.0.0.
+Crates da workspace sem runbook dedicado ainda: `zylos-a2a`, `zylos-acp`, `zylos-assimilator`, `zylos-evolucao`, `zylos-grafo`, `zylos-rag` (coberto por `rb-zylos-memoria-semantica.md`), `zylos-vault`, `zylos-audit-log`, `zylos-evidence-ledger`, entre outros. A cobertura completa está na seção de índice de `crates/zylos-documentos` (`cargo xtask indice`).

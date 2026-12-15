@@ -67,7 +67,7 @@ let decisao = aggregate_votes(&votos_filtrados);
 
 ## Runbook SOAR
 
-[`cortex-patterns.runbook.yaml`](../../docs/soar/runbooks/cortex-patterns.runbook.yaml)
+[`cortex-patterns.runbook.yaml`](../../arquivo/operacao/docs/soar/runbooks/cortex-patterns.runbook.yaml)
 
 ## Dependências
 

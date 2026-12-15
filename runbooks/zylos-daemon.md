@@ -1,145 +1,133 @@
-# Runbook: Zylos Daemon — Diagnóstico e Recuperação
+# Runbook: zylos-daemon — Supervisor do Gateway
 
-**Versão:** 1.0
-**Data:** 2026-11-05
-**Autor:** Hermes Agent
-**Gatilho:** Daemon não inicia, crash recorrente, alta utilização de recursos, ou agentes órfãos
-**Público-alvo:** SRE / DevOps / Platform Engineer
-**Pré-requisitos:** Acesso ao host, systemd/supervisor, logs do daemon
+**Data:** 2026-12-15
+**Gatilho:** o gateway não sobe, cai repetidamente, ou o serviço do daemon não inicia/para.
+**Público:** você (a pessoa dona do sistema) e o próprio agente zylos, que executa estes passos. Não há equipe, plantão ou infraestrutura externa: tudo roda no seu PC (Windows), com o gateway local em `127.0.0.1:3000` e o servidor de estado do daemon em `127.0.0.1:9090`.
 
 ---
 
-## 1. Arquitetura
+## 1. Visão Geral
 
-O daemon é o processo background responsável por:
-- Gerenciar ciclo de vida dos agentes locais
-- Manter conexão persistente com o gateway (WebSocket/gRPC)
-- Executar heartbeat e health checks
-- Bufferizar tarefas quando gateway está offline
-- Coletar métricas e telemetry
+O `zylos-daemon` é o serviço do sistema que mantém o `zylos-gateway` vivo. Ele **não reimplementa** o gateway: apenas o supervisiona — sobe o binário, vigia `GET /api/v1/health` em intervalo, reinicia em caso de queda, limita reinícios por janela de tempo e pede encerramento limpo (`POST /api/v1/sistema/encerrar`) quando o próprio daemon é parado.
 
-## 2. Verificação de Saúde
+**Componentes** (caminhos reais no repositório):
 
-```bash
-# Status do serviço
-systemctl status zylos-daemon
+| Caminho | Papel |
+|---|---|
+| `apps/zylos-daemon/src/main.rs` | CLI (clap), servidor de estado em `/estado`, modos de execução |
+| `apps/zylos-daemon/src/supervisor.rs` | Laço sobe/vigia/reinicia/atualiza (F20.1, F20.6); grava `~/.zylos/gateway.json` |
+| `apps/zylos-daemon/src/servico.rs` | Serviço no Linux (systemd user) e macOS (LaunchAgent) |
+| `apps/zylos-daemon/src/servico_windows.rs` | Serviço do Windows (SCM), o caso deste PC |
+| `apps/zylos-daemon/src/processo.rs` | Encerramento seguro: só mata processo identificado como zylos |
+| `apps/zylos-daemon/src/local_guard.rs` | Trava "só desta máquina" do servidor de estado |
+| `apps/zylos-daemon/Cargo.toml` | Dependências do binário |
 
-# PID e uptime
-pgrep -a zylos-daemon
+Pontos de integração: o daemon lê `ZYLOS_GATEWAY_BIN` e `ZYLOS_DADOS`, grava o anúncio em `~/.zylos/gateway.json` (lido pela CLI e pelo app desktop) e expõe `GET http://127.0.0.1:9090/estado` para o subcomando `zylos-daemon estado`.
 
-# Health endpoint local
-curl -s http://localhost:9090/health | jq .
+---
 
-# Métricas
-curl -s http://localhost:9090/metrics | head -20
-```
+## 2. Nível Sênior
 
-## 3. Troubleshooting
+**Decisões de arquitetura e por quê:**
 
-### 3.1 Daemon não inicia
-```bash
-# Logs completos
-journalctl -u zylos-daemon --no-pager -n 100
+- **Supervisor simples, não orquestrador.** O daemon é um processo único que supervisiona um único filho. Alternativa descartada: gerenciador de vários serviços — o gateway já tem tudo dentro de si; separar mais só adicionaria pontos de falha.
+- **Espera exponencial entre reinícios:** 1, 2, 4, 8, 16 e depois 30 s (último valor se repete). Mais de **5 quedas em 10 minutos** (janela deslizante) e o supervisor desiste, ficando na situação `Falhou` com a frase do motivo no log. Isso evita laço infinito de crash.
+- **Queda = processo saiu OU o health falhou 3 vezes seguidas.** Health com falha isolada não conta como queda — só a sequência.
+- **Atualização coordenada (F20.6):** um binário novo colocado em `<dados>/atualizacao/` é detectado pela vigia; o supervisor pede backup (F18.4), encerra limpo, guarda o atual como `.anterior`, troca e sobe. Se o novo não subir, o anterior volta sozinho (rollback automático).
+- **Segurança do servidor de estado:** escuta só em `127.0.0.1` e aplica a trava `so_desta_maquina` (recusa `Origin` de fora e `Host` estranho — proteção contra DNS rebinding e páginas maliciosas do navegador). Sem CORS de propósito. Limites conhecidos: não protege contra clientes que não sejam navegador forjando `Host`, e cabeçalhos duplicados passam — mesmas lacunas do gateway, medidas na auditoria de 2026-11-25.
+- **Encerramento seguro de processos:** `processo.rs` identifica o dono do PID comparando o executável com os nomes esperados; nunca envia sinal a PID 0, PID 1 ou ao próprio processo, e recusa se não conseguir ler o executável. Evita matar processo alheio quando o sistema reaproveita um PID.
+- **Trade-off da porta de estado:** se `9090` está ocupada, o servidor de estado apenas avisa e segue sem ele — o supervisor é o que importa. Consequência: `zylos-daemon estado` mostra só o estado do serviço, sem o do supervisor.
 
-# Verificar porta em uso
-ss -tlnp | grep 9090
+---
 
-# Verificar permissões
-ls -la /var/lib/zylos/
-ls -la /var/log/zylos/
+## 3. Nível Pleno
 
-# Testar config
-zylos-daemon --config /etc/zylos/daemon.yaml --dry-run
-```
+### Modos de execução
 
-### 3.2 Crash recorrente (restart loop)
-```bash
-# Contar restarts nas últimas 2h
-journalctl -u zylos-daemon --since "2 hours ago" | grep -c "Started"
+| Comando | O que faz |
+|---|---|
+| `zylos-daemon rodar` (ou nenhum argumento) | Primeiro plano; Ctrl+C/SIGTERM param |
+| `zylos-daemon servico-windows` | Modo oculto, invocado pelo SCM do Windows (escondido no `--help`) |
+| `zylos-daemon instalar` | Instala como serviço do sistema |
+| `zylos-daemon remover` | Remove o serviço |
+| `zylos-daemon iniciar` / `zylos-daemon parar` | Liga e desliga o serviço |
+| `zylos-daemon estado` | Mostra o estado do serviço e, se o daemon está de pé, o do supervisor; aceita `--json` |
 
-# Core dump analysis
-coredumpctl list zylos-daemon
-coredumpctl dump zylos-daemon | gdb /usr/bin/zylos-daemon
+### Variáveis de ambiente relevantes
 
-# Memory leak check
-valgrind --leak-check=full zylos-daemon --foreground
-```
+| Variável | Papel |
+|---|---|
+| `ZYLOS_DADOS` | Pasta de dados (padrão `~/.zylos`); é o cwd do gateway |
+| `ZYLOS_DAEMON_CONFIG` | Caminho do TOML (padrão `<dados>/daemon.toml`) |
+| `ZYLOS_GATEWAY_BIN` | Caminho do binário do gateway (senão, o do lado do executável do daemon) |
 
-### 3.3 Alta utilização de CPU/Memória
-```bash
-# Top processos
-top -p $(pgrep zylos-daemon)
+Precedência do binário do gateway: argumento de config > `ZYLOS_GATEWAY_BIN` > ao lado do `.exe` do daemon. Precedência do TOML: argumento > `ZYLOS_DAEMON_CONFIG` > `<dados>/daemon.toml`.
 
-# Profile heap
-curl -s http://localhost:9090/debug/pprof/heap > heap.prof
-go tool pprof heap.prof
+### Checklist operacional
 
-# Verificar agentes órfãos
-zylos-daemon inspect --orphans
+- [ ] Serviço instalado: `zylos-daemon estado` mostra o serviço `zylos` em execução.
+- [ ] Anúncio existe: `~/.zylos/gateway.json` com porta, pid e versão.
+- [ ] Gateway responde: `curl http://127.0.0.1:3000/api/v1/health` devolve `ok`.
+- [ ] Estado do supervisor: `curl http://127.0.0.1:9090/estado` devolve o estado do supervisor e a versão do daemon.
+- [ ] Pasta de atualização vazia quando não há atualização pendente: `<dados>/atualizacao/`.
 
-# Limpar cache
-zylos-daemon cache prune --older-than 24h
-```
+### Problemas comuns
 
-### 3.4 Gateway desconectado
-```bash
-# Status da conexão
-zylos-daemon connection status
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| `estado` mostra serviço parado | Serviço não instalado ou SCM recusou iniciar | Rodar terminal como administrador e `zylos-daemon iniciar`; erro 1069 = falta do direito "logon como serviço" (o instalador concede via LSA) |
+| Supervisor em `Falhou` | Mais de 5 quedas em 10 minutos | Ver o log do daemon (duplicado para stderr e arquivo em `<dados>`); corrigir a causa da queda do gateway antes de reiniciar o serviço |
+| `zylos-daemon estado` sem o estado do supervisor | Porta 9090 ocupada por outro processo | Identificar o ocupante; o daemon continua supervisionando, só o endpoint falhou |
+| Gateway não sobe | Binário não encontrado em `ZYLOS_GATEWAY_BIN` nem ao lado do daemon | Conferir o caminho no `daemon.toml` |
+| Gateway sobe mas health não responde no prazo | Gateway lento ou travado na inicialização | Aumentar o prazo de health no `daemon.toml` |
 
-# Forçar reconexão
-zylos-daemon connection reconnect
+---
 
-# Verificar DNS/TLS
-dig gateway.example.com
-openssl s_client -connect gateway.example.com:443 </dev/null
+## 4. Nível Júnior — Passo a passo
 
-# Modo offline (buffer local)
-zylos-daemon mode offline
-zylos-daemon queue flush  # quando gateway voltar
-```
+Cada passo diz o que fazer, o comando e o que se espera ver.
 
-### 3.5 Agentes órfãos
-```bash
-# Listar órfãos
-zylos-daemon agents --orphaned
+**Passo 1 — Verificar se o daemon está de pé.**
+Entrada: nada. Comando: `zylos-daemon estado`. Saída esperada: o estado do serviço (ex.: `Em execução`) e, se o servidor de estado respondeu, também o estado do supervisor (ex.: `Rodando`) e a versão. Com `--json`, um objeto com `servico`, `supervisor` e `gateway_json`.
 
-# Adotar órfãos
-zylos-daemon agents adopt --all
+**Passo 2 — Verificar o gateway diretamente.**
+Entrada: gateway instalado. Comando: `curl http://127.0.0.1:3000/api/v1/health`. Saída esperada: `ok` (HTTP 200).
 
-# Terminar órfãos
-zylos-daemon agents kill --orphaned --force
-```
+**Passo 3 — Verificar o anúncio do gateway.**
+Entrada: nada. Comando: abrir `~/.zylos/gateway.json`. Saída esperada: JSON com porta, pid e versão. O arquivo só aparece depois que o gateway respondeu ao health.
 
-## 4. Manutenção
+**Passo 4 — Serviço não está instalado? Instalar.**
+Entrada: terminal aberto **como administrador**. Comando: `zylos-daemon instalar` (a senha da conta pode ser lida da entrada padrão; pode-se informar uma conta específica, ex.: `.\maria`). Saída esperada: mensagem de instalação ok; conferir com `zylos-daemon estado`.
 
-### Rotação de logs
-```bash
-# Manual
-logrotate -f /etc/logrotate.d/zylos-daemon
+**Gate de decisão:** só continue para os passos de recuperação se o Passo 1 mostra o serviço parado OU o supervisor em `Falhou`. Se está tudo rodando, o problema está no gateway (ver `runbooks/zylos-gateway.md`, se existir — não existe ainda nos fatos deste repositório).
 
-# Verificar tamanho
-du -sh /var/log/zylos/*
-```
+**Passo 5 — Reiniciar o serviço depois de corrigir a causa.**
+Entrada: terminal como administrador. Comandos: `zylos-daemon parar` e depois `zylos-daemon iniciar`. Saída esperada: mensagens de parada e início; `zylos-daemon estado` volta a mostrar em execução.
 
-### Update sem downtime
-```bash
-# Graceful reload
-systemctl reload zylos-daemon
+**Passo 6 — Gateway caiu e o supervisor está em `Falhou`.**
+O supervisor desistiu por excesso de quedas (5 em 10 minutos). Corrija a causa (log do daemon, duplicado para stderr e para arquivo na pasta de dados; o daemon repassa cada linha do stdout/stderr do gateway). Depois rode o Passo 5. Saída esperada: o supervisor sobe o gateway de novo, com as esperas 1, 2, 4, 8, 16, 30 s entre tentativas, e volta a `Rodando` quando o health responde.
 
-# Ou hot-swap binary
-zylos-daemon upgrade --channel stable
-```
+**Passo 7 — Atualização do gateway.**
+Entrada: binário novo. Comando: copiar o novo binário para a pasta `<dados>/atualizacao/`. Saída esperada: na próxima rodada da vigia, o supervisor faz backup (F18.4), encerra limpo, guarda o binário atual como `.anterior`, troca e sobe. Se o novo não subir, o anterior volta sozinho — sem ação sua.
 
-## 5. Validação Final
+**Passo 8 — Remover o serviço (só se não quer mais o daemon).**
+Entrada: terminal como administrador. Comando: `zylos-daemon remover`. Saída esperada: o serviço é parado e removido.
 
-- [ ] `systemctl status zylos-daemon` → active (running)
-- [ ] Health endpoint retorna 200
-- [ ] Conexão com gateway estabelecida
-- [ ] Zero agentes órfãos
-- [ ] Métricas sendo exportadas
+**Escalonamento:** não existe ticket, plantão nem equipe. Se os passos acima não resolverem, a fonte de verdade são os documentos do próprio sistema: rode pela CLI `zylos` os subcomandos `Instrucoes` e `Diagnostico`, e consulte `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`.
 
-## 6. Referências
+**Validação final:**
+- [ ] `zylos-daemon estado` → serviço em execução e supervisor `Rodando`.
+- [ ] `curl http://127.0.0.1:3000/api/v1/health` → `ok`.
+- [ ] `~/.zylos/gateway.json` existe e o pid responde.
 
-- Playbook: `playbooks/incident-response.md` (para SEV-1/SEV-2)
-- SOAR: `docs/soar/runbooks/zylos-daemon.runbook.yaml`
-- Monitoring: `runbooks/monitoring-observability.md`
+---
+
+## 5. Referências Cruzadas
+
+- Código: `apps/zylos-daemon/src/main.rs`, `apps/zylos-daemon/src/supervisor.rs`, `apps/zylos-daemon/src/servico_windows.rs`, `apps/zylos-daemon/src/servico.rs`, `apps/zylos-daemon/src/processo.rs`, `apps/zylos-daemon/src/local_guard.rs`.
+- Gateway supervisionado: `apps/zylos-gateway/src/main.rs` (rota `/api/v1/health` e `POST /api/v1/sistema/encerrar`).
+- Backup usado na atualização (F18.4): módulo `apps/zylos-gateway/src/backup.rs` (comandos `zylos-gateway dados backup` e `zylos-gateway dados restaurar`).
+- Runbook irmão do gateway (`runbooks/zylos-gateway.md`): não existe ainda; quando criado, ligar nos dois sentidos.
+- Playbook pai (`playbooks/pop-*.md`) e workflow SOAR correspondente: não existe ainda; quando criados, ligar nos dois sentidos.
+- Arquivo de máquina executável `runbooks/zylos-daemon.runbook.yaml`: não existe ainda; quando criado, seguir o formato de `crates/zylos-documentos/src/runbook.rs`.
+- Índice: atualizar `runbooks/README.md` e `docs/INDICE.md` (`cargo xtask indice`; conferir links com `cargo xtask links`).

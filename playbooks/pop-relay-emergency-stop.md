@@ -1,148 +1,128 @@
-# POP-012: Parada Emergencial do WebRTC Relay
+# POP — Parada Emergencial do Relay de Tela (Computer View)
 
-**Version:** 1.0.0
-**Playbook:** [pb-webrtc-setup.md](./pb-webrtc-setup.md)
-**Last Updated:** 2026-11-12
-**Related SOAR:** [soar-relay-latency-alert.md](../docs/soar/soar-relay-latency-alert.md)
+**Versão:** 2.0
+**Data:** 2026-12-15
+**Playbook Relacionado:** `playbooks/pop-computer-view.md` (não existe ainda — quando for criado, atualize este link)
+**Runbook Relacionado:** `runbooks/computer-view.md` (não existe ainda — quando for criado, atualize este link)
+**Público:** a dona do zylos (uma pessoa, no PC Windows dela) e o próprio agente zylos executando o procedimento
+**Tempo Estimado:** 5-10 minutos
 
-## Purpose
+## Objetivo
 
-Procedimento operacional para interromper imediatamente o relay de tela quando comportamento anômalo é detectado — seja por latência excessiva, conteúdo sensível exposto, controle remoto não autorizado, ou instabilidade do gateway. Este POP cobre desconexão forçada de sessões WebSocket, desativação temporária do endpoint e cleanup de estado.
+Interromper imediatamente o relay de visualização remota da tela (WebSocket `/ws/computer-view/:session_id`, crate `crates/zylos-computer-view`) quando algo der errado — latência alta, conteúdo sensível aparecendo, entrada remota indesejada ou o relay travado.
 
-## Trigger
+## Como o relay funciona hoje (o que o código faz)
 
-- Latência sustentada > 2s (alerta SOAR soar-relay-latency-alert)
-- Conteúdo sensível visível no stream de tela (PII, credenciais)
-- Controle remoto sendo exercido por usuário não autorizado
-- Gateway com consumo de memória/CPU anômalo causado pelo relay
-- Usuário reporta que relay está travado ou exibindo artefatos corrompidos
-- Alerta de segurança indicando possível session hijacking via WebSocket
+- O cockpit (web ou app do celular) conecta no WebSocket `GET /ws/computer-view/:session_id` do gateway em `127.0.0.1:3000`.
+- O estado das sessões vive dentro do processo do `zylos-gateway`. **Não existe ainda** uma rota REST para encerrar uma única sessão (por exemplo, um `DELETE /api/v1/computer-view/sessions/:id` não está na lista de rotas do gateway). A única forma de matar todas as sessões de relay de uma vez é reiniciar o gateway: o estado é só em memória e some com o processo.
+- O daemon (`apps/zylos-daemon`) mantém o gateway vivo: se o processo cai, ele sobe de novo. Por isso, para parar de verdade, use o encerramento limpo pelo daemon, não mate o processo à mão.
 
-## Steps
+## Pré-Condições
 
-### 1. Desconectar sessão específica imediatamente
+Antes de começar, confira:
 
-```bash
-# Encerrar sessão via REST API (fecha WebSocket associado)
-curl -X DELETE "http://localhost:3000/api/v1/computer-view/sessions/{session_id}"
-# Esperado: 204 No Content
-```
+- [ ] O gateway está rodando: `curl http://127.0.0.1:3000/api/v1/health` — espere `ok`.
+- [ ] Você tem acesso ao PC onde o zylos roda (o cockpit web aberto ajuda a ver o painel depois).
+- [ ] Você sabe o motivo da parada (latência, conteúdo sensível, controle não autorizado ou travamento) — anote para o registro do fim do procedimento.
+- [ ] Não há execução do agente esperando sua aprovação que você queira decidir antes de reiniciar (o reinício derruba as sessões abertas do cockpit, mas as aprovações ficam gravadas no banco).
 
-O `WebRtcRelayState::cleanup_session` remove o canal broadcast automaticamente quando a sessão REST é terminada.
+Se o gateway não responde ao health check, pule direto para o Passo 2.
 
-### 2. Se endpoint WebSocket não responde
+## Procedimento
 
-Forçar restart do gateway:
+### Passo 1: Fechar a aba/conexão do lado do cockpit (30 segundos)
 
-```bash
-# Identificar PID do gateway
-pgrep -f zylos-gateway
+No cockpit (navegador ou celular), saia do painel de visualização remota (painel de relay do computador) e feche a aba ou desconecte. Isso encerra o WebSocket daquele visor.
 
-# Graceful shutdown via SIGTERM
-kill -TERM $(pgrep -f zylos-gateway)
+**Comando:** nenhum (operação na tela).
+**Output esperado:** o painel mostra estado "desconectado"; a captura de tela para de atualizar.
+**Se falhar:** vá para o Passo 2 (reiniciar o gateway encerra todas as sessões).
 
-# Aguardar shutdown timeout (configurado em config.toml)
-sleep 5
+### Passo 2: Encerrar o gateway de forma limpa (1-2 minutos)
 
-# Verificar que processo parou
-! pgrep -f zylos-gateway && echo "stopped" || echo "still running"
-
-# Se ainda rodando, SIGKILL
-pkill -9 -f zylos-gateway || true
-```
-
-### 3. Desativar relay temporariamente sem restart
-
-Se o problema é isolado ao relay mas o gateway precisa continuar servindo outras APIs:
+Pela CLI do zylos, peça o encerramento limpo (o gateway publica `POST /api/v1/sistema/encerrar` e o daemon reinicia quando você quiser):
 
 ```bash
-# Editar lib.rs e comentar a linha .merge(webrtc_relay)
-sed -i 's/\.merge(webrtc_relay)/\/\/ .merge(webrtc_relay) \/\/ DISABLED EMERGENCY/' \
- apps/zylos-gateway/src/lib.rs
-
-# Recompilar e reiniciar
-cargo run -p zylos-gateway
+curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar
 ```
 
-Alternativamente, usar feature flag se implementado:
-```bash
-ZYLOS_WEBRTC_RELAY_DISABLED=1 cargo run -p zylos-gateway
-```
+**Output esperado:** resposta de sucesso (2xx) e o processo `zylos-gateway` termina em alguns segundos.
+**Se falhar:** use o script de parada do repositório: `scripts/zylos-stop.sh` (Git Bash/WSL no Windows). Espere o processo sair.
 
-### 4. Limpar canais broadcast órfãos
-
-Se sessões WebSocket ficaram presas após crash:
+### Passo 3: Conferir que o relay parou (30 segundos)
 
 ```bash
-# O cleanup automático roda na desconexão, mas após crash pode haver leaks
-# Reiniciar gateway limpa todo o estado in-memory
-cargo run -p zylos-gateway
-
-# Verificar nos logs que canais foram recriados apenas sob demanda
-grep "WebRTC relay channel created" /var/log/zylos-gateway.log | tail -5
+curl http://127.0.0.1:3000/api/v1/health
 ```
 
-### 5. Notificar usuários afetados
+**Output esperado:** erro de conexão (o gateway está fora). Enquanto ele estiver fora, **nenhuma sessão de relay pode existir** — o estado era só memória.
+**Se falhar (gateway ainda de pé):** repita o Passo 2. Se mesmo assim não sair, o reinício forçado pelo daemon pode ser interrompido desligando o serviço do daemon no Windows (Gerenciador de Tarefas → encerrar o processo do `zylos-daemon`) antes de encerrar o gateway.
 
-Se o cockpit estava conectado à sessão interrompida:
+### Passo 4: Investigar o motivo antes de voltar (2-5 minutos)
+
+Antes de religar, veja o que causou a parada:
+
+- Se foi conteúdo sensível: verifique que o que estava na tela era o que você queria compartilhar com o relay (o relay mostra a tela inteira).
+- Se foi entrada remota indesejada: o injetor de mouse/teclado fica atrás da feature `input-injection` no `apps/zylos-gateway/Cargo.toml` e é desligado por padrão — confira que a compilação não a ligou.
+- Se foi latência ou travamento: anote o horário; se voltar a acontecer, registre um caso de regressão (crate `crates/zylos-regressao`).
+
+**Output esperado:** você consegue dizer em uma frase o motivo da parada (vai no registro do fim).
+**Se falhar:** anote "motivo desconhecido" e siga; não bloqueia a religada.
+
+### Passo 5: Religar o gateway (1-2 minutos)
 
 ```bash
-# Publicar evento no EventBus para notificar cockpit
-curl -X POST http://localhost:3000/api/v1/events \
- -H "Content-Type: application/json" \
- -d '{
- "type": "relay_emergency_stop",
- "session_id": "{session_id}",
- "reason": "latency_threshold_exceeded",
- "timestamp": "'$(date -u +%Y-%m-%dT%H:%M:%SZ)'"
- }'
+scripts/zylos-start.sh
 ```
 
-O cockpit exibirá banner de reconexão automática ou mensagem de erro.
+**Output esperado:** o daemon sobe o `zylos-gateway` e o `GET /api/v1/health` volta a responder `ok`.
+**Se falhar:** rode o binário direto (`cargo run -p zylos-gateway` ou o binário de `target/debug`) e observe o log no console; a variável `ZYLOS_DADOS` define a pasta de dados usada.
 
-### 6. Documentar incidente
+## Validação Pós-Execução
 
-Adicionar entrada no log de incidentes:
-
-```markdown
-### YYYY-MM-DD HH:MM UTC
-- **Incident:** Emergency stop do WebRTC relay
-- **Session:** {session_id}
-- **Trigger:** {latência/conteúdo_sensível/controle_não_autorizado/crash}
-- **Duration:** {tempo de indisponibilidade}
-- **Resolution:** {sessão encerrada/gateway reiniciado/relay desativado}
-- **Follow-up:** {investigar causa raiz/atualizar thresholds/corriger bug}
-```
-
-## Verification
-
-- Sessão WebSocket desconectada (client recebe Close frame ou connection reset)
-- Canal broadcast removido do `WebRtcRelayState` (log: "channel cleaned up")
-- Endpoint REST `/computer-view/sessions/{id}` retorna 404 após DELETE
-- Cockpit exibe estado "desconectado" no phone_relay_panel
-- Métricas de latência/FPS param de atualizar
+- [ ] `curl http://127.0.0.1:3000/api/v1/health` responde `ok`.
+- [ ] Nenhuma sessão de relay ativa: nenhuma tela está sendo transmitida (confira no PC e, se usava o celular, que o app parou de mostrar a tela).
+- [ ] O cockpit web carrega de novo sem erros de console.
+- [ ] O motivo da parada foi anotado (Passo 4 e registro abaixo).
+- [ ] Se a parada foi por conteúdo sensível exposto: decida se precisa de alguma mudança (fechar o relay, mudar o que fica na tela) antes de usar o relay de novo.
 
 ## Rollback
 
-Parada emergencial é reversível:
+A parada é reversível por desenho: religar o gateway volta ao estado normal.
 
-1. Recriar sessão via REST API se foi encerrada
-2. Reativar `.merge(webrtc_relay)` se foi comentado
-3. Reiniciar gateway se foi parado
-4. Usuário reconecta via cockpit clicando "Iniciar Relay" novamente
+1. Rode `scripts/zylos-start.sh` (ou suba o gateway como no Passo 5).
+2. Espere o `GET /api/v1/health` responder `ok`.
+3. Reabra o painel de visualização remota no cockpit para recriar a sessão (o WebSocket `/ws/computer-view/:session_id` é aceito de novo).
+4. Valide no cockpit que a transmissão volta e que a entrada remota (se usada) responde.
 
-## Escalation
+**Quando acionar o rollback:** sempre que a parada foi por engano ou o problema já foi resolvido (Passo 4). Não há mudança em disco a reverter — o estado do relay era só memória.
 
-| Situação | Escalar Para | Quando |
-|----------|-------------|--------|
-| Relay não para após DELETE da sessão | Dev team | Imediatamente — possível leak de recursos |
-| Gateway crash recursivo ao ativar relay | Platform team + SRE | Após 2º crash em <1h |
-| Conteúdo sensível foi exposto a cliente não autorizado | Security team | Imediatamente, severity critical |
-| Latência alta persiste após restart | Dev team | Investigar bottleneck de CPU/rede |
-| Múltiplas sessões afetadas simultaneamente | Tech lead | Possível ataque ou falha sistêmica |
+## Registro do incidente
 
-## References
+Anote no seu caderno de manutenção (não existe ainda um log de incidentes dedicado no repositório):
 
-- [pb-webrtc-setup.md](./pb-webrtc-setup.md) §Rollback Procedure
-- [soar-relay-latency-alert.md](../docs/soar/soar-relay-latency-alert.md) — detecção automática
-- [pop-computer-control-emergency.md](./pop-computer-control-emergency.md) — procedimento análogo para VNC
+```markdown
+### 2026-12-15 HH:MM
+- Incidente: parada emergencial do relay de tela
+- Motivo: (latência / conteúdo sensível / entrada não autorizada / travamento)
+- Duração: (tempo com o relay fora)
+- Resolução: (reinício do gateway / apenas fechou o visor)
+- Pendência: (investigar causa / ajustar uso)
+```
+
+## Quando NÃO Usar Este POP
+
+- O problema é de outro componente (navegador controlado pelo agente, sandbox, takeover de navegador) → veja a documentação de `crates/zylos-browser-takeover` e `crates/zylos-sandbox`; este POP cobre só o relay de tela de `crates/zylos-computer-view` e o WebSocket `/ws/computer-view/:session_id`.
+- Você quer apenas verificar a saúde do sistema, sem parar nada → use `GET /api/v1/health` e `GET /api/v1/health/detalhada`; não reinicie.
+- O gateway está fora e o daemon está tentando subir de novo sem parar → trate como problema do daemon (`apps/zylos-daemon`), não do relay; este POP não cobre.
+- Precisa encerrar UMA sessão específica sem derrubar o gateway → **não existe ainda** uma rota para isso; se for essencial, é uma melhoria a pedir ao zylos (nova rota no `computer_view_api`), não um procedimento.
+
+## Componentes
+
+- `apps/zylos-gateway/src/computer_view_api.rs` — rotas REST do computer view no gateway.
+- `apps/zylos-gateway/src/lib.rs` — rota do WebSocket `/ws/computer-view/:session_id` e montagem do roteador.
+- `crates/zylos-computer-view` — gerenciamento das sessões de visualização remota.
+- `apps/zylos-gateway/src/relay_api.rs` e `apps/zylos-gateway/src/remote_input.rs` — relay e entrada remota (feature `input-injection`, desligada por padrão).
+- `apps/zylos-cockpit/src/components/phone_relay_panel.rs` — painel do relay no cockpit.
+- `apps/zylos-daemon` — supervisor que mantém o gateway vivo e reinicia após queda.
+- `scripts/zylos-start.sh`, `scripts/zylos-stop.sh` — scripts de religar/parar do repositório.

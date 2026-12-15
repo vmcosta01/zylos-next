@@ -142,9 +142,9 @@ Adicionar ao pipeline `deploy-cicd.md` como gate pré-deploy:
 
 - **Schema:** `docs/soar/runbook-schema.yaml`
 - **Runbooks executáveis:** `docs/soar/runbooks/*.runbook.yaml`
-- **Gap Analysis:** `docs/GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md` §4.2
+- **Gap Analysis:** `arquivo/operacao/docs/GAPS_ANALYSIS_RUNBOOKS_PLAYBOOKS.md` §4.2
 - **SOAR Architecture:** `docs/soar/SOAR_ARCHITECTURE.md` §2.4 (Runbook Executor)
-- **Deploy CI/CD:** `docs/runbooks/deploy-cicd.md` §3.1 (staging deploy gate)
+- **Deploy CI/CD:** `runbooks/rb-zylos-ci-release.md` §3.1 (staging deploy gate)
 
 ---
 

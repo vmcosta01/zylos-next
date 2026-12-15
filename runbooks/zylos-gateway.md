@@ -1,136 +1,220 @@
-# Runbook — zylos-gateway (API Gateway Consolidada)
+# Runbook — zylos-gateway
 
-**Versão:** 1.0
-**Data:** 2 de novembro de 2026
-**Crate:** `apps/zylos-gateway`
-**Dependências:** `zylos-live-comm`, `zylos-skills`
-**Fase:** 6 (LIVE_COMMUNICATION) → 7 (END_TO_END_INTEGRATION)
-
----
+**Versão:** 2.1 · **Data:** 15 de dezembro de 2026 · **Código:** `apps/zylos-gateway`
 
 ## 1. Visão Geral
 
-O `zylos-gateway` é o ponto de entrada HTTP único do Zylos-Next. Consolida rotas de todos os crates em um servidor Axum com CORS, tracing estruturado e health checks hierárquicos.
+O `zylos-gateway` é o servidor único do zylos-next: um binário Rust (Axum) que reúne
+TODAS as rotas HTTP do sistema numa porta só, por padrão `127.0.0.1:3000` (configurável
+por `ZYLOS_LISTEN`). Ele é o processo que o `apps/zylos-daemon` mantém vivo, que o
+cockpit web (`apps/zylos-cockpit`) consulta, que a CLI (`apps/zylos-cli`) chama e que
+os apps de celular e desktop usam.
 
-**Rotas expostas:**
-- `GET /gateway/health` → health check do gateway
-- `GET /api/v1/health` → health check do cockpit
-- `GET /api/v1/events` → AG-UI SSE streaming
-- `GET /api/v1/skills` → lista de skills
-- `GET /api/v1/skills/:id` → detalhe de skill
-- `POST /api/v1/eval/run` → execução de eval flywheel
+O que ele concentra, por trás das rotas:
 
-**Porta padrão:** `0.0.0.0:3000` (override via env `ZYLOS_LISTEN`)
+- Execuções duráveis dos bots (`zylos-agente`, `zylos-pensar`), com SSE ao vivo
+(`zylos-live-comm`, protocolo AG-UI).
+- Caixa única de aprovações humanas (`zylos-approval`) e regras automáticas.
+- Skills (`zylos-skills`), ferramentas (`zylos-ferramentas`), fluxos visuais
+(`zylos-fluxos`), grafo de estado (`zylos-grafo`), empresas (`zylos-empresa`),
+evolução (`zylos-evolucao`), analytics (`zylos-analytics`), evidence ledger,
+cofre (`zylos-vault`), mods, sentinela (`zylos-sentinel`), A2A, MCP, canais.
 
----
+Este runbook é para UMA pessoa que não programa e para o próprio agente zylos, que
+executa os passos na máquina dela (PC Windows, gateway local). Não existe equipe,
+plantão, Kubernetes, staging em nuvem nem monitoração externa — tudo roda no PC.
 
-## 2. Nível Senior — Arquitetura e Decisões
+## 2. Nível Senior — Decisões e modelo de segurança
 
-### 2.1 Por que um gateway consolidado?
-- **Single entry point:** Cockpit, bots externos e Hermes bridge acessam um único host/port
-- **Middleware compartilhado:** CORS, tracing, rate limiting aplicados uma vez
-- **Deploy simplificado:** Um binário, um container, um health check
+**Um processo, uma porta.** Toda funcionalidade entra por rotas montadas no roteador
+do gateway. Não há serviços irmãos para o usuário cuidar; só o daemon cuida da vida
+do gateway.
 
-### 2.2 State management
-`AppState` é `Clone` + `Arc<RwLock<...>>` para compartilhamento seguro entre handlers async. SkillRegistry e EvalFlywheel usam `RwLock` porque leituras são frequentes e escritas raras.
+**Autenticação tem dois modos** (`apps/zylos-gateway/src/api_auth.rs`):
 
-### 2.3 Segurança
-- CORS permite qualquer origem (`Any`) — aceitável para dev/staging; em produção, restringir para domínios específicos
-- Tracing JSON estruturado para ingestão por Loki/Datadog
-- Sem auth no gateway — auth é responsabilidade do `zylos-live-comm` (JWT middleware)
+| Modo | Quando | O que vale |
+|---|---|---|
+| Local (padrão) | `ZYLOS_AUTH_SECRET` não configurada | Rotas comuns abertas; rotas de decisão humana só aceitam quem conecta pelo loopback (127.0.0.1). Fora do PC: 503. |
+| Login | `ZYLOS_AUTH_SECRET` com ≥ 32 bytes | Toda rota `/api/v1` exige `Authorization: Bearer <jwt>`; exceções só health e `/auth/login|refresh`. WebSocket/SSE aceitam `?access_token=`. |
 
-### 2.4 Benchmarks esperados
-- Health check: <1ms p99
-- Skills list (100 skills): <10ms p99
-- SSE connection setup: <5ms
+**Efeito prático:** com o gateway só ouvindo em 127.0.0.1, o modo local é seguro —
+é a pessoa sentada no PC decidindo pelo cockpit ou pela CLI. Para expor na rede é
+preciso configurar `ZYLOS_AUTH_SECRET` (e `ZYLOS_SEM_LOGIN_NA_REDE=1` só se souber o
+que faz: quem alcançar a porta vira dono da instalação).
 
----
+**Decisões têm autoria forçada.** Numa rota de decisão (aprovar/negar), o campo de
+autoria do corpo (`resolved_by` / `approver`) é sempre sobrescrito com a identidade
+do token; ninguém registra aprovação em nome de outra pessoa. Streams SSE reavaliam
+o token de tempos em tempos e terminam quando ele deixa de valer.
 
-## 3. Nível Pleno — Operação e Integração
+**Dados.** Cada área tem o seu banco SQLite com migrações versionadas
+(`crates/zylos-migracoes`, `PRAGMA user_version`), na pasta de dados (`ZYLOS_DADOS`
+ou `~/.zylos`): `ZYLOS_EXECUCOES_DB`, `ZYLOS_APPROVALS_DB`, `ZYLOS_ANALYTICS_DB`,
+`ZYLOS_EVIDENCIAS_DB`, entre outras listadas nos fatos.
 
-### 3.1 Build e execução
+| Trade-off | Escolha | Alternativa descartada |
+|---|---|---|
+| Simplicidade de operação | Um binário com todas as rotas | Microsserviços separados |
+| Privacidade | Tudo no PC, sem nuvem | Dashboard remoto |
+| Rastreabilidade | Evidence ledger + auditoria local | Nenhuma trilha |
+
+## 3. Nível Pleno — Operação
+
+### 3.1 Variáveis de ambiente principais
+
+| Variável | Padrão | Uso |
+|---|---|---|
+| `ZYLOS_LISTEN` | `127.0.0.1:3000` | Endereço de escuta |
+| `ZYLOS_DADOS` | `~/.zylos` | Pasta de dados |
+| `ZYLOS_AUTH_SECRET` | ausente | Com ≥ 32 bytes, liga login em `/api/v1` |
+| `ZYLOS_BOTS_DIR` | `<dados>/bots` | Onde ficam `bot.toml` + `ALMA.md` |
+| `ZYLOS_SKILLS_DIR` | `<dados>/skills` | Skills instaladas |
+| `ZYLOS_A2A_BOTS` | ausente | Bots expostos via A2A (vírgulas); sem ela, nada de A2A |
+| `ZYLOS_GATEWAY_URL` | — | URL usada por quem fala com o gateway |
+| `ZYLOS_SHUTDOWN_TIMEOUT_SECS` | — | Tempo de encerramento limpo |
+
+### 3.2 Build, teste e execução
+
 ```bash
-cd zylos-next
-cargo build -p zylos-gateway --release
-./target/release/zylos-gateway
-```
-
-### 3.2 Variáveis de ambiente
-| Variável | Default | Descrição |
-|----------|---------|-----------|
-| `ZYLOS_LISTEN` | `0.0.0.0:3000` | Endereço de escuta |
-| `RUST_LOG` | `info,tower_http=debug` | Filtro de tracing |
-
-### 3.3 Health checks
-```bash
-# Gateway health
-curl http://localhost:3000/gateway/health
-
-# Cockpit health (nested)
-curl http://localhost:3000/api/v1/health
-
-# Skills API
-curl http://localhost:3000/api/v1/skills
-
-# SSE stream
-curl -N -H "Accept: text/event-stream" http://localhost:3000/api/v1/events
-```
-
-### 3.4 Testes
-```bash
+cargo build -p zylos-gateway
 cargo test -p zylos-gateway
-# 5 testes: gateway_health, cockpit_health_nested, skills_endpoint, sse_endpoint, cors_headers
-```
-
-### 3.5 Checklist de deploy
-- [ ] `ZYLOS_LISTEN` configurado para porta não-conflitante
-- [ ] `RUST_LOG` ajustado para nível desejado
-- [ ] Health check respondendo 200
-- [ ] CORS headers presentes em respostas
-- [ ] SSE stream estabelecendo conexão
-
----
-
-## 4. Nível Júnior — Execução Guiada
-
-### 4.1 Verificar se compila
-```bash
-cd zylos-next
-cargo check -p zylos-gateway
-```
-**Esperado:** `Finished` sem erros.
-
-### 4.2 Rodar testes
-```bash
-cargo test -p zylos-gateway
-```
-**Esperado:** `test result: ok. 5 passed`.
-
-### 4.3 Iniciar servidor
-```bash
 cargo run -p zylos-gateway
 ```
-**Esperado:** Log `zylos-gateway listening on 0.0.0.0:3000`.
 
-### 4.4 Validar health check
-Abra outro terminal:
+As rotas são o contrato do gateway com o cockpit e a CLI; a biblioteca expõe
+`AppState` e `build_router` para os testes de integração.
+
+### 3.3 Rotas de operação mais usadas
+
+| Rota | Para quê |
+|---|---|
+| `GET /api/v1/health` | Saber se o gateway está de pé (também é o que o daemon vigia) |
+| `GET /health/detalhada` | Detalhe da saúde |
+| `GET /api/v1/contrato` | Listas que o cockpit lê (modos, níveis, limites) |
+| `GET /api/v1/aprovacoes` · `POST /api/v1/aprovacoes/:id/decidir` | Caixa de aprovações HITL |
+| `GET /api/v1/execucoes` · `GET /api/v1/execucoes/:id/eventos` | Execuções e eventos SSE |
+| `GET /api/v1/evidence/stats` · `GET /api/v1/evidence/verificar` | Conferir o livro de evidências |
+| `GET /api/v1/sentinel/stats` | Saúde da sentinela |
+| `POST /api/v1/sistema/encerrar` | Encerramento limpo |
+
+### 3.4 Checklist de operação diária
+
+- [ ] `GET /api/v1/health` responde 200.
+- [ ] Cockpit abre e o chat responde.
+- [ ] Sem aprovações pendentes esquecidas (`GET /api/v1/aprovacoes`).
+- [ ] Bancos na pasta de dados presentes (sem renomear/mover arquivos com o gateway ligado).
+- [ ] Se exposto na rede: `ZYLOS_AUTH_SECRET` configurada e token em uso.
+
+### 3.5 Problemas comuns
+
+| Sintoma | Provável causa | O que fazer |
+|---|---|---|
+| Porta 3000 ocupada | Outra cópia rodando | Encerrar a antiga ou mudar `ZYLOS_LISTEN` |
+| 503 ao acessar de fora | Modo local (correto) | Configurar `ZYLOS_AUTH_SECRET` se de fato quiser rede |
+| 401 no cockpit | Token vencido/revogado | Entrar de novo (`POST /auth/login`) |
+| SSE não abre | Falta de `?access_token=` em EventSource | O cockpit já faz; conferir token |
+| Bot não responde | Provedor/modelo sem chave | Ver `POST /api/v1/bots/:nome/perguntar` e a pasta de bots |
+
+## 4. Nível Júnior — Passo a passo (pessoa ou agente zylos)
+
+### Passo 1 — Verificar se o gateway está de pé
+- Entrada: gateway instalado e (idealmente) rodando.
+- Comando:
 ```bash
-curl http://localhost:3000/gateway/health
+curl http://127.0.0.1:3000/api/v1/health
 ```
-**Esperado:** `{"service":"zylos-gateway","status":"healthy","version":"..."}`
+- Saída esperada: resposta 200 com status saudável. Erro de conexão = gateway não está rodando.
 
-### 4.5 Quando escalar
-- Erro de compilação → verificar dependências no Cargo.toml
-- Teste falhando → ler mensagem de erro, comparar com expected no código
-- Servidor não inicia → verificar se porta 3000 está em uso (`netstat -ano | grep 3000`)
-- Health check retorna 404 → verificar se rota foi registrada no router
+### Passo 2 — Subir o gateway
+- Entrada: passo 1 falhou.
+- Comando: rodar `cargo run -p zylos-gateway` (ou o binário `zylos-gateway`).
+- Saída esperada: o processo fica de pé e o passo 1 passa a responder 200. Não
+feche a janela: quem mantém o gateway vivo no dia a dia é o daemon
+(`apps/zylos-daemon`), que sobe o binário, vigia `GET /api/v1/health`, reinicia
+com limite e encerra limpo.
 
----
+### Passo 3 — Conferir a saúde pela CLI
+- Entrada: gateway rodando.
+- Comando:
+```bash
+zylos diagnostico
+```
+- Saída esperada: relatório do estado do sistema (sem erro de conexão).
 
-## 5. Referências Cruzadas
+### Passo 4 — Resolver aprovações pendentes
+- Entrada: `GET /api/v1/aprovacoes` mostra pedidos esperando uma pessoa.
+- Comando (pelo cockpit, ou pela CLI):
+```bash
+zylos aprovacoes
+zylos aprovar --id <id>
+```
+- Saída esperada: o pedido sai da caixa e a execução que esperava continua.
+Nunca aprovar algo que não se entende.
 
-- **Código fonte:** `apps/zylos-gateway/src/main.rs`
-- **Runbook Fase 6:** `runbooks/fase6-live-communication.md`
-- **HANDOFF_6:** `HANDOFF_6.md` §2.1
-- **Spec comunicação:** `specs/COMMUNICATION-CONTRACT.md`
-- **Security model:** `specs/SECURITY-MODEL.md`
+### Passo 5 — Acompanhar uma execução ao vivo
+- Entrada: um `id` de execução (de `GET /api/v1/execucoes`).
+- Comando:
+```bash
+curl -N http://127.0.0.1:3000/api/v1/execucoes/<id>/eventos
+```
+- Saída esperada: stream SSE com os eventos; reconexão com `Last-Event-ID` continua sem repetir.
+
+### Passo 6 — Encerrar com segurança
+- Entrada: precisa parar o gateway (fechamento do PC ou manutenção).
+- Comando:
+```bash
+curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar
+```
+- Saída esperada: encerramento limpo dentro de `ZYLOS_SHUTDOWN_TIMEOUT_SECS`;
+se houver daemon, ele pode subir de novo — encerre pelo serviço/daemon nesse caso.
+
+### Portões de decisão (gates)
+- Entre "subir" e "usar": saúde OK (passo 1).
+- Entre "aprovar" e "a execução continuar": só a própria pessoa decide; ferramenta
+de categoria que exige humano nunca é aprovada por regra automática.
+
+### Quando pedir ajuda ao próprio zylos
+- Erro repetido de execução: usar `zylos doutor` e, se aplicável, registrar o caso
+como regressão (ideia do `crates/zylos-regressao`).
+- Incidente de documento: `GET /api/v1/manifesto/deriva` e
+`POST /api/v1/manifesto/corrigir` ajudam a manter os runbooks em dia.
+
+## 5. Runbook executável (.runbook.yaml)
+
+Caminho irmão deste arquivo: `runbooks/zylos-gateway.runbook.yaml`. Os nomes dos
+campos seguem o formato exigido pelo parser de
+`crates/zylos-documentos/src/runbook.rs` (`id`, `titulo`, `passos` com
+`id`/`comando`/`esperado`, `gates` com `depois`/`criterio`); se o parser recusar,
+conferir os campos exatos nesse arquivo antes de alterar.
+
+```yaml
+id: zylos-gateway
+titulo: Subir, vigiar e encerrar o gateway local
+versao: "2.1"
+passos:
+- id: saude
+comando: curl http://127.0.0.1:3000/api/v1/health
+esperado: resposta 200 com status saudavel
+- id: subir
+comando: cargo run -p zylos-gateway
+esperado: processo em pe e passo saude com 200
+- id: aprovacoes
+comando: zylos aprovacoes
+esperado: caixa sem pendencias nao entendidas
+- id: encerrar
+comando: curl -X POST http://127.0.0.1:3000/api/v1/sistema/encerrar
+esperado: encerramento limpo dentro de ZYLOS_SHUTDOWN_TIMEOUT_SECS
+gates:
+- depois: saude
+criterio: resposta 200 antes de qualquer uso do gateway
+```
+
+## 6. Referências Cruzadas
+
+- Código: `apps/zylos-gateway/src/` (roteador em `lib.rs`, auth em `api_auth.rs`, daemon em `apps/zylos-daemon`).
+- Aprovações: `crates/zylos-approval`; eventos ao vivo: `crates/zylos-live-comm`.
+- Migrações dos bancos: `crates/zylos-migracoes`.
+- Manifesto e índice de documentos: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`
+(runbook irmão no índice; atualizar `runbooks/README.md` ao editar este arquivo).
+- Contrato gateway ↔ cockpit: `crates/zylos-contrato` e `GET /api/v1/contrato`.
+- Playbook pai e workflow SOAR: não existe ainda.

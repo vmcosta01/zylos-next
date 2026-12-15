@@ -211,7 +211,7 @@ Adicionar ao pipeline de release:
 
 - [pb-e2e-test-setup.md](./pb-e2e-test-setup.md)
 - [pop-wasm-build-troubleshoot.md](../runbooks/pop-wasm-build-troubleshoot.md)
-- [rb-cockpit-release.md](../runbooks/rb-cockpit-release.md)
+- [rb-cockpit-release.md](../arquivo/operacao/runbooks/rb-cockpit-release.md)
 - [IMPLEMENTATION_PLAN_FASE10.md](../docs/IMPLEMENTATION_PLAN_FASE10.md) §10.6.7
 
 ---

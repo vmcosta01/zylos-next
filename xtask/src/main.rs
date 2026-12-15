@@ -8,6 +8,7 @@
 mod aneis;
 mod capturas;
 mod casos;
+mod cobertura;
 mod deriva;
 mod docs;
 mod guardas;
@@ -65,6 +66,11 @@ cargo xtask <comando>
       Auditor de deriva entre documento e código (F33, 33.16): caminhos, linhas, pacotes,
       binários, comandos do xtask, rotas do gateway e referências dos runbooks YAML. Falha se
       aparecer erro que não está em docs/deriva/base.txt; --base regrava a linha de base.
+
+  cobertura [--base]
+      Todo pacote de crates/ e apps/ precisa ser citado por um documento de runbooks/,
+      playbooks/ ou docs/soar/; exceções com motivo em docs/deriva/sem-runbook.txt (catraca).
+      Também roda em `cargo test -p xtask`. --base regrava a lista.
 
   quarentena --base <Cargo.lock antigo> [--lock Cargo.lock]
       Falha se uma versão de dependência que entrou no Cargo.lock foi publicada no
@@ -150,6 +156,7 @@ fn main() -> Result<()> {
         "links" => docs::rodar_links(args),
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
+        "cobertura" => cobertura::rodar(args),
         "casos" => casos::rodar(args),
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),

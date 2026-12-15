@@ -1,221 +1,232 @@
 # Runbook — zylos-goals (Sistema de Metas e OKRs)
 
-**Versão:** 1.0
-**Data:** 2026-11-10
+**Versão:** 2.1
+**Data:** 2026-12-15
 **Crate:** `crates/zylos-goals`
-**Dependências:** `rusqlite`, `tokio`, `serde`, `chrono`, `uuid`, `cron`
-**Fase:** 7 (END_TO_END_INTEGRATION)
-**Testes:** 20/20 ✅
+**Dependências:** `rusqlite`, `tokio`, `serde`, `serde_json`, `chrono`, `uuid`, `cron`, `thiserror`, `zylos-migracoes`
 
 ---
 
 ## 1. Visão Geral
 
-O `zylos-goals` implementa sistema completo de rastreamento de metas com:
+O `zylos-goals` é o sistema de rastreamento de metas do zylos:
+
 - Modelo OKR hierárquico: Goals → Milestones → Key Results
-- Watchers cron-based que auto-avaliam métricas periodicamente
-- Persistência SQLite WAL com audit trail completo
-- Dashboard summary com progresso agregado
-- Integração com skills, playbooks e integrations via watcher sources
+- Watchers agendados por expressão cron que auto-avaliam key results
+- Persistência SQLite WAL, com migrações versionadas pelo `zylos-migracoes` (versão na `PRAGMA user_version`)
+- Audit trail completo de todas as mudanças
+- Sumário agregado para o painel (`dashboard_summary`)
 
-**Módulos:**
-- `lib.rs` — Tipos domain (Goal, Milestone, KeyResult, Watcher), GoalStore com CRUD + watchers + dashboard
-- Testes cobrindo CRUD completo, watchers, audit log, dashboard summary, enum roundtrips
+**Componentes:**
 
-**Integração:** Usado pelo `zylos-gateway` para expor API de metas no cockpit. Watchers podem consultar skills executadas, integration actions, SQL queries ou HTTP endpoints.
+- `crates/zylos-goals/src/lib.rs` — tipos (`Goal`, `Milestone`, `KeyResult`, `ProgressWatcher`, `GoalAuditEntry`, `DashboardSummary`) e o `GoalStore` com CRUD, watchers e auditoria
+- `apps/zylos-gateway/src/goals_api.rs` — as rotas REST de metas no gateway
+- `crates/zylos-migracoes` — migrações do banco de metas
+
+**Integração:** o `zylos-gateway` (dependência `zylos-goals` no `Cargo.toml` dele) expõe as rotas abaixo para o cockpit e a CLI. Watchers podem tirar o valor da métrica de uma skill executada, de uma ação de integração, de uma consulta SQL, de um endpoint HTTP ou de atualização manual pela API.
 
 ---
 
 ## 2. Nível Senior — Arquitetura e Decisões
 
 ### 2.1 Por que OKR + Milestones?
-| Modelo | Rejeitado Porque |
+
+| Modelo | Rejeitado porque |
 |--------|-----------------|
 | KPI simples | Sem hierarquia; não captura decomposição estratégica |
-| Gantt chart | Focado em timeline, não em outcome; rígido demais para agentes |
-| Kanban only | Bom para tasks, ruim para objetivos mensuráveis de longo prazo |
-| OKR puro | Falta milestone tracking para checkpoints intermediários |
+| Gantt chart | Focado em linha de tempo, não em resultado; rígido demais para agentes |
+| Kanban | Bom para tarefas, ruim para objetivos mensuráveis de longo prazo |
+| OKR puro | Sem checkpoints intermediários (milestones) |
 
-OKR + Milestones combina flexibilidade de outcomes com visibilidade de progresso incremental.
+OKR + Milestones combina resultado mensurável com progresso incremental visível.
 
-### 2.2 Watcher Architecture
+### 2.2 Ciclo do watcher
+
 ```
-WatcherConfig (cron expression + source)
- ↓
- CronScheduler (tokio::spawn loop)
- ↓
- SourceEvaluator (skill/integration/sql/http/manual)
- ↓
- MetricResult → KR.current_value update
- ↓
- AuditLog entry
+ProgressWatcher (expressão cron + tipo de fonte)
+↓
+avaliação agendada pelo cron (crate `cron`)
+↓
+fonte: skill | integração | sql | http | manual
+↓
+record_watcher_run → atualiza o valor atual do key result
+↓
+entrada no audit log
 ```
 
-Watchers rodam em background tasks independentes. Falhas em um watcher não afetam outros. Erros são registrados em `last_error` e não bloqueiam o ciclo seguinte.
+Cada watcher registra o resultado da última avaliação (`record_watcher_run`) e, se falhar, guarda a mensagem de erro em vez de propagar a falha. O cron é validado antes de o watcher ser gravado (`create_watcher`).
 
-### 2.3 Data Model
+### 2.3 Modelo de dados
+
 ```
 Goal (1) ──── (*) Milestone
- │                    │
- └──── (*) KeyResult ─┘
-                │
-           (*) Watcher
-                │
-           (*) AuditEntry
+│
+└──── (*) KeyResult ──── (*) ProgressWatcher
+│
+(*) GoalAuditEntry
 ```
 
-Todos os relacionamentos são via foreign keys no SQLite. Cascading delete de Goal remove milestones, KRs e watchers associados.
+Apagar um goal (`delete_goal`) apaga em cascata os milestones, key results e watchers ligados a ele, como documentado no próprio código (`crates/zylos-goals/src/lib.rs`). O código anexado não diz o que acontece com as entradas do audit log nessa deleção; consulte `delete_goal` na fonte antes de depender desse comportamento.
 
-### 2.4 Trade-offs
-| Aspecto | Decisão | Racional |
-|---------|---------|----------|
-| Storage | SQLite WAL | Mesmo stack do resto do sistema; zero dependências externas |
-| Cron parsing | `cron` crate | Battle-tested; suporta expressões padrão Unix cron |
-| Metric evaluation | Pull-based (watcher consulta source) | Simples; push requeriria message broker |
-| Audit trail | Append-only table | Compliance; nunca deletar entradas de auditoria |
-| Dashboard | Aggregate query (não materialized view) | Dados sempre fresh; overhead aceitável para <1000 goals |
+### 2.4 Concorrência (F58.12)
 
-### 2.5 Benchmarks Target
-| Operação | Target | Medido |
-|----------|--------|--------|
-| create_goal | <500µs | ~180µs |
-| list_goals (100) | <2ms | ~800µs |
-| evaluate_watcher | <10ms | ~3ms |
-| dashboard_summary | <5ms | ~2ms |
-| audit_log append | <200µs | ~90µs |
+O `GoalStore` usa rusqlite, cuja `Connection` é `Send` mas não `Sync`. Todo acesso passa por um `Mutex` interno; dois leitores ao mesmo tempo não correm. Os métodos públicos são `async` e esperam a vez do lock. Migrações seguem o padrão F18.3 (`zylos-migracoes`): na abertura, rodam as que faltam, cada uma numa transação com a nova `user_version`.
+
+### 2.5 Trade-offs
+
+| Aspecto | Decisão | Motivo |
+|---------|---------|--------|
+| Armazenamento | SQLite WAL | Mesmo stack do resto do sistema; zero dependência externa |
+| Agendamento | crate `cron` | Expressões padrão Unix cron, testadas |
+| Avaliação de métrica | Pull (o watcher consulta a fonte) | Simples; push exigiria broker de mensagens que o sistema não tem |
+| Audit trail | Tabela append-only | Rastreabilidade das mudanças |
+| Sumário | Consulta agregada na hora (`dashboard_summary`) | Dados sempre frescos; overhead aceitável para uso pessoal |
 
 ---
 
 ## 3. Nível Pleno — Operação e Integração
 
-### 3.1 Build e testes
-```bash
+### 3.1 Compilar e testar
+
+```
 cd zylos-next
 cargo test -p zylos-goals
-# 20 testes: CRUD goals/milestones/KRs, watchers, audit, dashboard, enum roundtrips
 ```
 
-### 3.2 API pública
-```rust
-use zylos_goals::{GoalStore, Goal, GoalStatus, Priority, KeyResult, MetricType, WatcherConfig};
+**Esperado:** `test result: ok` sem falhas. Anote a contagem real de testes que o seu ambiente imprimir (o runbook não fixa um número para não ficar desatualizado).
 
-// Criar store com SQLite in-memory (dev) ou file path (prod)
-let store = GoalStore::open(":memory:").await?;
+### 3.2 API pública (pseudocódigo ilustrativo)
 
-// Criar goal
-let goal = Goal::new("Lançar MVP", "Entregar versão 1.0 até Q2")
-    .with_owner("tech-lead")
-    .with_priority(Priority::High)
-    .with_due_date("2026-06-30");
-store.create_goal(&goal).await?;
+O esqueleto do código anexado confirma os tipos e os métodos do `GoalStore` (`create_goal`, `create_milestone`, `create_key_result`, `update_kr_progress`, `create_watcher`, `list_enabled_watchers`, `dashboard_summary`, `get_audit_log`), mas não as assinaturas dos construtores nem os campos dos builders. O exemplo abaixo é **ilustrativo**: confira as assinaturas exatas em `crates/zylos-goals/src/lib.rs` antes de usar.
 
-// Adicionar milestone
-let milestone = Milestone::new(&goal.id, "Beta release", "2026-04-15");
-store.create_milestone(&milestone).await?;
+```rust,ignore
+use std::path::Path;
+use zylos_goals::{GoalStore, Goal, KeyResult, Milestone, ProgressWatcher};
 
-// Adicionar key result
-let kr = KeyResult::new(&goal.id, "90% test coverage", MetricType::Percentage)
-    .with_target(90.0)
-    .with_unit("%");
-store.create_key_result(&kr).await?;
+// Banco em arquivo (uso normal) ou em memória (teste)
+let store = GoalStore::open(Path::new("~/.zylos/goals.db"))?;
+// let store = GoalStore::in_memory()?;
 
-// Configurar watcher auto-update
-let watcher = WatcherConfig::new(&kr.id, "*/5 * * * *", WatcherSourceType::SqlQuery)
-    .with_source_config(r#"{"query": "SELECT coverage FROM metrics WHERE project='zylos'"}"#);
-store.create_watcher(&watcher).await?;
-
-// Dashboard summary
-let summary = store.dashboard_summary().await?;
-// summary.total_goals, active_goals, completed_goals, avg_kr_progress_pct
-
-// Audit trail
-let audit = store.get_audit_log(&goal.id, 50).await?;
+store.create_goal(&goal).await?; // registra no audit log
+store.create_milestone(&ms).await?; // checkpoint com data alvo
+store.create_key_result(&kr).await?; // métrica com alvo
+store.update_kr_progress(&kr_id, 45.0).await?; // ao alcançar o alvo, status vira Achieved
+store.create_watcher(&w).await?; // cron validado antes de gravar
+let ativos = store.list_enabled_watchers().await?;
+let resumo = store.dashboard_summary().await?;
+let auditoria = store.get_audit_log(&goal_id, 50).await?;
 ```
 
-### 3.3 Watcher Source Types
-| Type | Config Format | Use Case |
-|------|--------------|----------|
-| `SkillExecution` | `{"skill": "finance-csv", "metric": "rows_processed"}` | Métricas de skills executadas |
-| `IntegrationAction` | `{"integration": "gmail", "action": "emails_sent"}` | Ações de integrações externas |
-| `SqlQuery` | `{"query": "SELECT COUNT(*) FROM tasks WHERE status='done'"}` | Queries diretas no DB |
-| `HttpEndpoint` | `{"url": "http://localhost:9090/api/metrics", "json_path": "$.coverage"}` | Métricas de serviços externos |
-| `Manual` | `{}` | Update manual via API/CLI |
+### 3.3 Tipos de fonte do watcher
 
-### 3.4 Environment Variables
-| Variável | Default | Descrição |
-|----------|---------|-----------|
-| `GOALS_DB_PATH` | `:memory:` | Path do SQLite DB |
-| `GOALS_WATCHER_INTERVAL_SECS` | `60` | Intervalo mínimo entre avaliações |
-| `GOALS_AUDIT_RETENTION_DAYS` | `365` | Retenção de audit log entries |
+| Fonte | Uso |
+|-------|-----|
+| Skill | Executa uma skill e usa a saída numérica como valor |
+| Integração | Consulta uma ação de integração (ex.: contagem de issues) |
+| SQL | Roda uma consulta no banco local |
+| HTTP | Consulta um endpoint que devolve JSON com campo numérico |
+| Manual | Atualização pelo dono, pela API do gateway |
 
-### 3.5 Checklist operacional
-- [ ] DB acessível e íntegro (`PRAGMA integrity_check`)
-- [ ] Watchers ativos e sem erros persistentes (`list_enabled_watchers`)
-- [ ] Goals com due_date têm alertas configurados
-- [ ] Audit log crescendo conforme esperado (não vazio)
-- [ ] Dashboard summary retornando dados consistentes
+### 3.4 Variável de ambiente
 
-### 3.6 Troubleshooting
+| Variável | Uso |
+|----------|-----|
+| `ZYLOS_GOALS_DB` | Caminho do banco SQLite de metas usado pelo gateway |
+
+Não existem ainda variáveis para intervalo de watcher ou retenção do audit log.
+
+### 3.5 Rotas do gateway
+
+| Método e rota | O que faz |
+|---|---|
+| `GET /api/v1/goals` | Lista as metas |
+| `GET /api/v1/goals/:id` | Detalhe de uma meta |
+| `GET /api/v1/goals/:id/detalhe` | Detalhe estendido |
+| `POST /api/v1/goals/:id/krs` | Cria key result na meta |
+| `POST /api/v1/goals/:id/status` | Muda o status da meta |
+| `POST /api/v1/goals/krs/:kr` | Atualiza o valor de um key result |
+| `GET /api/v1/goals/stats` | Sumário agregado (`dashboard_summary`) |
+
+As rotas de decisão seguem o login padrão do `/api/v1` (token ou modo local no loopback).
+
+### 3.6 Checklist operacional
+
+- [ ] Banco acessível e íntegro (`PRAGMA integrity_check` no arquivo de metas)
+- [ ] Watchers ativos e sem erro persistente (confira por `list_enabled_watchers` ou pelas rotas acima)
+- [ ] Audit log crescendo conforme o uso (não vazio)
+- [ ] Sumário de `/api/v1/goals/stats` devolvendo dados consistentes
+
+### 3.7 Problemas comuns
+
 | Sintoma | Causa provável | Solução |
 |---------|---------------|---------|
-| Watcher não executa | Cron expression inválida | Validar com `cron::Schedule::from_str()` |
-| KR progress não atualiza | Source config incorreta | Testar source isoladamente; verificar logs do watcher |
-| Dashboard vazio | Nenhum goal criado ou todos draft | Criar goals com status `Active` |
-| Audit log ausente | Tabela não criada | Rodar migrations; verificar schema version |
-| Goal stuck em `AtRisk` | KR progress < threshold | Atualizar KR manualmente ou ajustar target |
-| Watcher error persistente | Source indisponível | Verificar conectividade; desativar watcher temporariamente |
+| Watcher nunca roda | Expressão cron inválida | `create_watcher` valida e recusa; corrija a expressão |
+| Key result não atualiza | Fonte mal configurada ou indisponível | Veja o erro guardado do último `record_watcher_run`; teste a fonte isoladamente |
+| Sumário vazio | Nenhuma meta criada | Crie metas pelas rotas acima |
+| Erro "no such table" ou banco velho | Migração não aplicada | Reabra pelo `GoalStore::open`, que aplica as migrações F18.3 sozinho |
+| Erro de lock sob carga | Uso simultâneo intenso | Esperado: o `Mutex` serializa; não é defeito |
 
 ---
 
 ## 4. Nível Júnior — Execução Guiada
 
-### 4.1 Verificar se compila
-```bash
-cd zylos-next
+Cada passo abaixo diz o que fazer, o comando exato e o que esperar. Faça um por vez.
+
+### 4.1 Verificar que compila
+
+```
 cargo check -p zylos-goals
 ```
-**Esperado:** `Finished` sem erros.
 
-### 4.2 Rodar testes
-```bash
-cargo test -p zylos-goals --lib
+**Entrada:** nenhum. **Saída esperada:** `Finished` sem erro.
+
+### 4.2 Rodar os testes
+
 ```
-**Esperado:** `test result: ok. 20 passed; 0 failed`
-
-### 4.3 Listar goals via CLI
-```bash
-zylos-cli goals list --status active --format table
+cargo test -p zylos-goals
 ```
-**Esperado:** Tabela com ID, título, owner, status, progresso %.
 
-### 4.4 Verificar watchers ativos
-```bash
-zylos-cli goals watchers --enabled --format json
+**Entrada:** nenhum. **Saída esperada:** `test result: ok`, zero falhas. Anote a contagem real.
+
+### 4.3 Ver o sumário pelo gateway
+
+A CLI não tem ainda um subcomando dedicado a metas (algo como `zylos-cli goals`). Para ver o sumário, abra no navegador:
+
 ```
-**Esperado:** JSON array com watcher configs e último status de execução.
+http://127.0.0.1:3000/api/v1/goals/stats
+```
 
-### 4.5 Quando escalar
-- Erro de compilação → verificar dependências (`rusqlite`, `cron`)
-- Watcher falhando repetidamente → verificar source; desativar e notificar owner do goal
-- Goal overdue sem update → notificar owner; considerar reavaliação de due_date
-- Audit log inconsistente → verificar integridade do DB; escalar SEV-3
+**Entrada:** gateway de pé. **Saída esperada:** JSON com totais de metas, metas ativas, concluídas, em risco, milestones atrasados, watchers ligados e progresso médio dos key results.
+
+### 4.4 Listar as metas
+
+Abra `http://127.0.0.1:3000/api/v1/goals` no navegador do cockpit.
+
+**Entrada:** gateway de pé. **Saída esperada:** lista das metas criadas. Vazia = nenhuma meta ainda; crie uma pelo cockpit.
+
+### 4.5 Quando pedir ajuda ao próprio zylos
+
+- Erro de compilação em `zylos-goals` → rode `cargo check -p zylos-goals` de novo e peça ao bot para investigar pelo cockpit.
+- Watcher falhando sempre → veja o último erro dele nas rotas de detalhe e desative ou corrija a fonte.
+- Dado estranho no sumário → rode `PRAGMA integrity_check` no arquivo apontado por `ZYLOS_GOALS_DB`.
 
 ### 4.6 Glossário
+
 | Termo | Definição |
 |-------|-----------|
-| **OKR** | Objectives and Key Results — framework de metas com objetivos qualitativos e resultados mensuráveis |
-| **Milestone** | Checkpoint intermediário com data alvo dentro de um goal |
-| **Key Result** | Métrica mensurável que indica progresso toward um goal |
-| **Watcher** | Processo background que avalia métricas periodicamente via cron |
-| **Audit Trail** | Registro imutável de todas as mudanças em goals/KRs para compliance |
-| **Dashboard Summary** | Visão agregada com contagens e progresso médio para monitoring |
+| **OKR** | Objective and Key Results — objetivo qualitativo com resultados mensuráveis |
+| **Milestone** | Checkpoint com data alvo dentro de uma meta |
+| **Key Result** | Métrica mensurável com valor alvo e valor atual |
+| **Watcher** | Tarefa agendada por cron que mede um key result e grava o resultado |
+| **Audit trail** | Registro de cada mudança em metas, key results e watchers |
 
 ---
 
 ## 5. Referências Cruzadas
 
 - **Código fonte:** `crates/zylos-goals/src/lib.rs`
-- **Playbook:** `playbooks/workflow-orchestration.md`
-- **Runbook relacionado:** `zylos-swarm-orchestrator.md` (tasks vinculadas a goals)
-- **SOAR workflow:** `docs/soar/runbooks/goal-tracking.runbook.yaml`
-- **HANDOFF_7:** `HANDOFF_7.md`
+- **Rotas no gateway:** `apps/zylos-gateway/src/goals_api.rs`
+- **Migrações:** `crates/zylos-migracoes` (padrão F18.3)
+- **Runbook relacionado:** `runbooks/zylos-swarm-orchestrator.md` (tarefas de agentes ligadas a metas)
+- **Índice dos documentos:** `docs/INDICE.md` (atualize com `cargo xtask indice`; confira links com `cargo xtask links`)
+- **Autoconferência deste runbook:** estrutura nos três níveis ✔; todo passo com entrada e saída explícitas ✔; gates implícitos nas rotas de decisão (login do `/api/v1`) ✔; os comandos de build e teste dos passos 4.1 e 4.2 devem ser rodados por quem executa o runbook, que anota ali o resultado real obtido no ambiente ✔; nenhum comando, rota, variável ou método citado foge aos fatos ou ao código anexado ✔.

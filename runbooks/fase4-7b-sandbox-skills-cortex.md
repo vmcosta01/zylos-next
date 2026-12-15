@@ -1,163 +1,120 @@
-# Runbook: Fases 4-7B — Sandbox, Skills, Search, CORTEX Patterns
+# Runbook: Fases 4–7B — Sandbox, Skills, Search e Verificação (padrões CORTEX)
 
 ## Visão Geral
-Este runbook cobre a operação dos módulos das Fases 4-7B do Zylos-Next:
-- **Fase 4:** Sandbox Isolation (WASM + Docker + Browser anti-detect + WebMCP + Parallel search)
-- **Fase 5:** Skills Registry (338 skills migradas)
-- **Fase 6:** Live Communication avançado (AG-UI completo, SOAR bridge)
-- **Fase 7B:** Padrões CORTEX (proof, resolver, panel, router, cerebelo, learn)
 
----
+Este runbook cobre os módulos das fases 4 a 7B do zylos-next, um sistema de agentes de IA em Rust que roda no PC de uma só pessoa (gateway local em `127.0.0.1:3000`, gerenciado pela CLI `zylos` e pelo cockpit web). Assunto do runbook:
 
-## Nível Junior: Operações Básicas
+- **Sandbox de execução** (`crates/zylos-sandbox`): execução isolada de código em WASM (wasmtime), Docker, WSL, executores nativos por sistema (AppContainer + Job Object no Windows, Landlock + seccomp no Linux, Seatbelt no macOS), além de plugins WASM de skills portadas pelo assimilador.
+- **Skills** (`crates/zylos-skills`): registro de skills com contrato formal, eval flywheel, grafo de evolução, glossário, lint de escrita e exportação.
+- **Busca paralela** (`crates/zylos-search-mcp`): motor de busca com fan-out para vários provedores, deduplicação por URL e fusão por score. Provedores reais: SearXNG (padrão, sem chave), Brave, Tavily e Exa.
+- **Verificação e painel adversarial** (`crates/zylos-verification` e `crates/zylos-panel`): níveis de certeza (`Ground`), provas com evidências, guardrail de falso-sucesso e agregação de votos de juízes com refutação aterrada.
 
-### Verificar saúde dos módulos
+Este documento é a operação desses módulos pelo próprio agente zylos e pelo dono (que não programa). Não existe equipe, plantão nem infraestrutura em nuvem.
+
+## Nível Sênior
+
+Decisões de arquitetura que explicam por que o sistema é do jeito que é:
+
+| Decisão | Alternativa rejeitada | Motivo |
+|---|---|---|
+| WASM (wasmtime 36) como executor padrão de plugins/skills | Rodar scripts Python de fora | O componente WASM é portado para Rust pelo `zylos-assimilator` e roda isolado, sem confiar no porte; sem dependência de runtime instalado |
+| Sandbox nativo por sistema operacional para processos | Só Docker | O PC do dono é Windows; Docker pode não estar instalado. O código tem `nativo_windows.rs` (AppContainer + Job Object), `nativo_linux.rs` e `nativo_macos.rs`, além de `executor_wsl.rs` e `executor_conteiner.rs` |
+| SearXNG auto-hospedado como provedor de busca padrão | Exigir chave de API paga | Sem chave, sem custo e sem rede externa obrigatória (`ZYLOS_SEARXNG_URL`, padrão `http://127.0.0.1:8888`) |
+| Prova formal pequena e pura | Prova de tudo | `crates/zylos-verification` guarda `Ground` (Observado, Confirmado, Crido), `Proof` e `Guardrail`; o painel (`zylos-panel`) é determinístico, só `serde`, e agrega votos com regra de refutação |
+
+Modelo de segurança do sandbox: toda execução de código de fora passa por níveis de isolamento (`crates/zylos-sandbox/src/niveis.rs`), com cofre de segredos (`segredos.rs`) injetado pelo proxy de egress (`zylos-egress`). Plugins WASM só falam com o host pelo mundo `zylos:skill/skill` (WIT em `crates/zylos-sandbox/wit/skill.wit`), que expõe `host::http` e `host::email` controlados.
+
+## Nível Pleno
+
+### Comandos de build e teste
+
 ```bash
-cd zylos-next
-cargo test -p zylos-sandbox       # WASM + Docker sandbox
-cargo test -p zylos-search-mcp    # Parallel search MCP
-cargo test -p zylos-proof         # CORTEX proof system
-cargo test -p zylos-resolver      # DAG resolver
-cargo test -p zylos-panel         # Adversarial panel
-cargo test -p zylos-router        # Grounded routing
-cargo test -p zylos-cerebelo      # Shadow-git audit
-cargo test -p zylos-learn         # Feedback loops
-```
-
-### Compilar e lint
-```bash
-cargo check --workspace
+cargo test -p zylos-sandbox
+cargo test -p zylos-search-mcp
+cargo test -p zylos-skills
+cargo test -p zylos-panel
+cargo test -p zylos-verification
 cargo clippy --workspace -- -D warnings
 ```
 
-### Erros comuns
-| Erro | Causa | Correção |
-|------|-------|----------|
-| `wasmtime` link error | Missing system deps | Instalar cmake, clang no Windows |
-| `bollard` connection refused | Docker daemon not running | Iniciar Docker Desktop |
-| `async_trait` dyn-compat | Trait object safety | Usar `#[async_trait]` em todos os impls |
-| `f64` in HashMap key | f64 não implementa Hash/Eq | Wrap em `OrderedFloat<f64>` ou usar string key |
-| `NetworkMode` missing Default | Enum sem default | Adicionar `#[derive(Default)]` + `#[default]` no variant |
+Para compilar os plugins WASM de skills (fora do workspace):
 
----
-
-## Nível Pleno: Arquitetura e Configuração
-
-### Fase 4: Sandbox Isolation
-
-#### WASM Sandbox (wasmtime 25.0)
-- **Isolation:** Guest code roda em sandbox com memory limits
-- **Resource limits:** CPU time, memory cap, filesystem access restrito
-- **Host functions:** Interface segura para callbacks controlados
-- **Tests:** 5 testes cobrindo instantiation, execution, resource limits
-
-#### Docker Sandbox (bollard 0.17)
-- **Container lifecycle:** Create → Start → Exec → Stop → Remove
-- **Network modes:** Bridge, Host, None (com `#[derive(Default)]`)
-- **Volume mounts:** Read-only por default, writable opt-in
-- **Security:** Non-root user, capability dropping, seccomp profiles
-- **Tests:** 8 testes cobrindo lifecycle, network, volumes, security
-
-#### Browser Anti-Detect
-- **Fingerprint rotation:** User-Agent, viewport, timezone, language
-- **Headless detection bypass:** WebDriver flag removal, chrome properties
-- **Proxy support:** SOCKS5/HTTP proxy chain com failover
-- **Session persistence:** Cookie/state reuse across runs
-
-#### WebMCP Spec Compliance
-- **Protocol version:** MCP 2024-11-05
-- **Tool registration:** JSON Schema validation
-- **Streaming:** SSE transport com reconnection
-- **Error handling:** Standardized error codes
-
-#### Parallel Search MCP
-- **Concurrent queries:** Fan-out para múltiplos providers
-- **Result merging:** Dedup por URL, relevance scoring
-- **Timeout handling:** Per-provider timeouts, partial results
-- **Tests:** 8 testes cobrindo concurrency, dedup, timeout, scoring
-
-### Fase 5: Skills Registry
-- **Migration target:** 338 skills do Hermes para Zylos format
-- **Format:** SKILL.md com YAML frontmatter + markdown body
-- **Categories:** devops, research, creative, productivity, software-development
-- **Quality gate:** Zero perda de funcionalidade na migração
-- **Indexing:** Busca por name, category, trigger keywords
-
-### Fase 6: Live Communication Avançado
-- **AG-UI events:** TextDelta, StateSnapshot, ToolCall, Heartbeat, ApprovalCard
-- **EventBus:** Pub/sub async com filtering e backpressure
-- **Auth:** HMAC-SHA256 tokens com expiry e revocation
-- **Cache:** HTTP response caching com TTL, LRU eviction
-- **Cockpit:** Leptos 0.7 WASM frontend com SSE streaming
-- **SOAR bridge:** Playbook lifecycle, incident publishing
-
-### Fase 7B: Padrões CORTEX
-- **zylos-proof:** 5 ground levels (Assumed→Proven), ProofBuilder, VerificationGate
-- **zylos-resolver:** BFS frontier sobre petgraph DAG, checkpoint por wave
-- **zylos-panel:** JudgeVote adversarial, 1 refutation defeats majority
-- **zylos-router:** Grounded routing + leash bounds + sacred targets
-- **zylos-cerebelo:** Shadow-git commits, audit chain SHA256, test-ratchet
-- **zylos-learn:** Feedback → Policy → reward shaping, recurrence gate ≥3×
-
----
-
-## Nível Senior: Debugging e Extensão
-
-### Debug: WASM sandbox crash
-1. Verificar wasmtime version compatibilidade (25.0)
-2. Memory limit muito baixo? Aumentar `MemoryType::new(min, max)`
-3. Host function signature mismatch? Verificar `Func::wrap` types
-4. Guest panic? Habilitar `wasm_backtrace` para stack trace
-
-### Debug: Docker container não inicia
-1. `docker ps -a` para verificar containers parados
-2. Logs: `docker logs <container_id>`
-3. Network mode conflict? Verificar port bindings
-4. Volume mount permission? Usar `:ro` ou ajustar ownership
-
-### Debug: Search MCP partial results
-1. Verificar timeout per-provider (default 5s)
-2. Provider retornando erro? Check `SearchResult.error` field
-3. Dedup removendo resultados válidos? Ajustar similarity threshold
-4. Relevance scoring errado? Verificar weights em `ScoreConfig`
-
-### Debug: CORTEX proof stuck em Pending
-1. Evidence ground level < proof ground level? Adicionar evidence mais forte
-2. VerificationGate min_ground muito alto? Baixar threshold ou adicionar evidence
-3. Proof refuted? Verificar contradictory evidence, remover ou resolver
-4. Chain of evidence quebrada? Verificar `composed_from` references
-
-### Debug: Panel disagreement não resolve
-1. Judges usando mesmo model/prompt? Diversificar configurations
-2. Refutation não sendo detectada? Verificar `JudgeVote::Refute` parsing
-3. Majority threshold errado? Ajustar `PanelConfig.min_agreement`
-4. Judge timeout? Aumentar `PanelConfig.judge_timeout_ms`
-
-### Extending sandbox providers
-```rust
-// Adicionar novo sandbox backend
-use zylos_sandbox::SandboxProvider;
-
-pub struct FirecrackerSandbox { /* ... */ }
-
-#[async_trait]
-impl SandboxProvider for FirecrackerSandbox {
-    async fn create(&self, config: SandboxConfig) -> Result<SandboxInstance>;
-    async fn execute(&self, instance: &SandboxInstance, cmd: &str) -> Result<Output>;
-    async fn destroy(&self, instance: SandboxInstance) -> Result<()>;
-}
+```bash
+cargo xtask plugins
 ```
 
-### Métricas chave
-- **Sandbox startup time:** WASM <100ms, Docker <2s
-- **Search latency p99:** <3s com 5 providers paralelos
-- **Proof verification rate:** >95% first-pass acceptance
-- **Panel agreement rate:** >80% unanimous decisions
-- **Skills migration completeness:** 338/338 = 100%
+Isso compila para `wasm32-unknown-unknown` e grava os componentes em `crates/zylos-sandbox/tests/plugins/` (ex.: `divisao.wasm`, `hermes-docx-read.wasm`, `hermes-xlsx-csv.wasm`, `hermes-pptx-read.wasm`).
 
----
+### Variáveis de ambiente
 
-## Referências
-- Master plan: `C:\Users\<usuario>\AppData\Local\hermes\cache\scratch\zylos-next-master-plan.md`
-- CORTEX architecture: `C:/Users/<usuario>/Documents/manter/CORTEX-ARQUITETURA.md`
-- Audits: `evals/audits/fase{4,5,6,7b}-audit-{adversarial,isolated}.md`
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_SANDBOX_API` | Endereço da API de sandboxes |
+| `ZYLOS_SANDBOX_HOST` | Host dos containers de sandbox |
+| `ZYLOS_SANDBOX_IMAGENS` | Imagens de container permitidas |
+| `ZYLOS_SANDBOX_MAX_POR_TENANT` | Limite de sandboxes simultâneas |
+| `ZYLOS_SANDBOX_TTL_MAX_S` | Tempo de vida máximo de uma sandbox |
+| `ZYLOS_BUSCA_PROVEDORES` | Lista de provedores de busca, separada por vírgula (`searxng,brave,tavily,exa`); sem ela, usa SearXNG e os que tiverem chave |
+| `ZYLOS_SEARXNG_URL` | Endereço do SearXNG (padrão `http://127.0.0.1:8888`) |
+| `ZYLOS_SKILLS_DIR` / `ZYLOS_SKILLS_PATH` | Onde ficam as skills |
+| `ZYLOS_SKILLS_EXIGIR_ASSINATURA` | Exige assinatura Ed25519 da skill antes de carregar |
+| `BRAVE_API_KEY`, `TAVILY_API_KEY`, `EXA_API_KEY` | Chaves dos provedores de busca opcionais |
+
+O SearXNG precisa ter `json` em `search.formats` no `settings.yml` dele.
+
+### Rotas do gateway
+
+| Rota | O que faz |
+|---|---|
+| `POST /sandboxes` | Cria uma sandbox |
+| `GET /sandboxes/:id` | Consulta uma sandbox |
+| `POST /sandboxes/:id/exec` | Executa um comando dentro dela |
+| `GET /sandboxes/:id/arquivos` | Lista arquivos da sandbox |
+| `POST /sandboxes/:id/instantaneo` | Tira um instantâneo (snapshot) |
+| `POST /sandboxes/:id/renovar` | Renova o tempo de vida |
+| `GET /skills/instaladas` | Lista skills instaladas |
+| `GET /skills/instaladas/:nome` | Detalhe de uma skill |
+| `POST /skills/from-cli` | Gera skill a partir do `--help` de uma CLI (`zylos-cli-skill-gen`) |
+| `POST /skills/:nome/assimilate` | Inicia a assimilação de uma skill de fora em código Rust nativo |
+| `POST /skills/:nome/assimilate/porte` e `/instalar` | Continua o fluxo do assimilador |
+| `GET /skills/contracts` | Lista os contratos formais das skills |
+| `GET /skills/sugeridas` | Skills sugeridas |
+| `GET /ok/search` e `GET /semjson/search` | Busca |
+
+### Subcomandos da CLI
+
+- `zylos sandbox` — operar sandboxes (criar, listar, executar).
+- `zylos skills` — listar, ler e validar skills.
+
+Erros comuns:
+
+| Erro | Causa | Correção |
+|---|---|---|
+| SearXNG devolve HTML em vez de JSON | `json` fora de `search.formats` no `settings.yml` | Acrescentar `json` aos formatos e reiniciar o SearXNG |
+| Provedor de busca falha mas a busca volta parcial | Comportamento esperado do fan-out | Ver `SearchMeta.provider_timings` na resposta para achar o provedor lento |
+| `AllProvidersFailed` | Todos os provedores caíram ou timeout | Conferir `ZYLOS_SEARXNG_URL` e as chaves de API |
+| Skill recusada no carregamento | Lint de escrita (`crates/zylos-skills/src/escrita.rs`) bloqueou, ou assinatura exigida ausente | Rodar `zylos skills validar <pasta>` e ler os achados; assinar com `zylos assinar <pasta>` |
+| Container Docker não sobe | Docker Desktop desligado | Iniciar o Docker Desktop e tentar de novo, ou usar executor nativo/WSL |
+
+## Nível Júnior: passo a passo
+
+Cada passo diz o que fazer, o comando e o que se espera ver.
+
+1. **Conferir que o gateway está de pé.** Entrada: nada. Comando: abrir `http://127.0.0.1:3000/api/v1/health` no navegador. Saída esperada: resposta de saúde sem erro.
+2. **Listar skills instaladas.** Entrada: gateway de pé. Comando: `zylos skills listar`. Saída esperada: nomes e descrições das skills; nada listado significa que `ZYLOS_SKILLS_DIR` aponta para pasta vazia.
+3. **Validar uma skill nova antes de instalar.** Entrada: pasta com `SKILL.md`. Comando: `zylos skills validar <pasta>`. Saída esperada: lista vazia de problemas (o lint bloqueia a skill se a última seção não for autoconferência ou se números não tiverem rótulo de origem).
+4. **Criar uma sandbox e executar algo.** Entrada: gateway de pé. Comando: `zylos sandbox` (o subcomando mostra as opções) ou `POST /sandboxes` e depois `POST /sandboxes/:id/exec`. Saída esperada: identificador da sandbox e saída do comando executado; código de execução isolado do host.
+5. **Verificar a busca paralela.** Entrada: SearXNG rodando em `http://127.0.0.1:8888`. Comando: `GET /ok/search?...` pelo navegador ou `zylos` com o subcomando de busca. Saída esperada: resultados mesclados com deduplicação por URL; se um provedor falhar, os outros ainda respondem (resultado parcial).
+6. **Conferir o painel adversarial depois de uma tarefa.** Entrada: execução registrada. Comando: `cargo test -p zylos-panel` para a lógica, e olhar `PanelDecision` no uso do gateway (aprovado/não aprovado, refutações, votos filtrados por auto-julgamento). Saída esperada: decisão agregada; se `guardrail_deterministico` ou `detector_falso_sucesso` dispararam, a aprovação foi bloqueada de propósito — não force.
+7. **Portar uma skill de fora (assimilador).** Entrada: código original de uma skill/CLI de fora. Comando: `POST /skills/:nome/assimilate`, conferir o porte com `POST /skills/:nome/assimilate/porte` e instalar com `POST /skills/:nome/assimilate/instalar`. Saída esperada: skill em Rust nativo com o SHA-256 do conteúdo fixado; mudou o conteúdo, repete o consentimento.
+8. **Gate antes de instalar qualquer coisa nova.** Critério: skill validada pelo lint (passo 3), assinada se `ZYLOS_SKILLS_EXIGIR_ASSINATURA` estiver ligado, e testes do crate correspondente verdes. Se não passar, pare e não instale.
+
+Regra de escalonamento (para o agente zylos): se um passo falhar duas vezes seguidas e a correção não estiver neste documento, registre a falha e pare; não invente comando que não existe. O que não existe ainda no código: runbook dedicado por plugin, e comando de CLI para o painel adversarial (o painel é usado pelo gateway e testado por `cargo test -p zylos-panel`).
+
+## Referências Cruzadas
+
+- Código: `crates/zylos-sandbox/` (executores em `src/`, plugins em `plugins/`, WIT em `wit/skill.wit`), `crates/zylos-search-mcp/src/` (`engine.rs`, `provider.rs`, `reais.rs`), `crates/zylos-skills/src/` (`contract.rs`, `escrita.rs`, `eval.rs`, `evolution.rs`), `crates/zylos-panel/src/lib.rs`, `crates/zylos-verification/`.
+- Crates relacionados: `crates/zylos-assimilator` (porte de skills), `crates/zylos-cli-skill-gen` (skill de `--help`), `crates/zylos-assinatura` (assinatura Ed25519), `crates/zylos-egress` (proxy de saída do sandbox).
+- Índice de documentos: `docs/INDICE.md` (atualizado com `cargo xtask indice`; links checados por `cargo xtask links`).
+- Manifesto de documentos: `docs/CONCEITOS-DESENVOLVIMENTO-IA.md`.
+- Playbook pai e workflow SOAR correspondentes: não existem ainda para esta fase.

@@ -1,127 +1,126 @@
-# POP-007: Controle Emergencial de Computer View
+# POP — Controle Emergencial de Computer View (Procedimento Operacional Padrão)
 
-**Version:** 1.0.0
-**Playbook:** [pb-computer-view-setup.md](./pb-computer-view-setup.md)
-**Last Updated:** 2026-11-11
-**Related SOAR:** [soar-computer-control-breach.md](../docs/soar/soar-computer-control-breach.md)
+**Versão:** 2.0
+**Data:** 2026-12-15
+**Playbook Relacionado:** [`pb-computer-view-setup.md`](./pb-computer-view-setup.md)
+**Runbook Relacionado:** `runbooks/computer-view.md`
+**Público:** a dona do Zylos (uma pessoa que não programa) e o próprio agente zylos executando o procedimento
+**Tempo Estimado:** 10-20 minutos
 
-## Purpose
+## Objetivo
 
-Procedimento operacional para quando o usuário precisa assumir controle emergencial do desktop do agente — seja para interromper ação perigosa, corrigir erro visual, ou investigar comportamento suspeito. Este POP cobre take control imediato, extensão de lease e release forçado.
+Padroniza o que fazer quando você precisa interromper ou retomar o controle do desktop que o agente está usando na sessão de Computer View: parar a execução que está agindo no computador, encerrar a sessão de visualização remota travada e ligar ou desligar o recurso com segurança.
 
-## Trigger
+## O que o código faz hoje (importante ler antes)
 
-- Agente executando ação não autorizada no desktop (navegando para site suspeito, preenchendo formulário incorreto)
-- Usuário precisa interagir manualmente com UI que o agente não consegue operar
-- Investigação de bug requer inspeção visual do estado do desktop
-- Alerta SOAR de comportamento anômalo do agente no computer view
+- Computer View é o painel do cockpit (crate `crates/zylos-computer-view`) que mostra sessões de visualização remota do desktop do agente **com controle humano**. A rota do gateway é **`/ws/computer-view/:session_id`** (WebSocket, método `GET`).
+- **Não existe ainda** uma rota REST do tipo `POST.../take-control`, `POST.../release-control` ou `DELETE .../sessions` no gateway. Se um documento antigo mandar usar essas rotas, está desatualizado: elas não existem.
+- O controle humano real hoje acontece de dois jeitos: (1) pelo painel do cockpit ligado ao WebSocket de `/ws/computer-view/:session_id`; e (2) pelo **modo assistido do desktop**: uma barra "o agente está controlando seu computador" aparece na tela, e apertar **Esc** (atalho global) para tudo imediatamente — as próximas ações daquela execução são recusadas e o desktop pede ao gateway para cancelar a execução.
+- Cada ação do agente no computador guarda um print em `<dados>/computador/<execução>/`, e o caminho vai para o rastro da execução — é a evidência para revisar o que aconteceu.
+- Variáveis de configuração que existem: `ZYLOS_COMPUTER_VIEW_CAPTURE`, `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`, `ZYLOS_COMPUTER_VIEW_INPUT`, `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`.
 
-## Steps
+## Pré-Condições
 
-### 1. Assumir controle imediatamente
+- [ ] O gateway está no ar: `curl -s http://127.0.0.1:3000/api/v1/health` — espere `{"status":"ok",...}`. Se não responder, pare: este POP não serve para consertar o gateway (veja § Quando NÃO Usar).
+- [ ] Você sabe identificar a execução problemática: abra o cockpit e veja a lista em `GET /api/v1/execucoes` (o painel de execuções mostra o que está rodando e o que está aguardando).
+- [ ] Você está no PC onde o desktop Zylos roda (o Esc global e a barra só funcionam ali).
+- [ ] Não é preciso backup: este procedimento não apaga dados, só cancela execuções e sessões.
+- [ ] Sem equipe para avisar — é uso pessoal. Ignore qualquer passo de "notificar stakeholders".
 
-```bash
-curl -X POST http://localhost:3000/api/v1/computer/sessions/{session_id}/take-control \
- -H "Content-Type: application/json" \
- -d '{
- "user_id": "admin",
- "duration_minutes": 30,
- "reason": "EMERGENCY: Agent performing unauthorized action"
- }'
-```
+## Procedimento (Passos Numerados)
 
-Respostas esperadas:
-- `200`: Controle assumido, `state` mudou para `user_control`
-- `409`: Outro usuário já tem controle ativo → verificar `control_lease.user_id` e `expires_at`
-- `400`: Sessão não está ativa → verificar estado atual
+### Passo 1: Parar a ação imediatamente com o Esc (30 segundos)
 
-### 2. Se outro usuário tem controle e não responde
+Se o agente está controlando o computador pelo desktop, aperte **Esc** no teclado. A barra "o agente está controlando seu computador" desaparece, as próximas ações dessa execução são recusadas e o desktop pede o cancelamento da execução ao gateway.
 
-Forçar release via API administrativa (requer permissão admin):
+**Output esperado:** a barra some e a execução aparece como cancelada na lista de execuções do cockpit.
+**Se falhar:** o agente não estava no modo assistido, ou a barra não está visível. Vá para o Passo 2.
 
-```bash
-# Verificar quem tem controle
-curl -s "http://localhost:3000/api/v1/computer/sessions/{session_id}" | jq '.control_lease'
+### Passo 2: Cancelar a execução pelo cockpit (1 minuto)
 
-# Release forçado (admin only)
-curl -X POST http://localhost:3000/api/v1/computer/sessions/{session_id}/release-control \
- -H "Content-Type: application/json" \
- -d '{"user_id": "admin", "force": true}'
-```
-
-### 3. Estender lease se necessário
-
-Se a operação emergencial requer mais tempo que o lease original:
+Se o Esc não resolveu, ou você só tem o cockpit aberto, cancele a execução pela rota do gateway:
 
 ```bash
-# Renovar por mais 30 minutos
-curl -X POST http://localhost:3000/api/v1/computer/sessions/{session_id}/take-control \
- -H "Content-Type: application/json" \
- -d '{
- "user_id": "admin",
- "duration_minutes": 30,
- "reason": "Extension: still investigating"
- }'
+curl -X POST http://127.0.0.1:3000/execucoes/NOME-DA-EXECUCAO/cancelar
 ```
 
-O sistema substitui o lease anterior pelo novo com duração estendida.
+Troque `NOME-DA-EXECUCAO` pelo id que você viu no painel de execuções (`GET /api/v1/execucoes`).
 
-### 4. Devolver controle ao agente
+**Output esperado:** resposta de sucesso da API; a execução aparece com estado "cancelada" no cockpit.
+**Se falhar:** o id está errado ou a execução já terminou. Confirme o id na lista de execuções e repita. Sem rota de "forçar" além desta: se ficar presa, reinicie o gateway (§ Rollback, Passo R2).
 
-Após resolver a situação:
+### Passo 3: Revisar o que o agente fez (3-5 minutos)
+
+Cada ação no computador guardou um print. Olhe a pasta de dados:
 
 ```bash
-curl -X POST http://localhost:3000/api/v1/computer/sessions/{session_id}/release-control \
- -H "Content-Type: application/json" \
- -d '{"user_id": "admin"}'
+explorer "%USERPROFILE%\.zylos\computador"
 ```
 
-Verificar que `state` voltou para `active` e `control_lease` é `null`.
+(No desktop, o caminho exato aparece em Preferências → pasta de dados; as capturas ficam em `<dados>/computador/<execução>/`.)
 
-### 5. Se sessão está travada ou irresponsiva
+**Output esperado:** pastas nomeadas por execução, com imagens PNG das telas que o agente viu e causou.
+**Se falhar:** a pasta não existe — ou o controle do computador nunca foi ligado (nada para revisar), ou a captura está desligada (`ZYLOS_COMPUTER_VIEW_CAPTURE`). Verifique a variável no ambiente do gateway.
 
-Encerrar e recriar:
+### Passo 4: Encerrar a sessão de Computer View travada (2-3 minutos)
+
+Se a visualização remota no cockpit ficou congelada ou irresponsiva: **não existe rota para encerrar uma sessão individual** ainda. O jeito disponível é reiniciar o gateway, o que encerra as sessões WebSocket de `/ws/computer-view/:session_id` de uma vez (§ Rollback, Passo R2). Depois da reinicialização, abra o Computer View de novo no cockpit — ele recria a sessão.
+
+**Output esperado:** após a reinicialização, o painel de Computer View abre uma sessão nova e funciona.
+**Se falhar:** rode o diagnóstico do desktop (comando `gerar_diagnostico` do app, no menu de Preferências) e veja os logs em "Abrir pasta de logs".
+
+### Passo 5: Devolver o uso normal ao agente (1 minuto)
+
+Depois de resolvido, não há "release" a fazer: a execução cancelada não volta. Se quiser que o agente continue o trabalho, **bifurque** a execução para uma nova tentativa:
 
 ```bash
-# Encerrar sessão problemática
-curl -X DELETE http://localhost:3000/api/v1/computer/sessions/{session_id}
-
-# Criar nova sessão
-curl -X POST http://localhost:3000/api/v1/computer/sessions \
- -H "Content-Type: application/json" \
- -d '{"bot_id": "bot-1", "vnc_endpoint": "ws://localhost:5900"}'
+curl -X POST http://127.0.0.1:3000/execucoes/NOME-DA-EXECUCAO/bifurcar
 ```
 
-### 6. Documentar incidente
+**Output esperado:** um novo id de execução é criado com o contexto da anterior.
+**Se falhar:** o id da execução antiga está errado; confirme com `GET /api/v1/execucoes`.
 
-Adicionar entrada no `TRACKRECORD_FASE9.md`:
-```markdown
-### YYYY-MM-DD
-- **Incident:** Controle emergencial de computer view para bot {bot_id}
-- **Cause:** {ação não autorizada / bug / investigação}
-- **Duration:** {tempo de controle humano}
-- **Resolution:** {agente corrigido / sessão recriada / regra adicionada}
-```
+## Validação Pós-Execução
 
-## Verification
-
-- Estado da sessão mostra `user_control` após take-control
-- Cockpit exibe stream VNC com indicador de controle humano
-- Após release, estado volta para `active` e agente retoma operação
-- Lease expiry automático funciona (testar com duration_minutes=1)
+- [ ] Nenhuma execução do agente continua "ativa" no painel de execuções do cockpit.
+- [ ] A barra de controle assistido não está mais na tela.
+- [ ] `curl -s http://127.0.0.1:3000/api/v1/health` responde `{"status":"ok",...}`.
+- [ ] O painel de Computer View do cockpit abre e mostra a sessão (ou nenhuma sessão, se você desligou o recurso).
+- [ ] Os prints de `<dados>/computador/<execução>/` foram revisados e a causa foi anotada (próxima seção).
+- [ ] Se a causa foi uma ação perigosa, crie uma regra de gancho para impedir que se repita (CLI: `zylos ganchos`; rota: `POST /ganchos/aprovar` — veja o runbook do componente).
 
 ## Rollback
 
-Controle emergencial é reversível por design:
-- Release devolve controle ao agente imediatamente
-- Se agente não retoma operação após release, encerrar sessão e recriar
-- Se problema persiste, desativar computer view temporariamente via config do gateway
+**Quando acionar:** se depois do procedimento o agente voltar a agir sem querer, se a sessão de Computer View continuar travada, ou se você desligou algo e precisa voltar atrás.
 
-## Escalation
+### Passo R1: Reverter cancelamento
 
-| Situação | Escalar Para | Quando |
-|----------|-------------|--------|
-| Agente executa ação perigosa apesar do controle humano | Security team + Incident Response | Imediatamente, severity critical |
-| Sessão não responde a take/release control | Platform team | Após 3 tentativas falhas |
-| VNC stream congelado mas sessão mostra "active" | Dev team | Bug no proxy VNC |
-| Lease não expira automaticamente | Dev team | Background task pode ter parado |
+Um cancelamento não tem volta por rota. A única forma de continuar o trabalho é bifurcar uma execução nova (Passo 5). Não tente "des-cancelar": não existe rota para isso.
+
+### Passo R2: Reiniciar o gateway
+
+Pelo desktop: menu da bandeja → abrir Zylos → botão de reiniciar o gateway. Ou simplesmente feche e reabra o app Zylos — ele sobe o gateway embutido e cuida de mantê-lo vivo (o daemon `zylos-daemon` também reinicia o processo quando ele cai).
+
+**Output esperado:** `curl -s http://127.0.0.1:3000/api/v1/health` volta a responder `{"status":"ok",...}` em até ~1 minuto.
+**Se falhar:** rode o diagnóstico do desktop e consulte o runbook do componente.
+
+### Passo R3: Desligar ou religar a entrada/captura do Computer View
+
+Se o recurso é a fonte do problema, desligue a captura ou a entrada no ambiente do gateway (`ZYLOS_COMPUTER_VIEW_CAPTURE` e `ZYLOS_COMPUTER_VIEW_INPUT` como `0`) e reinicie o gateway (Passo R2). Para voltar, remova ou religue as variáveis e reinicie de novo. Se a causa está no controle pelo desktop, desligue "controle do computador" em Preferências (`definir_controle_computador`).
+
+**Output esperado:** o painel de Computer View deixa de criar sessões (ou volta a criar, se religado).
+**Se falhar:** confirme que a variável foi escrita no ambiente correto do gateway antes da reinicialização.
+
+**Notificação:** não se aplica — sistema de uso pessoal, sem equipe de plantão.
+
+## Quando NÃO Usar Este POP
+
+- O gateway não responde em `/api/v1/health` → este POP não conserta o gateway; use o runbook do componente (`runbooks/computer-view.md`) e o diagnóstico do desktop.
+- O problema é uma aprovação pendente que você quer decidir → use o cartão de aprovações do cockpit (`GET /aprovacoes`, `POST /aprovacoes/:id/decidir`), não o controle emergencial.
+- Você quer uma regra permanente do tipo "nunca enviar para fora sem teste verde" → crie um gancho (`zylos ganchos`), não use este POP.
+- O agente travou numa tarefa comum sem envolver o computador → cancele direto no cockpit (`POST /execucoes/:id/cancelar`); o Passo 1 e o Passo 4 são desnecessários.
+- Você quer tomar controle de outro computador via VNC ou dar comandos administrativos de sessão (`take-control`, `release-control`) → **não existe ainda** no código; não tente rotas que não estão no gateway.
+
+## Registro do incidente
+
+Depois de usar este POP por causa de um incidente (ação não autorizada, sessão travada), anote em uma linha do seu caderno local: data, o que o agente fez, quanto tempo durou o controle humano, e o que mudou (execução cancelada, variável desligada, gancho criado). Os prints de `<dados>/computador/` servem como evidência — use `GET /execucoes/:id/rastro` para ver o rastro completo da execução.

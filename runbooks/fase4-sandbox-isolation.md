@@ -1,241 +1,194 @@
 # Fase 4: Sandbox Isolation — Runbook Zylos-Next
 
+Data: 2026-12-15. Este runbook descreve o que o código faz hoje, para UMA pessoa que
+não programa e para o próprio agente zylos que executa o procedimento.
+
 ## Visão Geral
 
-O SANDBOX_ISOLATION system (`zylos-sandbox`) fornece ambientes de execução isolados para código de agentes com quatro pilares: WASM sandbox via wasmtime com snapshot/resume, Docker isolation per-agent, browser anti-detect com fingerprint rotation, e secure input pipeline com credential vaulting.
+O `crates/zylos-sandbox` isola a execução de código que o agente precisa rodar no seu
+PC. Ele não é um programa que você abre: é uma parte do `zylos-gateway` (que roda em
+`127.0.0.1:3000`) e serve de base para os executores de código e para os plugins
+WebAssembly de skills.
 
-**Módulos principais** (de `crates/zylos-sandbox/src/lib.rs`):
-- `wasm_sandbox` — WasmSandbox com ExecutionResult, SandboxConfig, SandboxSnapshot, SnapshotMetadata, NetworkPolicy, InputFingerprint, GlobalValue, SandboxId, SandboxError
-- `docker_sandbox` — Docker per-agent container lifecycle (Phase 4.2)
-- `browser_antidetect` — BrowserSandbox com AntiDetectConfig, BrowserProfile, HeadlessMode
-- `browser_profile_store` — BrowserProfileStore com PersistedProfile, ProfileStoreConfig, ProfileStoreError
-- `secure_input` — SecureInputPipeline com SecureCredential, CredentialVault, InputMask, GhostTypistError
+O que existe hoje no código:
 
-**Crates relacionados:**
-- `zylos-browser` — WebMCP integration (`webmcp.rs`, `webmcp_eval.rs`), headless browsing (`headless.rs`), fingerprint engine (`fingerprint.rs`), browser context (`context.rs`)
-- `zylos-docker` — Container management (`container.rs`), approval gates (`approval.rs`)
-- `zylos-vlm-ocr` — OCR sidecar via dots.mocr (`client.rs`, `svg.rs`, `types.rs`)
-- `zylos-search-mcp` — Search engine com fan-out paralelo (`engine.rs`, `provider.rs`)
+- **Sandbox WASM** (`wasmtime` 36.0.24 e `wasmtime-wasi`): roda componentes WebAssembly
+com memória e combustível (fuel) limitados, com instantâneo (snapshot) para pausar e
+retomar.
+- **Sandbox Docker** (`bollard`): um contêiner por execução, com limites de CPU e
+memória e `auto_remove` (o contêiner se apaga sozinho no fim).
+- **Sandbox nativo por sistema** (`nativo_windows.rs`, `nativo_linux.rs`,
+`nativo_macos.rs`): no Windows usa AppContainer + Job Object (F17.10); no Linux,
+Landlock + seccomp; no macOS, Seatbelt.
+- **Sandbox WSL** (`executor_wsl.rs`) para rodar Linux dentro do Windows.
+- **Níveis de isolamento** (`niveis.rs`, `niveis_docker.rs`): a regra que escolhe qual
+executor usar para cada comando.
+- **Plugins de skill WASM** (`plugin_skill.rs`): cada plugin é um componente do mundo
+`zylos:skill/skill` (definido em `crates/zylos-sandbox/wit/skill.wit`) que recebe um
+JSON e devolve um JSON, podendo pedir `host::http` e `host::email` ao gateway.
+- **Saída vigiada**: o `zylos-egress` é o injetor do proxy de saída (F56.12); os
+executores gravam o recibo de saída antes de enviar dados para fora.
+- **Rotas no gateway**: `/sandboxes`, `/sandboxes/:id`, `/sandboxes/:id/arquivos`,
+`/sandboxes/:id/exec`, `/sandboxes/:id/instantaneo`, `/sandboxes/:id/renovar`.
 
-**Critério de Saída:** Browser anti-detect passa fingerprint test; WASM snapshot/resume funcional; OCR Elo >1100; WasmSandbox 5/5 testes, DockerSandbox 8/8 testes, SearchMCP 8/8 testes.
+O que NÃO existe mais (não procure): navegador "anti-detect", impressão digital de
+navegador, contexto por agente e loja de perfis — na F24 foram para
+`arquivo/modulos/` (o navegador de verdade hoje é o CDP do `crates/zylos-browser`).
+O benchmark de `crates/zylos-sandbox/benches/sandbox.rs` é só um marcador de lugar
+(`sandbox_placeholder`): não há números de desempenho medidos para citar.
 
-## Pré-requisitos
+### Componentes
 
-- Fases 0-3 completas
-- Dependências: `wasmtime 25.0`, `bollard` (Docker async), `serde`, `tokio`, `sha2`, `hex`
-- Docker Engine instalado e acessível (para docker_sandbox)
-- Chromium/Chrome instalado (para browser_antidetect)
-- Feature flags: `docker` (para Docker sandbox), `browser` (para browser anti-detect)
+- `crates/zylos-sandbox/src/lib.rs` — junção do crate.
+- `crates/zylos-sandbox/src/executor.rs`, `executor_wasm.rs`, `executor_nativo.rs`,
+`executor_conteiner.rs`, `executor_wsl.rs` — os executores.
+- `crates/zylos-sandbox/src/niveis.rs`, `niveis_docker.rs` — escolha do executor.
+- `crates/zylos-sandbox/src/docker_sandbox.rs` — ciclo de vida do contêiner Docker.
+- `crates/zylos-sandbox/src/wasm_sandbox.rs` — WASM com snapshot/resume.
+- `crates/zylos-sandbox/src/plugin_skill.rs` — plugins de skill WASM.
+- `crates/zylos-sandbox/src/sandboxes.rs` — gerência das sandboxes vivas.
+- `crates/zylos-sandbox/src/segredos.rs` — segredos dentro da sandbox.
+- `crates/zylos-sandbox/plugins/` — plugins reais (ex.: `divisao`, `hermes-xlsx-csv`,
+`hermes-docx-read`, `qwen-mm-*`).
+- `crates/zylos-sandbox/wit/skill.wit` — contrato do mundo `zylos:skill/skill`.
 
-### Setup
+## Nível Senior
+
+Decisões e trocas (trade-offs) que o código fez:
+
+| Decisão | Escolha | Alternativa descartada | Motivo |
+|---|---|---|---|
+| Motor WASM | `wasmtime` 36.0.24 com fuel e limite de memória | rodar script direto no PC | loop infinito e acesso a arquivo ficam barrados pelo motor |
+| Contêiner | `bollard` (API assíncrona do Docker) | chamar a CLI `docker` | sem processo extra, controle de limites por cgroups |
+| Nativo | APIs do próprio sistema (AppContainer/Job Object, Landlock, Seatbelt) | só Docker | funciona sem Docker instalado |
+| Plugin de skill | componente WASM do mundo `zylos:skill/skill` | porte chamado como processo | o host controla rede e e-mail (`host::http`, `host::email`) |
+| Saída de dados | recibo de egress antes do envio (`zylos-egress`) | confiar no porte | segredo nunca sai sem recibo |
+
+Pontos de extensão: um executor novo entra como mais um módulo em `src/` e uma regra
+em `niveis.rs`; um provedor de busca não é assunto deste crate (fica em
+`crates/zylos-search-mcp`); OCR fica em `crates/zylos-vlm-ocr`.
+
+Modelo de segurança: o padrão é negar. A sandbox WASM nasce sem rede e sem sistema de
+arquivo, salvo o que `host::http` libera pelo gateway; o Docker usa limites de CPU e
+memória e rede controlada; o nativo usa o isolamento do próprio sistema operacional.
+
+## Nível Pleno
+
+### Compilar e testar
+
+
 
 ```bash
-# Verificar Docker daemon
-docker info > /dev/null 2>&1 && echo "✅ Docker OK" || echo "❌ Docker não está rodando"
+  cargo build -p zylos-sandbox
+  cargo test -p zylos-sandbox
+  cargo xtask plugins
+  cargo test -p xtask
 
-# Build com todas as features
-cargo build -p zylos-sandbox --features docker,browser
-cargo build -p zylos-browser
-cargo build -p zylos-docker
-cargo build -p zylos-search-mcp
 
-# Testes
-cargo test -p zylos-sandbox --lib   # Esperado: 13 passed (Wasm 5 + Docker 8)
-cargo test -p zylos-browser
-cargo test -p zylos-docker
-cargo test -p zylos-search-mcp --lib  # Esperado: 8 passed
-
-# Benchmarks
-cargo bench -p zylos-sandbox -- wasm_cold_start
-cargo bench -p zylos-sandbox -- docker_spawn
-cargo bench -p zylos-search-mcp -- fanout_5_providers
 ```
 
-## Para Dev Senior
+Esperado: build sem erro; testes do crate passam; `cargo xtask plugins` compila os
+plugins para `wasm32-unknown-unknown` e grava os componentes em
+`crates/zylos-sandbox/tests/plugins/` (ex.: `divisao.wasm`, `hermes-xlsx-csv.wasm`);
+`cargo test -p xtask` passa inclusive a checagem de links.
 
-### Decisões Arquiteturais
+Os plugins vivem FORA do workspace (cada pasta em `plugins/` tem o próprio
+`[workspace]` vazio no `Cargo.toml`): por isso a compilação deles é feita pelo
+`cargo xtask plugins`, não pelo build normal.
 
-1. **WASM Snapshot/Resume via wasmtime 25.0**: `WasmSandbox` encapsula execução isolada com memória sandboxed. `SandboxConfig` define `memory_limit`, `fuel_limit`, `allow_network`, `allow_fs`. Fuel exhaustion previne loops infinitos. Memory limit enforceado em runtime. Snapshot como blob serializado é portável entre hosts e versionável em git (ADR-042). Cold start target <10ms.
+### Variáveis de ambiente
 
-2. **Docker Per-Agent Isolation via bollard**: Async nativo Tokio sem dependência de CLI externo. `DockerSandbox` com `DockerConfig` (image, cpu_limit, memory_limit, network_mode, auto_remove, volumes). Auto-remove funciona mesmo com SIGKILL no processo pai — containers órfãos são impossíveis. cgroups enforceam CPU/RAM limits. Spawn target <500ms.
+| Variável | Para que serve |
+|---|---|
+| `ZYLOS_SANDBOX_API` | endereço da API de sandbox externa, quando usada |
+| `ZYLOS_SANDBOX_HOST` | host das sandboxes |
+| `ZYLOS_SANDBOX_IMAGENS` | imagens Docker permitidas |
+| `ZYLOS_SANDBOX_MAX_POR_TENANT` | teto de sandboxes ao mesmo tempo por tenant |
+| `ZYLOS_SANDBOX_TTL_MAX_S` | tempo de vida máximo de uma sandbox (segundos) |
+| `ZYLOS_CODIGO_EXECUTORES` | quais executores de código estão ligados |
+| `ZYLOS_CODIGO_IMAGEM_PYTHON` / `ZYLOS_CODIGO_IMAGEM_NODE` / `ZYLOS_CODIGO_IMAGEM_BASH` | imagens Docker de cada runtime |
+| `ZYLOS_CODIGO_MEMORIA_MB` | limite de memória por execução |
+| `ZYLOS_CODIGO_MAX_ARTEFATO_MB` | tamanho máximo de artefato produzido |
+| `ZYLOS_EXIGIR_DOCKER` | exigir Docker para o executor de código |
+| `ZYLOS_EXIGIR_NATIVO` | exigir o executor nativo |
 
-3. **Browser Anti-Detect Engine**: `BrowserSandbox` cria perfis de browser com fingerprint único por agente. `AntiDetectConfig` controla canvas noise, WebGL renderer, timezone, language, user-agent. `BrowserProfileStore` persiste perfis em disco para reuso entre sessões. `HeadlessMode` suporta headless e headed execution.
+### Rotas HTTP (gateway em `127.0.0.1:3000`)
 
-4. **Secure Input Pipeline**: `SecureInputPipeline` previne credential leakage via `SecureCredential` (never logged, masked in output). `CredentialVault` armazena secrets encrypted at rest. `InputMask` define padrões de masking. `GhostTypistError` para falhas na simulação de digitação humana.
+| Rota | Método | O que faz |
+|---|---|---|
+| `/sandboxes` | POST | cria uma sandbox |
+| `/sandboxes/:id` | GET | consulta o estado de uma sandbox |
+| `/sandboxes/:id/arquivos` | GET | lista os arquivos da sandbox |
+| `/sandboxes/:id/exec` | POST | executa um comando dentro dela |
+| `/sandboxes/:id/instantaneo` | POST | tira um instantâneo (snapshot) |
+| `/sandboxes/:id/renovar` | POST | renova o tempo de vida |
 
-5. **SearchMCP Fan-Out Paralelo**: `SearchEngine` com `ProviderConfig` envia queries a múltiplos providers via `JoinSet`. Timeout individual por provider. DLQ para requisições falhas (retry assíncrono, não bloqueia resultado final). Credenciais nunca aparecem em logs/resultados serializados. Merge target <50ms para 100 resultados.
+Checklist operacional:
 
-6. **WebMCP Integration**: `zylos-browser/webmcp.rs` implementa MCP server para browser automation. `webmcp_eval.rs` contém evaluation suite. Tools: navigate, click, fill, screenshot, extract_text.
+1. Gateway de pé: `GET /api/v1/health` responde.
+2. Docker de pé (só se for usar contêiner): `docker info` responde.
+3. Plugins compilados: `crates/zylos-sandbox/tests/plugins/` tem os `.wasm`.
+4. Rotas respondem com JSON (ver passo a passo abaixo).
 
-7. **OCR Sidecar**: `zylos-vlm-ocr` integra com dots.mocr 3B via vLLM para parsing documentos/gráficos → SVG estruturado. Elo target >1100.
+## Nível Júnior
 
-### Extension Points
+Passo a passo para ver a sandbox funcionando. Cada passo diz o que fazer, o comando
+exato e o que se espera ver.
 
-- **Novos sandbox backends**: Implemente trait comum seguindo padrão de `WasmSandbox` (ex: gVisor, Firecracker)
-- **Custom network policies**: Estenda `NetworkPolicy` para regras port-level/protocol-level
-- **Novos browser fingerprints**: Adicione detectores em `zylos-browser/fingerprint.rs`
-- **Custom credential types**: Estenda `SecureCredential` para SSH keys, certificates
-- **Novos search providers**: Implemente provider trait em `zylos-search-mcp/provider.rs`
-- **OCR model swapping**: Troque backend em `zylos-vlm-ocr/client.rs`
+**Passo 1 — conferir que o gateway está de pé.**
+Comando: `curl http://127.0.0.1:3000/api/v1/health`
+Esperado: uma resposta JSON de saúde (sem erro de conexão). Se der erro de conexão,
+ligue o gateway antes de continuar.
 
-### Performance Tuning
+**Passo 2 — criar uma sandbox.**
+Comando: `curl -X POST http://127.0.0.1:3000/sandboxes`
+Esperado: JSON com o `id` da sandbox criada. Guarde esse id para os próximos passos.
 
-- WASM cold start <10ms, call <5ms para módulo simples
-- Docker spawn <500ms, exec <100ms após spawn
-- Browser profile load <500ms
-- Snapshot size <10MB para agentes típicos
-- Search fan-out com 5 providers <2s (limitado pelo mais lento + timeout)
-- Use `wasmtime` pooling allocator para reduzir overhead de instanciação
+**Passo 3 — consultar a sandbox.**
+Comando: `curl http://127.0.0.1:3000/sandboxes/SEU_ID`
+Esperado: JSON com o estado atual (criada, tempo de vida restante).
 
-## Para Dev Pleno
+**Passo 4 — rodar algo dentro dela.**
+Comando: `curl -X POST http://127.0.0.1:3000/sandboxes/SEU_ID/exec -d "..."` (corpo no
+formato que a rota pede).
+Esperado: JSON com o resultado da execução. Se o comando tentar acessar algo proibido,
+a resposta mostra o bloqueio — isso é a sandbox funcionando, não um defeito.
 
-### WASM Sandbox Execution
+**Passo 5 — ver os arquivos.**
+Comando: `curl http://127.0.0.1:3000/sandboxes/SEU_ID/arquivos`
+Esperado: lista JSON dos arquivos que a execução deixou.
 
-```rust
-use zylos_sandbox::{WasmSandbox, SandboxConfig};
+**Passo 6 — instantâneo e renovação.**
+Comando: `curl -X POST http://127.0.0.1:3000/sandboxes/SEU_ID/instantaneo` e depois
+`curl -X POST http://127.0.0.1:3000/sandboxes/SEU_ID/renovar`
+Esperado: JSON confirmando o snapshot e o novo prazo de vida.
 
-let config = SandboxConfig {
-    memory_limit: 64 * 1024 * 1024, // 64MB
-    fuel_limit: 1_000_000,
-    allow_network: false,
-    allow_fs: false,
-};
-let sandbox = WasmSandbox::new(config)?;
+**Pela CLI.** O subcomando `zylos sandbox` (variante `Sandbox` da CLI) e o subcomando
+`PrepararWsl` (prepara o WSL para o executor WSL no Windows) cobrem os mesmos
+cuidados sem digitar curl. Use `zylos --help` para ver o uso exato da sua versão.
 
-// Execute WASM module
-let result = sandbox.call_function(wasm_bytes, "process_results", &[input.into()])?;
-assert!(result.len() < 1024 * 1024); // <1MB output
+Problemas comuns:
 
-// Tentativa de escape deve falhar deterministicamente
-let malicious = include_bytes!("../tests/fixtures/malicious_escape.wasm");
-let escape_result = sandbox.call_function(malicious, "try_escape", &[]);
-assert!(matches!(escape_result, Err(SandboxError::SecurityViolation(_))));
-```
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| criação de sandbox falha pedindo Docker | executor de contêiner escolhido e Docker desligado | ligue o Docker ou defina `ZYLOS_EXIGIR_NATIVO` |
+| execução morre rápido | limite de memória ou de tempo atingido | ajuste `ZYLOS_CODIGO_MEMORIA_MB` ou revise o código executado |
+| `cargo xtask plugins` falha | alvo `wasm32-unknown-unknown` não instalado | instale o alvo do Rust e rode de novo |
+| plugin não aparece | componentes não compilados | rode `cargo xtask plugins` e confira `crates/zylos-sandbox/tests/plugins/` |
 
-### Docker Container Lifecycle
+Regra de segurança (vale sempre): nunca desligue os limites da sandbox para "fazer
+funcionar" — o limite que barrou a execução é o recurso funcionando.
 
-```rust
-use zylos_sandbox::{DockerSandbox, DockerConfig, NetworkMode};
+## Referências Cruzadas
 
-let config = DockerConfig {
-    image: "python:3.12-slim".to_string(),
-    cpu_limit: 0.25,
-    memory_limit: 128 * 1024 * 1024, // 128MB
-    network_mode: NetworkMode::Bridge,
-    auto_remove: true,
-    ..Default::default()
-};
-let sandbox = DockerSandbox::new(config).await?;
-let container_id = sandbox.spawn().await?;
-
-// Script que tenta alocar 256MB deve ser OOM-killed
-let result = sandbox.exec("python -c 'x = bytearray(256*1024*1024)'").await;
-assert!(matches!(result, Err(DockerError::OomKilled)));
-
-// Drop garante cleanup mesmo com crash
-drop(sandbox);
-tokio::time::sleep(Duration::from_secs(2)).await;
-assert!(!container_exists(&container_id).await);
-```
-
-### Browser Anti-Detect
-
-```rust
-use zylos_sandbox::{BrowserSandbox, AntiDetectConfig, HeadlessMode};
-
-let config = AntiDetectConfig {
-    canvas_noise: true,
-    webgl_renderer: "Intel Iris Xe".into(),
-    timezone: "America/Sao_Paulo".into(),
-    language: "pt-BR".into(),
-    ..Default::default()
-};
-
-let browser = BrowserSandbox::launch(config, HeadlessMode::Headless).await?;
-browser.navigate("https://example.com").await?;
-let text = browser.extract_text("body").await?;
-browser.save_profile("agent_001_profile").await?;
-```
-
-### SearchMCP Fan-Out
-
-```rust
-use zylos_search_mcp::{SearchEngine, ProviderConfig, SearchOptions};
-
-let engine = SearchEngine::new(vec![
-    ProviderConfig { name: "brave", api_key: env::var("BRAVE_KEY")? },
-    ProviderConfig { name: "tavily", api_key: env::var("TAVILY_KEY")? },
-]);
-
-let results = engine.search("Rust async patterns", SearchOptions::default()).await?;
-
-// Verify credentials never leak
-for result in &results {
-    assert!(!result.metadata.contains_key("api_key"));
-    assert!(!format!("{:?}", result).contains("sk-"));
-}
-```
-
-### Secure Input Pipeline
-
-```rust
-use zylos_sandbox::{SecureInputPipeline, SecureCredential, InputMask};
-
-let pipeline = SecureInputPipeline::new();
-let cred = SecureCredential::from_env("API_KEY")?;
-pipeline.register_credential("api_key", cred);
-
-let mask = InputMask::pattern(r"Bearer\s+\S+", "Bearer [REDACTED]");
-let safe_output = pipeline.sanitize(raw_output, &[mask]);
-```
-
-## Para Dev Junior
-
-### Passo a Passo: Executando Código em Sandbox
-
-1. **Verifique pré-requisitos**: `docker info` deve retornar OK; `rustc --version` >= 1.75
-2. **Escolha o tipo de sandbox**: WASM para código leve/determinístico, Docker para código complexo/com deps, Browser para web scraping
-3. **Configure limites**: Sempre defina memory_limit e network policy antes de executar
-4. **Compile e teste**: `cargo build -p zylos-sandbox && cargo test -p zylos-sandbox --lib`
-5. **Valide outputs**: Sempre passe output por SecureInputPipeline antes de logar ou retornar
-
-### Pitfalls Comuns
-
-- **Nunca execute código não confiável sem sandbox**: Mesmo "scripts simples" podem escapar
-- **Não ignore NetworkPolicy**: Default deve ser DenyAll; allowlist explicitamente
-- **Não reutilize browser profiles entre agentes diferentes**: Cada agente precisa de fingerprint único
-- **Não logue credentials**: Use SecureCredential que mascara automaticamente
-- **Não assuma que WASM é stateless**: Snapshots preservam estado; reset explicitamente se necessário
-- **Não esqueça cleanup**: Containers têm auto_remove, mas browsers devem ser fechados explicitamente
-
-### Debugging Tips
-
-- WASM execution errors incluem stack trace do guest module
-- Docker container logs acessíveis via `sandbox.logs()`
-- Browser sandbox logs incluem fingerprint hash para correlacionar sessões
-- Use `RUST_LOG=zylos_sandbox=debug,zylos_browser=trace` para verbose
-- Snapshot metadata inclui checksum para validar integridade
-
-## Troubleshooting
-
-| Erro | Causa | Recuperação |
-|------|-------|-------------|
-| `SandboxError::SecurityViolation` | WASM tentou acesso proibido (fs/net/memory escape) | Comportamento esperado; sandbox funcionou corretamente |
-| `SandboxError::MemoryLimit` | WASM excedeu memory_limit | Aumente limite ou otimize código guest |
-| `SandboxError::FuelExhausted` | Loop infinito ou computação excessiva | Aumente fuel_limit ou otimize algoritmo |
-| `DockerError::OomKilled` | Container excedeu memory_limit | Comportamento esperado; cgroups funcionou |
-| `DockerError::SpawnFailed` | Image não encontrada ou daemon down | `docker pull` image, verifique Docker daemon |
-| `BrowserProfileStore::ProfileNotFound` | Perfil não existe em disco | Crie novo perfil ou restaure de backup |
-| `GhostTypistError::TimingViolation` | Digitação rápida demais (bot detection) | Ajuste delay parameters no AntiDetectConfig |
-| `SecureCredential::EnvMissing` | Variável de ambiente não definida | Defina variável ou use fallback seguro |
-| SearchMCP provider timeout | Provider lento ou offline | DLQ captura falha; outros providers ainda retornam resultados |
-| Container órfão persiste | auto_remove desabilitado ou bug | Habilite auto_remove; reporte ao Senior se persistir |
-
-## Referências
-
-- **Source**: `crates/zylos-sandbox/src/` (5 módulos + benches)
-- **Related crates**: `crates/zylos-browser/src/` (6 módulos), `crates/zylos-docker/src/` (4 módulos), `crates/zylos-vlm-ocr/src/` (5 módulos), `crates/zylos-search-mcp/src/` (4 módulos)
-- **Key files**: `zylos-sandbox/src/lib.rs:1-30`, `wasm_sandbox.rs`, `docker_sandbox.rs`, `browser_antidetect.rs`, `secure_input.rs`, `zylos-browser/src/fingerprint.rs`, `zylos-browser/src/webmcp.rs`
-- **Benchmarks**: `crates/zylos-sandbox/benches/sandbox.rs`
-- **ADRs**: ADR-042 (Wasmtime over Wasmer), ADR-043 (Docker for Full OS Sandboxing)
-- **Master Plan**: Linhas 194-197 (Fase 4 SANDBOX_ISOLATION overview)
+- Código: `crates/zylos-sandbox/` (src, plugins, wit, benches), `crates/zylos-egress/`
+(proxy de saída e recibo), `crates/zylos-browser/` (navegador real via CDP),
+`crates/zylos-search-mcp/` (busca), `crates/zylos-vlm-ocr/` (OCR).
+- Executores de código que usam a sandbox: variáveis `ZYLOS_CODIGO_*` e rotas
+`/sandboxes*` no gateway.
+- Índice de documentos: `docs/INDICE.md` — rode `cargo xtask indice` ao mudar este
+arquivo e `cargo xtask links` (ou `cargo test -p xtask`) para conferir os links.
+- Índice de runbooks: `runbooks/README.md` — atualize a entrada desta fase na mesma
+sessão em que editar este documento.
+- Skill pai: `runbook-builder` (`skills/`), que define a estrutura de três níveis
+usada aqui (Senior / Pleno / Júnior).

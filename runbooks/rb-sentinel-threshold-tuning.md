@@ -4,7 +4,7 @@
 **Data:** 2026-11-12
 **Plano Relacionado:** [IMPLEMENTATION_PLAN_FASE11_MEGA.md](../docs/IMPLEMENTATION_PLAN_FASE11_MEGA.md) §11.7 T11.7.8
 **Playbooks Relacionados:** [`pb-sentinel-rules-authoring.md`](../playbooks/pb-sentinel-rules-authoring.md)
-**SOAR Workflow:** [`soar-production-alerts.md`](../docs/soar/soar-production-alerts.md)
+**SOAR Workflow:** [`soar-production-alerts.md`](../docs/soar/soar-incident-notification-workflow.md)
 **Público:** SRE, Dev Pleno, Tech Lead
 **Tempo Estimado:** 30–60 minutos por ciclo de tuning
 
@@ -266,9 +266,9 @@ curl -s http://localhost:3000/api/v1/sentinel/metrics | jq '.rules, .remediation
 
 - [`crates/zylos-sentinel/src/alert_rules.rs`](../crates/zylos-sentinel/src/alert_rules.rs) — Implementação do engine
 - [`playbooks/pb-sentinel-rules-authoring.md`](../playbooks/pb-sentinel-rules-authoring.md) — Formato YAML e boas práticas
-- [`docs/soar/soar-production-alerts.md`](../docs/soar/soar-production-alerts.md) — Regras de produção pré-definidas
-- [`playbooks/pb-axiom-logging-setup.md`](../playbooks/pb-axiom-logging-setup.md) — Fonte de dados históricos
-- [`runbooks/rb-production-incident-response.md`](./rb-production-incident-response.md) — Resposta a incidentes
+- [`docs/soar/soar-incident-notification-workflow.md`](../docs/soar/soar-incident-notification-workflow.md) — Regras de produção pré-definidas
+- [`arquivo/operacao/playbooks/pb-axiom-logging-setup.md`](../arquivo/operacao/playbooks/pb-axiom-logging-setup.md) — Fonte de dados históricos
+- [`arquivo/operacao/runbooks/rb-production-incident-response.md`](../arquivo/operacao/runbooks/rb-production-incident-response.md) — Resposta a incidentes
 
 ---
 

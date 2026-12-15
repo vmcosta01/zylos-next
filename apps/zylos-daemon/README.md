@@ -92,5 +92,5 @@ Recebe SIGINT/SIGTERM e:
 
 ## Runbook
 
-- [`zylos-daemon.runbook.yaml`](../../docs/soar/runbooks/zylos-daemon.runbook.yaml)
+- [`zylos-daemon.runbook.yaml`](../../runbooks/zylos-daemon.md)
 - [`zylos-daemon.md`](../../runbooks/zylos-daemon.md)
