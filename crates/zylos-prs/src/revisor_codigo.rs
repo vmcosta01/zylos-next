@@ -172,18 +172,53 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
 
         // A chamada foi feita: o custo conta mesmo se a resposta vier ruim.
         let custo = self.cfg.custo_por_revisao_usd;
-        let json: serde_json::Value = resposta.json().await.unwrap_or_default();
-        let escolha = &json["choices"][0];
-        let Some(texto) = escolha["message"]["content"].as_str() else {
-            let leitura = Leitura::NaoRevisado {
-                motivo: "resposta sem choices[0].message.content".into(),
-            };
-            return (Parecer::de_leitura(papel, modelo, leitura), custo);
+        // Corpo que caiu no meio do stream vira vazio: sem finish_reason, não conta como revisão.
+        let corpo = resposta.text().await.unwrap_or_default();
+        let leitura = match ler_corpo(&corpo) {
+            Ok((texto, fim)) => achados::ler_resposta(&self.limpar(&texto), fim),
+            Err(motivo) => Leitura::NaoRevisado { motivo },
         };
-        let fim = achados::Fim::de_finish_reason(escolha["finish_reason"].as_str());
-        let leitura = achados::ler_resposta(&self.limpar(texto), fim);
         (Parecer::de_leitura(papel, modelo, leitura), custo)
     }
+}
+
+/// Texto e fim da resposta: JSON normal (`choices[0].message.content`) ou stream SSE, com os
+/// `choices[0].delta.content` juntados. Stream sem `finish_reason` foi cortado.
+fn ler_corpo(corpo: &str) -> Result<(String, achados::Fim), String> {
+    if corpo.trim_start().starts_with('{') {
+        let json: serde_json::Value =
+            serde_json::from_str(corpo).map_err(|e| format!("resposta JSON inválida: {e}"))?;
+        let escolha = &json["choices"][0];
+        let texto = escolha["message"]["content"]
+            .as_str()
+            .ok_or("resposta sem choices[0].message.content")?;
+        let fim = achados::Fim::de_finish_reason(escolha["finish_reason"].as_str());
+        return Ok((texto.to_string(), fim));
+    }
+    let mut texto = String::new();
+    let mut motivo_fim: Option<String> = None;
+    for linha in corpo.lines() {
+        let Some(dado) = linha.strip_prefix("data:").map(str::trim) else {
+            continue;
+        };
+        if dado == "[DONE]" {
+            continue;
+        }
+        let pedaco: serde_json::Value =
+            serde_json::from_str(dado).map_err(|e| format!("stream SSE inválido: {e}"))?;
+        let escolha = &pedaco["choices"][0];
+        if let Some(t) = escolha["delta"]["content"].as_str() {
+            texto.push_str(t);
+        }
+        if let Some(f) = escolha["finish_reason"].as_str() {
+            motivo_fim = Some(f.to_string());
+        }
+    }
+    let fim = match motivo_fim.as_deref() {
+        Some(f) => achados::Fim::de_finish_reason(Some(f)),
+        None => achados::Fim::Cortado,
+    };
+    Ok((texto, fim))
 }
 
 fn instrucoes(papel: Papel) -> String {
@@ -260,6 +295,9 @@ pub fn montar_corpo(
     serde_json::json!({
         "model": modelo,
         "max_tokens": max_tokens,
+        // Em stream os pedaços chegam desde o começo: sem isso um proxy na frente do provedor
+        // corta com 502 a resposta longa que não mandou nenhum byte.
+        "stream": true,
         "messages": [
             {"role": "system", "content": instrucoes(papel)},
             {"role": "user", "content": pedido_em_texto(pedido)},
@@ -370,6 +408,100 @@ mod testes {
         let u = texto(&montar_corpo("m", Papel::Autor, &p, 4000), 1);
         assert!(u.contains("Base ? · merge-base ? · head ?"));
         assert!(!u.contains("Achados abertos"));
+    }
+
+    /// Servidor HTTP local que responde uma vez com `corpo` e `tipo`.
+    fn servidor_falso(tipo: &'static str, corpo: &'static str) -> String {
+        use std::io::{Read, Write};
+        let ouvinte = std::net::TcpListener::bind("127.0.0.1:0").expect("porta");
+        let porta = ouvinte.local_addr().expect("endereço").port();
+        std::thread::spawn(move || {
+            let Ok((mut s, _)) = ouvinte.accept() else {
+                return;
+            };
+            let mut lido = Vec::new();
+            let mut buf = [0u8; 8192];
+            // Lê cabeçalhos e corpo (Content-Length) antes de responder.
+            loop {
+                let Ok(n) = s.read(&mut buf) else { return };
+                if n == 0 {
+                    return;
+                }
+                lido.extend_from_slice(&buf[..n]);
+                let texto = String::from_utf8_lossy(&lido).to_string();
+                if let Some(fim) = texto.find("\r\n\r\n") {
+                    let tamanho = texto[..fim]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if lido.len() >= fim + 4 + tamanho {
+                        break;
+                    }
+                }
+            }
+            let resposta = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: {tipo}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{corpo}",
+                corpo.len()
+            );
+            let _ = s.write_all(resposta.as_bytes());
+        });
+        format!("http://127.0.0.1:{porta}/v1")
+    }
+
+    async fn parecer_de(tipo: &'static str, corpo: &'static str) -> Veredito {
+        let mut c = cfg();
+        c.api = servidor_falso(tipo, corpo);
+        let rev = RevisorCodigoHttp::novo(c, &|_| Some("sk-teste".into())).expect("revisor");
+        rev.parecer(Papel::Auditor, &pedido()).await.0.veredito
+    }
+
+    const SSE_COM_ACHADO: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"achados\\\":[{\\\"gravidade\\\":\\\"maior\\\",\"}}]}\n\n\
+        data: {\"choices\":[{\"delta\":{\"content\":\"\\\"arquivo\\\":\\\"src/a.rs\\\",\\\"linha\\\":3,\\\"evidencia\\\":\\\"x.unwrap()\\\",\\\"texto\\\":\\\"unwrap\\\"}]}\"},\"finish_reason\":null}]}\n\n\
+        data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+        data: [DONE]\n\n";
+
+    #[tokio::test]
+    async fn resposta_em_stream_sse_e_juntada() {
+        match parecer_de("text/event-stream", SSE_COM_ACHADO).await {
+            Veredito::Reprova { achados, .. } => {
+                assert_eq!(achados.len(), 1);
+                assert_eq!(achados[0].arquivo.as_deref(), Some("src/a.rs"));
+            }
+            outro => panic!("{outro:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn resposta_json_sem_stream_continua_aceita() {
+        let corpo =
+            r#"{"choices":[{"message":{"content":"{\"achados\":[]}"},"finish_reason":"stop"}]}"#;
+        assert_eq!(
+            parecer_de("application/json", corpo).await,
+            Veredito::Aprova
+        );
+    }
+
+    #[tokio::test]
+    async fn stream_cortado_sem_finish_reason_nao_conta_como_revisao() {
+        let corpo = "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"achados\\\":[]}\"}}]}\n\n";
+        assert!(matches!(
+            parecer_de("text/event-stream", corpo).await,
+            Veredito::Pulado {
+                motivo: MotivoPulo::NaoRevisado { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn corpo_pede_stream() {
+        assert_eq!(
+            montar_corpo("m", Papel::Autor, &pedido(), 10)["stream"],
+            true
+        );
     }
 
     #[tokio::test]
