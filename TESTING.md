@@ -81,6 +81,10 @@ Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 
    [TRACKRECORD](./docs/TRACKRECORD.md) (regra 2).
 5. **Mordida:** a suíte tem de ficar vermelha na asserção certa. Antes de concluir, confira o sha256 do alvo antes e
    depois.
+6. **Bytes por rota (F61.13):** `bytes_por_rota_dentro_do_orcamento` (`apps/zylos-gateway/tests/execucoes_api.rs`) mede o
+   tamanho da execução, da lista, do fluxo de eventos e dos recibos de uma execução de calculadora. Passar de
+   alvo × (1 + margem) de `apps/zylos-gateway/tests/orcamento_bytes.toml` reprova; aumento de propósito sobe o alvo no
+   mesmo PR, com o motivo na descrição.
 
 ## 5. Lacunas abertas (ordem sugerida)
 

@@ -2976,3 +2976,63 @@ async fn contexto_de_chave_que_a_execucao_nao_citou_e_404() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// Bytes crus da resposta (corpo inteiro, SSE incluído, até o servidor fechar).
+async fn bytes_de(app: &Router, uri: &str) -> usize {
+    let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+    let r = tokio::time::timeout(Duration::from_secs(20), app.clone().oneshot(req))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK, "{uri}");
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        axum::body::to_bytes(r.into_body(), 1 << 22),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .len()
+}
+
+/// F61.13: o PR que fizer a API ou o fluxo de eventos mandar bytes demais é reprovado.
+/// Orçamento em `tests/orcamento_bytes.toml`.
+#[tokio::test]
+async fn bytes_por_rota_dentro_do_orcamento() {
+    let orcamento: toml::Value = toml::from_str(include_str!("orcamento_bytes.toml")).unwrap();
+    let margem = orcamento["margem"].as_float().unwrap();
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let medidas = [
+        (
+            "execucao",
+            bytes_de(&app, &format!("/api/v1/execucoes/{id}")).await,
+        ),
+        ("lista", bytes_de(&app, "/api/v1/execucoes?bot=calc").await),
+        (
+            "eventos",
+            bytes_de(&app, &format!("/api/v1/execucoes/{id}/eventos")).await,
+        ),
+        (
+            "recibos",
+            bytes_de(&app, &format!("/api/v1/execucoes/{id}/recibos")).await,
+        ),
+    ];
+    let mut estouros = Vec::new();
+    for (rota, bytes) in medidas {
+        let alvo = orcamento["alvo"][rota]
+            .as_integer()
+            .unwrap_or_else(|| panic!("orcamento_bytes.toml sem alvo para {rota}"));
+        let teto = (alvo as f64 * (1.0 + margem)) as usize;
+        eprintln!("{rota}: {bytes} bytes (alvo {alvo}, teto {teto})");
+        if bytes > teto {
+            estouros.push(format!("{rota}: {bytes} bytes > teto {teto} (alvo {alvo})"));
+        }
+    }
+    assert!(
+        estouros.is_empty(),
+        "rotas acima do orçamento de bytes (tests/orcamento_bytes.toml):\n{}",
+        estouros.join("\n")
+    );
+}
