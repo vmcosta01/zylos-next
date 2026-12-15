@@ -109,9 +109,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 8 | 6 | 2 | 🟡 | #272 (plano), #278, #293 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
+| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **749** | **297** | **212** | **235** | | |
+| **Total** | **760** | **297** | **212** | **246** | | |
 
 ---
 
@@ -1265,6 +1266,24 @@ Aprovada pelo Victor em 2026-12-12 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 58.13 | Severidade só pela evidência (amplia 50.1): regra no prompt do revisor + código … | ✅ | #287 | ver log PR #287 | — |
 | 58.14 | Piloto de verificação formal com o anneal: 3 a 5 funções puras (limites de orçam… | 🟡 | #292 | ver log 2026-12-13 (PR #292) | — |
 | 58.15 | Red-team dos próprios recibos, memória e skills: atacante só escreve em áreas de… | ✅ | #292 | ver log 2026-12-13 (PR #292) | — |
+
+### F59 — Método do rscode
+
+Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seção F59. Análise: `docs/reverse-engineering/rscode-2026-12-14.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 59.1 | TRACKRECORD que se confere sozinho: `cargo xtask trackrecord` no CI reprova stat… | ⬜ | — | — | — |
+| 59.2 | Orçamento de desempenho que reprova: `orcamentos.toml` com alvo e margem por mét… | ⬜ | — | — | — |
+| 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | ⬜ | — | — | — |
+| 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | ⬜ | — | — | — |
+| 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | ⬜ | — | — | — |
+| 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | ⬜ | — | — | — |
+| 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | ⬜ | — | — | — |
+| 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | ⬜ | — | — | — |
+| 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ⬜ | — | — | — |
+| 59.10 | Trava de tela no PC: testes que abrem janela (desktop E2E, capturas, celular) pe… | ⬜ | — | — | — |
+| 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | ⬜ | — | — | — |
 
 ### F60 — Especificar antes de programar (spec-kit)
 
@@ -3820,3 +3839,15 @@ Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14):
   - 2ª rodada: nada novo.
   - Rodando do zero, sem estado: nada novo; a issue continua com uma única resposta.
 - 43.1 continua 🟡: falta a rodada no Windows com push real.
+
+### 2026-12-14 — F59: método do rscode (registro e réguas que o CI confere)
+
+- ✅ Análise de código do rokartur/rscode @741b11c (VS Code refeito em Rust sobre GPUI, escrito em boa parte por agentes): 7 pacotes lidos pela GhostCLI (GLM-5.3 em 5, MiMo-V2.6-Pro em 2 quando o GLM ficou instável; conversa nova cada), ~55 técnicas, achados conferidos no master b97cab0 (8 descartadas porque o zylos já tem), revisão Opus 5.5 contra o código do rscode (8 correções).
+- ✅ 2026-12-14 23:51Z: Victor aprovou os 11 itens; F59 no fim do PLANO-100 e no TRACKRECORD (total 746, 247 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda (59.4, 59.1, 59.3 e 59.2 primeiro).
+
+### 2026-12-15 — F60: especificar antes de programar, ideias do spec-kit do GitHub (PR #299)
+
+- ✅ Análise de código do github/spec-kit @88a1d6c (MIT): 10 pacotes, cada um lido numa conversa nova da GhostCLI (GLM-5.3 em 8, MiMo-V2.6-Pro em 2). Achados conferidos no master b97cab0 e no PR #290; 7 ideias que o zylos já tem ficaram de fora. Revisão por outro modelo (MiMo; Opus e Fable instáveis): 10 correções aplicadas.
+- ✅ 2026-12-15 00:22Z: Victor aprovou os 14 itens. F60 no fim do PLANO-100 e no TRACKRECORD (total 749, 250 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda. A ordem começa por 60.2 e 60.4, e tudo depende do PR #290.
