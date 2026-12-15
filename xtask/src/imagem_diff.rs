@@ -6,14 +6,24 @@
 //! do pixelmatch (Mapbox, ISC) e do artigo de Vysniauskas (2009): o pixel fica entre um
 //! vizinho mais claro e um mais escuro, e esses vizinhos estão dentro de áreas de cor lisa
 //! nas duas imagens.
+//!
+//! Também à parte fica o ruído de arredondamento: o pixel muda no máximo [`RUIDO`] níveis
+//! (de 0 a 255) em cada canal. Algumas bordas e degradês saem assim de uma rodada para outra
+//! no mesmo Chrome e na mesma máquina (medido: 1 a 2 níveis); uma cor de painel trocada de
+//! propósito muda mais do que isso.
 
 use image::{Rgba, RgbaImage};
+
+/// Diferença por canal que ainda conta como ruído de arredondamento.
+pub const RUIDO: u8 = 2;
 
 pub struct Comparacao {
     /// Pixels que mudaram de verdade (fazem o job ficar vermelho).
     pub diferentes: u64,
     /// Pixels que só mudaram na suavização de borda.
     pub suavizacao: u64,
+    /// Pixels que mudaram no máximo [`RUIDO`] níveis em cada canal.
+    pub ruido: u64,
     /// As duas imagens têm tamanhos diferentes (aí `diferentes` é a área inteira).
     pub tamanho_diferente: bool,
     /// Imagem da diferença: a base apagada, vermelho onde mudou, amarelo na suavização.
@@ -25,17 +35,21 @@ pub fn comparar(base: &RgbaImage, nova: &RgbaImage) -> Comparacao {
         return Comparacao {
             diferentes: u64::from(nova.width()) * u64::from(nova.height()),
             suavizacao: 0,
+            ruido: 0,
             tamanho_diferente: true,
             imagem: nova.clone(),
         };
     }
     let (w, h) = base.dimensions();
     let mut imagem = RgbaImage::new(w, h);
-    let (mut diferentes, mut suavizacao) = (0, 0);
+    let (mut diferentes, mut suavizacao, mut ruido) = (0, 0, 0);
     for y in 0..h {
         for x in 0..w {
             let (a, b) = (base.get_pixel(x, y), nova.get_pixel(x, y));
             let cor = if a == b {
+                apagado(a)
+            } else if a.0.iter().zip(b.0).all(|(x, y)| x.abs_diff(y) <= RUIDO) {
+                ruido += 1;
                 apagado(a)
             } else if suavizado(base, nova, x, y) || suavizado(nova, base, x, y) {
                 suavizacao += 1;
@@ -50,6 +64,7 @@ pub fn comparar(base: &RgbaImage, nova: &RgbaImage) -> Comparacao {
     Comparacao {
         diferentes,
         suavizacao,
+        ruido,
         tamanho_diferente: false,
         imagem,
     }
@@ -145,7 +160,7 @@ mod testes {
         let mut b = a.clone();
         for y in 2..6 {
             for x in 2..6 {
-                b.put_pixel(x, y, Rgba([254, 255, 255, 255]));
+                b.put_pixel(x, y, Rgba([250, 255, 255, 255]));
             }
         }
         let c = comparar(&a, &b);
@@ -167,6 +182,15 @@ mod testes {
         b.put_pixel(4, 4, Rgba([140, 140, 140, 255]));
         let c = comparar(&a, &b);
         assert_eq!((c.diferentes, c.suavizacao), (0, 1));
+    }
+
+    #[test]
+    fn ate_dois_niveis_por_canal_e_ruido() {
+        let a = lisa(5, 5, [40, 35, 28, 255]);
+        let mut b = a.clone();
+        b.put_pixel(2, 2, Rgba([38, 34, 28, 255]));
+        let c = comparar(&a, &b);
+        assert_eq!((c.diferentes, c.suavizacao, c.ruido), (0, 0, 1));
     }
 
     #[test]

@@ -13,15 +13,24 @@ const FIM: &str = "=== fim-zylos-captura";
 
 #[derive(Debug, PartialEq)]
 enum Situacao {
-    Igual { suavizacao: u64 },
-    Mudou { diferentes: u64, suavizacao: u64 },
+    Igual {
+        suavizacao: u64,
+        ruido: u64,
+    },
+    Mudou {
+        diferentes: u64,
+        suavizacao: u64,
+        ruido: u64,
+    },
     TamanhoDiferente,
     SemFotoAprovada,
     SumiuDaTela,
 }
 
 /// Compara `nomes` (capturas em `saida`) com as fotos de `base`; grava `diff-*.png` e
-/// `comparacao.md` em `saida`. Com `aprovar`, a base passa a ser esta rodada.
+/// `comparacao.md` em `saida`. Com `aprovar`, a base passa a ser esta rodada. Sem a pasta
+/// `base`, é a primeira rodada: nada a comparar, então passa (com `imprimir`, as capturas
+/// vão para o log, de onde `--do-log` as grava como base).
 pub fn conferir(
     saida: &Path,
     base: &Path,
@@ -29,6 +38,7 @@ pub fn conferir(
     aprovar: bool,
     imprimir: bool,
 ) -> Result<()> {
+    let primeira_rodada = !base.exists();
     let mut linhas = Vec::new();
     for nome in nomes {
         let nova = saida.join(nome);
@@ -44,6 +54,7 @@ pub fn conferir(
             } else if c.diferentes == 0 {
                 Situacao::Igual {
                     suavizacao: c.suavizacao,
+                    ruido: c.ruido,
                 }
             } else {
                 let diff = saida.join(format!("diff-{nome}"));
@@ -53,6 +64,7 @@ pub fn conferir(
                 Situacao::Mudou {
                     diferentes: c.diferentes,
                     suavizacao: c.suavizacao,
+                    ruido: c.ruido,
                 }
             }
         };
@@ -99,6 +111,14 @@ pub fn conferir(
             }
         }
     }
+    if primeira_rodada {
+        println!(
+            "primeira rodada: {} não existe, nada a comparar; gere a base com --aprovar ou \
+             --do-log",
+            base.display()
+        );
+        return Ok(());
+    }
     if !problemas.is_empty() {
         bail!(
             "{} tela(s) diferente(s) da foto aprovada (veja comparacao.md e diff-*.png). Se a \
@@ -135,20 +155,23 @@ fn pngs(pasta: &Path) -> Result<Vec<String>> {
 fn relatorio(linhas: &[(String, Situacao)]) -> String {
     let mut s = String::from(
         "# Telas comparadas com a foto aprovada\n\n| Tela | Resultado | Pixels mudados | \
-         Suavização de fonte |\n|---|---|---|---|\n",
+         Suavização de fonte | Ruído (até 2 níveis) |\n|---|---|---|---|---|\n",
     );
     for (nome, sit) in linhas {
-        let (resultado, dif, suav) = match sit {
-            Situacao::Igual { suavizacao } => ("igual", 0, *suavizacao),
+        let (resultado, dif, suav, ruido) = match sit {
+            Situacao::Igual { suavizacao, ruido } => ("igual", 0, *suavizacao, *ruido),
             Situacao::Mudou {
                 diferentes,
                 suavizacao,
-            } => ("MUDOU", *diferentes, *suavizacao),
-            Situacao::TamanhoDiferente => ("MUDOU (tamanho)", 0, 0),
-            Situacao::SemFotoAprovada => ("sem foto aprovada", 0, 0),
-            Situacao::SumiuDaTela => ("foto aprovada sem tela", 0, 0),
+                ruido,
+            } => ("MUDOU", *diferentes, *suavizacao, *ruido),
+            Situacao::TamanhoDiferente => ("MUDOU (tamanho)", 0, 0, 0),
+            Situacao::SemFotoAprovada => ("sem foto aprovada", 0, 0, 0),
+            Situacao::SumiuDaTela => ("foto aprovada sem tela", 0, 0, 0),
         };
-        s.push_str(&format!("| {nome} | {resultado} | {dif} | {suav} |\n"));
+        s.push_str(&format!(
+            "| {nome} | {resultado} | {dif} | {suav} | {ruido} |\n"
+        ));
     }
     s
 }
@@ -231,6 +254,17 @@ mod testes {
     fn nome_com_pasta_no_log_e_recusado() {
         let log = format!("{INICIO}../Cargo.png\nAAAA\n{FIM}\n");
         assert!(capturas_do_log(&log).is_err());
+    }
+
+    #[test]
+    fn sem_pasta_base_e_a_primeira_rodada_e_passa() {
+        let dir = std::env::temp_dir().join(format!("zylos-primeira-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let branca = image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 255, 255, 255]));
+        branca.save(dir.join("chat-claro.png")).unwrap();
+        let nomes = vec!["chat-claro.png".to_string()];
+        conferir(&dir, &dir.join("nao-existe"), &nomes, false, false).unwrap();
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

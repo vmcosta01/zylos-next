@@ -139,6 +139,9 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
                 aba.avaliar(&format!("document.querySelector({seletor}).click()"))
                     .await?;
                 tokio::time::sleep(Duration::from_millis(1500)).await;
+                if tema.is_some() {
+                    esperar_parar(&aba).await;
+                }
                 let nome = nome_da_tela(i + 1, cls.trim_start_matches("tab-"), tema);
                 capturar(&aba, &saida, &nome).await?;
                 let texto = texto_de(
@@ -181,14 +184,18 @@ fn nome_da_tela(i: usize, aba: &str, tema: Option<&str>) -> String {
     }
 }
 
-/// Tira o que muda de uma rodada para outra sem a tela ter mudado: animações, transições e
-/// o cursor piscando no campo de texto.
+/// Tira o que muda de uma rodada para outra sem a tela ter mudado: animações, transições,
+/// o cursor piscando no campo de texto e os avisos flutuantes (o aviso de reconexão aparece
+/// ou não conforme o tempo de cada rodada) e o desfoque do fundo do cabeçalho, que muda
+/// alguns níveis a cada rodada.
 async fn estabilizar(aba: &Aba) -> Result<()> {
     aba.avaliar(
         "(() => { if (document.getElementById('zylos-captura-estavel')) return true; \
          const s = document.createElement('style'); s.id = 'zylos-captura-estavel'; \
          s.textContent = '*,*::before,*::after{animation:none!important;\
-         transition:none!important;caret-color:transparent!important}'; \
+         transition:none!important;caret-color:transparent!important}\
+         .toast-container{visibility:hidden!important}\
+         *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}'; \
          document.head.appendChild(s); return true; })()",
     )
     .await?;
@@ -327,6 +334,19 @@ fn arquivo_do_dist(pasta: &std::path::Path, caminho: &str) -> (u16, &'static str
         _ => "application/octet-stream",
     };
     (200, tipo, corpo)
+}
+
+/// Espera o texto da tela parar de mudar (o painel terminou de carregar ou de falhar):
+/// três leituras iguais seguidas, a 400 ms uma da outra, por até 15 s.
+async fn esperar_parar(aba: &Aba) {
+    let fim = std::time::Instant::now() + Duration::from_secs(15);
+    let (mut anterior, mut iguais) = (String::new(), 0);
+    while iguais < 3 && std::time::Instant::now() < fim {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let agora = texto_de(aba, "document.body", 100_000).await;
+        iguais = if agora == anterior { iguais + 1 } else { 0 };
+        anterior = agora;
+    }
 }
 
 async fn esperar(aba: &Aba, expressao: &str, segundos: u64) -> Result<()> {
