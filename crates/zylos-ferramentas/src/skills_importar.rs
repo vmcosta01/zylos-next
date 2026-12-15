@@ -58,6 +58,8 @@ pub struct Previa {
     pub destino: PathBuf,
     /// Já existe skill instalada nesse destino (a instalação a troca).
     pub substitui: bool,
+    /// A impressão da origem quando a prévia foi feita: a instalação recusa se mudou.
+    pub impressao: String,
 }
 
 impl Previa {
@@ -241,8 +243,16 @@ pub fn achar(fonte: &Path, nome: Option<&str>) -> Result<PathBuf, String> {
         return Ok(fonte.to_path_buf());
     }
     let nome = nome.ok_or("a fonte é um catálogo: diga o nome da skill (--nome)")?;
-    if nome.contains('/') && !nome.split('/').any(|p| p == "..") {
-        let p = fonte.join(nome);
+    if nome.contains(['/', '\\']) {
+        // Só caminho relativo comum, dentro da fonte (nada de `..`, raiz ou letra de disco).
+        let rel = Path::new(nome);
+        if !rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(format!("caminho inválido: {nome}"));
+        }
+        let p = fonte.join(rel);
         return if p.join("SKILL.md").is_file() {
             Ok(p)
         } else {
@@ -312,6 +322,7 @@ pub fn previa(origem: &Path, raiz: &Path, hosts_extra: &[String]) -> Result<Prev
         origem: origem.to_path_buf(),
         substitui: destino.exists(),
         destino,
+        impressao: skills::impressao(origem),
     })
 }
 
@@ -349,10 +360,20 @@ pub fn instalar(p: &Previa, fonte: &str, raiz: &Path) -> Result<(), String> {
             p.avisos().join("; ")
         ));
     }
+    if skills::impressao(&p.origem) != p.impressao {
+        return Err("a skill mudou depois da prévia; veja a prévia de novo".into());
+    }
     std::fs::create_dir_all(raiz).map_err(|e| e.to_string())?;
     // Copia para uma pasta ao lado e troca no fim: falha no meio não deixa skill pela metade.
     let novo = raiz.join(format!(".importando-{}", p.nome));
-    let _ = std::fs::remove_dir_all(&novo);
+    let antiga = raiz.join(format!(".substituida-{}", p.nome));
+    for t in [&novo, &antiga] {
+        let _ = std::fs::remove_dir_all(t);
+        let _ = std::fs::remove_file(t);
+        if t.symlink_metadata().is_ok() {
+            return Err(format!("não consegui limpar {}", t.display()));
+        }
+    }
     copiar(&p.origem, &novo).inspect_err(|_| {
         let _ = std::fs::remove_dir_all(&novo);
     })?;
@@ -367,10 +388,19 @@ pub fn instalar(p: &Previa, fonte: &str, raiz: &Path) -> Result<(), String> {
         serde_json::to_string_pretty(&marca).map_err(|e| e.to_string())?,
     )
     .map_err(|e| e.to_string())?;
-    if p.destino.exists() {
-        std::fs::remove_dir_all(&p.destino).map_err(|e| e.to_string())?;
+    // A antiga sai para o lado e só é apagada depois que a nova entrou.
+    let tinha = p.destino.exists();
+    if tinha {
+        std::fs::rename(&p.destino, &antiga).map_err(|e| e.to_string())?;
     }
-    std::fs::rename(&novo, &p.destino).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&novo, &p.destino) {
+        if tinha {
+            let _ = std::fs::rename(&antiga, &p.destino);
+        }
+        let _ = std::fs::remove_dir_all(&novo);
+        return Err(e.to_string());
+    }
+    let _ = std::fs::remove_dir_all(&antiga);
     crate::skills_lock::registrar(raiz, &p.destino)
 }
 
@@ -446,7 +476,21 @@ mod testes {
         // A prévia não muda nada.
         assert!(!raiz.join("resumir").exists());
 
+        // Mudou depois da prévia: recusa.
+        let md = origem.join("SKILL.md");
+        let original = std::fs::read_to_string(&md).unwrap();
+        std::fs::write(&md, format!("{original}\nmais\n")).unwrap();
+        assert!(instalar(&p, "x", &raiz).is_err());
+        std::fs::write(&md, original).unwrap();
+        assert!(achar(&catalogo, Some("../fora")).is_err());
+        assert!(achar(&catalogo, Some("/etc/x")).is_err());
+
         instalar(&p, "https://exemplo.invalid/catalogo", &raiz).unwrap();
+        // Reinstalar troca a antiga sem deixar sobras.
+        let p2 = previa(&origem, &raiz, &[]).unwrap();
+        assert!(p2.substitui);
+        instalar(&p2, "https://exemplo.invalid/catalogo", &raiz).unwrap();
+        assert!(!raiz.join(".substituida-resumir").exists());
         let s = crate::skills::ler_skill(&raiz.join("resumir")).expect("carrega");
         assert!(s.terceiros, "marcada como de terceiros");
         assert!(s.motivo_de_aprovacao().is_some(), "script só com aprovação");

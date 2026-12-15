@@ -175,19 +175,30 @@ pub fn pode_carregar(
     pasta: &Path,
     ambiente: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(), String> {
+    // Todo lock achado vale: um lock novo na pasta de categoria não esconde o da raiz.
+    let mut achou = false;
     for raiz in pasta.ancestors().skip(1).take(2) {
-        if let Some(lock) = ler(raiz)? {
-            let k = chave(raiz, pasta).unwrap_or_default();
-            return match lock.skills.get(&k) {
-                None => Err(format!(
+        let Some(lock) = ler(raiz)? else {
+            continue;
+        };
+        achou = true;
+        let k = chave(raiz, pasta).unwrap_or_default();
+        match lock.skills.get(&k) {
+            None => {
+                return Err(format!(
                     "{k} não está no {ARQUIVO_LOCK}; confira e rode `zylos-cli skills travar`"
-                )),
-                Some(e) if e.impressao != crate::skills::impressao(pasta) => Err(format!(
+                ))
+            }
+            Some(e) if e.impressao != crate::skills::impressao(pasta) => {
+                return Err(format!(
                     "{k} mudou desde o {ARQUIVO_LOCK}; confira e rode `zylos-cli skills travar`"
-                )),
-                Some(_) => Ok(()),
-            };
+                ))
+            }
+            Some(_) => {}
         }
+    }
+    if achou {
+        return Ok(());
     }
     let exigir = ambiente("ZYLOS_SKILLS_EXIGIR_LOCK")
         .is_some_and(|v| matches!(v.trim(), "1" | "sim" | "true"));
@@ -252,6 +263,13 @@ mod testes {
         travar(r).unwrap();
         assert!(conferir(r).unwrap().is_empty());
         assert!(pode_carregar(&r.join("dados/csv"), &nenhum).is_ok());
+
+        // Um lock forjado na pasta de categoria não esconde o da raiz.
+        std::fs::write(r.join("dados/csv/extra.py"), "print(2)\n").unwrap();
+        travar(&r.join("dados")).unwrap();
+        assert!(pode_carregar(&r.join("dados/csv"), &nenhum).is_err());
+        std::fs::remove_file(r.join("dados").join(ARQUIVO_LOCK)).unwrap();
+        travar(r).unwrap();
 
         // Publicação aprovada entra no lock sem regravar as outras.
         skill(r, "publicada", "Aprovada.");

@@ -101,20 +101,24 @@ fn abrir_fonte(fonte: &str) -> Result<Fonte> {
     Ok(fonte_local)
 }
 
-fn raizes(pasta: Option<PathBuf>) -> Vec<PathBuf> {
-    match pasta {
+fn raizes(pasta: Option<PathBuf>) -> Result<Vec<PathBuf>> {
+    let v: Vec<PathBuf> = match pasta {
         Some(p) => vec![p],
         None => skills::raizes_do_ambiente(&|k| std::env::var(k).ok())
             .into_iter()
             .filter(|p| p.is_dir())
             .collect(),
+    };
+    if v.is_empty() {
+        bail!("nenhuma pasta de skills encontrada; use --pasta");
     }
+    Ok(v)
 }
 
 pub fn rodar(a: ArgsSkills) -> Result<()> {
     match a.acao {
         AcaoSkills::Travar { pasta } => {
-            for r in raizes(pasta) {
+            for r in raizes(pasta)? {
                 let lock = skills_lock::travar(&r).map_err(|e| anyhow!("{}: {e}", r.display()))?;
                 println!(
                     "{}: {} skills travadas em {}",
@@ -126,7 +130,7 @@ pub fn rodar(a: ArgsSkills) -> Result<()> {
         }
         AcaoSkills::Conferir { pasta } => {
             let mut total = 0;
-            for r in raizes(pasta) {
+            for r in raizes(pasta)? {
                 for p in skills_lock::conferir(&r).map_err(|e| anyhow!("{}: {e}", r.display()))? {
                     println!("{}/{p}", r.display());
                     total += 1;
