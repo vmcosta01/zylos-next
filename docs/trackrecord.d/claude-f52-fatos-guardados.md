@@ -1,0 +1,8 @@
+### 2026-12-15 — F52: fatos do projeto guardados por bot e usados no laço (52.1, 52.7)
+
+Depende do #328. O aprendizado por execução virou `Aprendizado::aprender` (uma vez por id) e o laço do agente passa a usá-lo ao vivo. Rascunho GLM-5.3 (GhostCLI), simplificador DeepSeek (nada a simplificar), revisão MiMo (6 pontos conferidos no código: nenhum bug; 2 limites anotados abaixo).
+
+- 52.1 🟡 `f52_armazem.rs`: um arquivo por bot em `<espaços do tenant>/.fatos/<bot>-<hash>.json` (nome limpo + 8 hex, não sai da pasta nem colide), escrita `.tmp` + `rename`, trava no processo, arquivo corrompido recomeça do zero. No laço: ao terminar aprende e grava um passo `coordenacao` com as linhas `[sombra 52.x] faria: …` e a economia líquida; no início, só com `ZYLOS_F52_FATOS=1`, o bloco (até 4 fatos/150 tokens) vai ao modelo com o anúncio `[52.1] N fato(s) do projeto no início`; `ZYLOS_F52_FATOS=0` desliga tudo. Gateway: `GET /api/v1/fatos/:bot` (fatos, modo, bloco) e `DELETE /api/v1/fatos/:bot/:id` (operador ou acima; o fato não é reaprendido). Falta: fato proposto pelo modelo, tela no cockpit, A/B real (52.8) antes de ligar por padrão.
+- 52.7 🟡 importar duas vezes não duplica (id já visto não muda nada, testado no armazém).
+- Limites anotados: a trava vale dentro de um processo (dois gateways na mesma pasta podem se atropelar); são lembradas as últimas 500 execuções (uma execução mais antiga reimportada seria aprendida de novo).
+- Testes: `cargo test -p zylos-agente` (567 na lib, 34 da F52 incluindo `tests/f52_fatos.rs`: sombra não muda o que vai ao modelo, a 4ª anuncia o que teria evitado, ligado injeta, desligado não aprende), `cargo test -p zylos-gateway --test execucoes_api` (53, inclui `fatos_da_f52_por_bot`); clippy `-D warnings` limpo.

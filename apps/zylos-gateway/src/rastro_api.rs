@@ -6,13 +6,15 @@
 //! - `GET /api/v1/execucoes/:id/contexto/:chave?a_partir_de=N` → a saída guardada `<<ccr:chave>>`
 //!   desta execução, inteira e em ordem, uma página por vez (57.9)
 //! - `GET /api/v1/custos?dias=7&bot=x` → custo e tokens por bot, dia, modelo e ferramenta
+//! - `GET /api/v1/fatos/:bot` → fatos do projeto que a F52 aprendeu para o bot (52.1)
+//! - `DELETE /api/v1/fatos/:bot/:id` → esquece um fato; ele não é reaprendido (52.1)
 
 use std::collections::BTreeMap;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{delete, get};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -30,6 +32,8 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/execucoes/:id/contexto/:chave", get(get_contexto))
         .route("/execucoes/:id/trajetoria", get(get_trajetoria))
         .route("/custos", get(get_custos))
+        .route("/fatos/:bot", get(get_fatos))
+        .route("/fatos/:bot/:id", delete(delete_fato))
 }
 
 /// A execução, se `quem` pode vê-la (de outro tenant é como se não existisse).
@@ -321,6 +325,77 @@ fn f52_sombra(execucoes: &[Execucao]) -> Value {
         "economia_liquida": total.liquida(),
         "por_bot": bots,
     })
+}
+
+/// Pasta dos fatos aprendidos do tenant (a mesma que o agente usa).
+pub(crate) fn pasta_fatos(st: &ExecucoesState, tenant: &str) -> std::path::PathBuf {
+    st.espacos_do_tenant(tenant).join(".fatos")
+}
+
+/// 52.1: os fatos que a F52 aprendeu para o bot, o modo e o bloco que iria ao modelo.
+async fn get_fatos(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(bot): Path<String>,
+) -> Response {
+    let ap = zylos_agente::f52_armazem::carregar(&pasta_fatos(&st, &quem.tenant), &bot).await;
+    let fatos: Vec<Value> = ap
+        .fatos
+        .itens
+        .values()
+        .map(|f| {
+            json!({
+                "id": f.id,
+                "texto": f.texto,
+                "estado": f.estado,
+                "alto_risco": f.alto_risco,
+                "confirmacoes": f.confirmacoes,
+                "contradicoes": f.contradicoes,
+                "pertinentes": f.pertinentes,
+                "evitou": f.evitou,
+            })
+        })
+        .collect();
+    Json(json!({
+        "bot": bot,
+        "modo": zylos_agente::f52_sombra::modo("fatos"),
+        "execucoes": ap.execucoes,
+        "fatos": fatos,
+        "esquecidos": ap.fatos.esquecidos.len(),
+        "bloco": ap.fatos.bloco(),
+    }))
+    .into_response()
+}
+
+/// 52.1: esquece um fato do bot (quem só lê ou só aprova não pode).
+async fn delete_fato(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((bot, id)): Path<(String, String)>,
+) -> Response {
+    if !quem.pode_executar() {
+        return problema_simples(
+            StatusCode::FORBIDDEN,
+            "proibido",
+            "Sem permissão",
+            "esquecer fato exige papel de operador, admin ou dono".into(),
+        );
+    }
+    match zylos_agente::f52_armazem::esquecer(&pasta_fatos(&st, &quem.tenant), &bot, &id).await {
+        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(false) => problema_simples(
+            StatusCode::NOT_FOUND,
+            "fato-inexistente",
+            "Fato não existe",
+            format!("nenhum fato {id} no bot {bot}"),
+        ),
+        Err(erro) => problema_simples(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "fatos-nao-gravados",
+            "Não gravou os fatos",
+            erro.to_string(),
+        ),
+    }
 }
 
 async fn get_custos(
