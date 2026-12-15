@@ -1,0 +1,11 @@
+# F45.5 — verificador de links e entradas em markdown (zylos-documentos), com notas `status: stub`
+
+Anexos: `crates/zylos-documentos/src/links.rs` (já tem `destinos`, `externo`, `decodificar`, `Quebrado {arquivo, destino}`, `quebrados(raiz)` usando `crate::catalogo::arquivos_md`), `crates/zylos-documentos/src/catalogo.rs`, `apps/zylos-cli/src/main.rs` e `apps/zylos-cli/src/portao.rs` (exemplo de subcomando com `Args`).
+
+## O que fazer
+1. Em `links.rs`:
+   - `pub fn e_stub(md: &str) -> bool`: frontmatter YAML no começo (`---` ... `---`) com a linha `status: stub` (sem diferenciar maiúsculas, aceita aspas no valor).
+   - `quebrados` passa a devolver também as entradas quebradas de contratos de etapa: em todo arquivo chamado `CONTEXT.md`, cada item `- caminho` da seção `## Entradas` (título comparado sem maiúsculas/acento) que não existe a partir da pasta do arquivo vira `Quebrado`. Escreva um leitor pequeno local (não dependa de zylos-agente).
+   - Nota stub: links quebrados DENTRO de um arquivo stub não contam (rascunho ainda), e link para um arquivo stub conta como válido. Acrescente `pub struct Relatorio { pub quebrados: Vec<Quebrado>, pub stubs: Vec<String> /* relativos */, pub arquivos: usize }` e `pub fn conferir(raiz: &Path) -> Relatorio`; `quebrados(raiz)` vira `conferir(raiz).quebrados` (o xtask continua chamando `quebrados`).
+2. CLI: `zylos-cli documentos links [PASTA]` (padrão: pasta atual) em `apps/zylos-cli/src/documentos.rs` (novo, `Args` + `Subcommand` com a ação `Links { pasta: Option<PathBuf> }`), ligado em `main.rs` como os outros comandos locais (sem gateway: entre na lista junto de `Commands::Portao(_)`). Imprime `arquivo -> destino` em stderr por quebrado, uma linha com os stubs ("N notas em rascunho (status: stub)") e sai com erro (`bail!`) se houver quebrado; com `--format json` imprime `{"quebrados": [...], "stubs": [...], "arquivos": n}`. Acrescente `zylos-documentos = { workspace = true }` no Cargo.toml do CLI se faltar.
+3. Testes em links.rs: stub detectado (com e sem aspas, e `status: pronto` não); link quebrado dentro de stub não conta; link para stub conta como ok; entrada de CONTEXT.md inexistente vira quebrado, existente não; arquivo fora do frontmatter com "status: stub" no meio do texto não é stub.
