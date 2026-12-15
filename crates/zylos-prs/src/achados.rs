@@ -191,7 +191,7 @@ pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
 }
 
 /// Minúsculas, só letras e dígitos, separados por um espaço.
-fn normalizar(s: &str) -> String {
+pub(crate) fn normalizar(s: &str) -> String {
     s.chars()
         .map(|c| if c.is_alphanumeric() { c } else { ' ' })
         .flat_map(char::to_lowercase)

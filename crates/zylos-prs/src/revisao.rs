@@ -163,6 +163,9 @@ pub struct RegistroRevisao {
     pub liberado: bool,
     pub divergencia: Option<String>,
     pub quando: String,
+    /// 48.2: achados desta rodada tirados por lições de rejeição.
+    #[serde(default)]
+    pub filtrados_por_licao: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,7 +266,10 @@ fn motivos_abertos(estado: &Estado, numero: u64, desta_rodada: &[Achado]) -> Vec
 
 /// [`decidir`] somando os achados que continuam abertos de rodadas anteriores.
 pub fn decidir_com_abertos(estado: &Estado, reg: &RegistroRevisao) -> DecisaoRevisao {
-    let mut motivos = match decidir(&reg.autor, &reg.auditor) {
+    let mut motivos = match decidir(
+        &sem_licoes(estado, &reg.autor),
+        &sem_licoes(estado, &reg.auditor),
+    ) {
         DecisaoRevisao::Liberado => Vec::new(),
         DecisaoRevisao::Bloqueado { motivos } => motivos,
     };
@@ -275,18 +281,41 @@ pub fn decidir_com_abertos(estado: &Estado, reg: &RegistroRevisao) -> DecisaoRev
     }
 }
 
-/// Atualiza os achados abertos do PR com a rodada: entram os que impedem aprovar; saem só os
+/// 48.2: o parecer como se os achados rejeitados em lições não tivessem sido apontados. O
+/// parecer guardado no registro não muda; só a decisão usa esta versão.
+fn sem_licoes(estado: &Estado, p: &Parecer) -> Parecer {
+    let Veredito::Reprova { achados, .. } = &p.veredito else {
+        return p.clone();
+    };
+    if achados.is_empty() {
+        return p.clone();
+    }
+    let (restam, _) = crate::licoes::filtrar(&estado.licoes_revisao, achados.clone());
+    Parecer::de_leitura(
+        p.papel,
+        p.modelo.clone(),
+        Leitura::Revisado {
+            achados: restam,
+            resolvidos: p.resolvidos.clone(),
+        },
+    )
+}
+
+/// Atualiza os achados abertos do PR com a rodada (sem os rejeitados em lições, 48.2): entram os que impedem aprovar; saem só os
 /// que algum revisor deu como resolvidos e que ninguém repetiu nesta rodada.
 fn atualizar_abertos(
     estado: &mut Estado,
     numero: u64,
     autor: &Parecer,
     auditor: &Parecer,
-) -> Vec<Achado> {
-    let juntos = achados::sintetizar(&[
-        (autor.modelo.clone(), autor.achados().to_vec()),
-        (auditor.modelo.clone(), auditor.achados().to_vec()),
-    ]);
+) -> (Vec<Achado>, usize) {
+    let (juntos, filtrados) = crate::licoes::filtrar(
+        &estado.licoes_revisao,
+        achados::sintetizar(&[
+            (autor.modelo.clone(), autor.achados().to_vec()),
+            (auditor.modelo.clone(), auditor.achados().to_vec()),
+        ]),
+    );
     let ids: std::collections::BTreeSet<String> = juntos.iter().map(achados::id).collect();
     let abertos = estado.achados_abertos.entry(numero).or_default();
     for id in autor.resolvidos.iter().chain(&auditor.resolvidos) {
@@ -303,7 +332,7 @@ fn atualizar_abertos(
     if abertos.is_empty() {
         estado.achados_abertos.remove(&numero);
     }
-    juntos
+    (juntos, filtrados)
 }
 
 fn pulado(papel: Papel, modelo: String, motivo: MotivoPulo) -> Parecer {
@@ -382,7 +411,8 @@ pub async fn revisar(
         }
     };
 
-    let achados = atualizar_abertos(estado, pedido.numero, &autor_parecer, &auditor_parecer);
+    let (achados, filtrados_por_licao) =
+        atualizar_abertos(estado, pedido.numero, &autor_parecer, &auditor_parecer);
     let mut registro = RegistroRevisao {
         numero: pedido.numero,
         sha: pedido.sha.clone(),
@@ -394,6 +424,7 @@ pub async fn revisar(
         auditor: auditor_parecer,
         liberado: false,
         quando: agora.to_string(),
+        filtrados_por_licao,
     };
     let decisao = decidir_com_abertos(estado, &registro);
     registro.liberado = matches!(decisao, DecisaoRevisao::Liberado);
@@ -833,6 +864,36 @@ mod testes {
         ]);
         let (d, _) = revisar(Some(&rev), &pedido, &mut estado, 1.0, "d", "t").await;
         assert_eq!(d, DecisaoRevisao::Liberado);
+        assert!(!estado.achados_abertos.contains_key(&7));
+    }
+
+    #[tokio::test]
+    async fn achado_rejeitado_em_licao_nao_bloqueia_o_pr_seguinte() {
+        let mut estado = estado_vazio();
+        let rejeitado = match leitura(COM_BLOQUEADOR) {
+            Leitura::Revisado { achados, .. } => achados[0].clone(),
+            outra => panic!("{outra:?}"),
+        };
+        estado.licoes_revisao.push(crate::licoes::LicaoRevisao {
+            id: achados::id(&rejeitado),
+            arquivo: rejeitado.arquivo.clone(),
+            texto: rejeitado.texto.clone(),
+            motivo: "o dado não vem da rede".into(),
+            correcao: None,
+            numero: 6,
+            quando: "2026-12-14T10:00:00Z".into(),
+        });
+        let rev = RevisorRoteiro {
+            roteiro: std::sync::Mutex::new(vec![
+                (Papel::Autor, leitura(LIMPA)),
+                (Papel::Auditor, leitura(COM_BLOQUEADOR)),
+            ]),
+        };
+        let (d, reg) = revisar(Some(&rev), &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert_eq!(d, DecisaoRevisao::Liberado);
+        assert_eq!(reg.filtrados_por_licao, 1);
+        assert!(reg.achados.is_empty());
+        assert!(matches!(reg.auditor.veredito, Veredito::Reprova { .. }));
         assert!(!estado.achados_abertos.contains_key(&7));
     }
 

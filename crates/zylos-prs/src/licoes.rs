@@ -6,7 +6,10 @@
 //! o registro de progresso compartilhado é editado só pela fila, que junta os fragmentos de
 //! cada PR por lote; as demais viram texto para avisos e para quem trabalha nos PRs.
 
+use crate::achados::{self, Achado};
+use crate::estado::Estado;
 use crate::modelo::ArquivoMudado;
+use serde::{Deserialize, Serialize};
 
 /// O registro de progresso que todos os PRs tocariam ao mesmo tempo (conflito garantido).
 pub const REGISTRO_COMPARTILHADO: &str = "docs/TRACKRECORD.md";
@@ -36,10 +39,162 @@ pub fn conferir(numero: u64, arquivos: &[ArquivoMudado]) -> Vec<String> {
     v
 }
 
+/// 48.2: um achado da revisão que uma pessoa rejeitou (falso positivo) ou corrigiu.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LicaoRevisao {
+    /// `achados::id` do achado rejeitado.
+    pub id: String,
+    pub arquivo: Option<String>,
+    /// Texto do achado.
+    pub texto: String,
+    /// O que a pessoa disse.
+    pub motivo: String,
+    /// Gravidade ou texto corrigido, quando é correção e não rejeição.
+    pub correcao: Option<String>,
+    /// PR em que o achado foi rejeitado.
+    pub numero: u64,
+    /// ISO 8601.
+    pub quando: String,
+}
+
+/// Tira o achado `id` dos abertos do PR `numero` e grava a lição (sem duplicar o mesmo id).
+pub fn rejeitar(
+    estado: &mut Estado,
+    numero: u64,
+    id: &str,
+    motivo: &str,
+    quando: &str,
+) -> Result<LicaoRevisao, String> {
+    let abertos = estado
+        .achados_abertos
+        .get_mut(&numero)
+        .ok_or_else(|| format!("o PR #{numero} não tem achados abertos"))?;
+    let achado = abertos
+        .remove(id)
+        .ok_or_else(|| format!("o PR #{numero} não tem o achado aberto {id}"))?;
+    if abertos.is_empty() {
+        estado.achados_abertos.remove(&numero);
+    }
+    let licao = LicaoRevisao {
+        id: id.to_string(),
+        arquivo: achado.arquivo,
+        texto: achado.texto,
+        motivo: motivo.to_string(),
+        correcao: None,
+        numero,
+        quando: quando.to_string(),
+    };
+    if !estado.licoes_revisao.iter().any(|l| l.id == licao.id) {
+        estado.licoes_revisao.push(licao.clone());
+    }
+    Ok(licao)
+}
+
+/// Tira os achados já rejeitados: mesmo id ou, quando a lição não é correção, mesmo texto
+/// normalizado em qualquer arquivo (o PR seguinte pode mexer em outro). Devolve quantos saíram.
+pub fn filtrar(licoes: &[LicaoRevisao], achados: Vec<Achado>) -> (Vec<Achado>, usize) {
+    let antes = achados.len();
+    let restam: Vec<Achado> = achados
+        .into_iter()
+        .filter(|a| !licoes.iter().any(|l| rejeita(l, a)))
+        .collect();
+    let tirados = antes - restam.len();
+    (restam, tirados)
+}
+
+fn rejeita(licao: &LicaoRevisao, a: &Achado) -> bool {
+    licao.id == achados::id(a)
+        || (licao.correcao.is_none()
+            && achados::normalizar(&licao.texto) == achados::normalizar(&a.texto))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::achados::Gravidade;
     use crate::modelo::StatusArquivo;
+
+    fn achado(arquivo: &str, texto: &str) -> Achado {
+        Achado {
+            gravidade: Gravidade::Maior,
+            arquivo: Some(arquivo.into()),
+            linha: Some(3),
+            evidencia: "x.unwrap()".into(),
+            texto: texto.into(),
+            fontes: vec![],
+            rebaixado: false,
+        }
+    }
+
+    fn estado_com(numero: u64, a: &Achado) -> Estado {
+        let mut e = Estado::default();
+        e.achados_abertos
+            .entry(numero)
+            .or_default()
+            .insert(achados::id(a), a.clone());
+        e
+    }
+
+    #[test]
+    fn achado_rejeitado_no_pr_10_nao_volta_no_pr_11() {
+        let a = achado("src/a.rs", "unwrap em dado de rede");
+        let mut e = estado_com(10, &a);
+        rejeitar(
+            &mut e,
+            10,
+            &achados::id(&a),
+            "é teste",
+            "2026-12-14T10:00:00Z",
+        )
+        .expect("rejeitar");
+        assert!(!e.achados_abertos.contains_key(&10));
+        let no_11 = vec![
+            achado("src/a.rs", "unwrap em dado de rede"),
+            achado("src/b.rs", "Unwrap em dado de rede."),
+            achado("src/a.rs", "laço sem fim"),
+        ];
+        let (restam, tirados) = filtrar(&e.licoes_revisao, no_11);
+        assert_eq!(tirados, 2);
+        assert_eq!(restam, vec![achado("src/a.rs", "laço sem fim")]);
+    }
+
+    #[test]
+    fn rejeitar_id_inexistente_e_erro() {
+        let a = achado("src/a.rs", "x");
+        let mut e = estado_com(10, &a);
+        assert!(rejeitar(&mut e, 10, "nao-existe", "m", "t").is_err());
+        assert!(rejeitar(&mut e, 99, &achados::id(&a), "m", "t").is_err());
+        assert!(e.licoes_revisao.is_empty());
+    }
+
+    #[test]
+    fn rejeitar_duas_vezes_nao_duplica_a_licao() {
+        let a = achado("src/a.rs", "x");
+        let id = achados::id(&a);
+        let mut e = estado_com(10, &a);
+        rejeitar(&mut e, 10, &id, "m", "t").expect("primeira");
+        e.achados_abertos
+            .entry(11)
+            .or_default()
+            .insert(id.clone(), a.clone());
+        rejeitar(&mut e, 11, &id, "m", "t").expect("segunda");
+        assert_eq!(e.licoes_revisao.len(), 1);
+    }
+
+    #[test]
+    fn licao_com_correcao_so_casa_pelo_id() {
+        let licao = LicaoRevisao {
+            id: "outro".into(),
+            arquivo: None,
+            texto: "x".into(),
+            motivo: "m".into(),
+            correcao: Some("detalhe".into()),
+            numero: 1,
+            quando: "t".into(),
+        };
+        let (restam, tirados) = filtrar(&[licao], vec![achado("src/a.rs", "x")]);
+        assert_eq!((restam.len(), tirados), (1, 0));
+    }
 
     fn arq(c: &str) -> ArquivoMudado {
         ArquivoMudado {
