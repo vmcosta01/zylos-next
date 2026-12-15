@@ -23,7 +23,7 @@ pub struct Opcoes {
     /// Raiz do repositório
     #[arg(long, default_value = ".")]
     pub raiz: String,
-    /// Pasta de saída (padrão: <casa zylos>/evolucao/experimentos/<nome>/)
+    /// Pasta de saída (padrão: `<casa zylos>/evolucao/experimentos/<nome>/`)
     #[arg(long)]
     pub saida: Option<String>,
     /// Bot que propõe as mudanças
