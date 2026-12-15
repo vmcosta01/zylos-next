@@ -119,9 +119,18 @@ pub async fn rodada(op: &Opcoes) -> Result<BTreeMap<String, f64>> {
     let memoria = com_uma_sessao(&base, sessao, || memoria_mb(&mut sys, pid)).await?;
     gravar(&mut mapa, "daemon_memoria_1_sessao_mb", memoria);
 
-    // Fecha o gateway com calma antes de matar o daemon, para não sobrar processo.
+    // Fecha o gateway com calma antes de matar o daemon. No Windows, matar o daemon não mata
+    // o filho: se o encerramento falhar, o gateway filho é morto pelo pid.
+    let filhos = filhos_de(&mut sys, pid);
     encerrar(&cliente, &base).await;
     daemon.kill().await.ok();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    sys.refresh_processes(ProcessesToUpdate::Some(&filhos), true);
+    for f in &filhos {
+        if let Some(p) = sys.process(*f) {
+            p.kill();
+        }
+    }
     std::fs::remove_dir_all(&pasta).ok();
     Ok(mapa)
 }
@@ -197,6 +206,17 @@ fn pasta_temporaria(nome: &str) -> Result<PathBuf> {
 fn porta_livre() -> Result<u16> {
     let ouvinte = std::net::TcpListener::bind("127.0.0.1:0")?;
     Ok(ouvinte.local_addr()?.port())
+}
+
+/// Processos cujo pai é `pid` (o gateway que o daemon subiu).
+fn filhos_de(sys: &mut System, pid: u32) -> Vec<Pid> {
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let pai = Pid::from_u32(pid);
+    sys.processes()
+        .iter()
+        .filter(|(_, p)| p.parent() == Some(pai))
+        .map(|(f, _)| *f)
+        .collect()
 }
 
 fn atualizar(sys: &mut System, pid: u32) -> Option<&sysinfo::Process> {

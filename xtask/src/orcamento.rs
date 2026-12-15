@@ -47,7 +47,8 @@ pub async fn rodar(mut args: Vec<String>) -> Result<()> {
             None
         } else {
             let medidas = medir::rodada(&op).await?;
-            // A carga depois inclui o rastro dos processos medidos: só conta se ficou alta.
+            // Uns segundos para o rastro dos processos medidos sair da conta da CPU.
+            tokio::time::sleep(Duration::from_secs(5)).await;
             (medir::carga_da_maquina() <= orc.carga_maxima).then_some(medidas)
         };
         let Some(medidas) = medidas else {
