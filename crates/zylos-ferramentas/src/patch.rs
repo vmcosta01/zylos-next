@@ -387,7 +387,15 @@ pub fn aplicar_trechos(
             if de > ultimo {
                 return Err(nao_achou());
             }
-            procurar(&linhas, &t.antes, de, ultimo).ok_or_else(nao_achou)?
+            // A dica só adianta a busca: se o trecho não está depois dela, procura desde o fim
+            // do trecho anterior.
+            procurar(&linhas, &t.antes, de, ultimo)
+                .or_else(|| {
+                    (!t.fim_do_arquivo && pos < de)
+                        .then(|| procurar(&linhas, &t.antes, pos, ultimo))
+                        .flatten()
+                })
+                .ok_or_else(nao_achou)?
         };
         linhas.splice(onde..onde + n, t.depois.iter().cloned());
         pos = onde + t.depois.len();
@@ -597,18 +605,16 @@ fn aplicar_em(
         };
         let Err(erro) = r else { continue };
         // Desfaz da última para a primeira, inclusive a que falhou (pode ter gravado em parte).
-        let nao_voltaram: Vec<&str> = escritas[..=i]
-            .iter()
-            .rev()
-            .filter(|(r, _)| {
-                let volta = match originais.get(r).cloned().flatten() {
-                    Some(t) => area.gravar(r, &t),
-                    None => area.apagar(r),
-                };
-                volta.is_err()
-            })
-            .map(|(r, _)| r.as_str())
-            .collect();
+        let mut nao_voltaram: Vec<&str> = Vec::new();
+        for (r, _) in escritas[..=i].iter().rev() {
+            let volta = match originais.get(r).cloned().flatten() {
+                Some(t) => area.gravar(r, &t),
+                None => area.apagar(r),
+            };
+            if volta.is_err() {
+                nao_voltaram.push(r);
+            }
+        }
         return Err(if nao_voltaram.is_empty() {
             format!("não deu para gravar {rel}: {erro}; tudo foi desfeito")
         } else {
@@ -847,6 +853,9 @@ mod testes {
         assert_eq!(r, "x\ny\nx\nfim\n");
         let r = aplicar_trechos("f", original, &[t(Some("y"), &[], &["meio"], false)]).unwrap();
         assert_eq!(r, "x\ny\nmeio\nx\n");
+        // Dica que fica depois do trecho não impede de achar.
+        let r = aplicar_trechos("f", "a\nb\n", &[t(Some("b"), &["a"], &["A"], false)]).unwrap();
+        assert_eq!(r, "A\nb\n");
         assert!(aplicar_trechos("f", "a\n", &[t(None, &["a", "b"], &[], false)]).is_err());
     }
 
