@@ -16,6 +16,7 @@
 //! - [`trilha_d`]: selo do conjunto separado (O6) e revisão isolada de teste editado (O2).
 //! - [`resumo`]: resumo diário do que mudou sozinho.
 //! - [`evolucao`]: a porta única ([`Evolucao::propor`]) que liga tudo isso.
+//! - [`experimento`]: laço noturno de experimentos (F43.14/43.15): alvo medido por comando selado, uma tentativa por vez, mantém só o que melhora a nota.
 //!
 //! # Examples
 //! ```no_run
@@ -55,6 +56,7 @@ pub mod contabilidade;
 pub mod curador;
 mod erro;
 pub mod evolucao;
+pub mod experimento;
 pub mod falhas;
 pub mod isolamento;
 pub mod laco;
