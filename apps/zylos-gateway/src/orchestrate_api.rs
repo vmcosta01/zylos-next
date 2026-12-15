@@ -1147,8 +1147,10 @@ fn modificado_em(caminho: &Path) -> Option<SystemTime> {
     std::fs::metadata(caminho).and_then(|m| m.modified()).ok()
 }
 
-/// F45.4: grava a resposta na primeira saída do contrato, salvo se o arquivo mudou durante a
-/// execução (o agente já gravou). Devolve o caminho relativo gravado.
+/// F45.4: grava a resposta na primeira saída do contrato só quando o arquivo não existia antes
+/// da etapa e o agente não o criou. Um arquivo que já existia (gravado antes ou corrigido pela
+/// pessoa) nunca é trocado pela resposta: rodando a etapa de novo, o modelo costuma responder
+/// sobre o arquivo ("já existe e atende"), não com o conteúdo. Devolve o caminho gravado.
 fn gravar_saida(
     etapa: &Etapa,
     antes: Option<SystemTime>,
@@ -1158,7 +1160,7 @@ fn gravar_saida(
         return Ok(None);
     };
     let (caminho, rel) = saida?;
-    if modificado_em(&caminho) != antes {
+    if antes.is_some() || modificado_em(&caminho).is_some() {
         return Ok(None);
     }
     let falha = |e: std::io::Error| format!("não consegui gravar {rel}: {e}");

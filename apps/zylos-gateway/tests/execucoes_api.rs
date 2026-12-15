@@ -1291,6 +1291,16 @@ async fn etapa_com_contrato_le_a_saida_editada_da_anterior() {
     assert_eq!(saida["resposta"], gravado.as_str());
 
     std::fs::write(etapas.join("01/output/r.md"), "corrigido pela pessoa").unwrap();
+    // Rodar a etapa 01 de novo não troca a saída que já existe pela resposta.
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    assert!(r.results[0].success, "{:?}", r.results[0].error);
+    assert!(r.results[0].output.get("saida_arquivo").is_none());
+    assert_eq!(
+        std::fs::read_to_string(etapas.join("01/output/r.md")).unwrap(),
+        "corrigido pela pessoa"
+    );
     let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/02/CONTEXT.md"), false)
         .await
         .unwrap();
