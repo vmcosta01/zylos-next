@@ -650,7 +650,7 @@ pub trait Aparelho: Send + Sync {
     async fn digitar(&self, texto: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
     /// `codigo` é o número do keyevent (veja [`codigo_tecla`]).
     async fn tecla(&self, codigo: &str, c: &Cancelamento) -> Result<(), ErroFerramenta>;
-    /// Apaga o campo em foco: cursor no fim e [`APAGAR_ATE`] vezes "apagar" (o `adb` não
+    /// Apaga o campo em foco: cursor no fim e `APAGAR_ATE` vezes "apagar" (o `adb` não
     /// seleciona tudo com CTRL+A em todos os campos).
     async fn limpar_campo(&self, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         self.tecla("123", c).await?;
