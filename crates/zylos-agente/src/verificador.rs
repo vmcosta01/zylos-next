@@ -127,6 +127,7 @@ impl VerificadorFinal for VerificadorSubagente {
                 max_segundos: Some(self.tempo_s),
                 max_custo_usd: None,
                 sem_juiz_objetivo: false,
+                nao_carregar: Vec::new(),
             },
             // O verificador não cria outros subagentes.
             profundidade: MAX_PROFUNDIDADE,
