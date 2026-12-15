@@ -73,3 +73,15 @@ por outro modelo (conversa nova), testes `cargo test -p zylos-evolucao` + clippy
   `<bot>/bot.toml` + `ALMA.md`) e comparava bots com modelos diferentes esperando erro; `Alvo` de
   teste com campos que não existem; a marca de corte perdeu um espaço.
 - Testes: 37 unitários do módulo verdes; clippy limpo.
+
+## T6 — CLI, PR, exemplo e docs
+- Escreveu: z-ai/glm-5.3[1m] (gpt-6-astra "instável"). Lógica em `apps/zylos-cli/src/experimento.rs`
+  (`zylos evolucao experimento`, roda local, sem gateway); exemplo `docs/experimentos/exemplo-rag-e5.toml`
+  (alvo 22.9); o exemplo `perfil_modelo` passou a imprimir `nota: <ms>`; seção em `docs/agente.md`;
+  `docs/trackrecord.d/claude-project-thread-ph90rn.md` com 43.14/43.15 em 🟡 (o README do
+  trackrecord.d proíbe editar `docs/TRACKRECORD.md` direto no PR, então a linha ficou só ali).
+- Simplificador: gpt-6-astra (2 blocos). Revisou: claude-opus-5-5[1m] — SEM PROBLEMAS.
+- Correções minhas (compilação): `Alvo::do_arquivo` → `Alvo::ler`; `casa_zylos` não devolve
+  Option; `GitLocal::novo` não existe (struct literal); conversão do revisor para `&dyn Revisor`.
+- Testes: `cargo test -p zylos-cli --bin zylos-cli experimento` verde (`dono_repo`); clippy de
+  zylos-cli e zylos-rag limpo.

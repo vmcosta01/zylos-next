@@ -99,6 +99,28 @@ pub enum EvolucaoAcao {
         #[arg(long)]
         descartar: Option<String>,
     },
+    /// F43.14: roda agora um experimento de evolução, local, sem gateway: propõe, mede e
+    /// mantém só o que melhora a nota; com --pr, abre PR rascunho se algo foi mantido
+    Experimento {
+        /// Arquivo toml do alvo do experimento
+        #[arg(long)]
+        alvo: String,
+        /// Raiz do repositório
+        #[arg(long, default_value = ".")]
+        raiz: String,
+        /// Pasta de saída (padrão: <casa zylos>/evolucao/experimentos/<nome>/)
+        #[arg(long)]
+        saida: Option<String>,
+        /// Bot que propõe as mudanças
+        #[arg(long)]
+        propositor: String,
+        /// Bot que revisa, de modelo diferente do propositor
+        #[arg(long)]
+        revisor: Option<String>,
+        /// Faz push do ramo e abre PR rascunho quando algo foi mantido
+        #[arg(long)]
+        pr: bool,
+    },
 }
 
 fn linhas_lacos(v: &Value) -> String {
@@ -612,6 +634,26 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
         } => {
             let v = post(base, &format!("lacos/{}/descartar", id.trim()), json!({})).await?;
             (v, format!("laço {} descartado\n", id.trim()))
+        }
+        EvolucaoAcao::Experimento {
+            alvo,
+            raiz,
+            saida,
+            propositor,
+            revisor,
+            pr,
+        } => {
+            // F43.14: o experimento roda local, no repositório, sem gateway.
+            crate::experimento::rodar_experimento(&crate::experimento::Opcoes {
+                alvo,
+                raiz,
+                saida,
+                propositor,
+                revisor,
+                pr,
+            })
+            .await?;
+            return Ok(());
         }
     };
     if json_saida {

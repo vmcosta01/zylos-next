@@ -27,6 +27,7 @@ mod evidencias;
 mod evolucao;
 mod execucao;
 mod executar;
+mod experimento;
 mod ganchos;
 mod http;
 mod instrucoes;
@@ -397,11 +398,13 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Crawl(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
-            // F56.5: linha de base e conferência do candidato rodam só no repositório local.
+            // F56.5/F43.14: linha de base, candidato, revisão e experimento rodam só no
+            // repositório local, sem gateway.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
                     | evolucao::EvolucaoAcao::Candidato { .. }
                     | evolucao::EvolucaoAcao::Revisao { .. }
+                    | evolucao::EvolucaoAcao::Experimento { .. }
             }
     )
 }
