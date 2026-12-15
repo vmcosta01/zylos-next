@@ -478,6 +478,12 @@ impl Catalogo {
                     ));
                 }
             }
+            if p.pedidos_por_minuto == Some(0) || p.tokens_por_minuto == Some(0) {
+                return Err(format!(
+                    "ficha \"{}\": pedidos_por_minuto e tokens_por_minuto precisam ser maiores que zero (sem limite: apague a linha)",
+                    p.nome
+                ));
+            }
             if p.janela_contexto == Some(0) {
                 return Err(format!(
                     "ficha \"{}\": janela_contexto precisa ser maior que zero",

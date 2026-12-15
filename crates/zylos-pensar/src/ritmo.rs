@@ -151,5 +151,8 @@ mod tests {
         assert_eq!(l.pedidos_por_minuto, Some(20));
         assert_eq!(l.tokens_por_minuto, Some(40_000));
         assert!(c.achar("ollama").is_none_or(|p| p.limites().vazio()));
+        let zero = txt.replace("= 20", "= 0");
+        let e = crate::provedores::Catalogo::carregar(Some(&zero)).unwrap_err();
+        assert!(e.contains("maiores que zero"), "{e}");
     }
 }
