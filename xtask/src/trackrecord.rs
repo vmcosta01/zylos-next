@@ -77,7 +77,8 @@ pub(crate) struct Contagem {
 }
 
 const STATUS: [&str; 8] = ["✅", "🟡", "⬜", "❌", "🔵", "⏸️", "⏸", "➖"];
-const PALAVRAS_DE_EVIDENCIA: [&str; 7] = ["test", "e2e", "ci", "run", "rod", "auditad", "medid"];
+/// Começos de palavra que mostram coisa rodada (`teste`, `rodou`, `auditada`...); `CI` só inteira.
+const PALAVRAS_DE_EVIDENCIA: [&str; 6] = ["test", "e2e", "run", "rod", "auditad", "medid"];
 const PALAVRAS_DE_BLOQUEIO: [&str; 8] = [
     "bloque", "espera", "aguarda", "depende", "falta", "motivo", "pausad", "adiad",
 ];
@@ -129,25 +130,44 @@ fn juntar(celulas: &[String], colunas: &[usize]) -> String {
     colunas
         .iter()
         .filter_map(|&i| celulas.get(i))
-        .map(|c| sem_vazio(c))
+        .map(|c| sem_vazio(c.as_str()))
         .filter(|c| !c.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
 }
 
-/// Um trecho entre crases que aponta para código (caminho, módulo, crate), ou `crates/`/`apps/`.
+/// Um trecho entre crases que aponta para código (caminho, módulo, crate, arquivo `.rs`,
+/// `.toml` ou `.yml`), ou `crates/`/`apps/` no texto.
 fn tem_local_do_codigo(texto: &str) -> bool {
-    let entre_crases = texto.split('`').skip(1).step_by(2);
-    let mut trechos = entre_crases;
-    trechos
-        .any(|t| t.contains('/') || t.contains("::") || t.contains(".rs") || t.starts_with("zylos"))
-        || texto.contains("crates/")
+    texto.split('`').skip(1).step_by(2).any(|t| {
+        t.contains('/')
+            || t.contains("::")
+            || [".rs", ".toml", ".yml"].iter().any(|ext| t.ends_with(ext))
+            || t.starts_with("zylos")
+    }) || texto.contains("crates/")
         || texto.contains("apps/")
 }
 
+/// As palavras do texto, em minúsculas (sem pontuação), para casar pelo começo da palavra:
+/// `contains` acharia "ci" em "decisão" e "rod" em "produção".
+fn palavras(texto: &str) -> Vec<String> {
+    texto
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn alguma_comeca_com(texto: &str, comecos: &[&str]) -> bool {
+    palavras(texto)
+        .iter()
+        .any(|p| comecos.iter().any(|c| p.starts_with(c)))
+}
+
 fn tem_evidencia(texto: &str) -> bool {
-    let minusculo = texto.to_lowercase();
-    PALAVRAS_DE_EVIDENCIA.iter().any(|p| minusculo.contains(p))
+    alguma_comeca_com(texto, &PALAVRAS_DE_EVIDENCIA)
+        || palavras(texto).iter().any(|p| p == "ci")
         || texto.contains('`')
         || texto
             .split('#')
@@ -156,8 +176,7 @@ fn tem_evidencia(texto: &str) -> bool {
 }
 
 fn diz_o_bloqueio(texto: &str) -> bool {
-    let minusculo = texto.to_lowercase();
-    PALAVRAS_DE_BLOQUEIO.iter().any(|p| minusculo.contains(p))
+    alguma_comeca_com(texto, &PALAVRAS_DE_BLOQUEIO)
 }
 
 /// Status de uma célula: o texto até o primeiro espaço.
@@ -543,6 +562,10 @@ pub(crate) fn rodar(mut args: Vec<String>) -> Result<()> {
     if crate::chave(&mut args, "--gerar") {
         let caminho = raiz.join(ARQUIVO);
         let texto = fs::read_to_string(&caminho).with_context(|| format!("lendo {ARQUIVO}"))?;
+        let linhas: Vec<&str> = texto.lines().collect();
+        if ler_tarefas(&linhas).1.is_empty() {
+            bail!("nenhuma tabela de tarefas lida em {ARQUIVO} (falta `## Tarefas por fase`?); resumo não regravado");
+        }
         let novo = gerar_resumo(&texto);
         let mudaram = novo
             .lines()

@@ -67,7 +67,10 @@ pub(crate) struct Lancamento {
     /// já herda o acesso da pasta.
     #[cfg_attr(
         windows,
-        allow(dead_code, reason = "só lido no Windows, onde herda o acesso da pasta")
+        allow(
+            dead_code,
+            reason = "não é lido no Windows, onde o temporário herda o acesso da pasta"
+        )
     )]
     pub temporaria: PathBuf,
     /// Pastas só de leitura e execução além das do sistema (instalação do interpretador).
@@ -93,7 +96,10 @@ pub(crate) struct Lancamento {
     /// (`ponte/`), porque o AppContainer já não alcança o 127.0.0.1 de fora.
     #[cfg_attr(
         windows,
-        allow(dead_code, reason = "a porta do proxy só é usada no Windows")
+        allow(
+            dead_code,
+            reason = "no Windows a rede vai pela ponte por cano, não pela porta"
+        )
     )]
     pub porta_proxy: Option<u16>,
 }
