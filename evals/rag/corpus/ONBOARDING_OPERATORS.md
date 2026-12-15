@@ -43,7 +43,7 @@
 |-----|-----|----------|
 | 2 | [USER_GUIDE.md](USER_GUIDE.md) §3–§5 | Conhecer as 31 tabs e o que é dado real vs demo |
 | 3 | `runbooks/zylos-gateway.md`, `runbooks/zylos-cockpit.md` | Operação dos dois componentes |
-| 4 | `runbooks/pop-health-check-validation.md`, `docs/runbooks/operational-runbook.md` | Rotina de verificação |
+| 4 | `runbooks/pop-health-check-validation.md`, `runbooks/rb-zylos-operacao-diaria.md` | Rotina de verificação |
 | 5 | `playbooks/pop-gateway-restart.md` | Primeiro procedimento de recuperação |
 
 **Gate Semana 1:** quiz de 10 perguntas tiradas do [FAQ.md](FAQ.md) (≥ 8 acertos) + executar `playbooks/pop-gateway-restart.md` em ambiente local.
@@ -56,9 +56,9 @@
 |------|----------------|--------------|
 | Decidir aprovações HITL | HitlApproval (`tab.hitl_approval`) | `playbooks/pop-approval-decide.md`, `runbooks/rb-zylos-approval.md` |
 | Triagem de inbox | Triagem | `playbooks/false-positive-suppression.yaml` para falsos positivos |
-| Consultar o ledger de evidências | EvidenceLedger | `playbooks/pop-evidence-ledger-query.md`, `runbooks/evidence-ledger.md` |
+| Consultar o ledger de evidências | EvidenceLedger | `playbooks/pop-evidencias-verificacao-independente.md`, `runbooks/evidence-ledger.md` |
 | Exportar audit log | — | `playbooks/pop-audit-log-export.md`, `runbooks/rb-zylos-audit-log.md` |
-| Canais | Canais | `runbooks/rb-zylos-channels.md`, `docs/pop-channel-recovery.md` |
+| Canais | Canais | `runbooks/rb-zylos-channels.md`, `playbooks/pop-channel-recovery.md` |
 
 **Exercícios:**
 1. Liste canais via API: `curl http://127.0.0.1:3000/api/v1/channels`.
@@ -74,17 +74,17 @@
 | Tema | Referência |
 |------|-----------|
 | Sentinel (AIOps) | `runbooks/sentinel-aiops.md`, `playbooks/pop-sentinel-alert-investigation.md`, `runbooks/rb-sentinel-threshold-tuning.md` |
-| Alertas de produção (SOAR) | `docs/soar/soar-production-alerts.md`, `docs/soar/SOAR_ARCHITECTURE.md` |
-| Resposta a incidente | `runbooks/rb-production-incident-response.md`, `playbooks/incident-response.md` |
-| On-call | `docs/playbooks/on-call-playbook.md` |
-| Observabilidade | `docs/runbooks/monitoring-observability.md`, `playbooks/pb-axiom-logging-setup.md`, `playbooks/pb-sentry-integration.md` |
+| Alertas de produção (SOAR) | `docs/soar/soar-incident-notification-workflow.md`, `docs/soar/SOAR_ARCHITECTURE.md` |
+| Resposta a incidente | `arquivo/operacao/runbooks/rb-production-incident-response.md`, `arquivo/operacao/playbooks/incident-response.md` |
+| On-call | `arquivo/operacao/docs/playbooks/on-call-playbook.md` |
+| Observabilidade | `runbooks/rb-zylos-observabilidade.md`, `arquivo/operacao/playbooks/pb-axiom-logging-setup.md`, `playbooks/pb-sentry-integration.md` |
 | Egress / segurança | `playbooks/pop-egress-false-positive.md`, `runbooks/rb-zylos-egress.md` |
 
 **Exercícios:**
-1. **Tabletop:** mentor descreve "gateway caiu às 03h". Operador conduz `runbooks/rb-production-incident-response.md` em voz alta: detecção → contenção (`playbooks/pop-gateway-restart.md`) → comunicação (`docs/playbooks/stakeholder-communication.md`) → pós-mortem.
+1. **Tabletop:** mentor descreve "gateway caiu às 03h". Operador conduz `arquivo/operacao/runbooks/rb-production-incident-response.md` em voz alta: detecção → contenção (`playbooks/pop-gateway-restart.md`) → comunicação (`arquivo/operacao/docs/playbooks/stakeholder-communication.md`) → pós-mortem.
 2. **Shadowing:** acompanhar 1 turno on-call real.
 
-**Gate Semana 3:** tabletop concluído sem pular etapas; operador sabe quando escalar (matriz de `docs/playbooks/on-call-playbook.md`).
+**Gate Semana 3:** tabletop concluído sem pular etapas; operador sabe quando escalar (matriz de `arquivo/operacao/docs/playbooks/on-call-playbook.md`).
 
 ---
 
@@ -93,11 +93,11 @@
 | Tema | Referência |
 |------|-----------|
 | Backup/restore | `runbooks/backup-restore.md`, `playbooks/pop-backup-restore.md` |
-| Disaster recovery | `playbooks/disaster-recovery.md`, `docs/playbooks/disaster-recovery.md` |
+| Disaster recovery | `arquivo/operacao/playbooks/disaster-recovery.md`, `arquivo/operacao/docs/playbooks/disaster-recovery.md` |
 | Revogar tokens | `runbooks/pop-token-revoke.md`, `playbooks/pop-relay-token-revoke.md` |
 | Parada de emergência | `playbooks/pop-relay-emergency-stop.md`, `playbooks/pop-computer-control-emergency.md` |
 | Fallback de modelo | `playbooks/pop-model-fallback.md` |
-| Incidente de segurança | `docs/playbooks/security-incident-response.md`, `playbooks/security-incident-response.yaml` |
+| Incidente de segurança | `playbooks/pb-incidente-seguranca.md`, `arquivo/operacao/playbooks/security-incident-response.yaml` |
 
 **Exercícios:**
 1. Backup e restore em ambiente local seguindo `runbooks/backup-restore.md` (os SQLite ficam em `data/`, ex.: `data/channels.db`).

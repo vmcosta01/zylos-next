@@ -2,7 +2,7 @@
 
 **Versão:** 1.0
 **Data:** 2026-12-01
-**Playbook Relacionado:** [`deploy-release.md`](./deploy-release.md) (mudança de configuração com rollback)
+**Playbook Relacionado:** [`deploy-release.md`](../arquivo/operacao/playbooks/deploy-release.md) (mudança de configuração com rollback)
 **Runbook Relacionado:** [`runbooks/rb-zylos-memoria-semantica.md`](../runbooks/rb-zylos-memoria-semantica.md)
 **SOAR:** nenhum
 **Plano/Status:** [PLANO-100 §F22](../docs/PLANO-100.md#f22-memória-semântica-local-de-verdade-5-a-6-dias) · [TRACKRECORD 22.1, 22.8](../docs/TRACKRECORD.md#f22--memória-semântica-local-onnx)

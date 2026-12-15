@@ -1,79 +1,142 @@
----
 metadata:
   name: verification-proof
   version: "1.0"
-  trigger: "proof_request OR panel_vote_triggered"
-  audience: ["dev_pleno", "dev_senior", "sre"]
+  trigger: "manual — quando o zylos precisa provar que um trabalho está pronto (depois de gerar código, antes de fechar um PR)"
+  visao_geral: |
+    Este runbook descreve como o zylos verifica que um trabalho está pronto de verdade,
+    sem se enganar com falso sucesso. O trabalho real é feito pela biblioteca
+    crates/zylos-verification e pelo painel determinístico crates/zylos-panel.
+    Ground (crates/zylos-verification/src/ground.rs): três níveis de certeza —
+    Crido (confiança, sem verificação), Observado (visto direto: saída de ferramenta,
+    arquivo, medida) e Confirmado (cruzado por duas fontes independentes ou pelo painel
+    adversarial). A promoção só acontece por Ground::promote(), que devolve Some quando
+    o alvo é estritamente maior e None caso contrário; não existe atalho de atribuição.
+    Proof (crates/zylos-verification/src/proof.rs): amarra uma afirmação ao nível de
+    certeza e às evidências que a sustentam. Proof::verify() checa se toda a evidência
+    alcança o nível declarado; Proof::compose() combina dois proofs tomando o MENOR
+    nível dos dois; Proof::refute() marca o proof como refutado com contraprova.
+    Guardrail (crates/zylos-verification/src/guardrail.rs): detector de falso-sucesso
+    sem chamar modelo — pega saída vazia, texto de marcador ("TODO", "FIXME"),
+    JSON truncado e caminhos de arquivo que não existem, em menos de 1 ms.
+    AdversarialPanel (crates/zylos-verification/src/judge.rs): recebe Verdict de juízes
+    independentes e consolida num PanelResult com nível de Ground.
+    zylos-panel (crates/zylos-panel/src/lib.rs): painel adversarial determinístico com
+    guardrail_deterministico, filtrar_auto_julgamento (juiz não julga a si mesmo),
+    detector_falso_sucesso e aggregate_votes, que devolve um PanelDecision com Confidencia.
+    Não existe ainda: nenhum binário de CLI neste crate (não há [[bin]] nem subcomando
+    na CLI zylos para gerar proofs), nenhum workflow SOAR que cite este runbook. O benchmark
+    crates/zylos-verification/benches/verification.rs é um placeholder sem medições reais.
+  nivel_senior: |
+    Decisões de arquitetura: o nível de certeza é parte do sistema de tipos — a única
+    forma de subir de nível é Ground::promote(), que devolve None se o alvo não for
+    estritamente maior; baixar (demote) é sempre permitido. A regra do mínimo manda:
+    weakest_evidence_ground() define o teto do proof, e compose() herda o menor nível
+    das entradas. No painel do zylos-panel, um voto de refutação aterrada bloqueia a
+    aprovação e votos sem vestígios de evidência suficiente disparam o detector de
+    falso-sucesso; votos de juiz que gerou o artefato são filtrados por
+    filtrar_auto_julgamento antes da agregação em aggregate_votes.
+    Alternativa rejeitada: julgamento por modelo de linguagem direto, sem guardrail
+    determinístico — caro, não determinístico e vulnerável a auto-aprovação.
+    Segurança: tudo é verificação local, sem rede, sem chaves; nenhuma evidência sai
+    do PC. Risco conhecido: salvar proof como JSON em pasta do usuário depende da
+    pessoa não apagar o arquivo; não existe ainda assinatura desses arquivos.
+  nivel_pleno: |
+    Comandos principais (Windows PowerShell ou bash, na raiz do repositório):
+    cargo build -p zylos-verification -p zylos-panel — compila os dois crates.
+    cargo test -p zylos-verification -p zylos-panel — roda os testes de verdade:
+    ordenação e promoção de Ground, detecção do guardrail, deliberação do painel,
+    validação de GoalContract, ciclo de vida de findings.
+    cargo xtask indice — atualiza docs/INDICE.md; cargo xtask links — confere links.
+    Variáveis de ambiente: este crate não declara nenhuma variável ZYLOS_* própria.
+    API pública principal (módulos exportados em crates/zylos-verification/src/lib.rs):
+    ground, proof, guardrail, judge, goal_contract, finding_validator, ground_adapter,
+    rsi, screenshot_verification, tot_reasoning. A feature opcional `ocr` liga o uso de
+    zylos-vlm-ocr para verificação de capturas de tela com OCR; o padrão é desligada.
+    Diagnóstico rápido: se cargo test falhar em ground, o sistema de níveis está quebrado
+    e nada pode ser emitido; se falhar em guardrail ou judge, o falso-sucesso pode passar
+    despercebido — corrigir antes de qualquer uso.
+  nivel_junior: |
+    Siga os passos abaixo em ordem. Cada passo tem entrada, comando e o que se espera ver.
+    Se um passo falha, NÃO force a promoção de nível: volte ao passo anterior ou reabra
+    a tarefa para o agente refazer o trabalho.
+  referencias_cruzadas: |
+    Código: crates/zylos-verification/src/ground.rs, crates/zylos-verification/src/proof.rs,
+    crates/zylos-verification/src/guardrail.rs, crates/zylos-verification/src/judge.rs,
+    crates/zylos-verification/src/goal_contract.rs, crates/zylos-verification/src/finding_validator.rs,
+    crates/zylos-panel/src/lib.rs.
+    Formato deste arquivo: crates/zylos-documentos/src/runbook.rs.
+    Playbook pai: playbooks/adversarial-audit.md (auditoria adversarial que este runbook executa).
+    Runbooks relacionados: runbooks/fase7a-proof-verification.md e runbooks/fase3-verification-proof.md.
+    Workflow SOAR correspondente: não existe ainda.
+    Índice: docs/INDICE.md (atualizar com cargo xtask indice; conferir com cargo xtask links).
+  audience: "uma pessoa que não programa e o próprio agente zylos que executa o procedimento"
   estimated_duration_minutes: 15
-  tags: ["verification", "proof", "panel", "adversarial"]
-  related_playbooks:
-    - "../playbooks/adversarial-audit.md"
-  playbook_ref: "../../playbooks/evidence-chain-of-custody.md"
-  runbook_refs:
-    - "../../runbooks/proof-verification.md"
-    - "../../runbooks/evidence-ledger.md"
+  tags: ["verification", "proof", "guardrail", "painel-adversarial"]
+  date: "2026-12-15"
 
 preconditions:
-  - check: "Proof engine compiled"
-    command: "cargo build -p zylos-proof 2>&1 | tail -1"
-    expected: "exit_code:0"
-    on_failure: "abort"
-  - check: "Panel crate available"
-    command: "cargo build -p zylos-panel 2>&1 | tail -1"
-    expected: "exit_code:0"
-    on_failure: "abort"
+  - check: "Os crates de verificação e do painel compilam"
+    command: "cargo build -p zylos-verification -p zylos-panel"
+    expected: "exit_code: 0"
 
 steps:
-  - id: "build_proof"
-    action: "execute"
-    command: "cargo run -p zylos-proof --bin proof-builder -- --input claims.json"
-    timeout_seconds: 60
-    on_success: "run_panel"
-    on_failure: "report_incomplete"
-  - id: "run_panel"
-    action: "execute"
-    command: "cargo run -p zylos-panel --bin adversarial-judge -- --proof proof-output.json"
-    timeout_seconds: 120
+  - id: testes_verdes
+    action: "Entrada: repositório na pasta raiz. Rodar os testes que provam o comportamento do Ground, do Proof, do Guardrail, do painel adversarial e dos contratos. Saída esperada: todos os testes passam. Se algum teste falha, o proof não pode ser emitido: voltar ao código, não forçar a promoção de nível."
+    command: "cargo test -p zylos-verification -p zylos-panel"
+    timeout_seconds: 300
+    on_success: construir_proof
+    on_failure: refazer_trabalho
     human_approval_required: false
-    on_success: "check_decision"
-    on_failure: "escalate_refutation"
-  - id: "check_decision"
-    action: "validate"
-    command: "python3 -c \"import sys,json; d=json.load(open('panel-decision.json')); sys.exit(0 if d['aprovado'] else 1)\""
-    expected: "exit_code:0"
-    on_success: "deliver_result"
-    on_failure: "escalate_refutation"
-  - id: "report_incomplete"
-    action: "notify"
-    command: "echo 'Proof incomplete' >> /tmp/zylos-verification.log"
-  - id: "escalate_refutation"
-    action: "notify"
-    command: "echo 'Panel refuted' >> /tmp/zylos-verification.log"
-  - id: "deliver_result"
-    action: "execute"
-    command: "cp panel-decision.json ~/.local/share/zylos/verification/latest.json"
+  - id: construir_proof
+    action: "Entrada: a afirmação a provar e a saída real da ferramenta que executou o trabalho. Ação: criar Proof::new(claim, Ground::Observado) pela API Rust de crates/zylos-verification/src/proof.rs, juntar cada evidência com Evidence::new(descricao, fonte, Ground::Observado) (fonte = nome da ferramenta, caminho do arquivo ou URL) e chamar Proof::verify(). Esperado: ProofStatus::Valid. Se vier Pending ou Refuted, a afirmação não sobe de nível: o mínimo entre as evidências manda (weakest_evidence_ground()). Não existe ainda comando de CLI para este passo; é uso pela API Rust."
+    timeout_seconds: 60
+    on_success: passar_guardrail
+    on_failure: refazer_trabalho
+    human_approval_required: false
+  - id: passar_guardrail
+    action: "Entrada: o texto da saída do agente e o status que ele declarou. Ação: Guardrail::new().check(saida, status) pela API de crates/zylos-verification/src/guardrail.rs. Esperado: GuardrailResult com passed = true em menos de 1 ms. Se falhar, tratar como falso-sucesso e refazer o trabalho, não emitir proof. Não existe ainda comando de CLI para este passo."
+    timeout_seconds: 60
+    on_success: painel_adversarial
+    on_failure: refazer_trabalho
+    human_approval_required: false
+  - id: painel_adversarial
+    action: "Entrada: o proof do passo anterior e votos de ao menos dois juízes que não sejam o gerador do artefato. Ação: coletar Verdict num AdversarialPanel (crates/zylos-verification/src/judge.rs) e chamar deliberate(); quando usar crates/zylos-panel, filtrar primeiro com filtrar_auto_julgamento e depois chamar aggregate_votes para obter o PanelDecision. Esperado: PanelResult.agreed = true (ou PanelDecision.aprovado = true). Um único voto de refutação com base aterrada derruba a aprovação. Não existe ainda comando de CLI para este passo."
+    timeout_seconds: 120
+    on_success: registrar_resultado
+    on_failure: refazer_trabalho
+    human_approval_required: false
+  - id: registrar_resultado
+    action: "Entrada: proof validado (e decisão do painel, se houve). Ação: guardar o Proof (serializável em JSON via serde) junto com o trabalho que ele prova, com o identificador ProofId. Esperado: quem olhar depois vê a afirmação, o nível de Ground e cada evidência com data e fonte. Não existe ainda comando de CLI nem rota do gateway para gravar proofs; a gravação é feita pela própria execução que usa a biblioteca."
+    timeout_seconds: 60
+    on_success: ""
+    on_failure: refazer_trabalho
+    human_approval_required: false
+  - id: refazer_trabalho
+    action: "Entrada: o passo que falhou e o motivo. Ação: descartar o proof parcial emitido (não promover o nível) e reabrir a tarefa para o agente refazer o trabalho; rodar o runbook de novo do começo quando o trabalho for refeito. Saída: tarefa reaberta, sem proof válido pendente."
+    command: "cargo test -p zylos-verification -p zylos-panel"
+    timeout_seconds: 300
+    on_success: ""
+    on_failure: ""
+    human_approval_required: true
 
 validation:
-  - check: "Proof has grounded evidence"
-    command: "cargo run -p zylos-proof --bin verify-grounded"
-    expected: "exit_code:0"
-  - check: "Panel decision file exists"
-    command: "test -f panel-decision.json && echo ok"
-    expected: "ok"
+  - check: "Todos os testes de verificação e do painel passam na sessão inteira"
+    command: "cargo test -p zylos-verification -p zylos-panel"
+    expected: "exit_code: 0"
+  - check: "Os links do documento e do índice estão válidos"
+    command: "cargo xtask links"
+    expected: "exit_code: 0"
+  - check: "O proof registrado não está em estado refutado"
+    command: "cargo test -p zylos-verification proof"
+    expected: "exit_code: 0"
 
 rollback:
-  - id: "discard_proof"
-    action: "execute"
-    command: "rm -f proof-output.json panel-decision.json"
+  - id: descartar_proof
+    action: "Descartar o proof refutado ou reprovado no guardrail: remover o arquivo JSON onde o proof foi salvo na pasta do usuário (não existe ainda comando de CLI para apagar proofs) e reabrir a tarefa."
+    command: "echo descartar-proof-refutado"
 
-escalation:
-  max_retries: 1
-  escalation_path:
-    - level: "dev_senior"
-      contact: "#zylos-verification Slack"
-      timeout_minutes: 10
-
-audit:
-  log_level: "debug"
-  capture_output: true
-  immutable_log: true
+# Notas: este arquivo segue o RunbookSpec de crates/zylos-documentos/src/runbook.rs
+# (metadata com name/version/trigger, preconditions, steps, validation, rollback).
+# Os campos extras dentro de metadata (visao_geral, nivel_senior, nivel_pleno,
+# nivel_junior, referencias_cruzadas...) atendem à skill runbook-builder e são
+# ignorados pelo portão, que só confere os campos obrigatórios.

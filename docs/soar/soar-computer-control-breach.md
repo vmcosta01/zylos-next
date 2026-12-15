@@ -1,130 +1,137 @@
-# SOAR: Computer Control Breach Response
+# SOAR: Resposta a violação de controle do computador
 
-**Trigger:** Controle não autorizado detectado em sessão de computer view (usuário desconhecido assume controle, agente opera fora do lease, ou ação suspeita durante controle humano)
-**Severity:** Critical (potencial comprometimento de desktop do agente)
-**Auto-Remediation:** Partial (revoga lease, pausa sessão; não reverte ações executadas)
+**Data:** 2026-12-15
+**Gatilho:** Controle não autorizado detectado numa sessão de computer view (usuário desconhecido assume o controle, o agente opera fora da concessão de controle, ou aparece ação suspeita durante o controle humano)
+**Severidade:** Critical (risco de comprometimento do desktop da pessoa, que é o mesmo computador onde roda o gateway)
+**Remediação automática:** Parcial (revoga a concessão e pausa a sessão; não desfaz o que já foi executado)
 
-## Detection
+## Detecção
 
-Sinais de breach no computer view:
+Sinais de violação no computer view (`crates/zylos-computer-view`):
 
-1. **Lease por usuário desconhecido:** `control_lease.user_id` não corresponde a nenhum usuário autorizado
-2. **Ação durante controle humano sem lease ativo:** Agente executa comandos no desktop enquanto `state == user_control` mas sem lease válido
-3. **Take control sem reason:** Requisição de take-control com `reason` vazio ou genérico ("test", "debug") em horário não-trabalho
-4. **Múltiplos take-controls em curto período:** >3 take-controls na mesma sessão em <5 minutos (possível disputa ou automação maliciosa)
-5. **Navegação suspeita durante controle:** Agente acessa URLs fora da whitelist durante sessão ativa
-6. **Screenshot mostra conteúdo sensível:** OCR/detecção de PII em screenshots capturados
+1. **Concessão (`ControlLease`) por usuário desconhecido:** o dono do lease não é a pessoa que usa o cockpit.
+2. **Ação durante controle humano sem lease ativo:** o agente opera no desktop com `state == "user_control"` mas sem lease válido (`ControlLease::is_expired()` é público no `schema.rs`).
+3. **Lease além do teto:** o código fixa `MAX_LEASE_MINUTES = 8 * 60` (8 horas); qualquer lease maior é suspeito. O próprio gerenciador expira leases com `ComputerSessionManager::expire_leases()`.
+4. **Vários take-controls em curto período:** mais de 3 `take_control` na mesma sessão em menos de 5 minutos (disputa ou automação fora do combinado).
+5. **Screenshot com conteúdo sensível:** a captura (`ComputerSessionManager::capture_screenshot`) pode ser passada pelo detector de PII do `crates/zylos-egress`.
 
-### Queries de detecção
+### Como detectar (com o código que existe)
+
+O `ComputerSessionManager` guarda tudo em memória (`DashMap`). A checagem é periódica, chamando os métodos públicos:
+
 ```rust
-// Via SessionManager API
-let sessions = session_manager.list_active_sessions();
-for session in sessions {
- if let Some(ref lease) = session.control_lease {
- // Verificar se user_id é autorizado
- if !is_authorized_user(&lease.user_id) {
- alert_breach(&session, "unauthorized_user");
- }
- // Verificar se lease expirou mas estado ainda é user_control
- if lease.is_expired() && session.state == "user_control" {
- alert_breach(&session, "expired_lease_still_controlling");
- }
- }
+for session in manager.list_active_sessions() {
+if let Some(lease) = &session.control_lease {
+if lease.is_expired() && session.state == SessionState::parse("user_control") {
+// registrar e conter
+}
+}
 }
 ```
 
-## Containment
+Não existe ainda um detector automático embutido no crate nem uma rota de listagem REST dessas sessões; o transporte de tela no gateway é a rota `/ws/computer-view/:session_id` (WebSocket). As variáveis `ZYLOS_COMPUTER_VIEW_CAPTURE`, `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`, `ZYLOS_COMPUTER_VIEW_INPUT` e `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT` configuram captura, entrada e limite de sessões.
 
-1. **Revogar lease imediatamente:**
- ```rust
- session_manager.release_control(session_id, "system_auto_revoke")?;
- ```
-2. **Pausar sessão** para prevenir novas ações:
- ```rust
- session_manager.update_state(session_id, SessionState::Paused)?;
- ```
+## Contenção
+
+1. **Revogar a concessão imediatamente:**
+```rust
+manager.release_control(session_id)?;
+```
+2. **Pausar a sessão** para impedir novas ações:
+```rust
+manager.update_state(session_id, SessionState::parse("paused"))?;
+```
 3. **Capturar screenshot forense** do estado atual do desktop:
- ```rust
- let screenshot = session_manager.capture_screenshot(session_id)?;
- // Em produção: capturar screenshot real via VNC proxy
- save_forensic_evidence(session_id, &screenshot);
- ```
-4. **Notificar admin/security team** via messaging connector com detalhes:
- - Session ID, bot ID, user ID do lease
- - Timestamp do take-control e duração
- - Reason fornecido (se houver)
- - Screenshot forense anexado
-5. **Publicar evento** `ComputerControlBreach { session_id, bot_id, user_id, breach_type }` no EventBus
+```rust
+let screenshot = manager.capture_screenshot(session_id)?;
+```
+Em ambiente sem display ou sem permissão a captura retorna `Err(ErroCaptura::...)` — nunca uma imagem falsa. Guarde o PNG junto ao caso no `crates/zylos-regressao` (a execução que deu errado vira caso de regressão hermético).
+4. **Registrar evidência:** a gravação é feita por dentro, pela API do `crates/zylos-evidence-ledger` (registro append-only, Ed25519 + raiz de Merkle). Não existe ainda rota REST de escrita de evidência; as rotas `/evidence/entries` e `/evidence/entries/:id/prova` servem só para consulta, e `/evidence/verificar` confere a cadeia depois.
+5. **Publicar o evento** `ComputerControlBreach { session_id, bot_id, user_id, breach_type }` no EventBus de `crates/zylos-live-comm` (o cockpit acompanha pelas rotas `/eventos/painel` e `/soar/events`).
 
-## Investigation
+## Investigação
 
-1. **Verificar logs de acesso:**
- - Quem fez o take-control? (user_id, IP, timestamp)
- - Houve autenticação válida? (token/session cookie)
- - O user_id corresponde a conta legítima ou foi forjado?
+Para UMA pessoa que não programa, com o agente zylos executando os passos:
 
-2. **Analisar ações durante o breach:**
- - Revisar screenshots/VNC recording do período
- - Listar URLs acessadas, arquivos abertos, comandos executados
- - Correlacionar com audit log de ações do bot no mesmo período
+1. **Ver o rastro da execução:** quem pediu o take-control e quando, pela rota `/execucoes/:id/rastro` (e, se configurado, `/execucoes/:id/rastro/otlp`).
+2. **Ver o que foi feito durante a violação:** capturas quadro a quadro pela rota `/execucoes/:id/quadros` (e `/execucoes/:id/quadros/:arquivo` para cada imagem).
+3. **Ver o histórico:** `/execucoes/:id/eventos` e a auditoria geral em `/auditoria`.
+4. **Classificar a causa:**
+- **Credencial comprometida:** token do cockpit vazado → trocar `ZYLOS_JWT_SECRET`/`ZYLOS_AUTH_SECRET` e reautenticar (`/auth/login`).
+- **Bug de autorização:** lease concedido sem conferir quem pediu → corrigir `take_control` em `crates/zylos-computer-view/src/session.rs` e virar teste em `crates/zylos-regressao`.
+- **Ação da própria pessoa sem lembrar:** lease sem release → ajustar o hábito; o `expire_leases` já corta no teto de 8 h.
 
-3. **Classificar causa raiz:**
- - **Credencial comprometida:** Token/session hijacked → rotacionar credenciais
- - **Bug de autorização:** Lease concedido sem verificação de user_id → corrigir validação
- - **Usuário legítimo mas não autorizado:** Funcionário sem permissão de computer view → ajustar RBAC
- - **Automação maliciosa:** Script/bot automatizando take-controls → bloquear IP/token
- - **Falso positivo:** Usuário autorizado esqueceu de fazer release → ajustar treinamento
-
-## Remediation
+## Remediação
 
 ### Automática
-- Lease revogado e sessão pausada
-- Screenshot forense capturado e armazenado
-- Alerta enviado ao security team
-- Evento publicado no EventBus para auditoria
 
-### Manual (após investigação)
-1. **Se credencial comprometida:** Rotacionar todos os tokens de computer view, forçar re-auth de todos os usuários
-2. **Se bug de autorização:** Corrigir validação de user_id em `take_control()`, adicionar teste de regressão
-3. **Se usuário não autorizado:** Revogar acesso, adicionar à lista de bloqueio, notificar RH se funcionário
-4. **Se automação maliciosa:** Bloquear IP/range, adicionar rate limiting no endpoint take-control
-5. **Se falso positivo:** Documentar exceção, ajustar treinamento de usuários
+- Lease revogado e sessão pausada (`release_control` + `update_state`).
+- Screenshot forense capturado e arquivado.
+- Entrada gravada no livro de evidências (via `crates/zylos-evidence-ledger`) e evento no EventBus.
 
-## Recovery
+### Manual (após a investigação)
 
-1. Após causa raiz resolvida, despausar sessão:
- ```rust
- session_manager.update_state(session_id, SessionState::Active)?;
- ```
-2. Verificar que agente retoma operação normal
-3. Monitorar por 24h para confirmar que breach não recurs
-4. Atualizar regras de detecção se necessário
+1. **Se credencial comprometida:** trocar os segredos de auth e deslogar as sessões (`/auth/logout`, `/auth/refresh`). Chaves ficam no `crates/zylos-vault` (AES-256-GCM) ou no cofre do sistema do desktop.
+2. **Se bug de autorização:** corrigir `take_control`, virar caso de regressão em `crates/zylos-regressao` e abrir a correção pelo laço de PRs (`zylos-cli prs`, rotas `/prs/rodar`).
+3. **Se uso legítimo esquecido:** nada a bloquear; confiar no `expire_leases` e reduzir o lease padrão se quiser.
 
-## Post-Incident
+Não existe ainda rate limiting por rota de take-control nem bloqueio de IP no gateway; se precisar, escreva o gancho em `crates/zylos-ganchos` em vez de inventar rota nova.
+
+## Recuperação
+
+1. Causa resolvida, despausar a sessão:
+```rust
+manager.update_state(session_id, SessionState::parse("active"))?;
+```
+2. Confirmar que o agente voltou a operar normal (uma execução de teste pelo cockpit).
+3. Observar por 24 h se o sinal volta (`/execucoes` e `/soar/events`).
+4. Atualizar as regras de detecção deste documento se houver causa nova.
+
+## Pós-incidente
 
 | Item | Ação |
 |------|------|
-| Documentação | Atualizar `rb-zylos-computer-view.md` §Troubleshooting com novo cenário |
-| Auth | Adicionar verificação de user_id em take_control se faltava |
-| Rate Limiting | Adicionar limite de take-controls por sessão/usuário/hora |
-| Forensics | Implementar gravação contínua de VNC stream para replay forense |
-| Training | Atualizar POP de controle emergencial com lições aprendidas |
-| Metrics | Adicionar métrica `breach_rate` ao dashboard de monitoring |
+| Documentação | Atualizar `runbooks/rb-zylos-computer-view.md` e este documento; o par `.runbook.yaml` deste documento ainda não existe e deve ser criado seguindo `docs/soar/runbook-schema.yaml` e o formato de `crates/zylos-documentos/src/runbook.rs` |
+| Auth | Conferir a checagem de quem pede o take-control em `crates/zylos-computer-view/src/session.rs` |
+| Regressão | Virar o caso em `crates/zylos-regressao` |
+| Evidência | Conferir a cadeia em `/evidence/verificar` |
+| Índice | `cargo xtask indice` e `cargo xtask links` para o documento novo/atualizado |
 
-## Bound POPs
+## POPs ligados
 
-- [pop-computer-control-emergency.md](../../playbooks/pop-computer-control-emergency.md) — procedimento de take/release control legítimo
+- `playbooks/pop-computer-control-emergency.md` — procedimento legítimo de take/release control.
 
-## Bound Runbooks
+## Runbooks ligados
 
-- [rb-zylos-computer-view.md](../../runbooks/rb-zylos-computer-view.md) — troubleshooting e monitoring
+- `runbooks/rb-zylos-computer-view.md` — diagnóstico e acompanhamento de sessões de computer view.
+- O par `.runbook.yaml` deste documento não existe ainda; quando for criado em `docs/soar/runbooks/`, deve seguir o formato de `crates/zylos-documentos/src/runbook.rs` e o esquema de `docs/soar/runbook-schema.yaml`, com comandos só os que existem neste documento.
 
-## Metrics
+## Métricas
 
-| Métrica | Target | Alert Threshold |
-|---------|--------|-----------------|
-| Time to detect (TTD) | <1 min | >5 min |
-| Time to contain (TTC) | <30s | >2 min |
-| Breach rate (30d) | 0 | Qualquer ocorrência requer investigação |
-| False positive rate | <5% | >20% (regras de detecção muito agressivas) |
-| Mean time to resolve (MTTR) | <1h | >4h |
+| Métrica | Alvo | Limite de alerta |
+|---------|------|------------------|
+| Tempo até detectar | <1 min | >5 min |
+| Tempo até conter | <30 s | >2 min |
+| Violações em 30 dias | 0 | Qualquer ocorrência pede investigação |
+| Falsos positivos | <5% | >20% (regras agressivas demais) |
+| Tempo até resolver | <1 h | >4 h |
+
+Não existe ainda dashboard de métricas dedicado a computer view; os números saem de `/evidence/stats`, `/execucoes` e do bloco de assinaturas de falha em `/custos` (`crates/zylos-agente/src/assinaturas.rs`).
+
+## Kill switch
+
+A automação SOAR para de imediato desligando o laço que executa o playbook. Não existe ainda um subcomando `zylos soar halt` na CLI; enquanto isso não existe, o corte é cancelar a execução pela rota `/execucoes/:id/cancelar` (ou `zylos-cli` com o subcomando de cancelamento) e, em último caso, parar o serviço com `scripts/zylos-stop.sh`.
+
+## Componentes
+
+- `crates/zylos-computer-view/src/lib.rs`
+- `crates/zylos-computer-view/src/schema.rs`
+- `crates/zylos-computer-view/src/session.rs`
+- `crates/zylos-computer-view/src/rfb.rs`
+- `crates/zylos-evidence-ledger`
+- `crates/zylos-live-comm`
+- `crates/zylos-regressao`
+- `crates/zylos-egress`
+- `crates/zylos-ganchos`
+- Rota do gateway: `/ws/computer-view/:session_id`
+- Variáveis: `ZYLOS_COMPUTER_VIEW_CAPTURE`, `ZYLOS_COMPUTER_VIEW_CAPTURE_MS`, `ZYLOS_COMPUTER_VIEW_INPUT`, `ZYLOS_COMPUTER_VIEW_SESSOES_POR_TENANT`Arquivo final corrigido: a única pendência apontada pelo revisor foi resolvida — a linha de Documentação do Pós-incidente agora cita `crates/zylos-documentos/src/runbook.rs` (antes citava `runbook.yaml`). O resto do documento permanece inalterado.

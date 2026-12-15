@@ -1,96 +1,108 @@
-# False Positive Suppression Playbook
-# FP detection and rule tuning workflow
-# Matches Playbook struct in crates/zylos-soar/src/playbook.rs
+# Playbook de supressão de falso positivo
+# O agente zylos detecta que uma regra do sentinel marcou algo como falso positivo,
+# propõe o ajuste da regra e a pessoa dona aprova antes de aplicar.
+# Formato igual ao `RunbookSpec` de crates/zylos-documentos/src/runbook.rs
+# (os mesmos campos obrigatórios; o portão confere antes de o SOAR carregar).
+#
+# Visão geral: uma pessoa só, que não programa. O agente executa os passos
+# automáticos e pede aprovação (`human_approval_required: true`) onde muda regra.
+# Nada de equipe, plantão ou escalonamento: quem decide é a própria dona do PC.
+# Data: 2026-12-15.
 
-name: false-positive-suppression
-version: "1.0"
+metadata:
+  name: false-positive-suppression
+  version: "1.1"
+  trigger: "manual"
 
-triggers:
-  - expression: 'event.category == "FalsePositive"'
+preconditions:
+  - check: "o gateway está de pé"
+    command: "curl -s http://127.0.0.1:3000/api/v1/health"
+    expected: "ok"
+  - check: "há eventos de falso positivo registrados para olhar"
+    command: "curl -s http://127.0.0.1:3000/sentinel/stats"
+    expected: "resposta JSON com métricas"
 
-roles:
-  incident_commander: "detection-engineering-lead"
-  executor: "zylos-agent-soar"
-  approver: "soc-manager"
+steps:
+  - id: analisar-falso-positivo
+    action: "Ler as métricas do sentinel e os registros de falha para entender por que a regra marcou errado"
+    command: "curl -s http://127.0.0.1:3000/sentinel/stats && curl -s http://127.0.0.1:3000/failures"
+    timeout_seconds: 120
+    retry:
+      max_attempts: 2
+      delay_seconds: 5
+    on_success: propor-ajuste
+    on_failure: revisao-manual
+    human_approval_required: false
 
-states:
-  - name: analyze_fp
-    auto: true
-    runbook: "analyze-false-positive-pattern"
-    timeout_minutes: 15
-    escalation: "detection-engineering-lead"
-    next:
-      - condition: "analysis.rule_id != null"
-        to: propose_tuning
-      - condition: "analysis.rule_id == null"
-        to: manual_review
+  - id: propor-ajuste
+    action: "Montar a proposta de ajuste da regra: qual detector, o que mudou e por quê. Guardar a evidência no livro"
+    command: "zylos evidencias"
+    timeout_seconds: 300
+    on_success: validar-impacto
+    on_failure: revisao-manual
+    human_approval_required: false
 
-  - name: propose_tuning
-    auto: true
-    runbook: "generate-rule-tuning-proposal"
-    timeout_minutes: 10
-    escalation: "detection-engineering-lead"
-    next:
-      - to: review_tuning
+  - id: validar-impacto
+    action: "Explicar o efeito do ajuste (o que deixa de ser detectado, o que continua) para a pessoa decidir"
+    command: "zylos verificar"
+    timeout_seconds: 300
+    on_success: aprovar-ajuste
+    on_failure: revisao-manual
+    human_approval_required: false
 
-  - name: review_tuning
-    auto: false
-    approval_required: true
-    runbook: "validate-tuning-impact"
-    timeout_minutes: 30
-    escalation: "soc-manager"
-    next:
-      - condition: "review.approved == true"
-        to: apply_tuning
-      - condition: "review.approved == false"
-        to: reject
+  # Portão humano: só a dona do PC libera a mudança de regra.
 
-  - name: apply_tuning
-    auto: true
-    runbook: "apply-rule-modification"
-    timeout_minutes: 10
-    escalation: "detection-engineering-lead"
-    next:
-      - to: verify
+  - id: aprovar-ajuste
+    action: "Listar as remediações pendentes do sentinel, achar a id da proposta e a pessoa dona aprova"
+    command: "curl -s http://127.0.0.1:3000/sentinel/remediations && curl -s -X POST http://127.0.0.1:3000/sentinel/remediations/:id/approve"
+    timeout_seconds: 600
+    on_success: verificar-efeito
+    on_failure: rejeitar
+    human_approval_required: true
 
-  - name: verify
-    auto: true
-    runbook: "verify-tuning-effectiveness"
-    timeout_minutes: 20
-    escalation: "detection-engineering-lead"
-    next:
-      - to: close_resolved
+  - id: verificar-efeito
+    action: "Rodar de novo as métricas do sentinel e conferir que o falso positivo sumiu sem criar buraco de detecção"
+    command: "curl -s http://127.0.0.1:3000/sentinel/stats && curl -s http://127.0.0.1:3000/api/v1/health"
+    timeout_seconds: 300
+    on_success: fechar-resolvido
+    on_failure: revisao-manual
+    human_approval_required: false
 
-  - name: manual_review
-    auto: false
-    approval_required: true
-    runbook: "manual-fp-investigation"
-    timeout_minutes: 60
-    escalation: "soc-manager"
-    next:
-      - condition: "review.needs_rule_change == true"
-        to: propose_tuning
-      - condition: "review.needs_rule_change == false"
-        to: close_no_action
+  - id: revisao-manual
+    action: "Sem análise clara: o agente resume o que viu e a pessoa dona decide se aprova, rejeita ou fecha sem ação"
+    command: "zylos resumo"
+    timeout_seconds: 600
+    on_success: aprovar-ajuste
+    on_failure: fechar-sem-acao
+    human_approval_required: true
 
-  - name: reject
-    auto: true
-    actions:
-      - log_rejected_tuning
-      - notify_proposer
-    terminal: true
+  - id: fechar-resolvido
+    action: "Registrar a resolução no livro de evidências e encerrar o caso"
+    command: "zylos evidencias"
+    timeout_seconds: 120
+    human_approval_required: false
 
-  - name: close_resolved
-    auto: true
-    actions:
-      - update_detection_rules
-      - log_fp_resolution
-      - update_training_dataset
-    terminal: true
+  - id: fechar-sem-acao
+    action: "Registrar por que não houve mudança de regra e encerrar"
+    command: "zylos evidencias"
+    timeout_seconds: 120
+    human_approval_required: false
 
-  - name: close_no_action
-    auto: true
-    actions:
-      - log_fp_analysis
-      - suppress_event
-    terminal: true
+  - id: rejeitar
+    action: "Achar a id da remediação e a pessoa dona rejeita; nada é aplicado e o motivo fica registrado"
+    command: "curl -s -X POST http://127.0.0.1:3000/sentinel/remediations/:id/reject"
+    timeout_seconds: 120
+    human_approval_required: true
+
+validation:
+  - check: "gateway respondeu ok depois do ajuste"
+    command: "curl -s http://127.0.0.1:3000/api/v1/health"
+    expected: "ok"
+  - check: "métricas do sentinel mostram o falso positivo tratado"
+    command: "curl -s http://127.0.0.1:3000/sentinel/stats"
+    expected: "resposta JSON com métricas"
+
+rollback:
+  - id: desfazer-ajuste
+    action: "Voltar a configuração do sentinel para o estado anterior ao ajuste: comando de desfazer não existe ainda; o que existe é rejeitar a remediação pendente em `/sentinel/remediations/:id/reject` antes de aplicar. Depois de aprovada e aplicada, não há caminho de volta automático; confira o gateway e registre a ocorrência no livro de evidências"
+    command: "curl -s http://127.0.0.1:3000/api/v1/health && zylos evidencias"

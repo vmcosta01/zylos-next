@@ -1,116 +1,151 @@
 # RB-zylos-audit-log: Runbook Operacional
 
-**Version:** 1.0.0
-**Crate:** [zylos-audit-log](../crates/zylos-audit-log/)
-**Last Updated:** 2026-11-11
+**Version:** 2.0.0
+**Crate:** `crates/zylos-audit-log`
+**Last Updated:** 2026-12-15
 **Related Playbook:** [pb-approval-gate-setup.md](../playbooks/pb-approval-gate-setup.md)
 **Related POP:** [pop-audit-log-export.md](../playbooks/pop-audit-log-export.md)
 **Related SOAR:** [soar-audit-anomaly.md](../docs/soar/soar-audit-anomaly.md)
 
-## Deploy
+## Visão Geral
 
-### Pré-requisitos
-- Rust 1.95+ instalado
-- SQLite com WAL mode habilitado
-- Crate registrado no workspace (`Cargo.toml` members)
-- Dependências `sha2 = "0.10"` e `hex = "0.4"` disponíveis
+O `zylos-audit-log` é o registro de auditoria do zylos: ele grava quem fez o quê, em qual tenant e com qual resultado. Duas camadas convivem no mesmo crate:
 
-### Build
-```bash
-cargo build -p zylos-audit-log --release
-```
+- **Acesso** (`acesso.rs`): login, tokens pessoais, decisões de aprovação, regras, cofre e cotas. Nunca guarda corpo de pedido nem valor de segredo — só a ação, o alvo (o caminho) e o status da resposta. O middleware `auditar` em `apps/zylos-gateway/src/auditoria.rs` liga este store ao gateway.
+- **Ações** (`store.rs`/`schema.rs`): as ações externas dos agentes com hash SHA-256 dos argumentos (nunca o argumento em claro).
 
-### Integração ao Gateway
-Adicionar em `apps/zylos-gateway/src/lib.rs`:
-```rust
-use zylos_audit_log::AuditStore;
+A rota de leitura no gateway é `GET /api/v1/auditoria` (dono ou admin do tenant veem o tenant; quem administra a instalação vê todos com `?todos=1`). As rotas `/api/v1/audit/*` citadas no comentário de `lib.rs` **não existem ainda** no roteador do gateway.
 
-// No build_router():
-let audit_store = AuditStore::new(pool.clone());
-audit_store.run_migrations().await?;
-let audit_router = create_audit_router(audit_store);
-app.merge(audit_router)
-```
+Integração: o gateway depende do crate (`zylos-audit-log` em `apps/zylos-gateway/Cargo.toml`) e o middleware já está montado; você não adiciona nada à mão.
 
-### Health Check
-```bash
-curl -sf "http://localhost:3000/api/v1/audit/stats?period=1" | jq '.total_actions'
-# Esperado: número inteiro (0 ou mais)
-# Falha: HTTP 500 ou connection refused
-```
+## Nível Senior
 
-## Migration
+**Decisões de arquitetura**
 
-Migrations são aplicadas via `AuditStore::run_migrations()` — statements individuais para compatibilidade com sqlx SQLite.
+- Banco SQLite por caminho: `ZYLOS_AUDITORIA_DB` ou `~/.zylos/auditoria.db`, aberto só no primeiro registro ou leitura (`Auditoria::do_ambiente`).
+- Migrações pelo `zylos-migracoes` (F18.3): versão por esquema na tabela `zylos_migracoes` (`AcessoStore::migrar` usa `aplicar_sqlx_nomeado` com o esquema `acessos`; o `AuditStore` usa o esquema `auditoria`). Cada migração roda em transação junto com a nova versão: falha no meio deixa o banco na versão anterior inteira.
+- Campos cortados por limite (`tenant` 128, `ator` 260, `acao` 64, `alvo` 512) para que um alvo gigante não engorde o banco.
+- `arguments_hash` é SHA-256 em hexadecimal (64 caracteres) do JSON dos argumentos; o texto dos argumentos nunca é persistido.
+- Falha ao gravar auditoria vira apenas log (`tracing`): a auditoria não derruba o pedido.
+- `#![forbid(unsafe_code)]` no crate inteiro.
 
-Se migration falhar:
-1. Verificar se tabela já existe: `SELECT name FROM sqlite_master WHERE type='table' AND name='action_audit_log';`
-2. Se parcial, dropar e reaplicar: `DROP TABLE IF EXISTS action_audit_log;`
-3. Reiniciar gateway para reaplicar
+**Alternativas rejeitadas**
 
-## Troubleshooting
+- Guardar o corpo dos pedidos: rejeitado porque pode conter segredo ou dado pessoal; guarda-se só ação, alvo e status.
+- Banco na nuvem ou serviço externo de log: rejeitado — o zylos é de uso pessoal, roda no PC; tudo fica em SQLite local.
 
-### Erro 500 em /audit/actions
-**Causa:** Migration não aplicada ou schema corrompido
-**Solução:** Reiniciar gateway (fora da sessão ativa via `hermes gateway restart`)
+**Segurança**
 
-### Export CSV vazio quando deveria ter dados
-**Causa:** Filtros muito restritivos ou timezone incorreto no parâmetro `since`
-**Solução:** Testar sem filtros primeiro (`GET /audit/actions?limit=5`). Se retornar dados, ajustar filtros gradualmente. Verificar formato ISO 8601 com timezone UTC (`Z` suffix).
+- Leitura de `/api/v1/auditoria` exige identidade (JWT com `ZYLOS_AUTH_SECRET` ou token pessoal); no modo local, só o loopback (127.0.0.1).
+- Em WebSocket/EventSource o token é aceito como `?access_token=`, pois o navegador não manda cabeçalho.
 
-### arguments_hash não tem 64 caracteres
-**Causa:** Bug na função `hash_arguments()` ou encoding hex incorreto
-**Solução:** Verificar logs do gateway para erros de serialization. Se persistente, abrir issue com exemplo de input que gera hash incorreto.
+## Nível Pleno
 
-### Performance lenta em queries paginadas
-**Causa:** Índice `idx_audit_bot_date` não criado ou tabela muito grande sem VACUUM
-**Solução:**
-1. Verificar índices: `SELECT name FROM sqlite_master WHERE type='index' AND tbl_name='action_audit_log';`
-2. Se faltando, reaplicar migrations
-3. Se tabela >1M rows, executar `VACUUM` em horário de baixa carga
-4. Considerar arquivamento de entradas >90 dias
-
-### Stats retornam contagens inconsistentes
-**Causa:** Clock drift entre gateway e SQLite, ou entries criadas fora do período consultado
-**Solução:** Verificar `created_at` das entries retornadas por `/audit/actions`. Se timestamps futuros, verificar clock do servidor.
-
-## Retention Policy
-
-Default: 90 dias. Cleanup job periódico (cron ou background task):
-
-```sql
-DELETE FROM action_audit_log WHERE created_at < datetime('now', '-90 days');
-VACUUM;
-```
-
-⚠️ **ANTES de deletar:** exportar entradas para arquivo CSV e armazenar em cold storage (S3/GCS) para compliance de longo prazo.
-
-## Monitoring
-
-| Métrica | Query | Alerta Se |
-|---------|-------|-----------|
-| Total entries (24h) | `SELECT COUNT(*) FROM action_audit_log WHERE created_at > datetime('now', '-24 hours')` | Spike >3x média diária |
-| Refused rate | `SELECT COUNT(*) FILTER (WHERE approval_status='refused') * 100.0 / COUNT(*) ...` | >20% (possível problema de UX ou bot mal configurado) |
-| Table size | `SELECT page_count * page_size FROM pragma_page_count(), pragma_page_size()` | >1GB (considerar archive) |
-| Avg query latency | Prometheus histogram on `/audit/actions` | >500ms p99 |
-
-## Backup/Restore
+**Build e testes**
 
 ```bash
-# Backup completo
-sqlite3 zylos.db ".backup audit_backup_$(date +%Y%m%d).db"
-
-# Restore específico
-sqlite3 zylos.db ".restore audit_backup_20261111.db"
-
-# Archive entries antigas para CSV antes de delete
-curl -s "http://localhost:3000/api/v1/audit/export?until=2026-08-01T00:00:00Z&format=csv" \
- -o audit_archive_pre_202608.csv
+cargo build -p zylos-audit-log
+cargo test -p zylos-audit-log
 ```
 
-## References
+Esperado: compila sem aviso e os testes passam (o teste de `acesso.rs` registra três acessos e confere filtro por tenant e ordem por data).
 
-- [IMPLEMENTATION_PLAN_DETAILED.md](../docs/IMPLEMENTATION_PLAN_DETAILED.md) §2.4
-- [DOCUMENT_COMPLIANCE_FASE9.md](../docs/DOCUMENT_COMPLIANCE_FASE9.md)
-- [sha2 crate docs](https://docs.rs/sha2/latest/sha2/)
-- [hex crate docs](https://docs.rs/hex/latest/hex/)
+**Variáveis de ambiente**
+
+| Variável | O que faz |
+|---|---|
+| `ZYLOS_AUDITORIA_DB` | Caminho do banco de auditoria (padrão `~/.zylos/auditoria.db`) |
+| `ZYLOS_AUTH_SECRET` | Segredo do JWT (≥ 32 bytes); sem ele, as rotas de decisão só aceitam loopback |
+| `ZYLOS_APROVACAO_LOCAL` | `0` fecha as decisões de aprovação no modo local |
+
+**Checklist operacional**
+
+| Item | Como conferir |
+|---|---|
+| Gateway no ar | `curl -sf http://127.0.0.1:3000/api/v1/health` → `ok` |
+| Auditoria respondendo | `curl -sf http://127.0.0.1:3000/api/v1/auditoria` → lista de registros (precisa token; sem `ZYLOS_AUTH_SECRET`, funciona no loopback) |
+| Banco existe | arquivo `~/.zylos/auditoria.db` na pasta de dados |
+
+**Solução de problemas**
+
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| 401 em `/api/v1/auditoria` | token vencido ou revogado | entrar de novo (`zylos login` ou reabrir o cockpit) |
+| 403 | usuário sem papel de dono/admin no tenant | usar a conta de dono, ou `?todos=1` como administrador da instalação |
+| 503 | gateway exposto sem `ZYLOS_AUTH_SECRET` | definir a variável ou acessar pelo 127.0.0.1 |
+| banco não cria | pasta de dados sem permissão de escrita | conferir a pasta e reiniciar o gateway |
+
+## Nível Júnior
+
+Cada passo diz o que fazer, o comando e o que se espera ver. Execute na mesma máquina onde o zylos roda.
+
+**Passo 1 — Conferir que o gateway está no ar**
+
+Entrada: nenhuma. Comando:
+
+```bash
+curl -sf http://127.0.0.1:3000/api/v1/health
+```
+
+Saída esperada: `ok`. Se der erro de conexão, inicie o gateway (`scripts/zylos-start.sh` ou abra o cockpit); o daemon (`apps/zylos-daemon`) também o sobe e reinicia sozinho.
+
+**Passo 2 — Gerar um registro de auditoria para conferir**
+
+Entrada: o cockpit aberto no mesmo PC. Ação: decidir qualquer aprovação pendente na caixa do cockpit (ou fazer login no cockpit). Isso dispara o middleware `auditar` no gateway.
+
+Saída esperada: nenhum erro visível; a ação funcionou normalmente.
+
+**Passo 3 — Ler a auditoria**
+
+Comando (sem `ZYLOS_AUTH_SECRET`, modo local pelo loopback):
+
+```bash
+curl -sf http://127.0.0.1:3000/api/v1/auditoria
+```
+
+Saída esperada: JSON com registros; o mais novo primeiro. Cada registro tem `tenant`, `ator`, `acao`, `alvo`, `status`, `sucesso` e `criado_em`. Se houver login configurado, acrescente o cabeçalho `Authorization: Bearer <jwt>`.
+
+**Passo 4 — Conferir o banco**
+
+Comando:
+
+```bash
+sqlite3 ~/.zylos/auditoria.db "SELECT acao, alvo, status, sucesso, criado_em FROM acesso_audit ORDER BY criado_em DESC LIMIT 5;"
+```
+
+Saída esperada: as mesmas ações do passo 3. Se a tabela não existir, reinicie o gateway — as migrações (`AcessoStore::migrar`, esquema `acessos`) rodam na abertura do store.
+
+**Passo 5 — Fazer backup**
+
+O backup da pasta de dados inclui os bancos (via `VACUUM INTO`). Comando:
+
+```bash
+zylos-gateway dados backup
+```
+
+Saída esperada: um `.zip` em `<pasta>/backups/zylos-<AAAAMMDD-HHMMSS>.zip` com o `manifesto.json`. Guarde junto o `cofre.senha` (sem ele o cofre não abre na restauração). Restaurar é com o gateway parado: `zylos-gateway dados restaurar <arquivo.zip>`. Ver também [backup-restore.md](backup-restore.md) e [pop-backup-restore.md](../playbooks/pop-backup-restore.md).
+
+**Escalonamento**
+
+- Se a auditoria parar de gravar, procure no log do gateway erros ao inserir no banco; o middleware não derruba o pedido, então só o log denuncia.
+- Se o banco ficar corrompido, restaure o último backup do passo 5. Não existe ainda comando de rotação ou export agendado da auditoria; para exportar, copie o `.db` parado ou consulte com `sqlite3`.
+
+## Referências Cruzadas
+
+**Componentes**
+
+- `crates/zylos-audit-log/src/lib.rs` — reexporta `AcessoStore`, `AuditStore`, `NovoAcesso`, `RegistroAcesso` e o módulo `schema`
+- `crates/zylos-audit-log/src/acesso.rs` — `AcessoStore`, migrações do esquema `acessos`
+- `crates/zylos-audit-log/src/store.rs` — `AuditStore`, `hash_arguments`, migrações do esquema `auditoria`
+- `crates/zylos-audit-log/src/schema.rs` — `AuditEntry`, `AuditStats`, `AuditFilter`, `CreateAuditEntry`
+- `crates/zylos-audit-log/migracoes/acessos/001_inicial.sql` — migração inicial
+- `apps/zylos-gateway/src/auditoria.rs` — middleware `auditar` e rota `GET /auditoria`
+- `crates/zylos-migracoes` — o padrão de migrações versionadas
+
+**Documentos**
+
+- Playbook pai: [pb-approval-gate-setup.md](../playbooks/pb-approval-gate-setup.md)
+- POP de exportação: [pop-audit-log-export.md](../playbooks/pop-audit-log-export.md)
+- SOAR de anomalia: [soar-audit-anomaly.md](../docs/soar/soar-audit-anomaly.md)
+- Índice: [runbooks/README.md](README.md) (atualize-o ao mudar este runbook)
+- Índice geral do manifesto: `docs/INDICE.md` (`cargo xtask indice`; checagem de links com `cargo xtask links`)

@@ -2,7 +2,7 @@
 
 **Versão:** 1.0
 **Data:** 2026-12-01
-**Playbook Relacionado:** [`deploy-release.md`](./deploy-release.md)
+**Playbook Relacionado:** [`deploy-release.md`](../arquivo/operacao/playbooks/deploy-release.md)
 **Runbook Relacionado:** [`runbooks/rb-zylos-desktop-app.md`](../runbooks/rb-zylos-desktop-app.md)
 **SOAR:** nenhum workflow automatiza este POP
 **Plano/Status:** [PLANO-100 §F19](../docs/PLANO-100.md#f19-app-desktop-completo-15-a-20-dias) · [TRACKRECORD 19.E1, 19.E2, 19.F3](../docs/TRACKRECORD.md#f19--app-desktop-completo)

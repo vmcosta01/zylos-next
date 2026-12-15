@@ -729,8 +729,8 @@ Triagem curta lida no código (clone raso). Rascunho por um modelo barato; as â
 - Serve ao zylos: nada
 - Já no plano: não
 
-✓ Nenhum byte de código em nenhuma linguagem (resumo informa 'nenhuma') — `ai/PLAYBOOK.md` · `PLAYBOOK.md`
-✓ Playbook específico de WordPress é tutorial de processo — `ai/stacks/wordpress/PLAYBOOK.md` · `PLAYBOOK.md`
+✓ Nenhum byte de código em nenhuma linguagem (resumo informa 'nenhuma') — `ai/PLAYBOOK.md` · `arquivo/operacao/PLAYBOOK.md`
+✓ Playbook específico de WordPress é tutorial de processo — `ai/stacks/wordpress/PLAYBOOK.md` · `arquivo/operacao/PLAYBOOK.md`
 ✗ Árvore contém apenas arquivos .md, .gitignore e templates de PR, sem nenhum arquivo de código — `README.md` · `README.md`
 ✗ Padrões de CSS são documento de convenções, não implementação — `ai/standards/css.md` · `css.md`
 ✗ Padrões de JS idem, só texto — `ai/standards/js.md` · `js.md`

@@ -80,7 +80,7 @@ Nenhuma claim foi REFUTED.
 
 ## 5. Gate de Entrada para Fase 7
 
-Conforme PLAYBOOK.md §3.1, validação pré-Fase 7:
+Conforme arquivo/operacao/PLAYBOOK.md §3.1, validação pré-Fase 7:
 
 - [x] Todos os documentos obrigatórios da Fase 6 estão APPROVED
 - [x] HANDOFF_6.md existe com 5 seções completas

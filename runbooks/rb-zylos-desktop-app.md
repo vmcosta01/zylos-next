@@ -4,12 +4,12 @@
 **Data:** 2026-12-01
 **Fase:** F19 — App desktop completo (PRs #59, #67, #68, #70, #72, #75; 36 de 42 tarefas)
 **Componentes:** `apps/zylos-desktop/src-tauri` (crate `zylos-desktop-app`, binário instalado `zylos-desktop`), `apps/zylos-desktop/e2e` (crate `zylos-desktop-e2e`), cockpit Leptos (`apps/zylos-cockpit`, única interface), gateway embutido (`zylos-gateway` como sidecar)
-**Playbook Relacionado:** [`deploy-release.md`](../playbooks/deploy-release.md)
+**Playbook Relacionado:** [`deploy-release.md`](../arquivo/operacao/playbooks/deploy-release.md)
 **POPs Relacionados:** [`pop-desktop-atualizacao.md`](../playbooks/pop-desktop-atualizacao.md), [`pop-desktop-controle-computador-emergencia.md`](../playbooks/pop-desktop-controle-computador-emergencia.md)
 **SOAR:** [`soar-computer-control-breach.md`](../docs/soar/soar-computer-control-breach.md) [VERIFICAR: escrito para o Computer View/VNC, não para o 19.G]
 **Plano:** [PLANO-100 §F19](../docs/PLANO-100.md#f19-app-desktop-completo-15-a-20-dias) · **Status:** [TRACKRECORD §F19](../docs/TRACKRECORD.md#f19--app-desktop-completo)
 
-> Substitui, para o app atual, [`zylos-desktop.md`](./zylos-desktop.md) e [`zylos-desktop-fase8.md`](./zylos-desktop-fase8.md)
+> Substitui, para o app atual, [`zylos-desktop.md`](rb-zylos-desktop-app.md) e [`zylos-desktop-fase8.md`](rb-zylos-desktop-app.md)
 > (descrevem a interface SolidJS e o crate `crates/zylos-desktop`, removidos no 19.A1, #59).
 > Build de instaladores: [`desktop-installer-build.md`](./desktop-installer-build.md) e `apps/zylos-desktop/README.md`.
 

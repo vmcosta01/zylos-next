@@ -38,7 +38,7 @@ Todos os critérios de saída foram atendidos. 21/21 testes core + 21 testes spr
 | Documento | Caminho | Status |
 |-----------|---------|--------|
 | Runbook Fase 4 | `runbooks/fase4-sandbox-isolation.md` | ✅ Completo (3 tiers) |
-| Runbook Sprint 4.2.1 | `runbooks/browser-headless-anti-detect.md` | ✅ 7/7 testes |
+| Runbook Sprint 4.2.1 | `arquivo/operacao/runbooks/browser-headless-anti-detect.md` | ✅ 7/7 testes |
 | Runbook Sprint 4.2.2 | `runbooks/webmcp-spec-compliance.md` | ✅ 6/6 testes |
 | Runbook Sprint 4.2.3 | `runbooks/parallel-search-mcp.md` | ✅ 8/8 testes |
 | Auditoria Adversarial | `evals/audits/fase4-audit-adversarial.md` | ✅ APPROVED |
@@ -82,7 +82,7 @@ Nenhuma claim foi REFUTED.
 
 ## 5. Gate de Entrada para Fase 5
 
-Conforme PLAYBOOK.md §3.1, validação pré-Fase 5:
+Conforme arquivo/operacao/PLAYBOOK.md §3.1, validação pré-Fase 5:
 
 - [x] Todos os documentos obrigatórios da Fase 4 estão APPROVED
 - [x] HANDOFF_4.md existe com 5 seções completas

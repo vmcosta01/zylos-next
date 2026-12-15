@@ -37,7 +37,7 @@ Resultado medido no benchmark (30 dias sintéticos, 1.02M eventos): **3 recomend
 ### Manual (operador)
 1. Abrir a skill no **Skill Editor** / pipeline de skill-evolution (`playbooks/skill-evolution-lifecycle.md`).
 2. Filtrar falhas da skill: `/analytics/events?skills=<skill>&success=false&limit=100` e ler as dimensões (canal, modelo) que concentram falhas.
-3. `evolve_skill`: propor nova versão do contrato da skill; `investigate_regression`: comparar deploys/modelos da janela; `optimize_latency`: revisar timeouts e tier de modelo (`playbooks/pb-model-tier-strategy.md`); `review_agent_config`: revisar config do agente específico.
+3. `evolve_skill`: propor nova versão do contrato da skill; `investigate_regression`: comparar deploys/modelos da janela; `optimize_latency`: revisar timeouts e tier de modelo (`arquivo/operacao/playbooks/pb-model-tier-strategy.md`); `review_agent_config`: revisar config do agente específico.
 4. Após a mudança, acompanhar a tendência semanal no preset Skill Evolution Summary (coluna "Tendência", em pp).
 
 ## Guardrails

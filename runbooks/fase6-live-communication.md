@@ -157,7 +157,7 @@ cargo test -p zylos-skills --lib export -- --list 2>&1 | grep ": test$" | wc -l
 
 #### 3.1 Auditoria Adversarial
 
-Criar `evals/audits/fase6-audit-adversarial.md` seguindo o protocolo do PLAYBOOK.md §4.2:
+Criar `evals/audits/fase6-audit-adversarial.md` seguindo o protocolo do arquivo/operacao/PLAYBOOK.md §4.2:
 
 **Claims a refutar:**
 1. "Security headers OWASP ASVS L2 compliant" → Verificar cada header contra checklist ASVS 4.0

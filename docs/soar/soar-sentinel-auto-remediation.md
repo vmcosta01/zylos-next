@@ -5,7 +5,7 @@
 **Plano Relacionado:** [IMPLEMENTATION_PLAN_FASE11_MEGA.md](../IMPLEMENTATION_PLAN_FASE11_MEGA.md) §11.7 T11.7.5
 **POP Relacionado:** [`pop-sentinel-axiom-integration.md`](../../playbooks/pop-sentinel-axiom-integration.md)
 **Runbook Relacionado:** [`rb-sentinel-threshold-tuning.md`](../../runbooks/rb-sentinel-threshold-tuning.md)
-**SOAR Relacionado:** [`soar-production-alerts.md`](./soar-production-alerts.md)
+**SOAR Relacionado:** [`soar-production-alerts.md`](soar-incident-notification-workflow.md)
 **Público:** SRE, Tech Lead, On-call
 **Trigger:** Alerta disparado por regra YAML do Sentinel com bloco `remediation`
 

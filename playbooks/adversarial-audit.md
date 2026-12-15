@@ -218,8 +218,8 @@ evals/audits/
 
 ## 6. Referências Cruzadas
 
-- **Playbook Estratégico Geral:** `PLAYBOOK.md` §4.2 Dupla Auditoria Adversarial
-- **Princípios Anti-Slop:** `PLAYBOOK.md` §4.1
+- **Playbook Estratégico Geral:** `arquivo/operacao/PLAYBOOK.md` §4.2 Dupla Auditoria Adversarial
+- **Princípios Anti-Slop:** `arquivo/operacao/PLAYBOOK.md` §4.1
 - **Security Model:** `specs/SECURITY-MODEL.md`
 - **Evaluation Framework:** `EVALUATION.md`
 - **Decisões Arquiteturais:** `DECISIONS.md`

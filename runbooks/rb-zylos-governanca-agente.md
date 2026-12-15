@@ -172,7 +172,7 @@ zylos-verificar evidencias.jsonl --chave <chave pública guardada>
 
 | Situação | Para quem | Quando |
 |---|---|---|
-| `zylos-verificar` com `PROBLEMA:` | Tech Lead + [`incident-response.md`](../playbooks/incident-response.md) | Imediatamente |
+| `zylos-verificar` com `PROBLEMA:` | Tech Lead + [`incident-response.md`](../arquivo/operacao/playbooks/incident-response.md) | Imediatamente |
 | Segredo apareceu em texto no rastro ou log | Tech Lead (segurança) | Imediatamente |
 | Falso positivo repetido do egress | Pleno responsável pelos bots | Mesmo dia |
 

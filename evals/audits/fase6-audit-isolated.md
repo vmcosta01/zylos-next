@@ -3,7 +3,7 @@
 **Auditor:** Hermes Agent (default profile)
 **Data:** 2026-11-02T00:00:00-03:00
 **Escopo:** Validação isolada da Fase 6 (compilação limpa, zero dependências não-autorizadas, clippy clean)
-**Referência:** PLAYBOOK.md §4.2, runbooks/fase6-live-communication.md §3.2
+**Referência:** arquivo/operacao/PLAYBOOK.md §4.2, runbooks/fase6-live-communication.md §3.2
 
 ---
 

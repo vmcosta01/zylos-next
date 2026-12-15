@@ -1,76 +1,177 @@
 ---
+# Runbook: Registro de Skills (zylos-skills)
+# Formato: RunbookSpec de crates/zylos-documentos/src/runbook.rs
+# (campos a mais são ignorados pelo serde/portão; os textos dos três níveis
+# ficam nos campos livres abaixo e nos comentários)
 metadata:
   name: skills-registry
-  version: "1.0"
-  trigger: "skill_registered OR skill_eval_failed"
-  audience: ["dev_pleno", "dev_senior"]
-  estimated_duration_minutes: 15
-  tags: ["skills", "registry", "eval"]
-  related_playbooks:
-    - "../playbooks/onboarding-devs.md"
-  playbook_ref: "../../playbooks/workflow-orchestration.md"
-  runbook_refs:
-    - "../../runbooks/web-research-adapters.md"
-    - "../../runbooks/finance-csv-skill.md"
+  version: "2.1"
+  trigger: "manual"
+# Visão Geral
+# O registro de skills vive em crates/zylos-skills: índice machine-readable
+# (index.json com digest SHA-256), validação three-phase por JSON Schema,
+# eval flywheel com histórico em SQLite, lint de escrita (escrita.rs), grafo de
+# evolução, mineração de skills candidatas a partir de logs e export multi-formato.
+# Público: o dono do sistema (uma pessoa que não programa) e o próprio agente
+# zylos executando no PC Windows dela, gateway local em 127.0.0.1:3000.
+#
+# Componentes (Nível Senior — decisões e referências):
+# - crates/zylos-skills/src/registry.rs — índice, busca, digest, pruning, métricas
+# - crates/zylos-skills/src/schema.rs — validação three-phase com cache
+# - crates/zylos-skills/src/contract.rs — contrato formal (P, O, A, V, F)
+# - crates/zylos-skills/src/eval.rs — eval flywheel, LLM-as-judge, regressão
+# - crates/zylos-skills/src/escrita.rs — lint de SKILL.md (recusa sem autoconferência)
+# - crates/zylos-skills/src/debt.rs — dívida técnica via comentários shortcut:
+# - crates/zylos-skills/src/evolution.rs — grafo extends/replaces/repairs/depends_on
+# - crates/zylos-skills/src/export.rs — export .cursor/rules,.clinerules, .claude-plugin
+# - crates/zylos-skills/src/miner.rs — mineração de candidatos (gate anti-falso-positivo)
+# - crates/zylos-skills/src/glossary.rs — glossário canônico
+# - crates/zylos-skills/src/hierarchy.rs — tiers Planning/Functional/Atomic
+# - crates/zylos-skills/src/scheduler.rs — rotinas agendadas
+# - crates/zylos-skills/src/trajectory.rs — HANDOFF/playbook → contrato de skill
+# - crates/zylos-assinatura/ — assinatura Ed25519 de skills (ZYLOS_SKILLS_EXIGIR_ASSINATURA)
+#
+# Nível Pleno (Nível Júnior detalhado nos steps abaixo):
+# Variáveis: ZYLOS_SKILLS_DIR (pasta das skills), ZYLOS_SKILLS_PATH,
+#  ZYLOS_SKILLS_EXIGIR_ASSINATURA (exige assinatura Ed25519).
+# Rotas do gateway (caminhos completos como no gateway): /skills/instaladas,
+# /skills/instaladas/:nome, /skills/sugeridas, /skills/contracts,
+# POST /skills/from-cli, POST /skills/:nome/assimilate.
+# Solução de problemas:
+# IntegrityMismatch → o SKILL.md mudou sem regenerar o índice; conferir os
+# digests e restaurar o conteúdo anterior (fonte: repositório git).
+# Skill recusada pelo lint → corrigir o SKILL.md segundo escrita.rs
+# (autoconferência no fim; números com rótulo de origem).
+# Skill não aparece na lista → conferir ZYLOS_SKILLS_DIR.
+# Playbook pai: não existe ainda. POP relacionado: não existe ainda.
+# Workflow SOAR: este arquivo.
+visao_geral: >
+  O registro de skills (crates/zylos-skills) mantém o index.json, valida cada
+  SKILL.md contra o JSON Schema, guarda avaliações em SQLite e expõe listagem
+  e detalhe pelo gateway local. Este runbook é a rotina manual de conferência
+  e correção do registro, para o dono e para o agente zylos.
 
 preconditions:
-  - check: "Skills crate compiled"
-    command: "cargo build -p zylos-skills 2>&1 | tail -1"
+  - check: "Código do crate zylos-skills compila"
+    command: "cargo build -p zylos-skills"
     expected: "exit_code:0"
-    on_failure: "abort"
+  - check: "Gateway local responde na rota de saúde"
+    command: "curl http://127.0.0.1:3000/api/v1/health"
+    expected: "resposta JSON de saúde, sem erro de conexão"
 
 steps:
-  - id: "list_skills"
-    action: "execute"
-    command: "cargo run -p zylos-skills --bin registry -- list"
-    timeout_seconds: 30
-    on_success: "validate_schema"
-  - id: "validate_schema"
-    action: "validate"
-    command: "cargo run -p zylos-skills --bin registry -- validate-all"
-    expected: "exit_code:0"
-    timeout_seconds: 60
-    on_success: "run_evals"
-    on_failure: "quarantine_invalid"
-  - id: "run_evals"
-    action: "execute"
-    command: "cargo run -p zylos-skills --bin eval-runner -- --all"
+  - id: testar-crate
+    action: >
+      Nível Júnior, passo 1. Entrada: repositório na pasta do projeto. Rodar os
+      testes do registro de skills. Saída esperada: "test result: ok" em todos
+      os módulos de teste. Se falhar, ir para rollback.
+    command: "cargo test -p zylos-skills"
     timeout_seconds: 300
+    on_success: "listar-skills"
+    on_failure: "rollback"
     human_approval_required: false
-    on_success: "publish_results"
-    on_failure: "flag_debt"
-  - id: "quarantine_invalid"
-    action: "execute"
-    command: "cargo run -p zylos-skills --bin registry -- quarantine-invalid"
+
+  - id: listar-skills
+    action: >
+      Nível Júnior, passo 2. Entrada: gateway no ar. Listar as skills instaladas
+      via CLI (subcomando Skills). Saída esperada: lista com nome e descrição de
+      cada skill. Anotar a contagem para comparar na validação final.
+    command: "zylos skills"
     timeout_seconds: 30
-  - id: "flag_debt"
-    action: "notify"
-    command: "cargo run -p zylos-skills --bin debt-report -- --format json > /tmp/skill-debt.json"
-  - id: "publish_results"
-    action: "execute"
-    command: "cargo run -p zylos-skills --bin export -- --output ~/.local/share/zylos/skills/catalog.json"
+    on_success: "conferir-rota"
+    on_failure: "rollback"
+    human_approval_required: false
+
+  - id: conferir-rota
+    action: >
+      Nível Júnior, passo 3. Entrada: gateway no ar. Conferir pela rota do
+      gateway que a lista bate com a CLI. Saída esperada: JSON com as mesmas
+      skills do passo anterior.
+    command: "curl http://127.0.0.1:3000/skills/instaladas"
+    timeout_seconds: 30
+    on_success: "detalhe-contratos"
+    on_failure: "rollback"
+    human_approval_required: false
+
+  - id: detalhe-contratos
+    action: >
+      Nível Júnior, passo 4 (gate de decisão). Entrada: lista de skills. Consultar
+      os contratos formais registrados. Saída esperada: JSON dos contratos válidos.
+      GATE HUMANO: se todos os contratos esperados aparecem e a contagem bate,
+      seguir para skills-sugeridas; se algo falta, seguir para diagnosticar
+      (abaixo, ver comentário de solução de problemas) ou rollback.
+    command: "curl http://127.0.0.1:3000/skills/contracts"
+    timeout_seconds: 30
+    on_success: "skills-sugeridas"
+    on_failure: "diagnosticar"
+    human_approval_required: true
+
+  - id: skills-sugeridas
+    action: >
+      Nível Júnior, passo 5. Entrada: gateway no ar. Olhar as skills sugeridas.
+      Saída esperada: JSON com sugestões; NADA é instalado automaticamente.
+      GATE HUMANO: o dono decide instalar ou ignorar cada sugestão.
+    command: "curl http://127.0.0.1:3000/skills/sugeridas"
+    timeout_seconds: 30
+    on_success: "validacao-final"
+    on_failure: "validacao-final"
+    human_approval_required: true
+
+  - id: diagnosticar
+    action: >
+      Nível Júnior, rota de falha. Entrada: diferença entre contratos esperados e
+      obtidos. Identificar a skill problemática em /skills/instaladas, abrir a
+      pasta indicada por ZYLOS_SKILLS_DIR e corrigir o SKILL.md (autoconferência
+      no fim; números com rótulo de origem), conforme o lint de escrita.rs.
+      Saída esperada: arquivo corrigido. Observação: a pasta skills/ do
+      repositório é lida sem reiniciar o gateway; para skills em ZYLOS_SKILLS_DIR,
+      não existe ainda comando exposto de recarga — reiniciar o gateway pelo
+      daemon se necessário. Não existe ainda comando de "quarentena" nem de
+      regeneração automática do index.json na CLI ou no gateway.
+    command: "cargo test -p zylos-skills"
+    timeout_seconds: 300
+    retry:
+      max_attempts: 2
+      delay_seconds: 5
+    on_success: "conferir-rota"
+    on_failure: "rollback"
+    human_approval_required: true
+
+  - id: validacao-final
+    action: >
+      Nível Júnior, passo final. Entrada: quaisquer mudanças feitas em SKILL.md
+      ou no índice. Rodar os testes de novo e conferir que a contagem de skills
+      bate com o passo listar-skills. Saída esperada: "test result: ok".
+    command: "cargo test -p zylos-skills"
+    timeout_seconds: 300
+    on_success: ""
+    on_failure: "rollback"
+    human_approval_required: false
 
 validation:
-  - check: "All skills have valid schema"
-    command: "cargo run -p zylos-skills --bin registry -- validate-all"
+  - check: "Testes do crate zylos-skills passam"
+    command: "cargo test -p zylos-skills"
     expected: "exit_code:0"
-  - check: "Eval pass rate ≥80%"
-    command: "cargo run -p zylos-skills --bin eval-summary -- --min-pass-rate 80"
+  - check: "Lista de skills instaladas responde"
+    command: "curl http://127.0.0.1:3000/skills/instaladas"
+    expected: "exit_code:0"
+  - check: "Contratos formais respondem"
+    command: "curl http://127.0.0.1:3000/skills/contracts"
     expected: "exit_code:0"
 
 rollback:
-  - id: "restore_previous_catalog"
-    action: "execute"
-    command: "cp ~/.local/share/zylos/skills/catalog.json.bak ~/.local/share/zylos/skills/catalog.json"
+  - id: reverter-e-reconferir
+    action: >
+      Não existe ainda comando automatizado de reversão do catálogo de skills
+      (nem backup automático; a fonte de reversão é o repositório git, restaurando
+      o SKILL.md ou a pasta da skill ao estado anterior por fora deste runbook).
+      Após restaurar manualmente, reconferir que o registro volta a validar.
+    command: "cargo test -p zylos-skills"
 
-escalation:
-  max_retries: 2
-  escalation_path:
-    - level: "dev_senior"
-      contact: "#zylos-devs Slack"
-      timeout_minutes: 15
-
-audit:
-  log_level: "info"
-  capture_output: true
-  immutable_log: true
+# Referências Cruzadas:
+# - Código: crates/zylos-skills/ (módulos na Visão Geral).
+# - Migrações SQLite: crates/zylos-migracoes/ (esquema de avaliações do eval).
+# - Assinatura de skills: crates/zylos-assinatura/.
+# - Assimilação e geração: crates/zylos-assimilator/, crates/zylos-cli-skill-gen/.
+# - Formato deste arquivo: crates/zylos-documentos/src/runbook.rs.
+# - Índice geral de documentos: docs/INDICE.md (atualizado por `cargo xtask indice`).
