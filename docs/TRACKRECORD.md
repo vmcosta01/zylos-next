@@ -109,7 +109,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 8 | 6 | 2 | 🟡 | #272 (plano), #278, #293 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
-| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | ⬜ | #298 (plano) |
+| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | 🔵 | #298 (plano), #314 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
 | **Total** | **760** | **301** | **215** | **239** | | |
@@ -1273,10 +1273,10 @@ Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 59.1 | TRACKRECORD que se confere sozinho: `cargo xtask trackrecord` no CI reprova stat… | 🟡 | (este PR) | `xtask/src/trackrecord.rs` (`cargo xtask trackrecord [--gerar] [--base]`), catraca `docs/deriva/trackrecord-base.txt` (217 linhas antigas: 🟡 sem «aceite:» e 3 ✅ sem evidência); 10 testes, um por defeito; `trackrecord_do_repositorio_passa` põe a checagem no CI pelo `cargo test -p xtask`. A primeira rodada achou 13 linhas quebradas (corrigidas) e o ⬜ da 54.4 escondido | aceite: CI do PR verde com o teste do repositório; depois, um PR que suje uma linha fica vermelho |
+| 59.1 | TRACKRECORD que se confere sozinho: `cargo xtask trackrecord` no CI reprova stat… | 🟡 | #314 | `xtask/src/trackrecord.rs` (`cargo xtask trackrecord [--gerar] [--base]`), catraca `docs/deriva/trackrecord-base.txt` (217 linhas antigas: 🟡 sem «aceite:» e 3 ✅ sem evidência); 10 testes, um por defeito; `trackrecord_do_repositorio_passa` põe a checagem no CI pelo `cargo test -p xtask`. A primeira rodada achou 13 linhas quebradas (corrigidas) e o ⬜ da 54.4 escondido | aceite: CI do PR verde com o teste do repositório; depois, um PR que suje uma linha fica vermelho |
 | 59.2 | Orçamento de desempenho que reprova: `orcamentos.toml` com alvo e margem por mét… | ⬜ | — | — | — |
 | 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | ⬜ | — | — | — |
-| 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | 🟡 | (este PR) | `Cargo.toml` `[workspace.lints.clippy]` com os 3 lints como `deny`; os 25 pacotes que não herdavam os lints do workspace passam a herdar; 157 `allow` com `reason`; SAFETY nos `unsafe` do Windows que faltavam; `unsafe_code` liberado por módulo onde há FFI. Clippy do workspace e do app desktop verdes no Linux (nuvem) | aceite: clippy do CI verde, inclusive o job Desktop no Windows (código só do Windows não compila no Linux) |
+| 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | 🟡 | #314 | `Cargo.toml` `[workspace.lints.clippy]` com os 3 lints como `deny`; os 25 pacotes que não herdavam os lints do workspace passam a herdar; 157 `allow` com `reason`; SAFETY nos `unsafe` do Windows que faltavam; `unsafe_code` liberado por módulo onde há FFI. Clippy do workspace e do app desktop verdes no Linux (nuvem) | aceite: clippy do CI verde, inclusive o job Desktop no Windows (código só do Windows não compila no Linux) |
 | 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | ⬜ | — | — | — |
 | 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | ⬜ | — | — | — |
 | 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | ⬜ | — | — | — |
