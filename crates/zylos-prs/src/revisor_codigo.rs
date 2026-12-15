@@ -215,9 +215,9 @@ impl crate::revisao::Revisor for RevisorCodigoHttp {
         // resposta cruzada no provedor): refaz uma vez; na segunda, não conta como revisão.
         let mut custo = 0.0;
         let mut motivo = String::new();
-        for _ in 0..2 {
+        for tentativa in 0..2 {
             let leitura = match self.chamar(papel, &modelo, pedido).await {
-                Err(e) if custo == 0.0 => return self.erro(papel, modelo, &e),
+                Err(e) if tentativa == 0 => return self.erro(papel, modelo, &e),
                 Err(e) => Leitura::NaoRevisado { motivo: e },
                 // A chamada foi feita: o custo conta mesmo se a resposta vier ruim.
                 Ok(Chamada::Ilegivel(m)) => {

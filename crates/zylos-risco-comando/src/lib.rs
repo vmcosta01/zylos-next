@@ -290,6 +290,9 @@ const CONDITIONALLY_DESTRUCTIVE: &[(&str, &[&str])] =
 /// 54.4: troca cada `$IFS` e cada `${IFS...}` por um espaço, para revelar comandos
 /// disfarçados como `rm${IFS}-rf${IFS}~`. `None` quando o comando não usa `IFS` assim.
 fn revelar_ifs(comando: &str) -> Option<String> {
+    if !comando.contains("$IFS") && !comando.contains("${IFS") {
+        return None;
+    }
     let mut saida = String::with_capacity(comando.len());
     let mut resto = comando;
     let mut achou = false;

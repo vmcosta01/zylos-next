@@ -992,21 +992,20 @@ mod tests {
     /// Devolve respostas em fila, uma por chamada (F54.9).
     struct Fila(std::sync::Mutex<VecDeque<String>>);
 
+    impl Fila {
+        fn proxima(&self) -> Result<String, String> {
+            let mut fila = self.0.lock().unwrap();
+            fila.pop_front().ok_or_else(|| "acabou a fila".to_string())
+        }
+    }
+
     #[async_trait]
     impl Avaliadores for Fila {
         async fn modelo(&self, _: &Gancho, _: &Entrada) -> Result<String, String> {
-            self.0
-                .lock()
-                .unwrap()
-                .pop_front()
-                .ok_or_else(|| "acabou a fila".to_string())
+            self.proxima()
         }
         async fn verificador(&self, _: &Gancho, _: &Entrada) -> Result<String, String> {
-            self.0
-                .lock()
-                .unwrap()
-                .pop_front()
-                .ok_or_else(|| "acabou a fila".to_string())
+            self.proxima()
         }
     }
 
