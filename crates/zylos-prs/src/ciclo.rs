@@ -610,7 +610,14 @@ async fn rodar_dentro(
                                 };
                                 if !estado.avisados.contains(&marca)
                                     && (cfg.simular
-                                        || forja.comentar(pr.numero, &texto).await.is_ok())
+                                        || crate::conversa::falar(
+                                            forja,
+                                            pr.numero,
+                                            &cfg.logins_victor,
+                                            &texto,
+                                        )
+                                        .await
+                                        .is_ok())
                                 {
                                     estado.avisados.insert(marca);
                                 }
@@ -629,9 +636,10 @@ async fn rodar_dentro(
                     if estado.avisar_uma_vez(format!("{}:{}:zero:{nome}", pr.numero, pr.sha))
                         && !cfg.simular
                     {
-                        let _ = forja
-                            .comentar(
+                        let _ = crate::conversa::falar(
+                                forja,
                                 pr.numero,
+                                &cfg.logins_victor,
                                 &format!("O check **{nome}** ficou verde sem rodar nenhum teste (ZERO-RUN). Verde sem teste não vale: o PR fica fora da fila até o job rodar os testes de verdade."),
                             )
                             .await;
@@ -887,9 +895,10 @@ async fn rodar_dentro(
     for (pr, motivo) in &saida.culpados {
         r.culpados.push((pr.numero, motivo.clone()));
         if estado.avisar_uma_vez(format!("{}:{}:culpado", pr.numero, pr.sha)) && !cfg.simular {
-            let _ = forja
-                .comentar(
+            let _ = crate::conversa::falar(
+                    forja,
                     pr.numero,
+                    &cfg.logins_victor,
                     &format!(
                         "A fila testou este PR junto com o master e os outros do lote, e ele quebra os testes. Ficou fora do lote; os outros seguiram.\n\n```\n{motivo}\n```"
                     ),
@@ -910,7 +919,7 @@ async fn rodar_dentro(
             {
                 texto.push_str(&extra);
             }
-            let _ = forja.comentar(pr.numero, &texto).await;
+            let _ = crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto).await;
         }
     }
 
@@ -962,7 +971,10 @@ async fn rodar_dentro(
                         {
                             texto.push_str(&extra);
                         }
-                        if let Err(e) = forja.comentar(pr.numero, &texto).await {
+                        if let Err(e) =
+                            crate::conversa::falar(forja, pr.numero, &cfg.logins_victor, &texto)
+                                .await
+                        {
                             r.erros
                                 .push(format!("#{}: não comentei o conflito: {e}", pr.numero));
                         }
