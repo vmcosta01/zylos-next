@@ -38,3 +38,20 @@ por outro modelo (conversa nova), testes `cargo test -p zylos-evolucao` + clippy
 - Correções minhas: tipo de retorno do `repo_novo` nos testes; arquivo existente que não é texto
   agora dá erro em vez de ser tratado como ausente (seria sobrescrito por um bloco "arquivo novo").
 - Testes: 26 unitários do módulo verdes; clippy limpo.
+
+## T4 — o laço (`experimento/laco.rs` + `tests/experimento.rs`)
+- Escreveu: gpt-6-astra. A 1ª resposta (laço + teste juntos) veio com as linhas de código
+  grudadas sem o prefixo `¦` (não dava para reconstruir por causa dos comentários `//`);
+  descartada e pedida em 2 partes: laço (gpt-6-astra) e teste de aceitação (z-ai/glm-5.3[1m],
+  porque o gpt-6-astra deu "instável"). Simplificador: gpt-6-astra (1 bloco na decisão da nota).
+- Revisou: claude-fable-5.2[1m] (claude-opus-5-5[1m] deu "instável"). Achados reais (3,
+  corrigidos pelo gpt-6-astra numa conversa nova): falha do `descartar` era ignorada (a próxima
+  tentativa cometeria lixo; agora para o experimento); a pasta de saída era criada antes de
+  conferir que fica fora da raiz; o teste de aceitação não media o tempo (agora `rodar` inteiro
+  em < 5 s, o que só acontece se o processo que dorme 5 s for morto no limite de 2 s).
+  Desvio apontado e mantido de propósito: `Relatorio` tem o campo `direcao` a mais (o
+  `ganho_percentual(r)` precisa dele). Achados falsos: nenhum.
+- Correções minhas: no Windows desta máquina `NoDefaultCurrentDirectoryInExePath=1` faz o `cmd`
+  não achar `medir.cmd` na pasta atual (o teste usa `.\medir.cmd`); o tsv tem cabeçalho + 8
+  linhas (base + 7), o teste contava 8 no total; import sem uso.
+- Testes: `cargo test -p zylos-evolucao` inteiro verde (259 unitários + integração); clippy limpo.
