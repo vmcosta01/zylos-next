@@ -172,14 +172,43 @@ impl Ferramenta for Lembrar {
             .map_err(falha)?;
         let removidos: Vec<&str> = removidos.iter().map(|t| t.nome()).collect();
         let agora = chrono::Utc::now();
+        let chave = a
+            .get("chave")
+            .and_then(Value::as_str)
+            .map(|c| normalizar(c.trim()))
+            .filter(|c| !c.is_empty());
+        let substitui = a.get("substitui").and_then(Value::as_str);
         // F61.4: o mesmo fato (ou quase o mesmo) dito de novo vira mais uma prova, não outra
-        // lembrança.
-        if let Some(n) = existentes
-            .iter()
-            .find(|n| texto_de(n) == texto || quase_iguais(texto_de(n), &texto))
-        {
+        // lembrança. Com `substitui` a troca é pedida: não funde; chaves diferentes também não.
+        let mesma_chave = |n: &ContextNode| {
+            let dela = n.content.get("claim_key").and_then(Value::as_str);
+            dela.is_none() || chave.is_none() || dela == chave.as_deref()
+        };
+        // Com `chave`, só o texto igual é repetição: o quase igual é troca (vai ao histórico).
+        let fontes_pedidas: Vec<&str> = a
+            .get("fontes")
+            .and_then(Value::as_array)
+            .map(|l| l.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if let Some(n) = existentes.iter().filter(|_| substitui.is_none()).find(|n| {
+            mesma_chave(n)
+                && (texto_de(n) == texto || (chave.is_none() && quase_iguais(texto_de(n), &texto)))
+        }) {
             let mut n = n.clone();
             forca::repetir(&mut n.content, agora);
+            // A repetição ensina a chave e soma as fontes que vieram junto.
+            if let (Some(c), None) = (&chave, n.content.get("claim_key")) {
+                n.content["claim_key"] = json!(c);
+            }
+            if !fontes_pedidas.is_empty()
+                && origem::origem_de(&n.content) == Some(origem::Origem::Resumo)
+            {
+                let mut todas = origem::fontes(&n.content);
+                todas.extend(fontes_pedidas.iter().map(|f| f.to_string()));
+                todas.sort();
+                todas.dedup();
+                n.content[origem::CAMPO_FONTES] = json!(todas);
+            }
             let provas = forca::provas(&n.content);
             self.grafo.update_node(n.clone()).await.map_err(falha)?;
             return Ok(Saida::texto(format!(
@@ -191,23 +220,11 @@ impl Ferramenta for Lembrar {
         let mut conteudo = json!({"texto": texto, "execucao": ctx.id_execucao});
         let (o, prazo) = origem_pedida(&a);
         origem::marcar(&mut conteudo, o, prazo);
-        let chave = a
-            .get("chave")
-            .and_then(Value::as_str)
-            .map(|c| normalizar(c.trim()))
-            .filter(|c| !c.is_empty());
         if let Some(c) = &chave {
             conteudo["claim_key"] = json!(c);
         }
-        if o == origem::Origem::Resumo {
-            let fontes: Vec<&str> = a
-                .get("fontes")
-                .and_then(Value::as_array)
-                .map(|l| l.iter().filter_map(Value::as_str).collect())
-                .unwrap_or_default();
-            if !fontes.is_empty() {
-                conteudo[origem::CAMPO_FONTES] = json!(fontes);
-            }
+        if o == origem::Origem::Resumo && !fontes_pedidas.is_empty() {
+            conteudo[origem::CAMPO_FONTES] = json!(fontes_pedidas);
         }
         let mut no = ContextNode::new(conteudo, MemoryScope::Agent, dono.clone());
         // Tag de usuário para isolamento na injeção automática (`[memoria_prompt]`).
@@ -224,7 +241,7 @@ impl Ferramenta for Lembrar {
         no.tags = tags;
         // F61.5: fato que troca um antigo (pelo id em `substitui` ou pela mesma `chave`): o
         // antigo vai para o histórico do mesmo nó, com as provas dele.
-        let alvo = match a.get("substitui").and_then(Value::as_str) {
+        let alvo = match substitui {
             Some(id_txt) => Some(
                 existentes
                     .iter()
@@ -286,21 +303,28 @@ impl Ferramenta for Lembrar {
 /// Palavras que mudam o sentido de uma frase quase igual: com elas na diferença, não funde.
 const VIRA_SENTIDO: [&str; 5] = ["nao", "nunca", "jamais", "sem", "nem"];
 
-/// F61.4: dois textos dizem quase o mesmo — ao menos 80% das palavras em comum e a diferença
-/// sem negação nem número (senão "deploy às 22h" e "deploy às 23h" se fundiriam).
+/// F61.4: dois textos dizem quase o mesmo: ao menos 80% das palavras em comum, e o que muda
+/// são só palavras vazias ("de", "pela") ou palavras longas comuns. Negação, número e palavra
+/// curta que não é vazia (nome, sigla, "projeto A" e "projeto B") impedem a fusão.
 fn quase_iguais(a: &str, b: &str) -> bool {
-    let (pa, pb) = (palavras(a), palavras(b));
+    let separar = |s: &str| -> BTreeSet<String> {
+        normalizar(s)
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (pa, pb) = (separar(a), separar(b));
     if pa.is_empty() || pb.is_empty() {
         return false;
     }
-    let comuns = pa.iter().filter(|p| pb.contains(p)).count();
-    let total = pa.len() + pb.len() - comuns;
-    let mut diferenca = pa
-        .iter()
-        .chain(&pb)
-        .filter(|p| !(pa.contains(p) && pb.contains(p)));
-    let muda_sentido = diferenca
-        .any(|p| VIRA_SENTIDO.contains(&p.as_str()) || p.chars().any(|c| c.is_ascii_digit()));
+    let comuns = pa.intersection(&pb).count();
+    let total = pa.union(&pb).count();
+    let muda_sentido = pa.symmetric_difference(&pb).any(|p| {
+        VIRA_SENTIDO.contains(&p.as_str())
+            || p.chars().any(|c| c.is_ascii_digit())
+            || (p.chars().count() < 4 && !zylos_rag::vazia(p))
+    });
     !muda_sentido && comuns as f64 >= 0.8 * total as f64
 }
 
@@ -748,10 +772,18 @@ mod tests {
             .await
             .unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
+        let s = lembrar("O deploy do projeto A roda toda noite depois do backup completo")
+            .await
+            .unwrap();
+        assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
+        let s = lembrar("O deploy do projeto B roda toda noite depois do backup completo")
+            .await
+            .unwrap();
+        assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
         lembrar("Deploy às 22h").await.unwrap();
         let s = lembrar("Deploy às 23h").await.unwrap();
         assert!(texto(&s).starts_with("Guardado"), "{}", texto(&s));
-        assert_eq!(grafo.stats().await.node_count, 4);
+        assert_eq!(grafo.stats().await.node_count, 6);
     }
 
     /// F61.5: mesma chave, texto novo: "antes X, agora Y" com as provas de cada um.
@@ -772,6 +804,23 @@ mod tests {
             .unwrap();
         assert!(texto(&s).starts_with("Atualizado"), "{}", texto(&s));
         assert_eq!(grafo.stats().await.node_count, 1);
+        // Com chave, o quase igual também é troca; voltar ao texto anterior soma as provas dele.
+        let s = fs[0]
+            .executar(
+                json!({"texto": "O deploy roda às 23h em ponto", "chave": "horario do deploy"}),
+                &a,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).starts_with("Atualizado"), "{}", texto(&s));
+        let s = fs[0]
+            .executar(
+                json!({"texto": "O deploy roda às 23h", "chave": "horario do deploy"}),
+                &a,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).starts_with("Atualizado"), "{}", texto(&s));
         let b = fs[1]
             .executar(json!({"consulta": "deploy"}), &a)
             .await
@@ -779,7 +828,7 @@ mod tests {
         let t = texto(&b);
         assert!(t.contains("O deploy roda às 23h"), "{t}");
         assert!(
-            t.contains("agora (1 prova); antes: \"O deploy roda às 22h\" (2 provas"),
+            t.contains("agora (2 provas); antes: \"O deploy roda às 23h em ponto\" (1 prova"),
             "{t}"
         );
         assert_eq!(dados(&b)["itens"][0]["historico"][0]["origem"], "pessoa");
