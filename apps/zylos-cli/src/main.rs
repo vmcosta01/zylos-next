@@ -22,6 +22,7 @@ mod aprovacoes;
 mod autoinicio;
 mod avaliar;
 mod canais;
+mod contexto;
 mod doutor;
 mod evidencias;
 mod evolucao;
@@ -44,6 +45,7 @@ mod rotina;
 mod sem_tela;
 mod servico;
 mod sessao;
+mod spec;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -205,6 +207,11 @@ enum Commands {
         #[command(subcommand)]
         action: evolucao::EvolucaoAcao,
     },
+    /// Especificação com mudanças revisáveis (56.7): nova, validar, aprovar, conferir, arquivar
+    Spec {
+        #[command(subcommand)]
+        action: spec::SpecAcao,
+    },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
         #[command(subcommand)]
@@ -233,6 +240,11 @@ enum Commands {
         /// Caminho alternativo para o banco de execuções (só com --economia)
         #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
+    },
+    /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
+    Contexto {
+        #[command(subcommand)]
+        acao: contexto::ContextoAcao,
     },
     /// Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem
     /// dado pessoal (nada é enviado: só mostra)
@@ -397,17 +409,37 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Crawl(_)
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
+            | Commands::Spec { .. }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
+                    | evolucao::EvolucaoAcao::Sessoes { .. }
                     | evolucao::EvolucaoAcao::Candidato { .. }
                     | evolucao::EvolucaoAcao::Revisao { .. }
             }
     )
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// Pilha da linha principal. O `main` em debug junta todos os comandos num futuro só e o
+/// clap monta a árvore inteira de subcomandos: já passava de 768 KB, perto do 1 MB que o
+/// Windows dá à linha principal (o ACP fechava na hora no CI). Roda numa linha com folga.
+const PILHA_PRINCIPAL: usize = 16 * 1024 * 1024;
+
+fn main() -> Result<()> {
+    std::thread::Builder::new()
+        .name("zylos-cli".into())
+        .stack_size(PILHA_PRINCIPAL)
+        .spawn(|| {
+            tokio::runtime::Builder::new_multi_thread()
+                .enable_all()
+                .build()?
+                .block_on(principal())
+        })?
+        .join()
+        .map_err(|_| anyhow::anyhow!("a linha principal do zylos-cli entrou em pânico"))?
+}
+
+async fn principal() -> Result<()> {
     // Log só no stderr: o stdout é da saída dos comandos e, no `acp`, do protocolo.
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
@@ -636,6 +668,7 @@ async fn main() -> Result<()> {
             evolucao::evolucao(&gateway_url, cli.format == "json", action).await?
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
+        Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
@@ -652,6 +685,7 @@ async fn main() -> Result<()> {
             )
             .await?
         }
+        Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {
             comando,
             erro,

@@ -24,10 +24,12 @@ Commands:
   custo       Quanto as execuções do agente gastaram
   evidencias  Livro de evidências: listar, verificar a cadeia nesta máquina, exportar
   evolucao    O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
+  spec        Especificação com mudanças revisáveis (56.7): nova, validar, aprovar, conferir, arquivar
   prs         Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
   rastros     Rastros das execuções do agente
   modelos     Modelos locais (embeddings e reordenador da busca por significado)
   doutor      Diagnóstico desta máquina: executores de código, agentes de código externos e a integridade dos bancos do zylos
+  contexto    Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
   problema    Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem dado pessoal (nada é enviado: só mostra)
   acp         Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains, Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
   portao      Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)

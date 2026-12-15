@@ -20,6 +20,7 @@ pub mod bots_api;
 pub mod caixa_aprovacoes;
 pub mod canais_api;
 pub mod canais_nativos;
+pub mod catalogo_operacoes;
 pub mod celular;
 pub mod channels_api;
 pub mod ci_api;
@@ -196,16 +197,29 @@ where
 /// ou caminho. Sem isto, a primeira subida numa pasta vazia caía com "unable to open
 /// database file" (o `parent()` da URL crua era `sqlite:data`).
 fn criar_pasta_do_banco(url: &str) {
-    let caminho = url
-        .strip_prefix("sqlite://")
-        .or_else(|| url.strip_prefix("sqlite:"))
-        .unwrap_or(url);
-    let caminho = caminho.split('?').next().unwrap_or(caminho);
-    if let Some(pasta) = std::path::Path::new(caminho).parent() {
+    if let Some(pasta) = std::path::Path::new(arquivo_do_banco(url)).parent() {
         if !pasta.as_os_str().is_empty() {
             let _ = std::fs::create_dir_all(pasta);
         }
     }
+}
+
+/// O arquivo de um banco dado como URL do sqlx (`sqlite:x.db`, `sqlite://x.db?mode=rwc`) ou
+/// caminho. O grafo de memória abre pelo rusqlite, que não entende a URL: com `sqlite:E:/...`
+/// o Windows recusava o nome e a memória ficava desligada em toda subida.
+fn arquivo_do_banco(url: &str) -> &str {
+    let caminho = url
+        .strip_prefix("sqlite://")
+        .or_else(|| url.strip_prefix("sqlite:"))
+        .unwrap_or(url);
+    caminho.split('?').next().unwrap_or(caminho)
+}
+
+/// Abre o grafo de memória a partir da URL de `ZYLOS_MEMORY_DB` (ou do padrão da pasta de dados).
+fn abrir_grafo_de_memoria(
+    url: &str,
+) -> zylos_memory_system::Result<zylos_memory_system::ContextGraph> {
+    zylos_memory_system::ContextGraph::open(arquivo_do_banco(url))
 }
 
 /// Span de cada requisição HTTP para o log: método e CAMINHO, nunca a query string. Nos WebSockets o
@@ -401,7 +415,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let memoria_grafo = {
         let path = crate::dados::sqlite_ou("ZYLOS_MEMORY_DB", "memoria.db");
         criar_pasta_do_banco(&path);
-        let abrir = || match zylos_memory_system::ContextGraph::open(&path) {
+        let abrir = || match abrir_grafo_de_memoria(&path) {
             Ok(g) => Some(Arc::new(g)),
             Err(e) => {
                 tracing::warn!(
@@ -900,14 +914,39 @@ mod testes_de_log {
         let resultado = if tokio::runtime::Handle::current().runtime_flavor()
             == tokio::runtime::RuntimeFlavor::CurrentThread
         {
-            zylos_memory_system::ContextGraph::open(&path)
+            super::abrir_grafo_de_memoria(&path)
         } else {
-            tokio::task::block_in_place(|| zylos_memory_system::ContextGraph::open(&path))
+            tokio::task::block_in_place(|| super::abrir_grafo_de_memoria(&path))
         };
         // O grafo pode falhar por disco/permissão, mas NÃO deve panicar.
         let _ = resultado;
         // Limpa o banco de teste.
         let _ = std::fs::remove_file(path.trim_start_matches("sqlite:"));
+    }
+
+    /// Regressão: o grafo recebia a URL `sqlite:<arquivo>` do sqlx e o rusqlite tomava o
+    /// prefixo como parte do nome; no Windows (`sqlite:E:/...`) não abria nunca.
+    #[test]
+    fn o_grafo_de_memoria_abre_a_partir_da_url_sqlite() {
+        let pasta = tempfile::tempdir().expect("pasta temporária");
+        let arquivo = pasta.path().join("memoria.db");
+        for url in [
+            format!("sqlite:{}", arquivo.display()),
+            format!("sqlite://{}?mode=rwc", arquivo.display()),
+        ] {
+            // No Linux o rusqlite abriria um arquivo chamado `sqlite:...`: o nome tem de bater.
+            assert_eq!(super::arquivo_do_banco(&url), arquivo.display().to_string());
+            assert!(
+                super::abrir_grafo_de_memoria(&url).is_ok(),
+                "o grafo devia abrir com {url}"
+            );
+        }
+        assert!(
+            arquivo.is_file(),
+            "o banco devia estar em {}",
+            arquivo.display()
+        );
+        assert_eq!(super::arquivo_do_banco("data/x.db"), "data/x.db");
     }
 
     #[tokio::test]

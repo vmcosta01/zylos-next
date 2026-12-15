@@ -84,6 +84,22 @@ pub enum EvolucaoAcao {
         #[arg(long, default_value = ".zylos/linha-base.json")]
         base: String,
     },
+    /// F56.11: lê as sessões do Claude Code e do Codex desta máquina (sem rede, chaves
+    /// mascaradas) e vira cada memória ou skill achada numa proposta para aprovar uma a uma
+    Sessoes {
+        /// Pasta das sessões do Claude Code (padrão: ~/.claude/projects)
+        #[arg(long)]
+        claude: Option<std::path::PathBuf>,
+        /// Pasta das sessões do Codex (padrão: ~/.codex/sessions)
+        #[arg(long)]
+        codex: Option<std::path::PathBuf>,
+        /// No máximo quantas sessões de cada programa (as mais novas)
+        #[arg(long, default_value_t = 50)]
+        max: usize,
+        /// Só mostra o que seria proposto; não grava nada
+        #[arg(long)]
+        simular: bool,
+    },
     /// Desfaz um commit, tudo que mudou sozinho hoje (--hoje) ou desde um dia (--desde)
     Desfazer {
         commit: Option<String>,
@@ -494,6 +510,12 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             };
             (v, t)
         }
+        EvolucaoAcao::Sessoes {
+            claude,
+            codex,
+            max,
+            simular,
+        } => return sessoes_externas(claude, codex, max, simular, json_saida).await,
         EvolucaoAcao::LinhaBase {
             testes,
             caminho,
@@ -814,4 +836,98 @@ fn ler_arquivos_acompanhados(caminhos: &[String]) -> Result<Vec<(String, Vec<u8>
         }
     }
     Ok(v)
+}
+
+/// `zylos evolucao sessoes` (F56.11): tudo nesta máquina; nada vai para a rede.
+async fn sessoes_externas(
+    claude: Option<std::path::PathBuf>,
+    codex: Option<std::path::PathBuf>,
+    max: usize,
+    simular: bool,
+    json_saida: bool,
+) -> Result<()> {
+    use zylos_evolucao::sessoes_externas::{self as se, Programa};
+    // Sem pasta pessoal, só lê as pastas dadas (nunca `./.claude` da pasta atual).
+    let casa_pessoa = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from);
+    let padrao = |partes: &[&str]| {
+        casa_pessoa
+            .as_ref()
+            .map(|c| partes.iter().fold(c.clone(), |p, x| p.join(x)))
+    };
+    let segredos = se::segredos_do_ambiente(std::env::vars());
+    let mut sessoes = Vec::new();
+    for (programa, pasta) in [
+        (
+            Programa::ClaudeCode,
+            claude.or_else(|| padrao(&[".claude", "projects"])),
+        ),
+        (
+            Programa::Codex,
+            codex.or_else(|| padrao(&[".codex", "sessions"])),
+        ),
+    ] {
+        let Some(pasta) = pasta else {
+            continue;
+        };
+        for arq in se::arquivos(&pasta, max) {
+            // Um byte inválido não descarta a sessão inteira.
+            let Ok(bytes) = std::fs::read(&arq) else {
+                continue;
+            };
+            let texto = String::from_utf8_lossy(&bytes);
+            let id = arq
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            sessoes.push(se::ler_sessao(programa, &id, &texto, &segredos));
+        }
+    }
+    let mut achados: Vec<se::Achado> = sessoes.iter().flat_map(se::memorias).collect();
+    achados.extend(se::skills(&sessoes, 3, 5));
+    let mascarados: usize = sessoes.iter().map(|s| s.mascarados).sum();
+    let mut propostas = Vec::new();
+    if !simular && !achados.is_empty() {
+        let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+        let ev = zylos_evolucao::Evolucao::abrir(
+            zylos_evolucao::Pastas::na_casa(&casa),
+            zylos_evolucao::Politica::default(),
+            std::sync::Arc::new(zylos_evolucao::LivroEmMemoria::default()),
+        )?;
+        for d in se::propor(&ev, zylos_agente::TENANT_LOCAL, &achados).await? {
+            if let zylos_evolucao::Desfecho::Pendente { proposta } = d {
+                propostas.push(proposta);
+            }
+        }
+    }
+    if json_saida {
+        println!(
+            "{}",
+            json!({"sessoes": sessoes.len(), "falas_mascaradas": mascarados,
+                   "achados": achados, "propostas": propostas, "simulado": simular})
+        );
+        return Ok(());
+    }
+    println!(
+        "{} sessões lidas ({} falas com segredo mascarado), {} achados",
+        sessoes.len(),
+        mascarados,
+        achados.len()
+    );
+    for a in &achados {
+        println!(
+            "- [{}/{}] {} ({} {})",
+            a.tipo, a.rotulo, a.texto, a.programa, a.sessao
+        );
+    }
+    if simular {
+        println!("simulação: nada foi gravado");
+    } else if !propostas.is_empty() {
+        println!(
+            "{} propostas esperando você: `zylos evolucao propostas` e `zylos evolucao aprovar <id>`",
+            propostas.len()
+        );
+    }
+    Ok(())
 }

@@ -12,13 +12,84 @@
 //! ```
 //!
 //! A chave é o nome do modelo (como aparece na resposta do bot) ou `provedor/modelo`, que vence
-//! quando existe. Sem arquivo, sem a entrada do modelo ou sem a divisão entrada/saída na resposta
+//! quando existe.
+//!
+//! **Tabela semanal (F56.14).** Por baixo da do operador fica a tabela pública que o gateway
+//! baixa toda semana (`zylos_pensar::precos`, arquivo `precos-modelos.json` na casa do zylos):
+//! o que o operador escreveu vence; o resto vem dela. `ZYLOS_PRECOS=0` desliga a semanal. A
+//! tabela nova vale na próxima subida do gateway; `GET /api/v1/modelos/precos` mostra a data. Sem arquivo, sem a entrada do modelo ou sem a divisão entrada/saída na resposta
 //! do provedor, **não há custo**: a Frota mostra "—", nunca um zero inventado.
 
 use std::collections::HashMap;
 use std::path::Path;
 
 use serde::Deserialize;
+
+/// `ZYLOS_PRECOS=0` desliga a tabela semanal (F56.14).
+pub fn semanal_ligada(var: &dyn Fn(&str) -> Option<String>) -> bool {
+    !matches!(
+        var("ZYLOS_PRECOS").as_deref().map(str::trim),
+        Some("0" | "nao" | "não" | "false")
+    )
+}
+
+/// Baixa a tabela semanal quando ela falta ou venceu; confere a cada 6 horas. Erro só vai
+/// para o log (a tabela velha continua valendo).
+pub async fn manter_tabela_semanal(cancelar: tokio_util::sync::CancellationToken) {
+    let var = |k: &str| std::env::var(k).ok();
+    if !semanal_ligada(&var) {
+        return;
+    }
+    let url = var("ZYLOS_PRECOS_URL")
+        .filter(|u| !u.trim().is_empty())
+        .unwrap_or_else(|| zylos_pensar::precos::URL_PADRAO.to_string());
+    let caminho =
+        zylos_pensar::precos::caminho(&zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+    let cliente = reqwest::Client::new();
+    loop {
+        match zylos_pensar::precos::atualizar_se_preciso(
+            &cliente,
+            &caminho,
+            &url,
+            chrono::Utc::now(),
+        )
+        .await
+        {
+            Ok(true) => tracing::info!("tabela de preços dos modelos atualizada"),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(erro = %e, "tabela de preços não atualizou; segue a anterior"),
+        }
+        tokio::select! {
+            _ = cancelar.cancelled() => return,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)) => {}
+        }
+    }
+}
+
+/// `GET /api/v1/modelos/precos`: a data e o tamanho da tabela semanal.
+pub async fn get_tabela(_quem: crate::identidade::Identidade) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let caminho =
+        zylos_pensar::precos::caminho(&zylos_pensar::casa_zylos(&crate::bots_api::ambiente));
+    match zylos_pensar::precos::ler(&caminho) {
+        Some(t) => axum::Json(serde_json::json!({
+            "atualizado_em": t.atualizado_em,
+            "vencida": t.vencida(chrono::Utc::now()),
+            "fonte": t.fonte,
+            "modelos": t.modelos.len(),
+            "ligada": semanal_ligada(&|k| std::env::var(k).ok()),
+        }))
+        .into_response(),
+        None => (
+            axum::http::StatusCode::NOT_FOUND,
+            axum::Json(serde_json::json!({
+                "detail": "a tabela semanal de preços ainda não foi baixada",
+                "ligada": semanal_ligada(&|k| std::env::var(k).ok()),
+            })),
+        )
+            .into_response(),
+    }
+}
 
 /// Variável com o caminho do arquivo de preços.
 pub const PRECOS_ENV: &str = "ZYLOS_PRECOS_FILE";
@@ -83,19 +154,58 @@ impl Precos {
     /// Lê o arquivo de `ZYLOS_PRECOS_FILE`; qualquer problema vira aviso no log e tabela vazia
     /// (a Frota segue funcionando, só sem custo).
     pub fn do_ambiente() -> Self {
+        let mut base = semanal_ligada(&|k| std::env::var(k).ok())
+            .then(|| {
+                let casa = zylos_pensar::casa_zylos(&crate::bots_api::ambiente);
+                zylos_pensar::precos::ler(&zylos_pensar::precos::caminho(&casa))
+            })
+            .flatten()
+            .map(|t| Self::da_tabela_semanal(&t))
+            .unwrap_or_default();
         let Some(caminho) = std::env::var(PRECOS_ENV)
             .ok()
             .filter(|c| !c.trim().is_empty())
         else {
-            return Self::default();
+            return base;
         };
         match Self::de_arquivo(Path::new(&caminho)) {
-            Ok(p) => p,
+            Ok(p) => {
+                base.por_modelo.extend(p.por_modelo);
+                base
+            }
             Err(motivo) => {
-                tracing::warn!(motivo = %motivo, "tabela de preços ignorada: custo não será calculado");
-                Self::default()
+                tracing::warn!(motivo = %motivo, "tabela de preços do operador ignorada");
+                base
             }
         }
+    }
+
+    /// A tabela semanal (F56.14) no formato daqui. Cada modelo entra pelo id da fonte
+    /// (`anthropic/claude-x`) e pelo nome sozinho (`claude-x`), que é como o bot o mostra;
+    /// dois ids com o mesmo nome sozinho: vale o primeiro em ordem alfabética.
+    pub fn da_tabela_semanal(t: &zylos_pensar::precos::TabelaPrecos) -> Self {
+        let mut por_modelo = HashMap::new();
+        for (id, p) in &t.modelos {
+            let preco = Preco {
+                entrada_por_milhao_usd: p.entrada_usd_por_milhao,
+                saida_por_milhao_usd: p.saida_usd_por_milhao,
+                multiplicador_rapido: None,
+                cache_lido_por_milhao_usd: None,
+                cache_escrito_por_milhao_usd: None,
+            };
+            if !preco.valido() {
+                continue;
+            }
+            let id = id.trim().to_ascii_lowercase();
+            if id.contains('*') {
+                continue;
+            }
+            if let Some(curto) = id.rsplit_once('/').map(|(_, c)| c.to_string()) {
+                por_modelo.entry(curto).or_insert(preco);
+            }
+            por_modelo.insert(id, preco);
+        }
+        Self { por_modelo }
     }
 
     pub fn de_arquivo(caminho: &Path) -> Result<Self, String> {
@@ -254,6 +364,40 @@ impl Precos {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn tabela_semanal_entra_pelo_id_e_pelo_nome_curto() {
+        use zylos_pensar::precos as semanal;
+        let mut modelos = std::collections::BTreeMap::new();
+        modelos.insert(
+            "anthropic/claude-x".to_string(),
+            semanal::Preco {
+                entrada_usd_por_milhao: 3.0,
+                saida_usd_por_milhao: 15.0,
+            },
+        );
+        let t = semanal::TabelaPrecos {
+            atualizado_em: chrono::Utc::now(),
+            fonte: "teste".into(),
+            modelos,
+        };
+        let p = Precos::da_tabela_semanal(&t);
+        assert_eq!(
+            p.preco("anthropic", "claude-x")
+                .unwrap()
+                .saida_por_milhao_usd,
+            15.0
+        );
+        assert_eq!(
+            p.preco("ghostcli", "Claude-X")
+                .unwrap()
+                .entrada_por_milhao_usd,
+            3.0
+        );
+        assert!(semanal_ligada(&|_| None));
+        assert!(!semanal_ligada(&|_| Some("0".into())));
+    }
+
     use super::*;
     use zylos_pensar::conversa::UsoConversa;
 

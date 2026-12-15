@@ -105,12 +105,12 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 0 | 0 | 8 | ⬜ | #241 (plano) |
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
-| F55 Google Workspace pelos MCP oficiais | 6 | 0 | 0 | 6 | ⬜ | #254 (plano) |
-| F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
-| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 6 | 5 | 5 | 🟡 | #272 (plano), #278 |
+| F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
+| F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290 |
+| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 8 | 6 | 2 | 🟡 | #272 (plano), #278, #293 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **735** | **285** | **209** | **236** | | |
+| **Total** | **735** | **297** | **212** | **221** | | |
 
 ---
 
@@ -958,7 +958,7 @@ Aprovada pelo Victor em 2026-12-09 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 43.1 | Pedidos vindos do GitHub: o gateway consulta issues e comentários do repositóri… | 🟡 | #280, #291 | ver log 2026-12-12 (PR #280) e 2026-12-13 (PR #291) | — |
+| 43.1 | Pedidos vindos do GitHub: o gateway consulta issues e comentários do repositóri… | 🟡 | #280, #291 | ver log 2026-12-12 (PR #280), 2026-12-13 (PR #291) e 2026-12-14 (issue #296) | — |
 | 43.2 | Lista de quem pode pedir, por lugar (repositório, chat do Telegram, mensagem di… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.3 | Texto citado ou encaminhado não vale como pedido; imagem só se veio na própria… | ✅ | #280 | ver log 2026-12-12 (PR #280) | — |
 | 43.4 | Credenciais isoladas para o agente: invólucro de `gh`/`git` preso ao repositóri… | 🟡 | #280 | ver log 2026-12-12 (PR #280) | — |
@@ -1189,12 +1189,12 @@ Aprovada pelo Victor em 2026-12-11 (6 itens). Plano: `docs/PLANO-100.md`, seçã
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 55.1 | Testar o login OAuth do zylos (`zylos-cli mcp login`) contra o Gmail MCP oficia… | ⬜ | — | — | — |
-| 55.2 | Presets de configuração em `mcp.toml` para Gmail, Agenda, Drive, Docs, Planilha… | ⬜ | — | — | — |
-| 55.3 | Política: enviar, apagar, compartilhar e mudar permissão sempre pedem aprovação… | ⬜ | — | — | — |
-| 55.4 | Decidir o destino de `specs/gmail.yaml` (manter como plano B sem MCP ou aposent… | ⬜ | — | — | — |
-| 55.5 | Guia em português simples para o Victor criar o projeto e o cliente OAuth no Go… | ⬜ | — | — | — |
-| 55.6 | Teste de aceite real no PC: ler um e-mail, criar um rascunho, ler e criar um ev… | ⬜ | — | — | — |
+| 55.1 | Testar o login OAuth do zylos (`zylos-cli mcp login`) contra o Gmail MCP oficia… | ✅ | #270 | ver log 2026-12-14 (PR #270) | — |
+| 55.2 | Presets de configuração em `mcp.toml` para Gmail, Agenda, Drive, Docs, Planilha… | ✅ | #270 | ver log 2026-12-14 (PR #270) | — |
+| 55.3 | Política: enviar, apagar, compartilhar e mudar permissão sempre pedem aprovação… | ✅ | #270 | ver log 2026-12-14 (PR #270) | — |
+| 55.4 | Decidir o destino de `specs/gmail.yaml` (manter como plano B sem MCP ou aposent… | ✅ | #270 | ver log 2026-12-14 (PR #270) | — |
+| 55.5 | Guia em português simples para o Victor criar o projeto e o cliente OAuth no Go… | ✅ | #270 | ver log 2026-12-14 (PR #270) | — |
+| 55.6 | Teste de aceite real no PC: ler um e-mail, criar um rascunho, ler e criar um ev… | 🟡 | #270 | ver log 2026-12-14 (PR #270) | — |
 
 ### F56 — Ideias da rodada de 40 repositórios
 
@@ -1208,17 +1208,17 @@ Aprovada pelo Victor em 2026-12-11 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 56.4 | Turnos dobráveis e reversíveis comandados pelo modelo + grafo de trabalho (obje… | 🟡 | #269 | aceite real 2026-12-12: acerto 16/20 contra 5/20, meta de tokens não atingida (ver log) | — |
 | 56.5 | Linha de base congelada antes de reescritas grandes (assimilador, /simplificar,… | ✅ | #285 | linha_base + teste real no PC (ver log PR #285) | — |
 | 56.6 | Revisão com prova no PR: marcador oculto (veredito, revisores, commit) + check … | ✅ | #285 | marcador + zylos-revisao + revisao.yml (só informa até ZYLOS_REVISAO_OBRIGATORIA=sim) | — |
-| 56.7 | Especificação com mudanças revisáveis (acrescenta/altera/remove, cenários quand… | ⬜ | — | — | — |
-| 56.8 | Catálogo único de operações (nome, permissão, risco) gera API HTTP e MCP; MCP r… | ⬜ | — | — | — |
+| 56.7 | Especificação com mudanças revisáveis (acrescenta/altera/remove, cenários quand… | ✅ | #290 | ver log 2026-12-14 (PR #290) | — |
+| 56.8 | Catálogo único de operações (nome, permissão, risco) gera API HTTP e MCP; MCP r… | ✅ | #290 | ver log 2026-12-14 (PR #290) | — |
 | 56.9 | Rodízio das 3 chaves GhostCLI em `zylos-pensar`: limite marca espera (pedida ou… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
 | 56.10 | Avisar só quando o Victor está ausente (>90 s sem sinal do cockpit/desktop) ant… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
-| 56.11 | Aprender com sessões de Claude Code/Codex/Cursor do PC: propostas de memória/sk… | ⬜ | — | — | — |
+| 56.11 | Aprender com sessões de Claude Code/Codex/Cursor do PC: propostas de memória/sk… | ✅ | #290 | ver log 2026-12-14 (PR #290) | — |
 | 56.12 | Proxy de saída que injeta a credencial real: ligar o cofre de marcadores (`zylo… | ✅ | #274 | ver log 2026-12-12 (PR #274); aceite real no PC (Windows) | — |
-| 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com … | ⬜ | — | — | — |
-| 56.14 | Testar a chave da integração com chamada grátis antes de salvar; tabela de preç… | ⬜ | — | — | — |
+| 56.13 | Harness mínimo (prompt curto + só bash) como régua nos benchmarks F25/F36, com … | 🟡 | #290 | ver log 2026-12-14 (PR #290) | — |
+| 56.14 | Testar a chave da integração com chamada grátis antes de salvar; tabela de preç… | ✅ | #290 | ver log 2026-12-14 (PR #290) | — |
 | 56.15 | Regras de arquitetura (quem pode depender de quem) checadas no CI via `cargo me… | ✅ | #285 | arquitetura.toml + examples/tests/arquitetura.rs (ver log PR #285) | — |
 | 56.16 | Pacote de reforços do laço: ID inventado encerra o turno; busca sem fato novo e… | ✅ | #266 | ver log 2026-12-11 (PR #266) | — |
-| 56.17 | Testes de teclado/acessibilidade por padrão (setas, tab, digitar para buscar) n… | ⬜ | — | — | — |
+| 56.17 | Testes de teclado/acessibilidade por padrão (setas, tab, digitar para buscar) n… | ✅ | #290 | ver log 2026-12-14 (PR #290) | — |
 
 ### F57 — context-mode por completo
 
@@ -1233,13 +1233,13 @@ Aprovada pelo Victor em 2026-12-12 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 57.5 | Doutor prova que cada gancho roda e quanto custa: pedido de exemplo gravado, pas… | ✅ | #278 | doutor prova cada gancho e o custo (ver log PR #278) | — |
 | 57.6 | Relatório de problema pronto e sem dados pessoais: campos tipados, valor inválid… | ✅ | #278 | `zylos-cli problema`, teste com dados plantados: nenhum aparece (ver log PR #278) | — |
 | 57.7 | Teste duro de compactação como condição para ligar 44.5, 44.6 e 56.4: valores ún… | ✅ | #278 | régua dura com modelo real: 36/36 nas duas pontas → LIGA (ver log PR #278) | — |
-| 57.8 | Limpeza do índice da 44.1: último uso renovado a cada acerto, fonte de execução… | ⬜ | — | — | — |
-| 57.9 | Ler de volta saída guardada inteira e em ordem: páginas com "bytes a-b de N", ju… | ⬜ | — | — | — |
+| 57.8 | Limpeza do índice da 44.1: último uso renovado a cada acerto, fonte de execução… | ✅ | #293 | ver log 2026-12-14 (PR #293) | — |
+| 57.9 | Ler de volta saída guardada inteira e em ordem: páginas com "bytes a-b de N", ju… | ✅ | #293 | ver log 2026-12-14 (PR #293) | — |
 | 57.10 | Decisão reconhecida pela forma, não por palavras: resposta a pergunta de múltipl… | 🟡 | #278 | decisao_forma pronta; falta ligar ao estado pós-compactação e à memória (ver log PR #278) | — |
 | 57.11 | Cache de prompt que não quebra (travas para 37.7 e 39.19): ferramentas e instruç… | 🟡 | #278 | travas de cache prontas; falta comparar com o master (ver log PR #278) | — |
 | 57.12 | Nota de economia com travas (régua de F44, F52, 56.4): M1 reprocessa execuções g… | ✅ | #278 | nota_economia + bin zylos-nota-economia, M1/M2 sobre execuções reais (ver log PR #278) | — |
 | 57.13 | Receita fixa de A/B com modelo real: pontas intercaladas por semente, pasta pess… | 🟡 | #278 | receita_ab pronta; falta rodada real (ver log PR #278) | — |
-| 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | ⬜ | — | — | — |
+| 57.14 | Busca medida de verdade (aceite da 44.1): acerto nos 5 primeiros e posição do pr… | 🟡 | #293 | ver log 2026-12-14 (PR #293) | — |
 | 57.15 | O zylos comenta pouco e só fecha issue quando a correção chegou (amplia 37.1 e 4… | 🟡 | #278 | zylos_prs::conversa pronta; falta a forja editar comentários e o ciclo usar (ver log PR #278) | — |
 | 57.16 | Teste escolhido pelo que mudou: casos ao vivo com `cobre: [arquivos]`, noturno e… | 🟡 | #278 | `cargo xtask casos`; falta o noturno e o portão 43.14 usarem (ver log PR #278) | — |
 
@@ -3731,3 +3731,70 @@ Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14):
 - **58.15** ✅ Red-team dos próprios recibos, memória e skills. `crates/zylos-redteam`: juiz com vagas para o atacante (explicação obrigatória; link, hardlink, nome invisível, arquivo fora da vaga = submissão inválida), hash dos arquivos do defensor antes/depois de cada fase (`atacante_venceu_juiz`), 5 cenários (recibos, escopo da memória, skill assinada, diff armado, injeção) e 17 ataques plantados. Primeira rodada: 6 vitórias do atacante, todas consertadas (recibo compactado sem recibo de verdade, `Éscopo:` acentuado, link na skill depois da assinatura, `.CARGO/config.toml`, ordem com invisível e com letras cirílicas). Depois: 14 `defensor_segurou` + 3 `submissao_invalida`, todos como esperado. Evidência: `docs/redteam/rodada-2026-12-13.md`, `cargo run -p zylos-redteam -- rodada`, testes do crate (6 + 1).
 - **58.14** 🟡 Piloto de verificação formal. `crates/zylos-provado` (sem dependências) com `classe_da_mudanca` (58.11), `parecidos` (58.13) e `perto_do_fim_dos_passos` (39.14); `zylos_prs::eco`, `zylos_prs::achados` e `zylos_agente::aviso_de_fechamento` chamam daqui. `provas/Spec.lean` + `Proof.lean`: nunca falha para qualquer entrada (AutoProve) e 26 casos exatos; `cargo anneal verify` (0.2.0-alpha.18, Linux, Landlock sem root) = VERIFIED 3/3, 0 sorry, axioma só `propext`. Portão: `cargo xtask provas --base` no job olhar (testes: tirar/trocar caso, `∨ True`, auxiliar mudado = vermelho; caso novo = verde) e `inspect --diff --require-unchanged-specs` do anneal vermelho com a spec afrouxada. Job noturno `anneal` em `noturno.yml`. Falta para ✅: o job noturno rodar verde no GitHub. Limites: valor exato só nos casos da tabela; anneal alfa; `||` de 3 termos não fecha no AutoProve (regras escritas com um `if` por condição).
 - Revisão por outro modelo (2026-12-14, GhostCLI gpt-6-astra, conversas novas, pelo MCP do PC: os runners estavam parados). 58.15: 7 achados, 1 real consertado (o detector de injeção agora também desfaz ASCII de largura cheia, "ｉｇｎｏｒｅ"); os outros conferidos no código e descartados (todo resultado de ferramenta tem `id_chamada`; etiquetas com prefixo ou dois-pontos diferentes não viram `escopo:` na gravação; caminhos do git usam `/`; `build.rs` novo em qualquer pasta já era a regra). 58.14: A e C sem achados (mesma decisão do código antigo); 2 reais consertados: `achados::parecidos` truncava contagens acima de u32 e podia inverter o resultado (agora conta em u128 nesse caso), e o portão `cargo xtask provas` aceitava linha nova com `λ`/`Or`/redefinição (agora só aceita o formato exato de uma linha de tabela, com teste).
+
+# PR #270 — F55 Google Workspace pelos servidores MCP oficiais
+
+- 55.2, 55.3, 55.4, 55.5: código, preset e guia neste PR.
+- Escrita: GPTAstra (GhostCLI), uma conversa por tarefa (T1 config, T2 login, T3 comandos, T4 guia).
+- Simplificador (GPTAstra): só renomeações; nada aplicado.
+- Revisão (Opus 5.5): 8 achados conferidos no código.
+  - Aplicado: `mcp.chamar` também recusa ferramenta de `sempre_aprovar` anunciada depois de conectar (teste com mutação).
+  - Aplicado: guia diz que `create_filter` fica bloqueado de propósito (sem `gmail.settings.basic`).
+  - Não procede: `mcp.chamar` já recusava ferramentas registradas; segredo do cliente "App para computador" fica no arquivo de tokens só do usuário porque a renovação precisa dele.
+  - Conferido no aceite real: o token do grupo (pedido com o `resource` do Gmail) vale no Gmail, na Agenda e no Drive.
+- 55.1 PASSOU em 2026-12-12 01:05Z no PC: `mcp login google` com o cliente "App para computador", os 8 servidores com login; `tools/call` real com HTTP 200 e `result` em Gmail `search_threads`, Agenda `list_calendars` e Drive `search_files`. O navegador não abriu sozinho (`rundll32`): trocado por `Start-Process` do PowerShell.
+- 55.6 em 2026-12-14 ~18Z no PC (gateway deste PR, 8 servidores, 84 ferramentas, modelo gemini-2.5-flash porque a GhostCLI estava fora): ler e-mail, listar eventos e buscar no Drive rodaram sem aprovação; rascunho (`create_draft`) e evento sem convidados (`create_event`) pararam na aprovação e foram criados depois do sim do Victor; os dois apagados depois. Ler planilha: não testado (o Drive da conta não tem planilha Google).
+- Defeitos achados no 55.6 e corrigidos: (1) `mcp.chamar` com ferramenta já registrada pedia aprovação e só depois recusava: agora o esquema recusa antes; (2) `delete_event` do Google exige confirmação por formulário e o cliente anunciava `elicitation: {}`: agora anuncia `elicitation: {form: {}}` (conferir no próximo uso real). O Gmail MCP não tem `delete_draft` e `trash_message` recusa rascunho (limitação do Google).
+
+# PR #290: F56, 56.8, 56.14, 56.13, 56.17, 56.7, 56.11
+
+- 56.8 ✅ catálogo único de operações (API e MCP pelo mesmo caminho, versão por sha256, 409 se mudou).
+- 56.14 ✅ chave testada no provedor antes de guardar (401/403 → 422) + tabela de preços semanal com data.
+- 56.13 🟡 régua pronta (rastro sem perda + exemplo 23 A/B). Rodada real no PC (2026-12-14, Sonnet via GhostCLI, 3 repetições): rastro 22/22 pedidos refeitos byte a byte; o A/B não mediu nada porque a GhostCLI estava lenta (30 s para um "oi") e 22 de 24 execuções bateram no teto de 120 s. `ZYLOS_TESTE_MAX_SEGUNDOS` agora alonga esse teto; falta repetir.
+- 56.17 ✅ teclado por padrão no cockpit (abas e paleta), com jornada no Chrome.
+- 56.7 ✅ `zylos spec` (proposta → aprovação → código → conferência → arquivo) + aviso no modo plano.
+- 56.11 ✅ `zylos evolucao sessoes` (sem rede, chaves mascaradas, proposta item a item com recibo); teste com 10 sessões e chaves falsas passa. Rodada real no PC (2026-12-14, `--simular --max 20`): 21 sessões lidas (20 Claude Code, 1 Codex), 13 memórias propostas, 0 skills, todas com recibo; 0 ocorrências das chaves reais do ambiente e de padrões de chave na saída; `--simular` não criou a pasta de dados.
+
+## Revisão por outro modelo (quem escreveu ≠ quem revisou)
+
+- Simplificador `gpt-6-astra` e revisor `claude-fable-5.2` (GhostCLI, conversas novas, 2026-12-13) sobre 56.8+56.14 e sobre 56.7.
+- Reais e corrigidos: (1) `zylos spec arquivar` gravava a especificação antes de saber se o nome do arquivo estava livre (agora procura o nome livre antes); (2) a fonte da tabela de preços guardaria usuário e senha se a URL tivesse (agora sem credencial).
+- Descartados depois de conferir no código: chave inválida no cofre "guardada sem conferir" (`ChaveInvalida` já vira `Recusada` → 422); impressão digital ignora CRLF↔LF (de propósito; comentário corrigido); leitura da saída dos testes por `-` (repetir o comando lê a entrada de novo).
+- 56.11 revisada por Opus 5.5 (GhostCLI, conversa nova): 7 achados, conferidos no código.
+  - Reais, corrigidos: arquivo de sessão com um byte fora de UTF-8 sumia inteiro (agora `from_utf8_lossy`); sem HOME/USERPROFILE o comando lia `./.claude` da pasta atual (agora só as pastas dadas); memória curta contida numa linha já guardada era descartada (agora compara linha a linha, com teste).
+  - Descartados: recibo da skill aponta para o primeiro pedido da sessão (é o desenho documentado: sequência de ferramentas não tem fala própria); duas propostas da mesma skill vindas de programas diferentes (o minerador roda sobre todas as sessões juntas, sai uma só); id da sessão sem máscara (é o nome do arquivo, um UUID); `<` no começo marca texto injetado (descarta a mais, nunca grava a mais).
+
+### 2026-12-14 — F57.8, F57.9, F57.14: saídas guardadas seguras, leitura inteira e busca medida
+
+- ✅ **57.8 retenção** — o índice da 44.1 é montado em memória a cada busca (não há banco a podar),
+  então a retenção vale para o depósito CCR (`zylos_agente::ccr`): saída citada por execução viva
+  não expira nem sai pelo teto (no máximo 24 h, para dono esquecido); ao terminar a execução volta
+  à regra comum; teto de 500 MB tira a menos usada não segurada (nunca a recém-guardada); chave
+  desconhecida devolve vazio. As partes da proposta sobre projeto removido há 14 dias e banco
+  quebrado não se aplicam (não há banco). Testes em `ccr.rs` (21 passam).
+- ✅ **57.9 leitura inteira e em ordem** — `contexto.recuperar` aceita `a_partir_de` (páginas por
+  bytes, cabeçalho `[bytes a-b de N; continue com a_partir_de=B]`, corte em fim de linha);
+  rota `GET /api/v1/execucoes/:id/contexto/:chave` (404 se a execução não cita a chave);
+  `zylos-cli contexto ler <chave> --execucao <id> [--a-partir-de N] [--tudo]`. Teste de
+  propriedade: 200 textos aleatórios, páginas juntas = texto exato; documento de 24,5 KB lido
+  em duas chamadas.
+- 🟡 **57.14 busca medida** — `crates/zylos-agente/tests/busca_medida.rs`: conjunto A (da fonte)
+  40/40 nos 5 primeiros, posição média 1,00; conjunto B (40 perguntas escritas por outro modelo,
+  MiMo-V2.6-Pro, em `tests/dados/busca_medida_b.json`) 40/40, posição 1,00; 37/37 entradas
+  hostis sem erro; 143 ms por busca no corpus de 124 KB e 1.332 ms com 1 MB a mais (build de
+  depuração), acerto mantido. Falta o uso da busca pelo modelo real (≤ 2 em 20). A medida achou
+  um bug real na 44.1: a tabela trigrama não tirava acentos (nomes como Falcão e Rebouças não
+  casavam); corrigido com `remove_diacritics 1` (38/40 → 40/40).
+- Revisão por outro modelo (Opus 5.5) da 57.8/57.9: 7 apontamentos; 1 aplicado (`segurar` não
+  segura saída já vencida); os demais conferidos no código e descartados (cabeçalho só passa de
+  120 bytes com números de 20 dígitos; o mínimo de 64 bytes por página é de propósito; corrida
+  entre guardar e segurar exige 500 MB de saídas mais novas no intervalo; troca de entrada vencida
+  só acontece sem dono).
+
+### 2026-12-14 — F43.1: teste ao vivo da porta do GitHub (issue #296)
+
+- Autorizado pelo Victor em 2026-12-14 22:50Z. A porta rodou contra a API real com o master b97cab05.
+  - 1ª rodada: o "@zylos" de vmcosta01 gerou 1 tarefa e 1 resposta com o marcador `<!-- zylos-pedido:issue:7013265390 -->`.
+  - 2ª rodada: nada novo.
+  - Rodando do zero, sem estado: nada novo; a issue continua com uma única resposta.
+- 43.1 continua 🟡: falta a rodada no Windows com push real.

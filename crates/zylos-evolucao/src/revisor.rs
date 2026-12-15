@@ -176,7 +176,7 @@ pub(crate) const MARCAS_CORRECAO: &[&str] = &[
     "actually",
 ];
 
-const MARCAS_PREFERENCIA: &[&str] = &[
+pub(crate) const MARCAS_PREFERENCIA: &[&str] = &[
     "lembre",
     "lembra que",
     "não esqueça",

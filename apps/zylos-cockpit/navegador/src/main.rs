@@ -512,6 +512,71 @@ async fn jornadas(
         erros.push(format!("aprovação pelo teclado: {e}"));
     }
 
+    // F56.17: abas principais pelo teclado (padrão de `tablist`): só uma no Tab, → e End
+    // trocam de aba e levam o foco junto. Na tela larga a casca esconde as abas do cabeçalho
+    // (a navegação fica na lateral), então a jornada usa a barra de baixo, em largura de
+    // celular.
+    s.cdp(
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width": 400, "height": 800, "deviceScaleFactor": 1, "mobile": false}),
+    )
+    .await?;
+    let abas = async {
+        let estado = r#"
+            const abas = [...document.querySelectorAll('.bottom-tabs-list [role=tab]')];
+            const a = document.activeElement;
+            return {
+              n: abas.length,
+              no_tab: abas.filter(b => b.tabIndex === 0).length,
+              foco: abas.indexOf(a),
+              selecionada: abas.findIndex(b => b.getAttribute('aria-selected') === 'true'),
+            };"#;
+        // Clicar a aba Chat monta a conversa, que leva o foco para a caixa de texto: o foco
+        // volta para a aba depois, como faria quem chega nela pelo Tab.
+        s.script(
+            "document.querySelector('.bottom-tabs-list [role=tab]').click();",
+            vec![],
+        )
+        .await?;
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        s.script(
+            "document.querySelector('.bottom-tabs-list [role=tab][aria-selected=true]').focus();",
+            vec![],
+        )
+        .await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        if v["n"].as_u64().unwrap_or(0) < 2 || v["no_tab"] != 1 || v["foco"] != 0 {
+            bail!("antes das setas: {v}");
+        }
+        s.tecla("\u{E014}").await?; // →
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        if v["foco"] != 1 || v["selecionada"] != 1 || v["no_tab"] != 1 {
+            bail!("→ não levou à segunda aba: {v}");
+        }
+        s.tecla("\u{E010}").await?; // End
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        let ultima = v["n"].as_u64().unwrap_or(0).saturating_sub(1);
+        if v["foco"].as_u64() != Some(ultima) || v["selecionada"].as_u64() != Some(ultima) {
+            bail!("End não levou à última aba: {v}");
+        }
+        s.tecla("\u{E014}").await?; // → na última volta à primeira
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let v = s.script(estado, vec![]).await?;
+        if v["foco"] != 0 || v["selecionada"] != 0 {
+            bail!("→ na última não voltou à primeira: {v}");
+        }
+        anyhow::Ok(())
+    };
+    let resultado = abas.await;
+    s.cdp("Emulation.clearDeviceMetricsOverride", json!({}))
+        .await?;
+    if let Err(e) = resultado {
+        erros.push(format!("abas pelo teclado: {e}"));
+    }
+
     // F23.9: rastro em cascata, bifurcar daqui e comparar duas execuções, numa execução de
     // verdade (bot com modelo falso: pensa, chama a calculadora, responde).
     let rastro = async {

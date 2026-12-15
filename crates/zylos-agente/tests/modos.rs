@@ -473,3 +473,28 @@ async fn trocar_modo_antes_de_aprovar_o_plano_nao_libera_escrita() {
     assert!(erro, "{msg}");
     assert!(feitas.lock().unwrap().is_empty());
 }
+
+/// 56.7: no modo plano de um projeto com `especificacoes/`, o modelo é avisado de que o plano
+/// vira uma mudança revisável (`zylos spec`); fora do modo plano ou sem a pasta, não.
+#[tokio::test]
+async fn modo_plano_com_especificacoes_pede_mudanca_revisavel() {
+    let com = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(com.path().join("especificacoes")).unwrap();
+    let sem = tempfile::tempdir().unwrap();
+    for (pasta, modo, espera) in [
+        (com.path(), ModoPermissao::Plano, true),
+        (sem.path(), ModoPermissao::Plano, false),
+        (com.path(), ModoPermissao::Manual, false),
+    ] {
+        let c = roteiro(vec![texto("ok")]);
+        let a = Agente::novo(c.clone(), registro().0).com_pasta_fixa(pasta);
+        a.executar(pedido(modo), CancellationToken::new()).await;
+        let sistema = c.sistemas.lock().unwrap()[0].clone();
+        assert_eq!(
+            sistema.contains("zylos spec validar"),
+            espera,
+            "{modo:?} em {}",
+            pasta.display()
+        );
+    }
+}

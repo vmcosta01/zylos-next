@@ -39,6 +39,8 @@ pub enum Acao {
     Alma,
     /// Instalar ou editar uma skill de fora (ou escrita pela pessoa).
     SkillExterna,
+    /// Gravar uma memória vinda de fora (sessões de outros agentes da máquina, F56.11).
+    MemoriaExterna,
     /// Instalar um plugin (inclui os convertidos para WASM na trilha B).
     Plugin,
     /// Mudar permissões ou ferramentas de um bot.
@@ -74,9 +76,12 @@ impl Acao {
             Acao::MemoriaPropria | Acao::Wiki | Acao::SkillPropria | Acao::Arquivar => {
                 Exigencia::Nivel1
             }
-            Acao::Alma | Acao::SkillExterna | Acao::Plugin | Acao::Permissao | Acao::PrCodigo => {
-                Exigencia::Nivel2
-            }
+            Acao::Alma
+            | Acao::SkillExterna
+            | Acao::MemoriaExterna
+            | Acao::Plugin
+            | Acao::Permissao
+            | Acao::PrCodigo => Exigencia::Nivel2,
             Acao::Cofre | Acao::Politica | Acao::Orcamento | Acao::Apagar => Exigencia::Nunca,
         }
     }
@@ -90,6 +95,7 @@ impl Acao {
             Acao::Arquivar => "arquivar",
             Acao::Alma => "alma",
             Acao::SkillExterna => "skill_externa",
+            Acao::MemoriaExterna => "memoria_externa",
             Acao::Plugin => "plugin",
             Acao::Permissao => "permissao",
             Acao::PrCodigo => "pr_codigo",
@@ -149,13 +155,14 @@ impl Politica {
 mod testes {
     use super::*;
 
-    const TODAS: [Acao; 13] = [
+    const TODAS: [Acao; 14] = [
         Acao::MemoriaPropria,
         Acao::Wiki,
         Acao::SkillPropria,
         Acao::Arquivar,
         Acao::Alma,
         Acao::SkillExterna,
+        Acao::MemoriaExterna,
         Acao::Plugin,
         Acao::Permissao,
         Acao::PrCodigo,
@@ -182,6 +189,7 @@ mod testes {
             for a in [
                 Acao::Alma,
                 Acao::SkillExterna,
+                Acao::MemoriaExterna,
                 Acao::Plugin,
                 Acao::Permissao,
                 Acao::PrCodigo,

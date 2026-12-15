@@ -348,6 +348,9 @@ pub struct ExecucoesState {
     pub areas: Areas,
     /// Memória da execução: evolução, grafo de memória e personalidades.
     pub memoria: Memoria,
+    /// 57.9: o depósito do CCR de todas as execuções deste gateway (cada execução segura as
+    /// saídas dela enquanto vive), para `GET /execucoes/:id/contexto/:chave`.
+    pub deposito_ccr: Arc<zylos_agente::ccr::DepositoMemoria>,
 }
 
 /// O estado de segurança e identidade (desembaraço C10).
@@ -514,6 +517,7 @@ impl ExecucoesState {
             otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
                 .map(Arc::new),
             event_bus: None,
+            deposito_ccr: Arc::new(zylos_agente::ccr::DepositoMemoria::novo()),
             seguranca: Seguranca {
                 segredos,
                 livro: None,
@@ -1305,6 +1309,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::apis_api::rotas())
         .merge(crate::composio_api::rotas())
         .merge(crate::mcp_servidor_api::rotas())
+        .merge(crate::catalogo_operacoes::rotas())
         .merge(crate::cofre_tenant::rotas())
         .merge(crate::tokens_pessoais::rotas())
         .merge(crate::cotas::rotas())
@@ -2074,6 +2079,7 @@ async fn montar(
         .com_politica_http(pronto.bot.agente.http.clone())
         .com_precificador(Arc::new(PrecosDoOperador(st.precos.clone())))
         .com_recibos(st.seguranca.recibos.clone())
+        .com_deposito_ccr(st.deposito_ccr.clone())
         .com_contaminacoes(contaminacoes_do_processo(&pronto, &cofre))
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))

@@ -115,7 +115,7 @@ impl Interna {
         Interna {
             perfil: Perfil::novo(
                 CONTEXTO_RECUPERAR,
-                "Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate) ou uma busca por texto. Use quando o resumo não bastar.",
+                "Devolve trechos EXATOS de uma saída grande de ferramenta que foi guardada sem perda (aparece como <<ccr:CHAVE>> no resultado). Peça um intervalo de linhas (de, ate), uma busca por texto, ou a saída inteira em ordem com a_partir_de (byte; comece em 0 e siga o número que a resposta der). Use quando o resumo não bastar.",
                 json!({
                     "type": "object",
                     "properties": {
@@ -123,7 +123,8 @@ impl Interna {
                         "de": {"type": "integer", "minimum": 1},
                         "ate": {"type": "integer", "minimum": 1},
                         "busca": {"type": "string", "minLength": 1, "maxLength": 500},
-                        "max_linhas": {"type": "integer", "minimum": 1, "maximum": 2000}
+                        "max_linhas": {"type": "integer", "minimum": 1, "maximum": 2000},
+                        "a_partir_de": {"type": "integer", "minimum": 0}
                     },
                     "required": ["chave"],
                     "additionalProperties": false

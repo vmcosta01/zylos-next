@@ -170,7 +170,7 @@ fn indexar(fontes: &[Fonte]) -> rusqlite::Result<Connection> {
     con.execute_batch(
         "CREATE TABLE blocos(id INTEGER PRIMARY KEY, fonte TEXT NOT NULL, rotulo TEXT NOT NULL, texto TEXT NOT NULL);
          CREATE VIRTUAL TABLE palavras USING fts5(texto, content='blocos', content_rowid='id', tokenize='unicode61 remove_diacritics 2');
-         CREATE VIRTUAL TABLE trigramas USING fts5(texto, content='blocos', content_rowid='id', tokenize='trigram');
+         CREATE VIRTUAL TABLE trigramas USING fts5(texto, content='blocos', content_rowid='id', tokenize='trigram remove_diacritics 1');
          CREATE VIRTUAL TABLE vocabulario USING fts5vocab(palavras, 'row');",
     )?;
     let segredos = Segredos::novo();
