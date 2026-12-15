@@ -17,8 +17,8 @@ use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
 
 use crate::chaves::Segredo;
 use crate::linguas::{
-    cliente_da_ficha, cortar, erro_de_rede_com, por_chave, sem_chave, ErroProvedor,
-    MAX_TOKENS_ANTHROPIC, VERSAO_ANTHROPIC,
+    cliente_da_ficha, erro_de_rede_com, por_chave, sem_chave, ErroProvedor, MAX_TOKENS_ANTHROPIC,
+    VERSAO_ANTHROPIC,
 };
 use crate::provedores::{Lingua, Provedor};
 use crate::raciocinio::{jeito_anthropic, separar_think, JeitoAnthropic};
@@ -793,6 +793,7 @@ pub async fn conversar(
         .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    let cab_resp = resp.headers().clone();
     let texto = resp
         .text()
         .await
@@ -800,7 +801,7 @@ pub async fn conversar(
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
-            trecho: cortar(&sem_chave(&texto, p.chave)),
+            trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
         });
     }
