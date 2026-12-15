@@ -17,6 +17,12 @@ pub const MAX_DOBRAS: usize = 100;
 pub const PROTEGIDAS: usize = 2;
 /// Prefixo usado para identificar texto ja dobrado.
 pub const PREFIXO: &str = "[dobrado ";
+/// Máximo de caracteres do trecho que `contexto.desdobrar` com `buscar` devolve.
+pub const MAX_TRECHO: usize = 2_000;
+/// Máximo de caracteres da linha de fatos que fica à vista num resultado encurtado.
+pub const MAX_FATOS: usize = 400;
+/// Voltas do assistente que um resultado desdobrado fica inteiro antes de poder encolher de novo.
+pub const VOLTAS_ABERTO: usize = 3;
 
 /// Papel da mensagem original guardada na dobra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -54,6 +60,17 @@ pub struct Dobras {
     /// desdobrado encolhia de novo na volta seguinte (e virava d2, d3...).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub abertos: Vec<String>,
+    /// Quando cada aberto foi desdobrado (id, voltas do assistente naquela hora): depois de
+    /// `VOLTAS_ABERTO` voltas ele pode encolher de novo. Aberto sem registro fica até o fim.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub abertos_desde: Vec<(String, usize)>,
+}
+
+/// Quantas falas do assistente há na conversa.
+fn voltas(msgs: &[Mensagem]) -> usize {
+    msgs.iter()
+        .filter(|m| matches!(m, Mensagem::Assistente { .. }))
+        .count()
 }
 
 /// Tipo de no no grafo de trabalho.
@@ -315,13 +332,11 @@ impl Dobras {
         ))
     }
 
-    /// Restaura as mensagens originais de uma dobra.
-    pub fn desdobrar(&mut self, msgs: &mut [Mensagem], chave: &str) -> Result<String, String> {
-        let chave = &chave_normalizada(chave);
-        let pos = self
-            .itens
+    /// Posição da dobra `chave` (já normalizada), ou o erro que lista as chaves desta execução.
+    fn posicao(&self, chave: &str) -> Result<usize, String> {
+        self.itens
             .iter()
-            .position(|d| &d.chave == chave)
+            .position(|d| d.chave == chave)
             .ok_or_else(|| {
                 let chaves: Vec<&str> = self
                     .itens
@@ -333,8 +348,80 @@ impl Dobras {
                     "chave desconhecida: {chave}. Chaves desta execução: {chaves:?}. Dobra que veio de \
                      outra execução (histórico) não tem o original aqui: peça o dado de novo."
                 )
-            })?;
+            })
+    }
 
+    /// Só as linhas de uma dobra que têm `termo` (sem diferenciar maiúsculas), com uma
+    /// linha antes e uma depois; a dobra continua dobrada.
+    pub fn trecho(&self, chave: &str, termo: &str) -> Result<String, String> {
+        let chave = chave_normalizada(chave);
+        let pos = self.posicao(&chave)?;
+        let termo = termo.trim();
+        if termo.is_empty() {
+            return Err("buscar vazio: tire o buscar para desdobrar inteiro".into());
+        }
+        let texto: Vec<&str> = self.itens[pos]
+            .originais
+            .iter()
+            .flat_map(|o| &o.partes)
+            .filter_map(|p| match p {
+                Parte::Texto { texto } => Some(texto.as_str()),
+                _ => None,
+            })
+            .collect();
+        let texto = texto.join("\n");
+        let linhas: Vec<&str> = texto.lines().collect();
+        let procura = termo.to_lowercase();
+        let mut mostrar = vec![false; linhas.len()];
+        for (i, l) in linhas.iter().enumerate() {
+            if l.to_lowercase().contains(&procura) {
+                let fim = (i + 2).min(linhas.len());
+                mostrar[i.saturating_sub(1)..fim].fill(true);
+            }
+        }
+        if !mostrar.contains(&true) {
+            return Err(format!(
+                "nada com \"{termo}\" em {chave}; desdobre sem buscar para ver tudo"
+            ));
+        }
+        let mut corpo = String::new();
+        let mut anterior = None;
+        for (i, l) in linhas.iter().enumerate().filter(|(i, _)| mostrar[*i]) {
+            if anterior.is_some_and(|a: usize| a + 1 != i) {
+                corpo.push_str("…\n");
+            }
+            corpo.push_str(l);
+            corpo.push('\n');
+            anterior = Some(i);
+        }
+        if corpo.chars().count() > MAX_TRECHO {
+            corpo = corpo.chars().take(MAX_TRECHO).collect::<String>() + "…";
+        }
+        Ok(format!(
+            "Trecho de {chave} com \"{termo}\" (a dobra continua dobrada):\n{corpo}"
+        ))
+    }
+
+    /// Tira de `abertos` o que foi desdobrado há `VOLTAS_ABERTO` voltas ou mais, para o
+    /// encurtamento poder dobrar de novo. Devolve quantos saíram.
+    pub fn liberar_abertos(&mut self, msgs: &[Mensagem]) -> usize {
+        let agora = voltas(msgs);
+        let vencidos: Vec<String> = self
+            .abertos_desde
+            .iter()
+            .filter(|(_, desde)| desde + VOLTAS_ABERTO <= agora)
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.abertos.retain(|a| !vencidos.contains(a));
+        self.abertos_desde.retain(|(id, _)| !vencidos.contains(id));
+        vencidos.len()
+    }
+
+    /// Restaura as mensagens originais de uma dobra.
+    pub fn desdobrar(&mut self, msgs: &mut [Mensagem], chave: &str) -> Result<String, String> {
+        let chave = &chave_normalizada(chave);
+        let agora = voltas(msgs);
+        let pos = self.posicao(chave)?;
         let dobra = self.itens[pos].clone();
         let marcas = [format!("[dobrado {chave}:"), format!("[dobrado {chave}]")];
         let mut restauradas = 0usize;
@@ -366,6 +453,10 @@ impl Dobras {
                                     if !self.abertos.contains(&original.id_chamada) {
                                         self.abertos.push(original.id_chamada.clone());
                                     }
+                                    self.abertos_desde
+                                        .retain(|(id, _)| id != &original.id_chamada);
+                                    self.abertos_desde
+                                        .push((original.id_chamada.clone(), agora));
                                     break;
                                 }
                             }
@@ -432,6 +523,7 @@ impl Dobras {
         self.proxima += 1;
         let chave = format!("d{}", self.proxima);
         self.abertos.retain(|a| a != id_chamada);
+        self.abertos_desde.retain(|(id, _)| id != id_chamada);
         self.itens.push(Dobra {
             chave: chave.clone(),
             resumo: RESUMO_COMPACTADO.into(),
@@ -680,6 +772,10 @@ pub fn dobras_ligadas() -> bool {
 }
 
 /// Indica se o grafo de trabalho esta ativado via variavel de ambiente.
+pub fn fatos_ligados() -> bool {
+    std::env::var("ZYLOS_DOBRAS_FATOS").unwrap_or_default() != "0"
+}
+
 pub fn grafo_ligado() -> bool {
     std::env::var("ZYLOS_GRAFO_TRABALHO").unwrap_or_default() != "0"
 }
@@ -1018,11 +1114,14 @@ pub fn definicoes(e: &crate::Execucao, tokens: usize) -> Vec<DefinicaoFerramenta
         });
         v.push(DefinicaoFerramenta {
             nome: DESDOBRAR.into(),
-            descricao: "Desfaz uma dobra ([dobrado dN]): o texto exato volta para a conversa."
+            descricao: "Desfaz uma dobra ([dobrado dN]): o texto exato volta para a conversa. Com `buscar`, devolve só as linhas com aquele texto e a dobra continua dobrada (mais barato quando você precisa de um número ou nome)."
                 .into(),
             esquema: json!({
                 "type": "object",
-                "properties": {"chave": {"type": "string", "minLength": 1, "description": "A chave do marcador, por exemplo d1"}},
+                "properties": {
+                    "chave": {"type": "string", "minLength": 1, "description": "A chave do marcador, por exemplo d1"},
+                    "buscar": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Opcional: só as linhas com este texto, sem abrir a dobra"}
+                },
                 "required": ["chave"],
                 "additionalProperties": false
             }),
@@ -1073,7 +1172,10 @@ pub fn executar(e: &mut crate::Execucao, nome: &str, args: &Value) -> Result<Str
                 .get("chave")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            e.dobras.desdobrar(&mut e.mensagens, chave)
+            match args.get("buscar").and_then(Value::as_str) {
+                Some(termo) => e.dobras.trecho(chave, termo),
+                None => e.dobras.desdobrar(&mut e.mensagens, chave),
+            }
         }
         ANOTAR if grafo_ligado() => e.grafo_trabalho.anotar(args),
         _ => Err(format!("{nome} está desligada nesta instalação")),
@@ -1094,6 +1196,30 @@ fn tem_marcador(partes: &[Parte]) -> bool {
         .any(|p| matches!(p, Parte::Texto { texto } if texto.contains("[dobrado d")))
 }
 
+/// Linhas com número do `original` que o encurtamento cortou (não estão inteiras em
+/// `curto`), juntas numa linha de até `MAX_FATOS` caracteres; o modelo costuma precisar
+/// justamente desses números, e sem eles desdobrava o resultado inteiro.
+pub fn fatos_cortados(original: &str, curto: &str) -> Option<String> {
+    let mut vistas: Vec<&str> = Vec::new();
+    for l in original.lines().map(str::trim) {
+        if !l.is_empty()
+            && l.bytes().any(|b| b.is_ascii_digit())
+            && !curto.contains(l)
+            && !vistas.contains(&l)
+        {
+            vistas.push(l);
+        }
+    }
+    if vistas.is_empty() {
+        return None;
+    }
+    let mut juntas = vistas.join(" | ");
+    if juntas.chars().count() > MAX_FATOS {
+        juntas = juntas.chars().take(MAX_FATOS).collect::<String>() + "…";
+    }
+    Some(format!("fatos do trecho cortado: {juntas}"))
+}
+
 /// F56.4 + F25.2: encurta os resultados antigos como a economia, mas guarda o texto
 /// inteiro numa dobra e põe o marcador no fim, para o modelo pedir `contexto.desdobrar`
 /// em vez de reler a fonte (o que a trava de F56.16 contava como volta sem fato novo).
@@ -1102,6 +1228,7 @@ pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
     if !dobras_ligadas() || !crate::economia::ligada() {
         return 0;
     }
+    e.dobras.liberar_abertos(&e.mensagens);
     let Some(limite) = crate::economia::limite_antigo(&e.mensagens) else {
         return 0;
     };
@@ -1131,9 +1258,17 @@ pub fn encurtar_reversivel(e: &mut crate::Execucao) -> usize {
         e.dobras.proxima += 1;
         let chave = format!("d{}", e.dobras.proxima);
         let original = partes.clone();
-        for (p, curto) in partes.iter_mut().zip(curtos) {
+        for ((p, curto), orig) in partes.iter_mut().zip(curtos).zip(&original) {
             if let Some(curto) = curto {
-                *p = Parte::texto(format!("{curto}\n{}", marcador(&chave, RESUMO_ENCURTADO)));
+                let fatos = match orig {
+                    Parte::Texto { texto } if fatos_ligados() => fatos_cortados(texto, &curto),
+                    _ => None,
+                };
+                let fatos = fatos.map(|f| format!("{f}\n")).unwrap_or_default();
+                *p = Parte::texto(format!(
+                    "{curto}\n{fatos}{}",
+                    marcador(&chave, RESUMO_ENCURTADO)
+                ));
             }
         }
         e.dobras.itens.push(Dobra {
@@ -1255,7 +1390,11 @@ mod testes_laco {
             },
             _ => unreachable!(),
         };
-        assert!(!curto.contains("TOTAL=4242") && curto.ends_with("devolve o texto exato]"));
+        assert!(
+            curto.contains("fatos do trecho cortado: TOTAL=4242")
+                && curto.ends_with("devolve o texto exato]"),
+            "o número do meio fica à vista: {curto}"
+        );
         assert!(!e_dobrado(&curto), "a compactação ainda pode resumir");
         let r = executar(&mut e, DESDOBRAR, &json!({"chave": "d1"})).unwrap();
         assert!(r.contains("1 mensagens restauradas"), "{r}");
@@ -1292,7 +1431,9 @@ mod testes_laco {
         }
         assert_eq!(encurtar_reversivel(&mut e), 1);
         executar(&mut e, DESDOBRAR, &json!({"chave": "[dobrado d1]"})).unwrap();
-        for i in 3..6 {
+        // Fica inteiro por VOLTAS_ABERTO - 1 voltas novas (o teste de baixo cobre a volta
+        // em que ele pode encolher de novo).
+        for i in 3..3 + VOLTAS_ABERTO - 1 {
             volta(&mut e, i);
             encurtar_reversivel(&mut e);
             crate::economia::encurtar_resultados_antigos_exceto(
@@ -1413,5 +1554,140 @@ mod testes_laco {
     fn executar_recusa_ferramenta_desconhecida() {
         let mut e = execucao(1_000);
         assert!(executar(&mut e, "contexto.outra", &json!({})).is_err());
+    }
+
+    fn texto_de(e: &Execucao, id: &str) -> String {
+        e.mensagens
+            .iter()
+            .find_map(|m| match m {
+                Mensagem::ResultadoFerramenta {
+                    id_chamada, partes, ..
+                } if id_chamada == id => match &partes[0] {
+                    Parte::Texto { texto } => Some(texto.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .expect("resultado")
+    }
+
+    fn volta(e: &mut Execucao, id: &str, texto: &str) {
+        e.mensagens.push(Mensagem::Assistente {
+            partes: vec![],
+            chamadas: vec![],
+        });
+        e.mensagens.push(Mensagem::ResultadoFerramenta {
+            id_chamada: id.into(),
+            partes: vec![Parte::texto(texto)],
+            erro: false,
+        });
+    }
+
+    /// O desdobrado volta a encolher depois de VOLTAS_ABERTO voltas, numa dobra nova que
+    /// devolve o texto exato (antes ficava inteiro até o fim e os tokens subiam).
+    #[test]
+    fn desdobrado_volta_a_dobrar_depois_de_tres_voltas() {
+        let mut e = execucao(100_000);
+        let grande: String = (0..300)
+            .map(|i| format!("linha {i}: valor {i}\n"))
+            .collect();
+        volta(&mut e, "c0", &grande);
+        volta(&mut e, "c1", "ok");
+        volta(&mut e, "c2", "ok");
+        assert_eq!(encurtar_reversivel(&mut e), 1);
+        executar(&mut e, DESDOBRAR, &json!({"chave": "d1"})).unwrap();
+        for i in 0..VOLTAS_ABERTO - 1 {
+            volta(&mut e, &format!("x{i}"), "ok");
+            assert_eq!(encurtar_reversivel(&mut e), 0, "volta {i}: ainda aberto");
+            assert_eq!(texto_de(&e, "c0"), grande);
+        }
+        volta(&mut e, "fim", "ok");
+        assert_eq!(encurtar_reversivel(&mut e), 1, "liberado encolhe de novo");
+        assert!(e.dobras.abertos.is_empty() && e.dobras.abertos_desde.is_empty());
+        assert_ne!(texto_de(&e, "c0"), grande);
+        executar(&mut e, DESDOBRAR, &json!({"chave": "d2"})).unwrap();
+        assert_eq!(
+            texto_de(&e, "c0"),
+            grande,
+            "a dobra nova devolve o texto exato"
+        );
+    }
+
+    /// Aberto gravado por uma versão antiga (sem registro de quando) continua aberto.
+    #[test]
+    fn aberto_sem_registro_continua_aberto() {
+        let mut d: Dobras = serde_json::from_value(json!({"proxima": 1, "abertos": ["c0"]}))
+            .expect("formato antigo sem abertos_desde");
+        let msgs: Vec<Mensagem> = (0..10)
+            .map(|_| Mensagem::Assistente {
+                partes: vec![],
+                chamadas: vec![],
+            })
+            .collect();
+        assert_eq!(d.liberar_abertos(&msgs), 0);
+        assert_eq!(d.abertos, ["c0"]);
+    }
+
+    /// `buscar` devolve só as linhas pedidas e a dobra continua dobrada.
+    #[test]
+    fn desdobrar_com_buscar_devolve_trecho_sem_abrir() {
+        let mut e = execucao(100_000);
+        let grande: String = (0..300)
+            .map(|i| format!("registro r{i:03}: valor=V{i:03}\n"))
+            .collect();
+        volta(&mut e, "c0", &grande);
+        volta(&mut e, "c1", "ok");
+        volta(&mut e, "c2", "ok");
+        assert_eq!(encurtar_reversivel(&mut e), 1);
+        let antes = texto_de(&e, "c0");
+        let r = executar(&mut e, DESDOBRAR, &json!({"chave": "d1", "buscar": "R150"})).unwrap();
+        assert!(r.starts_with("Trecho de d1 com \"R150\""), "{r}");
+        assert!(
+            r.contains("registro r149")
+                && r.contains("registro r150")
+                && r.contains("registro r151")
+        );
+        assert!(!r.contains("registro r152") && !r.contains("…"), "{r}");
+        assert_eq!(texto_de(&e, "c0"), antes, "a conversa não muda");
+        assert_eq!(e.dobras.itens.len(), 1);
+        assert!(e.dobras.abertos.is_empty());
+        // Dois blocos separados, nada que case, buscar vazio, limite.
+        let junto = e.dobras.trecho("d1", "valor=V01").unwrap();
+        assert!(junto.contains("registro r009") && junto.contains("registro r020"));
+        assert!(!junto.contains("…"), "r009..r020 é um bloco só: {junto}");
+        let separados = e.dobras.trecho("d1", "5: valor=V0").unwrap();
+        assert!(separados.contains("registro r005") && separados.contains("registro r095"));
+        assert!(separados.contains("…\n"), "blocos separados: {separados}");
+        assert!(e
+            .dobras
+            .trecho("d1", "zzz")
+            .unwrap_err()
+            .contains("nada com"));
+        assert!(e
+            .dobras
+            .trecho("d1", "  ")
+            .unwrap_err()
+            .contains("buscar vazio"));
+        assert!(e
+            .dobras
+            .trecho("d9", "r")
+            .unwrap_err()
+            .contains("chave desconhecida"));
+        let todo = e.dobras.trecho("d1", "registro").unwrap();
+        let cab = "Trecho de d1 com \"registro\" (a dobra continua dobrada):\n";
+        assert!(todo.chars().count() <= cab.chars().count() + MAX_TRECHO + 1);
+        assert!(todo.ends_with('…'));
+    }
+
+    #[test]
+    fn fatos_cortados_pega_so_numeros_fora_do_curto() {
+        let original = "cabeça 1\nsem número\nreceita 4812\nreceita 4812\nfim 9";
+        let f = fatos_cortados(original, "cabeça 1\n...\nfim 9").unwrap();
+        assert_eq!(f, "fatos do trecho cortado: receita 4812");
+        assert_eq!(fatos_cortados("só letras\naqui", ""), None);
+        let muitos: String = (0..500).map(|i| format!("n{i}\n")).collect();
+        let f = fatos_cortados(&muitos, "").unwrap();
+        assert!(f.ends_with('…'));
+        assert!(f.chars().count() <= "fatos do trecho cortado: ".len() + MAX_FATOS + 1);
     }
 }
