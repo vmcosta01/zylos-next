@@ -236,7 +236,7 @@ impl Controle {
         if prazo_min > 0 && x.inicio.elapsed() >= Duration::from_secs(u64::from(prazo_min) * 60) {
             // Sem marcar `parada`: a mensagem continua dizendo que venceu, não que foi o Esc.
             return Err(Recusa::negada(format!(
-                "a liberação do controle do computador para esta execução venceu ({prazo_min} min); peça à pessoa para liberar de novo"
+                "a liberação do controle do computador para esta execução venceu ({prazo_min} min); para continuar, a pessoa precisa começar uma nova execução"
             )));
         }
         x.passos += 1;

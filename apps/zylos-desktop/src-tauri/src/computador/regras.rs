@@ -23,7 +23,9 @@ pub struct ControleComputador {
     pub apps_por_bot: BTreeMap<String, Vec<String>>,
     /// Pedaços de título que bloqueiam a janela (sem diferença de maiúsculas e acentos).
     pub titulos_bloqueados: Vec<String>,
-    /// Minutos que uma execução pode controlar o computador desde a primeira ação; depois a pessoa precisa liberar de novo (nova execução). 0 = sem prazo.
+    /// Minutos que uma execução pode controlar o computador desde a primeira ação (F46.2);
+    /// depois disso só uma execução nova, que a pessoa começa ou aprova, volta a controlar.
+    /// 0 = sem prazo.
     pub prazo_min: u32,
 }
 

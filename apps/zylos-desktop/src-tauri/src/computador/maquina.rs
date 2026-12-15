@@ -255,13 +255,9 @@ mod sistema {
 
     pub fn modificador_apertado() -> bool {
         // SAFETY: GetAsyncKeyState só lê o estado do teclado; um código inválido só devolve 0.
-        unsafe {
-            (GetAsyncKeyState(VK_SHIFT as i32) as u16) & 0x8000 != 0
-                || (GetAsyncKeyState(VK_CONTROL as i32) as u16) & 0x8000 != 0
-                || (GetAsyncKeyState(VK_MENU as i32) as u16) & 0x8000 != 0
-                || (GetAsyncKeyState(VK_LWIN as i32) as u16) & 0x8000 != 0
-                || (GetAsyncKeyState(VK_RWIN as i32) as u16) & 0x8000 != 0
-        }
+        [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+            .into_iter()
+            .any(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8000 != 0)
     }
 
     pub fn focar(j: &Janela) -> Result<(), String> {
