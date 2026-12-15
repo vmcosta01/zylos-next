@@ -25,3 +25,16 @@ por outro modelo (conversa nova), testes `cargo test -p zylos-evolucao` + clippy
   (troquei por `ping`); no estouro as threads de leitura não são mais esperadas (um neto do
   comando segura o pipe e o estouro levaria o tempo inteiro do neto).
 - Testes: 12 unitários do módulo verdes; clippy limpo.
+
+## T3 — blocos e git (`experimento/blocos.rs`, `experimento/git.rs`)
+- Escreveu: gpt-6-astra. Simplificador: gpt-6-astra (2 blocos: leitura do arquivo novo antes de
+  ler o atual; `match` trocado por `if`).
+- Revisou: claude-opus-5-5[1m]. Achados reais (corrigidos pelo gpt-6-astra numa conversa nova):
+  vários blocos no mesmo arquivo eram calculados contra o original (o 2º apagava o 1º); caminho
+  vazio ou com componente vazio passava; `depois` com `\r\n` num arquivo LF; faltava teste de
+  tudo-ou-nada com arquivo novo; nome de ramo começando com `-`; `git init` sem conferir status.
+  Meio-falso: o nome do ramo nunca começa com `-` no laço (sempre `experimento/...`), mas a guarda
+  é barata e ficou. Achados falsos: nenhum.
+- Correções minhas: tipo de retorno do `repo_novo` nos testes; arquivo existente que não é texto
+  agora dá erro em vez de ser tratado como ausente (seria sobrescrito por um bloco "arquivo novo").
+- Testes: 26 unitários do módulo verdes; clippy limpo.
