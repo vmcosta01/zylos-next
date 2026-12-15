@@ -160,7 +160,7 @@ pub fn aviso_sem_progresso(voltas: u32) -> String {
 
 /// Começo do aviso dado quando a resposta promete agir e não chama ferramenta (F61.2).
 pub const NOTA_PROMESSA: &str = "[promessa sem ação]";
-/// Promessas parecidas seguidas que disparam a recuperação da visão.
+/// Promessas seguidas (sem uso de ferramenta no meio) que disparam a recuperação da visão.
 pub const LIMITE_PROMESSAS: u32 = 3;
 /// Texto que fica no lugar de uma promessa retirada da visão.
 pub const PROMESSA_RETIRADA: &str = "(resposta retirada: prometia agir sem agir)";
@@ -222,11 +222,19 @@ const VERBOS: &[&str] = &[
 /// A resposta termina prometendo uma ação ("vou rodar os testes", "let me check")? Olha só os
 /// últimos ~300 caracteres: promessa no meio de um relatório não conta.
 pub fn promessa(texto: &str) -> bool {
-    if texto.chars().count() < 8 {
+    let total = texto.chars().count();
+    if total < 8 {
         return false;
     }
-    let pulo = texto.chars().count().saturating_sub(300);
-    let fim: String = texto.chars().skip(pulo).collect::<String>().to_lowercase();
+    let fim: String = texto
+        .chars()
+        .skip(total.saturating_sub(300))
+        .collect::<String>()
+        .to_lowercase();
+    // Pergunta à pessoa ("se quiser, vou criar o arquivo?") não é promessa descumprida.
+    if fim.contains('?') {
+        return false;
+    }
     MARCADORES_INTENCAO.iter().any(|m| {
         fim.match_indices(m)
             .any(|(i, _)| verbo_em_seguida(&fim[i + m.len()..]))
@@ -248,26 +256,6 @@ fn verbo_em_seguida(trecho: &str) -> bool {
         palavra = proxima;
     }
     palavra == "ver" || VERBOS.iter().any(|v| palavra.starts_with(v))
-}
-
-/// Dice dos trigramas de caracteres (letras e dígitos, minúsculas) ≥ 0,55.
-fn parecidas(a: &str, b: &str) -> bool {
-    let (ta, tb) = (trigramas(a), trigramas(b));
-    if ta.is_empty() || tb.is_empty() {
-        return false;
-    }
-    let comuns = ta.intersection(&tb).count();
-    2 * comuns * 100 >= 55 * (ta.len() + tb.len())
-}
-
-fn trigramas(texto: &str) -> HashSet<[char; 3]> {
-    let letras: Vec<char> = texto
-        .chars()
-        .take(8000)
-        .filter(|c| c.is_alphanumeric())
-        .flat_map(char::to_lowercase)
-        .collect();
-    letras.windows(3).map(|w| [w[0], w[1], w[2]]).collect()
 }
 
 /// O texto de uma resposta do assistente que não chamou ferramenta.
@@ -301,23 +289,16 @@ fn depois_da_ultima_ferramenta(mensagens: &[Mensagem]) -> usize {
         .map_or(0, |i| i + 1)
 }
 
-/// Quantas respostas depois do último uso de ferramenta prometem agir: a última (se for
-/// promessa) mais as anteriores que também prometem e se parecem com ela. As mensagens da
-/// pessoa (e os avisos) no meio não quebram a conta.
+/// Quantas respostas depois do último uso de ferramenta prometem agir, contando só se a
+/// última também promete (senão 0). As mensagens da pessoa e os avisos no meio não quebram a
+/// conta.
 pub fn promessas_seguidas(mensagens: &[Mensagem]) -> u32 {
     let inicio = depois_da_ultima_ferramenta(mensagens);
     let respostas: Vec<String> = mensagens[inicio..].iter().filter_map(so_texto).collect();
-    let Some((ultima, anteriores)) = respostas.split_last() else {
-        return 0;
-    };
-    if !promessa(ultima) {
+    if !respostas.last().is_some_and(|r| promessa(r)) {
         return 0;
     }
-    let parecidas = anteriores
-        .iter()
-        .filter(|r| promessa(r) && parecidas(r, ultima))
-        .count();
-    1 + parecidas as u32
+    respostas.iter().filter(|r| promessa(r)).count() as u32
 }
 
 /// O que o laço faz com uma resposta final que só promete.
@@ -447,6 +428,7 @@ mod testes {
         assert!(!promessa("Verdade, terminei."));
         assert!(!promessa("Vou verdadeiramente feliz."));
         assert!(!promessa("Rodei os testes: 12 passaram."));
+        assert!(!promessa("Se quiser, vou criar o arquivo. Pode ser?"));
     }
 
     #[test]
@@ -459,7 +441,7 @@ mod testes {
     }
 
     #[test]
-    fn conta_promessas_parecidas_desde_a_ultima_ferramenta() {
+    fn conta_promessas_desde_a_ultima_ferramenta() {
         let tres = vec![
             resposta(P1),
             Mensagem::usuario("faça"),
@@ -470,11 +452,11 @@ mod testes {
         let [chamada, resultado] = uso_de_ferramenta();
         let depois = vec![resposta(P1), resposta(P2), chamada, resultado, resposta(P3)];
         assert_eq!(promessas_seguidas(&depois), 1);
-        let diferente = vec![
+        let diferentes = vec![
             resposta("Let me open the browser and search."),
             resposta(P1),
         ];
-        assert_eq!(promessas_seguidas(&diferente), 1);
+        assert_eq!(promessas_seguidas(&diferentes), 2);
         assert_eq!(promessas_seguidas(&[resposta(P1), resposta("Pronto.")]), 0);
     }
 

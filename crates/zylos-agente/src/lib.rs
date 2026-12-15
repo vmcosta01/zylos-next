@@ -2840,10 +2840,15 @@ impl Agente {
                 // F61.2: resposta que só promete agir ("vou rodar os testes") não encerra.
                 if !recusa && self.ferramentas.nomes().next().is_some() {
                     let acao = e.promessas.decidir(&e.mensagens);
+                    let retiradas = if acao == reforcos::AcaoPromessa::Recuperar {
+                        reforcos::refazer_visao(&mut e.mensagens)
+                    } else {
+                        0
+                    };
                     if acao != reforcos::AcaoPromessa::Seguir {
                         let i = e.novo_passo(
                             TipoPasso::Verificacao,
-                            json!({"promessa_sem_acao": format!("{acao:?}")}),
+                            json!({"promessa_sem_acao": format!("{acao:?}"), "retiradas": retiradas}),
                         );
                         e.fechar_passo(i);
                     }
@@ -2855,7 +2860,6 @@ impl Agente {
                             continue;
                         }
                         reforcos::AcaoPromessa::Recuperar => {
-                            reforcos::refazer_visao(&mut e.mensagens);
                             e.mensagens
                                 .push(Mensagem::usuario(reforcos::nota_visao_refeita()));
                             continue;
