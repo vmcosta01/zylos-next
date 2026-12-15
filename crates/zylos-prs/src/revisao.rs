@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::achados::{self, Achado, Leitura};
-use crate::estado::Estado;
+use crate::estado::{AchadoResolvido, Estado};
 use crate::modelo::ArquivoMudado;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -306,6 +306,7 @@ fn sem_licoes(estado: &Estado, p: &Parecer) -> Parecer {
 fn atualizar_abertos(
     estado: &mut Estado,
     numero: u64,
+    sha: &str,
     autor: &Parecer,
     auditor: &Parecer,
 ) -> (Vec<Achado>, usize) {
@@ -318,21 +319,83 @@ fn atualizar_abertos(
     );
     let ids: std::collections::BTreeSet<String> = juntos.iter().map(achados::id).collect();
     let abertos = estado.achados_abertos.entry(numero).or_default();
+    let resolvidos = estado.achados_resolvidos.entry(numero).or_default();
     for id in autor.resolvidos.iter().chain(&auditor.resolvidos) {
-        if !ids.contains(id) {
-            abertos.remove(id);
+        if ids.contains(id) {
+            continue;
+        }
+        if let Some(achado) = abertos.remove(id) {
+            let sha = sha.to_string();
+            resolvidos.insert(id.clone(), AchadoResolvido { achado, sha });
         }
     }
     for a in juntos
         .iter()
         .filter(|a| achados::impede(std::slice::from_ref(*a)))
     {
-        abertos.insert(achados::id(a), a.clone());
+        let id = achados::id(a);
+        resolvidos.remove(&id);
+        abertos.insert(id, a.clone());
     }
     if abertos.is_empty() {
         estado.achados_abertos.remove(&numero);
     }
+    if resolvidos.is_empty() {
+        estado.achados_resolvidos.remove(&numero);
+    }
     (juntos, filtrados)
+}
+
+/// F58.3: mexer na superfície depois de um achado resolvido reabre o achado (a correção pode
+/// ter sido desfeita por uma regra ou configuração). `mudados_desde(sha)` lista os arquivos
+/// mudados do sha da resolução até `sha_atual`; sem a lista, reabre por segurança. Sem
+/// superfície no meio, o achado segue resolvido a partir do sha atual. Devolve os motivos.
+pub fn reabrir_por_superficie(
+    estado: &mut Estado,
+    numero: u64,
+    sha_atual: &str,
+    mudados_desde: &dyn Fn(&str) -> Option<Vec<String>>,
+) -> Vec<String> {
+    let Some(resolvidos) = estado.achados_resolvidos.remove(&numero) else {
+        return Vec::new();
+    };
+    use std::collections::BTreeMap;
+    let mut ja_vistos: BTreeMap<String, Option<Vec<String>>> = BTreeMap::new();
+    let mut motivos = Vec::new();
+    let mut ficam = BTreeMap::new();
+    for (id, mut r) in resolvidos {
+        if r.sha == sha_atual {
+            ficam.insert(id, r);
+            continue;
+        }
+        let mudados = ja_vistos
+            .entry(r.sha.clone())
+            .or_insert_with(|| mudados_desde(&r.sha));
+        let motivo = match mudados {
+            None => "não deu para conferir o que mudou depois da resolução".to_string(),
+            Some(lista) => match lista.iter().find(|c| crate::olhar::e_superficie(c)) {
+                Some(c) => format!("`{c}` é superfície e mudou depois da resolução"),
+                None => {
+                    r.sha = sha_atual.to_string();
+                    ficam.insert(id, r);
+                    continue;
+                }
+            },
+        };
+        motivos.push(format!(
+            "achado reaberto ({motivo}): {}",
+            achados::resumo(&r.achado)
+        ));
+        estado
+            .achados_abertos
+            .entry(numero)
+            .or_default()
+            .insert(id, r.achado);
+    }
+    if !ficam.is_empty() {
+        estado.achados_resolvidos.insert(numero, ficam);
+    }
+    motivos
 }
 
 fn pulado(papel: Papel, modelo: String, motivo: MotivoPulo) -> Parecer {
@@ -411,8 +474,13 @@ pub async fn revisar(
         }
     };
 
-    let (achados, filtrados_por_licao) =
-        atualizar_abertos(estado, pedido.numero, &autor_parecer, &auditor_parecer);
+    let (achados, filtrados_por_licao) = atualizar_abertos(
+        estado,
+        pedido.numero,
+        &pedido.sha,
+        &autor_parecer,
+        &auditor_parecer,
+    );
     let mut registro = RegistroRevisao {
         numero: pedido.numero,
         sha: pedido.sha.clone(),
@@ -821,6 +889,54 @@ mod testes {
 
     const LIMPA: &str = r#"{"achados":[]}"#;
     const COM_BLOQUEADOR: &str = r#"{"achados":[{"gravidade":"bloqueador","arquivo":"src/lib.rs","linha":3,"evidencia":"x.unwrap()","texto":"unwrap em dado de rede"}]}"#;
+
+    /// Estado com um achado do PR 7 resolvido no commit `sha`; devolve o id.
+    fn com_resolvido(estado: &mut Estado, sha: &str) -> String {
+        let Leitura::Revisado { achados, .. } = leitura(COM_BLOQUEADOR) else {
+            panic!("leitura");
+        };
+        let achado = achados.into_iter().next().unwrap();
+        let id = achados::id(&achado);
+        let sha = sha.to_string();
+        estado
+            .achados_resolvidos
+            .entry(7)
+            .or_default()
+            .insert(id.clone(), AchadoResolvido { achado, sha });
+        id
+    }
+
+    #[test]
+    fn mexer_na_superficie_reabre_o_achado_resolvido() {
+        let mut estado = estado_vazio();
+        let id = com_resolvido(&mut estado, "a");
+        // Push que só mexe em código: segue resolvido, agora a partir de "b".
+        let so_codigo = |_: &str| Some(vec!["src/x.rs".to_string()]);
+        assert!(reabrir_por_superficie(&mut estado, 7, "b", &so_codigo).is_empty());
+        assert!(!estado.achados_abertos.contains_key(&7));
+        assert_eq!(estado.achados_resolvidos[&7][&id].sha, "b");
+        // Push que muda uma regra: volta a ficar aberto.
+        let superficie = |de: &str| {
+            assert_eq!(de, "b");
+            Some(vec!["src/x.rs".to_string(), "AGENTS.md".to_string()])
+        };
+        let motivos = reabrir_por_superficie(&mut estado, 7, "c", &superficie);
+        assert_eq!(motivos.len(), 1);
+        assert!(motivos[0].contains("AGENTS.md"), "{motivos:?}");
+        assert!(estado.achados_abertos[&7].contains_key(&id));
+        assert!(!estado.achados_resolvidos.contains_key(&7));
+    }
+
+    #[test]
+    fn sem_saber_o_que_mudou_reabre_por_seguranca() {
+        let mut estado = estado_vazio();
+        let id = com_resolvido(&mut estado, "a");
+        // Mesmo head: nada a conferir.
+        assert!(reabrir_por_superficie(&mut estado, 7, "a", &|_| None).is_empty());
+        let motivos = reabrir_por_superficie(&mut estado, 7, "c", &|_| None);
+        assert!(motivos[0].contains("não deu para conferir"), "{motivos:?}");
+        assert!(estado.achados_abertos[&7].contains_key(&id));
+    }
 
     #[tokio::test]
     async fn achado_aberto_so_fecha_quando_o_revisor_diz_que_resolveu() {

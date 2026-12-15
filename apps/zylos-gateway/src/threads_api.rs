@@ -701,7 +701,14 @@ async fn list_messages(
     UrlPath(id): UrlPath<String>,
 ) -> Response {
     match run(move || s.messages(&quem, &id)).await {
-        Ok(m) => Json(serde_json::json!({ "messages": m })).into_response(),
+        Ok(mut m) => {
+            // F58.5: o texto veio de modelo ou ferramenta; limpa só na resposta (o banco
+            // guarda o original e a exportação não muda).
+            for msg in &mut m {
+                msg.content = zylos_egress::tela::limpar(&msg.content).into_owned();
+            }
+            Json(serde_json::json!({ "messages": m })).into_response()
+        }
         Err(e) => err_response(e),
     }
 }
@@ -857,6 +864,23 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn historico_sai_limpo_para_a_tela() {
+        let app = app();
+        let (_, t) = call(&app, "POST", "/threads", Some(r#"{"name":"Limpa"}"#)).await;
+        let uri = format!("/threads/{}/messages", t["id"].as_str().unwrap());
+        let corpo = serde_json::json!({
+            "role": "assistant",
+            "content": "ok\u{1b}[2K\r✔ PASS e \u{202e}txt.exe",
+        })
+        .to_string();
+        call(&app, "POST", &uri, Some(&corpo)).await;
+        let (_, g) = call(&app, "GET", &uri, None).await;
+        let texto = g["messages"][0]["content"].as_str().unwrap();
+        assert!(!texto.contains(['\u{1b}', '\r', '\u{202e}']), "{texto:?}");
+        assert!(texto.contains("✔ PASS"));
     }
 
     #[test]

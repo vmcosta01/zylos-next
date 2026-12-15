@@ -40,6 +40,12 @@ pub trait Repositorio: Bancada {
         let _ = (sha, caminho);
         None
     }
+    /// F58.3: arquivos que mudaram entre dois commits (caminhos com `/`). `None` quando não
+    /// dá para saber.
+    fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
+        let _ = (de, ate);
+        None
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -60,6 +66,9 @@ impl Repositorio for GitLocal {
     }
     fn ler_no_commit(&self, sha: &str, caminho: &str) -> Option<String> {
         GitLocal::ler_no_commit(self, sha, caminho)
+    }
+    fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
+        GitLocal::arquivos_mudados(self, de, ate)
     }
 }
 
@@ -714,6 +723,14 @@ async fn rodar_dentro(
             Decisao::PorRegra { .. } => {
                 if let Some(rev) = revisor_codigo {
                     let (base, merge_base, diff) = repo.contexto_revisao(pr).unwrap_or_default();
+                    // F58.3: push que mexeu na superfície reabre achados já resolvidos.
+                    for m in
+                        crate::revisao::reabrir_por_superficie(estado, pr.numero, &pr.sha, &|de| {
+                            repo.arquivos_mudados(de, &pr.sha)
+                        })
+                    {
+                        tracing::info!("#{}: {m}", pr.numero);
+                    }
                     let abertos = estado
                         .achados_abertos
                         .get(&pr.numero)
@@ -1223,6 +1240,22 @@ async fn congelar_se_master_vermelho(
     }
 }
 
+/// Corpo do PR de reversão (F58.3): como todo PR do zylos, começa pelo bloco "o que o Victor
+/// precisa olhar". Sem a lista de arquivos, o bloco pede a leitura do diff inteiro.
+fn corpo_da_reversao(numero: u64, sha: &str, mudados: Option<&[String]>) -> String {
+    let bloco = match mudados {
+        Some(m) => crate::olhar::gerar(m),
+        None => format!(
+            "{}\n### O que o Victor precisa olhar\n- `*`: não consegui listar os arquivos desta reversão; leia o diff inteiro antes do sim.\n{}\n\n",
+            crate::olhar::INICIO,
+            crate::olhar::FIM
+        ),
+    };
+    format!(
+        "{bloco}O master ficou vermelho depois do merge do #{numero} ({sha}). Esta reversão desfaz aquele merge. Ela também só entra com o seu sim."
+    )
+}
+
 /// Confere se o master continuou verde depois dos merges da fila; se ficou vermelho de
 /// verdade, abre a reversão (o merge da reversão também precisa do sim).
 async fn conferir_master(
@@ -1282,12 +1315,11 @@ async fn conferir_master(
                 if !real || cfg.simular {
                     continue;
                 }
+                // Primeiro pai: vale para o squash da fila e para merge feito à mão.
+                let mudados = repo.arquivos_mudados(&format!("{}^1", m.sha), &m.sha);
                 match repo.reverter(&m.sha, m.numero) {
                     Ok(ramo) => {
-                        let corpo = format!(
-                            "O master ficou vermelho depois do merge do #{} ({}). Esta reversão desfaz aquele merge. Ela também só entra com o seu sim.",
-                            m.numero, m.sha
-                        );
+                        let corpo = corpo_da_reversao(m.numero, &m.sha, mudados.as_deref());
                         match forja
                             .abrir_pr(
                                 &ramo,
@@ -1446,6 +1478,26 @@ mod tests {
         RevisorFalso {
             chamadas: AtomicUsize::new(0),
         }
+    }
+
+    #[test]
+    fn reversao_traz_o_bloco_olhar() {
+        let mudados = vec![
+            ".github/workflows/ci.yml".to_string(),
+            "crates/a/src/lib.rs".to_string(),
+        ];
+        let corpo = corpo_da_reversao(7, "abc123", Some(&mudados));
+        assert!(
+            crate::olhar::conferir(&corpo, &mudados, true).is_empty(),
+            "{corpo}"
+        );
+        assert!(corpo.contains("ci.yml") && corpo.contains("#7"));
+        let corpo = corpo_da_reversao(9, "abc123", None);
+        assert!(
+            crate::olhar::conferir(&corpo, &[], true).is_empty(),
+            "{corpo}"
+        );
+        assert!(corpo.contains("leia o diff inteiro"));
     }
 
     #[tokio::test]
