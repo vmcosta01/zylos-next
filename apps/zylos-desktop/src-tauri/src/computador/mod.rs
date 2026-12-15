@@ -92,6 +92,7 @@ pub trait Avisos: Send + Sync {
 struct Sessao {
     passos: u32,
     parada: bool,
+    inicio: Instant,
     ultima: Instant,
     /// Última janela que o agente focou nesta execução; se o foco sair dela (uma
     /// notificação, a barra), ela volta antes de digitar.
@@ -217,12 +218,13 @@ impl Controle {
         }
     }
 
-    /// Começa (ou continua) a sessão da execução; recusa se a pessoa parou.
-    fn tocar_sessao(&self, execucao: &str) -> Result<u32, Recusa> {
+    /// Começa (ou continua) a sessão da execução; recusa se a pessoa parou ou o prazo venceu.
+    fn tocar_sessao(&self, execucao: &str, prazo_min: u32) -> Result<u32, Recusa> {
         let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
         let x = s.entry(execucao.to_string()).or_insert(Sessao {
             passos: 0,
             parada: false,
+            inicio: Instant::now(),
             ultima: Instant::now(),
             alvo: None,
         });
@@ -231,9 +233,26 @@ impl Controle {
                 "a pessoa parou o controle do computador (Esc) nesta execução",
             ));
         }
+        if prazo_min > 0 && x.inicio.elapsed() >= Duration::from_secs(u64::from(prazo_min) * 60) {
+            // Sem marcar `parada`: a mensagem continua dizendo que venceu, não que foi o Esc.
+            return Err(Recusa::negada(format!(
+                "a liberação do controle do computador para esta execução venceu ({prazo_min} min); peça à pessoa para liberar de novo"
+            )));
+        }
         x.passos += 1;
         x.ultima = Instant::now();
         Ok(x.passos)
+    }
+
+    /// Recusa mexer no mouse ou teclado enquanto a pessoa segura um modificador: a tecla
+    /// dela somaria com a do agente (Ctrl + clique, Shift + texto).
+    fn sem_pessoa_no_teclado(&self) -> Result<(), Recusa> {
+        if self.maquina.modificador_apertado() {
+            return Err(Recusa::negada(
+                "a pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema; espere e tente de novo",
+            ));
+        }
+        Ok(())
     }
 
     fn janela_em_foco(&self, js: &[Janela]) -> Result<Janela, Recusa> {
@@ -321,7 +340,7 @@ impl Controle {
                 p.bot
             )));
         }
-        let passo = self.tocar_sessao(&p.execucao)?;
+        let passo = self.tocar_sessao(&p.execucao, regras.prazo_min)?;
         self.trocar_barra(true);
         let eu = self.clone();
         tauri::async_runtime::spawn_blocking(move || eu.agir(&regras, &p, passo))
@@ -408,6 +427,7 @@ impl Controle {
                 }))
             }
             "clicar" => {
+                self.sem_pessoa_no_teclado()?;
                 let x = a["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
                 let y = a["y"].as_u64().ok_or_else(|| Recusa::invalida("falta y"))? as u32;
                 let (largura, origem) = m.geometria().map_err(Recusa::falhou)?;
@@ -435,6 +455,7 @@ impl Controle {
                 )
             }
             "digitar" => {
+                self.sem_pessoa_no_teclado()?;
                 let texto = a["texto"]
                     .as_str()
                     .ok_or_else(|| Recusa::invalida("falta o texto"))?;
@@ -455,6 +476,7 @@ impl Controle {
                 )
             }
             "tecla" => {
+                self.sem_pessoa_no_teclado()?;
                 let tecla = a["tecla"]
                     .as_str()
                     .ok_or_else(|| Recusa::invalida("falta a tecla"))?;
@@ -721,6 +743,7 @@ mod tests {
         foco_em: Mutex<u32>,
         senha: bool,
         feitos: Mutex<Vec<String>>,
+        modificador: std::sync::atomic::AtomicBool,
     }
 
     impl Maquina for Falsa {
@@ -790,6 +813,9 @@ mod tests {
         }
         fn campo_senha_em_foco(&self) -> bool {
             self.senha
+        }
+        fn modificador_apertado(&self) -> bool {
+            self.modificador.load(Ordering::SeqCst)
         }
     }
 
@@ -1020,6 +1046,49 @@ mod tests {
         c.sessoes.lock().unwrap().get_mut("exec-1").unwrap().ultima = Instant::now() - OCIOSO;
         c.varrer();
         assert_eq!(av.escondeu.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn modificador_da_pessoa_bloqueia_mouse_e_teclado() {
+        let (c, m, _, _d) = montar(false, true);
+        m.modificador.store(true, Ordering::SeqCst);
+        for (acao, args) in [
+            ("clicar", json!({"x": 100, "y": 100})),
+            ("digitar", json!({"texto": "oi"})),
+            ("tecla", json!({"tecla": "enter"})),
+        ] {
+            let e = c
+                .atender(Some(&aut(&c)), pedido(acao, args))
+                .await
+                .unwrap_err();
+            assert!(e.negada && e.erro.contains("segurando"), "{acao}: {e:?}");
+        }
+        assert!(m.feitos.lock().unwrap().is_empty());
+        m.modificador.store(false, Ordering::SeqCst);
+        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "oi"})))
+            .await
+            .unwrap();
+        assert_eq!(m.feitos.lock().unwrap()[0], "digitar oi");
+    }
+
+    #[tokio::test]
+    async fn liberacao_vence_no_prazo() {
+        let (c, _, _, _d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("listar_janelas", json!({})))
+            .await
+            .unwrap();
+        c.sessoes.lock().unwrap().get_mut("exec-1").unwrap().inicio =
+            Instant::now() - Duration::from_secs(31 * 60);
+        let e = c
+            .atender(Some(&aut(&c)), pedido("listar_janelas", json!({})))
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("venceu"), "{e:?}");
+        let e = c
+            .atender(Some(&aut(&c)), pedido("listar_janelas", json!({})))
+            .await
+            .unwrap_err();
+        assert!(e.negada, "{e:?}");
     }
 
     #[test]
