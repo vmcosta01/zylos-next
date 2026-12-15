@@ -17182,6 +17182,7 @@ dependencies = [
  "zylos-regressao",
  "zylos-repo-armadilha",
  "zylos-sandbox",
+ "zylos-skills",
 ]
 
 [[package]]
@@ -17981,6 +17982,7 @@ name = "zylos-prs"
 version = "1.0.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "proc-macro2",
  "reqwest 0.12.28",
  "serde",

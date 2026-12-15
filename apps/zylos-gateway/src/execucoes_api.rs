@@ -1463,6 +1463,7 @@ pub(crate) fn escolha_do_pedido(
         raciocinio,
         rapido,
         temporaria: false,
+        conselheiro: None,
     })
 }
 
@@ -2124,7 +2125,8 @@ async fn montar(
         agente = agente.com_ajudantes(ajudantes);
     }
     // F37.9: `[modelos] conselheiro`, um modelo mais forte consultado quando o agente trava.
-    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre) {
+    if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre, escolha.conselheiro.as_deref(), tenant)
+    {
         agente = agente.com_conselheiro(Arc::new(c));
     }
     // F32.3: o "terminei" só vale com evidência. Heurístico sempre; com `[modelos] juiz`, um
@@ -2796,9 +2798,21 @@ fn conselheiro_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
     cofre: &crate::cofre_tenant::Valores,
+    escolhido: Option<&str>,
+    tenant: &str,
 ) -> Option<zylos_agente::conselheiro::Conselheiro> {
     let modelos = &pronto.bot.agente.modelos;
-    let alvo = modelos.conselheiro.as_deref()?.trim();
+    // `/conselheiro <modelo>` (F47.10): outro tenant só usa os modelos que o bot deixa escolher.
+    let escolhido = escolhido.map(str::trim).filter(|a| {
+        let ok = crate::identidade::eh_tenant_da_instalacao(tenant)
+            || modelo_permitido(pronto, a)
+            || modelos.conselheiro.as_deref().map(str::trim) == Some(*a);
+        if !ok {
+            tracing::warn!(bot = %pronto.bot.nome, alvo = %a, "conselheiro do /conselheiro não permitido para o tenant; uso o do bot");
+        }
+        ok
+    });
+    let alvo = escolhido.or(modelos.conselheiro.as_deref())?.trim();
     if alvo.is_empty() {
         return None;
     }
@@ -3832,7 +3846,7 @@ async fn post_executar(
             )
         }
     };
-    let escolha = match escolha_do_pedido(
+    let mut escolha = match escolha_do_pedido(
         pedido.modelo.as_deref(),
         pedido.raciocinio.as_deref(),
         pedido.rapido,
@@ -3893,6 +3907,35 @@ async fn post_executar(
     // roteiro de um não vira o outro.
     let tarefa = crate::simplificacao::expandir(tarefa);
     let tarefa = crate::podar_testes::expandir(crate::desembaracar::expandir(tarefa));
+    // F47.10: `/enviar` e `/vigiar` viram roteiros da fila de PRs; `/conselheiro <modelo>`
+    // troca o conselheiro só nesta execução.
+    let tarefa = crate::atalhos_pr::expandir(tarefa);
+    let tarefa = match crate::atalhos_pr::conselheiro(&tarefa) {
+        None => tarefa,
+        Some(Ok((modelo, resto))) => {
+            if !alvo_de_modelo_valido(&modelo) {
+                return problema_simples(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "modelo-invalido",
+                    "Modelo inválido",
+                    format!(
+                        "\"{}\" não é um nome de modelo",
+                        modelo.chars().take(60).collect::<String>()
+                    ),
+                );
+            }
+            escolha.conselheiro = Some(modelo);
+            resto
+        }
+        Some(Err(motivo)) => {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "conselheiro-invalido",
+                "Comando /conselheiro incompleto",
+                motivo,
+            )
+        }
+    };
     let tarefa = interruptores.tarefa(crate::revisao::expandir(tarefa));
     let mut tarefa = match crate::interruptores::com_estilo(tarefa, pedido.estilo.as_deref()) {
         Ok(t) => t,

@@ -1041,16 +1041,16 @@ Aprovada pelo Victor em 2026-12-10 (4 itens; 47.5 a 47.11 acrescentados no mesmo
 
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
-| 47.1 | Entrevista de tarefa vira skill: `zylos entrevistar` e ferramenta do coordenado… | ⬜ | — | — | — |
+| 47.1 | Entrevista de tarefa vira skill: `zylos entrevistar` e ferramenta do coordenado… | 🟡 | branch claude/project-thread-t1thr7 | `crates/zylos-skills/src/entrevista.rs` (8 perguntas → 7 seções que passam no lint da 44.9), ferramenta `skills.da_entrevista` em `crates/zylos-ferramentas/src/skills.rs` (grava só rascunho; publicar pede aprovação) e `zylos entrevistar` em `apps/zylos-cli/src/entrevistar.rs`; testes `cargo test -p zylos-skills --lib entrevista`, `cargo test -p zylos-ferramentas --lib entrevista_vira_so_rascunho`. Falta: entrevista guiada pelo coordenador do `zylos-empresa`. aceite: rodar uma entrevista de verdade no chat com modelo real e publicar a skill | — |
 | 47.2 | Mapa do que automatizar: rubrica de 4 perguntas (repete? tem regra? é digital? … | ⬜ | — | — | — |
 | 47.3 | Divisor de lote sem conflito: antes de rodar N tarefas em paralelo (projeto F31… | ⬜ | — | — | — |
 | 47.4 | Carta de despedida do modelo: ao trocar o modelo padrão de um projeto (ou quand… | ⬜ | — | — | — |
-| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | ⬜ | — | — | — |
+| 47.5 | Ler mais formatos em Rust no `zylos-rag/src/formatos.rs`: XLSX e CSV (calamine)… | 🟡 | branch claude/project-thread-t1thr7 | `crates/zylos-rag/src/formatos.rs`: CSV/TSV (aspas, `;` ou `,`), XLSX e PPTX lidos do ZIP/XML sem dependência nova (abas, strings compartilhadas, colunas puladas; slides na ordem), PDF sem texto vai ao OCR (`pdftoppm` + `tesseract`) e sai marcado `[texto via OCR]`; testes `cargo test -p zylos-rag --lib --no-default-features formatos` (OCR com programas de mentira). aceite: indexar uma planilha, uma apresentação e um PDF escaneado reais no PC com tesseract instalado | — |
 | 47.6 | MCP: usar as skills que um servidor MCP oferece (`servidor:skill`, com cache) e… | ⬜ | — | — | — |
 | 47.7 | "Meu mês" no cockpit e `zylos resumo --meses N` (1, 3, 6, 12): dia e hora de pi… | ⬜ | — | — | — |
 | 47.8 | Perguntar aos dados: ferramenta `dados.perguntar` sobre SQLite, Postgres e CSV … | ⬜ | — | — | — |
 | 47.9 | Artefato instalável como app: janela própria pelo Tauri, ícone, notificações, p… | ⬜ | — | — | — |
-| 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, pad… | ⬜ | — | — | — |
+| 47.10 | Comandos curtos `/enviar` (PR até o merge, com prazo de vigia configurável, pad… | 🟡 | branch claude/project-thread-t1thr7 | `apps/zylos-gateway/src/atalhos_pr.rs` (`/enviar [dias]`, `/vigiar N [dias]` viram roteiros que chamam `zylos prs enviar\|vigiar --dias`; `/conselheiro <modelo>` troca o conselheiro só na execução, outro tenant só com modelo liberado), vigia com prazo em `crates/zylos-prs/src/estado.rs` (`podar_vigias` tira o vigia e o sim do /enviar no fim do prazo), paleta em `apps/zylos-cockpit/src/components/comandos_contexto.rs`; testes `cargo test -p zylos-gateway --lib atalhos_pr`, `cargo test -p zylos-prs --lib estado`. aceite: /enviar de verdade num PR de teste até o merge pela fila | — |
 | 47.11 | Planilha própria completa (crate novo `zylos-planilha`, motor IronCalc em Rust,… | ⬜ | — | — | — |
 
 ### F48 — Ideias do CodeRabbit para a revisão de PRs do zylos

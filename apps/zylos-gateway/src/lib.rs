@@ -11,6 +11,7 @@ pub mod api_auth;
 pub mod apis_api;
 pub mod approvals_api;
 pub mod assimilador_api;
+pub mod atalhos_pr;
 pub mod auditoria;
 pub mod auth_api;
 pub mod avaliacao_api;

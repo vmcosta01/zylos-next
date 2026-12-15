@@ -833,6 +833,8 @@ fn escrever_rascunho(
 #[derive(Clone, Copy)]
 enum AcaoRascunho {
     Propor,
+    /// F47.1: as 8 respostas da entrevista viram o rascunho.
+    DaEntrevista,
     Melhorar,
     Publicar,
 }
@@ -856,6 +858,7 @@ impl Ferramenta for FerramentaRascunho {
         let acao = self.acao;
         tokio::task::spawn_blocking(move || match acao {
             AcaoRascunho::Propor => executar_propor(&raizes, &ctx_clone, &a_clone),
+            AcaoRascunho::DaEntrevista => executar_da_entrevista(&raizes, &ctx_clone, &a_clone),
             AcaoRascunho::Melhorar => executar_melhorar(&raizes, &ctx_clone, &a_clone),
             AcaoRascunho::Publicar => executar_publicar(&raizes, &ctx_clone, &a_clone),
         })
@@ -886,6 +889,33 @@ fn executar_propor(raizes: &[PathBuf], ctx: &Contexto, a: &Value) -> Result<Said
     Ok(Saida::texto(format!(
         "Rascunho '{}' criado em {}. Chame skills.publicar para enviar à aprovação humana.{avisos}",
         nome,
+        pasta.display()
+    )))
+}
+
+/// F47.1: monta o SKILL.md de 7 seções com as 8 respostas (na ordem de
+/// `zylos_skills::entrevista::PERGUNTAS`) e grava como rascunho, igual ao `skills.propor`.
+fn executar_da_entrevista(
+    raizes: &[PathBuf],
+    ctx: &Contexto,
+    a: &Value,
+) -> Result<Saida, ErroFerramenta> {
+    let nome = a["nome"].as_str().unwrap_or_default();
+    let descricao = a["descricao"].as_str().unwrap_or_default();
+    let respostas: Vec<String> = a["respostas"]
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .map(|r| r.as_str().unwrap_or_default().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let markdown = zylos_skills::entrevista::montar(&respostas)
+        .map_err(ErroFerramenta::ArgumentosInvalidos)?;
+    let (pasta, avisos) = escrever_rascunho(raizes, ctx, nome, descricao, &markdown, &[], None)?;
+    Ok(Saida::texto(format!(
+        "Rascunho '{nome}' (entrevista) criado em {}. Mostre o texto à pessoa; só vira skill \
+         com skills.publicar e a aprovação dela.{avisos}",
         pasta.display()
     )))
 }
@@ -1067,7 +1097,36 @@ fn ferramentas_rascunho(raizes: Vec<PathBuf>) -> Vec<Arc<dyn Ferramenta>> {
         "required": ["nome"],
         "additionalProperties": false
     });
+    let perguntas: Vec<String> = zylos_skills::entrevista::PERGUNTAS
+        .iter()
+        .enumerate()
+        .map(|(i, (_, p))| format!("{}. {p}", i + 1))
+        .collect();
+    let esquema_entrevista = json!({
+        "type": "object",
+        "properties": {
+            "nome": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$"},
+            "descricao": {"type": "string", "minLength": 1, "maxLength": 500},
+            "respostas": {
+                "type": "array", "minItems": 8, "maxItems": 8,
+                "items": {"type": "string", "minLength": 1, "maxLength": 4000},
+                "description": format!("As respostas da pessoa, na ordem das perguntas: {}", perguntas.join(" "))
+            }
+        },
+        "required": ["nome", "descricao", "respostas"],
+        "additionalProperties": false
+    });
     vec![
+        Arc::new(FerramentaRascunho {
+            perfil: Perfil::novo(
+                "skills.da_entrevista",
+                "Transforma uma tarefa explicada pela pessoa num RASCUNHO de skill (F47.1). Faça as 8 perguntas da descrição de `respostas`, UMA POR VEZ, esperando cada resposta, e depois chame esta ferramenta com as respostas dela, sem inventar. O rascunho só vira skill com skills.publicar e aprovação humana.",
+                esquema_entrevista,
+                Efeito::EscritaLocal,
+            ),
+            raizes: raizes.clone(),
+            acao: AcaoRascunho::DaEntrevista,
+        }),
         Arc::new(FerramentaRascunho {
             perfil: Perfil::novo(
                 "skills.propor",
@@ -1307,6 +1366,47 @@ mod tests {
             .join("t1")
             .join("nova-skill/SKILL.md")
             .exists());
+    }
+
+    /// F47.1: respostas roteirizadas viram um rascunho de 7 seções que passa no lint e não
+    /// aparece em skills.listar antes do aceite.
+    #[tokio::test]
+    async fn entrevista_vira_so_rascunho() {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path().join("skills");
+        std::fs::create_dir_all(&r).unwrap();
+        let fs = ferramentas(vec![r.clone()]);
+        let ctx = ctx_com("t1", "u1");
+        let f = |nome: &str| fs.iter().find(|f| f.perfil().nome == nome).unwrap();
+        let respostas: Vec<String> = (1..=8).map(|i| format!("resposta {i}")).collect();
+        let s = f("skills.da_entrevista")
+            .executar(
+                json!({"nome": "fechar-semana", "descricao": "Fechamento da semana", "respostas": respostas}),
+                &ctx,
+            )
+            .await
+            .unwrap();
+        assert!(texto(&s).contains("Rascunho"), "{}", texto(&s));
+        let md = std::fs::read_to_string(r.join(PASTA_RASCUNHOS).join("t1/fechar-semana/SKILL.md"))
+            .unwrap();
+        for secao in zylos_skills::entrevista::SECOES {
+            assert!(md.contains(&format!("## {secao}")), "{md}");
+        }
+        assert!(zylos_skills::escrita::aprovada(&md), "{md}");
+        let s = f("skills.listar").executar(json!({}), &ctx).await.unwrap();
+        assert!(!texto(&s).contains("fechar-semana"));
+        // Resposta faltando: nada é gravado.
+        let mut poucas = respostas.clone();
+        poucas[2] = " ".into();
+        let erro = f("skills.da_entrevista")
+            .executar(
+                json!({"nome": "outra", "descricao": "x", "respostas": poucas}),
+                &ctx,
+            )
+            .await
+            .unwrap_err();
+        assert!(erro.to_string().contains("pergunta 3"), "{erro}");
+        assert!(!r.join(PASTA_RASCUNHOS).join("t1/outra").exists());
     }
 
     #[tokio::test]

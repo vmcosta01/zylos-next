@@ -24,6 +24,7 @@ mod avaliar;
 mod canais;
 mod contexto;
 mod doutor;
+mod entrevistar;
 mod evidencias;
 mod evolucao;
 mod execucao;
@@ -211,6 +212,17 @@ enum Commands {
     Spec {
         #[command(subcommand)]
         action: spec::SpecAcao,
+    },
+    /// Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
+    Entrevistar {
+        /// Nome da skill (minúsculas, números, - e _)
+        nome: String,
+        /// Uma linha dizendo quando usar a skill
+        #[arg(long, default_value = "Tarefa explicada numa entrevista")]
+        descricao: String,
+        /// Pasta onde o rascunho fica (fora do catálogo de skills)
+        #[arg(long, default_value = "skills-rascunho")]
+        pasta: std::path::PathBuf,
     },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
@@ -410,6 +422,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
+            | Commands::Entrevistar { .. }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -669,6 +682,11 @@ async fn principal() -> Result<()> {
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
+        Commands::Entrevistar {
+            nome,
+            descricao,
+            pasta,
+        } => entrevistar::rodar(&nome, &descricao, &pasta)?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }

@@ -88,6 +88,18 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/desembaracar [listar] [comentarios] [testes] [foco]",
         "desembaraça o código (ligações escondidas, desnecessárias, sobras e casos especiais) até não sobrar nada; testes antes e depois",
     ),
+    (
+        "/enviar [dias] [o quê]",
+        "commit, PR e fila de merge até o master; vigia o PR pelo prazo (padrão 7 dias)",
+    ),
+    (
+        "/vigiar número [dias]",
+        "só vigia um PR já aberto, sem dar o sim do merge (padrão 7 dias)",
+    ),
+    (
+        "/conselheiro modelo tarefa",
+        "faz a tarefa com esse modelo como conselheiro quando o bot travar",
+    ),
 ];
 
 /// Texto do `/ajuda`, com os comandos do usuário (nome e descrição) no fim.
