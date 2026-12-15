@@ -554,6 +554,9 @@ pub struct Execucao {
     /// F56.16: chamadas que deram erro de "id que não existe" nesta execução.
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub ids_inventados: u32,
+    /// F61.2: respostas que prometiam agir sem agir (detector "promete e não faz").
+    #[serde(default, skip_serializing_if = "crate::reforcos::Promessas::vazio")]
+    pub promessas: crate::reforcos::Promessas,
     /// F56.16: resultados de leitura já vistos, para parar a busca sem fato novo.
     #[serde(skip)]
     pub progresso: crate::reforcos::Progresso,

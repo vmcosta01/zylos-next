@@ -453,6 +453,7 @@ impl Execucao {
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
             ids_inventados: 0,
+            promessas: Default::default(),
             progresso: Default::default(),
             catalogo_memoria: 0,
             programa_ligado: false,
@@ -2836,6 +2837,42 @@ impl Agente {
                         continue;
                     }
                 }
+                // F61.2: resposta que só promete agir ("vou rodar os testes") não encerra.
+                if !recusa && self.ferramentas.nomes().next().is_some() {
+                    let acao = e.promessas.decidir(&e.mensagens);
+                    if acao != reforcos::AcaoPromessa::Seguir {
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"promessa_sem_acao": format!("{acao:?}")}),
+                        );
+                        e.fechar_passo(i);
+                    }
+                    match acao {
+                        reforcos::AcaoPromessa::Seguir => {}
+                        reforcos::AcaoPromessa::Avisar(n) => {
+                            e.mensagens
+                                .push(Mensagem::usuario(reforcos::aviso_promessa(n)));
+                            continue;
+                        }
+                        reforcos::AcaoPromessa::Recuperar => {
+                            reforcos::refazer_visao(&mut e.mensagens);
+                            e.mensagens
+                                .push(Mensagem::usuario(reforcos::nota_visao_refeita()));
+                            continue;
+                        }
+                        reforcos::AcaoPromessa::Parar => {
+                            e.resposta = Some(texto);
+                            e.erro = Some(
+                                "prometeu agir de novo sem usar ferramenta, mesmo depois de a \
+                                 conversa ser refeita"
+                                    .into(),
+                            );
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemProgresso)
+                                .await;
+                        }
+                    }
+                }
                 // F37.3: uma regra do dono pode mandar continuar antes do juiz.
                 if !recusa {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
@@ -3057,6 +3094,7 @@ impl Agente {
             }
             // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
             e.rejeicoes_objetivo = 0;
+            e.promessas.usou_ferramenta();
             e.continuacoes_gancho = 0;
             // F39.3: um corte depois de voltar a usar ferramentas é um corte novo.
             truncadas = 0;
