@@ -438,6 +438,40 @@ impl CerebroProvedor {
         })
     }
 
+    /// F61.7: com limite por minuto na ficha, espera a vez do provedor antes de mandar
+    /// (aviso "ritmo" no cartão de espera). Tokens estimados: ~4 caracteres por token da
+    /// entrada, mais a saída pedida.
+    async fn esperar_o_ritmo(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        max_tokens: Option<u32>,
+    ) {
+        let limites = self.provedor.limites();
+        if limites.vazio() {
+            return;
+        }
+        let caracteres = sistema.len()
+            + mensagens
+                .iter()
+                .map(|m| serde_json::to_string(m).map_or(0, |t| t.len()))
+                .sum::<usize>();
+        let tokens = u32::try_from(caracteres / 4)
+            .unwrap_or(u32::MAX)
+            .saturating_add(max_tokens.or(self.max_tokens).unwrap_or(0));
+        let espera = zylos_pensar::ritmo::global().reservar(
+            &self.provedor.nome,
+            limites,
+            tokens,
+            std::time::Instant::now(),
+        );
+        if !espera.is_zero() {
+            avisar_espera(espera, "ritmo");
+            tracing::info!(provedor = %self.provedor.nome, espera_s = espera.as_secs(), "esperando o ritmo do provedor");
+            tokio::time::sleep(espera).await;
+        }
+    }
+
     /// Uma chamada, com as repetições para erro passageiro.
     async fn chamar(
         &self,
@@ -457,6 +491,7 @@ impl CerebroProvedor {
         let mut rapido = self.rapido && cap.aceita_rapido(endereco, modelo);
         loop {
             let indice = self.escolher_chave()?;
+            self.esperar_o_ritmo(sistema, mensagens, max_tokens).await;
             let pedido = PedidoConversa {
                 provedor: &self.provedor,
                 modelo: &self.modelo,

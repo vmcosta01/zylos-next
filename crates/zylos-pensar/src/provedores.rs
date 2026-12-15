@@ -126,9 +126,24 @@ pub struct Provedor {
     /// dele (em vez do padrão de 100 mil).
     #[serde(default)]
     pub janela_contexto: Option<u32>,
+    /// Quantos pedidos por minuto o provedor aceita (F61.7). Dito, o zylos espera do lado de
+    /// cá em vez de levar 429.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pedidos_por_minuto: Option<u32>,
+    /// Quantos tokens (entrada + saída pedida) por minuto o provedor aceita (F61.7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tokens_por_minuto: Option<u32>,
 }
 
 impl Provedor {
+    /// Os limites por minuto da ficha (F61.7).
+    pub fn limites(&self) -> crate::ritmo::Limites {
+        crate::ritmo::Limites {
+            pedidos_por_minuto: self.pedidos_por_minuto,
+            tokens_por_minuto: self.tokens_por_minuto,
+        }
+    }
+
     /// Ficha mínima (para as de fábrica e os testes): sem chave, sem modelo padrão,
     /// capacidades a sondar.
     pub fn novo(nome: &str, lingua: Lingua, endereco: &str, nome_chave: Option<&str>) -> Self {
@@ -143,6 +158,8 @@ impl Provedor {
             suporta_visao: None,
             suporta_streaming: None,
             janela_contexto: None,
+            pedidos_por_minuto: None,
+            tokens_por_minuto: None,
         }
     }
 
