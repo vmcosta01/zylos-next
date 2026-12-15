@@ -85,3 +85,29 @@ por outro modelo (conversa nova), testes `cargo test -p zylos-evolucao` + clippy
   Option; `GitLocal::novo` não existe (struct literal); conversão do revisor para `&dyn Revisor`.
 - Testes: `cargo test -p zylos-cli --bin zylos-cli experimento` verde (`dono_repo`); clippy de
   zylos-cli e zylos-rag limpo.
+
+## Estouro de pilha do CLI (achado no teste real)
+- O `zylos-cli` de depuração passou a estourar a pilha do `main` até no `--version` depois do T6
+  (conferido: a base do ramo e o commit do T5 compilados à parte respondem `--version`; o do T6
+  não). Tirar a chamada do experimento do `match` não resolveu, então não é o futuro do laço:
+  o `main` já estava perto do 1 MiB padrão do Windows e o subcomando novo passou do limite.
+  Release não estoura.
+- Conserto: `apps/zylos-cli/build.rs` pede pilha de 8 MiB para o binário no Windows/MSVC (a
+  mesma do Linux). As opções do comando viraram uma struct `clap::Args` (`Opcoes`) e a chamada
+  ficou em `Box::pin` (menos código no `evolucao.rs`). Testes do zylos-cli (80) verdes; clippy
+  limpo; `--version` e `evolucao experimento --help` respondem no build de depuração.
+
+## Resumo
+Feito: T1–T6 (alvo e selo, medição com tempo fixo, blocos e git, laço com revisor e selo,
+propositor/revisor por bot GhostCLI, comando `zylos evolucao experimento` com `--pr`, exemplo do
+alvo 22.9, docs e trackrecord.d) e o teste com modelo real (1403 → 176 ms, 87,5%).
+Modelos: escrita gpt-6-astra (glm-5.3 quando o astra estava instável), simplificador gpt-6-astra
+ou MiMo-V2.6-Pro, revisão claude-opus-5-5 ou claude-fable-5.2 — sempre conversa nova.
+Falta / próximos passos:
+- 43.14/43.15 seguem 🟡 no trackrecord.d até o Victor rodar um alvo de verdade (ex.: o
+  exemplo do 22.9) e decidir; `--pr` não foi exercitado com GitHub de verdade (só a função que
+  lê dono/repo tem teste).
+- `zylos_pensar::perguntar` sem stream perde respostas longas (HTTP 502 aos ~110 s da GhostCLI):
+  3 de 5 tentativas do teste real. Sugestão: stream, ou repetir no 502 sem gastar a tentativa.
+- Procurar o `antes` tolerando espaços no fim de linha (1 tentativa recusada por isso).
+- O arquivo `.laco-noturno/` sai antes do PR (é a lista de tarefas e este registro).

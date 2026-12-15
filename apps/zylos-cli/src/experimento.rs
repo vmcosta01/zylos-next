@@ -14,19 +14,26 @@ use zylos_evolucao::experimento::laco::{
 };
 use zylos_prs::forja::{Forja, Github};
 
-/// Opções do comando `zylos evolucao experimento`.
+/// Opções do comando `zylos evolucao experimento` (vão direto para `rodar_experimento`).
+#[derive(clap::Args)]
 pub struct Opcoes {
-    /// Arquivo toml do alvo do experimento.
+    /// Arquivo toml do alvo do experimento
+    #[arg(long)]
     pub alvo: String,
-    /// Raiz do repositório onde o experimento roda.
+    /// Raiz do repositório
+    #[arg(long, default_value = ".")]
     pub raiz: String,
-    /// Pasta de saída (padrão: `<casa zylos>/evolucao/experimentos/<nome>/`).
+    /// Pasta de saída (padrão: <casa zylos>/evolucao/experimentos/<nome>/)
+    #[arg(long)]
     pub saida: Option<String>,
-    /// Nome do bot que propõe as mudanças.
+    /// Bot que propõe as mudanças
+    #[arg(long)]
     pub propositor: String,
-    /// Nome do bot revisor, de modelo diferente (opcional).
+    /// Bot que revisa, de modelo diferente do propositor
+    #[arg(long)]
     pub revisor: Option<String>,
-    /// Fazer push e abrir PR rascunho quando houver algo mantido.
+    /// Faz push do ramo e abre PR rascunho quando algo foi mantido
+    #[arg(long)]
     pub pr: bool,
 }
 

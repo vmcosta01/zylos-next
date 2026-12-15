@@ -8,8 +8,8 @@ Montagem (tudo numa pasta temporária fora do repositório):
   5 tentativas, limite de 120 s por medição.
 - Bots na GhostCLI: propositor `claude-opus-5-5`, revisor `z-ai/glm-5.3` (modelos diferentes,
   conferido pelo comando antes de começar). Sem `--pr`.
-- Binário: `zylos-cli` release (o de depuração estoura a pilha do `main` até no `--version`; ver
-  o registro).
+- Binário: `zylos-cli` release (na hora, o de depuração estourava a pilha do `main` até no
+  `--version`; corrigido depois com pilha de 8 MiB no Windows, ver o registro).
 
 | n | commit | nota (ms) | melhor | desfecho | descrição |
 |---|---|---|---|---|---|

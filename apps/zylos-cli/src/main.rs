@@ -404,7 +404,7 @@ fn precisa_gateway(c: &Commands) -> bool {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
                     | evolucao::EvolucaoAcao::Candidato { .. }
                     | evolucao::EvolucaoAcao::Revisao { .. }
-                    | evolucao::EvolucaoAcao::Experimento { .. }
+                    | evolucao::EvolucaoAcao::Experimento(_)
             }
     )
 }
