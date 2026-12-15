@@ -66,6 +66,7 @@ pub mod programador;
 pub mod repositorio;
 pub mod roteiro;
 pub mod skills;
+pub mod skills_lock;
 pub mod skills_varredura;
 pub mod web;
 
