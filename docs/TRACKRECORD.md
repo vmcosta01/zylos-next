@@ -112,7 +112,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 0 | 0 | 16 | ⬜ | #308 (plano) |
-| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 0 | 0 | 13 | ⬜ | PR_NUM (plano) |
+| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 0 | 0 | 13 | ⬜ | #311 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
 | **Total** | **789** | **301** | **213** | **270** | | |
 
