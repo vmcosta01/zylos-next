@@ -57,7 +57,7 @@ Em SQLite, sob `data/`. Por exemplo, os canais usam `sqlite://data/channels.db` 
 Siga `playbooks/pop-gateway-restart.md`. O shutdown gracioso respeita `ZYLOS_SHUTDOWN_TIMEOUT_SECS` (padrão 5s). No Windows/git-bash, `scripts/zylos-stop.sh` e `scripts/zylos-start.sh` fazem o ciclo completo.
 
 **A17. Como ativo Sentry e Axiom?**
-Defina `SENTRY_DSN`. Sem ela, o log mostra "Sentry disabled (SENTRY_DSN not set)" (`apps/zylos-gateway/src/main.rs`). Para Axiom, defina `AXIOM_TOKEN` e `AXIOM_DATASET` (`apps/zylos-gateway/src/axiom_logging.rs`). Os playbooks são `playbooks/pb-sentry-integration.md` e `arquivo/operacao/playbooks/pb-axiom-logging-setup.md`.
+Defina `SENTRY_DSN`. Sem ela, o log mostra "Sentry disabled (SENTRY_DSN not set)" (`apps/zylos-gateway/src/main.rs`). Para Axiom, defina `AXIOM_TOKEN` e `AXIOM_DATASET` (`apps/zylos-gateway/src/axiom_logging.rs`). Os playbooks são `playbooks/pb-sentry-integration.md` e `playbooks/pb-axiom-logging-setup.md`.
 
 **A18. Qual variável define a porta do gateway no `docker-compose.yml`?**
 O gateway lê apenas `ZYLOS_LISTEN` (`apps/zylos-gateway/src/config.rs`); `ZYLOS_HOST`/`ZYLOS_PORT` não existem. O `docker-compose.yml` e o `Dockerfile` definem `ZYLOS_LISTEN=0.0.0.0:8080`, coerente com `EXPOSE 8080` e o healthcheck `http://localhost:8080/api/v1/health`; o compose publica a porta como `9090:8080` (acesse `http://localhost:9090`).
@@ -68,7 +68,7 @@ O gateway lê apenas `ZYLOS_LISTEN` (`apps/zylos-gateway/src/config.rs`); `ZYLOS
 Siga `playbooks/pop-sentinel-alert-investigation.md`. Ajuste de thresholds: `runbooks/rb-sentinel-threshold-tuning.md`. Visão geral: `runbooks/sentinel-aiops.md`.
 
 **A20. Qual é o fluxo de resposta a incidente em produção?**
-`arquivo/operacao/runbooks/rb-production-incident-response.md`, com alertas automatizados em `docs/soar/soar-incident-notification-workflow.md` e escalonamento em `arquivo/operacao/docs/playbooks/on-call-playbook.md`.
+`runbooks/rb-production-incident-response.md`, com alertas automatizados em `docs/soar/soar-production-alerts.md` e escalonamento em `docs/playbooks/on-call-playbook.md`.
 
 **A21. Como decido uma aprovação HITL corretamente?**
 Siga `playbooks/pop-approval-decide.md`. Detalhes do serviço estão em `runbooks/rb-zylos-approval.md`, e o timeout de aprovação tem SOAR próprio em `docs/soar/soar-approval-timeout.md`.
@@ -100,7 +100,7 @@ Defina `WASM_BINDGEN_TEST_TIMEOUT=300`, como o CI faz (o default do runner é 20
 `.github/workflows/deploy-preview.yml` builda o cockpit e publica no Cloudflare Pages (`--project-name=zylos-cockpit-preview --branch=<sua-branch>`), depois comenta a URL no PR. Setup: `playbooks/pb-cloudflare-pages-setup.md`.
 
 **A30. Como sai uma release de produção?**
-Fazendo push de uma tag `v*`. `.github/workflows/deploy-prod.yml` valida (clippy, testes, WASM < 5MB), publica no projeto Pages `zylos-cockpit` (branch `main`) e gera release notes. Procedimento operacional: `arquivo/operacao/runbooks/rb-cockpit-release.md`.
+Fazendo push de uma tag `v*`. `.github/workflows/deploy-prod.yml` valida (clippy, testes, WASM < 5MB), publica no projeto Pages `zylos-cockpit` (branch `main`) e gera release notes. Procedimento operacional: `runbooks/rb-cockpit-release.md`.
 
 ---
 
