@@ -1,0 +1,45 @@
+# F59.2: orçamento de desempenho que reprova (`cargo xtask orcamento`, job noturno no PC).
+# Cada métrica passa se o valor medido for no máximo alvo × (1 + margem). Medido de fora do
+# processo, com o binário de release, pasta de dados vazia e sem modelo configurado.
+# Alvos iniciais: medidos na nuvem (2026-12-15) com folga; recalibrar com as primeiras
+# rodadas do PC (o TSV fica no artefato do job).
+
+# Fração (0 a 1) da CPU da máquina ocupada antes ou depois da rodada acima da qual ela não vale.
+carga_maxima = 0.5
+# Rodadas tentadas quando a máquina está ocupada, com 2 minutos entre elas.
+tentativas = 3
+
+[metricas.gateway_pronto_ms]
+alvo = 3000.0
+margem = 0.5
+descricao = "do início do processo até GET /api/v1/health responder"
+
+[metricas.gateway_memoria_parado_mb]
+alvo = 150.0
+margem = 0.3
+descricao = "memória residente do gateway 30 s depois de subir, sem ninguém conectado"
+
+[metricas.gateway_memoria_1_sessao_mb]
+alvo = 160.0
+margem = 0.3
+descricao = "memória do gateway com um fluxo de eventos (SSE) aberto, como um cockpit ligado"
+
+[metricas.gateway_cpu_parado_pct]
+alvo = 2.0
+margem = 1.0
+descricao = "CPU do gateway parado, em % de um núcleo, entre 60 e 90 s depois de subir"
+
+[metricas.gateway_fechar_ms]
+alvo = 2000.0
+margem = 0.5
+descricao = "do POST /api/v1/sistema/encerrar até o processo sair"
+
+[metricas.daemon_memoria_parado_mb]
+alvo = 30.0
+margem = 0.3
+descricao = "memória residente do daemon (sem o gateway filho) com o gateway de pé"
+
+[metricas.daemon_memoria_1_sessao_mb]
+alvo = 30.0
+margem = 0.3
+descricao = "memória do daemon com um fluxo de eventos aberto no gateway dele"

@@ -16,6 +16,7 @@ mod icones;
 mod imagem_diff;
 mod manifesto;
 mod olhar;
+mod orcamento;
 mod plugins;
 mod provas;
 mod quarentena;
@@ -52,6 +53,10 @@ cargo xtask <comando>
              [--dist PASTA] [--comparar PASTA [--aprovar] [--imprimir-novas] [--do-log ARQUIVO]]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+
+  orcamento [--orcamentos ARQ] [--tsv ARQ] [--gateway BIN] [--daemon BIN] [--rapido]
+      Orçamento de desempenho (F59.2): mede gateway e daemon de fora do processo, compara
+      com docs/orcamentos.toml, acrescenta ao TSV e falha se passou do limite.
 
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
@@ -171,6 +176,9 @@ fn main() -> Result<()> {
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),
+        "orcamento" => tokio::runtime::Runtime::new()
+            .context("runtime do tokio")?
+            .block_on(orcamento::rodar(args)),
         "ajuda" | "help" | "--help" | "-h" => {
             print!("{AJUDA}");
             Ok(())
