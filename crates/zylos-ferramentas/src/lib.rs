@@ -1099,8 +1099,7 @@ mod tests {
 
     #[test]
     fn booleano_em_texto_vira_booleano_so_onde_o_esquema_pede() {
-        let esq =
-            serde_json::json!({"properties": {"enter": {"type": "boolean"}, "texto": {"type": "string"}}});
+        let esq = serde_json::json!({"properties": {"enter": {"type": "boolean"}, "texto": {"type": "string"}}});
         let mut a = serde_json::json!({"enter": "True", "texto": "true"});
         booleanos_em_texto(&esq, &mut a);
         assert_eq!(a, serde_json::json!({"enter": true, "texto": "true"}));
@@ -1115,7 +1114,6 @@ mod tests {
         booleanos_em_texto(&anulavel, &mut d);
         assert_eq!(d, serde_json::json!({"enter": true}));
     }
-
 
     /// As ferramentas embutidas declaram o que as listas de nomes do agente diziam (C1).
     #[cfg(feature = "codigo")]

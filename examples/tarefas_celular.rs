@@ -267,6 +267,7 @@ async fn uma(
                     ..Default::default()
                 },
                 conversa_id: None,
+                espaco_modo: Default::default(),
             },
             CancellationToken::new(),
         )

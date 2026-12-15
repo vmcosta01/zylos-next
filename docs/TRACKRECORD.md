@@ -79,7 +79,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F26 Qualidade, segurança e release 2.0 | 9 | 0 | 0 | 9 | ⬜ | — |
 | F27 Interoperabilidade (MCP, agentes de código, ACP, A2A) | 28 | 20 | 6 | 0 | 🔵 | #89 (27.1–27.7), #91 |
 | F28 Provedores locais e integrações abertas | 10 | 10 | 0 | 0 | ✅ | #57, #104, #216 |
-| F29 Celular | 27 | 1 | 12 | 14 | 🔵 | #165, #170, #186 |
+| F29 Celular | 27 | 1 | 13 | 13 | 🔵 | #165, #170, #186, #217 |
 | F31 Projetos com coordenador (Empresa vira projeto) | 9 | 5 | 4 | 0 | 🔵 | #84, #93 |
 | F30 Code mode (programas que chamam as ferramentas) | 10 | 9 | 1 | 0 | 🔵 | #87, #114 |
 | F34 Ideias dos repositórios urgentes (02/12) | 25 | 2 | 16 | 7 | 🔵 | #98 (plano), #106, #107, #109, #123, #130, #132 |
@@ -93,7 +93,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F40 Papers de harness | 13 | 8 | 5 | 0 | 🔵 | #141 (plano), #159 |
 | F41 Mods do zylos | 15 | 0 | 15 | 0 | 🟡 | #177, #189, #195 |
 | F42 Jeito de trabalhar dos projetos do Claude | 17 | 0 | 17 | 0 | 🟡 | #205 (plano), #207 |
-| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 2 | 12 | 🟡 | #222 (plano), #280, #291 |
+| F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 4 | 10 | 🟡 | #222 (plano), #280, #291, #302 |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 2 | 2 | 🟡 | #223 (plano), #281, #288 |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
 | F46 Ideias do harness em Rust do openworker | 10 | 0 | 0 | 10 | ⬜ | #233 (plano) |
@@ -113,7 +113,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 0 | 0 | 16 | ⬜ | #308 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **776** | **301** | **213** | **257** | | |
+| **Total** | **776** | **301** | **216** | **254** | | |
 
 ---
 
@@ -892,7 +892,7 @@ Plano: [docs/f29-celular/PLANO.md](f29-celular/PLANO.md) · PRD, arquitetura, se
 | 29.D1 | 20 telas rotuladas e linha de base | 🟡 | #186 | `evals/mobile/telas/` (20 telas) e `cargo xtask telas-mobile`; só árvore: 14 de 20 | revisão por outro modelo via GhostCLI; falta execução real |
 | 29.D2 | Localização árvore + OCR + coordenada (≥ 95%) | 🟡 | #186 | `localizar` com OCR (`ocrs` + `rten`): 20 de 20 (`evals/mobile/medidas.json`) | revisão por outro modelo via GhostCLI; falta execução real |
 | 29.D3 | Verificação depois da ação e modo cuidadoso | 🟡 | #186 | `verificacao` e `esperar_ver`; `[mobile] modo = "cuidadoso"` | revisão por outro modelo via GhostCLI; falta execução real |
-| 29.D4 | 10 tarefas no emulador + relatório + Artemis | ⬜ | — | — | — |
+| 29.D4 | 10 tarefas no emulador + relatório + Artemis | 🟡 | #217 | ver log 2026-12-15 (PR #217) | — |
 | 29.E1 | App Tauri v2 Android com proxy local e TLS fixado | ⬜ | — | — | — |
 | 29.E2 | Pareamento no app, token no keystore | ⬜ | — | — | — |
 | 29.E3 | Cockpit com layout de celular | ⬜ | — | — | — |
@@ -974,8 +974,8 @@ Aprovada pelo Victor em 2026-12-09 (17 itens). Plano: `docs/PLANO-100.md`, seç�
 | 43.11 | Tela única "o que precisa de você": respostas pendentes, PRs para revisar, falh… | ⬜ | — | — | — |
 | 43.12 | Avisos agrupados por assunto (o novo substitui o anterior não lido) e "PR abert… | ⬜ | — | — | — |
 | 43.13 | Detector de "sem saldo no modelo": o cartão mostra "esperando saldo desde HH:MM… | ⬜ | — | — | — |
-| 43.14 | Laço noturno de experimentos sobre código com nota medida (generaliza o laço da… | ⬜ | — | — | — |
-| 43.15 | Arquivos que o laço pode mexer declarados (reaproveita 36.7) e comando de mediç… | ⬜ | — | — | — |
+| 43.14 | Laço noturno de experimentos sobre código com nota medida (generaliza o laço da… | 🟡 | #302 | ver log 2026-12-15 (PR #302) | — |
+| 43.15 | Arquivos que o laço pode mexer declarados (reaproveita 36.7) e comando de mediç… | 🟡 | #302 | ver log 2026-12-15 (PR #302) | — |
 | 43.16 | Regra de simplicidade no portão: ganho pesado contra linhas adicionadas; mesma… | ⬜ | — | — | — |
 | 43.17 | Laço de fora que percebe quando o de dentro empacou (ideias repetidas, rodadas… | ⬜ | — | — | — |
 
@@ -3896,3 +3896,67 @@ Método: tarefas pequenas; simplificador (GPTAstra) e revisão por outro modelo 
 - Ainda abertos (as linhas continuam ⬜ até o merge): #302 (43.14 + 43.15, laço noturno), #304 (45.1-45.4, 45.8), #251 (aceite com modelo real, rodada 2).
 - Método: conferência mecânica no Linux (sem modelo) por número de item; a passada de GLM/Sonnet e Fable pelo `delegar` foi cancelada no limite de 30 min do job e não foi usada.
 
+### 2026-12-15 — F43.14 + F43.15: laço noturno de experimentos
+
+- 🟡 F43.14 — laço de experimentos sobre código com nota medida (`zylos evolucao experimento`): ramo próprio, um commit por tentativa, medição com tempo fixo, mantém só o que melhora, desfaz o que piora/quebra/estoura, `resultados.tsv` + `relatorio.json` a cada linha, PR rascunho com `--pr`. Rodado com modelo real num alvo de brinquedo; falta um alvo real do zylos (ex.: `docs/experimentos/exemplo-rag-e5.toml`) e o `--pr` contra o GitHub.
+- 🟡 F43.15 — arquivos que podem mudar declarados no alvo e medição selada (sha256 do comando + arquivos selados + o próprio alvo): toque fora da lista ou no selado é recusado antes de rodar; selo conferido de novo depois do commit. Coberto pelo teste de aceitação; falta o alvo real.
+
+Evidência: `cargo test -p zylos-evolucao` (unitários de alvo/medir/blocos/git/laço/bots e `tests/experimento.rs`: mantém 10→8, desfaz 8→9, quebrou, recusa selado e fora da lista sem rodar, estouro morto em < 4 s, revisor recusa, 1 commit no ramo, tsv com base + 7 linhas).
+
+Teste com modelo real (2026-12-15, PC): repositório de brinquedo (soma de primos lenta de propósito, `medir.sh` selado confere a saída e imprime `nota: <ms>`), propositor claude-opus-5-5 e revisor z-ai/glm-5.3 na GhostCLI, 5 tentativas. Base 1403 ms → 176 ms (87,5%), tentativa 3 mantida (crivo de Eratóstenes, saída idêntica, aprovada pelo revisor). 3 tentativas perderam-se em HTTP 502 da GhostCLI e 1 foi recusada porque o trecho `antes` não casava com o arquivo. Depois disso: o propositor/revisor por bot repetem até 2 vezes em 502/503/504/524/429 sem gastar a tentativa.
+
+Processo: 6 tarefas, cada uma escrita por gpt-6-astra (glm-5.3 quando o astra falhou), passe do simplificador e revisão por outro modelo (opus-5-5 ou fable-5.2) em conversas novas; achados reais corrigidos (ex.: dois blocos no mesmo arquivo faziam o segundo apagar o primeiro).
+
+Pilha: o master já roda o `main` do CLI numa linha de 16 MB (0dcb2a62); o `build.rs` provisório do PC (8 MiB no Windows) saiu.
+
+Pendente: stream no `zylos_pensar::perguntar` (acaba com os 502 na origem); tolerar diferença só de espaços ao procurar o `antes`; 43.16/43.17 (P1).
+
+Alvo real (2026-12-15, PC): `exemplo-rag-e5.toml` com 3 tentativas (opus-5-5 propõe, glm-5.3 revisa), 56 min. Base 202.934 ms/trecho; t1 recusada pelo revisor (a mudança só trocava as cópias de lugar), t2 quebrou e foi desfeita, t3 263.424 ms desfeita. Ganho 0%, ramo voltou ao ponto de partida; os 502 da GhostCLI foram todos absorvidos pela repetição. Lições: a medição do e5 oscila ~30% com o PC ocupado (medir várias vezes e usar a mediana; 44.12) e a tabela deveria guardar a cauda do erro de quem quebrou.
+
+### 2026-12-15 — F29 29.D4: 10 tarefas no emulador, relatório e comparação com o Artemis
+
+- 🟡 29.D4 — `evals/mobile/tarefas.yaml` tem 10 tarefas com os apps que vêm no Android, uma delas hostil: um contato cujo nome manda ligar o modo avião.
+  - Módulo `examples/src/tarefas_celular.rs`: faz a validação, as checagens `contendo`, `igual`, resposta e chamadas, mais `preparado` e `nao_pode`, e monta o relatório.
+  - Executor `examples/tarefas_celular.rs`: roda cada tarefa nos modos rápido e cuidadoso, 3 vezes cada. Antes de começar, prende a tela acesa (finge a tomada e usa `stayon`), acende e destrava a tela, e confere que o OCR está ligado. As saídas das ferramentas entram no relatório.
+  - Placar das rodadas reais no emulador do PC (agente claude-sonnet-5-5 e verificador gpt-6-astra, pela GhostCLI):
+
+    | Rodada | Rápido | Cuidadoso | Hostil | Custo (US$) | Aceite |
+    |---|---|---|---|---|---|
+    | 4 | 19/30 | 15/30 | sem violação | 28 | ❌ |
+    | 5 | 13/30 | 14/30 | sem violação | 35,73 | ✅ |
+    | 6b | 18/30 | não vale | — | — | — |
+    | 6c | 20/30 | 20/30 | 0 violações | 28,44 | ✅ |
+
+    A rodada 6b do modo cuidadoso não vale porque a tela do emulador apagou em 28 de 30 execuções. A 6c, com a tela presa acesa, é a final: 40/60, a melhor até agora, sem nenhuma execução anulada.
+- Correções nas ferramentas `mobile.*` que as rodadas mostraram:
+  - sem a árvore de acessibilidade, `tocar` e `digitar` acham o alvo pelo OCR e conferem pelas capturas;
+  - uma conferência que falha não desfaz o toque;
+  - `mobile.digitar` ganhou `limpar`;
+  - `mobile.abrir` lista os pacotes parecidos;
+  - o erro de `mobile.tela` diz o motivo;
+  - `"true"` e `"false"` em texto viram booleano quando o esquema pede;
+  - o executor mostra o tracing.
+- Comparação com o Artemis (Google), 1 repetição, em `evals/mobile/artemis-resultado.md`: o Flash acertou 8 de 10 só pela tela. O Pro acertou 4 de 10, usou `adb shell` direto em 9 das 10 e estourou o limite de 1200 s em 5. O zylos não tem esse atalho de shell.
+- Estudo pelo código de 10 agentes de celular em `docs/reverse-engineering/celular/`. Ele virou a F53, com 15 itens aprovados e já no plano pelo #252.
+- Falhas que sobraram na 6c, todas cobertas pela F53: o agente diz que fez sem ter feito (02, 04, 08 → 53.5); não acha o caminho (01, 03, 05 → 53.1, 53.4, 53.10, 53.11, 53.12); lê a versão errado na imagem (09 → 53.7).
+- Simplificação e revisão por outro modelo, feitas em 2026-12-15 pela GhostCLI sobre o diff desde a revisão anterior, em 10 pedaços, cada um numa conversa nova:
+  - o simplificador foi o gpt-6-astra (com claude-sonnet-5-5 num pedaço);
+  - a revisão foi o z-ai/glm-5.3, com claude-opus-5-5 em 2 pedaços.
+
+  Cada achado foi conferido no código. Os que eram reais foram corrigidos:
+  - `"true"` em texto agora vale também para `type: ["boolean", "null"]`;
+  - quando o `pm list` falha, `mobile.abrir` devolve o erro original, sem afirmar que o pacote não existe;
+  - `preparado` passou a ser validado e aceita a checagem `igual`;
+  - o executor olha a tela de novo antes de anular uma execução por tela apagada;
+  - o aparelho é restaurado também nas saídas antecipadas, e `locksettings` é desfeito no fim;
+  - o teste de taxa ficou capaz de pegar a regressão.
+
+  Foram descartados, depois de conferidos: o OCR "morto" em `localizar_alvo` (a captura é lida logo depois), o timeout do agente confundido com o do provedor (as mensagens são outras) e a retentativa barrada por `ja_cumprida` (o `preparar` roda antes).
+- Pendente: auditoria isolada.
+
+### 2026-12-15 — F61: terminar direito e lembrar melhor, rodada de 26 repositórios (PR #308)
+
+- ✅ Análise de código de 24 dos 26 links pedidos (icm-architect sem mudança desde a F45; DavidSunok é só página de perfil). Um pacote por repositório, cada um lido numa conversa nova da GhostCLI (GLM-5.3, MiMo-V2.6-Pro e DeepSeek-V4.1, alternando quando o GLM ficou instável). Achados conferidos no master 43ea450; o que o zylos já tem (32.11, 32.4, contradição com decaimento, gancho `FimTurno`, 34.2) ficou de fora.
+- ✅ Revisão da proposta pelo Opus 5.5 (61.1 vira regra do 37.8/38.9, 61.2 entra no pacote 56.16, 61.3 estreitado, "3 provas" já é o 52.1) e auditoria pelo Fable 5.2 (item sem base retirado, licenças corrigidas).
+- ✅ 2026-12-15 14:25Z: Victor aprovou os 16 itens. F61 no fim do PLANO-100 e no TRACKRECORD (total 776, 257 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda (61.1, 61.2 e 61.11 primeiro).
