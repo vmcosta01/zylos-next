@@ -26,6 +26,9 @@ use std::time::Duration;
 
 use axum::Extension;
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+use zylos_agente::contrato::{AoEstourar, ContextoEtapa, Contrato};
 use zylos_agente::{EstadoExecucao, LimitesPedidos};
 
 use crate::execucoes_api::{esperar_fim, iniciar, ExecucoesState, Inicio};
@@ -599,19 +602,53 @@ pub(crate) async fn rodar_agente(
     p: &Value,
     profundidade_evento: u32,
 ) -> Result<Value, (String, Value)> {
-    let tarefa = p
-        .get("tarefa")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    if tarefa.trim().is_empty() {
-        return Err(("payload.tarefa é obrigatório".into(), Value::Null));
-    }
-    let limites: LimitesPedidos = match p.get("limites") {
+    let sem_saida = |e: String| (e, Value::Null);
+    let etapa = match p.get("contrato").and_then(Value::as_str) {
+        Some(arquivo) => Some(preparar_etapa(p, arquivo).map_err(sem_saida)?),
+        None => None,
+    };
+    let do_bloco = p.get("tarefa").and_then(Value::as_str).unwrap_or("").trim();
+    let tarefa = match &etapa {
+        Some(etapa) if do_bloco.is_empty() => etapa.contexto.texto.clone(),
+        Some(etapa) => format!("{}\n\n{do_bloco}", etapa.contexto.texto),
+        None if do_bloco.is_empty() => {
+            return Err(sem_saida("payload.tarefa é obrigatório".into()));
+        }
+        None => do_bloco.to_string(),
+    };
+    let mut limites: LimitesPedidos = match p.get("limites") {
         Some(l) => serde_json::from_value(l.clone())
-            .map_err(|e| (format!("payload.limites: {e}"), Value::Null))?,
+            .map_err(|e| sem_saida(format!("payload.limites: {e}")))?,
         None => LimitesPedidos::default(),
     };
+    let mut saida_antes = None;
+    if let Some(etapa) = &etapa {
+        // O modelo pode citar o caminho canônico ou o caminho como a pasta do fluxo foi
+        // escrita (link simbólico, `/tmp` no macOS): os padrões valem para os dois.
+        let como_veio = p
+            .get("pasta")
+            .and_then(Value::as_str)
+            .zip(p.get("contrato").and_then(Value::as_str));
+        let como_veio = como_veio.and_then(|(pasta, contrato)| {
+            Path::new(pasta)
+                .join(contrato)
+                .parent()
+                .map(caminho_com_barras)
+        });
+        let mut bases = vec![caminho_com_barras(&etapa.pasta_etapa)];
+        bases.extend(como_veio.filter(|base| !bases.contains(base)));
+        for base in &bases {
+            for padrao in &etapa.contrato.nao_carregar {
+                let absoluto = zylos_agente::contrato::normalizar(&format!("{base}/{padrao}"));
+                limites.nao_carregar.push(absoluto);
+            }
+        }
+        // A saída é conferida antes de rodar: um contrato que grava fora da pasta nem começa.
+        if let Some(saida) = caminho_da_saida(etapa) {
+            let (caminho, _) = saida.map_err(sem_saida)?;
+            saida_antes = modificado_em(&caminho);
+        }
+    }
     let espera = Duration::from_secs(
         p.get("espera_segundos")
             .and_then(Value::as_u64)
@@ -661,13 +698,33 @@ pub(crate) async fn rodar_agente(
     // Uma pausa pedindo aprovação espera: ela aparece na caixa do cockpit.
     let e = esperar_fim(&entrada, espera, false).await;
     let estado = serde_json::to_value(e.estado).unwrap_or(Value::Null);
-    let saida = json!({
+    let mut saida = json!({
         "execucao_id": id,
         "estado": estado,
         "resposta": e.resposta,
         "custo_usd": e.gasto.custo_usd,
         "passos": e.passos.len(),
     });
+    if let Some(etapa) = etapa.as_ref().filter(|etapa| etapa.contexto.estourou) {
+        // F45.8: com `ao_estourar: bloquear` o `montar` já recusou; aqui só sobra avisar.
+        debug_assert_eq!(etapa.contrato.ao_estourar, AoEstourar::Avisar);
+        tracing::warn!(
+            etapa = %etapa.contrato.titulo,
+            tokens = etapa.contexto.tokens_estimados,
+            teto = etapa.contrato.teto_tokens,
+            "a etapa passou do teto de tokens"
+        );
+        saida["aviso_teto"] =
+            json!({"usados": etapa.contexto.tokens_estimados, "teto": etapa.contrato.teto_tokens});
+    }
+    let resposta_da_etapa = etapa.as_ref().zip(e.resposta.as_deref());
+    if let (EstadoExecucao::Concluida, Some((etapa, resposta))) = (e.estado, resposta_da_etapa) {
+        match gravar_saida(etapa, saida_antes, resposta) {
+            Ok(Some(rel)) => saida["saida_arquivo"] = json!(rel),
+            Ok(None) => {}
+            Err(erro) => return Err((erro, saida)),
+        }
+    }
     match e.estado {
         EstadoExecucao::Concluida => Ok(saida),
         EstadoExecucao::Falhou => Err((
@@ -985,6 +1042,133 @@ async fn rodar_laco(
     Ok(saida)
 }
 
+/// F45.3: o texto vem do `texto` do bloco ou do arquivo de checagem dentro da `pasta` do fluxo.
+fn rodar_portao(p: &Value) -> Result<Value, String> {
+    use zylos_fluxos::portao::{avaliar, Veredito};
+    let texto = match p.get("texto").and_then(Value::as_str) {
+        Some(t) if !t.trim().is_empty() => t.to_string(),
+        _ => ler_checagem(p)?,
+    };
+    match avaliar(&texto)? {
+        Veredito::Passou => Ok(json!({"veredito": "pass"})),
+        Veredito::Reprovou(motivo) => Err(format!("portão reprovou: {motivo}")),
+    }
+}
+
+/// A pasta do fluxo que o bloco `oque` usa (campo `pasta` do payload).
+fn pasta_do_fluxo<'a>(p: &'a Value, oque: &str) -> Result<&'a str, String> {
+    p.get("pasta")
+        .and_then(Value::as_str)
+        .filter(|pasta| !pasta.trim().is_empty())
+        .ok_or_else(|| format!("o {oque} precisa da pasta do fluxo"))
+}
+
+/// Lê `arquivo` dentro da `pasta` do fluxo, sem sair dela e sem passar de 64 KiB. Devolve o
+/// caminho canônico e o texto; `oque` nomeia o bloco nas mensagens.
+fn ler_na_pasta(pasta: &str, arquivo: &str, oque: &str) -> Result<(PathBuf, String), String> {
+    const TETO_BYTES: u64 = 64 * 1024;
+    let rel = zylos_fluxos::portao::caminho_relativo(arquivo)
+        .map_err(|e| format!("arquivo do {oque}: {e}"))?;
+    let falha = |e: std::io::Error| format!("não consegui ler {rel}: {e}");
+    let pasta = Path::new(pasta);
+    let caminho = pasta.join(&rel).canonicalize().map_err(falha)?;
+    if !caminho.starts_with(pasta.canonicalize().map_err(falha)?) {
+        return Err(format!("o arquivo do {oque} sai da pasta do fluxo"));
+    }
+    if std::fs::metadata(&caminho).map_err(falha)?.len() > TETO_BYTES {
+        return Err(format!("o arquivo do {oque} passa de 64 KiB"));
+    }
+    let texto = std::fs::read_to_string(&caminho).map_err(falha)?;
+    Ok((caminho, texto))
+}
+
+/// Lê o arquivo de checagem do portão.
+fn ler_checagem(p: &Value) -> Result<String, String> {
+    let arquivo = p
+        .get("arquivo")
+        .and_then(Value::as_str)
+        .unwrap_or(zylos_fluxos::portao::ARQUIVO_PADRAO);
+    let (_, texto) = ler_na_pasta(pasta_do_fluxo(p, "portão")?, arquivo, "portão")?;
+    Ok(texto)
+}
+
+/// O nó `agente` com contrato de etapa (F45): o contrato lido e o contexto montado.
+struct Etapa {
+    pasta: PathBuf,
+    pasta_etapa: PathBuf,
+    contrato: Contrato,
+    contexto: ContextoEtapa,
+}
+
+/// Caminho canônico sem o prefixo `\\?\` do Windows, com `/`, para comparar com os caminhos
+/// que o modelo escreve.
+fn caminho_com_barras(caminho: &Path) -> String {
+    let texto = caminho.to_string_lossy();
+    texto.trim_start_matches(r"\\?\").replace('\\', "/")
+}
+
+/// Lê o `CONTEXT.md` apontado pelo bloco e monta o contexto da etapa.
+fn preparar_etapa(p: &Value, arquivo: &str) -> Result<Etapa, String> {
+    let pasta = pasta_do_fluxo(p, "agente com contrato")?;
+    let (caminho, texto) = ler_na_pasta(pasta, arquivo, "contrato")?;
+    let contrato = zylos_agente::contrato::ler(&texto).map_err(|e| format!("{arquivo}: {e}"))?;
+    let pasta = Path::new(pasta)
+        .canonicalize()
+        .map_err(|e| format!("não consegui abrir a pasta do fluxo: {e}"))?;
+    let pasta_etapa = caminho
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| pasta.clone());
+    let contexto = contrato
+        .montar(&pasta, &pasta_etapa)
+        .map_err(|e| format!("{arquivo}: {e}"))?;
+    Ok(Etapa {
+        pasta,
+        pasta_etapa,
+        contrato,
+        contexto,
+    })
+}
+
+/// A primeira saída do contrato: caminho e forma relativa à pasta do fluxo (com `/`).
+fn caminho_da_saida(etapa: &Etapa) -> Option<Result<(PathBuf, String), String>> {
+    let saida = etapa.contrato.saidas.first()?;
+    let caminho = etapa.pasta_etapa.join(saida);
+    let relativo = caminho
+        .strip_prefix(&etapa.pasta)
+        .map(|r| zylos_agente::contrato::normalizar(&r.to_string_lossy()));
+    Some(match relativo {
+        Ok(rel) if !rel.starts_with("..") => Ok((caminho, rel)),
+        _ => Err(format!("a saída {saida} sai da pasta do fluxo")),
+    })
+}
+
+fn modificado_em(caminho: &Path) -> Option<SystemTime> {
+    std::fs::metadata(caminho).and_then(|m| m.modified()).ok()
+}
+
+/// F45.4: grava a resposta na primeira saída do contrato, salvo se o arquivo mudou durante a
+/// execução (o agente já gravou). Devolve o caminho relativo gravado.
+fn gravar_saida(
+    etapa: &Etapa,
+    antes: Option<SystemTime>,
+    resposta: &str,
+) -> Result<Option<String>, String> {
+    let Some(saida) = caminho_da_saida(etapa) else {
+        return Ok(None);
+    };
+    let (caminho, rel) = saida?;
+    if modificado_em(&caminho) != antes {
+        return Ok(None);
+    }
+    let falha = |e: std::io::Error| format!("não consegui gravar {rel}: {e}");
+    if let Some(pai) = caminho.parent() {
+        std::fs::create_dir_all(pai).map_err(falha)?;
+    }
+    std::fs::write(&caminho, resposta).map_err(falha)?;
+    Ok(Some(rel))
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn rodar_no(
     state: Option<&AppState>,
@@ -1071,6 +1255,8 @@ async fn rodar_no(
             Some(Value::String(t)) => json!({"texto": t, "partes": deps}),
             _ => deps,
         }),
+        // F45.3: lê a checagem da etapa; `fail` para o fluxo aqui, com o motivo.
+        "portao" => simples(rodar_portao(&payload)),
         "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx).await,
         "humano" => simples(
             rodar_humano(
