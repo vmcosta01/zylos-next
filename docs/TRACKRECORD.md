@@ -109,7 +109,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 9 | 2 | 6 | 🟡 | #265 (plano), #266, #269, #274, #285 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 6 | 5 | 5 | 🟡 | #272 (plano), #278 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
-| F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #PR (plano) |
+| F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
 | **Total** | **749** | **285** | **209** | **250** | | |
 
