@@ -4925,3 +4925,114 @@ async fn leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao() {
     let e = a.executar(pedido("leia"), CancellationToken::new()).await;
     assert!(resultados(&e)[0].1.contains("<<ccr:"));
 }
+
+/// Ferramentas falsas da trava de teste (F51.1): um "rodar testes" que diz se passou e um
+/// "gravar" que anota o caminho.
+struct TesteFalso {
+    perfil: Perfil,
+    passa: bool,
+}
+
+#[async_trait]
+impl Ferramenta for TesteFalso {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, _: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        Ok(
+            Saida::texto(if self.passa { "ok" } else { "assertion failed" })
+                .com_dados(json!({"passou": self.passa})),
+        )
+    }
+}
+
+struct GravarFalso {
+    perfil: Perfil,
+    feitas: Arc<Mutex<Vec<String>>>,
+}
+
+#[async_trait]
+impl Ferramenta for GravarFalso {
+    fn perfil(&self) -> &Perfil {
+        &self.perfil
+    }
+    async fn executar(&self, a: Value, _: &Contexto) -> Result<Saida, ErroFerramenta> {
+        let c = a["caminho"].as_str().unwrap_or_default().to_string();
+        self.feitas.lock().unwrap().push(c);
+        Ok(Saida::texto("gravado"))
+    }
+}
+
+fn com_testes(passa: bool) -> (Registro, Arc<Mutex<Vec<String>>>) {
+    let feitas = Arc::new(Mutex::new(Vec::new()));
+    let mut r = Registro::novo();
+    r.registrar(TesteFalso {
+        perfil: Perfil::novo(
+            "testes.rodar",
+            "roda",
+            json!({"type":"object"}),
+            Efeito::Leitura,
+        ),
+        passa,
+    })
+    .unwrap();
+    r.registrar(GravarFalso {
+        perfil: Perfil::novo(
+            "arq.gravar",
+            "grava",
+            json!({"type":"object","properties":{"caminho":{"type":"string"}},"required":["caminho"]}),
+            Efeito::EscritaLocal,
+        )
+        .que_grava(&["caminho"]),
+        feitas: feitas.clone(),
+    })
+    .unwrap();
+    (r, feitas)
+}
+
+#[tokio::test]
+async fn trava_de_teste_pede_aprovacao_para_mudar_teste_depois_de_falha() {
+    let c = Roteiro::com(vec![
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        chamadas(&[("g1", "arq.gravar", json!({"caminho": "tests/conta.rs"}))]),
+        texto("ajustei o teste"),
+    ]);
+    let (r, feitas) = com_testes(false);
+    let a = Agente::novo(c, r);
+    let e = a
+        .executar(pedido("conserte"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert!(feitas.lock().unwrap().is_empty(), "barrado até a aprovação");
+    assert!(e.laco_testes.teste_falhou);
+}
+
+#[tokio::test]
+async fn trava_de_teste_nao_pesa_sem_falha_nem_em_arquivo_comum() {
+    // Teste passou: editar teste segue sem aprovação.
+    let c = Roteiro::com(vec![
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        chamadas(&[("g1", "arq.gravar", json!({"caminho": "tests/conta.rs"}))]),
+        chamadas(&[("t2", "testes.rodar", json!({}))]),
+        texto("pronto"),
+    ]);
+    let (r, feitas) = com_testes(true);
+    let e = Agente::novo(c, r)
+        .executar(pedido("conserte"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(*feitas.lock().unwrap(), vec!["tests/conta.rs".to_string()]);
+
+    // Teste falhou, mas a edição é no código: grava sem esperar aprovação.
+    let c = Roteiro::com(vec![
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        chamadas(&[("g1", "arq.gravar", json!({"caminho": "src/conta.rs"}))]),
+        texto("corrigi o código"),
+    ]);
+    let (r, feitas) = com_testes(false);
+    let e = Agente::novo(c, r)
+        .executar(pedido("conserte"), CancellationToken::new())
+        .await;
+    assert_ne!(e.estado, EstadoExecucao::AguardandoAprovacao);
+    assert_eq!(*feitas.lock().unwrap(), vec!["src/conta.rs".to_string()]);
+}

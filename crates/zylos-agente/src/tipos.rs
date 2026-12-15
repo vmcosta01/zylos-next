@@ -751,11 +751,15 @@ pub struct LacoTestes {
     /// Houve edição desde a última vez que os testes rodaram.
     #[serde(default)]
     pub editou: bool,
+    /// O último teste que rodou (qualquer ferramenta que diz se passou) falhou (F51.1): mudar
+    /// arquivo de teste pede aprovação até um teste passar.
+    #[serde(default)]
+    pub teste_falhou: bool,
 }
 
 impl LacoTestes {
     pub fn vazio(&self) -> bool {
-        !self.pendente && self.rodadas == 0 && !self.editou
+        !self.pendente && self.rodadas == 0 && !self.editou && !self.teste_falhou
     }
 }
 
