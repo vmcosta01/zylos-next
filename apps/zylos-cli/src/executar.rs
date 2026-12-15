@@ -5,7 +5,7 @@
 //! pessoa, pergunta no terminal (aprovar? qual a resposta?). Fora de um terminal, imprime o
 //! comando `bot decidir` / `bot responder` e sai com código 2.
 
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, Write};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -186,7 +186,7 @@ pub async fn executar(
 /// Pergunta no terminal (ou explica como seguir, se não há terminal) e manda a decisão.
 async fn esperar_pessoa(base: &str, id: &str, e: &Value, aprovacao: bool) -> Result<()> {
     let pend = e["pendentes"].as_array().cloned().unwrap_or_default();
-    let terminal = std::io::stdin().is_terminal();
+    let terminal = crate::pergunta::ha_tela();
     if aprovacao {
         for c in &pend {
             eprintln!(
