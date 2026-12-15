@@ -4925,3 +4925,82 @@ async fn leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao() {
     let e = a.executar(pedido("leia"), CancellationToken::new()).await;
     assert!(resultados(&e)[0].1.contains("<<ccr:"));
 }
+
+/// F61.6: o mesmo roteiro com outro nome de modelo (o "econômico").
+struct Nomeado(Arc<Roteiro>, &'static str);
+
+#[async_trait]
+impl Cerebro for Nomeado {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        self.1
+    }
+    async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        self.0.pensar(sistema, mensagens, ferramentas).await
+    }
+}
+
+/// Principal a US$ 0,0045 por volta; o econômico custa um décimo.
+struct PrecoPorModelo;
+impl Precificador for PrecoPorModelo {
+    fn custo_usd(&self, _provedor: &str, modelo: &str, u: &UsoConversa) -> Option<f64> {
+        let base = (u.entrada as f64 * 3.0 + u.saida as f64 * 15.0) / 1e6;
+        Some(if modelo == "barato" { base / 10.0 } else { base })
+    }
+}
+
+/// F61.6: perto do teto, troca para o modelo barato (no rastro) em vez de parar.
+#[tokio::test]
+async fn perto_do_teto_troca_para_o_modelo_economico() {
+    let calc = |i: u32| {
+        chamadas(&[(
+            "x",
+            "matematica.calcular",
+            json!({"expressao": format!("{i}")}),
+        )])
+    };
+    let principal = Roteiro::com(vec![calc(1), calc(2), calc(3)]);
+    let barato = Roteiro::com(vec![calc(4), calc(5), texto("pronto")]);
+    let a = Agente::novo(principal.clone(), Registro::com_embutidas())
+        .com_precificador(Arc::new(PrecoPorModelo))
+        .com_cerebro_economico(Arc::new(Nomeado(barato.clone(), "barato")));
+    let mut p = pedido("gasta");
+    // Duas voltas do principal (0,009) passam de 80% de 0,01: a terceira já vai ao barato.
+    p.limites.max_custo_usd = Some(0.01);
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Resposta), "{:?}", e.erro);
+    assert!(e.modelo_economico);
+    assert_eq!(principal.vistos.lock().unwrap().len(), 2);
+    assert_eq!(barato.vistos.lock().unwrap().len(), 3);
+    let troca = e
+        .passos
+        .iter()
+        .find(|p| p.detalhe["aviso"] == "modelo_economico")
+        .expect("troca no rastro");
+    assert_eq!(troca.detalhe["de"], "falso/modelo-falso");
+    assert_eq!(troca.detalhe["para"], "falso/barato");
+    let modelos: Vec<&str> = e
+        .passos
+        .iter()
+        .filter_map(|p| p.detalhe["modelo"].as_str())
+        .collect();
+    assert_eq!(modelos.last(), Some(&"barato"));
+    // Sem econômico, o mesmo gasto não troca nada (e o teto segue valendo).
+    let sem = Agente::novo(
+        Roteiro::com(vec![calc(1), calc(2), calc(3), calc(4)]),
+        Registro::com_embutidas(),
+    )
+    .com_precificador(Arc::new(PrecoPorModelo));
+    let mut p = pedido("gasta");
+    p.limites.max_custo_usd = Some(0.01);
+    let e = sem.executar(p, CancellationToken::new()).await;
+    assert!(!e.modelo_economico);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Orcamento));
+}

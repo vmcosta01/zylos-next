@@ -38,6 +38,16 @@ recusado como malformado (400, 413, 422) não troca, porque outro provedor recus
 Cada passo do rastro diz quem respondeu, e o custo usa o preço desse modelo. Uma reserva
 mal configurada fica de fora com um aviso no log.
 
+### Modelo econômico no fim do orçamento (F61.6)
+
+Com `max_custo_usd` e um modelo mais barato, o bot não gasta o fim do orçamento no principal:
+quando o gasto passa de 80% do teto, as próximas voltas vão ao modelo econômico, e o rastro
+ganha um passo `{"aviso": "modelo_economico", "de", "para", "gasto_usd", "teto_usd"}`. O
+modelo vem de `[modelos] economico = "provedor/modelo"`; sem ele, é a reserva mais barata que o
+principal pela tabela de preços (sem preços, não troca). A troca acontece uma vez por execução,
+o aviso de "termine agora" por custo passa a vir só aos 95%, e o teto segue valendo: passou
+dele, a execução para como antes.
+
 ### Roteador (`rotear`)
 
 Com `rotear = "ordem" | "custo" | "latencia" | "tarefa"` em `[modelos]`, o roteador escolhe a

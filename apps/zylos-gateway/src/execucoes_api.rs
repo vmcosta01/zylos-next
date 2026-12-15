@@ -2016,6 +2016,8 @@ async fn montar(
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
+    // F61.6: escolhido antes de o principal ir para o agente.
+    let economico = economico_do_bot(st, &pronto, &cofre, cerebro.as_ref());
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.seguranca.segredos.clone()
@@ -2122,6 +2124,10 @@ async fn montar(
     let ajudantes = ajudantes_do_bot(st, &pronto, &cofre);
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
+    }
+    // F61.6: perto do teto de gasto, o resto da execução vai a um modelo mais barato.
+    if let Some(c) = economico {
+        agente = agente.com_cerebro_economico(c);
     }
     // F37.9: `[modelos] conselheiro`, um modelo mais forte consultado quando o agente trava.
     if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre) {
@@ -2792,6 +2798,49 @@ fn ajudantes_do_bot(
 }
 
 /// O modelo de `[modelos] conselheiro`. Alvo mal configurado fica de fora com um aviso.
+/// F61.6: o modelo econômico do bot: `[modelos] economico` ou, sem ele, a reserva mais barata
+/// que o principal pela tabela de preços. Sai mascarado como o principal (F35.7).
+fn economico_do_bot(
+    st: &ExecucoesState,
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+    principal: &dyn zylos_agente::Cerebro,
+) -> Option<Arc<dyn zylos_agente::Cerebro>> {
+    let amb = &crate::bots_api::ambiente;
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    let modelos = &pronto.bot.agente.modelos;
+    let preparar = |alvo: &str| {
+        zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo)
+            .map_err(|e| {
+                tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo econômico ignorado");
+            })
+            .ok()
+            .map(|p| cerebro_de(st, &p))
+    };
+    let custo = |c: &dyn zylos_agente::Cerebro| st.precos.custo_usd(c.provedor(), c.modelo(), 1_000, 250);
+    let escolhido = match modelos.economico.as_deref().map(str::trim) {
+        Some(alvo) if !alvo.is_empty() => preparar(alvo)?,
+        _ => {
+            let teto = custo(principal)?;
+            modelos
+                .reserva
+                .iter()
+                .filter_map(|a| preparar(a))
+                .filter_map(|c| custo(c.as_ref()).map(|v| (v, c)))
+                .filter(|(v, _)| *v < teto)
+                .min_by(|(a, _), (b, _)| a.total_cmp(b))?
+                .1
+        }
+    };
+    let mut segredos = (*st.seguranca.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    Some(zylos_agente::mascara_provedor::CerebroMascarado::envolver(
+        escolhido, segredos,
+    ))
+}
+
 fn conselheiro_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,

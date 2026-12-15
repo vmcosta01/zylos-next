@@ -69,6 +69,7 @@ pub mod minificar;
 pub mod modos;
 pub mod objetivo;
 pub mod observacoes;
+pub mod modelo_economico;
 pub mod origem_escolha;
 pub mod otimizador;
 pub mod pedidos;
@@ -449,6 +450,7 @@ impl Execucao {
             grafo_trabalho: Default::default(),
             apostas_perdidas: Default::default(),
             cache_prompt: Default::default(),
+            modelo_economico: false,
             pre_parada: Default::default(),
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
@@ -542,6 +544,8 @@ pub struct Agente {
     profundidade: u32,
     /// Modelo barato que resume os resultados antigos na compactação (`[modelos] resumo`).
     resumidor: Option<Arc<dyn Cerebro>>,
+    /// F61.6: modelo mais barato para o fim do orçamento (ver [`modelo_economico`]).
+    economico: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
     /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
@@ -629,6 +633,44 @@ impl Agente {
         self
     }
 
+    /// F61.6: perto do teto de gasto (`limites.max_custo_usd`), as chamadas passam a este
+    /// modelo mais barato em vez de o agente gastar o resto do orçamento no principal.
+    pub fn com_cerebro_economico(mut self, c: Arc<dyn Cerebro>) -> Self {
+        self.economico = Some(c);
+        self
+    }
+
+    /// O modelo das chamadas desta execução: o econômico depois da troca (F61.6).
+    fn cerebro_da(&self, e: &Execucao) -> Arc<dyn Cerebro> {
+        match (&self.economico, e.modelo_economico) {
+            (Some(c), true) => c.clone(),
+            _ => self.cerebro.clone(),
+        }
+    }
+
+    /// F61.6: troca para o econômico quando o gasto chega perto do teto, uma vez, e anota no
+    /// rastro de qual para qual modelo e com quanto gasto.
+    fn trocar_para_economico(&self, e: &mut Execucao) {
+        let Some(c) = &self.economico else {
+            return;
+        };
+        if !modelo_economico::deve_trocar(e) || c.modelo() == self.cerebro.modelo() {
+            return;
+        }
+        e.modelo_economico = true;
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({
+                "aviso": "modelo_economico",
+                "de": format!("{}/{}", self.cerebro.provedor(), self.cerebro.modelo()),
+                "para": format!("{}/{}", c.provedor(), c.modelo()),
+                "gasto_usd": e.gasto.custo_usd,
+                "teto_usd": e.limites.max_custo_usd,
+            }),
+        );
+        e.fechar_passo(i);
+    }
+
     pub fn novo(cerebro: Arc<dyn Cerebro>, ferramentas: Registro) -> Self {
         Agente {
             cerebro,
@@ -641,6 +683,7 @@ impl Agente {
             delegador: None,
             profundidade: 0,
             resumidor: None,
+            economico: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             instantaneos: None,
             capturas: None,
@@ -2359,6 +2402,7 @@ impl Agente {
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
                     .await;
             }
+            self.trocar_para_economico(e);
             if !avisou_fechamento {
                 if let Some(nota) = aviso_de_fechamento(e) {
                     avisou_fechamento = true;
@@ -2445,6 +2489,7 @@ impl Agente {
             let comparacao = e.cache_prompt.comparar(sis_uso, msgs_uso);
             let imp_sis = cache_prefixo::impressao_sistema(sis_uso);
             let imp_msgs: Vec<String> = msgs_uso.iter().map(cache_prefixo::impressao).collect();
+            let cerebro_volta = self.cerebro_da(e);
             // F34.10: avisos de "esperando o provedor até HH:MM" saem durante o pensar.
             let resposta = {
                 let (tx_espera, mut rx_espera) = tokio::sync::mpsc::unbounded_channel();
@@ -2452,7 +2497,7 @@ impl Agente {
                     restante,
                     cerebro::AVISOS_ESPERA.scope(
                         tx_espera,
-                        self.cerebro.pensar(sis_uso, msgs_uso, &definicoes_volta),
+                        cerebro_volta.pensar(sis_uso, msgs_uso, &definicoes_volta),
                     ),
                 );
                 tokio::pin!(pensar);
@@ -2541,7 +2586,7 @@ impl Agente {
                 e.gasto.somar_uso(u);
                 self.precificador
                     .as_ref()
-                    .and_then(|p| p.custo_usd(self.cerebro.provedor(), self.cerebro.modelo(), u))
+                    .and_then(|p| p.custo_usd(cerebro_volta.provedor(), cerebro_volta.modelo(), u))
             });
             if let Some(c) = custo {
                 e.gasto.somar_custo(c);
@@ -2552,8 +2597,8 @@ impl Agente {
                 p.detalhe = json!({
                     "motivo_parada": resposta.motivo_parada,
                     "chamadas": resposta.chamadas.len(),
-                    "provedor": self.cerebro.provedor(),
-                    "modelo": self.cerebro.modelo(),
+                    "provedor": cerebro_volta.provedor(),
+                    "modelo": cerebro_volta.modelo(),
                     "minificacao": relatorio_min.map(|r| json!({
                         "nivel": nivel_min,
                         "caracteres_antes": r.caracteres_antes,
@@ -5628,7 +5673,13 @@ fn rel_de(raiz: &std::path::Path, abs: &std::path::Path) -> String {
 pub fn aviso_de_fechamento(e: &Execucao) -> Option<String> {
     let mut partes: Vec<String> = Vec::new();
     if let (Some(gasto), Some(max)) = (e.gasto.custo_usd, e.limites.max_custo_usd) {
-        if max > 0.0 && gasto >= 0.8 * max {
+        // F61.6: com o modelo econômico já em uso, sobra mais orçamento antes de fechar.
+        let fracao = if e.modelo_economico {
+            modelo_economico::FRACAO_FECHAMENTO_ECONOMICO
+        } else {
+            0.8
+        };
+        if max > 0.0 && gasto >= fracao * max {
             partes.push(format!(
                 "o orçamento está quase no fim (US$ {gasto:.4} de US$ {max:.4})"
             ));
