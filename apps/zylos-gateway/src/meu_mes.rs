@@ -51,7 +51,7 @@ pub fn tema(tarefa: &str) -> &'static str {
         (
             "código",
             &[
-                "codigo", "código", "bug", "teste", "compilar", "pr ", "commit", "função",
+                "codigo", "código", "bug", "teste", "compilar", " pr ", "commit", "função",
                 "refator",
             ],
         ),
@@ -86,7 +86,13 @@ pub fn tema(tarefa: &str) -> &'static str {
             ],
         ),
     ];
-    let t = tarefa.to_lowercase();
+    // Pontuação vira espaço, para " pr " casar também em "abri o pr." e no fim da frase.
+    let t = format!(
+        " {} ",
+        tarefa
+            .to_lowercase()
+            .replace(|c: char| c.is_ascii_punctuation() && c != '-', " ")
+    );
     REGRAS
         .iter()
         .find(|(_, chaves)| chaves.iter().any(|c| t.contains(c)))
@@ -308,6 +314,8 @@ mod tests {
     fn temas() {
         assert_eq!(tema("Atualize a PLANILHA"), "dados");
         assert_eq!(tema("responda o e-mail"), "mensagens");
+        assert_eq!(tema("abri o pr."), "código");
+        assert_eq!(tema("aprender"), "outros");
         assert_eq!(tema("oi"), "outros");
     }
 }

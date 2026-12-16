@@ -57,6 +57,12 @@ pub fn pedido(modelo_antigo: &str, modelo_novo: &str) -> String {
 /// Lê a carta: os blocos de skill, validados. O corpo de cada um vai até o próximo cabeçalho
 /// ou até a linha [`FIM`].
 pub fn ler(texto: &str) -> Result<Vec<SkillDaCarta>, String> {
+    // Sem a linha final (ou com ela no meio de uma skill) a carta veio cortada ou ambígua.
+    if texto.matches(FIM).count() != 1 {
+        return Err(format!(
+            "a carta tem que terminar com uma única linha '{FIM}'"
+        ));
+    }
     let caps: Vec<_> = cabecalho().captures_iter(texto).collect();
     let mut skills: Vec<SkillDaCarta> = Vec::new();
     for (i, cap) in caps.iter().enumerate() {
@@ -174,5 +180,7 @@ mod tests {
         assert!(ler(&ganho).unwrap_err().contains("ganho 9"));
         let nome = carta(10).replace("Teste-2 |", "../fora |");
         assert!(ler(&nome).unwrap_err().contains("inválido"));
+        let cortada = carta(10).replace(FIM, "");
+        assert!(ler(&cortada).unwrap_err().contains("única linha"));
     }
 }

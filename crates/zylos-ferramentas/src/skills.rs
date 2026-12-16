@@ -934,26 +934,27 @@ fn executar_despedida(
     let modelo = a["modelo_antigo"].as_str().unwrap_or_default().trim();
     let skills = despedida::ler(a["carta"].as_str().unwrap_or_default())
         .map_err(ErroFerramenta::ArgumentosInvalidos)?;
-    let mut feitas = Vec::new();
-    let mut recusadas = Vec::new();
-    for k in &skills {
-        match escrever_rascunho(raizes, ctx, &k.nome, &k.descricao, &k.corpo, &[], None) {
-            Ok(_) => feitas.push(k.clone()),
-            Err(e) => recusadas.push(format!("- {}: {e}", k.nome)),
-        }
-    }
     let slug: String = modelo
         .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .split('-')
+        .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()
         .join("-");
     let nome_indice: String = format!("despedida-{slug}").chars().take(64).collect();
     let nome_indice = nome_indice.trim_end_matches('-');
-    escrever_rascunho(
+    let mut feitas = Vec::new();
+    let mut recusadas = Vec::new();
+    for k in &skills {
+        if k.nome == nome_indice {
+            recusadas.push(format!("- {}: é o nome do índice", k.nome));
+            continue;
+        }
+        match escrever_rascunho(raizes, ctx, &k.nome, &k.descricao, &k.corpo, &[], None) {
+            Ok(_) => feitas.push(k.clone()),
+            Err(e) => recusadas.push(format!("- {}: {e}", k.nome)),
+        }
+    }
+    let indice = escrever_rascunho(
         raizes,
         ctx,
         nome_indice,
@@ -961,12 +962,19 @@ fn executar_despedida(
         &despedida::indice(modelo, &feitas),
         &[],
         None,
-    )?;
-    let mut msg = format!(
-        "{} rascunhos da carta de {modelo} e o índice '{nome_indice}' criados. Nada está ativo: \
-         mostre à pessoa e publique só o que ela aceitar (skills.publicar).",
-        feitas.len()
     );
+    let mut msg = match indice {
+        Ok(_) => format!(
+            "{} rascunhos da carta de {modelo} e o índice '{nome_indice}' criados. Nada está \
+             ativo: mostre à pessoa e publique só o que ela aceitar (skills.publicar).",
+            feitas.len()
+        ),
+        Err(e) => format!(
+            "{} rascunhos da carta de {modelo} criados, mas o índice '{nome_indice}' falhou: {e}. \
+             Nada está ativo: mostre à pessoa e publique só o que ela aceitar (skills.publicar).",
+            feitas.len()
+        ),
+    };
     if !recusadas.is_empty() {
         msg.push_str(&format!("\nFicaram de fora:\n{}", recusadas.join("\n")));
     }
