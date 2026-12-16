@@ -45,6 +45,8 @@ pub fn rotas() -> Router<ExecucoesState> {
         .route("/projetos/:nome/planilhas/:p/desfazer", post(post_desfazer))
         .route("/projetos/:nome/planilhas/:p/xlsx", get(get_xlsx))
         .route("/projetos/:nome/planilhas/:p/grafico", get(get_grafico))
+        .route("/projetos/:nome/planilhas/:p/congelar", post(post_congelar))
+        .route("/projetos/:nome/planilhas/:p/filtro", get(get_filtro))
 }
 
 /// Uma operação de planilha por vez no gateway: abrir → mudar → guardar não pode se cruzar.
@@ -209,13 +211,29 @@ async fn get_janela(
                     .or_else(|| abas.first().cloned())
                     .unwrap_or_default();
                 let usado = pl.usado(&aba).map_err(ruim)?;
-                let g = pl
-                    .ler(
-                        &intervalo_da_janela(&aba, &q),
-                        (MAX_LINHAS * MAX_COLUNAS) as usize,
+                let max = (MAX_LINHAS * MAX_COLUNAS) as usize;
+                let g = pl.ler(&intervalo_da_janela(&aba, &q), max).map_err(ruim)?;
+                // As linhas congeladas vêm à parte: a tela as deixa paradas no topo.
+                let congeladas = pl.congeladas(&aba).map_err(ruim)?;
+                let fixas = if congeladas.0 > 0 {
+                    let topo = PedidoJanela {
+                        aba: None,
+                        linha: Some(1),
+                        linhas: Some(congeladas.0),
+                        coluna: q.coluna,
+                        colunas: q.colunas,
+                    };
+                    Some(
+                        pl.ler(&intervalo_da_janela(&aba, &topo), max)
+                            .map_err(ruim)?,
                     )
-                    .map_err(ruim)?;
-                Ok(json!({"abas": abas, "aba": aba, "usado": [usado.0, usado.1], "grade": g}))
+                } else {
+                    None
+                };
+                Ok(json!({
+                    "abas": abas, "aba": aba, "usado": [usado.0, usado.1], "grade": g,
+                    "congeladas": [congeladas.0, congeladas.1], "fixas": fixas,
+                }))
             })
             .await
         }
@@ -267,6 +285,92 @@ async fn post_celulas(
                 let n = pl.escrever(&pares).map_err(ruim)?;
                 loja.guardar(&p, &pl).map_err(falha)?;
                 Ok(json!({"escritas": n}))
+            })
+            .await
+        }
+        Err(e) => Err(e),
+    };
+    responder(r)
+}
+
+#[derive(Deserialize)]
+struct PedidoCongelar {
+    aba: Option<String>,
+    linhas: i32,
+    colunas: i32,
+}
+
+/// `POST .../congelar` `{aba?, linhas, colunas}`: congela o topo e a esquerda da aba (vai no
+/// `.xlsx`, e dá para desfazer como qualquer gravação).
+async fn post_congelar(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, p)): Path<(String, String)>,
+    Json(c): Json<PedidoCongelar>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("mudar planilhas");
+    }
+    let r = match pasta(&st, &quem, &nome) {
+        Ok(dir) => {
+            com_trava(move || {
+                let loja = Loja::nova(dir);
+                let mut pl = abrir(&loja, &p)?;
+                let aba = match c.aba.filter(|a| !a.is_empty()) {
+                    Some(a) => a,
+                    None => pl.abas().first().cloned().unwrap_or_default(),
+                };
+                pl.congelar(&aba, c.linhas, c.colunas).map_err(ruim)?;
+                loja.guardar(&p, &pl).map_err(falha)?;
+                Ok(json!({"congeladas": [c.linhas, c.colunas]}))
+            })
+            .await
+        }
+        Err(e) => Err(e),
+    };
+    responder(r)
+}
+
+/// Linhas devolvidas por um filtro.
+const MAX_FILTRADAS: usize = 200;
+
+#[derive(Deserialize)]
+struct PedidoFiltro {
+    aba: Option<String>,
+    coluna: i32,
+    texto: String,
+    colunas: Option<i32>,
+}
+
+/// `GET .../filtro?coluna=N&texto=...`: as linhas cuja coluna contém o texto (sem diferença
+/// de maiúsculas), com o número de cada uma, até 200.
+async fn get_filtro(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path((nome, p)): Path<(String, String)>,
+    Query(f): Query<PedidoFiltro>,
+) -> Response {
+    if f.texto.chars().count() > 200 {
+        return resposta_erro(ruim("texto do filtro com mais de 200 caracteres"));
+    }
+    let r = match pasta(&st, &quem, &nome) {
+        Ok(dir) => {
+            com_trava(move || {
+                let pl = abrir(&Loja::nova(dir), &p)?;
+                let aba = match f.aba.filter(|a| !a.is_empty()) {
+                    Some(a) => a,
+                    None => pl.abas().first().cloned().unwrap_or_default(),
+                };
+                // A coluna filtrada sempre vem na resposta.
+                let colunas = f.colunas.unwrap_or(26).max(f.coluna).clamp(1, MAX_COLUNAS);
+                let (achadas, cortado) = pl
+                    .filtrar(&aba, f.coluna, &f.texto, colunas, MAX_FILTRADAS)
+                    .map_err(ruim)?;
+                let linhas: Vec<Value> = achadas
+                    .into_iter()
+                    .map(|(l, celulas)| json!({"linha": l, "celulas": celulas}))
+                    .collect();
+                Ok(json!({"aba": aba, "linhas": linhas, "cortado": cortado}))
             })
             .await
         }

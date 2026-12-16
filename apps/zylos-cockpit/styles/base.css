@@ -2398,6 +2398,10 @@ body {
 .planilha-num { width: 48px; flex: none; text-align: right; color: var(--color-text-tertiary); background: var(--color-bg-secondary); position: sticky; left: 0; }
 .planilha-cel { width: 96px; flex: none; color: var(--color-text-primary); cursor: cell; }
 .planilha-sel { outline: 2px solid var(--color-accent-primary); outline-offset: -2px; }
+.planilha-presa { background: var(--color-bg-secondary); }
+.planilha-fixa { border-bottom: 2px solid var(--color-border-default); }
+.planilha-fixa .planilha-cel { color: var(--color-text-primary); background: var(--color-bg-secondary); }
+.planilha-filtradas { max-height: 240px; overflow: auto; margin-bottom: .5rem; font-size: var(--text-xs); }
 .planilha-svg { max-width: 100%; background: #fff; border-radius: var(--radius-md); margin-top: .5rem; }
 .projetos-empresas { padding: 0 1rem 1rem; }
 

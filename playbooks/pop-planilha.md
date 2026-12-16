@@ -46,11 +46,22 @@ Fórmulas usam os nomes em inglês (`SUM`, `IF`, `VLOOKUP`), porque o motor não
 - Confira o tamanho: a leitura para em 50 MB.
 - Recursos que o IronCalc ainda não lê (macros, tabelas dinâmicas) somem na importação; os valores ficam.
 
+### 5. Na tela do projeto (congelar e filtrar)
+
+- **Congelar painéis**: a caixa ao lado de "Desfazer" prende as primeiras linhas (até 2) e a primeira coluna enquanto a grade rola. Fica gravado no próprio `.xlsx`, então o Excel abre do mesmo jeito. Pela API dá até 10 linhas e 10 colunas.
+- **Filtrar**: escolha a coluna, escreva o texto e aperte Filtrar. Aparecem as linhas cuja coluna contém o texto (sem diferença de maiúsculas), com o número real de cada uma, até 200. A linha de cabeçalho (ou as linhas congeladas) fica de fora. "Limpar" volta à grade inteira. O filtro só mostra: não apaga nem esconde nada no arquivo.
+
+### 6. Dados de um banco Postgres
+
+A ferramenta `dados.perguntar` também lê um banco Postgres, só para consulta. Quem instala o zylos põe o endereço do banco numa variável de ambiente `ZYLOS_DADOS_PG_` seguida do nome em maiúsculas (por exemplo `ZYLOS_DADOS_PG_VENDAS`), e o agente pede pelo nome em minúsculas (`banco = "vendas"`). A consulta roda numa transação só de leitura, com tempo limite, e a senha nunca aparece nas mensagens de erro. Use um usuário do banco que só tenha permissão de leitura.
+
 ## Verificação
 
 ```bash
 cargo test -p zylos-planilha
 cargo test -p zylos-ferramentas --lib planilha
+cargo test -p zylos-ferramentas --lib dados
+cargo test -p zylos-gateway --test projetos_api planilha
 ```
 
 ## Rollback

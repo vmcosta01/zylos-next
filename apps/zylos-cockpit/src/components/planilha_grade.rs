@@ -20,6 +20,8 @@ pub const ALTURA_LINHA: f64 = 24.0;
 pub const LINHAS_JANELA: i32 = 80;
 /// Quantas colunas a grade mostra (A..Z).
 pub const COLUNAS: i32 = 26;
+/// Largura de cada coluna da grade, em pixels (igual ao CSS `.planilha-cel`).
+pub const LARGURA_COLUNA: i32 = 96;
 /// Altura da área rolável, em pixels.
 const ALTURA_AREA: f64 = 480.0;
 /// Linhas a mais buscadas acima da primeira visível, para a rolagem não piscar.
@@ -150,26 +152,46 @@ struct Cel {
     formula: Option<String>,
 }
 
-fn ler_grade(v: &Value) -> Vec<Vec<Cel>> {
-    v["grade"]["celulas"]
-        .as_array()
-        .map(|ls| {
-            ls.iter()
-                .map(|l| {
-                    l.as_array()
-                        .map(|cs| {
-                            cs.iter()
-                                .map(|c| Cel {
-                                    valor: txt(&c["valor"]),
-                                    formula: c["formula"].as_str().map(str::to_string),
-                                })
-                                .collect()
-                        })
-                        .unwrap_or_default()
+fn ler_linha(l: &Value) -> Vec<Cel> {
+    l.as_array()
+        .map(|cs| {
+            cs.iter()
+                .map(|c| Cel {
+                    valor: txt(&c["valor"]),
+                    formula: c["formula"].as_str().map(str::to_string),
                 })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Lê `{"celulas": [[...], ...]}` (a janela ou as linhas fixas).
+fn ler_grade(g: &Value) -> Vec<Vec<Cel>> {
+    g["celulas"]
+        .as_array()
+        .map(|ls| ls.iter().map(ler_linha).collect())
+        .unwrap_or_default()
+}
+
+/// Escolhas de congelar painéis na tela: (rótulo pt, rótulo en, linhas, colunas).
+pub const CONGELAR: [(&str, &str, i32, i32); 6] = [
+    ("Nada congelado", "Nothing frozen", 0, 0),
+    ("1ª linha", "Top row", 1, 0),
+    ("2 primeiras linhas", "Top 2 rows", 2, 0),
+    ("1ª coluna", "First column", 0, 1),
+    ("1ª linha e 1ª coluna", "Top row and first column", 1, 1),
+    ("2 linhas e 1ª coluna", "Top 2 rows and first column", 2, 1),
+];
+
+/// Estilo que prende a coluna `c` à esquerda quando ela está entre as `congeladas`
+/// (logo depois da coluna dos números, que tem 48 px; cada coluna tem 96 px).
+pub fn estilo_fixa(c: i32, congeladas: i32) -> Option<String> {
+    (c >= 1 && c <= congeladas).then(|| {
+        format!(
+            "position:sticky;left:{}px;z-index:1",
+            48 + (c - 1) * LARGURA_COLUNA
+        )
+    })
 }
 
 /// Seção "Planilhas" do projeto: lista, cria e abre.
@@ -281,6 +303,13 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
     let graf_intervalo = RwSignal::new(String::new());
     let graf_tipo = RwSignal::new("barras".to_string());
     let graf_svg = RwSignal::new(None::<String>);
+    let congeladas = RwSignal::new((0i32, 0i32));
+    let fixas = RwSignal::new(Vec::<Vec<Cel>>::new());
+    let filtro_coluna = RwSignal::new(1i32);
+    let filtro_texto = RwSignal::new(String::new());
+    // Linhas achadas pelo filtro: (número real da linha, células). None = sem filtro.
+    let filtradas = RwSignal::new(None::<(Vec<(i32, Vec<Cel>)>, bool)>);
+    let pedido_filtro = StoredValue::new(0u64);
     // Conta os pedidos: só a resposta do último pedido vale (rolagem rápida).
     let pedido = StoredValue::new(0u64);
     let pedido_graf = StoredValue::new(0u64);
@@ -314,7 +343,13 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                     let usado = v["usado"][0].as_i64().unwrap_or(0) as i32;
                     total.set(linhas_totais(usado));
                     inicio.set(linha);
-                    grade.set(ler_grade(&v));
+                    grade.set(ler_grade(&v["grade"]));
+                    let cong = &v["congeladas"];
+                    congeladas.set((
+                        cong[0].as_i64().unwrap_or(0) as i32,
+                        cong[1].as_i64().unwrap_or(0) as i32,
+                    ));
+                    fixas.set(ler_grade(&v["fixas"]));
                     falha.set(None);
                 }
                 Err(e) => falha.set(Some(e)),
@@ -366,9 +401,10 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
             return;
         };
         let topo = f64::from(el.scroll_top());
-        let visivel = (topo / ALTURA_LINHA).floor() as i32 + 1;
+        let fixas_n = congeladas.get_untracked().0;
+        let visivel = (topo / ALTURA_LINHA).floor() as i32 + 1 + fixas_n;
         if precisa_buscar(inicio.get_untracked(), visivel) {
-            carregar(primeira_da_janela(topo));
+            carregar(primeira_da_janela(topo) + fixas_n);
         }
     };
 
@@ -456,26 +492,104 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         });
     };
 
+    let filtrar = move |_: ()| {
+        let texto = filtro_texto.get_untracked();
+        if texto.trim().is_empty() {
+            filtradas.set(None);
+            return;
+        }
+        let mut url = format!(
+            "{}/filtro?coluna={}&texto={}&colunas={COLUNAS}",
+            base.get_value(),
+            filtro_coluna.get_untracked(),
+            enc(texto.trim())
+        );
+        if let Some(a) = aba.get_untracked() {
+            url.push_str(&format!("&aba={}", enc(&a)));
+        }
+        let n = pedido_filtro.get_value() + 1;
+        pedido_filtro.set_value(n);
+        wasm_bindgen_futures::spawn_local(async move {
+            let r = crate::gateway_http::get_json::<Value>(&url).await;
+            if pedido_filtro.get_value() != n {
+                return;
+            }
+            match r {
+                Ok(v) => {
+                    let linhas = v["linhas"]
+                        .as_array()
+                        .map(|ls| {
+                            ls.iter()
+                                .map(|l| {
+                                    (
+                                        l["linha"].as_i64().unwrap_or(0) as i32,
+                                        ler_linha(&l["celulas"]),
+                                    )
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    filtradas.set(Some((linhas, v["cortado"].as_bool().unwrap_or(false))));
+                    falha.set(None);
+                }
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+    let limpar_filtro = move |_| {
+        pedido_filtro.set_value(pedido_filtro.get_value() + 1);
+        filtro_texto.set(String::new());
+        filtradas.set(None);
+    };
+
+    let congelar = move |ev: leptos::ev::Event| {
+        let i: usize = event_target_value(&ev).parse().unwrap_or(0);
+        let (_, _, linhas, colunas) = CONGELAR[i.min(CONGELAR.len() - 1)];
+        let url = format!("{}/congelar", base.get_value());
+        let mut corpo = json!({"linhas": linhas, "colunas": colunas});
+        if let Some(a) = aba.get_untracked() {
+            corpo["aba"] = json!(a);
+        }
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::post_json::<_, Value>(&url, &corpo).await {
+                Ok(_) => {
+                    carregar(inicio.get_untracked());
+                    // O filtro aberto pula o novo cabeçalho: refaz a busca.
+                    if filtradas.get_untracked().is_some() {
+                        filtrar(());
+                    }
+                }
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+
+    // Uma célula da grade; as colunas congeladas ficam presas à esquerda.
+    let span_celula = move |r: i32, c: i32, cel: Cel| {
+        let escolhida = move || sel.get() == (r, c);
+        let fixa = move || estilo_fixa(c, congeladas.get().1);
+        view! {
+            <span class="planilha-cel" class:planilha-sel=escolhida
+                class:planilha-presa=move || fixa().is_some()
+                style=move || fixa().unwrap_or_default()
+                title=cel.formula.clone().unwrap_or_default()
+                on:click=move |_| escolher(r, c)>
+                {cel.valor}
+            </span>
+        }
+    };
+
     let linha_da_grade = move |r: i32| {
+        // As linhas congeladas ficam no topo fixo; o corpo começa logo depois delas.
         let topo = format!(
             "top:{}px;height:{}px",
-            f64::from(r - 1) * ALTURA_LINHA,
+            f64::from(r - 1 - congeladas.get_untracked().0) * ALTURA_LINHA,
             ALTURA_LINHA
         );
         view! {
             <div class="planilha-linha" style=topo>
                 <span class="planilha-num">{r}</span>
-                {(1..=COLUNAS).map(|c| {
-                    let cel = celula(r, c);
-                    let escolhida = move || sel.get() == (r, c);
-                    view! {
-                        <span class="planilha-cel" class:planilha-sel=escolhida
-                            title=cel.formula.clone().unwrap_or_default()
-                            on:click=move |_| escolher(r, c)>
-                            {cel.valor}
-                        </span>
-                    }
-                }).collect_view()}
+                {(1..=COLUNAS).map(|c| span_celula(r, c, celula(r, c))).collect_view()}
             </div>
         }
     };
@@ -484,7 +598,12 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         <div class="planilha">
             <div class="timeline-row planilha-barra">
                 <select class="input" aria-label={crate::t!("Aba", "Sheet")}
-                    on:change=move |ev| { aba.set(Some(event_target_value(&ev))); carregar(1); }>
+                    on:change=move |ev| {
+                        aba.set(Some(event_target_value(&ev)));
+                        pedido_filtro.set_value(pedido_filtro.get_value() + 1);
+                        filtradas.set(None);
+                        carregar(1);
+                    }>
                     {move || abas.get().into_iter().map(|a| {
                         let marcada = aba.get_untracked().as_deref() == Some(a.as_str());
                         view! { <option value=a.clone() selected=marcada>{a.clone()}</option> }
@@ -499,23 +618,76 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
                         let (r, c) = sel.get_untracked();
                         gravar(vec![(endereco(r, c), barra.get_untracked())]);
                     } />
+                <select class="input" aria-label={crate::t!("Congelar painéis", "Freeze panes")}
+                    on:change=congelar>
+                    {move || {
+                        let atual = congeladas.get();
+                        CONGELAR.iter().enumerate().map(|(i, (pt, en, l, c))| {
+                            let marcada = (*l, *c) == atual;
+                            view! { <option value=i.to_string() selected=marcada>{if crate::i18n::ingles() { *en } else { *pt }}</option> }
+                        }).collect_view()
+                    }}
+                </select>
                 <button class="btn btn-sm" on:click=desfazer>{crate::t!("Desfazer", "Undo")}</button>
                 <button class="btn btn-sm" on:click=baixar>{crate::t!("Baixar .xlsx", "Download .xlsx")}</button>
             </div>
             {move || falha.get().map(|f| view! { <p class="error-banner" role="status">{f}</p> })}
+            <div class="timeline-row planilha-filtro">
+                <select class="input" aria-label={crate::t!("Coluna do filtro", "Filter column")}
+                    on:change=move |ev| filtro_coluna.set(event_target_value(&ev).parse().unwrap_or(1))>
+                    {(1..=COLUNAS).map(|c| view! { <option value=c.to_string()>{letras(c)}</option> }).collect_view()}
+                </select>
+                <input class="input" aria-label={crate::t!("Texto do filtro", "Filter text")}
+                    placeholder={crate::t!("contém…", "contains…")}
+                    prop:value=move || filtro_texto.get()
+                    on:input=move |ev| filtro_texto.set(event_target_value(&ev))
+                    on:keydown=move |ev| if ev.key() == "Enter" { filtrar(()); } />
+                <button class="btn btn-sm" on:click=move |_| filtrar(())>{crate::t!("Filtrar", "Filter")}</button>
+                <button class="btn btn-sm" on:click=limpar_filtro>{crate::t!("Limpar", "Clear")}</button>
+            </div>
+            {move || filtradas.get().map(|(linhas, cortado)| view! {
+                <div class="planilha-filtradas">
+                    <p class="text-secondary">{if linhas.is_empty() {
+                        crate::t!("Nenhuma linha achada.", "No rows found.").to_string()
+                    } else if cortado {
+                        crate::tf!("Mostrando as primeiras {} linhas achadas.", "Showing the first {} rows found.", linhas.len())
+                    } else {
+                        crate::tf!("{} linha(s) achada(s).", "{} row(s) found.", linhas.len())
+                    }}</p>
+                    {linhas.into_iter().map(|(r, cels)| view! {
+                        <div class="planilha-cabecalho planilha-achada">
+                            <span class="planilha-num">{r}</span>
+                            {cels.into_iter().enumerate().map(|(i, cel)| span_celula(r, i as i32 + 1, cel)).collect_view()}
+                        </div>
+                    }).collect_view()}
+                </div>
+            })}
             <div class="planilha-area" tabindex="0"
                 style=format!("height:{ALTURA_AREA}px;overflow:auto;position:relative")
                 on:scroll=rolou on:paste=colou
                 aria-label={crate::t!("Grade da planilha (cole aqui um bloco copiado)", "Spreadsheet grid (paste a copied block here)")}>
                 <div class="planilha-cabecalho" style="position:sticky;top:0;z-index:1">
                     <span class="planilha-num"></span>
-                    {(1..=COLUNAS).map(|c| view! { <span class="planilha-cel">{letras(c)}</span> }).collect_view()}
+                    {(1..=COLUNAS).map(|c| view! {
+                        <span class="planilha-cel" style=move || estilo_fixa(c, congeladas.get().1).unwrap_or_default()>{letras(c)}</span>
+                    }).collect_view()}
                 </div>
-                <div style=move || format!("position:relative;height:{}px", f64::from(total.get()) * ALTURA_LINHA)>
+                {move || fixas.get().into_iter().enumerate().map(|(i, cels)| {
+                    let r = i as i32 + 1;
+                    view! {
+                        <div class="planilha-cabecalho planilha-fixa"
+                            style=format!("position:sticky;top:{}px;z-index:1", f64::from(r) * ALTURA_LINHA)>
+                            <span class="planilha-num">{r}</span>
+                            {cels.into_iter().enumerate().map(|(j, cel)| span_celula(r, j as i32 + 1, cel)).collect_view()}
+                        </div>
+                    }
+                }).collect_view()}
+                <div style=move || format!("position:relative;height:{}px", f64::from(total.get() - congeladas.get().0) * ALTURA_LINHA)>
                     {move || {
                         let i = inicio.get();
                         let n = grade.with(Vec::len) as i32;
-                        (i..i + n.max(LINHAS_JANELA).min(total.get() - i + 1)).map(linha_da_grade).collect_view()
+                        let l = congeladas.get().0;
+                        (i.max(l + 1)..i + n.max(LINHAS_JANELA).min(total.get() - i + 1)).map(linha_da_grade).collect_view()
                     }}
                 </div>
             </div>
@@ -543,6 +715,23 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn coluna_congelada_fica_presa_a_esquerda() {
+        assert_eq!(estilo_fixa(1, 0), None);
+        assert_eq!(
+            estilo_fixa(1, 1).as_deref(),
+            Some("position:sticky;left:48px;z-index:1")
+        );
+        assert_eq!(
+            estilo_fixa(2, 2).as_deref(),
+            Some("position:sticky;left:144px;z-index:1")
+        );
+        assert_eq!(estilo_fixa(3, 2), None);
+        assert!(CONGELAR
+            .iter()
+            .all(|(_, _, l, c)| (0..=10).contains(l) && (0..=10).contains(c)));
+    }
 
     #[test]
     fn letras_e_enderecos() {
