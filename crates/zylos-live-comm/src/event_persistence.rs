@@ -96,6 +96,51 @@ impl EventStore {
         Ok(out)
     }
 
+    /// Replay de todos os tópicos a partir de `last` (sequência), sem filtro de tópico.
+    pub fn replay_todos(
+        &self,
+        last: u64,
+        limit: u64,
+    ) -> Result<Vec<EventEnvelope>, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT sequence, id, topic, timestamp, schema_version, payload
+             FROM events
+             WHERE sequence > ?1
+             ORDER BY sequence ASC
+             LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![last as i64, limit as i64], |row| {
+            let seq: i64 = row.get(0)?;
+            let id: String = row.get(1)?;
+            let topic: String = row.get(2)?;
+            let ts: String = row.get(3)?;
+            let sv: i64 = row.get(4)?;
+            let payload_raw: String = row.get(5)?;
+            // Variante Ok.
+            Ok((seq, id, topic, ts, sv, payload_raw))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (seq, id, topic, ts, sv, payload_raw) = row?;
+            let payload: crate::event_types::ZylosEvent = serde_json::from_str(&payload_raw)
+                .map_err(|e| rusqlite::Error::InvalidParameterName(e.to_string()))?;
+            let timestamp = DateTime::parse_from_rfc3339(&ts)
+                .map(|dt| dt.with_timezone(&Utc))
+                .unwrap_or_else(|_| Utc::now());
+            out.push(EventEnvelope {
+                id,
+                topic,
+                timestamp,
+                sequence: seq as u64,
+                schema_version: sv as u32,
+                payload,
+            });
+        }
+        // Variante Ok.
+        Ok(out)
+    }
+
     /// Purge events older than `ttl_hours` for a given topic (or all topics if None).
     pub fn purge_expired(
         &self,
