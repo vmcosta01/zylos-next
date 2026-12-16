@@ -4925,3 +4925,76 @@ async fn leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao() {
     let e = a.executar(pedido("leia"), CancellationToken::new()).await;
     assert!(resultados(&e)[0].1.contains("<<ccr:"));
 }
+
+// ---- F38.9: entrega declarada; F38.10: resumo antes de tarefa grande ----
+
+#[tokio::test]
+async fn entrega_ausente_termina_sem_entrega_citando_o_que_faltou() {
+    let pasta = tempfile::tempdir().unwrap();
+    let c = Roteiro::com(vec![
+        texto("Pronto."),
+        texto("Pronto mesmo."),
+        texto("Terminei."),
+    ]);
+    let a = Agente::novo(c.clone(), Registro::com_embutidas()).com_pasta_fixa(pasta.path());
+    let mut e = Execucao::nova(pedido("escreva o relatório"));
+    e.pedir_entrega(&["relatorio.md".to_string()]).unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemEntrega));
+    assert_eq!(e.avisos_entrega, entrega::MAX_AVISOS);
+    assert!(e.erro.as_deref().unwrap().contains("relatorio.md"));
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto } if texto.starts_with(entrega::NOTA_ENTREGA))
+    )));
+}
+
+#[tokio::test]
+async fn entrega_presente_conclui_e_linha_da_tarefa_declara() {
+    let pasta = tempfile::tempdir().unwrap();
+    std::fs::write(pasta.path().join("r.md"), "feito").unwrap();
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Pronto.")]),
+        Registro::com_embutidas(),
+    )
+    .com_pasta_fixa(pasta.path());
+    let mut e = Execucao::nova(pedido("Faça o resumo.\nEntrega: `r.md`"));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(
+        e.entrega.as_ref().unwrap().arquivos,
+        vec!["r.md".to_string()]
+    );
+    assert_eq!(e.avisos_entrega, 0);
+}
+
+#[tokio::test]
+async fn tarefa_grande_comeca_no_modo_plano_e_teste_rapido_passa_registrado() {
+    let grande = format!("Refaça o módulo inteiro. {}", "detalhe ".repeat(200));
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Vou apresentar o plano.")]),
+        Registro::com_embutidas(),
+    )
+    .com_porte(porte::Config::default());
+    let mut e = Execucao::nova(pedido(&grande));
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.aprovacao.modo, ModoPermissao::Plano);
+    assert!(e.sistema.contains("plano.apresentar"));
+    assert!(e.passos.iter().any(|p| p.detalhe["resumo_antes"] == true));
+
+    let a = Agente::novo(
+        Roteiro::com(vec![texto("Feito.")]),
+        Registro::com_embutidas(),
+    )
+    .com_porte(porte::Config::default());
+    let mut e = Execucao::nova(pedido(&format!("Teste rápido: {grande}")));
+    let antes = e.aprovacao.modo;
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.aprovacao.modo, antes);
+    assert!(e
+        .passos
+        .iter()
+        .any(|p| p.detalhe["teste_rapido"] == true && p.detalhe["resumo_antes"] == false));
+}
