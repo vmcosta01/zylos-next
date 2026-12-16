@@ -283,6 +283,7 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
     let graf_svg = RwSignal::new(None::<String>);
     // Conta os pedidos: só a resposta do último pedido vale (rolagem rápida).
     let pedido = StoredValue::new(0u64);
+    let pedido_graf = StoredValue::new(0u64);
 
     let carregar = move |linha: i32| {
         let n = pedido.get_value() + 1;
@@ -435,8 +436,14 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
             enc(intervalo.trim()),
             enc(&graf_tipo.get_untracked())
         );
+        let n = pedido_graf.get_value() + 1;
+        pedido_graf.set_value(n);
         wasm_bindgen_futures::spawn_local(async move {
-            match crate::gateway_http::get_text(&url).await {
+            let r = crate::gateway_http::get_text(&url).await;
+            if pedido_graf.get_value() != n {
+                return;
+            }
+            match r {
                 Ok(svg) => {
                     graf_svg.set(Some(format!(
                         "data:image/svg+xml;charset=utf-8,{}",

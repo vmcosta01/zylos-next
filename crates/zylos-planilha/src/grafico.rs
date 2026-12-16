@@ -78,6 +78,10 @@ fn passo(intervalo: f64) -> f64 {
     }
     let bruto = intervalo / 5.0;
     let p = 10f64.powf(bruto.log10().floor());
+    // Intervalos minúsculos (subnormais) dão p = 0 e o SVG sairia com NaN.
+    if p <= 0.0 || !p.is_finite() {
+        return 1.0;
+    }
     let n = bruto / p;
     p * if n <= 1.0 {
         1.0
@@ -391,6 +395,13 @@ fn eixos(s: &mut String, d: &Dados, tipo: TipoGrafico) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn passo_nunca_e_zero_nem_nan() {
+        assert_eq!(passo(5e-324), 1.0);
+        assert_eq!(passo(0.0), 1.0);
+        assert_eq!(passo(10.0), 2.0);
+    }
 
     fn exemplo() -> Planilha {
         let mut p = Planilha::nova("g").unwrap();

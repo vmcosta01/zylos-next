@@ -40,6 +40,9 @@ const FUSO: &str = "UTC";
 const MAX_LINHA: i32 = 1_048_576;
 const MAX_COLUNA: i32 = 16_384;
 
+/// Máximo de células formatadas de uma vez (uma coluna inteira cabe).
+pub const MAX_FORMATAR: usize = 2_000_000;
+
 #[derive(Debug, thiserror::Error)]
 pub enum Erro {
     #[error("endereço inválido: {0}")]
@@ -326,7 +329,12 @@ impl Planilha {
 
     /// Aplica um formato a um intervalo.
     pub fn formatar(&mut self, texto: &str, f: &Formato) -> Result<(), Erro> {
-        let area = self.intervalo(texto)?.area();
+        let iv = self.intervalo(texto)?;
+        let celulas = iv.largura as usize * iv.altura as usize;
+        if celulas > MAX_FORMATAR {
+            return Err(Erro::Grande(celulas, MAX_FORMATAR));
+        }
+        let area = iv.area();
         let mut mudar = |caminho: &str, valor: &str| -> Result<(), Erro> {
             self.modelo.update_range_style(&area, caminho, valor)?;
             Ok(())
@@ -499,6 +507,20 @@ fn campo_csv(v: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formatar_recusa_intervalo_gigante() {
+        let mut p = Planilha::nova("t").unwrap();
+        let f = Formato {
+            negrito: Some(true),
+            ..Default::default()
+        };
+        assert!(p.formatar("A1:C3", &f).is_ok());
+        assert!(matches!(
+            p.formatar("A1:XFD1048576", &f),
+            Err(Erro::Grande(_, MAX_FORMATAR))
+        ));
+    }
 
     fn par(a: &str, b: &str) -> (String, String) {
         (a.into(), b.into())

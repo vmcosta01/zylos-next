@@ -33,6 +33,8 @@ use crate::identidade::Identidade;
 const MAX_LINHAS: i32 = 200;
 const MAX_COLUNAS: i32 = 52;
 const MAX_CELULAS_ESCRITA: usize = 5000;
+/// Limite de texto por célula do Excel.
+const MAX_TEXTO_CELULA: usize = 32_767;
 
 pub fn rotas() -> Router<ExecucoesState> {
     Router::new()
@@ -245,6 +247,14 @@ async fn post_celulas(
     if c.celulas.is_empty() || c.celulas.len() > MAX_CELULAS_ESCRITA {
         return resposta_erro(ruim(format!(
             "mande de 1 a {MAX_CELULAS_ESCRITA} células por vez"
+        )));
+    }
+    if c.celulas
+        .iter()
+        .any(|x| x.valor.chars().count() > MAX_TEXTO_CELULA || x.celula.len() > 32)
+    {
+        return resposta_erro(ruim(format!(
+            "cada célula aceita até {MAX_TEXTO_CELULA} caracteres"
         )));
     }
     let r = match pasta(&st, &quem, &nome) {
