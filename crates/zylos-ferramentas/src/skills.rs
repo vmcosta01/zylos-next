@@ -144,11 +144,19 @@ pub fn indice(
         "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):",
     );
     for s in todas.iter().take(max_itens) {
-        let marca = match (s.extra.quarentena, s.extra.subagente) {
-            (true, _) => " [quarentena: aprendida há pouco, confira cada passo antes de seguir]",
-            (false, true) => " [subagente]",
-            (false, false) => "",
-        };
+        let marca = format!(
+            "{}{}",
+            if s.extra.subagente {
+                " [subagente]"
+            } else {
+                ""
+            },
+            if s.extra.quarentena {
+                " [quarentena: aprendida há pouco, confira cada passo antes de seguir]"
+            } else {
+                ""
+            }
+        );
         let d: String = s.descricao.chars().take(200).collect();
         let linha = format!("\n- {}{marca}: {d}", s.nome);
         if t.len() + linha.len() > max_bytes {

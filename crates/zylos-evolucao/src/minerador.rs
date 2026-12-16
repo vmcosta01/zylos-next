@@ -166,7 +166,12 @@ pub async fn minerar(
     // 54.10: um caso novo que repete um que já existe é podado.
     let mut existentes: Vec<zylos_regressao::Caso> = [&conhecidos, &heldout]
         .iter()
-        .filter_map(|p| zylos_regressao::carregar_casos(p).ok())
+        .filter(|p| p.exists())
+        .filter_map(|p| {
+            zylos_regressao::carregar_casos(p)
+                .map_err(|e| tracing::warn!(erro = %e, "minerador: casos existentes não lidos"))
+                .ok()
+        })
         .flatten()
         .map(|(_, c)| c)
         .collect();

@@ -119,14 +119,17 @@ impl Contadores {
     }
 
     /// Skill aprendida pelo agente: entra em quarentena com a origem do contexto real (54.6).
+    /// Uma ficha que já existia com esse nome (skill arquivada, ou contada antes de existir) é
+    /// recomeçada: o texto é novo e tem de provar valor de novo.
     pub fn aprendida(&mut self, nome: &str, origem: &str, quando: DateTime<Utc>) {
-        self.fichas
-            .entry(nome.to_string())
-            .or_insert_with(|| FichaSkill {
+        self.fichas.insert(
+            nome.to_string(),
+            FichaSkill {
                 quarentena: true,
                 origem: Some(origem.to_string()),
                 ..FichaSkill::nova(Dono::Agente, quando)
-            });
+            },
+        );
     }
 
     /// Um guarda viu algo errado numa execução que usou a skill (ou no texto dela).
@@ -310,6 +313,10 @@ pub fn planejar_saida_da_quarentena(
         let Some(md) = conhecimento.ler(&caminho)? else {
             continue;
         };
+        // O texto pode ter mudado desde que foi aprendido: confere a injeção de novo na saída.
+        if zylos_egress::injecao::avaliar(&md).suspeita() {
+            continue;
+        }
         escritas.push(Escrita::texto(caminho, sem_quarentena(&md)));
         nomes.push(nome);
     }
@@ -331,7 +338,7 @@ pub fn sem_quarentena(md: &str) -> String {
     let mut fora = String::with_capacity(md.len());
     let mut no_cabecalho = false;
     for (i, l) in md.split_inclusive('\n').enumerate() {
-        let t = l.trim();
+        let t = l.trim().trim_start_matches('\u{feff}');
         if t == "---" {
             no_cabecalho = i == 0;
         } else if no_cabecalho && t.starts_with("quarentena:") {
