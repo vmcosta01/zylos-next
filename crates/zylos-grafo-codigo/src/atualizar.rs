@@ -74,6 +74,8 @@ fn aplicar(
     reler: &dyn Fn(&str) -> Option<String>,
 ) {
     let antigo = textos.get(arquivo).cloned();
+    // Uma mudança posterior do mesmo arquivo decide de novo.
+    mantidos.retain(|a| a != arquivo);
     if !suspeito(arquivo, antigo.as_deref(), novo) {
         textos.insert(arquivo.to_string(), novo.to_string());
         return;
@@ -84,13 +86,12 @@ fn aplicar(
             return;
         }
     }
-    // Sem prova: mantém o antigo; sem antigo, aceita o novo.
+    // Sem prova: mantém o antigo; sem antigo, aceita o novo (nada foi mantido).
     if antigo.is_none() {
         textos.insert(arquivo.to_string(), novo.to_string());
+        return;
     }
-    if !mantidos.iter().any(|a| a == arquivo) {
-        mantidos.push(arquivo.to_string());
-    }
+    mantidos.push(arquivo.to_string());
 }
 
 /// Atualiza o grafo a partir das mudanças por arquivo (`None` = apagado).
@@ -109,6 +110,7 @@ pub fn atualizar(
                 Some(t) => aplicar(&mut textos, &mut mantidos, arquivo, &t, reler),
                 None => {
                     textos.remove(arquivo);
+                    mantidos.retain(|a| a != arquivo);
                 }
             },
         }
