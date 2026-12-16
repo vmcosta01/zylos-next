@@ -42,6 +42,7 @@ mod problema;
 mod prs;
 mod rastrear;
 mod rotina;
+mod rotina_mod;
 mod sem_tela;
 mod servico;
 mod sessao;

@@ -160,3 +160,23 @@ uma chave listada em `<casa>/mods-chaves.txt`.
 permissões novas); `zylos-cli mods instalar <nome> --catalogo <arquivo>` baixa
 por HTTPS, confere cada sha256 e troca a pasta de uma vez. Depois da
 instalação ou atualização, o mod só roda quando você aprovar as permissões.
+
+## Site vira mod (F56.1)
+
+Os conectores de API que `zylos rotina gravar` achou e que você verificou e aprovou
+(`zylos rotina conector R C --verificar` e `--aprovar QUEM`) viram um mod com uma
+ferramenta por conector (`site.<conector>`):
+
+```sh
+zylos rotina mod minha-rotina      # escreve <casa>/mods/site-minha-rotina
+zylos-cli mods assinar site-minha-rotina
+zylos-cli mods aprovar site-minha-rotina
+```
+
+O mod usa sempre o mesmo `mod.wasm` (`crates/zylos-mods/exemplos/conector-site`, pronto em
+`crates/zylos-mods/prontos/conector-site.wasm`) e lê os pedidos do `conector.json`, que
+leva junto o registro de verificação. A permissão de rede fica só nos sites que os
+conectores chamam. Ficam de fora: conector não aprovado, conector que precisa de
+credencial (o mod não leva segredos) e site sem https. Para mandar cabeçalhos como
+`Content-Type`, o mod usa `http-cabecalhos`, que recusa `authorization`, `cookie`,
+`host`, `x-api-key` e `proxy-*`.
