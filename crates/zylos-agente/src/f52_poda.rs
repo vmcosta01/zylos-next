@@ -4,7 +4,7 @@
 //! lista que vai ao modelo. Usada uma vez, fica para sempre. As categorias de [`PROTEGIDAS`]
 //! (ler, editar, terminal, busca, esqueleto do agente) nunca saem. A cada
 //! [`REAUDITAR_A_CADA`] execuções uma vai com a lista inteira. Se o modelo chamar uma podada,
-//! o laço volta a mandar todas. Em sombra (padrão de `ZYLOS_F52_PODA`) só anuncia.
+//! o laço volta a mandar todas. Ligada por padrão desde a medição 52.8; `ZYLOS_F52_PODA=sombra` só anuncia, `=0` desliga.
 
 use std::collections::{BTreeMap, BTreeSet};
 

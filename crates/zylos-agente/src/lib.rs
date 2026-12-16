@@ -5306,7 +5306,7 @@ impl Agente {
         e.fechar_passo(i);
     }
 
-    /// F52.3: no início, as ferramentas sem uso no bot. Em sombra (padrão de `ZYLOS_F52_PODA`)
+    /// F52.3: no início, as ferramentas sem uso no bot. Em sombra (`ZYLOS_F52_PODA=sombra`)
     /// só anuncia quantas sairiam e quantos tokens por volta isso pouparia; ligada, tira da
     /// lista desta execução (voltam todas se o modelo chamar uma delas).
     async fn podar_ferramentas(&self, e: &mut Execucao) {

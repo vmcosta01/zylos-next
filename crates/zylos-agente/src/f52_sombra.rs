@@ -43,10 +43,18 @@ pub fn modo_de(valor: Option<&str>) -> Modo {
     }
 }
 
-/// O modo do item, lido de `ZYLOS_F52_<ITEM>` (ex.: `ZYLOS_F52_FATOS`).
+/// Itens ligados quando a variável está ausente, porque a medição real (52.8) mostrou ganho:
+/// a poda (52.3) poupou ~35% da entrada sem perder acerto (decisão do Victor, 2026-12-16).
+pub const LIGADOS_POR_PADRAO: &[&str] = &["poda"];
+
+/// O modo do item, lido de `ZYLOS_F52_<ITEM>` (ex.: `ZYLOS_F52_FATOS`). Ausente: sombra, ou
+/// ligado para os itens de [`LIGADOS_POR_PADRAO`]; `sombra` explícito volta à sombra.
 pub fn modo(item: &str) -> Modo {
     let nome = format!("ZYLOS_F52_{}", item.to_uppercase());
-    modo_de(std::env::var(nome).ok().as_deref())
+    match std::env::var(nome).ok() {
+        None if LIGADOS_POR_PADRAO.contains(&item) => Modo::Ligado,
+        v => modo_de(v.as_deref()),
+    }
 }
 
 /// Uma ação de um item, anunciada em uma linha.
@@ -406,6 +414,8 @@ pub(crate) mod tests {
         assert_eq!(modo_de(Some("1")), Modo::Ligado);
         assert_eq!(modo_de(Some("ligado")), Modo::Ligado);
         assert_eq!(modo_de(Some("talvez")), Modo::Sombra);
+        assert_eq!(modo_de(Some("sombra")), Modo::Sombra);
+        assert!(LIGADOS_POR_PADRAO.contains(&"poda"));
     }
 
     #[test]

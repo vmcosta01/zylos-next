@@ -325,7 +325,7 @@ fn linhas_f52(e: &Execucao) -> Vec<String> {
 #[tokio::test]
 async fn poda_ferramenta_sem_uso_e_devolve_se_chamada() {
     let d = tempfile::tempdir().unwrap();
-    std::env::remove_var("ZYLOS_F52_PODA");
+    std::env::set_var("ZYLOS_F52_PODA", "sombra");
     for _ in 0..5 {
         let (e, _) = rodar_calc(d.path(), vec![texto("pronto")]).await;
         assert!(linhas_f52(&e).iter().all(|l| !l.contains("52.3")));
@@ -343,7 +343,7 @@ async fn poda_ferramenta_sem_uso_e_devolve_se_chamada() {
     // Ligada: calc.pi não vai; o terminal vai. O modelo chama mesmo assim: voltam todas.
     std::env::set_var("ZYLOS_F52_PODA", "1");
     let (e, ofertas) = rodar_calc(d.path(), vec![calc("1"), texto("pronto")]).await;
-    std::env::remove_var("ZYLOS_F52_PODA");
+    std::env::set_var("ZYLOS_F52_PODA", "sombra");
     assert_eq!(e.estado, EstadoExecucao::Concluida);
     assert!(!ofertas[0].iter().any(|n| n.contains("pi")), "{ofertas:?}");
     assert!(

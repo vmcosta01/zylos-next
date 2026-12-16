@@ -138,7 +138,7 @@ fn braco(nome: &str) {
         match nome {
             "ligada" => std::env::set_var(k, "1"),
             "desligada" => std::env::set_var(k, "0"),
-            _ => std::env::remove_var(k),
+            _ => std::env::set_var(k, "sombra"),
         }
     }
 }
