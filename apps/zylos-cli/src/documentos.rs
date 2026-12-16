@@ -38,6 +38,11 @@ enum AcaoDocumentos {
         #[arg(long)]
         conferir: bool,
     },
+    /// Frases de 8+ palavras repetidas em arquivos diferentes: uma casa por fato (F45.13)
+    Fatos {
+        /// A pasta (padrão: a atual)
+        pasta: Option<PathBuf>,
+    },
 }
 
 pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
@@ -51,6 +56,7 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
             Ok(())
         }
         AcaoDocumentos::Indice { pasta, conferir } => indice(&pasta_ou_atual(pasta), conferir),
+        AcaoDocumentos::Fatos { pasta } => fatos(&pasta_ou_atual(pasta)),
     }
 }
 
@@ -79,6 +85,49 @@ fn indice(pasta: &Path, so_conferir: bool) -> Result<()> {
     Ok(())
 }
 
+fn fatos(pasta: &Path) -> Result<()> {
+    let duplicados = zylos_documentos::fatos::fatos(pasta);
+    for d in &duplicados {
+        let lugares: Vec<String> = d.lugares.iter().map(|(a, l)| format!("{a}:{l}")).collect();
+        eprintln!("\"{}\"\n  em {}", d.trecho, lugares.join(", "));
+        eprintln!("  deixe em {} e ponha um link nos outros", d.lugares[0].0);
+    }
+    if !duplicados.is_empty() {
+        bail!("{} fato(s) repetido(s)", duplicados.len());
+    }
+    println!("nenhum fato repetido");
+    Ok(())
+}
+
+fn links(pasta: PathBuf, json_saida: bool) -> Result<()> {
+    let relatorio = links::conferir(&pasta);
+    if json_saida {
+        let quebrados: Vec<_> = relatorio
+            .quebrados
+            .iter()
+            .map(|q| json!({"arquivo": q.arquivo, "destino": q.destino}))
+            .collect();
+        let saida = json!({
+            "quebrados": quebrados,
+            "stubs": relatorio.stubs,
+            "arquivos": relatorio.arquivos,
+        });
+        println!("{saida}");
+    } else {
+        for q in &relatorio.quebrados {
+            eprintln!("{} -> {}", q.arquivo, q.destino);
+        }
+        println!("{} notas em rascunho (status: stub)", relatorio.stubs.len());
+    }
+    if !relatorio.quebrados.is_empty() {
+        bail!(
+            "{} link(s) ou entrada(s) quebrado(s) em {} arquivo(s)",
+            relatorio.quebrados.len(),
+            relatorio.arquivos
+        );
+    }
+    Ok(())
+}
 
 /// Os arquivos a conferir: o próprio arquivo, ou os .md/.txt/.rs dentro da pasta.
 fn arquivos_de(alvo: &Path, saida: &mut Vec<PathBuf>) -> Result<()> {

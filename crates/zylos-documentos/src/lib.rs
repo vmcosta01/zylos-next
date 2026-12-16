@@ -16,6 +16,7 @@ pub mod catalogo;
 pub mod correcao;
 pub mod deriva;
 pub mod familia;
+pub mod fatos;
 pub mod indice;
 pub mod indice_pasta;
 pub mod links;
