@@ -37,10 +37,14 @@ pub enum TipoNo {
     Humano,
     /// O resultado do fluxo.
     Saida,
+    /// Roda outro fluxo (F60.11) com as entradas dele; a saída são as saídas dele.
+    Chamar,
+    /// Lugar onde um fluxo derivado acrescenta passos (F60.11). Vazio, só repassa.
+    Encaixe,
 }
 
 impl TipoNo {
-    pub const TODOS: [TipoNo; 8] = [
+    pub const TODOS: [TipoNo; 10] = [
         TipoNo::Entrada,
         TipoNo::Agente,
         TipoNo::Ferramenta,
@@ -49,6 +53,8 @@ impl TipoNo {
         TipoNo::Juntar,
         TipoNo::Humano,
         TipoNo::Saida,
+        TipoNo::Chamar,
+        TipoNo::Encaixe,
     ];
 
     pub fn nome(self) -> &'static str {
@@ -61,6 +67,8 @@ impl TipoNo {
             TipoNo::Juntar => "juntar",
             TipoNo::Humano => "humano",
             TipoNo::Saida => "saida",
+            TipoNo::Chamar => "chamar",
+            TipoNo::Encaixe => "encaixe",
         }
     }
 
@@ -138,6 +146,22 @@ pub struct Fluxo {
     /// Desligado por padrão (campo ausente = sem gatilho de evento).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gatilho_evento: Option<GatilhoEvento>,
+    /// F60.11: fluxo derivado. Roda o fluxo `base` com os `encaixes` preenchidos, sem copiar
+    /// o resto (veja [`aplicar_encaixes`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// Os passos que este fluxo põe em cada encaixe do fluxo `base`, pelo nome do encaixe.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub encaixes: BTreeMap<String, Trecho>,
+}
+
+/// Os passos que um fluxo derivado põe num encaixe.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Trecho {
+    #[serde(default)]
+    pub nos: Vec<No>,
+    #[serde(default)]
+    pub arestas: Vec<Aresta>,
 }
 
 /// Gatilho de incidente (F21): playbook SOAR = fluxo com este gatilho.
@@ -258,6 +282,13 @@ pub fn esquemas() -> Value {
         }},
         "saida": {"type": "object", "properties": {
             "valor": {"description": "O resultado; sem ele, as saídas anteriores"}
+        }},
+        "chamar": {"type": "object", "required": ["fluxo"], "properties": {
+            "fluxo": texto("Id do fluxo a rodar"),
+            "entradas": {"type": "object", "description": "Valor de cada bloco de entrada do outro fluxo; aceita {{no.campo}}"}
+        }},
+        "encaixe": {"type": "object", "required": ["nome"], "properties": {
+            "nome": texto("Nome do encaixe; um fluxo derivado põe passos aqui")
         }}
     })
 }
@@ -329,6 +360,24 @@ fn validar_config(tipo: TipoNo, c: &Value, no: &str, out: &mut Vec<Problema>) {
                 }
             }
         }
+        TipoNo::Chamar => {
+            match campo_texto(c, "fluxo") {
+                Some(f) if id_valido(f) => {}
+                Some(f) => out.push(problema(Some(no), format!("id de fluxo inválido: {f:?}"))),
+                None => falta("fluxo", out),
+            }
+            if c.get("entradas").is_some_and(|a| !a.is_object()) {
+                out.push(problema(Some(no), "entradas precisa ser um objeto"));
+            }
+        }
+        TipoNo::Encaixe => match campo_texto(c, "nome") {
+            Some(n) if id_valido(n) => {}
+            Some(n) => out.push(problema(
+                Some(no),
+                format!("nome de encaixe inválido: {n:?}"),
+            )),
+            None => falta("nome", out),
+        },
         TipoNo::Entrada | TipoNo::Juntar | TipoNo::Humano | TipoNo::Saida => {}
     }
 }
@@ -341,6 +390,27 @@ pub fn validar(f: &Fluxo) -> Vec<Problema> {
     }
     if f.nome.trim().is_empty() {
         out.push(problema(None, "o fluxo precisa de um nome"));
+    }
+    if f.base.is_some() || !f.encaixes.is_empty() {
+        // Fluxo derivado: os blocos vêm da base; confere-se depois de aplicar os encaixes.
+        if f.base.is_none() {
+            out.push(problema(
+                None,
+                "encaixes sem base: diga de qual fluxo eles são",
+            ));
+        }
+        if !f.nos.is_empty() {
+            out.push(problema(
+                None,
+                "fluxo derivado não tem blocos próprios: os passos vão nos encaixes",
+            ));
+        }
+        if let Some(b) = &f.base {
+            if !id_valido(b) || b == &f.id {
+                out.push(problema(None, format!("base inválida: {b:?}")));
+            }
+        }
+        return out;
     }
     if f.nos.is_empty() {
         out.push(problema(None, "o fluxo não tem blocos"));
@@ -455,6 +525,303 @@ pub fn validar(f: &Fluxo) -> Vec<Problema> {
                 "gatilho_evento.evento não pode ser vazio".to_string(),
             ));
         }
+    }
+    out
+}
+
+/// Profundidade máxima de fluxos chamando fluxos (o de fora conta como 1).
+pub const MAX_PROFUNDIDADE_CHAMADA: usize = 4;
+
+/// O contrato de um fluxo para quem o chama.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Contrato {
+    /// Os nomes de entrada que o fluxo entende: ids dos blocos de entrada, propriedades de
+    /// `entradas_schema` e os `entrada.<nome>` que os blocos leem.
+    pub entradas: Vec<String>,
+    /// As que precisam vir (o `required` de `entradas_schema`).
+    pub obrigatorias: Vec<String>,
+    /// Ids dos blocos de saída: o que a chamada devolve.
+    pub saidas: Vec<String>,
+}
+
+/// O contrato de um fluxo (veja [`Contrato`]).
+pub fn contrato(f: &Fluxo) -> Contrato {
+    let mut entradas: Vec<String> = f
+        .nos
+        .iter()
+        .filter(|n| n.tipo == TipoNo::Entrada)
+        .map(|n| n.id.clone())
+        .collect();
+    let esquema = f.entradas_schema.as_ref();
+    if let Some(p) = esquema
+        .and_then(|e| e.get("properties"))
+        .and_then(Value::as_object)
+    {
+        entradas.extend(p.keys().cloned());
+    }
+    for n in &f.nos {
+        lidas_de_entrada(&n.config, &mut entradas);
+    }
+    if let Some(GatilhoIncidente { filtro: Some(t) }) = &f.incidente {
+        lidas_de_entrada(&Value::String(t.clone()), &mut entradas);
+    }
+    entradas.sort();
+    entradas.dedup();
+    let obrigatorias = esquema
+        .and_then(|e| e.get("required"))
+        .and_then(Value::as_array)
+        .map(|r| {
+            r.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default();
+    let saidas = f
+        .nos
+        .iter()
+        .filter(|n| n.tipo == TipoNo::Saida)
+        .map(|n| n.id.clone())
+        .collect();
+    Contrato {
+        entradas,
+        obrigatorias,
+        saidas,
+    }
+}
+
+/// Os `<nome>` de cada `entrada.<nome>` nos textos de um valor.
+fn lidas_de_entrada(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => {
+            let mut resto = s.as_str();
+            while let Some(i) = resto.find("entrada.") {
+                let antes = resto[..i].chars().next_back();
+                let depois = &resto[i + "entrada.".len()..];
+                let nome: String = depois
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '-')
+                    .collect();
+                if !antes.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.')
+                    && !nome.is_empty()
+                {
+                    out.push(nome);
+                }
+                resto = depois;
+            }
+        }
+        Value::Array(a) => a.iter().for_each(|x| lidas_de_entrada(x, out)),
+        Value::Object(o) => o.values().for_each(|x| lidas_de_entrada(x, out)),
+        _ => {}
+    }
+}
+
+/// Põe os passos do fluxo derivado nos encaixes da base. Cada encaixe preenchido some: o que
+/// chegava nele passa a chegar nos primeiros passos do trecho (os que não dependem de outro
+/// passo do trecho), e o que saía dele sai dos últimos. Encaixe sem trecho fica e só repassa.
+/// O resultado tem o id e o nome do derivado.
+pub fn aplicar_encaixes(base: &Fluxo, derivado: &Fluxo) -> Result<Fluxo, Vec<Problema>> {
+    let mut out = Vec::new();
+    if base.base.is_some() {
+        out.push(problema(
+            None,
+            format!(
+                "a base {} também é derivada: derive do fluxo original",
+                base.id
+            ),
+        ));
+    }
+    let encaixes: HashMap<&str, &str> = base
+        .nos
+        .iter()
+        .filter(|n| n.tipo == TipoNo::Encaixe)
+        .filter_map(|n| Some((campo_texto(&n.config, "nome")?, n.id.as_str())))
+        .collect();
+    let mut ids: HashSet<String> = base.nos.iter().map(|n| n.id.clone()).collect();
+    for (nome, t) in &derivado.encaixes {
+        if !encaixes.contains_key(nome.as_str()) {
+            out.push(problema(
+                None,
+                format!("a base {} não tem o encaixe {nome}", base.id),
+            ));
+        }
+        if t.nos.is_empty() {
+            out.push(problema(None, format!("encaixe {nome} sem passos")));
+        }
+        for n in &t.nos {
+            if matches!(n.tipo, TipoNo::Entrada | TipoNo::Saida | TipoNo::Encaixe) {
+                out.push(problema(
+                    Some(&n.id),
+                    "num encaixe não vale entrada, saída nem outro encaixe",
+                ));
+            }
+            if !ids.insert(n.id.clone()) {
+                out.push(problema(
+                    Some(&n.id),
+                    "id já usado na base ou em outro encaixe: escolha outro",
+                ));
+            }
+        }
+        for a in &t.arestas {
+            let dentro = |x: &str| t.nos.iter().any(|n| n.id == x);
+            if !dentro(&a.de) || !dentro(&a.para) {
+                out.push(problema(
+                    None,
+                    format!(
+                        "ligação {} → {} do encaixe {nome} sai do trecho",
+                        a.de, a.para
+                    ),
+                ));
+            }
+        }
+    }
+    if !out.is_empty() {
+        return Err(out);
+    }
+    let mut f = base.clone();
+    f.id = derivado.id.clone();
+    f.nome = derivado.nome.clone();
+    if !derivado.descricao.is_empty() {
+        f.descricao = derivado.descricao.clone();
+    }
+    f.versao = derivado.versao;
+    for (nome, t) in &derivado.encaixes {
+        let slot = encaixes[nome.as_str()].to_string();
+        let raizes: Vec<&str> = t
+            .nos
+            .iter()
+            .filter(|n| !t.arestas.iter().any(|a| a.para == n.id))
+            .map(|n| n.id.as_str())
+            .collect();
+        let folhas: Vec<&str> = t
+            .nos
+            .iter()
+            .filter(|n| !t.arestas.iter().any(|a| a.de == n.id))
+            .map(|n| n.id.as_str())
+            .collect();
+        let mut arestas = Vec::new();
+        for a in f.arestas.drain(..) {
+            if a.para == slot {
+                arestas.extend(raizes.iter().map(|r| Aresta {
+                    para: r.to_string(),
+                    ..a.clone()
+                }));
+            } else if a.de == slot {
+                arestas.extend(folhas.iter().map(|l| Aresta {
+                    de: l.to_string(),
+                    ..a.clone()
+                }));
+            } else {
+                arestas.push(a);
+            }
+        }
+        arestas.extend(t.arestas.iter().cloned());
+        f.arestas = arestas;
+        f.nos.retain(|n| n.id != slot);
+        f.nos.extend(t.nos.iter().cloned());
+    }
+    Ok(f)
+}
+
+/// Confere as chamadas a outros fluxos: o fluxo chamado existe, as entradas passadas são
+/// blocos de entrada dele, as sem padrão foram passadas, não há ciclo (a chama b chama a) e
+/// a profundidade não passa de [`MAX_PROFUNDIDADE_CHAMADA`]. `carregar` devolve o fluxo
+/// pronto (derivado já com os encaixes aplicados).
+pub fn validar_chamadas(f: &Fluxo, carregar: &dyn Fn(&str) -> Option<Fluxo>) -> Vec<Problema> {
+    let mut out = Vec::new();
+    let mut caminho = vec![f.id.clone()];
+    chamadas_de(f, carregar, &mut caminho, &mut out);
+    out
+}
+
+fn chamadas_de(
+    f: &Fluxo,
+    carregar: &dyn Fn(&str) -> Option<Fluxo>,
+    caminho: &mut Vec<String>,
+    out: &mut Vec<Problema>,
+) {
+    for n in f.nos.iter().filter(|n| n.tipo == TipoNo::Chamar) {
+        let Some(alvo) = campo_texto(&n.config, "fluxo") else {
+            continue;
+        };
+        // Só o primeiro nível aponta para o bloco: mais fundo, o problema é do outro fluxo.
+        let no = (caminho.len() == 1).then_some(n.id.as_str());
+        if caminho.iter().any(|c| c == alvo) {
+            out.push(problema(
+                no,
+                format!("ciclo de chamadas: {} → {alvo}", caminho.join(" → ")),
+            ));
+            continue;
+        }
+        if caminho.len() >= MAX_PROFUNDIDADE_CHAMADA {
+            out.push(problema(
+                no,
+                format!(
+                    "chamadas fundas demais ({} → {alvo}): no máximo {MAX_PROFUNDIDADE_CHAMADA} níveis",
+                    caminho.join(" → ")
+                ),
+            ));
+            continue;
+        }
+        let Some(filho) = carregar(alvo) else {
+            out.push(problema(no, format!("o fluxo {alvo} não existe")));
+            continue;
+        };
+        if caminho.len() == 1 {
+            let c = contrato(&filho);
+            let passadas = n.config.get("entradas").and_then(Value::as_object);
+            for k in passadas.into_iter().flat_map(|m| m.keys()) {
+                if !c.entradas.contains(k) {
+                    let usa = if c.entradas.is_empty() {
+                        "nenhuma".to_string()
+                    } else {
+                        c.entradas.join(", ")
+                    };
+                    out.push(problema(
+                        no,
+                        format!("o fluxo {alvo} não usa a entrada {k} (usa: {usa})"),
+                    ));
+                }
+            }
+            for e in &c.obrigatorias {
+                if !passadas.is_some_and(|m| m.contains_key(e)) {
+                    out.push(problema(
+                        no,
+                        format!("falta a entrada {e}, obrigatória no fluxo {alvo}"),
+                    ));
+                }
+            }
+        }
+        caminho.push(alvo.to_string());
+        chamadas_de(&filho, carregar, caminho, out);
+        caminho.pop();
+    }
+}
+
+/// Avisos que não impedem o fluxo de rodar: condições que podem não dizer o que parecem
+/// (veja [`expressao::explicar`]). Cada aviso diz o que vai acontecer de verdade.
+pub fn avisos(f: &Fluxo) -> Vec<Problema> {
+    let mut out = Vec::new();
+    let mut juntar = |no: Option<&str>, onde: &str, e: &str| {
+        if let Ok(v) = expressao::explicar(e) {
+            out.extend(v.into_iter().map(|a| {
+                problema(
+                    no,
+                    format!("{onde}: {}; o zylos lê como `{}`", a.mensagem, a.lido_como),
+                )
+            }));
+        }
+    };
+    for n in f.nos.iter().filter(|n| n.tipo == TipoNo::Condicao) {
+        if let Some(e) = campo_texto(&n.config, "expressao") {
+            juntar(Some(&n.id), "expressao", e);
+        }
+    }
+    if let Some(GatilhoIncidente {
+        filtro: Some(filtro),
+    }) = &f.incidente
+    {
+        juntar(None, "incidente.filtro", filtro);
     }
     out
 }
@@ -645,6 +1012,152 @@ mod tests {
             ]
         }))
         .unwrap()
+    }
+
+    fn de(v: Value) -> Fluxo {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn base_com_encaixe() -> Fluxo {
+        de(json!({
+            "id": "revisar", "nome": "Revisar",
+            "nos": [
+                {"id": "pedido", "tipo": "entrada"},
+                {"id": "antes", "tipo": "encaixe", "config": {"nome": "antes_de_revisar"}},
+                {"id": "revisor", "tipo": "agente", "config": {"bot": "r", "tarefa": "{{pedido}}"}},
+                {"id": "fim", "tipo": "saida"}
+            ],
+            "arestas": [
+                {"de": "pedido", "para": "antes"},
+                {"de": "antes", "para": "revisor"},
+                {"de": "revisor", "para": "fim"}
+            ]
+        }))
+    }
+
+    #[test]
+    fn encaixe_vazio_repassa_e_preenchido_entra_no_lugar() {
+        let base = base_com_encaixe();
+        assert!(validar(&base).is_empty(), "{:?}", validar(&base));
+        let derivado = de(json!({
+            "id": "revisar-meu", "nome": "Revisar (meu projeto)", "base": "revisar",
+            "encaixes": {"antes_de_revisar": {
+                "nos": [
+                    {"id": "lint", "tipo": "ferramenta", "config": {"ferramenta": "testes.rodar"}},
+                    {"id": "doc", "tipo": "ferramenta", "config": {"ferramenta": "docs.conferir"}},
+                    {"id": "juntos", "tipo": "juntar"}
+                ],
+                "arestas": [{"de": "lint", "para": "juntos"}, {"de": "doc", "para": "juntos"}]
+            }}
+        }));
+        assert!(validar(&derivado).is_empty(), "{:?}", validar(&derivado));
+        let f = aplicar_encaixes(&base, &derivado).unwrap();
+        assert_eq!(f.id, "revisar-meu");
+        assert!(validar(&f).is_empty(), "{:?}", validar(&f));
+        assert!(!f.nos.iter().any(|n| n.id == "antes"));
+        let liga = |de: &str, para: &str| f.arestas.iter().any(|a| a.de == de && a.para == para);
+        assert!(liga("pedido", "lint") && liga("pedido", "doc"));
+        assert!(liga("juntos", "revisor"));
+        assert!(!liga("lint", "revisor"));
+        // Na base, o encaixe vazio vira um passo que só repassa.
+        let dag = para_dag(&base);
+        assert_eq!(
+            dag.iter().find(|n| n.id == "antes").unwrap().subsystem,
+            "encaixe"
+        );
+    }
+
+    #[test]
+    fn encaixe_errado_e_recusado() {
+        let base = base_com_encaixe();
+        let mal = de(json!({
+            "id": "x", "nome": "x", "base": "revisar",
+            "encaixes": {
+                "nao_existe": {"nos": [{"id": "a", "tipo": "juntar"}]},
+                "antes_de_revisar": {"nos": [{"id": "revisor", "tipo": "juntar"}, {"id": "s", "tipo": "saida"}]}
+            }
+        }));
+        let p = aplicar_encaixes(&base, &mal).unwrap_err();
+        let texto = format!("{p:?}");
+        assert!(texto.contains("não tem o encaixe nao_existe"), "{texto}");
+        assert!(texto.contains("id já usado"), "{texto}");
+        assert!(
+            texto.contains("entrada, saída nem outro encaixe"),
+            "{texto}"
+        );
+        let com_nos = de(json!({"id": "y", "nome": "y", "base": "revisar",
+            "nos": [{"id": "a", "tipo": "juntar"}]}));
+        assert!(!validar(&com_nos).is_empty());
+    }
+
+    #[test]
+    fn chamadas_conferem_contrato_ciclo_e_profundidade() {
+        let filho = de(json!({
+            "id": "resumir", "nome": "Resumir",
+            "entradas_schema": {"properties": {"texto": {}}, "required": ["texto"]},
+            "nos": [
+                {"id": "lingua", "tipo": "entrada", "config": {"padrao": "pt"}},
+                {"id": "fim", "tipo": "saida", "config": {"valor": "{{entrada.tom}}"}}
+            ],
+            "arestas": [{"de": "lingua", "para": "fim"}]
+        }));
+        assert_eq!(contrato(&filho).entradas, ["lingua", "texto", "tom"]);
+        let chama = |id: &str, alvo: &str, entradas: Value| {
+            de(json!({"id": id, "nome": id, "nos": [
+                {"id": "c", "tipo": "chamar", "config": {"fluxo": alvo, "entradas": entradas}}
+            ]}))
+        };
+        let pai = chama("pai", "resumir", json!({"texto": "{{entrada.x}}"}));
+        assert!(validar(&pai).is_empty());
+        let f2 = filho.clone();
+        let carregar = move |id: &str| (id == "resumir").then(|| f2.clone());
+        assert!(validar_chamadas(&pai, &carregar).is_empty());
+
+        let errado = chama("pai", "resumir", json!({"txt": 1}));
+        let t = format!("{:?}", validar_chamadas(&errado, &carregar));
+        assert!(
+            t.contains("não usa a entrada txt (usa: lingua, texto, tom)"),
+            "{t}"
+        );
+        assert!(t.contains("falta a entrada texto, obrigatória"), "{t}");
+        assert!(format!(
+            "{:?}",
+            validar_chamadas(&chama("p", "sumiu", json!({})), &carregar)
+        )
+        .contains("não existe"));
+
+        // a → b → a
+        let a = chama("a", "b", json!({}));
+        let b = chama("b", "a", json!({}));
+        let (a2, b2) = (a.clone(), b.clone());
+        let ciclo = move |id: &str| match id {
+            "a" => Some(a2.clone()),
+            "b" => Some(b2.clone()),
+            _ => None,
+        };
+        let t = format!("{:?}", validar_chamadas(&a, &ciclo));
+        assert!(t.contains("ciclo de chamadas: a → b"), "{t}");
+
+        // n1 → n2 → n3 → n4 → n5: passa do máximo.
+        let fundo = |id: &str| -> Option<Fluxo> {
+            let n: usize = id.strip_prefix('n')?.parse().ok()?;
+            Some(chama(id, &format!("n{}", n + 1), json!({})))
+        };
+        let t = format!("{:?}", validar_chamadas(&fundo("n1").unwrap(), &fundo));
+        assert!(t.contains("fundas demais"), "{t}");
+    }
+
+    #[test]
+    fn avisos_de_condicao_dizem_o_que_acontece() {
+        let f = de(json!({"id": "c", "nome": "c", "nos": [
+            {"id": "e", "tipo": "entrada"},
+            {"id": "se", "tipo": "condicao", "config": {"expressao": "!entrada.x == 1"}},
+            {"id": "s", "tipo": "saida"}
+        ], "arestas": [{"de": "e", "para": "se"}, {"de": "se", "para": "s", "porta": "verdadeiro"}]}));
+        assert!(validar(&f).is_empty());
+        let a = avisos(&f);
+        assert_eq!(a.len(), 1, "{a:?}");
+        assert!(a[0].mensagem.contains("`!(entrada.x == 1)`"), "{a:?}");
     }
 
     #[test]
