@@ -35,6 +35,7 @@ fn proposta(descricao: &str, blocos: Vec<Bloco>) -> Proposta {
     Proposta {
         descricao: descricao.into(),
         blocos,
+        ..Default::default()
     }
 }
 
@@ -388,4 +389,140 @@ async fn paciencia_para_sem_ganho() {
     // base, 1 mantida e 3 repetidas: a paciência de 3 para antes da quinta
     assert_eq!(r.linhas.len(), 5, "{:?}", r.linhas);
     assert!(r.trocas.is_empty());
+}
+
+/// F65.9: guarda o que o propositor viu na memória na primeira chamada.
+struct PropositorQueLembra {
+    nome: String,
+    propostas: Mutex<VecDeque<Proposta>>,
+    viu_na_primeira: Mutex<Option<Vec<String>>>,
+}
+
+#[async_trait]
+impl Propositor for PropositorQueLembra {
+    fn nome(&self) -> String {
+        self.nome.clone()
+    }
+    async fn propor(&self, c: &Contexto<'_>) -> Result<Proposta, String> {
+        let mut viu = self.viu_na_primeira.lock().unwrap();
+        if viu.is_none() {
+            *viu = Some(c.memoria.iter().map(|t| t.propositor.clone()).collect());
+        }
+        self.propostas
+            .lock()
+            .unwrap()
+            .pop_front()
+            .ok_or_else(|| "acabaram".to_string())
+    }
+}
+
+fn repo_de_teste() -> (tempfile::TempDir, String, &'static str) {
+    let d = tempfile::tempdir().unwrap();
+    let raiz = d.path();
+    let (nome_script, script) = if cfg!(windows) {
+        ("medir.cmd", MEDIR_CMD)
+    } else {
+        ("medir.sh", MEDIR_SH)
+    };
+    std::fs::write(raiz.join("valor.txt"), "10\n").unwrap();
+    std::fs::write(raiz.join("medir.sh"), MEDIR_SH).unwrap();
+    std::fs::write(raiz.join("medir.cmd"), MEDIR_CMD).unwrap();
+    git_ok(raiz, &["init", "-b", "main"]);
+    git_ok(raiz, &["add", "-A"]);
+    git_ok(raiz, &["commit", "-m", "inicial"]);
+    let _ = script;
+    (
+        d,
+        nome_script.into(),
+        if cfg!(windows) {
+            ALVO_TOML_WINDOWS
+        } else {
+            ALVO_TOML_UNIX
+        },
+    )
+}
+
+#[tokio::test]
+async fn modelo_trocado_retoma_da_memoria_antes_da_primeira_acao() {
+    if !tem_git() {
+        return;
+    }
+    let fora = tempfile::tempdir().unwrap();
+    let saida = fora.path().join("saida");
+    let alvo_caminho = fora.path().join("alvo.toml");
+
+    // Noite 1, modelo A: uma tentativa com hipótese e um palpite.
+    let (d1, _, toml) = repo_de_teste();
+    std::fs::write(&alvo_caminho, toml).unwrap();
+    let alvo = Alvo::ler(&alvo_caminho).unwrap();
+    let a = PropositorQueLembra {
+        nome: "modelo-a".into(),
+        propostas: Mutex::new(
+            vec![
+                Proposta {
+                    problema: "nota alta".into(),
+                    porque: "valor menor dá nota menor".into(),
+                    previsao: Some(8.0),
+                    ..proposta("baixa", vec![bloco("valor.txt", "10", "8")])
+                },
+                proposta("chute", vec![bloco("valor.txt", "8", "9")]),
+            ]
+            .into(),
+        ),
+        viu_na_primeira: Mutex::new(None),
+    };
+    let repo1 = GitLocal {
+        raiz: d1.path().to_path_buf(),
+    };
+    rodar(
+        &alvo,
+        &alvo_caminho,
+        &repo1,
+        d1.path(),
+        Bots {
+            propositor: &a,
+            revisor: None,
+            estrategista: None,
+        },
+        &saida,
+    )
+    .await
+    .unwrap();
+    assert_eq!(a.viu_na_primeira.lock().unwrap().as_deref(), Some(&[][..]));
+    let manha = ler(&saida.join("manha.md"));
+    let palpites = manha.find("## Palpites").unwrap();
+    let hipoteses = manha.find("## Com hipótese").unwrap();
+    let chute = manha.find("chute").expect("o palpite aparece");
+    assert!(palpites < chute && chute < hipoteses, "{manha}");
+    assert!(manha.contains("nota alta"), "{manha}");
+
+    // Noite 2, modelo B, outro clone: antes da primeira ação já vê o que A tentou.
+    let (d2, _, _) = repo_de_teste();
+    let b = PropositorQueLembra {
+        nome: "modelo-b".into(),
+        propostas: Mutex::new(VecDeque::new()),
+        viu_na_primeira: Mutex::new(None),
+    };
+    let repo2 = GitLocal {
+        raiz: d2.path().to_path_buf(),
+    };
+    rodar(
+        &alvo,
+        &alvo_caminho,
+        &repo2,
+        d2.path(),
+        Bots {
+            propositor: &b,
+            revisor: None,
+            estrategista: None,
+        },
+        &saida,
+    )
+    .await
+    .unwrap();
+    let viu = b.viu_na_primeira.lock().unwrap().clone().unwrap();
+    assert!(
+        viu.iter().filter(|p| *p == "modelo-a").count() >= 2,
+        "o modelo B viu: {viu:?}"
+    );
 }

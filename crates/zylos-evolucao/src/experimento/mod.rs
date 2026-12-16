@@ -7,3 +7,4 @@ pub mod bots;
 pub mod git;
 pub mod laco;
 pub mod medir;
+pub mod memoria;
