@@ -111,8 +111,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
+| F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | ⬜ | (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **760** | **301** | **213** | **241** | | |
+| **Total** | **776** | **301** | **213** | **257** | | |
 
 ---
 
@@ -1305,6 +1306,29 @@ Aprovada pelo Victor em 2026-12-15 (14 itens). Plano: `docs/PLANO-100.md`, seç�
 | 60.12 | Erros iguais em todo lugar. Sobre o núcleo compartilhado da 27.1: as mesmas oper… | ⬜ | — | — | — |
 | 60.13 | Arquivo de configuração vale inteiro ou não vale. O que os ganchos já fazem vira… | ⬜ | — | — | — |
 | 60.14 | Nada trava sem tela. Um modo não interativo para o CLI inteiro, com respostas pa… | ⬜ | — | — | — |
+
+### F66 — Jurídico mais seguro: prazos, processos e peças
+
+Aprovada pelo Victor em 2026-12-16 (16 itens, com a nota fiscal). Plano: `docs/PLANO-100.md`, seção F66. Análise: `docs/reverse-engineering/juridico-2026-12-16.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 66.1 | Calendário forense. Feriados nacionais (Páscoa calculada), recesso de 20/12 a 2… | ⬜ | — | — | — |
+| 66.2 | Número CNJ completo. Dígito verificador (módulo 97) e tribunal pelo J.TR, junto… | ⬜ | — | — | — |
+| 66.3 | `zylos processo <CNJ>` pelo DataJud. Capa e movimentações pela API pública do C… | ⬜ | — | — | — |
+| 66.4 | DJEN por nome de parte ou empresa. Pela API oficial (`nomeParte`, sem captcha),… | ⬜ | — | — | — |
+| 66.5 | Acervo de leis a partir do ctresb/leis. Conversor Markdown→JSONL no formato que… | ⬜ | — | — | — |
+| 66.6 | Busca por texto no acervo e referência auditável. Índice SQLite FTS5 por artigo… | ⬜ | — | — | — |
+| 66.7 | Vigência no tempo. Quarto veredito ⏳ quando a redação citada não valia na data… | ⬜ | — | — | — |
+| 66.8 | Datas e valores na prosa. O `exner` e o `ato` reprovam número, data ou valor da… | ⬜ | — | — | — |
+| 66.9 | Voz forense. Em `voz.rs`: isenções para fórmulas forenses, *in verbis* e interv… | ⬜ | — | — | — |
+| 66.10 | Contraditório adversarial. Papéis "juiz" e "adversário" com modelos diferentes… | ⬜ | — | — | — |
+| 66.11 | Anonimizar na origem em processo sigiloso. A máscara da 35.7 passa a cobrir núm… | ⬜ | — | — | — |
+| 66.12 | Hash de prova e fonte que mudou. SHA-256 dos autos e de cada peça no `zylos aut… | ⬜ | — | — | — |
+| 66.13 | Índice dos autos com página e linha para o agente navegar. | ⬜ | — | — | — |
+| 66.14 | Prazo de guarda dos dados de caso e rascunhos, com "apagar agora". | ⬜ | — | — | — |
+| 66.15 | Provas de comportamento jurídico. Casos exige/proíbe (não inventar alíquota, nã… | ⬜ | — | — | — |
+| 66.16 | Nota fiscal de honorários (NFS-e nacional). DPS, assinatura XML-DSig e mTLS com… | ⬜ | — | — | — |
 
 ---
 
@@ -3862,3 +3886,9 @@ Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14):
 - ⬜ **48.6** verificar a jornada do PR em sandbox: depois de F19/F23 e 32.5 estáveis, como o plano manda.
 
 Método: tarefas pequenas; simplificador (GPTAstra) e revisão por outro modelo (Opus 5.5, Fable na T4) pelo GhostCLI depois de cada tarefa; achados conferidos no código (reais: corte acima do teto, caso de portão faltando, toml inválido dizendo "já está lá", datas inexistentes, desempate da triagem). `cargo test -p zylos-prs`, clippy `-D warnings`, fmt, `cargo xtask aneis` e `manifesto` ok.
+
+### 2026-12-16 — F66: jurídico mais seguro, ideias de 13 repositórios jurídicos e do tópico processos-judiciais
+
+- ✅ Análise de código de 13 links (redator-adversarial, proprio-punho, mcp-juridico-brasil, pje-ia, tj-mapa-cli, jurimetria-ia, jusbrasil-mcp, jus-mcp, jusmanizer, juridico-open, emissor-nfse-nacional, ctresb/leis, perfil RatioJuris) e dos 4 repositórios do tópico `processos-judiciais` (AuditorProcessual, maat-monitor, data-venia, buscaprocessos-api): um pacote de código por repositório, cada um lido numa conversa nova da GhostCLI (GLM-5.3, MiMo-V2.6-Pro, DeepSeek-V4.1), comparado com a F64. Lacunas conferidas no código da F64 (97b19a54). Revisão por outro modelo: GLM-5.3 (riscos) e MiMo (prioridade e esforço); Opus e Fable deram tempo esgotado.
+- ✅ 2026-12-16 13:51Z: Victor aprovou os 15 itens e a nota fiscal (66.16). F66 no fim do PLANO-100 e no TRACKRECORD (total 776, 257 ⬜). Só documentação.
+- ❌ Nenhum item implementado ainda. A ordem começa por 66.11 e 66.1, depois que a F64 entrar no `master`.
