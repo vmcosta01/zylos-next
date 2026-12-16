@@ -8,7 +8,6 @@ use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use wasm_bindgen_futures::spawn_local;
 
-use crate::components::empresas_panel::PainelEmpresas;
 use crate::components::linha_do_tempo::PainelExecucoes;
 use crate::components::projetos_panel::PainelProjetos;
 use crate::components::{
@@ -483,7 +482,8 @@ fn TabContent(tab: Tab) -> impl IntoView {
                 <PainelProjetos />
                 <details class="projetos-empresas">
                     <summary>{crate::t!("Empresas: organograma, quadro e orçamento", "Companies: org chart, board and budget")}</summary>
-                    <PainelEmpresas />
+                    // Fica no módulo sob demanda pelo limite de 1 MB do principal (F62.6).
+                    <crate::components::extra_host::ExtraPorChave chave="empresas" />
                 </details>
             </div>
         }
