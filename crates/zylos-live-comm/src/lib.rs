@@ -38,6 +38,8 @@ pub mod outcome;
 pub mod rate_limit;
 /// Rotas HTTP e endpoints da API live-comm.
 pub mod routes;
+/// F49.3: convites fortes e DTLS-SRTP obrigatório da sala de reunião.
+pub mod sala;
 /// Módulo security.
 pub mod security;
 /// Módulo sentinel.
