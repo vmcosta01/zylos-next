@@ -4,10 +4,11 @@
 
 #![forbid(unsafe_code)]
 
-/// Eventos e streaming AG-UI para comunicação em tempo real.
 pub mod agui;
 /// Módulo approval.
 pub mod approval;
+/// Eventos e streaming AG-UI para comunicação em tempo real.
+pub mod ata;
 /// Módulo auth.
 pub mod auth;
 /// Módulo cache.

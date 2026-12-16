@@ -149,6 +149,15 @@ pub enum Aviso {
     },
     /// O dono parou.
     GravacaoParada,
+    /// F49.8: a ata está sendo escrita.
+    AtaEmAndamento,
+    /// F49.8: a ata ficou pronta.
+    Ata {
+        /// Resumo, decisões e tarefas.
+        ata: AtaDaReuniao,
+    },
+    /// F49.8: a ata não saiu (o motivo vai ao dono como erro).
+    AtaFalhou,
     /// F49.7: o agente do dono passou a ouvir ou parou.
     Escuta {
         /// Se o agente está ouvindo.
@@ -166,6 +175,32 @@ pub enum Aviso {
         /// Motivo.
         mensagem: String,
     },
+}
+
+/// Uma tarefa da ata.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct TarefaDaAta {
+    /// O que fazer.
+    pub descricao: String,
+    /// Nome de quem ficou com ela.
+    #[serde(default)]
+    pub responsavel: Option<String>,
+    /// Prazo como foi dito.
+    #[serde(default)]
+    pub prazo: Option<String>,
+}
+
+/// A ata da reunião (F49.8).
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct AtaDaReuniao {
+    /// Resumo.
+    pub resumo: String,
+    /// Decisões.
+    #[serde(default)]
+    pub decisoes: Vec<String>,
+    /// Tarefas.
+    #[serde(default)]
+    pub tarefas: Vec<TarefaDaAta>,
 }
 
 /// Situação da gravação, como a tela mostra.
@@ -269,7 +304,7 @@ mod navegador {
         RtcSdpType, RtcSessionDescriptionInit, RtcTrackEvent, WebSocket,
     };
 
-    use super::{Aviso, Fase, Gravacao};
+    use super::{AtaDaReuniao, Aviso, Fase, Gravacao};
 
     thread_local! {
         static SOCKET: RefCell<Option<WebSocket>> = const { RefCell::new(None) };
@@ -323,6 +358,10 @@ mod navegador {
         pedido_gravacao: RwSignal<Option<String>>,
         /// Erro durante a chamada (não tira a pessoa da chamada).
         alerta: RwSignal<Option<String>>,
+        /// A ata está sendo escrita.
+        gerando_ata: RwSignal<bool>,
+        /// A ata pronta.
+        ata: RwSignal<Option<AtaDaReuniao>>,
         /// O agente do dono está ouvindo.
         escuta: RwSignal<bool>,
         /// Últimas falas transcritas: (quem, texto).
@@ -505,6 +544,12 @@ mod navegador {
             Aviso::Erro { mensagem } => tela.fase.set(Fase::Erro(mensagem)),
             Aviso::PedidoDeGravacao { por } => tela.pedido_gravacao.set(Some(por)),
             Aviso::Escuta { ligada } => tela.escuta.set(ligada),
+            Aviso::AtaEmAndamento => tela.gerando_ata.set(true),
+            Aviso::AtaFalhou => tela.gerando_ata.set(false),
+            Aviso::Ata { ata } => {
+                tela.gerando_ata.set(false);
+                tela.ata.set(Some(ata));
+            }
             Aviso::Transcricao { quem, texto } => tela.falas.update(|f| {
                 f.push((quem, texto));
                 let excesso = f.len().saturating_sub(MAX_FALAS);
@@ -631,6 +676,8 @@ mod navegador {
             pedido_gravacao: RwSignal::new(None),
             alerta: RwSignal::new(None),
             escuta: RwSignal::new(false),
+            gerando_ata: RwSignal::new(false),
+            ata: RwSignal::new(None),
             falas: RwSignal::new(Vec::new()),
         };
         let nome = RwSignal::new(String::new());
@@ -729,7 +776,32 @@ mod navegador {
                             tela.alerta.set(None);
                             enviar(json!({ "tipo": "escuta", "ligada": !tela.escuta.get_untracked() }));
                         }>{move || if tela.escuta.get() { "Desligar o agente" } else { "Ligar o agente" }}</button>
+                        <button disabled=move || tela.gerando_ata.get() on:click=move |_| {
+                            tela.alerta.set(None);
+                            enviar(json!({ "tipo": "gerar_ata" }));
+                        }>"Gerar ata"</button>
                     </Show>
+                    <Show when=move || tela.gerando_ata.get()>
+                        <p class="sala-ata-andamento" role="status">"Escrevendo a ata da reunião…"</p>
+                    </Show>
+                    {move || tela.ata.get().map(|ata| view! {
+                        <section class="sala-ata" aria-label="Ata da reunião">
+                            <h2>"Ata da reunião"</h2>
+                            <p>{ata.resumo}</p>
+                            <Show when={let n = ata.decisoes.len(); move || n > 0}>
+                                <h3>"Decisões"</h3>
+                            </Show>
+                            <ul>{ata.decisoes.into_iter().map(|d| view! { <li>{d}</li> }).collect_view()}</ul>
+                            <Show when={let n = ata.tarefas.len(); move || n > 0}>
+                                <h3>"Tarefas"</h3>
+                            </Show>
+                            <ul class="sala-ata-tarefas">{ata.tarefas.into_iter().map(|t| {
+                                let quem = t.responsavel.unwrap_or_else(|| "sem responsável".into());
+                                let prazo = t.prazo.map(|p| format!(" (prazo: {p})")).unwrap_or_default();
+                                view! { <li>{format!("{} — {quem}{prazo}", t.descricao)}</li> }
+                            }).collect_view()}</ul>
+                        </section>
+                    })}
                     <Show when=move || !tela.falas.get().is_empty()>
                         <ol class="sala-transcricao" aria-live="polite" aria-label="Transcrição">
                             {move || tela.falas.get().into_iter().map(|(quem, texto)| view! {
@@ -834,6 +906,22 @@ mod tests {
         };
         assert_eq!(politica, "relay");
         assert_eq!(servidores[0]["urls"][0], "stun:203.0.113.10:3478");
+    }
+
+    #[test]
+    fn le_a_ata_e_o_agente() {
+        let ata: Aviso = serde_json::from_str(
+            r#"{"tipo":"ata","ata":{"resumo":"R","tarefas":[{"descricao":"T","responsavel":null}]},"markdown":"md"}"#,
+        )
+        .unwrap();
+        let Aviso::Ata { ata } = ata else {
+            panic!("esperava a ata")
+        };
+        assert_eq!(ata.resumo, "R");
+        assert!(ata.decisoes.is_empty());
+        assert_eq!(ata.tarefas[0].responsavel, None);
+        let escuta: Aviso = serde_json::from_str(r#"{"tipo":"escuta","ligada":true}"#).unwrap();
+        assert_eq!(escuta, Aviso::Escuta { ligada: true });
     }
 
     #[test]

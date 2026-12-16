@@ -30,9 +30,11 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::sync::OnceCell;
-use zylos_live_comm::salas::{Aviso, Envios, ErroSala, Pedido, Salas};
+use zylos_live_comm::ata::FalaRegistrada;
+use zylos_live_comm::salas::{Aviso, Envios, ErroSala, Papel, Pedido, Salas};
 
 use crate::identidade::Identidade;
+use crate::sala_ata::{self, Redator, RedatorDoBot};
 use crate::sala_escuta::{self, ConfigTranscricao, Fala, Transcritor, TranscritorHttp};
 use crate::sala_sfu::{Comando, ConfigSfu, Sfu};
 use crate::sala_turn::{ConfigTurn, Turn};
@@ -58,7 +60,18 @@ pub struct SalasApi {
     transcritor: Arc<std::sync::OnceLock<Option<Arc<dyn Transcritor>>>>,
     /// Salas que o agente está ouvindo (F49.7).
     escutando: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Falas transcritas de cada sala, para a ata (F49.8).
+    transcricoes: Arc<Mutex<HashMap<String, Vec<FalaRegistrada>>>>,
+    /// Quem escreve a ata (o modelo de um bot), se configurado.
+    redator: Option<Arc<dyn Redator>>,
+    /// Última ata de cada sala: (ata em JSON, Markdown).
+    atas: Arc<Mutex<HashMap<String, (serde_json::Value, String)>>>,
+    /// Salas com ata sendo escrita (uma por vez).
+    gerando_ata: Arc<Mutex<std::collections::HashSet<String>>>,
 }
+
+/// Falas guardadas por sala (as mais antigas saem).
+const MAX_FALAS_GUARDADAS: usize = 10_000;
 
 /// Maior SDP aceito pela sinalização do SFU.
 const MAX_SDP: usize = 64 * 1024;
@@ -76,6 +89,81 @@ fn erro(mensagem: impl std::fmt::Display) -> Message {
 }
 
 impl SalasApi {
+    /// F49.8: a ata é escrita pelo modelo do bot `ZYLOS_SALA_ATA_BOT`.
+    pub fn com_modelo(mut self, cfg: Arc<zylos_pensar::Config>, cliente: reqwest::Client) -> Self {
+        self.redator =
+            RedatorDoBot::do_ambiente(cfg, cliente).map(|r| Arc::new(r) as Arc<dyn Redator>);
+        self
+    }
+
+    /// Manda `msg` a quem está na chamada da sala.
+    fn a_todos(&self, sala: &str, msg: &Message) {
+        let aprovados: Vec<String> = self
+            .salas()
+            .participantes(sala)
+            .into_iter()
+            .map(|p| p.id)
+            .collect();
+        let conexoes = travar(&self.conexoes);
+        for id in aprovados {
+            if let Some(tx) = conexoes.get(&(sala.to_string(), id)) {
+                let _ = tx.send(msg.clone());
+            }
+        }
+    }
+
+    /// F49.8: o dono pede a ata; ela é escrita em segundo plano e vai a todos na chamada.
+    fn gerar_ata(&self, sala: &str, quem: &str, tx: &mpsc::UnboundedSender<Message>) {
+        let pessoas = self.salas().participantes(sala);
+        if !pessoas
+            .iter()
+            .any(|p| p.id == quem && p.papel == Papel::Dono)
+        {
+            let _ = tx.send(erro("só o dono pede a ata"));
+            return;
+        }
+        let Some(redator) = self.redator.clone() else {
+            let _ = tx.send(erro("a ata precisa de um bot: defina ZYLOS_SALA_ATA_BOT"));
+            return;
+        };
+        if !travar(&self.gerando_ata).insert(sala.to_string()) {
+            let _ = tx.send(erro("a ata já está sendo escrita"));
+            return;
+        }
+        let falas = travar(&self.transcricoes)
+            .get(sala)
+            .cloned()
+            .unwrap_or_default();
+        // Quem está na chamada e quem falou e já saiu: todos podem ser responsáveis.
+        let mut nomes: Vec<String> = pessoas.into_iter().map(|p| p.nome).collect();
+        for f in &falas {
+            if !nomes.contains(&f.quem) {
+                nomes.push(f.quem.clone());
+            }
+        }
+        self.a_todos(sala, &texto(&json!({ "tipo": "ata_em_andamento" })));
+        let (api, sala, tx) = (self.clone(), sala.to_string(), tx.clone());
+        tokio::spawn(async move {
+            let gerada = sala_ata::gerar(redator.as_ref(), &falas, &nomes).await;
+            travar(&api.gerando_ata).remove(&sala);
+            match gerada {
+                Ok((ata, md)) => {
+                    if let Err(e) = sala_ata::salvar(&sala, &ata, &md) {
+                        tracing::warn!("sala: ata não foi salva: {e}");
+                    }
+                    let valor = serde_json::to_value(&ata).unwrap_or_default();
+                    let msg = texto(&json!({ "tipo": "ata", "ata": valor, "markdown": md }));
+                    travar(&api.atas).insert(sala.clone(), (valor, md));
+                    api.a_todos(&sala, &msg);
+                }
+                Err(e) => {
+                    api.a_todos(&sala, &texto(&json!({ "tipo": "ata_falhou" })));
+                    let _ = tx.send(erro(e));
+                }
+            }
+        });
+    }
+
     fn salas(&self) -> MutexGuard<'_, Salas> {
         travar(&self.salas)
     }
@@ -184,6 +272,18 @@ impl SalasApi {
             };
             (nome, pessoas.into_iter().map(|p| p.id).collect::<Vec<_>>())
         };
+        {
+            let mut t = travar(&self.transcricoes);
+            let lista = t.entry(sala.to_string()).or_default();
+            if lista.len() >= MAX_FALAS_GUARDADAS {
+                lista.remove(0);
+            }
+            lista.push(FalaRegistrada {
+                quem: nome.clone(),
+                texto: fala.texto.clone(),
+                em: Utc::now(),
+            });
+        }
         let aviso = texto(&json!({ "tipo": "transcricao", "quem": nome, "texto": fala.texto }));
         let conexoes = travar(&self.conexoes);
         for id in aprovados {
@@ -264,11 +364,31 @@ async fn criar_convite(
     }
 }
 
+/// F49.8: a última ata da sala (só do tenant dono da sala).
+async fn ler_ata(
+    State(api): State<SalasApi>,
+    Path(sala): Path<String>,
+    quem: Identidade,
+) -> Response {
+    if !api.salas().existe(&sala, &quem.tenant) {
+        return resposta_erro(ErroSala::SalaInexistente);
+    }
+    match travar(&api.atas).get(&sala) {
+        Some((ata, md)) => Json(json!({ "ata": ata, "markdown": md })).into_response(),
+        None => (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "error": "a sala ainda não tem ata" })),
+        )
+            .into_response(),
+    }
+}
+
 /// Rotas com login, para montar dentro de `/api/v1`.
 pub fn rotas_api(api: SalasApi) -> Router {
     Router::new()
         .route("/salas", post(criar_sala))
         .route("/salas/:id/convites", post(criar_convite))
+        .route("/salas/:id/ata", get(ler_ata))
         .with_state(api)
 }
 
@@ -297,6 +417,12 @@ async fn sinal(
 enum SinalSfu {
     SfuOferta { sdp: String },
     SfuResposta { sdp: String },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+enum PedidoAta {
+    GerarAta,
 }
 
 #[derive(Deserialize)]
@@ -346,6 +472,10 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
 
     let mut no_sfu = false;
     while let Some(t) = proximo_texto(&mut do_cliente).await {
+        if serde_json::from_str::<PedidoAta>(&t).is_ok() {
+            api.gerar_ata(&sala, &id, &tx);
+            continue;
+        }
         if let Ok(sinal) = serde_json::from_str::<SinalSfu>(&t) {
             sinal_sfu(&api, &sala, &id, sinal, &tx, &mut no_sfu);
             continue;
@@ -379,6 +509,10 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     let saida = api.salas().sair(&sala, &id);
     api.entregar(&sala, saida, None);
     api.ajustar_escuta(&sala);
+    // Sala vazia: a transcrição não fica guardada (a ata, se houver, fica).
+    if api.salas().participantes(&sala).is_empty() {
+        travar(&api.transcricoes).remove(&sala);
+    }
 }
 
 /// Oferta ou resposta para o SFU; só de quem está na chamada.
