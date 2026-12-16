@@ -86,6 +86,7 @@ pub mod recibos;
 pub mod reforcos;
 pub mod regras;
 mod resumo;
+pub mod resumo_extrativo;
 pub mod retencao;
 pub mod revisor;
 pub mod roteador;
