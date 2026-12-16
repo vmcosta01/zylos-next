@@ -40,11 +40,17 @@ pub fn portao_gratis(e: &Execucao, env: &Envelope) -> bool {
 fn comando(nome: &str, args: &Value) -> String {
     if nome.starts_with("codigo.executar") {
         if let Some(c) = args["codigo"].as_str() {
-            return c
+            // Só o programa e o primeiro argumento: basta para ver a repetição e não leva ao
+            // juiz o resto da linha (cabeçalhos, tokens, variáveis).
+            let linha = c
                 .lines()
                 .map(str::trim)
                 .find(|l| !l.is_empty())
-                .unwrap_or("")
+                .unwrap_or("");
+            let mut partes = linha.split_whitespace().filter(|p| !p.contains('='));
+            let curto: Vec<&str> = partes.by_ref().take(2).collect();
+            let resto = if partes.next().is_some() { " …" } else { "" };
+            return format!("{}{resto}", curto.join(" "))
                 .chars()
                 .take(COMANDO_MAX)
                 .collect();
@@ -231,6 +237,16 @@ mod tests {
         amostras: 0,
         p90: None,
     };
+
+    #[test]
+    fn comando_nao_leva_o_resto_da_linha() {
+        let a = json!({"codigo": "TOKEN=abc curl -H \"Authorization: Bearer sk-1\" https://x"});
+        assert_eq!(comando("codigo.executar", &a), "curl -H …");
+        assert_eq!(
+            comando("codigo.executar", &json!({"codigo": "cargo test"})),
+            "cargo test"
+        );
+    }
 
     #[test]
     fn espiral_abre_o_portao_e_erros_diferentes_nao() {

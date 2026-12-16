@@ -73,11 +73,14 @@ pub fn PainelF52() -> impl IntoView {
     let fatos = RwSignal::new(None::<Result<Value, String>>);
     let erro = RwSignal::new(None::<String>);
 
-    wasm_bindgen_futures::spawn_local(async move {
-        custos.set(Some(
-            crate::gateway_http::get_json::<Value>("/api/v1/custos?dias=7").await,
-        ));
-    });
+    // Atualiza sem apagar a tabela (o Esquecer chama de novo).
+    let carregar_custos = move || {
+        wasm_bindgen_futures::spawn_local(async move {
+            let v = crate::gateway_http::get_json::<Value>("/api/v1/custos?dias=7").await;
+            custos.set(Some(v));
+        });
+    };
+    carregar_custos();
     let carregar_fatos = move |b: String| {
         bot.set(Some(b.clone()));
         fatos.set(None);
@@ -95,7 +98,10 @@ pub fn PainelF52() -> impl IntoView {
                 crate::auth::url_encode(&id)
             );
             match crate::gateway_http::delete_http::<Value>(&url).await {
-                Ok(_) => carregar_fatos(b),
+                Ok(_) => {
+                    carregar_fatos(b);
+                    carregar_custos();
+                }
                 Err(e) => erro.set(Some(e.texto)),
             }
         });
