@@ -1400,6 +1400,59 @@ impl Agente {
         self
     }
 
+    /// F52.4: limite duro de [`f52_estagnacao::LIMITE_DURO`] vezes o p90 dos passos das
+    /// execuções que deram certo no bot (o juiz não veta). Em sombra (padrão de
+    /// `ZYLOS_F52_ENVELOPE`) só anuncia uma vez; ligado, devolve `true` e a execução para com
+    /// o motivo no erro. Sem envelope (menos de 5 amostras) nunca age.
+    async fn passou_envelope_f52(
+        &self,
+        e: &mut Execucao,
+        envelope: &mut Option<f52_estagnacao::Envelope>,
+        anunciou: &mut bool,
+    ) -> bool {
+        let Some(pasta) = &self.fatos_projeto else {
+            return false;
+        };
+        let modo = f52_sombra::modo("envelope");
+        if modo == f52_sombra::Modo::Desligado || *anunciou {
+            return false;
+        }
+        if envelope.is_none() {
+            let ap = f52_armazem::carregar(pasta, &e.bot).await;
+            let v: Vec<u32> = ap.sucessos.into_iter().collect();
+            *envelope = Some(f52_estagnacao::envelope(&v));
+        }
+        let Some(env) = envelope.as_ref() else {
+            return false;
+        };
+        let passos = e.passos.len() as u32;
+        if !f52_estagnacao::passou_limite_duro(env, passos) {
+            return false;
+        }
+        *anunciou = true;
+        let p90 = env.p90.unwrap_or(0);
+        let ligado = modo == f52_sombra::Modo::Ligado;
+        let a = f52_sombra::Anuncio {
+            item: "52.4",
+            acao: format!(
+                "{} em {passos} passos: {}x o típico deste bot (~{p90})",
+                if ligado { "parou" } else { "parar" },
+                f52_estagnacao::LIMITE_DURO
+            ),
+            agiu: ligado,
+        };
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+        e.fechar_passo(i);
+        if ligado && e.erro.is_none() {
+            e.erro = Some(format!(
+                "parou em {passos} passos: execuções que dão certo neste bot terminam em ~{p90} \
+                 (limite de {}x)",
+                f52_estagnacao::LIMITE_DURO
+            ));
+        }
+        ligado
+    }
+
     /// F52.5: juiz de "preso". Só abre depois do portão grátis (espiral ou além do envelope do
     /// projeto) e com espera crescente entre julgamentos. Em sombra (padrão de
     /// `ZYLOS_F52_JUIZ`) só anuncia que chamaria o juiz; ligado, pergunta ao modelo do
@@ -2444,6 +2497,16 @@ impl Agente {
         // Na volta depois de uma pausa (aprovação, pergunta) o aviso já dado não se repete.
         let mut avisou_fechamento = e.passos.iter().any(|p| p.detalhe["aviso"] == "fechamento");
         let mut juiz_f52 = f52_juiz::Juiz::default();
+        // F52.4: o envelope do bot (carregado na primeira volta) e se o limite já foi anunciado.
+        let mut envelope_f52: Option<f52_estagnacao::Envelope> = None;
+        // Depois de uma pausa, o anúncio já feito não se repete (como o aviso de fechamento).
+        let mut anunciou_limite_f52 = e.passos.iter().any(|p| {
+            p.detalhe["f52"].as_array().is_some_and(|ls| {
+                ls.iter()
+                    .filter_map(|l| l.as_str())
+                    .any(|l| l.contains("52.4]"))
+            })
+        });
         // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
         let mut compactou_por_falha = false;
         loop {
@@ -2467,6 +2530,14 @@ impl Agente {
             if Self::passou_do_orcamento(e) {
                 return self
                     .terminar(e, EstadoExecucao::Falhou, MotivoFim::Orcamento)
+                    .await;
+            }
+            if self
+                .passou_envelope_f52(e, &mut envelope_f52, &mut anunciou_limite_f52)
+                .await
+            {
+                return self
+                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::LimitePassos)
                     .await;
             }
             if !avisou_fechamento {

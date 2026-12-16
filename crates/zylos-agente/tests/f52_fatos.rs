@@ -357,3 +357,44 @@ async fn poda_ferramenta_sem_uso_e_devolve_se_chamada() {
     let (e, _) = rodar_calc(d.path(), vec![texto("pronto")]).await;
     assert!(linhas_f52(&e).iter().all(|l| !l.contains("52.3")));
 }
+
+/// 52.4: com envelope (5 execuções curtas que deram certo), uma execução que passa de 2,5x o
+/// típico é anunciada em sombra e, ligada, para com o motivo no erro.
+#[tokio::test]
+async fn limite_duro_do_envelope_para_so_quando_ligado() {
+    let d = tempfile::tempdir().unwrap();
+    std::env::remove_var("ZYLOS_F52_ENVELOPE");
+    for _ in 0..5 {
+        let (e, _) = rodar_calc(d.path(), vec![texto("pronto")]).await;
+        assert_eq!(e.estado, EstadoExecucao::Concluida);
+    }
+    let longa = || {
+        let mut r: Vec<RespostaConversa> = (1..=6)
+            .map(|i| bash(&i.to_string(), &format!("echo {i}")))
+            .collect();
+        r.push(texto("pronto"));
+        r
+    };
+    // Ligado: para (e, falha, não entra no envelope).
+    std::env::set_var("ZYLOS_F52_ENVELOPE", "1");
+    let (e, _) = rodar_calc(d.path(), longa()).await;
+    std::env::remove_var("ZYLOS_F52_ENVELOPE");
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert!(
+        e.erro
+            .as_deref()
+            .is_some_and(|t| t.contains("terminam em ~")),
+        "{:?}",
+        e.erro
+    );
+    // Sombra: anuncia e segue até o fim (concluída, entra no envelope).
+    let (e, _) = rodar_calc(d.path(), longa()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(
+        linhas_f52(&e)
+            .iter()
+            .any(|l| l.starts_with("[sombra 52.4] faria: parar em")),
+        "{:?}",
+        linhas_f52(&e)
+    );
+}
