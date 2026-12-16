@@ -36,6 +36,8 @@ use serde::Serialize;
 const IDIOMA: &str = "en";
 const LOCAL: &str = "en";
 const FUSO: &str = "UTC";
+/// Mais linhas ou colunas congeladas que isso não cabe na tela.
+pub const MAX_CONGELADAS: i32 = 10;
 /// Limites do Excel.
 const MAX_LINHA: i32 = 1_048_576;
 const MAX_COLUNA: i32 = 16_384;
@@ -195,6 +197,9 @@ fn separar_aba(t: &str) -> (Option<String>, &str) {
 pub struct Planilha {
     modelo: UserModel<'static>,
 }
+
+/// Uma linha achada pelo filtro: o número dela na aba e as células.
+pub type LinhaAchada = (i32, Vec<Celula>);
 
 impl Planilha {
     /// Planilha vazia com uma aba (`Sheet1`).
@@ -409,6 +414,70 @@ impl Planilha {
             .fold((0, 0), |(l, c), x| (l.max(x.row), c.max(x.column))))
     }
 
+    /// Linhas e colunas congeladas da aba (ficam paradas ao rolar; vão junto no `.xlsx`).
+    pub fn congeladas(&self, aba: &str) -> Result<(i32, i32), Erro> {
+        let i = self.indice_da_aba(aba)?;
+        Ok((
+            self.modelo.get_frozen_rows_count(i)?,
+            self.modelo.get_frozen_columns_count(i)?,
+        ))
+    }
+
+    /// Congela as primeiras `linhas` e `colunas` da aba (0 descongela; até [`MAX_CONGELADAS`]).
+    pub fn congelar(&mut self, aba: &str, linhas: i32, colunas: i32) -> Result<(), Erro> {
+        let i = self.indice_da_aba(aba)?;
+        for n in [linhas, colunas] {
+            if !(0..=MAX_CONGELADAS).contains(&n) {
+                return Err(Erro::Endereco(format!(
+                    "congele de 0 a {MAX_CONGELADAS} linhas ou colunas"
+                )));
+            }
+        }
+        self.modelo.set_frozen_rows_count(i, linhas)?;
+        self.modelo.set_frozen_columns_count(i, colunas)?;
+        Ok(())
+    }
+
+    /// Filtro: as linhas da aba (abaixo das congeladas, ou da 2ª se nada está congelado, que
+    /// fica como cabeçalho) cujo valor mostrado na `coluna` contém `texto`, sem diferença de
+    /// maiúsculas. Devolve até `max` linhas com as colunas `1..=colunas`, e se cortou.
+    pub fn filtrar(
+        &self,
+        aba: &str,
+        coluna: i32,
+        texto: &str,
+        colunas: i32,
+        max: usize,
+    ) -> Result<(Vec<LinhaAchada>, bool), Erro> {
+        if !(1..=MAX_COLUNA).contains(&coluna) || !(1..=MAX_COLUNA).contains(&colunas) {
+            return Err(Erro::Endereco(format!("coluna {coluna}")));
+        }
+        let i = self.indice_da_aba(aba)?;
+        let (ul, _) = self.usado(aba)?;
+        let primeira = self.congeladas(aba)?.0.max(1) + 1;
+        let alvo = texto.trim().to_lowercase();
+        let m = self.modelo.get_model();
+        let mut achadas = Vec::new();
+        for l in primeira..=ul {
+            let v = m.get_formatted_cell_value(i, l, coluna)?;
+            if !v.to_lowercase().contains(&alvo) {
+                continue;
+            }
+            if achadas.len() == max {
+                return Ok((achadas, true));
+            }
+            let mut linha = Vec::with_capacity(colunas as usize);
+            for c in 1..=colunas {
+                linha.push(Celula {
+                    valor: m.get_formatted_cell_value(i, l, c)?,
+                    formula: m.get_cell_formula(i, l, c)?,
+                });
+            }
+            achadas.push((l, linha));
+        }
+        Ok((achadas, false))
+    }
+
     /// A aba como CSV (valores mostrados, separador `,`), até a última linha e coluna usadas.
     pub fn para_csv(&self, aba: &str) -> Result<String, Erro> {
         let i = self.indice_da_aba(aba)?;
@@ -507,6 +576,41 @@ fn campo_csv(v: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn congelar_vai_no_xlsx_e_filtro_acha_as_linhas() {
+        let mut p = Planilha::nova("t").unwrap();
+        let aba = p.abas()[0].clone();
+        let pares: Vec<(String, String)> = [
+            ("A1", "Cidade"),
+            ("B1", "Total"),
+            ("A2", "São Paulo"),
+            ("B2", "10"),
+            ("A3", "Rio"),
+            ("B3", "20"),
+            ("A4", "são josé"),
+            ("B4", "=B2+B3"),
+        ]
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+        p.escrever(&pares).unwrap();
+        assert_eq!(p.congeladas(&aba).unwrap(), (0, 0));
+        p.congelar(&aba, 1, 1).unwrap();
+        assert!(p.congelar(&aba, 11, 0).is_err());
+        let de_volta = Planilha::de_xlsx(&p.para_xlsx().unwrap(), "t").unwrap();
+        assert_eq!(de_volta.congeladas(&aba).unwrap(), (1, 1));
+        let (achadas, cortado) = p.filtrar(&aba, 1, "SÃO", 2, 10).unwrap();
+        assert!(!cortado);
+        let linhas: Vec<i32> = achadas.iter().map(|(l, _)| *l).collect();
+        assert_eq!(linhas, vec![2, 4]);
+        assert_eq!(achadas[1].1[1].valor, "30");
+        assert_eq!(achadas[1].1[1].formula.as_deref(), Some("=B2+B3"));
+        // O cabeçalho nunca entra, e o corte avisa.
+        let (achadas, cortado) = p.filtrar(&aba, 1, "", 2, 2).unwrap();
+        assert_eq!((achadas.len(), cortado), (2, true));
+        assert_eq!(achadas[0].0, 2);
+    }
 
     #[test]
     fn formatar_recusa_intervalo_gigante() {

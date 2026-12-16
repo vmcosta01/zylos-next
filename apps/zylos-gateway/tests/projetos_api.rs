@@ -921,6 +921,45 @@ async fn planilha_pela_tela_janela_escrita_desfazer_grafico_e_xlsx() {
     assert_eq!(v["grade"]["celulas"][1][1]["valor"], "60");
     assert_eq!(v["grade"]["celulas"][1][1]["formula"], "=SUM(B1:B3)");
 
+    // Congela a 1ª linha e a 1ª coluna: a janela traz as fixas e o filtro pula o cabeçalho.
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/congelar"),
+        Some(json!({"linhas": 1, "colunas": 1})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/congelar"),
+        Some(json!({"linhas": 99, "colunas": 0})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (_, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("{p}/janela?linha=50&colunas=2"),
+        None,
+    )
+    .await;
+    assert_eq!(v["congeladas"], json!([1, 1]), "{v}");
+    assert_eq!(v["fixas"]["celulas"][0][0]["valor"], "x", "{v}");
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("{p}/filtro?coluna=2&texto=2&colunas=2"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let achadas = v["linhas"].as_array().unwrap();
+    assert_eq!(achadas.len(), 1, "{v}");
+    assert_eq!(achadas[0]["linha"], 2);
+    assert_eq!(achadas[0]["celulas"][1]["valor"], "20");
+
     let (s, _) = pedir(
         &app,
         Method::POST,
@@ -955,8 +994,8 @@ async fn planilha_pela_tela_janela_escrita_desfazer_grafico_e_xlsx() {
     let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
     assert!(bytes.starts_with(b"PK"), "xlsx é um zip");
 
-    // Desfaz o formato e depois a escrita inteira.
-    for _ in 0..2 {
+    // Desfaz o formato, o congelamento e depois a escrita inteira.
+    for _ in 0..3 {
         let (s, v) = pedir(&app, Method::POST, &format!("{p}/desfazer"), None).await;
         assert_eq!((s, v["desfeito"].clone()), (StatusCode::OK, json!(true)));
     }
