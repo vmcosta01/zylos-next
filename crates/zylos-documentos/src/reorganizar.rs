@@ -125,13 +125,20 @@ fn movimentos(plano: &Plano, itens: &[Item]) -> Result<BTreeMap<String, String>,
         let prefixo = format!("{de}/");
         let mut achou = false;
         for item in itens {
-            if item.caminho == de {
-                pares.insert(de.clone(), para.clone());
-                achou = true;
+            let destino = if item.caminho == de {
+                para.clone()
             } else if let Some(resto) = item.caminho.strip_prefix(&prefixo) {
-                pares.insert(item.caminho.clone(), format!("{para}/{resto}"));
-                achou = true;
+                format!("{para}/{resto}")
+            } else {
+                continue;
+            };
+            if pares.insert(item.caminho.clone(), destino).is_some() {
+                return Err(format!(
+                    "{} aparece em dois movimentos do plano",
+                    item.caminho
+                ));
             }
+            achou = true;
         }
         if !achou {
             return Err(format!("{de} não existe"));
@@ -173,6 +180,31 @@ fn links_que_mudam(
         }
     }
     mudam
+}
+
+/// Troca o destino `de` por `para` nos links inline (`](de`) e de referência (`]: de`), só
+/// quando o destino termina ali (`a/x.md` não pega `a/x.md.bak`).
+fn trocar_link(md: &str, de: &str, para: &str) -> String {
+    let mut saida = String::with_capacity(md.len());
+    let mut resto = md;
+    loop {
+        let achado = ["](", "]: "]
+            .iter()
+            .filter_map(|abre| resto.find(&format!("{abre}{de}")).map(|i| (i, abre.len())))
+            .min();
+        let Some((i, tamanho_abre)) = achado else {
+            saida.push_str(resto);
+            return saida;
+        };
+        let fim = i + tamanho_abre + de.len();
+        let termina = resto[fim..]
+            .chars()
+            .next()
+            .is_none_or(|c| matches!(c, ')' | '#' | '?' | ' ' | '"' | '>' | '\n' | '\r'));
+        saida.push_str(&resto[..i + tamanho_abre]);
+        saida.push_str(if termina { para } else { de });
+        resto = &resto[fim..];
+    }
 }
 
 fn hash_da_proposta(pares: &BTreeMap<String, String>, itens: &[Item]) -> String {
@@ -295,9 +327,9 @@ fn executar(
         }
         copiar(&origem, &destino).map_err(|e| format!("copiar {de}: {e}"))?;
         desfazer.copias.push(destino.clone());
-        let igual = std::fs::read(&origem).map(|b| sha256(&b)).ok()
-            == std::fs::read(&destino).map(|b| sha256(&b)).ok();
-        if !igual {
+        let sha_origem = std::fs::read(&origem).map(|b| sha256(&b)).ok();
+        let sha_copia = std::fs::read(&destino).map(|b| sha256(&b)).ok();
+        if sha_origem.is_none() || sha_origem != sha_copia {
             return Err(format!("a cópia de {de} não confere"));
         }
     }
@@ -320,14 +352,36 @@ fn executar(
         }
         let mut novo = md.clone();
         for (de, para) in mudam {
-            novo = novo.replace(&format!("]({de}"), &format!("]({para}"));
+            novo = trocar_link(&novo, &de, &para);
         }
         if !desfazer.copias.contains(&caminho) {
             desfazer.textos_antigos.push((caminho.clone(), md));
         }
         std::fs::write(&caminho, novo).map_err(|e| format!("reescrever {}: {e}", item.caminho))?;
     }
-    // 3. Nenhum link pode ficar quebrado (as origens ainda estão lá).
+    // 3. Nenhum link pode ficar quebrado nem apontar para uma origem que vai sair.
+    for item in inventario(raiz).map_err(|e| e.to_string())? {
+        let sai = pares.contains_key(&item.caminho) && !pares.values().any(|p| *p == item.caminho);
+        if sai || !item.caminho.ends_with(".md") {
+            continue;
+        }
+        let md = std::fs::read_to_string(raiz.join(&item.caminho)).map_err(|e| e.to_string())?;
+        for link in crate::links::destinos(&md) {
+            let caminho = link.split(['#', '?']).next().unwrap_or("");
+            let alvo = normalizar(&format!(
+                "{}/{}",
+                pasta_de(&item.caminho),
+                crate::links::decodificar(caminho)
+            ));
+            let vai_sair = pares.contains_key(&alvo) && !pares.values().any(|p| *p == alvo);
+            if !crate::links::externo(&link) && vai_sair {
+                return Err(format!(
+                    "{} ainda aponta para {alvo}, que vai sair",
+                    item.caminho
+                ));
+            }
+        }
+    }
     let quebrados = crate::links::conferir(raiz).quebrados;
     if let Some(q) = quebrados.first() {
         return Err(format!(
@@ -415,6 +469,25 @@ mod testes {
         };
         assert!(aplicar_com(r, &plano(), &hash, &copiar).is_err());
         assert_eq!(inventario(r).map_err(|e| e.to_string())?, antes);
+        Ok(())
+    }
+
+    #[test]
+    fn troca_link_so_quando_o_destino_termina_e_pega_referencia() {
+        let md = "[a](a/x.md) [b](a/x.md.bak) [c](a/x.md#t)\n[r]: a/x.md\n";
+        assert_eq!(
+            trocar_link(md, "a/x.md", "b/x.md"),
+            "[a](b/x.md) [b](a/x.md.bak) [c](b/x.md#t)\n[r]: b/x.md\n"
+        );
+    }
+
+    #[test]
+    fn plano_com_movimentos_sobrepostos_e_recusado() -> Result<(), String> {
+        let d = projeto().map_err(|e| e.to_string())?;
+        let plano = Plano::ler(
+            "[[mover]]\nde = \"a\"\npara = \"b\"\n[[mover]]\nde = \"a/x.md\"\npara = \"c.md\"\n",
+        )?;
+        assert!(propor(d.path(), &plano).is_err());
         Ok(())
     }
 
