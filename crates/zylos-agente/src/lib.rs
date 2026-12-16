@@ -4070,13 +4070,13 @@ impl Agente {
             json!({"juiz": v.nome(), "conclusao_mobile": {"veredito": c.veredito, "motivo": c.motivo}}),
         );
         e.fechar_passo(i);
-        (c.veredito != cuidadoso::Veredito::Ok).then(|| {
-            if c.motivo.is_empty() {
-                "o verificador não viu o pedido feito".into()
-            } else {
-                c.motivo
-            }
-        })
+        if c.veredito == cuidadoso::Veredito::Ok {
+            return None;
+        }
+        if c.motivo.is_empty() {
+            return Some("o verificador não viu o pedido feito".into());
+        }
+        Some(c.motivo)
     }
 
     fn contexto_memoria(e: &Execucao) -> Contexto {

@@ -207,16 +207,13 @@ fn interruptor_da_linha<'a>(tela: &'a [Elemento], rotulo: &Elemento) -> Option<&
 
 /// Do rótulo achado na árvore: se a linha tem um interruptor, toca nele.
 fn do_rotulo(tela: &[Elemento], el: &Elemento, achado: String) -> Localizacao {
-    if e_interruptor(el) {
-        return da_arvore(el, achado);
+    let mut loc = da_arvore(el, achado);
+    if !e_interruptor(el) {
+        if let Some(sw) = interruptor_da_linha(tela, el) {
+            loc.ponto = sw.centro();
+        }
     }
-    match interruptor_da_linha(tela, el) {
-        Some(sw) => Localizacao {
-            ponto: sw.centro(),
-            ..da_arvore(el, achado)
-        },
-        None => da_arvore(el, achado),
-    }
+    loc
 }
 
 /// A árvore de novo, comparando sem acento: igual ganha de contém; entre iguais o clicável;

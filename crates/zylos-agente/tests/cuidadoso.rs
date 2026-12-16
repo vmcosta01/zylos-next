@@ -245,7 +245,10 @@ async fn conclusao_sem_prova_na_tela_e_recusada_e_depois_falha() {
     ]);
     let a = agente(principal.clone(), ModoMobile::Cuidadoso, verificador);
     let e = a
-        .executar(pedido("tempo de tela em 2 minutos"), CancellationToken::new())
+        .executar(
+            pedido("tempo de tela em 2 minutos"),
+            CancellationToken::new(),
+        )
         .await;
     assert_eq!(e.estado, EstadoExecucao::Falhou);
     let erro = e.erro.clone().unwrap_or_default();

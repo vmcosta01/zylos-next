@@ -1850,6 +1850,17 @@ impl Ferramenta for Tela {
                 || normal(&e.descricao).contains(f)
                 || normal(&e.id).contains(f)
         };
+        // 53.7: com filtro, o valor junto do rótulo ("Versão do Android" → "14"), para
+        // responder pela árvore em vez de ler a imagem. Candidatos: o que não casa o filtro.
+        let candidatos: Vec<([i32; 4], &str)> = filtro
+            .as_deref()
+            .map(|f| {
+                tela.iter()
+                    .filter(|o| o.visivel() && !o.texto.is_empty() && !casa(o, f))
+                    .map(|o| (o.limites, o.texto.as_str()))
+                    .collect()
+            })
+            .unwrap_or_default();
         let linhas: Vec<String> = tela
             .iter()
             .filter(|e| e.relevante())
@@ -1857,16 +1868,8 @@ impl Ferramenta for Tela {
             .take(300)
             .map(|e| {
                 let mut l = e.linha();
-                // 53.7: com filtro, o valor junto do rótulo ("Versão do Android" → "14"), para
-                // responder pela árvore em vez de ler a imagem.
-                if let Some(f) = filtro.as_deref() {
-                    let outros = tela
-                        .iter()
-                        .filter(|o| o.visivel() && !o.texto.is_empty() && !casa(o, f))
-                        .map(|o| (o.limites, o.texto.as_str()));
-                    if let Some(v) = valor_junto(e.limites, outros) {
-                        l.push_str(&format!(" → valor: {v:?}"));
-                    }
+                if let Some(v) = valor_junto(e.limites, candidatos.iter().copied()) {
+                    l.push_str(&format!(" → valor: {v:?}"));
                 }
                 l
             })
