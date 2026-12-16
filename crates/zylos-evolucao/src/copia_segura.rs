@@ -255,15 +255,8 @@ mod testes {
         assert!(ler_testemunha(d.path()).unwrap_err().contains("parei"));
         let d2 = tempfile::tempdir().unwrap();
         std::fs::write(d2.path().join("algo"), "x").unwrap();
-        assert!(
-            ler_testemunha(d2.path())
-                .unwrap_err()
-                .contains("sem testemunha")
-                || ler_testemunha(d2.path())
-                    .unwrap_err()
-                    .contains("não tem testemunha")
-        );
-    }
-}assert!(ler_testemunha(d2.path())
+        assert!(ler_testemunha(d2.path())
             .unwrap_err()
-            .contains("não tem testemunha"))
+            .contains("não tem testemunha"));
+    }
+}
