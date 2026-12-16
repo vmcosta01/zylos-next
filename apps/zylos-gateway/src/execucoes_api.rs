@@ -335,8 +335,9 @@ pub struct ExecucoesState {
     pub(crate) execucoes: Arc<DashMap<String, Arc<Entrada>>>,
     /// Onde as execuções sobrevivem a reinício (F4). `None` = só em memória.
     pub banco: Option<Arc<Banco>>,
-    /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`).
-    pub otlp: Option<Arc<zylos_agente::rastro::ExportadorOtlp>>,
+    /// Coletor OpenTelemetry que recebe o rastro de cada execução (`ZYLOS_OTLP_ENDPOINT`),
+    /// por uma fila com thread própria (F46.5).
+    pub otlp: Option<Arc<zylos_agente::rastro::FilaOtlp>>,
     /// Barramento de eventos internos (`ZylosEvent`). Quando presente, o gateway publica
     /// `TaskCompleted` ao fim de cada execução de bot, permitindo que fluxos com
     /// `gatilho_evento` reajam ao resultado. `None` = sem publicação (testes unitários).
@@ -515,7 +516,7 @@ impl ExecucoesState {
             execucoes: Arc::new(DashMap::new()),
             banco: None,
             otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
-                .map(Arc::new),
+                .map(|x| Arc::new(zylos_agente::rastro::FilaOtlp::nova(Arc::new(x), FILA_OTLP))),
             event_bus: None,
             deposito_ccr: Arc::new(zylos_agente::ccr::DepositoMemoria::novo()),
             seguranca: Seguranca {
@@ -660,9 +661,12 @@ impl ExecucoesState {
         self
     }
 
-    /// Exporta o rastro de cada execução para este coletor OTLP.
+    /// Exporta o rastro de cada execução para este coletor OTLP, por uma fila (F46.5).
     pub fn com_otlp(mut self, x: zylos_agente::rastro::ExportadorOtlp) -> Self {
-        self.otlp = Some(Arc::new(x));
+        self.otlp = Some(Arc::new(zylos_agente::rastro::FilaOtlp::nova(
+            Arc::new(x),
+            FILA_OTLP,
+        )));
         self
     }
 
@@ -837,24 +841,8 @@ impl Observador for Espelho {
     }
 }
 
-/// Repassa ao exportador OTLP compartilhado.
-struct PeloOtlp(Arc<zylos_agente::rastro::ExportadorOtlp>);
-
-#[async_trait]
-impl Observador for PeloOtlp {
-    async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
-        if matches!(ev, EventoAgente::Terminou { .. }) {
-            let x = self.0.clone();
-            let e = e.clone();
-            // Em segundo plano: um coletor lento não segura o fim da execução.
-            tokio::spawn(async move {
-                if let Err(err) = x.enviar(&e).await {
-                    tracing::warn!(erro = %err, execucao = %e.id, "não exportou o rastro OTLP");
-                }
-            });
-        }
-    }
-}
+/// F46.5: quantos rastros esperam envio ao coletor OTLP; além disso, descarta e conta.
+const FILA_OTLP: usize = 64;
 
 /// Espera a execução terminar (ou, com `para_em_espera`, parar pedindo alguém) até `limite`.
 pub(crate) async fn esperar_fim(
@@ -2246,7 +2234,7 @@ async fn montar(
         agente = agente.com_programas(Arc::new(p));
     }
     if let Some(x) = &st.otlp {
-        agente = agente.com_observador(Arc::new(PeloOtlp(x.clone())));
+        agente = agente.com_observador(x.clone());
     }
     Ok(Montado {
         profundidade_evento: 0,
