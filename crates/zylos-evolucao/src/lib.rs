@@ -52,6 +52,7 @@ pub mod cacador;
 pub mod casos_auto;
 pub mod conhecimento;
 pub mod contabilidade;
+pub mod copia_segura;
 pub mod cota;
 pub mod curador;
 mod erro;
