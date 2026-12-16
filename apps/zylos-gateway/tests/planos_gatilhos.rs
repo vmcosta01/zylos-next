@@ -33,7 +33,15 @@ async fn falso(State(p): State<Pedidos>, Json(c): Json<Value>) -> Json<Value> {
         .unwrap_or_default()
         .to_string();
     p.lock().unwrap().push(pedido.clone());
-    let texto = if pedido.contains("árvore de decisões") {
+    let texto = if pedido.contains("Você revisa planos") {
+        // F50.6: o estágio de decisões bloqueia; os outros passam limpos.
+        if pedido.contains("Revise as decisões") {
+            r#"{"verificado": true, "achados": [{"gravidade": "bloqueador", "texto": "falta decidir o erro", "evidencia": "saida: uma linha"}]}"#
+        } else {
+            r#"{"verificado": true, "achados": []}"#
+        }
+        .to_string()
+    } else if pedido.contains("árvore de decisões") {
         r#"Aqui: {"decisoes": [
             {"id": "saida", "titulo": "Formato", "pergunta": "Como imprimir?", "recomendada": "uma linha"},
             {"id": "erro", "titulo": "Erro", "pergunta": "E se faltar argumento?", "recomendada": "sair com 2", "depende_de": ["saida"]}
@@ -197,6 +205,82 @@ async fn forte_planeja_barato_executa() {
         execucao.contains("cargo test"),
         "o executor recebe a verificação"
     );
+}
+
+/// F50.6: revisão do plano em estágios, com outro bot, parando no bloqueador.
+#[tokio::test]
+async fn plano_revisado_em_estagios_para_no_bloqueador() {
+    let (_d, app, pedidos) = montar().await;
+    let (_, v) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/planos/arvore",
+        Some(json!({"bot_forte": "forte", "objetivo": "Somar", "contexto": "CLI"})),
+    )
+    .await;
+    let mut v = v;
+    for texto in ["sim", "1: sair com 1"] {
+        let (_, prox) = pedir(
+            &app,
+            Method::POST,
+            "/api/v1/planos/responder",
+            Some(json!({"arvore": v["arvore"], "rodada": v["rodada"], "texto": texto})),
+        )
+        .await;
+        v = prox;
+    }
+    assert_eq!(v["decidida"], true, "{v}");
+    let corpo = |revisor: &str| {
+        json!({"bot_forte": "forte", "objetivo": "Somar", "contexto": "CLI", "arvore": v["arvore"],
+               "estagios": {"ligado": true}, "bot_revisor": revisor})
+    };
+
+    // O mesmo bot não revisa o próprio plano: recusado antes de gastar.
+    let n = pedidos.lock().unwrap().len();
+    let (s, r) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/planos/plano",
+        Some(corpo("forte")),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
+    assert_eq!(
+        pedidos.lock().unwrap().len(),
+        n,
+        "gastou sem revisor válido"
+    );
+
+    let (s, p) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/planos/plano",
+        Some(corpo("barato")),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let rev = &p["revisao_estagios"];
+    assert_eq!(rev["aprovado"], false, "{p}");
+    let estagios: Vec<&str> = rev["resultados"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["estagio"].as_str().unwrap())
+        .collect();
+    // Escopo passa, decisões bloqueia, passos e pronto não rodam.
+    assert_eq!(estagios, ["escopo", "decisoes"], "{p}");
+    let achado = &rev["resultados"][1]["leitura"]["lida"][0];
+    assert_eq!(achado["gravidade"], "bloqueador", "{p}");
+    let ps = pedidos.lock().unwrap();
+    assert_eq!(
+        ps.iter()
+            .filter(|t| t.contains("Você revisa planos"))
+            .count(),
+        2
+    );
+    // Cada estágio só leva o seu recorte: o de escopo não leva os passos.
+    let escopo = ps.iter().find(|t| t.contains("Revise o escopo")).unwrap();
+    assert!(!escopo.contains("Troque a impressão pela soma"));
 }
 
 /// Webhook do projeto: segredo errado não existe; certo dispara o bot com o corpo embrulhado.

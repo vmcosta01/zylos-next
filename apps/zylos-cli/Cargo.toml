@@ -31,6 +31,7 @@ zylos-evidence-ledger = { workspace = true }
 zylos-browser = { workspace = true }
 zylos-regressao = { workspace = true }
 zylos-evolucao = { workspace = true }
+zylos-documentos = { workspace = true }
 zylos-agente = { workspace = true }
 zylos-ganchos = { workspace = true }
 zylos-mods = { workspace = true }
