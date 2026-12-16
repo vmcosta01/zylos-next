@@ -123,15 +123,82 @@ pub struct Quebrado {
     pub destino: String,
 }
 
-/// Links relativos quebrados em todos os `.md` do repositório.
-pub fn quebrados(raiz: &Path) -> Vec<Quebrado> {
-    let mut v = Vec::new();
-    for rel in arquivos_md(raiz) {
+/// Nota de rascunho: frontmatter YAML no começo (`---` ... `---`) com `status: stub`
+/// (sem diferenciar maiúsculas, com ou sem aspas). Fora do frontmatter é só texto.
+pub fn e_stub(md: &str) -> bool {
+    let mut linhas = md.lines();
+    if linhas.next().map(str::trim_end) != Some("---") {
+        return false;
+    }
+    for linha in linhas {
+        let linha = linha.trim();
+        if linha == "---" {
+            return false;
+        }
+        let Some((chave, valor)) = linha.split_once(':') else {
+            continue;
+        };
+        if chave.trim().eq_ignore_ascii_case("status") {
+            let valor = valor.trim().trim_matches(['"', '\'']);
+            return valor.eq_ignore_ascii_case("stub");
+        }
+    }
+    false
+}
+
+/// Os itens `- caminho` da seção `## Entradas` de um contrato de etapa (`CONTEXT.md`).
+fn entradas_do_contrato(md: &str) -> Vec<String> {
+    let mut na_secao = false;
+    let mut entradas = Vec::new();
+    for linha in md.lines() {
+        if let Some(titulo) = linha.strip_prefix("## ") {
+            na_secao = titulo.trim().eq_ignore_ascii_case("entradas");
+            continue;
+        }
+        let item = linha
+            .trim()
+            .strip_prefix("- ")
+            .or_else(|| linha.trim().strip_prefix("* "));
+        if let (true, Some(item)) = (na_secao, item) {
+            entradas.push(item.trim().trim_matches('`').to_string());
+        }
+    }
+    entradas
+}
+
+/// O resultado de conferir uma pasta de markdown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Relatorio {
+    pub quebrados: Vec<Quebrado>,
+    /// Notas em rascunho (`status: stub`), relativas à raiz: os links delas não contam.
+    pub stubs: Vec<String>,
+    pub arquivos: usize,
+}
+
+/// Confere links relativos de todos os `.md` e as entradas dos contratos de etapa.
+pub fn conferir(raiz: &Path) -> Relatorio {
+    let arquivos = arquivos_md(raiz);
+    let mut relatorio = Relatorio {
+        quebrados: Vec::new(),
+        stubs: Vec::new(),
+        arquivos: arquivos.len(),
+    };
+    for rel in arquivos {
         let caminho = raiz.join(&rel);
         let Ok(md) = std::fs::read_to_string(&caminho) else {
             continue;
         };
+        if e_stub(&md) {
+            relatorio.stubs.push(rel);
+            continue;
+        }
         let pasta = caminho.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut quebrado = |destino: String| {
+            relatorio.quebrados.push(Quebrado {
+                arquivo: rel.clone(),
+                destino,
+            })
+        };
         for d in destinos(&md) {
             if externo(&d) {
                 continue;
@@ -147,14 +214,23 @@ pub fn quebrados(raiz: &Path) -> Vec<Quebrado> {
                 pasta.join(alvo)
             };
             if !alvo.exists() {
-                v.push(Quebrado {
-                    arquivo: rel.clone(),
-                    destino: d,
-                });
+                quebrado(d);
+            }
+        }
+        if caminho.file_name().is_some_and(|n| n == "CONTEXT.md") {
+            for entrada in entradas_do_contrato(&md) {
+                if !pasta.join(&entrada).exists() {
+                    quebrado(entrada);
+                }
             }
         }
     }
-    v
+    relatorio
+}
+
+/// Links relativos quebrados em todos os `.md` do repositório.
+pub fn quebrados(raiz: &Path) -> Vec<Quebrado> {
+    conferir(raiz).quebrados
 }
 
 #[cfg(test)]
@@ -207,6 +283,50 @@ mod testes {
             vec![Quebrado {
                 arquivo: "a.md".into(),
                 destino: "nada.md".into()
+            }]
+        );
+    }
+
+    #[test]
+    fn stub_so_no_frontmatter() {
+        assert!(e_stub("---\nstatus: stub\n---\n# A"));
+        assert!(e_stub("---\ntitulo: x\nStatus: \"STUB\"\n---\n"));
+        assert!(!e_stub("---\nstatus: pronto\n---\n"));
+        assert!(!e_stub("# A\n\nstatus: stub\n"));
+        assert!(!e_stub("---\ntitulo: x\n---\nstatus: stub\n"));
+    }
+
+    #[test]
+    fn stub_nao_conta_quebrado_e_link_para_ele_vale() {
+        let d = tempfile::tempdir().expect("tempdir");
+        std::fs::write(d.path().join("a.md"), "[r](rascunho.md)").expect("a");
+        std::fs::write(
+            d.path().join("rascunho.md"),
+            "---\nstatus: 'stub'\n---\n[ainda](nada.md)",
+        )
+        .expect("rascunho");
+        let r = conferir(d.path());
+        assert_eq!(r.quebrados, vec![]);
+        assert_eq!(r.stubs, vec!["rascunho.md".to_string()]);
+        assert_eq!(r.arquivos, 2);
+    }
+
+    #[test]
+    fn entrada_de_contrato_inexistente_e_quebrada() {
+        let d = tempfile::tempdir().expect("tempdir");
+        let etapa = d.path().join("etapas/02");
+        std::fs::create_dir_all(&etapa).expect("pasta");
+        std::fs::write(d.path().join("etapas/notas.md"), "# N").expect("notas");
+        std::fs::write(
+            etapa.join("CONTEXT.md"),
+            "## Entradas\n- ../notas.md\n- `../01/falta.md`\n\n## Processo\n- ../nem_conta.md\n",
+        )
+        .expect("contrato");
+        assert_eq!(
+            quebrados(d.path()),
+            vec![Quebrado {
+                arquivo: "etapas/02/CONTEXT.md".into(),
+                destino: "../01/falta.md".into()
             }]
         );
     }

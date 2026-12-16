@@ -18,7 +18,6 @@ const INDICE: &str = "docs/INDICE.md";
 pub(crate) use zylos_documentos::catalogo::{arquivos_md, secao, titulo, SECOES};
 pub(crate) use zylos_documentos::links::quebrados;
 
-
 pub fn rodar_links(_args: Vec<String>) -> Result<()> {
     let raiz = crate::raiz();
     let q = quebrados(&raiz);
