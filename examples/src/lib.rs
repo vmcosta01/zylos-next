@@ -130,7 +130,10 @@ pub fn cerebro(roteiro: Arc<CerebroRoteiro>) -> Arc<dyn Cerebro> {
                 "(usando o modelo real {}/{})",
                 bot.provedor.nome, bot.modelo
             );
-            Arc::new(CerebroProvedor::novo(reqwest::Client::new(), &bot))
+            Arc::new(CerebroProvedor::novo(
+                zylos_pensar::cliente_provedor(),
+                &bot,
+            ))
         }
         _ => roteiro,
     }

@@ -22,6 +22,7 @@ pub mod permissoes;
 pub mod precos;
 pub mod provedores;
 pub mod raciocinio;
+mod redirecionamento;
 pub mod rodizio;
 pub mod sse;
 pub mod texto;
@@ -39,6 +40,18 @@ use crate::provedores::{Catalogo, Lingua, Provedor};
 pub const TEMPO_LIMITE_PADRAO: Duration = Duration::from_secs(120);
 /// Tamanho máximo de uma pergunta.
 pub const LIMITE_PERGUNTA: usize = 32 * 1024;
+
+/// O cliente HTTP para falar com provedores: não segue redirecionamento sozinho.
+///
+/// O `reqwest` padrão seguiria qualquer 3xx e, ao trocar de host, tiraria a chave do pedido
+/// (o 307 regional da GhostCLI viraria 401). Aqui o único salto aceito é o da GhostCLI,
+/// feito por `redirecionamento::enviar` com a chave e o recibo de saída.
+pub fn cliente_provedor() -> reqwest::Client {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+}
 
 /// A pasta de dados do zylos (F18.1): `ZYLOS_DADOS` quando definida (o app desktop e o
 /// serviço apontam para a pasta deles), senão `%USERPROFILE%\.zylos` (ou `$HOME/.zylos`;
