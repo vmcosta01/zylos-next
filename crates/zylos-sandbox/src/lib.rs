@@ -14,6 +14,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+pub mod canario;
 pub mod cliente;
 pub mod docker_sandbox;
 pub mod executor;
