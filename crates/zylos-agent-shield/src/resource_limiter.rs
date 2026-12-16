@@ -231,7 +231,7 @@ impl NoopLimiter {
 #[derive(Debug, Clone)]
 pub struct CgroupsLimiter {
     /// Path base do cgroup (ex: "/sys/fs/cgroup/zylos-agents").
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "base_path só é lido no caminho do Linux")]
     base_path: String,
 }
 
@@ -263,7 +263,10 @@ impl CgroupsLimiter {
     }
 
     /// Retorna o path do cgroup para um target específico.
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "cgroup_path só é lido no caminho do Linux com cgroups"
+    )]
     fn cgroup_path(&self, target_id: &str) -> String {
         format!("{}/{}", self.base_path, target_id)
     }

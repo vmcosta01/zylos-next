@@ -140,7 +140,10 @@ fn identificar_linux(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "proc_pidpath grava num buffer fixo de 4096, como a Apple documenta"
+)]
 fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     // SAFETY: proc_pidpath é uma chamada POSIX segura do libSystem do macOS.
     // O buffer tem tamanho fixo PROC_PIDPATHINFO_MAXSIZE (4096) conforme documentação da Apple.
@@ -185,7 +188,7 @@ fn identificar_macos(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(all(unix, not(target_os = "linux"), not(target_os = "macos")))]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "kill com sinal 0 só testa se o processo existe")]
 fn identificar_unix_generico(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     // SAFETY: kill com sinal 0 apenas verifica existência/permissões sem enviar sinal real.
     // É a forma POSIX padrão de checar se um PID existe quando não há /proc nem proc_pidpath.
@@ -208,7 +211,10 @@ fn identificar_unix_generico(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "OpenProcess com acesso limitado; handle nulo é conferido antes do uso"
+)]
 fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
     use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE};
     use windows_sys::Win32::System::Threading::{
@@ -266,7 +272,10 @@ fn identificar_windows(pid: u32, nomes_esperados: &[&str]) -> Identidade {
 // ---------------------------------------------------------------------------
 
 #[cfg(unix)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "SIGTERM só depois de confirmar que o PID é do zylos"
+)]
 fn enviar_sinal_encerramento(pid: u32) -> ResultadoSinal {
     // SAFETY: Já validamos que o PID é do zylos e não é especial/auto.
     // SIGTERM é o sinal POSIX padrão para pedido gracioso de encerramento.
@@ -288,7 +297,10 @@ fn enviar_sinal_encerramento(pid: u32) -> ResultadoSinal {
 }
 
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "handle com PROCESS_TERMINATE aberto depois de conferir a identidade do PID"
+)]
 fn enviar_sinal_encerramento(pid: u32) -> ResultadoSinal {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};

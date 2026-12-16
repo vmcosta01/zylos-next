@@ -60,7 +60,10 @@ struct HistoryEntry {
     command: Option<String>,
 }
 
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "chave de localStorage reservada para o histórico da paleta de comandos"
+)]
 const HISTORY_KEY: &str = "zylos_command_history";
 const MAX_HISTORY: usize = 10;
 const MAX_VISIBLE: usize = 20;

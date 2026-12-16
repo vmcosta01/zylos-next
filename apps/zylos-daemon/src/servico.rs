@@ -16,7 +16,13 @@ use serde::Serialize;
 pub const NOME_SERVICO: &str = "zylos";
 /// Rótulo do LaunchAgent no macOS.
 // Usado só no macOS; os testes o checam em todas as plataformas.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "rótulo do LaunchAgent usado só no macOS; os testes o conferem em todo sistema"
+    )
+)]
 pub const ROTULO_LAUNCHD: &str = "dev.zylos.gateway";
 
 /// Estado atual do serviço no sistema operacional.
@@ -29,7 +35,7 @@ pub struct EstadoServico {
 
 /// Opções para instalação do serviço.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // cada sistema usa uma parte dos campos
+#[allow(dead_code, reason = "cada sistema usa uma parte dos campos")]
 pub struct OpcoesInstalar {
     /// Caminho para o binário do zylos-daemon.
     pub executavel: PathBuf,
@@ -155,8 +161,20 @@ pub fn estado() -> anyhow::Result<EstadoServico> {
 
 /// Gera o conteúdo da unidade systemd user.
 // Usado só no Linux; os testes o checam em todas as plataformas.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg_attr(
+    target_os = "macos",
+    allow(
+        dead_code,
+        reason = "unidade systemd só no Linux; os testes conferem o texto em todo sistema"
+    )
+)]
+#[cfg_attr(
+    windows,
+    allow(
+        dead_code,
+        reason = "unidade systemd só no Linux; os testes conferem o texto em todo sistema"
+    )
+)]
 pub fn texto_unidade_systemd(executavel: &Path, argumentos: &[String]) -> String {
     // Cada palavra entre aspas, com o escape do systemd: `\` e `"` com barra; `%` vira `%%`
     // (senão é especificador) e `$` vira `$$` (senão é variável).
@@ -196,7 +214,13 @@ WantedBy=default.target
 }
 
 /// Gera o conteúdo do plist para launchd.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "plist só no macOS; os testes conferem o texto em todo sistema"
+    )
+)]
 pub fn texto_plist_launchd(executavel: &Path, argumentos: &[String], pasta_logs: &Path) -> String {
     let mut args_xml = String::new();
     args_xml.push_str(&format!(
@@ -243,7 +267,13 @@ pub fn texto_plist_launchd(executavel: &Path, argumentos: &[String], pasta_logs:
     )
 }
 
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg_attr(
+    not(target_os = "macos"),
+    allow(
+        dead_code,
+        reason = "auxiliar do plist, só no macOS; os testes o usam em todo sistema"
+    )
+)]
 fn escapar_xml(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -400,7 +430,7 @@ fn estado_systemd() -> anyhow::Result<EstadoServico> {
 // --- Implementações Privadas macOS ---
 
 #[cfg(target_os = "macos")]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "getuid não recebe argumento e nunca falha")]
 fn uid_atual() -> u32 {
     // SAFETY: getuid não recebe argumentos e nunca falha.
     unsafe { libc::getuid() }

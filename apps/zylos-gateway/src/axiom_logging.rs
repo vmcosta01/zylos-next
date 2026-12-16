@@ -9,7 +9,10 @@ use tracing::{info, warn};
 
 /// Configuração do cliente Axiom
 #[derive(Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "token e dataset só são lidos ao serializar a configuração"
+)]
 pub struct AxiomConfig {
     pub token: String,
     pub dataset: String,
@@ -58,7 +61,10 @@ struct AxiomLogEntry {
 
 /// Cliente Axiom assíncrono com buffer interno
 #[derive(Clone)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "cliente de envio de logs estruturados sem chamador neste alvo"
+)]
 pub struct AxiomClient {
     config: AxiomConfig,
     client: reqwest::Client,
@@ -93,7 +99,10 @@ impl AxiomClient {
     }
 
     /// Envia log estruturado para o buffer. Não bloqueia se buffer cheio.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "o log estruturado carrega todos os campos opcionais do pedido HTTP"
+    )]
     pub fn send_log(
         &self,
         level: &str,

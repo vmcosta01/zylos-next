@@ -105,7 +105,10 @@ pub fn tokenize(command: &str) -> Vec<Token> {
         () => {
             if has_content {
                 let mut token = Token::word(std::mem::take(&mut current));
-                #[allow(unused_assignments)]
+                #[allow(
+                    unused_assignments,
+                    reason = "a atribuição vem da macro expandida e o compilador não vê o uso"
+                )]
                 {
                     if pending_redirect {
                         token.is_truncating_redirect_target = true;

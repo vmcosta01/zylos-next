@@ -88,7 +88,10 @@ fn default_skills_path() -> PathBuf {
     PathBuf::from(".")
 }
 
-#[allow(clippy::derivable_impls)]
+#[allow(
+    clippy::derivable_impls,
+    reason = "Default escrito à mão documenta cada parte da configuração"
+)]
 impl Default for GatewayConfig {
     fn default() -> Self {
         Self {

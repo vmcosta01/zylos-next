@@ -94,7 +94,10 @@ fn interno(e: impl std::fmt::Display) -> axum::response::Response {
 }
 
 /// O canal, se existir e for do tenant de quem pede (senão 404, como se não existisse).
-#[allow(clippy::result_large_err)]
+#[allow(
+    clippy::result_large_err,
+    reason = "o Err já é a resposta HTTP pronta, devolvida uma vez"
+)]
 async fn do_tenant(
     h: &ChannelsHandle,
     quem: &Identidade,

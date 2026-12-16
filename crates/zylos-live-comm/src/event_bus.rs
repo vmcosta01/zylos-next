@@ -34,12 +34,18 @@ pub enum BackpressureStrategy {
 
 #[derive(Clone)]
 struct Subscriber {
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "id do inscrito guardado para diagnóstico, não lido na entrega"
+    )]
     id: String,
     topic_pattern: String,
     filter: Option<CompiledFilter>,
     tx: broadcast::Sender<EventEnvelope>,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "estratégia de contrapressão guardada no inscrito para inspeção"
+    )]
     strategy: BackpressureStrategy,
 }
 
@@ -97,7 +103,10 @@ struct Inner {
     metrics: RwLock<HashMap<String, Arc<TopicMetrics>>>,
     default_capacity: usize,
     default_strategy: BackpressureStrategy,
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "limite de tentativas antes da fila de mortos, exposto na configuração"
+    )]
     max_retries_before_dlq: u32,
 }
 

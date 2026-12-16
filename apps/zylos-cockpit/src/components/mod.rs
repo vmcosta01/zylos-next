@@ -115,7 +115,10 @@ pub use painel_atalhos::PainelAtalhos;
 pub use translucent_header::{GatewayStatus, TranslucentHeader};
 
 pub use agent_awareness_panel::AgentAwarenessPanel;
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "reexporta a superfície pública do cockpit para quem usa de fora"
+)]
 pub use agent_card::{AgentCard, AgentInfo, AgentStatus};
 pub use chat_panel::{provide_chat, ChatPanel};
 pub use employee_governance_panel::EmployeeGovernancePanel;
@@ -140,7 +143,10 @@ pub use spaces_rail::SpacesRail;
 pub use swarm_dag_panel::SwarmDagPanel;
 pub use tasks_dag::TasksDag;
 pub use theme_toggle::{provide_theme, ThemeToggle};
-#[allow(unused_imports)]
+#[allow(
+    unused_imports,
+    reason = "reexporta a superfície pública do cockpit para quem usa de fora"
+)]
 pub use theme_toggle::{use_theme, Theme, ThemeContext};
 pub mod toast_container;
 pub use toast_container::{
