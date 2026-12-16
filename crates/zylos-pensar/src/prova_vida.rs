@@ -18,6 +18,7 @@ use crate::provedores::{Lingua, Provedor};
 
 /// Teto do corpo de erro guardado (o resto é cortado com aviso; erro de verdade cabe).
 pub const CORPO_ERRO_MAX: usize = 64 * 1024;
+const FOLGA_CHAVE: usize = 4096;
 
 /// Resultado de uma prova que chegou a uma resposta HTTP.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,13 +66,12 @@ pub fn texto_e_raciocinio(lingua: Lingua, v: &Value) -> (String, String) {
         Lingua::AgenteCli | Lingua::AgenteAcp => (String::new(), String::new()),
         Lingua::OpenaiChat => {
             let m = &v["choices"][0]["message"];
-            let texto = m["content"].as_str().unwrap_or_default().to_string();
-            let raciocinio = m["reasoning_content"]
-                .as_str()
-                .or_else(|| m["reasoning"].as_str())
-                .unwrap_or_default()
-                .to_string();
-            (texto, raciocinio)
+            let raciocinio = if m["reasoning_content"].is_null() {
+                juntar_texto(&m["reasoning"])
+            } else {
+                juntar_texto(&m["reasoning_content"])
+            };
+            (juntar_texto(&m["content"]), raciocinio)
         }
         Lingua::AnthropicMessages => {
             let partes = v["content"].as_array().cloned().unwrap_or_default();
@@ -86,6 +86,45 @@ pub fn texto_e_raciocinio(lingua: Lingua, v: &Value) -> (String, String) {
             (juntar("text", "text"), juntar("thinking", "thinking"))
         }
     }
+}
+
+/// Texto de um campo que pode vir como string ou como lista de blocos
+/// (`[{"type":"text","text":...}]`, como alguns servidores compatíveis mandam).
+fn juntar_texto(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        Value::Array(partes) => partes
+            .iter()
+            .filter_map(|p| {
+                p.as_str()
+                    .or_else(|| p["text"].as_str())
+                    .or_else(|| p["thinking"].as_str())
+                    .or_else(|| p["content"].as_str())
+            })
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    }
+}
+
+/// Lê o corpo até `teto` bytes (um provedor hostil não estoura a memória com um erro
+/// gigante). Devolve o texto e se foi cortado.
+async fn ler_limitado(
+    mut resp: reqwest::Response,
+    teto: usize,
+) -> Result<(String, bool), reqwest::Error> {
+    let mut buf = Vec::new();
+    let mut cortado = false;
+    while let Some(pedaco) = resp.chunk().await? {
+        let cabe = teto.saturating_sub(buf.len());
+        if pedaco.len() > cabe {
+            buf.extend_from_slice(&pedaco[..cabe]);
+            cortado = true;
+            break;
+        }
+        buf.extend_from_slice(&pedaco);
+    }
+    Ok((String::from_utf8_lossy(&buf).into_owned(), cortado))
 }
 
 /// Confere o eco numa resposta 200 já lida.
@@ -122,7 +161,9 @@ fn corpo_inteiro(texto: &str, chave: &Segredo) -> String {
     format!("{}… (cortado em {CORPO_ERRO_MAX} bytes)", &limpo[..fim])
 }
 
-/// Faz a prova de vida: uma pergunta real a `modelo`, sem seguir redirecionamento.
+/// Faz a prova de vida: uma pergunta real a `modelo`, sem seguir redirecionamento. Qualquer
+/// 3xx é recusado, mesmo para o mesmo servidor: o endereço da ficha é que tem de estar certo.
+/// Fichas de agente externo (`agente_cli`, `agente_acp`) não falam HTTP e voltam erro.
 pub async fn provar(
     provedor: &Provedor,
     modelo: &str,
@@ -161,15 +202,26 @@ pub async fn provar(
             status: status.as_u16(),
         });
     }
-    let texto = resp
-        .text()
+    // A resposta da prova é curta; o erro pode ser longo, mas não sem fim.
+    // Lê uma folga além do teto: a chave é apagada antes do corte, para um pedaço dela
+    // nunca sobrar na ponta.
+    let (texto, cortado) = ler_limitado(resp, CORPO_ERRO_MAX + FOLGA_CHAVE)
         .await
         .map_err(|e| linguas::erro_de_rede_com(e, chave, tempo_limite))?;
     let latencia_ms = u64::try_from(inicio.elapsed().as_millis()).unwrap_or(u64::MAX);
     if !status.is_success() {
+        let mut corpo = corpo_inteiro(&texto, chave);
+        if cortado && !corpo.ends_with("bytes)") {
+            corpo.push_str(&format!("… (cortado em {CORPO_ERRO_MAX} bytes)"));
+        }
         return Ok(Prova::Recusou {
             status: status.as_u16(),
-            corpo: corpo_inteiro(&texto, chave),
+            corpo,
+        });
+    }
+    if cortado {
+        return Err(ErroProvedor::RespostaEstranha {
+            motivo: "a resposta da prova passou do tamanho esperado".into(),
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {
@@ -188,6 +240,7 @@ mod testes {
         let a = palavra_senha();
         assert!(a.starts_with("zylos") && a.len() == 13, "{a}");
         assert!(pergunta(&a).contains(&a));
+        assert_ne!(a, palavra_senha(), "cada prova tem a sua senha");
     }
 
     #[test]
@@ -208,6 +261,14 @@ mod testes {
                 so_no_raciocinio: true
             }
         );
+        let v = json!({"choices": [{"message": {"content": [{"type": "text", "text": "zylos0000abcd"}]}}]});
+        assert!(matches!(
+            conferir_eco(Lingua::OpenaiChat, &v, "zylos0000abcd", 1),
+            Prova::Viva {
+                so_no_raciocinio: false,
+                ..
+            }
+        ));
         let v = json!({"content": [
             {"type": "thinking", "thinking": "a palavra é zylos0000abcd"},
             {"type": "text", "text": ""}

@@ -59,30 +59,34 @@ pub fn decidir(medida: Result<Vec<Janela>, String>, limiar: f64) -> Freio {
         Ok(j) => j,
     };
     let limiar = if limiar.is_finite() { limiar } else { 0.0 };
+    let uso = |j: &Janela| j.usado_fracao.filter(|f| f.is_finite());
+    // O provedor já disse que uma janela não está "ok": isso manda, mesmo sem uso informado.
+    // Entre várias assim, a de maior uso.
+    let fora_de_ok = janelas
+        .iter()
+        .filter(|j| !j.estado.trim().eq_ignore_ascii_case("ok"))
+        .max_by(|a, b| uso(a).unwrap_or(1.0).total_cmp(&uso(b).unwrap_or(1.0)));
+    if let Some(j) = fora_de_ok {
+        return Freio::PorJanela {
+            nome: j.nome.clone(),
+            fracao: j.usado_fracao,
+        };
+    }
     let mut pior: Option<(&Janela, f64)> = None;
     for j in &janelas {
-        let fracao = match j.usado_fracao {
-            Some(f) if f.is_finite() => f,
-            _ => {
-                return Freio::NaoMedido {
-                    motivo: format!("a janela {} veio sem uso medido", j.nome),
-                }
-            }
+        let Some(fracao) = uso(j) else {
+            return Freio::NaoMedido {
+                motivo: format!("a janela {} veio sem uso medido", j.nome),
+            };
         };
-        // Estado fora de "ok" pesa como janela cheia.
-        let peso = if j.estado.trim().eq_ignore_ascii_case("ok") {
-            fracao
-        } else {
-            f64::INFINITY
-        };
-        if pior.is_none_or(|(_, p)| peso > p) {
-            pior = Some((j, peso));
+        if pior.is_none_or(|(_, p)| fracao > p) {
+            pior = Some((j, fracao));
         }
     }
     match pior {
-        Some((j, peso)) if peso >= limiar => Freio::PorJanela {
+        Some((j, fracao)) if fracao >= limiar => Freio::PorJanela {
             nome: j.nome.clone(),
-            fracao: j.usado_fracao,
+            fracao: Some(fracao),
         },
         _ => Freio::Livre,
     }
@@ -132,6 +136,18 @@ mod testes {
     fn estado_diferente_de_ok_bloqueia_mesmo_com_uso_baixo() {
         let f = decidir(Ok(vec![j("5h", Some(0.1), "limitado")]), 0.9);
         assert!(matches!(f, Freio::PorJanela { ref nome, .. } if nome == "5h"));
+    }
+
+    #[test]
+    fn estado_limitado_sem_uso_informado_e_bloqueio_por_janela() {
+        let f = decidir(
+            Ok(vec![j("5h", None, "ok"), j("mes", None, "limitado")]),
+            0.9,
+        );
+        assert!(
+            matches!(f, Freio::PorJanela { ref nome, .. } if nome == "mes"),
+            "{f:?}"
+        );
     }
 
     #[test]

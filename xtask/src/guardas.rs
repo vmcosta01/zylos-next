@@ -251,7 +251,7 @@ fn ficou_vermelho(saida: &str, nome: &str) -> bool {
         l.ends_with("... FAILED")
             && l.strip_prefix("test ")
                 .and_then(|r| r.split_whitespace().next())
-                .is_some_and(|t| t.rsplit("::").next() == Some(nome) || t.ends_with(nome))
+                .is_some_and(|t| t.rsplit("::").next() == Some(nome))
     })
 }
 
@@ -272,6 +272,9 @@ fn pasta_salvas(raiz: &Path) -> PathBuf {
 struct Salva {
     arquivo: String,
     original: String,
+    /// Hash do conteúdo mutado: só restaura se o arquivo ainda está assim (não apaga
+    /// edição feita depois da interrupção).
+    mutado_sha256: String,
 }
 
 /// Restaura os originais deixados por uma rodada interrompida. Devolve os arquivos restaurados.
@@ -286,7 +289,21 @@ fn recuperar_interrompidas(raiz: &Path) -> Result<Vec<String>> {
         let s: Salva = serde_json::from_str(&texto)
             .with_context(|| format!("cópia ilegível em {}", e.path().display()))?;
         pacote(&s.arquivo)?;
-        fs::write(raiz.join(&s.arquivo), &s.original)?;
+        let alvo = raiz.join(&s.arquivo);
+        let atual = sha256_hex(&fs::read(&alvo)?);
+        if atual == sha256_hex(s.original.as_bytes()) {
+            // A mutação nem chegou a ficar no disco: só tira a cópia.
+            fs::remove_file(e.path())?;
+            continue;
+        }
+        if atual != s.mutado_sha256 {
+            bail!(
+                "{} mudou desde a rodada interrompida; confira à mão (o original está em {})",
+                s.arquivo,
+                e.path().display()
+            );
+        }
+        fs::write(&alvo, &s.original)?;
         fs::remove_file(e.path())?;
         feitos.push(s.arquivo);
     }
@@ -324,6 +341,7 @@ fn mutar_e_testar(raiz: &Path, g: &Guarda) -> Result<Veredito> {
         serde_json::to_vec(&Salva {
             arquivo: g.arquivo.clone(),
             original: original.clone(),
+            mutado_sha256: sha256_hex(mutado.as_bytes()),
         })?,
     )?;
     let volta = Restaurar {
@@ -440,6 +458,7 @@ mod testes {
         assert!(ficou_vermelho(saida, "guarda_ifs"));
         assert!(!ficou_vermelho(saida, "outro"));
         assert!(!ficou_vermelho(saida, "nenhum"));
+        assert!(!ficou_vermelho(saida, "ifs"), "só o nome inteiro do teste");
     }
 
     #[test]
@@ -453,6 +472,7 @@ mod testes {
             serde_json::to_vec(&Salva {
                 arquivo: "crates/c/src/lib.rs".into(),
                 original: "original".into(),
+                mutado_sha256: sha256_hex(b"mutado"),
             })
             .unwrap(),
         )
@@ -466,6 +486,29 @@ mod testes {
             "original"
         );
         assert!(recuperar_interrompidas(d.path()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn nao_restaura_por_cima_de_edicao_feita_depois() {
+        let d = tempfile::tempdir().unwrap();
+        fs::create_dir_all(d.path().join("crates/c/src")).unwrap();
+        fs::write(d.path().join("crates/c/src/lib.rs"), "editado à mão").unwrap();
+        fs::create_dir_all(pasta_salvas(d.path())).unwrap();
+        fs::write(
+            pasta_salvas(d.path()).join("g.json"),
+            serde_json::to_vec(&Salva {
+                arquivo: "crates/c/src/lib.rs".into(),
+                original: "original".into(),
+                mutado_sha256: sha256_hex(b"mutado"),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(recuperar_interrompidas(d.path()).is_err());
+        assert_eq!(
+            fs::read_to_string(d.path().join("crates/c/src/lib.rs")).unwrap(),
+            "editado à mão"
+        );
     }
 
     #[test]

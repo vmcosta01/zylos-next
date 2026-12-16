@@ -786,7 +786,7 @@ impl Ferramenta for DelegarCodigo {
             fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
         })
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
         let (tx, mut rx) = mpsc::unbounded_channel();
         // Os passos chegam ao rastro pelo log enquanto rodam; o resultado leva todos.
         // Também viram progresso ao vivo no chat (a cópia do canal some quando o agente
@@ -812,7 +812,7 @@ impl Ferramenta for DelegarCodigo {
             fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
         })
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|_| fotografia::Fotografia::sem_prova());
         // Só com a prova de que nada foi tocado a tarefa pode ir a outro provedor.
         let nada_tocado = antes.nada_tocado(&depois);
         let res = match r {

@@ -32,7 +32,9 @@ impl Fotografia {
         let mut f = Fotografia::default();
         let mut pilha = vec![pasta.to_path_buf()];
         while let Some(dir) = pilha.pop() {
+            // Pasta que não se lê deixa a fotografia incompleta: não prova nada.
             let Ok(entradas) = std::fs::read_dir(&dir) else {
+                f.cortada = true;
                 continue;
             };
             for e in entradas.flatten() {
@@ -45,6 +47,7 @@ impl Fotografia {
                 }
                 let caminho = e.path();
                 let Ok(meta) = std::fs::symlink_metadata(&caminho) else {
+                    f.cortada = true;
                     continue;
                 };
                 let rel = caminho
@@ -89,6 +92,17 @@ impl Fotografia {
     }
 
     /// Prova que nada foi tocado: as duas fotografias inteiras e iguais.
+    /// Fotografia que não pôde ser tirada: nunca prova "nada tocado".
+    pub fn sem_prova() -> Fotografia {
+        Fotografia {
+            cortada: true,
+            ..Fotografia::default()
+        }
+    }
+
+    /// Compara caminho, tamanho e data de modificação (não o conteúdo): uma reescrita do
+    /// mesmo tamanho dentro da resolução do relógio do disco passaria. Nos discos de hoje a
+    /// data tem nanossegundos; é prova de "não mexeu", não auditoria de conteúdo.
     pub fn nada_tocado(&self, depois: &Fotografia) -> bool {
         !self.cortada && !depois.cortada && self.itens == depois.itens
     }
@@ -127,5 +141,13 @@ mod testes {
         let f = Fotografia::tirar(d.path(), MAX_NOS);
         assert!(f.itens["l"].link);
         assert!(!f.itens.contains_key("l/alvo"), "não segue o link");
+    }
+
+    #[test]
+    fn pasta_que_nao_se_le_nao_prova_nada() {
+        let f = Fotografia::tirar(Path::new("/nao/existe/pasta-63-1"), MAX_NOS);
+        assert!(f.cortada);
+        assert!(!f.nada_tocado(&f.clone()));
+        assert!(!Fotografia::sem_prova().nada_tocado(&Fotografia::sem_prova()));
     }
 }

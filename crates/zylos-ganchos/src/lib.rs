@@ -171,6 +171,8 @@ pub struct Resultado {
     pub rodados: Vec<String>,
     /// 63.6 — Tempo de cada gancho que rodou, na ordem.
     pub tempos: Vec<TempoGancho>,
+    /// 63.6 — Ganchos pulados e por quê ("desligado no arquivo" ou "calado na sessão").
+    pub pulados: Vec<(String, String)>,
 }
 
 /// Os tipos que dependem do agente: `modelo`, `verificador` e `wasm`. Devolvem o texto da resposta
@@ -377,7 +379,13 @@ impl Ganchos {
             .iter()
             .filter(|g| g.evento == ev && g.casa(entrada.ferramenta.as_deref()))
         {
-            if self.desligados.contains(&g.nome) || self.calado(&g.nome) {
+            if self.desligados.contains(&g.nome) {
+                r.pulados
+                    .push((g.nome.clone(), "desligado no arquivo".into()));
+                continue;
+            }
+            if self.calado(&g.nome) {
+                r.pulados.push((g.nome.clone(), "calado na sessão".into()));
                 continue;
             }
             r.rodados.push(g.nome.clone());
@@ -977,6 +985,7 @@ mod tests {
             .com_desligados(["lento".to_string()].into());
         let r = gs.disparar(&entrada(Evento::AntesFerramenta), None).await;
         assert!(r.rodados.is_empty() && r.bloquear.is_none(), "{r:?}");
+        assert_eq!(r.pulados.len(), 1);
     }
 
     #[tokio::test]
@@ -999,6 +1008,10 @@ mod tests {
         assert_eq!(calou, 1, "um aviso só");
         let r = gs.disparar(&e, None).await;
         assert!(r.rodados.is_empty(), "calado no resto da sessão");
+        assert_eq!(
+            r.pulados,
+            vec![("solto".to_string(), "calado na sessão".to_string())]
+        );
         let m = &gs.medidas()[0].1;
         assert!(m.calado && m.vezes == u64::from(saude::FALHAS_PARA_CALAR));
 
