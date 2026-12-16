@@ -126,6 +126,13 @@ pub enum Fase {
 #[cfg(target_arch = "wasm32")]
 pub use navegador::PaginaSala;
 
+/// Fora do navegador (checagem no host) a sala não tem WebRTC: só um aviso.
+#[cfg(not(target_arch = "wasm32"))]
+#[leptos::component]
+pub fn PaginaSala() -> impl leptos::IntoView {
+    "A sala de reunião só funciona no navegador."
+}
+
 #[cfg(target_arch = "wasm32")]
 mod navegador {
     use std::cell::RefCell;
