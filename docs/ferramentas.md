@@ -28,7 +28,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`multimodal`](#multimodal) | 8 |
 | [`navegador`](#navegador) | 8 |
 | [`orquestrador`](#orquestrador) | 4 |
-| [`planilha`](#planilha) | 6 |
+| [`planilha`](#planilha) | 7 |
 | [`plano`](#plano) | 3 |
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
@@ -99,7 +99,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
-| `dados.perguntar` | leitura | `arquivo`*, `max_linhas`, `pergunta`*, `sql`* | Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, .sqlite3, .db, .csv ou .tsv) com UMA consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para publicar com projeto.publicar_artefato. |
+| `dados.perguntar` | leitura | `arquivo`, `banco`, `max_linhas`, `pergunta`*, `sql`* | Responde uma pergunta sobre um arquivo de dados do espaço de trabalho (.sqlite, .sqlite3, .db, .csv ou .tsv) ou um banco Postgres configurado (`banco`) com UMA consulta SQL só de leitura que você escreve. CSV/TSV vira a tabela `dados`. Mostra a consulta e devolve `painel_html` para publicar com projeto.publicar_artefato. |
 
 ## design
 
@@ -234,6 +234,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | `planilha.escrever` | escrita local | `celulas`*, `nome`*, `novas_abas` | Escreve valores e fórmulas em lote (até 1000 células por chamada) e recalcula. Entrada como no teclado: '=...' é fórmula. Uma chamada = uma mudança que planilha.desfazer tira de uma vez. |
 | `planilha.exportar` | escrita local | `aba`, `destino`*, `formato`*, `nome`* | Exporta para um arquivo do espaço de trabalho: xlsx (a planilha inteira) ou csv (uma aba, valores mostrados). |
 | `planilha.formatar` | escrita local | `formato`*, `intervalo`*, `nome`* | Formata um intervalo: numero (moeda = R$, pct, data, numero, inteiro, texto ou código do Excel), negrito, italico, cor_texto/cor_fundo (#RRGGBB), alinhamento (left/center/right), quebrar_texto. |
+| `planilha.grafico` | escrita local | `destino`, `intervalo`*, `nome`*, `tipo`*, `titulo` | Desenha um gráfico (barras, linhas, pizza ou dispersao) de um intervalo e grava como SVG no espaço de trabalho. Primeira coluna = rótulos (ou X na dispersão), demais = séries; primeira linha sem números = nomes das séries. |
 | `planilha.ler` | leitura | `intervalo`*, `nome`* | Lê só o intervalo pedido (ex.: Resumo!A1:D20), até 2000 células: valor mostrado e fórmula de cada célula, mais a lista de abas. |
 
 ## plano
