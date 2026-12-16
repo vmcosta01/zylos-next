@@ -28,6 +28,7 @@
 
 pub mod achados;
 pub mod arquivo;
+pub mod auditavel;
 pub mod aviso;
 pub mod carimbo;
 pub mod ci;
