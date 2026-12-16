@@ -1,0 +1,11 @@
+### 2026-12-15 — F52 (ideias do TokenEconomizer): 52.6, 52.1, 52.2, 52.4 e 52.7 em modo sombra
+
+Quatro módulos puros novos no `zylos-agente` e o diagnóstico de custos (`GET /api/v1/custos`, bloco `f52_sombra`) reprocessando o histórico de cada bot. Nada vai ao modelo: tudo nasce em sombra e só liga depois do A/B real (52.8). Rascunho GLM-5.3 (GhostCLI), simplificador DeepSeek (1 sugestão recusada: mudava a contagem de pertinência), revisão MiMo (4 achados aplicados: candidato contradito não cai, pertinência conta para fato barrado no portão, marcador de variável vence "failed", reprocessamento só olha bash).
+
+- 52.6 🟡 `f52_sombra.rs`: `ZYLOS_F52_<ITEM>` (padrão sombra), anúncio de uma linha por ação, `protegido` (pânico do mecanismo vira `None`), economia líquida = economia estimada − tokens do bloco × chamadas ao modelo. Falta: tela no cockpit (o número já sai na API).
+- 52.1 🟡 `f52_fatos.rs`: candidato → ativo com 3 confirmações de ≥ 2 execuções (fato de código: arquivos diferentes), contradição pesa 5x, alto risco cai com 1, decaimento 0,8 (a cada 10 execuções no reprocessamento), portão 40% de ≥ 4 pertinentes, teto 4 fatos/150 tokens, lint recusa "pule/não verifique", esquecer sem reaprender. Aceite (rastro roteirizado: entra na 3ª, sai na contradição, ≤ 150 tokens) coberto em testes. Falta: guardar os fatos por bot e injetar o bloco quando ligado; fato proposto pelo modelo.
+- 52.2 ✅ `f52_detectores.rs`: comando alternativo, programa ausente, grafia de teste, host recusado, variável de ambiente; `pytest` ausente + `python -m pytest` ok vira 1 candidato; assert/panic/traceback não vira fato.
+- 52.4 🟡 `f52_estagnacao.rs`: fração de falhas repetidas, edição pelo terminal conta como edição, espiral (mesmo erro 3x marcado, erros mudando não), envelope p90 com ≥ 5 amostras só de execuções anteriores, limite duro 2,5x. Falta: agir no laço (depende do 52.5).
+- 52.7 🟡 `reprocessar`: mais antigas primeiro, id repetido conta uma vez (importar duas vezes não duplica confirmação, testado). Falta: gravar o estado aprendido.
+- Testes: 29 em `zylos-agente` (`cargo test -p zylos-agente --lib f52_`) e 1 no gateway (`rastro_api::tests::f52_em_sombra_aprende_por_bot`); clippy `-D warnings` limpo nos dois crates.
+- Próximo: 52.8 (A/B real no PC via GhostCLI, à noite) e 52.5 (juiz de "preso").
