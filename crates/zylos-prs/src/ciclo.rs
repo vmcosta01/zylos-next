@@ -176,6 +176,9 @@ pub struct Config {
     /// 48.5: uma vez por dia, manda pelos avisos a triagem dos PRs abertos.
     #[serde(default = "padrao_sim")]
     pub triagem_diaria: bool,
+    /// 54.16: PR de conserto do próprio zylos precisa de `.zylos/reproducao/<ramo>.json`.
+    #[serde(default = "padrao_sim")]
+    pub exigir_reproducao: bool,
 }
 
 fn padrao_checks_teste() -> Vec<String> {
@@ -646,6 +649,27 @@ async fn rodar_dentro(
                     }
                     continue;
                 }
+            }
+        }
+        // 54.16: conserto do próprio zylos só entra com o erro reproduzido 2× antes e 2× depois.
+        if cfg.exigir_reproducao
+            && pr.autor.eq_ignore_ascii_case(&cfg.login_zylos)
+            && crate::reproducao::e_conserto(pr)
+        {
+            let registro = repo.ler_no_commit(&pr.sha, &crate::reproducao::caminho(&pr.ramo));
+            if let Err(m) = crate::reproducao::conferir(registro.as_deref()) {
+                r.ci_vermelho.push((pr.numero, m.clone()));
+                if estado.avisar_uma_vez(format!("{}:{}:reproducao", pr.numero, pr.sha))
+                    && !cfg.simular
+                {
+                    let _ = forja
+                        .comentar(
+                            pr.numero,
+                            &format!("{m}. Grave em `{}` duas rodadas do comando com o erro (antes) e duas sem o erro (depois); o PR fica fora da fila até lá.", crate::reproducao::caminho(&pr.ramo)),
+                        )
+                        .await;
+                }
+                continue;
             }
         }
         // CI verde (ou herdado pela regra da árvore).
@@ -1377,6 +1401,7 @@ mod tests {
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
             triagem_diaria: false,
+            exigir_reproducao: true,
         }
     }
 
@@ -1681,6 +1706,7 @@ mod testes_trem {
             arquivos_carimbo: padrao_carimbo(),
             carimbar_no_merge: false,
             triagem_diaria: false,
+            exigir_reproducao: true,
         }
     }
 
@@ -1804,6 +1830,53 @@ mod testes_trem {
         let r = rodada(&f, &mut e, &AvisosFalsos::default()).await;
         assert_eq!(r.mesclados, vec![1]);
         assert!(r.congelada.is_none());
+    }
+
+    /// Repositório verde que devolve a reprodução gravada (54.16).
+    struct RepoComReproducao(Option<String>);
+    impl Bancada for RepoComReproducao {
+        fn testar(&mut self, _p: &[Pr], _l: &[Pr]) -> fila::ResultadoTeste {
+            fila::ResultadoTeste::Verde
+        }
+    }
+    impl Repositorio for RepoComReproducao {
+        fn atualizar_ramo(&self, _pr: &Pr) -> Result<Atualizacao, ErroGit> {
+            Ok(Atualizacao::JaEstava)
+        }
+        fn reverter(&self, _s: &str, _n: u64) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn trechos_conflito(&self, _pr: &Pr) -> Result<String, ErroGit> {
+            Ok(String::new())
+        }
+        fn ler_no_commit(&self, _sha: &str, caminho: &str) -> Option<String> {
+            (caminho == ".zylos/reproducao/fix-pid.json")
+                .then(|| self.0.clone())
+                .flatten()
+        }
+    }
+
+    #[tokio::test]
+    async fn conserto_do_zylos_sem_as_quatro_rodadas_fica_fora_da_fila() {
+        let mut f = base();
+        f.prs[0].autor = "zylos-bot".into();
+        f.prs[0].ramo = "fix/pid".into();
+        let quatro = r#"{"antes":[{"comando":"c","codigo":1},{"comando":"c","codigo":1}],
+                         "depois":[{"comando":"c","codigo":0},{"comando":"c","codigo":0}]}"#;
+        for (registro, barra) in [(None, true), (Some(quatro.to_string()), false)] {
+            let mut repo = RepoComReproducao(registro);
+            let amb = Ambiente {
+                forja: &f,
+                repo: &mut repo,
+                avisos: &AvisosFalsos::default(),
+                investigador: &InvestigadorBasico,
+                revisor: &SemRevisor,
+                revisao: None,
+            };
+            let r = rodar(amb, &mut com_sim("p1"), &config(), "2026-12-12T03:00:00Z").await;
+            let barrado = r.ci_vermelho.iter().any(|(_, m)| m.contains("54.16"));
+            assert_eq!(barrado, barra, "{r:?}");
+        }
     }
 
     #[tokio::test]
