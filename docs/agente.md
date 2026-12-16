@@ -479,6 +479,18 @@ execução derivada da chave da instalação (`~/.zylos/recibos.chave`, ou
 Teste de aceite: 20 casos com resultado inventado (5 jeitos) são marcados todos, e 20 reais
 nenhum (`crates/zylos-agente/tests/recibos.rs`).
 
+### Link de visitante (F61.14)
+
+Para mostrar uma execução a alguém sem conta: `POST /api/v1/execucoes/:id/visitante`
+`{validade_horas?}` (padrão 24 h, no máximo 7 dias; só quem pode mexer na execução) devolve
+`{id, link, expira_em}`. O link abre uma página só de leitura com a tarefa, o estado, a
+resposta e a lista de passos pelo nome da ferramenta (`?formato=json` dá o mesmo em JSON); os
+argumentos, as saídas das ferramentas, o sistema e as mensagens nunca aparecem.
+`GET /api/v1/execucoes/:id/visitantes` lista os links válidos e `DELETE /api/v1/visitantes/:id`
+revoga na hora. O token é assinado com uma chave só de visitante, derivada da dos links de
+aprovação, e a revogação fica em `visitantes.json` na pasta de dados (vale depois de
+reiniciar). Com `ZYLOS_URL_PUBLICA`, o link sai completo.
+
 ### Formulários, tabelas e gráficos no chat
 
 Com `campos`, `humano.perguntar` vira um formulário no cockpit (tipos `texto`, `longo`,

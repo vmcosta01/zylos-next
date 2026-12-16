@@ -2976,3 +2976,74 @@ async fn contexto_de_chave_que_a_execucao_nao_citou_e_404() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// F61.14: link de visitante mostra a execução sem login, só leitura, e para de valer ao
+/// revogar.
+#[tokio::test]
+async fn link_de_visitante_mostra_so_leitura_e_revoga() {
+    let (_d, app) = roteador().await;
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("/api/v1/execucoes/{id}/visitante"),
+        Some(json!({"validade_horas": 2})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let link = v["link"].as_str().unwrap().to_string();
+    let caminho = &link[link.find("/api/v1/visitante/").unwrap()..];
+    let vid = v["id"].as_str().unwrap().to_string();
+
+    let (s, ver) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
+    assert_eq!(s, StatusCode::OK, "{ver}");
+    assert_eq!(ver["resposta"], "Dá 403.");
+    assert_eq!(ver["passos"].as_array().map(|p| !p.is_empty()), Some(true));
+    let tudo = ver.to_string();
+    assert!(
+        !tudo.contains("argumentos") && !tudo.contains("mensagens") && !tudo.contains("sistema"),
+        "{tudo}"
+    );
+    let r = app
+        .clone()
+        .oneshot(Request::builder().uri(caminho).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert!(r.headers()[header::CONTENT_TYPE]
+        .to_str()
+        .unwrap()
+        .starts_with("text/html"));
+
+    let (_, lista) = pedir(
+        &app,
+        Method::GET,
+        &format!("/api/v1/execucoes/{id}/visitantes"),
+        None,
+    )
+    .await;
+    assert!(
+        lista["visitantes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["id"] == vid.as_str()),
+        "{lista}"
+    );
+
+    // Token adulterado não abre.
+    let (s, _) = pedir(&app, Method::GET, &format!("{caminho}x"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    let (s, _) = pedir(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/visitantes/{vid}"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, _) = pedir(&app, Method::GET, &format!("{caminho}?formato=json"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "revogado não abre");
+}
