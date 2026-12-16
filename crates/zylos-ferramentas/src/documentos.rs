@@ -50,9 +50,12 @@ impl Ferramenta for Importar {
                 .map(|e| e.into_path())
                 .filter(|p| {
                     let n = p.to_string_lossy().to_ascii_lowercase();
-                    [".md", ".txt", ".html", ".htm", ".docx", ".pdf", ".rst"]
-                        .iter()
-                        .any(|x| n.ends_with(x))
+                    [
+                        ".md", ".txt", ".html", ".htm", ".docx", ".pdf", ".rst", ".csv", ".tsv",
+                        ".xlsx", ".xlsm", ".pptx",
+                    ]
+                    .iter()
+                    .any(|x| n.ends_with(x))
                 })
                 .take(500)
                 .collect()

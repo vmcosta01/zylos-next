@@ -733,6 +733,9 @@ pub struct EscolhaModelo {
     /// Conversa temporária (F37.26): sem a memória do tenant e sem `memoria.*`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub temporaria: bool,
+    /// Conselheiro só desta execução (`/conselheiro <modelo>`, F47.10); vazio = o do bot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conselheiro: Option<String>,
 }
 
 impl EscolhaModelo {
@@ -741,6 +744,7 @@ impl EscolhaModelo {
             && self.raciocinio.is_none()
             && self.rapido.is_none()
             && !self.temporaria
+            && self.conselheiro.is_none()
     }
 }
 
