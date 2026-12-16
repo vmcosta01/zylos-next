@@ -266,8 +266,8 @@ pub mod sala_custo {
             assert!((e.banda_gb - 6.696).abs() < 1e-9);
             assert!((e.usd_transcricao - 0.36).abs() < 1e-9);
             assert!((e.gravacao_gb - 2.232).abs() < 1e-9);
-            let soma = e.usd_banda + e.usd_transcricao + e.usd_gravacao_mes + e.usd_ata;
-            assert!((e.usd_total - soma).abs() < 1e-12);
+            // 6,696 × 0,09 + 0,36 + 2,232 × 0,023 + 0,01.
+            assert!((e.usd_total - 1.023976).abs() < 1e-9, "{}", e.usd_total);
         }
 
         #[test]

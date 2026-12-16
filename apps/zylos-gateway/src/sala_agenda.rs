@@ -54,7 +54,14 @@ impl Agendas {
     pub fn do_arquivo(arquivo: PathBuf) -> Self {
         let agenda = match std::fs::read(&arquivo) {
             Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
-                tracing::warn!("agenda de reuniões ilegível, começando vazia: {e}");
+                // Guarda o arquivo estragado ao lado: a próxima gravação não o apaga.
+                let copia =
+                    arquivo.with_extension(format!("ilegivel-{}.json", Utc::now().timestamp()));
+                let _ = std::fs::rename(&arquivo, &copia);
+                tracing::warn!(
+                    "agenda de reuniões ilegível ({e}); guardada em {} e começando vazia",
+                    copia.display()
+                );
                 Agenda::default()
             }),
             Err(_) => Agenda::default(),
@@ -256,7 +263,9 @@ fn fazer(api: &SalasApi, r: ReuniaoMarcada, p: Passo) {
     }
 }
 
-/// Um giro do relógio: passos vencidos agora.
+/// Um giro do relógio: passos vencidos agora. Cada passo sai no máximo uma vez: fica
+/// marcado feito e gravado antes de ser feito (uma queda no meio perde um lembrete, mas
+/// nunca acorda os bots duas vezes).
 pub fn girar(api: &SalasApi) {
     let agendas = api.agendas();
     let vencidos = {
@@ -361,7 +370,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let arquivo = dir.path().join("agenda.json");
         std::fs::write(&arquivo, "{ não é json").unwrap();
-        let ag = Agendas::do_arquivo(arquivo);
+        let ag = Agendas::do_arquivo(arquivo.clone());
         assert!(ag.agenda().reunioes.is_empty());
+        assert!(!arquivo.exists());
+        let guardada = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().contains("ilegivel"));
+        assert!(guardada, "o arquivo estragado ficou guardado");
     }
 }

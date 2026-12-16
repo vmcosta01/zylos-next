@@ -352,14 +352,19 @@ impl Agenda {
             }
             nomes.push(n);
         }
-        if nova.bots.len() > MAX_BOTS {
-            return invalida(format!("no máximo {MAX_BOTS} agentes"));
-        }
         if let Some(b) = nova.bots.iter().find(|b| !nome_de_bot_ok(b)) {
             return invalida(format!("nome de bot inválido: {b}"));
         }
-        let mut bots = nova.bots.clone();
-        bots.dedup();
+        // Repetido não conta duas vezes (nem no limite), e a ordem do pedido fica.
+        let mut bots: Vec<String> = Vec::new();
+        for b in &nova.bots {
+            if !bots.contains(b) {
+                bots.push(b.clone());
+            }
+        }
+        if bots.len() > MAX_BOTS {
+            return invalida(format!("no máximo {MAX_BOTS} agentes"));
+        }
         let projeto = match nova.projeto.as_deref().map(|p| limpar(p, MAX_PROJETO)) {
             Some(p) if p.is_empty() => None,
             p => p,
@@ -367,16 +372,21 @@ impl Agenda {
         let mut lembretes = nova
             .lembretes_min
             .unwrap_or_else(|| LEMBRETES_PADRAO.to_vec());
-        if lembretes.len() > MAX_LEMBRETES {
-            return invalida(format!("no máximo {MAX_LEMBRETES} lembretes"));
-        }
         if lembretes.iter().any(|m| *m == 0 || *m > MAX_LEMBRETE_MIN) {
             return invalida("lembrete vai de 1 minuto a 7 dias antes");
         }
         lembretes.sort_unstable_by(|a, b| b.cmp(a));
         lembretes.dedup();
+        if lembretes.len() > MAX_LEMBRETES {
+            return invalida(format!("no máximo {MAX_LEMBRETES} lembretes"));
+        }
         self.limpar(agora);
-        let do_tenant = self.reunioes.iter().filter(|r| r.tenant == tenant).count();
+        // Desmarcada fica na lista uns dias, mas não ocupa vaga.
+        let do_tenant = self
+            .reunioes
+            .iter()
+            .filter(|r| r.tenant == tenant && !r.cancelada)
+            .count();
         if do_tenant >= MAX_POR_TENANT {
             return Err(ErroAgenda::Cheia);
         }
@@ -565,6 +575,24 @@ mod tests {
         n.duracao_min = 1;
         assert!(erro(n, &mut a));
         assert!(a.reunioes.is_empty());
+    }
+
+    #[test]
+    fn repetidos_nao_contam_no_limite() {
+        let mut a = Agenda::default();
+        let mut n = nova("2026-12-20T14:00");
+        n.bots = vec![
+            "a".into(),
+            "b".into(),
+            "a".into(),
+            "c".into(),
+            "d".into(),
+            "b".into(),
+        ];
+        n.lembretes_min = Some(vec![10, 60, 10, 30, 5, 60]);
+        let (r, _) = a.marcar("s1", "t", "d", n, agora()).unwrap();
+        assert_eq!(r.bots, vec!["a", "b", "c", "d"]);
+        assert_eq!(r.lembretes_min, vec![60, 30, 10, 5]);
     }
 
     #[test]
