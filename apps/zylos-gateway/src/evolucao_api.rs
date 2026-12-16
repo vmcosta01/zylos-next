@@ -1224,7 +1224,14 @@ pub async fn abrir_melhoria(evo: &Arc<EvolucaoGateway>) -> Result<Option<u64>, S
     let ramo = melhorias::ramo_da_melhoria(&m);
     let titulo = melhorias::titulo_do_pr(&m);
     // F58.3: o bloco "o que o Victor precisa olhar" vai no topo.
-    let corpo = zylos_prs::olhar::gerar(&caminhos) + &melhorias::corpo_do_pr(&m, isolada, &faltam);
+    // 51.6: plano, hash da evidência e risco logo abaixo, para auditar e triar.
+    let plano = match m.ideia.as_ref() {
+        Some(i) => format!("{} — {}", m.descricao, i.o_que),
+        None => m.descricao.clone(),
+    };
+    let corpo = zylos_prs::olhar::gerar(&caminhos)
+        + &zylos_prs::auditavel::gerar_para(&plano, &m.arquivos)
+        + &melhorias::corpo_do_pr(&m, isolada, &faltam);
     let git2 = git.clone();
     let ramo2 = ramo.clone();
     let arquivos = m.arquivos.clone();
@@ -1301,7 +1308,12 @@ fn skills_chamadas(e: &zylos_agente::tipos::Execucao) -> Vec<(bool, String)> {
             _ => None,
         })
         .flatten()
-        .filter(|c| c.nome == "skills.ler" || c.nome == "skills.copiar")
+        .filter(|c| {
+            matches!(
+                c.nome.as_str(),
+                "skills.ler" | "skills.copiar" | "skills.copiar_aprovado"
+            )
+        })
         .filter_map(|c| {
             let n = c.argumentos.get("nome").and_then(|n| n.as_str())?;
             Some((c.nome == "skills.ler", n.to_string()))

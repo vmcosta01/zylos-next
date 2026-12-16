@@ -231,7 +231,7 @@ fn absoluto(p: &Path) -> Result<PathBuf> {
     Ok(std::env::current_dir()?.join(p))
 }
 
-fn confirmar(pergunta: &str) -> Result<bool> {
+pub(crate) fn confirmar(pergunta: &str) -> Result<bool> {
     print!("{pergunta}");
     std::io::stdout().flush()?;
     let mut linha = String::new();

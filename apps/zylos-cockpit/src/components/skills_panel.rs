@@ -128,6 +128,7 @@ pub fn PainelSkills() -> impl IntoView {
                 }}
 
                 <crate::components::assimilador_panel::ImportarCli ao_importar=move || carregar() />
+                <crate::components::skill_importar::ImportarSkill ao_instalar=move || carregar() />
 
                 <div class="runs-head"><h2>{crate::t!("Contratos do Editor de Skills", "Skill Editor contracts")}</h2></div>
                 {move || match contratos.get() {

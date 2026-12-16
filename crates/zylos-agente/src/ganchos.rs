@@ -286,6 +286,8 @@ pub struct GovernancaComGanchos {
     pub ganchos: Option<Arc<GanchosAgente>>,
     pub base: Entrada,
     pub pasta: Option<PathBuf>,
+    /// Um teste falhou nesta execução (F51.1): mudar arquivo de teste pede aprovação.
+    pub teste_falhou: bool,
 }
 
 #[async_trait]
@@ -323,6 +325,26 @@ impl Governanca for GovernancaComGanchos {
                 ..d
             };
         }
+        let trava = self
+            .teste_falhou
+            .then(|| {
+                crate::trava_teste::teste_editado(
+                    perfil,
+                    &chamada.argumentos,
+                    self.pasta.as_deref(),
+                )
+            })
+            .flatten();
+        let d = match trava {
+            Some(arquivo) => combinar(
+                d,
+                &Resultado {
+                    pedir_aprovacao: vec![format!("{} ({arquivo})", crate::trava_teste::MOTIVO)],
+                    ..Default::default()
+                },
+            ),
+            None => d,
+        };
         let Some(ganchos) = &self.ganchos else {
             return d;
         };
