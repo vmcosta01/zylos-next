@@ -714,9 +714,12 @@ fn recibo(url: &str, corpo: &[u8], chave: &str) -> std::result::Result<(), Strin
 /// Partes de até 4000 caracteres (o Telegram aceita 4096).
 /// Parte em pedaços de 4000 caracteres, já limpo para a tela (F58.5: ANSI, controles, bidi).
 fn partir(t: &str) -> Vec<String> {
-    let cs: Vec<char> = zylos_egress::tela::limpar(&limpar_marcacao(t))
-        .chars()
-        .collect();
+    // F65.8: o que vai ao Telegram sai da versão mascarada (chaves, segredos do cofre e hash
+    // deles).
+    let cs: Vec<char> =
+        zylos_egress::tela::limpar(&zylos_egress::publicar::limpo(&limpar_marcacao(t)))
+            .chars()
+            .collect();
     cs.chunks(4000).map(|c| c.iter().collect()).collect()
 }
 
@@ -1656,6 +1659,15 @@ mod tests {
         assert_eq!(reenviar_em(429, &json!({"ok": false})), None);
         assert_eq!(reenviar_em(502, &com), None, "5xx é ambíguo");
         assert_eq!(reenviar_em(400, &com), None);
+    }
+
+    #[test]
+    fn chave_vazada_sai_mascarada_no_telegram() {
+        let chave = format!("ghp_{}", "B".repeat(36));
+        let partes = partir(&format!("o token é {chave}, cuidado"));
+        assert_eq!(partes.len(), 1);
+        assert!(!partes[0].contains(&chave), "{}", partes[0]);
+        assert!(partes[0].contains("[segredo removido]"));
     }
 
     #[test]

@@ -530,7 +530,11 @@ impl ExecucoesState {
             event_bus: None,
             deposito_ccr: Arc::new(zylos_agente::ccr::DepositoMemoria::novo()),
             seguranca: Seguranca {
-                segredos,
+                segredos: {
+                    // F65.8: tudo o que este processo publica esconde os mesmos segredos.
+                    zylos_egress::publicar::instalar(segredos.clone());
+                    segredos
+                },
                 livro: None,
                 cofres,
                 tokens: Arc::new(crate::tokens_pessoais::TokensPessoais::do_ambiente()),
@@ -597,6 +601,7 @@ impl ExecucoesState {
         let mut s = (*self.seguranca.segredos).clone();
         s.juntar(&livro.segredos_do_cofre);
         self.seguranca.segredos = Arc::new(s);
+        zylos_egress::publicar::instalar(self.seguranca.segredos.clone());
         self.seguranca.livro = Some(livro);
         self
     }

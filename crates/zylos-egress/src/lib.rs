@@ -44,6 +44,7 @@ pub mod mascara;
 pub mod mitm;
 pub mod processo;
 pub mod proxy_saida;
+pub mod publicar;
 pub mod recibo;
 pub mod relatorio;
 pub mod saida;
