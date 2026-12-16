@@ -32,6 +32,18 @@ pub enum PrsAcao {
     Sim { numero: u64 },
     /// Retira o sim de um PR
     Nao { numero: u64 },
+    /// Dá o sim e vigia o PR até o merge, no máximo `dias` (F47.10, `/enviar`)
+    Enviar {
+        numero: u64,
+        #[arg(long, default_value_t = 7)]
+        dias: u32,
+    },
+    /// Só vigia um PR já aberto, sem dar sim (F47.10, `/vigiar`)
+    Vigiar {
+        numero: u64,
+        #[arg(long, default_value_t = 7)]
+        dias: u32,
+    },
     /// Mostra sims, merges conferidos e gasto do dia
     Estado,
     /// Gancho pre-push (F54.2): recusa push com caminho pessoal, id interno ou segredo
@@ -173,6 +185,9 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 arquivo::montar(&c, &pasta(), &token).map_err(anyhow::Error::msg)?;
             let mut estado = Estado::ler(&estado_arq)?;
             let agora = chrono::Utc::now().to_rfc3339();
+            for n in estado.podar_vigias(&agora) {
+                println!("Vigia do #{n} acabou (prazo).");
+            }
             let (revisor, falha_revisor) =
                 zylos_prs::revisor::montar(c.fila.revisor.clone(), &|k| std::env::var(k).ok());
             let (revisao_codigo, falha_revisao) =
@@ -204,23 +219,21 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 println!("{}", r.texto());
             }
         }
-        PrsAcao::Sim { numero } => {
-            let c = ler_config()?;
-            let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
-            let pr = f
-                .prs_abertos()
-                .await?
-                .into_iter()
-                .find(|p| p.numero == numero)
-                .with_context(|| format!("o PR #{numero} não está aberto"))?;
+        PrsAcao::Sim { numero } => dar_sim_cli(numero, &estado_arq).await?,
+        PrsAcao::Enviar { numero, dias } => {
+            let ate = prazo(dias)?;
+            dar_sim_cli(numero, &estado_arq).await?;
             let mut estado = Estado::ler(&estado_arq)?;
-            estado.dar_sim(numero, &pr.sha, "cli", &chrono::Utc::now().to_rfc3339());
+            estado.vigiar(numero, &ate, true);
             estado.gravar(&estado_arq)?;
-            println!(
-                "Sim registrado para o #{numero} \"{}\" no commit {}. Se alguém mandar um commit novo, o sim deixa de valer.",
-                pr.titulo,
-                &pr.sha[..pr.sha.len().min(10)]
-            );
+            println!("Vigiando o #{numero} até {ate}; se não entrar até lá, o sim sai.");
+        }
+        PrsAcao::Vigiar { numero, dias } => {
+            let ate = prazo(dias)?;
+            let mut estado = Estado::ler(&estado_arq)?;
+            estado.vigiar(numero, &ate, false);
+            estado.gravar(&estado_arq)?;
+            println!("Vigiando o #{numero} até {ate}.");
         }
         PrsAcao::Nao { numero } => {
             let mut estado = Estado::ler(&estado_arq)?;
@@ -264,9 +277,43 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                     );
                 }
                 println!("Gasto hoje: US$ {:.2}", estado.gasto_do_dia(&hoje));
+                println!("Vigias: {}", estado.vigias.len());
+                for (n, v) in &estado.vigias {
+                    let sim = if v.enviar { " com sim" } else { "" };
+                    println!("  #{n} até {}{sim}", v.ate);
+                }
             }
         }
     }
+    Ok(())
+}
+
+/// Fim do vigia: agora + `dias` (de 1 a 90).
+fn prazo(dias: u32) -> Result<String> {
+    if !(1..=90).contains(&dias) {
+        bail!("--dias tem que ficar entre 1 e 90");
+    }
+    Ok((chrono::Utc::now() + chrono::Duration::days(i64::from(dias))).to_rfc3339())
+}
+
+/// Dá o sim pela CLI para o commit atual do PR.
+async fn dar_sim_cli(numero: u64, estado_arq: &std::path::Path) -> Result<()> {
+    let c = ler_config()?;
+    let (f, _) = arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)?;
+    let pr = f
+        .prs_abertos()
+        .await?
+        .into_iter()
+        .find(|p| p.numero == numero)
+        .with_context(|| format!("o PR #{numero} não está aberto"))?;
+    let mut estado = Estado::ler(estado_arq)?;
+    estado.dar_sim(numero, &pr.sha, "cli", &chrono::Utc::now().to_rfc3339());
+    estado.gravar(estado_arq)?;
+    println!(
+       "Sim registrado para o #{numero} \"{}\" no commit {}. Se alguém mandar um commit novo, o sim deixa de valer.",
+       pr.titulo,
+       &pr.sha[..pr.sha.len().min(10)]
+   );
     Ok(())
 }
 

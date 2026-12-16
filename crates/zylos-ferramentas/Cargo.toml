@@ -25,6 +25,7 @@ thiserror = { workspace = true }
 jsonschema = { workspace = true }
 chrono = { workspace = true }
 async-trait = "0.1"
+rusqlite = { workspace = true }
 tokio = { workspace = true }
 tokio-util = "0.7"
 walkdir = "2.5"

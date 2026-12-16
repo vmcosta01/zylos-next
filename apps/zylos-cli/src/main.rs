@@ -20,10 +20,12 @@
 mod acp;
 mod aprovacoes;
 mod autoinicio;
+mod automatizar;
 mod avaliar;
 mod canais;
 mod contexto;
 mod doutor;
+mod entrevistar;
 mod evidencias;
 mod evolucao;
 mod execucao;
@@ -32,6 +34,7 @@ mod ganchos;
 mod http;
 mod instrucoes;
 mod login;
+mod lote;
 mod mcp;
 mod mcp_inscrever;
 mod mcp_login;
@@ -41,6 +44,7 @@ mod portao;
 mod problema;
 mod prs;
 mod rastrear;
+mod resumo;
 mod rotina;
 mod sem_tela;
 mod servico;
@@ -211,6 +215,33 @@ enum Commands {
     Spec {
         #[command(subcommand)]
         action: spec::SpecAcao,
+    },
+    /// "Meu mês" (47.7): execuções, conversas, pico, temas, custo por bot e 2 sugestões
+    Resumo {
+        /// Período: 1, 3, 6 ou 12 meses
+        #[arg(long, default_value_t = 1, value_parser = resumo::meses)]
+        meses: u32,
+    },
+    /// Divisor de lote sem conflito (47.3): em que ondas rodar tarefas em paralelo
+    Lote {
+        #[command(subcommand)]
+        action: lote::LoteAcao,
+    },
+    /// Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
+    Automatizar {
+        #[command(subcommand)]
+        action: automatizar::AutomatizarAcao,
+    },
+    /// Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
+    Entrevistar {
+        /// Nome da skill (minúsculas, números, - e _)
+        nome: String,
+        /// Uma linha dizendo quando usar a skill
+        #[arg(long, default_value = "Tarefa explicada numa entrevista")]
+        descricao: String,
+        /// Pasta onde o rascunho fica (fora do catálogo de skills)
+        #[arg(long, default_value = "skills-rascunho")]
+        pasta: std::path::PathBuf,
     },
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
@@ -410,6 +441,9 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
+            | Commands::Entrevistar { .. }
+            | Commands::Automatizar { .. }
+            | Commands::Lote { .. }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -669,6 +703,16 @@ async fn principal() -> Result<()> {
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
+        Commands::Resumo { meses } => {
+            resumo::rodar(&gateway_url, cli.format == "json", meses).await?
+        }
+        Commands::Lote { action } => lote::rodar(action, cli.format == "json")?,
+        Commands::Automatizar { action } => automatizar::rodar(action, cli.format == "json")?,
+        Commands::Entrevistar {
+            nome,
+            descricao,
+            pasta,
+        } => entrevistar::rodar(&nome, &descricao, &pasta)?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }

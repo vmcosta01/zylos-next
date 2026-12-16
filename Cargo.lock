@@ -17173,6 +17173,7 @@ dependencies = [
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
+ "zylos-grafo-codigo",
  "zylos-migracoes",
  "zylos-mods",
  "zylos-pensar",
@@ -17182,6 +17183,7 @@ dependencies = [
  "zylos-regressao",
  "zylos-repo-armadilha",
  "zylos-sandbox",
+ "zylos-skills",
 ]
 
 [[package]]
@@ -17518,6 +17520,7 @@ dependencies = [
  "regex",
  "reqwest 0.12.28",
  "rten",
+ "rusqlite",
  "serde",
  "serde_json",
  "serde_urlencoded",
@@ -17981,6 +17984,7 @@ name = "zylos-prs"
 version = "1.0.0"
 dependencies = [
  "async-trait",
+ "chrono",
  "proc-macro2",
  "reqwest 0.12.28",
  "serde",
