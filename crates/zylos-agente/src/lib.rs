@@ -1921,9 +1921,6 @@ impl Agente {
     ) {
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
-        // F43.8: a nota de retomada é só para quem caiu no meio (estava rodando); uma
-        // bifurcação também passa por aqui, mas começa de um passo escolhido, não caiu.
-        let caiu = e.estado == EstadoExecucao::Rodando;
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
             duravel::Retomada::Continuar => {
                 if caiu {
