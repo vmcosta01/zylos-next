@@ -57,6 +57,7 @@ pub mod curador;
 mod erro;
 pub mod evolucao;
 pub mod falhas;
+pub mod faltou;
 pub mod isolamento;
 pub mod laco;
 pub mod linha_base;
