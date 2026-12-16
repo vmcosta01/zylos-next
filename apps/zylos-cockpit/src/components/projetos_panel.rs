@@ -308,9 +308,9 @@ pub fn listas_do_precisa(listas: &Value) -> Vec<ListaPrecisa> {
     let r: Vec<ListaPrecisa> = titulos
         .iter()
         .enumerate()
-        .map(|(k, (chave, titulo))| ListaPrecisa {
-            titulo: *titulo,
-            itens: listas[*chave]
+        .map(|(k, &(chave, titulo))| ListaPrecisa {
+            titulo,
+            itens: listas[chave]
                 .as_array()
                 .map(|v| {
                     v.iter()
