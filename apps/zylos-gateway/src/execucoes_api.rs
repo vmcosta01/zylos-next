@@ -3871,6 +3871,21 @@ async fn post_executar(
             )
         }
     };
+    // F64.3: número de processo ou menção a segredo de justiça. Com `ZYLOS_SIGILO=bloquear` a
+    // tarefa para aqui, antes de chegar a qualquer modelo; no padrão segue, com aviso no log.
+    if let Some(d) =
+        zylos_egress::sigilo::decidir(&tarefa, zylos_egress::sigilo::Politica::do_ambiente())
+    {
+        if d.bloquear {
+            return problema_simples(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "sigilo",
+                "Tarefa com sinal de sigilo",
+                d.aviso,
+            );
+        }
+        tracing::warn!(bot = %nome, "{}", d.aviso);
+    }
     // F64.0: pedido sem a barra ("revisa o código do PR 12") ganha o comando que ele pede, e a
     // expansão abaixo roda como se a pessoa tivesse digitado `/revisao ...`.
     let tarefa = if tarefa.trim_start().starts_with('/') || crate::intencao::desligado() {

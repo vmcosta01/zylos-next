@@ -16,6 +16,8 @@
 //!   que a política manda injetar, com log por versão da política (F56.12)
 //! - `tela`: limpa texto de modelo/ferramenta para a tela (ANSI, controles, bidi; F58.5)
 //! - `varredura`: varre os argumentos JSON de uma chamada de ferramenta (usado pelo laço do agente)
+//! - `sigilo`: número de processo (CNJ) e menção a segredo de justiça, com a política de avisar ou
+//!   bloquear antes de o texto sair da máquina (F64.3)
 //!
 //! ## API Endpoints
 //! | Method | Path | Description |
@@ -43,6 +45,7 @@ pub mod recibo;
 pub mod relatorio;
 pub mod saida;
 pub mod schema;
+pub mod sigilo;
 pub mod tela;
 pub mod varredura;
 
