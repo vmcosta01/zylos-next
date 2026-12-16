@@ -625,4 +625,60 @@ mod tests {
             "Expected RecvError::Closed after unsubscribe"
         );
     }
+
+    /// F62.10: um ouvinte que se descadastra no meio de uma rajada não faz os outros
+    /// perderem nem receberem em dobro, e ele mesmo recebe um prefixo sem repetição.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn ouvinte_que_sai_no_meio_nao_atrapalha_os_outros() {
+        const TOTAL: usize = 40;
+        const SAI_DEPOIS_DE: usize = 5;
+        let bus = make_bus();
+        let mut tarefas = Vec::new();
+        for i in 0..5 {
+            let id = format!("s{i}");
+            let mut rx = bus.subscribe(id.clone(), "agents.**", None).await.unwrap();
+            let bus = bus.clone();
+            tarefas.push(tokio::spawn(async move {
+                let mut vistos = Vec::new();
+                while let Ok(env) = rx.recv().await {
+                    let ZylosEvent::AgentStateChanged(ev) = env.payload else {
+                        panic!("evento inesperado");
+                    };
+                    vistos.push(ev.new_state.parse::<usize>().unwrap());
+                    if id == "s2" && vistos.len() == SAI_DEPOIS_DE {
+                        bus.unsubscribe(&id).await;
+                    }
+                    if vistos.len() == TOTAL {
+                        break;
+                    }
+                }
+                (id, vistos)
+            }));
+        }
+        for n in 0..TOTAL {
+            bus.publish(
+                "agents.a1.state",
+                ZylosEvent::AgentStateChanged(AgentStateChanged {
+                    agent_id: "a1".into(),
+                    previous_state: "x".into(),
+                    new_state: n.to_string(),
+                    reason: None,
+                }),
+                1,
+            )
+            .await
+            .unwrap();
+            tokio::task::yield_now().await;
+        }
+        for t in tarefas {
+            let (id, vistos) = t.await.unwrap();
+            if id == "s2" {
+                assert!(vistos.len() >= SAI_DEPOIS_DE, "{id}: {vistos:?}");
+                assert_eq!(vistos, (0..vistos.len()).collect::<Vec<_>>(), "{id}");
+            } else {
+                assert_eq!(vistos, (0..TOTAL).collect::<Vec<_>>(), "{id}");
+            }
+        }
+        assert_eq!(bus.inner.subscribers.read().await.len(), 4);
+    }
 }
