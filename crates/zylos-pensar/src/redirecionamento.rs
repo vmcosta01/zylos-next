@@ -27,10 +27,11 @@ fn host_ghostcli(host: &str) -> bool {
     host == "ghostcli.cloud" || host.ends_with(".ghostcli.cloud")
 }
 
-/// Pode seguir de `origem` para `destino`? Os dois na GhostCLI, destino por `https`
-/// na porta padrão e sem credenciais no endereço.
+/// Pode seguir de `origem` para `destino`? Os dois na GhostCLI e por `https`, destino na
+/// porta padrão e sem credenciais no endereço.
 pub(crate) fn salto_permitido(origem: &Url, destino: &Url) -> bool {
-    origem.host_str().is_some_and(host_ghostcli)
+    origem.scheme() == "https"
+        && origem.host_str().is_some_and(host_ghostcli)
         && destino.scheme() == "https"
         && destino.port().is_none()
         && destino.username().is_empty()
@@ -48,7 +49,8 @@ pub(crate) struct Envio<'a> {
 }
 
 /// Envia e segue 307/308 dentro da GhostCLI. `recibo(url, corpo)` é chamado antes de cada
-/// salto com corpo (o pedido original já tem o seu recibo, gravado por quem chamou).
+/// salto com corpo (o pedido original já tem o seu recibo, gravado por quem chamou). Como no
+/// pedido original, um GET sem corpo não grava recibo. O tempo-limite vale para cada salto.
 pub(crate) async fn enviar<E>(
     cliente: &reqwest::Client,
     envio: Envio<'_>,
@@ -136,6 +138,7 @@ mod testes {
         assert!(ok("https://us-server-3.ghostcli.cloud/v1/chat/completions"));
         assert!(ok("https://ghostcli.cloud/v2/x"));
         assert!(ok("https://US-SERVER-1.GHOSTCLI.CLOUD/v1")); // o Url põe em minúsculas
+        assert!(!ok("https://ghostcli.cloud./v1"), "ponto final");
         assert!(!ok("http://us-server-3.ghostcli.cloud/v1"), "sem https");
         assert!(!ok("https://evilghostcli.cloud/v1"));
         assert!(!ok("https://ghostcli.cloud.evil.com/v1"));
@@ -148,6 +151,11 @@ mod testes {
             !ok("https://x:y@us-server-3.ghostcli.cloud/v1"),
             "credencial no endereço"
         );
+        // A origem também precisa ser https.
+        assert!(!salto_permitido(
+            &u("http://ghostcli.cloud/v1"),
+            &u("https://us-server-1.ghostcli.cloud/v1")
+        ));
         // Outro provedor não pode mandar a chave dele para a GhostCLI.
         assert!(!salto_permitido(
             &u("https://api.openai.com/v1"),
@@ -157,6 +165,21 @@ mod testes {
 
     /// (método, caminho, Authorization, corpo) de cada pedido que o servidor falso viu.
     type Pedido = (String, String, String, Vec<u8>);
+
+    #[test]
+    fn location_relativo_ao_protocolo_herda_https() {
+        let origem = u("https://ghostcli.cloud/v1/chat/completions");
+        let d = origem
+            .join("//us-server-3.ghostcli.cloud/v1/chat/completions")
+            .unwrap();
+        assert_eq!(
+            d.as_str(),
+            "https://us-server-3.ghostcli.cloud/v1/chat/completions"
+        );
+        assert!(salto_permitido(&origem, &d));
+        let fora = origem.join("//exemplo.com/v1").unwrap();
+        assert!(!salto_permitido(&origem, &fora));
+    }
 
     #[derive(Clone, Default)]
     struct Visto {

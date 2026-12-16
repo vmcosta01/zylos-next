@@ -131,7 +131,7 @@ pub fn cerebro(roteiro: Arc<CerebroRoteiro>) -> Arc<dyn Cerebro> {
                 bot.provedor.nome, bot.modelo
             );
             Arc::new(CerebroProvedor::novo(
-                zylos_pensar::cliente_provedor(),
+                zylos_pensar::cliente_provedor().expect("cliente HTTP do provedor"),
                 &bot,
             ))
         }

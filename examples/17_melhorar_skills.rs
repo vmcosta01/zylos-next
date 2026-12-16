@@ -132,7 +132,7 @@ fn cerebro_do_bot(nome: &str) -> Result<Arc<dyn Cerebro>, Box<dyn Error>> {
         .map_err(|e| format!("não preparou o bot {nome}: {e}"))?;
     println!("({nome}: {}/{})", bot.provedor.nome, bot.modelo);
     Ok(Arc::new(CerebroProvedor::novo(
-        zylos_pensar::cliente_provedor(),
+        zylos_pensar::cliente_provedor()?,
         &bot,
     )))
 }

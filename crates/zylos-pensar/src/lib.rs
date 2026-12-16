@@ -45,12 +45,12 @@ pub const LIMITE_PERGUNTA: usize = 32 * 1024;
 ///
 /// O `reqwest` padrão seguiria qualquer 3xx e, ao trocar de host, tiraria a chave do pedido
 /// (o 307 regional da GhostCLI viraria 401). Aqui o único salto aceito é o da GhostCLI,
-/// feito por `redirecionamento::enviar` com a chave e o recibo de saída.
-pub fn cliente_provedor() -> reqwest::Client {
+/// feito por `redirecionamento::enviar` com a chave e o recibo de saída. Sem recaída para
+/// `Client::new()` se o construtor falhar: esse cliente seguiria redirecionamentos.
+pub fn cliente_provedor() -> Result<reqwest::Client, reqwest::Error> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
 }
 
 /// A pasta de dados do zylos (F18.1): `ZYLOS_DADOS` quando definida (o app desktop e o
