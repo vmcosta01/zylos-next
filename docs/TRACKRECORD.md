@@ -109,10 +109,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 8 | 6 | 2 | 🟡 | #272 (plano), #278, #293 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
-| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
+| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 1 | 10 | 🔵 | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **760** | **301** | **213** | **241** | | |
+| **Total** | **760** | **301** | **214** | **240** | | |
 
 ---
 
@@ -1281,7 +1281,7 @@ Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 | 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | ⬜ | — | — | — |
 | 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | ⬜ | — | — | — |
 | 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | ⬜ | — | — | — |
-| 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ⬜ | — | — | — |
+| 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | 🟡 | #387 | `xtask/src/origem.rs` (`cargo xtask origem [--diff ARQ]`: confere os `PORTE.toml` e diz que parte portada cada mudança da origem afeta) + `crates/zylos-sandbox/plugins/qwen-mm-edu3/PORTE.toml` (16 arquivos, todos conferidos); testes tabela do edu3 completa e diff de teste nas linhas certas | aceite: tabelas dos outros plugins Qwen e Hermes |
 | 59.10 | Trava de tela no PC: testes que abrem janela (desktop E2E, capturas, celular) pe… | ⬜ | — | — | — |
 | 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | ⬜ | — | — | — |
 
