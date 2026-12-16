@@ -80,6 +80,9 @@ pub struct Estado {
     /// 48.2: achados que uma pessoa rejeitou; não voltam iguais nas revisões seguintes.
     #[serde(default)]
     pub licoes_revisao: Vec<crate::licoes::LicaoRevisao>,
+    /// 51.6: vida de cada PR na fila de revisão (abertura, 1º comentário, fila, rodadas).
+    #[serde(default)]
+    pub medidas: BTreeMap<u64, crate::auditavel::Medida>,
 }
 
 impl Estado {
