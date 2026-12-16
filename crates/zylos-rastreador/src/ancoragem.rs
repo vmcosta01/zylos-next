@@ -118,7 +118,7 @@ fn milhar(digitos: &str, sep: char) -> String {
     let len = digitos.len();
     let mut out = String::with_capacity(len + len / 3);
     for (i, c) in digitos.chars().enumerate() {
-        if i > 0 && (len - i) % 3 == 0 {
+        if i > 0 && (len - i).is_multiple_of(3) {
             out.push(sep);
         }
         out.push(c);
