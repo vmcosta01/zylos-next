@@ -31,7 +31,16 @@ fn main() {
     {
         // No desktop, espera o gateway embutido subir (ou mostra a tela de erro de partida).
         // A janela de pergunta rápida (F19.B6) é a mesma página com `?rapida`.
-        if components::pergunta_rapida::na_rapida() {
+        if components::app_artefato::no_app().is_some() {
+            // Artefato instalado como app (F47.9): só a moldura isolada da página.
+            mount_to_body(|| {
+                view! {
+                    <nativo::PartidaDesktop>
+                        <components::app_artefato::AppArtefato/>
+                    </nativo::PartidaDesktop>
+                }
+            });
+        } else if components::pergunta_rapida::na_rapida() {
             mount_to_body(|| {
                 view! {
                     <nativo::PartidaDesktop>
