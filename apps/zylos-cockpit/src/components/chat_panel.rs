@@ -452,8 +452,8 @@ async fn ensure_thread(
     }
 }
 
-/// Guarda a mensagem no gateway; falha não interrompe o chat, só acende o aviso.
-async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSignal<bool>) {
+/// Guarda a mensagem no gateway; falha não interrompe o chat, só acende o aviso. Diz se gravou.
+async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSignal<bool>) -> bool {
     let ok = match thread {
         Some(id) => match crate::chat_store::save_message(id, role, content).await {
             Ok(()) => true,
@@ -467,6 +467,7 @@ async fn persist(thread: Option<&str>, role: &str, content: &str, warning: RwSig
     if !ok {
         warning.set(true);
     }
+    ok
 }
 
 /// O bot que entra sozinho no chat: só quando há exatamente um.
@@ -595,7 +596,15 @@ pub fn ChatPanel() -> impl IntoView {
                         .set(resumo_ao_voltar(&msgs, visto, now_ms()).map(|(n, t)| (n, t, visto)));
                     // F46.6: resposta que pode ter sido cortada por fechamento do app:
                     // religa o fluxo para gravar a mensagem que ficou faltando.
-                    let pendente = super::resposta_pendente::ler(&id, now_ms());
+                    // A marca nasce depois da pergunta gravada: se a última mensagem guardada já é
+                    // do bot, a resposta entrou e só a limpeza da marca não chegou a rodar.
+                    let respondida = msgs.last().is_some_and(|m| m.role == MessageRole::Bot);
+                    if respondida {
+                        super::resposta_pendente::limpar(&id);
+                    }
+                    let pendente = (!respondida)
+                        .then(|| super::resposta_pendente::ler(&id, now_ms()))
+                        .flatten();
                     if let (Some(run), None) = (pendente, live.get_untracked()) {
                         live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run.clone())));
                         let (espaco, nome, id_run) = (space.clone(), bot.clone(), id.clone());
@@ -606,9 +615,11 @@ pub fn ChatPanel() -> impl IntoView {
                             let t = id_run.clone();
                             let guardar = answer.clone();
                             wasm_bindgen_futures::spawn_local(async move {
-                                persist(Some(t.as_str()), "assistant", &guardar, save_warning)
-                                    .await;
-                                super::resposta_pendente::limpar(&t);
+                                if persist(Some(t.as_str()), "assistant", &guardar, save_warning)
+                                    .await
+                                {
+                                    super::resposta_pendente::limpar(&t);
+                                }
                             });
                             live.set(None);
                             // Só mostra se a conversa continua em tela: mesmo bot e Space.
@@ -843,9 +854,12 @@ pub fn ChatPanel() -> impl IntoView {
                         let mesma_geracao = geracao.get_untracked() == minha_geracao;
                         wasm_bindgen_futures::spawn_local(async move {
                             if !temporario && mesma_geracao {
-                                persist(tid.as_deref(), "assistant", &guardar, save_warning).await;
-                                // F46.6: a resposta já está na thread; a marca pode sair.
-                                if let Some(t) = tid.as_deref() {
+                                let gravou =
+                                    persist(tid.as_deref(), "assistant", &guardar, save_warning)
+                                        .await;
+                                // F46.6: a resposta já está na thread; a marca pode sair. Se não
+                                // gravou, a marca fica e a próxima abertura tenta de novo.
+                                if let (true, Some(t)) = (gravou, tid.as_deref()) {
                                     super::resposta_pendente::limpar(t);
                                 }
                             }
