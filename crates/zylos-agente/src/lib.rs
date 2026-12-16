@@ -39,6 +39,7 @@ pub mod circuito;
 pub mod circulo;
 pub mod citacao_literal;
 pub mod cliente;
+pub mod comando_rapido;
 pub mod conclusao;
 pub mod condicao;
 pub mod conselheiro;

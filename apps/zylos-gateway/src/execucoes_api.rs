@@ -2944,6 +2944,9 @@ pub(crate) fn cerebros_do_bot(
         }
         None => zylos_agente::CerebroComReserva::ou_unico(todos),
     };
+    // F65.12: "rolar", "voltar", "próxima aba", "digitar X" saem sem esperar o modelo.
+    let principal: Arc<dyn zylos_agente::Cerebro> =
+        Arc::new(zylos_agente::comando_rapido::CerebroRapido::novo(principal));
     // Juiz de objetivo (F32.3): `[modelos] juiz`; sem ele, o modelo de resumo (barato e
     // diferente do principal); sem nenhum dos dois, só o heurístico. CÓRTEX C3: com os dois,
     // o resumo fica de reserva do juiz (juiz vazio 3 vezes desce para ele).
