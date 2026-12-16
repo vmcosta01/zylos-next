@@ -844,7 +844,11 @@ pub async fn conversar(
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
-            espera_s,
+            espera_s: espera_s.or(crate::espera::espera_s_com_texto(
+                &cab_resp,
+                status.as_u16(),
+                &texto,
+            )),
             repetir: crate::espera::repetir_dito(&cab_resp),
         });
     }

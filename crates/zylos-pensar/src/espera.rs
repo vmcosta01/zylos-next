@@ -299,6 +299,197 @@ pub fn espera_s(cab: &HeaderMap) -> Option<u64> {
     })
 }
 
+/// Unidade de tempo escrita por extenso ou abreviada ("2 hours", "30 min", "5m30s", "3 dias").
+fn unidade(u: &str) -> Option<u64> {
+    let u = u.trim_end_matches(['.', ',', ')', ';', ':']);
+    match u {
+        "ms" => Some(0),
+        "s" | "sec" | "secs" | "second" | "seconds" | "seg" | "segundo" | "segundos" => Some(1),
+        "m" | "min" | "mins" | "minute" | "minutes" | "minuto" | "minutos" => Some(60),
+        "h" | "hr" | "hrs" | "hour" | "hours" | "hora" | "horas" => Some(3600),
+        "d" | "day" | "days" | "dia" | "dias" => Some(86_400),
+        _ => None,
+    }
+}
+
+/// Soma "2 hours 30 minutes", "1h 5m", "5m30s" a partir das palavras dadas; para na primeira
+/// palavra que não for número+unidade (ou "and"/"e").
+fn soma_duracoes(palavras: &[&str]) -> Option<Duration> {
+    let mut total = 0f64;
+    let mut achou = false;
+    let mut i = 0;
+    while i < palavras.len() {
+        let p = palavras[i].trim_end_matches([',', '.', ')', ';']);
+        if achou && (p == "and" || p == "e") {
+            i += 1;
+            continue;
+        }
+        // número sozinho seguido da unidade na próxima palavra
+        if let Ok(n) = p.parse::<f64>() {
+            match palavras.get(i + 1).and_then(|u| unidade(u)) {
+                Some(mult) => {
+                    total += n * mult as f64;
+                    achou = true;
+                    i += 2;
+                    continue;
+                }
+                None => break,
+            }
+        }
+        // grudado: "5m30s", "2h", "90s"
+        match duracao_go(p).or_else(|| {
+            let fim = p.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+            let n: f64 = p[..fim].parse().ok()?;
+            Some(Duration::from_secs_f64(n * unidade(&p[fim..])? as f64))
+        }) {
+            Some(d) if p.starts_with(|c: char| c.is_ascii_digit()) => {
+                total += d.as_secs_f64();
+                achou = true;
+                i += 1;
+            }
+            _ => break,
+        }
+    }
+    achou.then(|| Duration::from_secs_f64(total))
+}
+
+/// Hora do relógio ("3am", "3:30 pm", "15:00", "15h") → (hora, minuto).
+fn hora_do_relogio(p: &str, prox: Option<&str>) -> Option<(u32, u32)> {
+    let p = p.trim_end_matches([',', '.', ')', ';']);
+    let (corpo, sufixo) = if let Some(c) = p.strip_suffix("am") {
+        (c, Some(false))
+    } else if let Some(c) = p.strip_suffix("pm") {
+        (c, Some(true))
+    } else {
+        let s = prox.map(|x| x.trim_end_matches([',', '.', ')', ';']));
+        match s {
+            Some("am") | Some("a.m") => (p, Some(false)),
+            Some("pm") | Some("p.m") => (p, Some(true)),
+            _ => (p.strip_suffix('h').unwrap_or(p), None),
+        }
+    };
+    let (h, m) = match corpo.split_once(':') {
+        Some((h, m)) => (h.parse::<u32>().ok()?, m.get(..2)?.parse::<u32>().ok()?),
+        None => (corpo.parse::<u32>().ok()?, 0),
+    };
+    // Sem am/pm nem ":", um número solto não é hora ("resets 3" é ambíguo demais).
+    if sufixo.is_none() && !corpo.contains(':') && !p.ends_with('h') {
+        return None;
+    }
+    let h = match sufixo {
+        Some(pm) if (1..=12).contains(&h) => (h % 12) + if pm { 12 } else { 0 },
+        Some(_) => return None,
+        None => h,
+    };
+    (h < 24 && m < 60).then_some((h, m))
+}
+
+/// Lê, no texto de erro de um provedor ou de uma CLI, quando a cota volta.
+///
+/// Entende: data ISO com fuso ("2026-12-16T15:00:00Z", "+03:00"), "try again in 2 hours",
+/// "retry after 30 seconds", "tente novamente em 5 minutos", "in 5m30s" e "resets 3am" /
+/// "resets at 15:30 (UTC)". Hora sem data cai no próximo horário igual; sem fuso, ou com um
+/// fuso por nome (ex. `America/Sao_Paulo`), vale o horário local da máquina, que é onde a CLI
+/// escreveu. Acima de 7 dias devolve `None` (é mais provável ter lido errado).
+pub fn espera_do_texto(texto: &str, agora: DateTime<Utc>) -> Option<Duration> {
+    let minusculo = texto.to_lowercase();
+    let palavras: Vec<&str> = minusculo
+        .split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == '(')
+        .filter(|p| !p.is_empty())
+        .collect();
+    let limite = |d: Duration| (d <= SETE_DIAS).then_some(d);
+
+    // 1. Data e hora ISO com fuso.
+    for p in &palavras {
+        let p = p.trim_end_matches([',', '.', ')', ';', '"']);
+        if let Ok(dt) = DateTime::parse_from_rfc3339(&p.to_uppercase()) {
+            let diff = dt.with_timezone(&Utc).signed_duration_since(agora);
+            return limite(diff.to_std().unwrap_or(Duration::ZERO));
+        }
+    }
+
+    // 2. Duração relativa depois de "in", "after", "em", "daqui a".
+    for (i, p) in palavras.iter().enumerate() {
+        let gatilho = matches!(*p, "in" | "after" | "em" | "após" | "apos" | "within")
+            || (*p == "a" && i > 0 && palavras[i - 1] == "daqui")
+            || p.ends_with("retry_after")
+            || *p == "retry-after:";
+        if gatilho {
+            if let Some(d) = soma_duracoes(&palavras[i + 1..]) {
+                return limite(d);
+            }
+            // "retry after 30" sem unidade = segundos.
+            if matches!(*p, "after" | "retry-after:") || p.ends_with("retry_after") {
+                // Em JSON o ":" pode vir sozinho entre a chave e o número.
+                let num = palavras[i + 1..palavras.len().min(i + 3)]
+                    .iter()
+                    .find_map(|x| {
+                        let x = x.trim_matches([':', '=', ',', '.', ')', ';', '}']);
+                        (!x.is_empty()).then(|| x.parse::<u64>().ok())
+                    });
+                if let Some(Some(n)) = num {
+                    return limite(Duration::from_secs(n));
+                }
+            }
+        }
+    }
+
+    // 3. Hora do relógio depois de "resets", "reset", "until", "volta", "às".
+    for (i, p) in palavras.iter().enumerate() {
+        if !matches!(
+            *p,
+            "resets" | "reset" | "reset:" | "until" | "at" | "volta" | "às" | "as" | "renova"
+        ) {
+            continue;
+        }
+        let mut j = i + 1;
+        if matches!(palavras.get(j), Some(&"at") | Some(&"às")) {
+            j += 1;
+        }
+        let Some(&alvo) = palavras.get(j) else {
+            continue;
+        };
+        let Some((h, m)) = hora_do_relogio(alvo, palavras.get(j + 1).copied()) else {
+            continue;
+        };
+        let utc = palavras[j..palavras.len().min(j + 4)]
+            .iter()
+            .any(|x| matches!(x.trim_end_matches([')', ',', '.']), "utc" | "gmt" | "z"));
+        let espera = if utc {
+            proxima(agora, h, m)
+        } else {
+            proxima(agora.with_timezone(&Local), h, m)
+        };
+        if let Some(d) = espera {
+            return limite(d);
+        }
+    }
+    None
+}
+
+/// Tempo até o próximo `h:m` no fuso de `agora` (hoje se ainda não passou, senão amanhã).
+fn proxima<Tz: TimeZone>(agora: DateTime<Tz>, h: u32, m: u32) -> Option<Duration> {
+    let hoje = agora.date_naive().and_hms_opt(h, m, 0)?;
+    let mut alvo = agora.timezone().from_local_datetime(&hoje).earliest()?;
+    if alvo <= agora {
+        let amanha = hoje + chrono::Duration::days(1);
+        alvo = agora.timezone().from_local_datetime(&amanha).earliest()?;
+    }
+    alvo.signed_duration_since(agora).to_std().ok()
+}
+
+/// A espera, em segundos inteiros arredondados para cima: cabeçalhos primeiro e, sem eles, o
+/// texto do corpo ([`espera_do_texto`]), só quando a recusa é de cota, taxa ou sobrecarga (um
+/// 400 com "at 3pm" no texto não vira espera).
+pub fn espera_s_com_texto(cab: &HeaderMap, status: u16, texto: &str) -> Option<u64> {
+    espera_s(cab).or_else(|| {
+        if classificar(status, texto) == TipoRecusa::Outra {
+            return None;
+        }
+        espera_do_texto(texto, Utc::now()).map(|d| d.as_secs_f64().ceil() as u64)
+    })
+}
+
 /// Lê `x-should-retry`: `true` ou `false`, em qualquer caixa e com espaços sobrando.
 ///
 /// Qualquer outro valor, ou a ausência do cabeçalho, devolve `None` (indiferença).
@@ -556,5 +747,73 @@ mod tests {
 
         let outro_dia = quando_volta(Duration::from_secs(24 * 3600), agora);
         assert_eq!(outro_dia, "02/01 14:30");
+    }
+    #[test]
+    fn texto_relativo_em_ingles_e_portugues() {
+        let a = agora_fixo();
+        let t = |s: &str| espera_do_texto(s, a).map(|d| d.as_secs());
+        assert_eq!(
+            t("Rate limit reached. Please try again in 2 hours."),
+            Some(7200)
+        );
+        assert_eq!(t("try again in 1 hour 30 minutes"), Some(5400));
+        assert_eq!(t("Please try again in 5m30s."), Some(330));
+        assert_eq!(t("Please try again in 20.5s"), Some(20));
+        assert_eq!(t("retry after 45 seconds"), Some(45));
+        assert_eq!(t(r#"{"error":{"retry_after": 12}}"#), Some(12));
+        assert_eq!(
+            t("Limite atingido, tente novamente em 30 minutos"),
+            Some(1800)
+        );
+        assert_eq!(t("volte daqui a 3 horas"), Some(10800));
+    }
+
+    #[test]
+    fn texto_com_data_iso_e_hora_utc() {
+        let a = agora_fixo(); // 2024-01-01 12:00 UTC
+        let t = |s: &str| espera_do_texto(s, a).map(|d| d.as_secs());
+        assert_eq!(t("quota resets at 2024-01-01T15:00:00Z."), Some(3 * 3600));
+        assert_eq!(t("reset: 2024-01-01T15:00:00+03:00"), Some(0));
+        assert_eq!(t("Usage limit reached, resets 3pm (UTC)"), Some(3 * 3600));
+        assert_eq!(t("limit resets at 11:30 UTC"), Some(23 * 3600 + 1800));
+        assert_eq!(t("resets 12am utc"), Some(12 * 3600));
+    }
+
+    #[test]
+    fn texto_sem_fuso_usa_a_hora_local() {
+        let a = agora_fixo();
+        let local = a.with_timezone(&Local);
+        let esperado = proxima(local, 3, 0).unwrap().as_secs();
+        let lido = espera_do_texto("5-hour limit reached ∙ resets 3am (America/Sao_Paulo)", a);
+        assert_eq!(lido.map(|d| d.as_secs()), Some(esperado));
+        assert!(esperado <= 24 * 3600);
+    }
+
+    #[test]
+    fn texto_sem_espera_ou_absurdo_e_none() {
+        let a = agora_fixo();
+        assert_eq!(espera_do_texto("internal server error", a), None);
+        assert_eq!(espera_do_texto("found 3 errors in 2 files", a), None);
+        assert_eq!(espera_do_texto("try again in 30 days", a), None);
+        assert_eq!(espera_do_texto("resets 3", a), None);
+        assert_eq!(espera_do_texto("at 25:00 utc", a), None);
+    }
+
+    #[test]
+    fn cabecalho_ganha_do_texto() {
+        let cab = cabecalho("retry-after", "7");
+        assert_eq!(
+            espera_s_com_texto(&cab, 429, "try again in 2 hours"),
+            Some(7)
+        );
+        let vazio = HeaderMap::new();
+        assert_eq!(
+            espera_s_com_texto(&vazio, 429, "try again in 2 hours"),
+            Some(7200)
+        );
+        assert_eq!(
+            espera_s_com_texto(&vazio, 400, "try again in 2 hours"),
+            None
+        );
     }
 }
