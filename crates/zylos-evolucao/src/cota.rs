@@ -42,6 +42,90 @@ pub trait MedidorCota {
     fn medir(&self) -> Result<Vec<Janela>, String>;
 }
 
+/// Arquivo da última medida, dentro da pasta de estado da evolução.
+pub const ARQUIVO: &str = "cota.json";
+/// Medida mais velha que isto não vale: a janela pode ter virado.
+pub const VALIDADE_MINUTOS: i64 = 60;
+
+/// A última medida gravada: as janelas e quando foram lidas.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Medida {
+    pub medido_em: chrono::DateTime<chrono::Utc>,
+    pub janelas: Vec<Janela>,
+}
+
+/// Grava a medida (temporário + troca, para quem lê nunca pegar meio arquivo).
+pub fn gravar(caminho: &std::path::Path, m: &Medida) -> Result<(), String> {
+    if let Some(d) = caminho.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    let tmp = caminho.with_extension(format!("json.{}.tmp", std::process::id()));
+    let corpo = serde_json::to_vec_pretty(m).map_err(|e| e.to_string())?;
+    std::fs::write(&tmp, corpo).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, caminho).map_err(|e| e.to_string())
+}
+
+/// Medidor que lê a última medida gravada em [`ARQUIVO`]. Ilegível ou velha = não medido.
+pub struct MedidorArquivo {
+    pub caminho: std::path::PathBuf,
+    pub agora: chrono::DateTime<chrono::Utc>,
+}
+
+impl MedidorCota for MedidorArquivo {
+    fn medir(&self) -> Result<Vec<Janela>, String> {
+        let b = std::fs::read(&self.caminho)
+            .map_err(|e| format!("não li {}: {e}", self.caminho.display()))?;
+        let m: Medida =
+            serde_json::from_slice(&b).map_err(|e| format!("medida de cota ilegível: {e}"))?;
+        let idade = self.agora - m.medido_em;
+        if idade > chrono::Duration::minutes(VALIDADE_MINUTOS)
+            || idade < -chrono::Duration::minutes(5)
+        {
+            return Err(format!(
+                "a medida de cota é de {}; velha demais para valer",
+                m.medido_em
+            ));
+        }
+        Ok(m.janelas)
+    }
+}
+
+/// Janelas a partir dos cabeçalhos de limite que o provedor devolve em cada resposta
+/// (`anthropic-ratelimit-<x>-limit/remaining` e `x-ratelimit-limit/remaining-<x>`).
+/// Só entra a janela que tem os dois números, com limite maior que zero.
+pub fn janelas_de_cabecalhos(cab: &[(String, String)]) -> Vec<Janela> {
+    let valor = |nome: &str| {
+        cab.iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(nome))
+            .and_then(|(_, v)| v.trim().parse::<f64>().ok())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+    };
+    let mut v = Vec::new();
+    for x in ["requests", "tokens", "input-tokens", "output-tokens"] {
+        for (limite, resta) in [
+            (
+                format!("anthropic-ratelimit-{x}-limit"),
+                format!("anthropic-ratelimit-{x}-remaining"),
+            ),
+            (
+                format!("x-ratelimit-limit-{x}"),
+                format!("x-ratelimit-remaining-{x}"),
+            ),
+        ] {
+            if let (Some(l), Some(r)) = (valor(&limite), valor(&resta)) {
+                if l > 0.0 {
+                    v.push(Janela {
+                        nome: x.to_string(),
+                        usado_fracao: Some((1.0 - r / l).clamp(0.0, 1.0)),
+                        estado: "ok".into(),
+                    });
+                }
+            }
+        }
+    }
+    v
+}
+
 /// Limiar padrão: a partir de 90% de uso numa janela, para.
 pub const LIMIAR_PADRAO: f64 = 0.9;
 
@@ -95,6 +179,57 @@ pub fn decidir(medida: Result<Vec<Janela>, String>, limiar: f64) -> Freio {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn cabecalhos_viram_janelas_e_arquivo_velho_nao_vale() {
+        let cab: Vec<(String, String)> = [
+            ("anthropic-ratelimit-tokens-limit", "1000"),
+            ("anthropic-ratelimit-tokens-remaining", "50"),
+            ("x-ratelimit-limit-requests", "100"),
+            ("x-ratelimit-remaining-requests", "90"),
+            ("anthropic-ratelimit-requests-limit", "0"),
+            ("anthropic-ratelimit-requests-remaining", "0"),
+        ]
+        .iter()
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .collect();
+        let j = janelas_de_cabecalhos(&cab);
+        assert_eq!(j.len(), 2, "{j:?}");
+        assert!(matches!(
+            decidir(Ok(j.clone()), LIMIAR_PADRAO),
+            Freio::PorJanela { ref nome, .. } if nome == "tokens"
+        ));
+
+        let d = tempfile::tempdir().unwrap();
+        let c = d.path().join(ARQUIVO);
+        let agora = chrono::Utc::now();
+        gravar(
+            &c,
+            &Medida {
+                medido_em: agora,
+                janelas: j.clone(),
+            },
+        )
+        .unwrap();
+        let m = MedidorArquivo {
+            caminho: c.clone(),
+            agora,
+        };
+        assert_eq!(m.medir().unwrap(), j);
+        let velho = MedidorArquivo {
+            caminho: c.clone(),
+            agora: agora + chrono::Duration::hours(2),
+        };
+        assert!(matches!(
+            decidir(velho.medir(), LIMIAR_PADRAO),
+            Freio::NaoMedido { .. }
+        ));
+        std::fs::write(&c, "{meio").unwrap();
+        assert!(matches!(
+            decidir(m.medir(), LIMIAR_PADRAO),
+            Freio::NaoMedido { .. }
+        ));
+    }
 
     fn j(nome: &str, f: Option<f64>, estado: &str) -> Janela {
         Janela {

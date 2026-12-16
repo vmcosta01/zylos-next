@@ -372,11 +372,19 @@ impl Revisor {
         let estimativa = (self.tarifa)(&provedor, &modelo, entrada_tokens, SAIDA_MAXIMA)
             .unwrap_or(CUSTO_SEM_PRECO_USD);
         let hoje = hoje_local();
-        let reserva = match ev.orcamento().reservar(estimativa, hoje) {
+        let reserva = match ev
+            .orcamento()
+            .reservar_com_freio(estimativa, hoje, &ev.freio_cota())
+        {
             Ok(r) => r,
             Err(ErroEvolucao::OrcamentoEsgotado { .. }) => {
                 rel.sem_orcamento = true;
                 rel.esgotou_agora = ev.orcamento().situacao(hoje)?.esgotou_agora;
+                return Ok(rel);
+            }
+            // 63.2: cota do provedor no limite ou sem medida: não gasta, sem marcar o dia.
+            Err(ErroEvolucao::CotaBloqueada { .. } | ErroEvolucao::CotaNaoMedida { .. }) => {
+                rel.sem_orcamento = true;
                 return Ok(rel);
             }
             Err(e) => return Err(e),

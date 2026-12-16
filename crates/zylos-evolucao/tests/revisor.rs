@@ -357,3 +357,34 @@ async fn prompt_so_leva_memoria_com_recibo_que_confere() {
         "o recibo não vai para o prompt: {trecho}"
     );
 }
+
+/// 63.2: com a medida de cota no limite (ou ilegível), o revisor não chama o modelo e o
+/// dia não fica marcado como esgotado.
+#[tokio::test]
+async fn cota_do_provedor_no_limite_nao_chama_o_modelo() {
+    use zylos_evolucao::cota::{gravar, Janela, Medida, ARQUIVO};
+    let (_t, ev) = abrir();
+    let caminho = ev.pastas().estado.join(ARQUIVO);
+    gravar(
+        &caminho,
+        &Medida {
+            medido_em: chrono::Utc::now(),
+            janelas: vec![Janela {
+                nome: "tokens".into(),
+                usado_fracao: Some(0.97),
+                estado: "ok".into(),
+            }],
+        },
+    )
+    .unwrap();
+    let (rv, modelo) = revisor("{}", Some(0.01));
+    let c = conversa("e9", &[("usuario", "lembre que prefiro tabelas")], 0);
+    let rel = rv.revisar(&ev, None, &c).await.unwrap();
+    assert!(rel.sem_orcamento && !rel.esgotou_agora);
+    assert_eq!(modelo.chamadas.load(Ordering::SeqCst), 0);
+
+    std::fs::write(&caminho, "{meio").unwrap();
+    let rel = rv.revisar(&ev, None, &c).await.unwrap();
+    assert!(rel.sem_orcamento);
+    assert_eq!(modelo.chamadas.load(Ordering::SeqCst), 0);
+}
