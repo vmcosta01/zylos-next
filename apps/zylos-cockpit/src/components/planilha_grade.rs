@@ -492,22 +492,6 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         });
     };
 
-    let congelar = move |ev: leptos::ev::Event| {
-        let i: usize = event_target_value(&ev).parse().unwrap_or(0);
-        let (_, _, linhas, colunas) = CONGELAR[i.min(CONGELAR.len() - 1)];
-        let url = format!("{}/congelar", base.get_value());
-        let mut corpo = json!({"linhas": linhas, "colunas": colunas});
-        if let Some(a) = aba.get_untracked() {
-            corpo["aba"] = json!(a);
-        }
-        wasm_bindgen_futures::spawn_local(async move {
-            match crate::gateway_http::post_json::<_, Value>(&url, &corpo).await {
-                Ok(_) => carregar(inicio.get_untracked()),
-                Err(e) => falha.set(Some(e)),
-            }
-        });
-    };
-
     let filtrar = move |_: ()| {
         let texto = filtro_texto.get_untracked();
         if texto.trim().is_empty() {
@@ -558,14 +542,36 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         filtradas.set(None);
     };
 
+    let congelar = move |ev: leptos::ev::Event| {
+        let i: usize = event_target_value(&ev).parse().unwrap_or(0);
+        let (_, _, linhas, colunas) = CONGELAR[i.min(CONGELAR.len() - 1)];
+        let url = format!("{}/congelar", base.get_value());
+        let mut corpo = json!({"linhas": linhas, "colunas": colunas});
+        if let Some(a) = aba.get_untracked() {
+            corpo["aba"] = json!(a);
+        }
+        wasm_bindgen_futures::spawn_local(async move {
+            match crate::gateway_http::post_json::<_, Value>(&url, &corpo).await {
+                Ok(_) => {
+                    carregar(inicio.get_untracked());
+                    // O filtro aberto pula o novo cabeçalho: refaz a busca.
+                    if filtradas.get_untracked().is_some() {
+                        filtrar(());
+                    }
+                }
+                Err(e) => falha.set(Some(e)),
+            }
+        });
+    };
+
     // Uma célula da grade; as colunas congeladas ficam presas à esquerda.
     let span_celula = move |r: i32, c: i32, cel: Cel| {
         let escolhida = move || sel.get() == (r, c);
-        let fixa = estilo_fixa(c, congeladas.get_untracked().1);
-        let presa = fixa.is_some();
+        let fixa = move || estilo_fixa(c, congeladas.get().1);
         view! {
-            <span class="planilha-cel" class:planilha-sel=escolhida class:planilha-presa=presa
-                style=fixa.unwrap_or_default()
+            <span class="planilha-cel" class:planilha-sel=escolhida
+                class:planilha-presa=move || fixa().is_some()
+                style=move || fixa().unwrap_or_default()
                 title=cel.formula.clone().unwrap_or_default()
                 on:click=move |_| escolher(r, c)>
                 {cel.valor}
@@ -592,7 +598,12 @@ pub fn PlanilhaGrade(projeto: String, planilha: String) -> impl IntoView {
         <div class="planilha">
             <div class="timeline-row planilha-barra">
                 <select class="input" aria-label={crate::t!("Aba", "Sheet")}
-                    on:change=move |ev| { aba.set(Some(event_target_value(&ev))); carregar(1); }>
+                    on:change=move |ev| {
+                        aba.set(Some(event_target_value(&ev)));
+                        pedido_filtro.set_value(pedido_filtro.get_value() + 1);
+                        filtradas.set(None);
+                        carregar(1);
+                    }>
                     {move || abas.get().into_iter().map(|a| {
                         let marcada = aba.get_untracked().as_deref() == Some(a.as_str());
                         view! { <option value=a.clone() selected=marcada>{a.clone()}</option> }

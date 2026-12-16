@@ -456,6 +456,9 @@ impl Planilha {
         let (ul, _) = self.usado(aba)?;
         let primeira = self.congeladas(aba)?.0.max(1) + 1;
         let alvo = texto.trim().to_lowercase();
+        if alvo.is_empty() {
+            return Err(Erro::Endereco("texto do filtro vazio".into()));
+        }
         let m = self.modelo.get_model();
         let mut achadas = Vec::new();
         for l in primeira..=ul {
@@ -606,8 +609,9 @@ mod tests {
         assert_eq!(linhas, vec![2, 4]);
         assert_eq!(achadas[1].1[1].valor, "30");
         assert_eq!(achadas[1].1[1].formula.as_deref(), Some("=B2+B3"));
-        // O cabeçalho nunca entra, e o corte avisa.
-        let (achadas, cortado) = p.filtrar(&aba, 1, "", 2, 2).unwrap();
+        // O cabeçalho nunca entra, e o corte avisa; texto vazio é recusado.
+        assert!(p.filtrar(&aba, 1, "  ", 2, 2).is_err());
+        let (achadas, cortado) = p.filtrar(&aba, 1, "o", 2, 2).unwrap();
         assert_eq!((achadas.len(), cortado), (2, true));
         assert_eq!(achadas[0].0, 2);
     }

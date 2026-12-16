@@ -361,7 +361,8 @@ async fn get_filtro(
                     Some(a) => a,
                     None => pl.abas().first().cloned().unwrap_or_default(),
                 };
-                let colunas = f.colunas.unwrap_or(26).clamp(1, MAX_COLUNAS);
+                // A coluna filtrada sempre vem na resposta.
+                let colunas = f.colunas.unwrap_or(26).max(f.coluna).clamp(1, MAX_COLUNAS);
                 let (achadas, cortado) = pl
                     .filtrar(&aba, f.coluna, &f.texto, colunas, MAX_FILTRADAS)
                     .map_err(ruim)?;
