@@ -94,7 +94,9 @@ pub fn citacoes_com_recibo(resposta: &str) -> Vec<(String, String)> {
     let mut pares = Vec::new();
     let mut resto = resposta;
     while let Some(abre) = resto.find(['"', '“']) {
-        let aspa = resto[abre..].chars().next().unwrap_or('"');
+        let Some(aspa) = resto[abre..].chars().next() else {
+            break;
+        };
         let fecha = if aspa == '“' { '”' } else { '"' };
         let depois_da_aspa = &resto[abre + aspa.len_utf8()..];
         let Some(fim) = depois_da_aspa.find(fecha) else {

@@ -155,10 +155,10 @@ fn entradas_do_contrato(md: &str) -> Vec<String> {
             na_secao = titulo.trim().eq_ignore_ascii_case("entradas");
             continue;
         }
+        let linha = linha.trim();
         let item = linha
-            .trim()
             .strip_prefix("- ")
-            .or_else(|| linha.trim().strip_prefix("* "));
+            .or_else(|| linha.strip_prefix("* "));
         if let (true, Some(item)) = (na_secao, item) {
             entradas.push(item.trim().trim_matches('`').to_string());
         }
