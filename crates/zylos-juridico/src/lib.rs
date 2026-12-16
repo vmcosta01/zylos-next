@@ -33,6 +33,7 @@
 pub mod ato;
 pub mod audiencia;
 pub mod autos;
+pub mod calendario;
 pub mod caso;
 pub mod djen;
 pub mod exner;
