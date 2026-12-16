@@ -57,13 +57,17 @@ pub fn TranslucentHeader(
     menu_celular: RwSignal<bool>,
 ) -> impl IntoView {
     let _ = open_palette;
-    // Contador do Inbox: refeito a cada evento de aprovação do SSE.
+    // Contador do Inbox: refeito a cada evento de aprovação do SSE. F61.3: no mesmo passo,
+    // os resultados que a pessoa ainda não abriu (selo da Activity); trocar de aba refaz,
+    // porque abrir uma execução marca como lida.
     let (pending, set_pending) = signal(0usize);
+    let (nao_lidas, set_nao_lidas) = signal(0usize);
     let tick = crate::approvals_sync::use_approvals_tick();
     Effect::new(move |_| {
         if let Some(t) = tick {
             let _ = t.get();
         }
+        let _ = active_tab.get();
         // Refaz o número também ao trocar de Space.
         let space = crate::spaces::use_spaces().and_then(|s| s.active());
         wasm_bindgen_futures::spawn_local(async move {
@@ -73,6 +77,11 @@ pub fn TranslucentHeader(
             .await
             {
                 set_pending.set(n);
+            }
+            if let Ok(v) =
+                crate::gateway_http::get_json::<serde_json::Value>("/api/v1/nao_lidas").await
+            {
+                set_nao_lidas.set(v["nao_lidas"].as_array().map_or(0, Vec::len));
             }
         });
     });
@@ -104,7 +113,7 @@ pub fn TranslucentHeader(
                 </span>
             </div>
             <nav class="header-tabs" role="tablist" aria-label={crate::t!("Navegação principal", "Main navigation")}>
-                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending />
+                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending nao_lidas=nao_lidas />
             </nav>
             <div class="header-right">
                 <span class="version-badge">{move || version.get()}</span>
@@ -115,7 +124,7 @@ pub fn TranslucentHeader(
         // O tablist só pode ter abas como filhos (ARIA): o botão "Áreas" fica fora dele.
         <nav class="bottom-tabs" aria-label={crate::t!("Navegação principal (celular)", "Main navigation (phone)")}>
             <div class="bottom-tabs-list" role="tablist" aria-label={crate::t!("Abas principais", "Main tabs")}>
-                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending />
+                <PrimaryTabs active_tab=active_tab set_active_tab=set_active_tab pending=pending nao_lidas=nao_lidas />
             </div>
             // No celular a lateral fica escondida: este botão a abre por cima da tela, com as
             // mesmas áreas, atalhos e busca da tela larga.
@@ -136,6 +145,8 @@ fn PrimaryTabs(
     active_tab: ReadSignal<Tab>,
     set_active_tab: WriteSignal<Tab>,
     pending: ReadSignal<usize>,
+    /// F61.3: resultados não lidos, no selo da Activity.
+    nao_lidas: ReadSignal<usize>,
 ) -> impl IntoView {
     const ABAS: [(Tab, &str); 3] = [
         (Tab::Chat, "chats-circle"),
@@ -189,9 +200,21 @@ fn PrimaryTabs(
                 >
                     <i class=format!("ph ph-{}", icon) aria-hidden="true"></i>
                     <span>{tab.nome()}</span>
-                    {move || (tab == Tab::Inbox && pending.get() > 0).then(|| view! {
-                        <span class="tab-badge" aria-label=crate::tf!("{} pendentes", "{} pending", pending.get())>{pending.get().to_string()}</span>
-                    })}
+                    {move || {
+                        let n = match tab {
+                            Tab::Inbox => pending.get(),
+                            Tab::Activity => nao_lidas.get(),
+                            _ => 0,
+                        };
+                        let rotulo = if tab == Tab::Inbox {
+                            crate::t!("pendentes", "pending")
+                        } else {
+                            crate::t!("não lidos", "unread")
+                        };
+                        (n > 0).then(|| view! {
+                            <span class="tab-badge" aria-label=format!("{n} {rotulo}")>{n.to_string()}</span>
+                        })
+                    }}
                 </button>
             }
         })
