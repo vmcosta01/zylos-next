@@ -2,6 +2,7 @@
 //!
 //! - [`djen`]: o monitor do Diário de Justiça Eletrônico (lógica pura; a consulta fica no
 //!   `zylos djen`).
+//! - [`caso`]: o caso como grafo (declarações, contradições, quem sabia de quê e desde quando).
 //! - [`autos`]: separa os autos do PJe e do eproc em peças e classifica as remissões internas.
 //! - [`prova`]: prova da leitura (normalização, tokens críticos, recortes) e sinais de revisão
 //!   nos bytes do PDF.
@@ -26,6 +27,7 @@
 //! ```
 
 pub mod autos;
+pub mod caso;
 pub mod djen;
 pub mod extrair;
 pub mod normas;
