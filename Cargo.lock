@@ -17277,6 +17277,7 @@ dependencies = [
  "windows-service",
  "windows-sys 0.59.0",
  "zylos-contrato",
+ "zylos-relogio",
 ]
 
 [[package]]
@@ -17664,6 +17665,7 @@ dependencies = [
  "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",
+ "zylos-relogio",
  "zylos-sandbox",
  "zylos-sentinel",
  "zylos-skills",
@@ -17997,6 +17999,7 @@ dependencies = [
  "tracing",
  "zylos-egress",
  "zylos-provado",
+ "zylos-relogio",
  "zylos-repo-armadilha",
 ]
 
@@ -18081,6 +18084,16 @@ dependencies = [
  "zylos-agente",
  "zylos-ferramentas",
  "zylos-pensar",
+]
+
+[[package]]
+name = "zylos-relogio"
+version = "1.0.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "tracing",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
