@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 303 de 789 tarefas auditadas; 239 com código no master esperando teste real; 242 não começaram (tabela conferida contra o master em 2026-12-15; lote 37 somou a F62 e os itens das F59, F60, F61 e F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 314 de 789 tarefas auditadas; 251 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -96,25 +96,25 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F43 Pedidos do GitHub e laço noturno de experimentos | 17 | 3 | 4 | 10 | 🟡 | #222 (plano), #280, #291, #302 |
 | F44 Contexto pesquisável, escrita de skills e portão anti-sorte | 12 | 8 | 2 | 2 | 🟡 | #223 (plano), #281, #288 |
 | F45 Etapas com contrato e checagem (icm-architect) | 14 | 0 | 0 | 14 | ⬜ | #227 (plano) |
-| F46 Ideias do harness em Rust do openworker | 10 | 0 | 0 | 10 | ⬜ | #233 (plano) |
+| F46 Ideias do harness em Rust do openworker | 10 | 2 | 1 | 7 | 🟡 | #233 (plano), #326 |
 | F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 0 | 11 | ⬜ | #235, #237 (plano) |
 | F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 4 | 1 | 1 | 🟡 | #236 (plano), #300 |
 | F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 0 | 0 | 18 | ⬜ | #238 (plano) |
-| F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 0 | 2 | 10 | 🟡 | #239 (plano), #287 |
-| F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 0 | 7 | ⬜ | #240 (plano) |
-| F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 0 | 0 | 8 | ⬜ | #241 (plano) |
+| F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 1 | 5 | 6 | 🟡 | #239 (plano), #287, #333, #337 |
+| F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 6 | 1 | 🟡 | #240 (plano), #329, #332 |
+| F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 1 | 4 | 3 | 🟡 | #241 (plano), #328, #331 |
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
 | F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 7 | 10 | 🟡 | #253 (plano), #257, #271 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
-| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 8 | 6 | 2 | 🟡 | #272 (plano), #278, #293 |
-| F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
+| F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 9 | 7 | 0 | 🟡 | #272 (plano), #278, #293, #324, #327 |
+| F58 Confiança verificável (ideias do anneal do Google) | 15 | 8 | 7 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292, #330 |
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | 🔵 | #298 (plano), #314 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
-| F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 0 | 8 | 8 | 🟡 | #308 (plano), #312, #317, #320 |
+| F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 2 | 5 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **303** | **239** | **242** | | |
+| **Total** | **789** | **314** | **251** | **219** | | |
 
 ---
 
@@ -1119,7 +1119,7 @@ Aprovada pelo Victor em 2026-12-10 (7 itens). Plano: `docs/PLANO-100.md`, seçã
 | # | Tarefa | Status | PR | Evidência | Auditoria |
 |---|---|---|---|---|---|
 | 51.1 | Trava de teste: depois de uma asserção falhar, editar arquivo de teste (`tests/… | 🟡 | #329 | trava de teste em `crates/zylos-agente` (`trava_teste`); testes `trava_de_teste_*` em `crates/zylos-agente/tests/laco.rs` | aceite: rodada com modelo real no PC |
-| 51.2 | Defesa anti-SkillJect: varredura do texto do `SKILL.md` (frases de "passo obrig… | 🟡 | #329 | `skills_varredura` (Liberado/Revisar/Bloqueado), `skills.copiar_aprovado`; teste `skill_envenenada_nao_carrega_e_de_terceiros_pede_aprovacao` | aceite: rodada com modelo real no PC |
+| 51.2 | Defesa anti-SkillJect: varredura do texto do `SKILL.md` (frases de "passo obrig… | 🟡 | #329 | `skills_varredura` em `crates/zylos-skills` (Liberado/Revisar/Bloqueado), `skills.copiar_aprovado`; teste `skill_envenenada_nao_carrega_e_de_terceiros_pede_aprovacao` | aceite: rodada com modelo real no PC |
 | 51.3 | Importar skills do catálogo `agentic-awesome-skills` (e de qualquer pasta/URL c… | 🟡 | #332 | `zylos-cli skills buscar\|importar` (`skills_importar`); testes de `skills_importar` | aceite: importar do catálogo agentic-awesome-skills no PC |
 | 51.4 | `skills.lock`: impressão digital por skill (pasta inteira) e dependências; nada… | 🟡 | #332 | `skills_lock` (`zylos-cli skills travar`, `skills/skills.lock` no CI); testes `mudar_um_arquivo_barra_ate_travar_de_novo`, `skills_do_repositorio_batem_com_o_lock` | aceite: skill mudada barrada numa instalação real no PC |
 | 51.5 | Prévia antes de instalar skill/mod: mostra o que muda (instruções, ganchos, fer… | 🟡 | #332 | prévia em `skills_importar::previa` (`apps/zylos-cli/src/skills.rs`) | aceite: cartão no cockpit |

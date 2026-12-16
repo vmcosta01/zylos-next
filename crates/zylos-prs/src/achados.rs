@@ -425,7 +425,7 @@ fn palavras_sem(texto: &str, termos: &[&str]) -> usize {
 }
 
 /// Tira os achados Detalhe que são só elogio ou desculpa (sobram menos de
-/// [`PALAVRAS_DE_ACHADO`] palavras sem os termos); Maior e Bloqueador ficam sempre.
+/// `PALAVRAS_DE_ACHADO` palavras sem os termos); Maior e Bloqueador ficam sempre.
 /// Devolve os achados que ficaram e os termos achados nos que saíram.
 pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>) {
     let mut termos: Vec<&'static str> = Vec::new();
