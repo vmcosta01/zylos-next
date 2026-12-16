@@ -1342,6 +1342,10 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
         .route("/resumo", get(crate::meu_mes::get_resumo))
+        .route(
+            "/automatizar/mapa",
+            get(crate::meu_mes::get_perguntas).post(crate::meu_mes::post_mapa),
+        )
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))

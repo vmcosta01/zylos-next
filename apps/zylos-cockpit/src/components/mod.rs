@@ -27,6 +27,7 @@ pub mod inline_computer;
 pub mod interface_gerada;
 pub mod linha_do_tempo;
 pub mod logs_do_app;
+pub mod meu_mes;
 pub mod pergunta_rapida;
 pub mod perguntas_mcp;
 pub mod planilha_grade;

@@ -396,6 +396,10 @@ pub fn AnalyticsPanel() -> impl IntoView {
                 </p>
             </header>
 
+            // F47.7 e F47.2: o resumo do período e o mapa do que automatizar.
+            <super::meu_mes::MeuMes />
+            <super::meu_mes::MapaAutomacao />
+
             <form class="an-filters" on:submit=|ev| ev.prevent_default()>
                 <label>{crate::t!("Período", "Period")}
                     <select on:change=move |ev| {
