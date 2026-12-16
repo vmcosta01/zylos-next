@@ -93,6 +93,7 @@ impl Ferramenta for Perguntar {
         let (colunas, linhas, cortado) = if banco.is_empty() {
             consultar_no_espaco(ctx, &arquivo, &sql, max).await?
         } else {
+            seguro_no_postgres(&sql).map_err(recusa)?;
             let url = endereco_do_banco(&banco).map_err(ErroFerramenta::ArgumentosInvalidos)?;
             tokio::time::timeout(TEMPO_LIMITE * 2, consultar_postgres(&url, &sql, max))
                 .await
@@ -193,14 +194,21 @@ async fn consultar_postgres(url: &str, sql: &str, max: usize) -> Result<Resultad
     let mut conn = sqlx::PgConnection::connect(url)
         .await
         .map_err(|e| format!("não conectou: {}", sem_senha(&e.to_string(), url)))?;
+    // A sessão inteira fica só de leitura e com tempo limite, não só a transação: mesmo que
+    // algo escapasse da transação, o próximo comando continuaria preso às duas regras.
     let inicio = format!(
-        "BEGIN READ ONLY; SET LOCAL statement_timeout = {}",
+        "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY; SET statement_timeout = {}; BEGIN READ ONLY",
         TEMPO_LIMITE.as_millis()
     );
     sqlx::raw_sql(sqlx::AssertSqlSafe(inicio))
         .execute(&mut conn)
         .await
-        .map_err(|e| format!("não abriu a transação de leitura: {e}"))?;
+        .map_err(|e| {
+            format!(
+                "não abriu a transação de leitura: {}",
+                sem_senha(&e.to_string(), url)
+            )
+        })?;
     let mut colunas = Vec::new();
     let mut linhas = Vec::new();
     let mut cortado = false;
@@ -208,8 +216,13 @@ async fn consultar_postgres(url: &str, sql: &str, max: usize) -> Result<Resultad
         let mut rows = sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_string())).fetch(&mut conn);
         while let Some(row) = rows.next().await {
             let row = row.map_err(|e| {
+                // 57014 = consulta cancelada (aqui, pelo statement_timeout).
+                let cancelada = e
+                    .as_database_error()
+                    .and_then(|d| d.code())
+                    .is_some_and(|c| c == "57014");
                 let t = e.to_string();
-                if t.contains("statement timeout") {
+                if cancelada || t.contains("statement timeout") {
                     format!(
                         "a consulta passou de {} s e foi interrompida",
                         TEMPO_LIMITE.as_secs()
@@ -243,6 +256,40 @@ async fn consultar_postgres(url: &str, sql: &str, max: usize) -> Result<Resultad
         .await;
     let _ = conn.close().await;
     r.map(|()| (colunas, linhas, cortado))
+        .map_err(|e| sem_senha(&e, url))
+}
+
+/// Funções do Postgres que saem da transação só de leitura (outra conexão, arquivos do
+/// servidor, outros processos) ou prendem o banco.
+const FUNCOES_PROIBIDAS: [&str; 12] = [
+    "dblink",
+    "lo_export",
+    "lo_import",
+    "pg_read_file",
+    "pg_read_binary_file",
+    "pg_ls_dir",
+    "pg_stat_file",
+    "pg_terminate_backend",
+    "pg_cancel_backend",
+    "pg_advisory",
+    "pg_sleep",
+    "set_config",
+];
+
+/// Regras a mais para o Postgres, que recebe o texto pelo protocolo simples (vários comandos
+/// num texto só): sem comentários, `$$` e `\`, que o separador de [`um_so_comando`] não
+/// entende e poderiam esconder um `;` seguido de COMMIT; e sem as [`FUNCOES_PROIBIDAS`].
+pub fn seguro_no_postgres(sql: &str) -> Result<(), String> {
+    for proibido in ["--", "/*", "$", "\\"] {
+        if sql.contains(proibido) {
+            return Err(format!("no Postgres, sem {proibido:?} na consulta"));
+        }
+    }
+    let baixo = sql.to_ascii_lowercase();
+    if let Some(f) = FUNCOES_PROIBIDAS.iter().find(|f| baixo.contains(*f)) {
+        return Err(format!("no Postgres, a função {f} não é aceita"));
+    }
+    Ok(())
 }
 
 /// Tira a senha do endereço de uma mensagem de erro, se ela aparecer.
@@ -251,9 +298,20 @@ fn sem_senha(msg: &str, url: &str) -> String {
         .ok()
         .and_then(|u| u.password().map(str::to_string))
     {
-        Some(s) if !s.is_empty() => msg.replace(&s, "***"),
+        Some(s) if !s.is_empty() => {
+            // A senha pode aparecer como está no endereço ou já decodificada (`%40` → `@`).
+            let crua = urlencoding_decode(&s);
+            msg.replace(&s, "***").replace(&crua, "***")
+        }
         _ => msg.to_string(),
     }
+}
+
+fn urlencoding_decode(s: &str) -> String {
+    url::form_urlencoded::parse(format!("x={}", s.replace('+', "%2B")).as_bytes())
+        .next()
+        .map(|(_, v)| v.into_owned())
+        .unwrap_or_else(|| s.to_string())
 }
 
 pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
@@ -617,6 +675,20 @@ mod tests {
     }
 
     #[test]
+    fn postgres_recusa_comentario_e_funcao_que_escapa() {
+        assert!(seguro_no_postgres("select a from t where b = 'x'").is_ok());
+        assert!(seguro_no_postgres("select 1 -- '\n; commit").is_err());
+        assert!(seguro_no_postgres("select 1 /* ; */").is_err());
+        assert!(seguro_no_postgres("select $$;commit$$").is_err());
+        assert!(seguro_no_postgres("select DBLINK_EXEC('x', 'y')").is_err());
+        assert!(seguro_no_postgres("select pg_read_file('/etc/passwd')").is_err());
+        assert_eq!(
+            sem_senha("erro a%40b e a@b", "postgres://u:a%40b@h/d"),
+            "erro *** e ***"
+        );
+    }
+
+    #[test]
     fn um_so_comando_aceita_e_recusa() {
         assert_eq!(um_so_comando("select 1;  "), Ok("select 1"));
         assert_eq!(um_so_comando("select ';' as x"), Ok("select ';' as x"));
@@ -804,6 +876,15 @@ mod tests {
         assert!(e.contains("read-only"), "{e}");
         let e = f
             .executar(pergunta("select pg_sleep(5)"), &ctx(&dir))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("pg_sleep"), "{e}");
+        let e = f
+            .executar(
+                pergunta("select count(*) from generate_series(1, 100000000000)"),
+                &ctx(&dir),
+            )
             .await
             .unwrap_err()
             .to_string();
