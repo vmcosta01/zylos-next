@@ -1340,6 +1340,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
+        .route("/resumo", get(crate::meu_mes::get_resumo))
         .route("/eventos/painel", get(crate::eventos_painel::get_painel))
         .route("/execucoes/:id", get(get_execucao))
         .route("/execucoes/:id/cancelar", post(post_cancelar))
@@ -4147,6 +4148,29 @@ async fn get_execucoes(
     let limite = f.limite.unwrap_or(50).min(200);
     let itens: Vec<Value> = lista.into_iter().take(limite).map(|(_, v)| v).collect();
     Json(json!({ "execucoes": itens })).into_response()
+}
+
+impl ExecucoesState {
+    /// Os contadores das execuções que `quem` pode ver, no fuso dado ("Meu mês", F47.7).
+    pub(crate) fn registros_para_resumo(
+        &self,
+        quem: &Identidade,
+        fuso: &chrono::FixedOffset,
+    ) -> Vec<crate::meu_mes::Registro> {
+        self.execucoes
+            .iter()
+            .filter_map(|kv| {
+                let e = kv.value().execucao.lock().ok()?;
+                quem.pode_ver(&e.tenant).then(|| crate::meu_mes::Registro {
+                    quando: e.criada_em.with_timezone(fuso),
+                    bot: e.bot.clone(),
+                    conversa: e.conversa_id.clone(),
+                    tarefa: e.tarefa.clone(),
+                    custo_usd: e.gasto.custo_usd.unwrap_or(0.0),
+                })
+            })
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]

@@ -42,6 +42,7 @@ mod portao;
 mod problema;
 mod prs;
 mod rastrear;
+mod resumo;
 mod rotina;
 mod sem_tela;
 mod servico;
@@ -212,6 +213,12 @@ enum Commands {
     Spec {
         #[command(subcommand)]
         action: spec::SpecAcao,
+    },
+    /// "Meu mês" (47.7): execuções, conversas, pico, temas, custo por bot e 2 sugestões
+    Resumo {
+        /// Período: 1, 3, 6 ou 12 meses
+        #[arg(long, default_value_t = 1, value_parser = resumo::meses)]
+        meses: u32,
     },
     /// Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
     Entrevistar {
@@ -682,6 +689,9 @@ async fn principal() -> Result<()> {
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
+        Commands::Resumo { meses } => {
+            resumo::rodar(&gateway_url, cli.format == "json", meses).await?
+        }
         Commands::Entrevistar {
             nome,
             descricao,
