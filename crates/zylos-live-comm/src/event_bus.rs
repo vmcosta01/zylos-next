@@ -337,10 +337,12 @@ impl EventBus {
         let diario = self.inner.diario.lock().unwrap_or_else(|e| e.into_inner());
         let ultima = match diario.back() {
             Some(e) => e.sequence,
-            None if self.inner.store.is_none() => {
-                self.inner.seq_sem_store.load(Ordering::SeqCst) - 1
-            }
-            None => cursor,
+            None => match &self.inner.store {
+                None => self.inner.seq_sem_store.load(Ordering::SeqCst) - 1,
+                Some(store) => store
+                    .ultima_sequencia()
+                    .map_err(|e| LiveCommError::Persistence(e.to_string()))?,
+            },
         };
         if cursor == 0 {
             return Ok(Retomada {
@@ -473,13 +475,10 @@ impl EventBus {
             }),
             1,
         );
-        let recebedores = self.numerar_e_difundir(&mut envelope)?;
-        if recebedores == 0 {
-            return Err(LiveCommError::BroadcastSend(
-                "no active receivers: channel closed".into(),
-            ));
-        }
-        Ok(recebedores)
+        // Sem ninguém ouvindo agora não é falha: o evento já ficou no diário com sequência e
+        // quem reconectar recebe pela retomada (F46.3). Devolver erro aqui levaria quem chamou
+        // a publicar de novo e duplicar o evento.
+        self.numerar_e_difundir(&mut envelope)
     }
 
     /// Dá a sequência ao envelope (do store, se houver, senão do contador), guarda no diário e
@@ -894,5 +893,28 @@ mod tests {
         assert!(r.lacuna.is_none(), "o store tem tudo");
         let seqs: Vec<u64> = r.eventos.iter().map(|e| e.sequence).collect();
         assert_eq!(seqs, vec![2, 3, 4, 5]);
+    }
+
+    #[tokio::test]
+    async fn processo_novo_com_o_mesmo_store_retoma_do_disco_e_detecta_cursor_adiante() {
+        let caminho = std::env::temp_dir().join(format!("zylos-f46-3-{}.db", uuid::Uuid::new_v4()));
+        {
+            let bus = EventBus::new(16, Some(EventStore::open(&caminho).unwrap()));
+            for i in 0..3 {
+                bus.publish("agents.a1.state", estado(i), 1).await.unwrap();
+            }
+        }
+        // Outro processo: diário vazio, mesmo arquivo.
+        let bus = EventBus::new(16, Some(EventStore::open(&caminho).unwrap()));
+        let r = bus.retomar(1, 10).unwrap();
+        assert!(r.lacuna.is_none());
+        assert_eq!(
+            r.eventos.iter().map(|e| e.sequence).collect::<Vec<_>>(),
+            vec![2, 3]
+        );
+        let r = bus.retomar(10, 10).unwrap();
+        assert_eq!(r.ultima, 3);
+        assert_eq!(r.lacuna.map(|l| l.motivo), Some(MotivoLacuna::Reinicio));
+        let _ = std::fs::remove_file(&caminho);
     }
 }

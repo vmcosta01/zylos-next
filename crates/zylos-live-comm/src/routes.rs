@@ -92,6 +92,9 @@ pub fn predicado_filtro(
 
 /// Quantos eventos a retomada busca por vez.
 const LOTE_RETOMADA: usize = 1_000;
+/// Teto de eventos de uma retomada: um cliente muito atrasado recebe uma lacuna até o presente em
+/// vez de prender o servidor lendo o histórico inteiro.
+const TETO_RETOMADA: usize = 10 * LOTE_RETOMADA;
 
 /// O que a retomada manda ao cliente antes do fluxo ao vivo.
 pub(crate) enum Saida {
@@ -117,7 +120,15 @@ pub(crate) fn retomada_para_cliente(
     }
     let pred = predicado_filtro(types.to_vec());
     let mut desde = cursor;
-    while let Ok(ret) = bus.retomar(desde, LOTE_RETOMADA) {
+    let mut lidos = 0;
+    loop {
+        let ret = match bus.retomar(desde, LOTE_RETOMADA) {
+            Ok(r) => r,
+            Err(err) => {
+                tracing::warn!(erro = %err, desde, "retomada interrompida");
+                break;
+            }
+        };
         if desde == cursor {
             *maior_enviada = cursor.min(ret.ultima);
         }
@@ -125,6 +136,7 @@ pub(crate) fn retomada_para_cliente(
             saida.push(Saida::Lacuna(lacuna));
         }
         let cheio = ret.eventos.len() == LOTE_RETOMADA;
+        lidos += ret.eventos.len();
         for envelope in ret.eventos {
             desde = envelope.sequence;
             if envelope.sequence > *maior_enviada {
@@ -135,6 +147,15 @@ pub(crate) fn retomada_para_cliente(
             }
         }
         if !cheio {
+            break;
+        }
+        if lidos >= TETO_RETOMADA {
+            saida.push(Saida::Lacuna(crate::event_bus::Lacuna {
+                desde,
+                ate: ret.ultima,
+                motivo: crate::event_bus::MotivoLacuna::Descartados,
+            }));
+            *maior_enviada = ret.ultima;
             break;
         }
     }
@@ -268,7 +289,6 @@ mod tests {
     }
 
     fn conteudo(bus: &EventBus, delta: &str) {
-        // Sem ninguém assinando o canal global o envio dá erro, mas o diário guarda igual.
         let _ = bus.publish_agui(AgUiEvent::TextMessageContent {
             message_id: "m1".into(),
             delta: delta.into(),

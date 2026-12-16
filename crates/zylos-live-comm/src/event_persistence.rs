@@ -65,35 +65,28 @@ impl EventStore {
              ORDER BY sequence ASC
              LIMIT ?3",
         )?;
-        let rows = stmt.query_map(params![topic, last_event_id as i64, limit as i64], |row| {
-            let seq: i64 = row.get(0)?;
-            let id: String = row.get(1)?;
-            let topic: String = row.get(2)?;
-            let ts: String = row.get(3)?;
-            let sv: i64 = row.get(4)?;
-            let payload_raw: String = row.get(5)?;
-            // Variante Ok.
-            Ok((seq, id, topic, ts, sv, payload_raw))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (seq, id, topic, ts, sv, payload_raw) = row?;
-            let payload: crate::event_types::ZylosEvent = serde_json::from_str(&payload_raw)
-                .map_err(|e| rusqlite::Error::InvalidParameterName(e.to_string()))?;
-            let timestamp = DateTime::parse_from_rfc3339(&ts)
-                .map(|dt| dt.with_timezone(&Utc))
-                .unwrap_or_else(|_| Utc::now());
-            out.push(EventEnvelope {
-                id,
-                topic,
-                timestamp,
-                sequence: seq as u64,
-                schema_version: sv as u32,
-                payload,
-            });
-        }
-        // Variante Ok.
-        Ok(out)
+        let rows = stmt.query_map(
+            params![topic, last_event_id as i64, limit as i64],
+            linha_crua,
+        )?;
+        rows.map(|r| r.and_then(linha_para_envelope)).collect()
+    }
+
+    /// Maior sequência já dada pelo store (0 se nunca gravou nada). Com AUTOINCREMENT ela não volta
+    /// atrás nem depois de apagar eventos.
+    pub fn ultima_sequencia(&self) -> Result<u64, rusqlite::Error> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let n: Option<i64> = conn
+            .query_row(
+                "SELECT seq FROM sqlite_sequence WHERE name = 'events'",
+                [],
+                |r| r.get(0),
+            )
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                outro => Err(outro),
+            })?;
+        Ok(n.unwrap_or(0).max(0) as u64)
     }
 
     /// Replay de todos os tópicos a partir de `last` (sequência), sem filtro de tópico.
@@ -110,35 +103,8 @@ impl EventStore {
              ORDER BY sequence ASC
              LIMIT ?2",
         )?;
-        let rows = stmt.query_map(params![last as i64, limit as i64], |row| {
-            let seq: i64 = row.get(0)?;
-            let id: String = row.get(1)?;
-            let topic: String = row.get(2)?;
-            let ts: String = row.get(3)?;
-            let sv: i64 = row.get(4)?;
-            let payload_raw: String = row.get(5)?;
-            // Variante Ok.
-            Ok((seq, id, topic, ts, sv, payload_raw))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (seq, id, topic, ts, sv, payload_raw) = row?;
-            let payload: crate::event_types::ZylosEvent = serde_json::from_str(&payload_raw)
-                .map_err(|e| rusqlite::Error::InvalidParameterName(e.to_string()))?;
-            let timestamp = DateTime::parse_from_rfc3339(&ts)
-                .map(|dt| dt.with_timezone(&Utc))
-                .unwrap_or_else(|_| Utc::now());
-            out.push(EventEnvelope {
-                id,
-                topic,
-                timestamp,
-                sequence: seq as u64,
-                schema_version: sv as u32,
-                payload,
-            });
-        }
-        // Variante Ok.
-        Ok(out)
+        let rows = stmt.query_map(params![last as i64, limit as i64], linha_crua)?;
+        rows.map(|r| r.and_then(linha_para_envelope)).collect()
     }
 
     /// Purge events older than `ttl_hours` for a given topic (or all topics if None).
@@ -246,6 +212,38 @@ pub struct DeadLetterEntry {
 }
 
 /// F18.3: as migrações do esquema `eventos`, em ordem (versão na tabela `zylos_migracoes`).
+/// Uma linha crua de `events`: (sequence, id, topic, timestamp, schema_version, payload).
+type LinhaCrua = (i64, String, String, String, i64, String);
+
+fn linha_crua(row: &rusqlite::Row<'_>) -> Result<LinhaCrua, rusqlite::Error> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+    ))
+}
+
+fn linha_para_envelope(
+    (seq, id, topic, ts, sv, payload_raw): LinhaCrua,
+) -> Result<EventEnvelope, rusqlite::Error> {
+    let payload: crate::event_types::ZylosEvent = serde_json::from_str(&payload_raw)
+        .map_err(|e| rusqlite::Error::InvalidParameterName(e.to_string()))?;
+    let timestamp = DateTime::parse_from_rfc3339(&ts)
+        .map(|dt| dt.with_timezone(&Utc))
+        .unwrap_or_else(|_| Utc::now());
+    Ok(EventEnvelope {
+        id,
+        topic,
+        timestamp,
+        sequence: seq as u64,
+        schema_version: sv as u32,
+        payload,
+    })
+}
+
 const MIGRACOES: &[&str] = &[include_str!(
     "../migracoes/event_persistence/001_inicial.sql"
 )];
