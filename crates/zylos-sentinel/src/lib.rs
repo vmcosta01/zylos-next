@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alert_rules;
+pub mod marcador;
 pub mod metrics;
 pub mod remediation;
 
@@ -525,6 +526,22 @@ impl HealthScanner {
         F: Fn() -> HealthCheck + Send + Sync + 'static,
     {
         self.detectors.push((name.into(), Box::new(detector)));
+    }
+
+    /// 63.18: vigia o marcador de uma verificação (ver [`marcador`]). Sem marcador
+    /// recente dizendo que verificou, a varredura acusa.
+    pub fn vigiar_marcador(
+        &mut self,
+        pasta: impl Into<PathBuf>,
+        verificacao: impl Into<String>,
+        idade_maxima: Duration,
+    ) {
+        let pasta = pasta.into();
+        let verificacao = verificacao.into();
+        let nome = format!("marcador:{verificacao}");
+        self.add_detector(nome, move || {
+            marcador::checar(&pasta, &verificacao, idade_maxima, Utc::now())
+        });
     }
 
     /// Run a single scan cycle: execute detectors, generate incidents, log results.
