@@ -815,6 +815,7 @@ pub fn PainelProjetos() -> impl IntoView {
                 {move || aberto.get().map(|n| view! { <h2>{n}</h2> })}
                 {cartoes}
                 {lista_de_artefatos}
+                {move || aberto.get().map(|p| view! { <crate::components::planilha_grade::PlanilhasDoProjeto projeto=p /> })}
                 {detalhe_da_conversa}
                 {move || conversa.get().map(|id| view! {
                     <details class="projeto-renomear">
