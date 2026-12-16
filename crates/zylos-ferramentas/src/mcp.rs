@@ -334,6 +334,8 @@ enum Transporte {
         cliente: reqwest::Client,
         cabecalhos: BTreeMap<String, String>,
         sessao: Mutex<Option<String>>,
+        /// Rastro do fio desta sessão (F59.11), com `ZYLOS_RASTRO_FIO` ligado.
+        rastro: Option<Arc<zylos_acp::rastro::Rastro>>,
     },
 }
 
@@ -788,6 +790,7 @@ impl ClienteMcp {
                     .map_err(|e| erro(e.to_string()))?,
                 cabecalhos: cfg.cabecalhos.clone(),
                 sessao: Mutex::new(None),
+                rastro: zylos_acp::rastro::Rastro::do_ambiente("mcp", &cfg.nome),
             }
         };
         let c = ClienteMcp {
@@ -889,6 +892,7 @@ impl ClienteMcp {
             return self.ler_sse(&mut r, id.unwrap_or_default()).await.map(Some);
         }
         let corpo = r.text().await.map_err(|e| erro(e.to_string()))?;
+        self.rastro_chegou(&corpo);
         if !status.is_success() {
             let t: String = corpo.chars().take(200).collect();
             return Err(erro(format!(
@@ -902,6 +906,18 @@ impl ClienteMcp {
         serde_json::from_str(&corpo)
             .map(Some)
             .map_err(|_| erro("a resposta do MCP não é JSON"))
+    }
+
+    /// Anota no rastro do fio (F59.11) o que o servidor HTTP mandou.
+    fn rastro_chegou(&self, linha: &str) {
+        if let Transporte::Http {
+            rastro: Some(r), ..
+        } = &self.transporte
+        {
+            if !linha.is_empty() {
+                r.chegou(linha);
+            }
+        }
     }
 
     /// Token OAuth do login (F37.16), quando o `mcp.toml` não fixa um `Authorization`.
@@ -936,10 +952,14 @@ impl ClienteMcp {
             cliente,
             cabecalhos,
             sessao,
+            rastro,
         } = &self.transporte
         else {
             return Err(erro("transporte não é HTTP"));
         };
+        if let Some(r) = rastro {
+            r.saiu(&msg.to_string());
+        }
         let mut req = cliente
             .post(url)
             .header("Accept", "application/json, text/event-stream")
@@ -979,6 +999,7 @@ impl ClienteMcp {
                 None => leitor.fim(),
             };
             for d in eventos {
+                self.rastro_chegou(&d);
                 let Ok(v) = serde_json::from_str::<Value>(&d) else {
                     continue;
                 };
@@ -2184,20 +2205,42 @@ for linha in sys.stdin:
                 .await
                 .unwrap()
         });
-        let (_c, fs) = ferramentas_do_servidor(&ConfigServidor {
+        // Rastro do fio (F59.11) também no HTTP: o que saiu e cada evento SSE que chegou.
+        let pasta = tempfile::tempdir().unwrap();
+        zylos_acp::rastro::usar_pasta(Some(pasta.path().to_path_buf()));
+        let conexao = ferramentas_do_servidor(&ConfigServidor {
             nome: "web".into(),
             url: Some(url),
             ligado: true,
             ..Default::default()
         })
-        .await
-        .unwrap();
+        .await;
+        zylos_acp::rastro::usar_pasta(None);
+        let (_c, fs) = conexao.unwrap();
         assert_eq!(fs[0].perfil().nome, "mcp.web.eco");
         let s = fs[0]
             .executar(json!({"t": "olá"}), &Contexto::default())
             .await
             .unwrap();
         assert_eq!(s.partes[0], Parte::texto("olá"));
+        let rastro: String = std::fs::read_dir(pasta.path())
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("mcp-web-"))
+            .map(|e| std::fs::read_to_string(e.path()).unwrap())
+            .collect();
+        let linhas: Vec<Value> = rastro
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let tem = |dir: &str, trecho: &str| {
+            linhas
+                .iter()
+                .any(|l| l["dir"] == dir && l["linha"].as_str().unwrap().contains(trecho))
+        };
+        assert!(tem("saiu", "tools/call"), "{rastro}");
+        assert!(tem("chegou", "protocolVersion"), "{rastro}");
+        assert!(tem("chegou", "olá"), "{rastro}");
     }
 
     #[test]

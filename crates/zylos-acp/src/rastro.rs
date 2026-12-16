@@ -1,5 +1,5 @@
 //! Rastro do fio por sessão (F59.11, completa 37.16): com `ZYLOS_RASTRO_FIO=<pasta>`, cada
-//! sessão de protocolo (ACP, cliente MCP por stdio) grava tudo o que vai e vem num arquivo
+//! sessão de protocolo (ACP, cliente MCP por stdio e por HTTP, cliente A2A) grava tudo o que vai e vem num arquivo
 //! `<protocolo>-<sessão>.jsonl` da pasta, uma linha por mensagem:
 //! `{"ms": <hora unix em ms>, "dir": "saiu"|"chegou", "linha": "<mensagem como foi no fio>"}`.
 //! Desligado (o normal), não custa nada.
@@ -25,6 +25,16 @@ pub const VARIAVEL: &str = "ZYLOS_RASTRO_FIO";
 
 static SESSOES: AtomicU64 = AtomicU64::new(0);
 static FALTAS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// Pasta escolhida pelo próprio processo, no lugar da variável (testes e configuração).
+static PASTA: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
+
+/// Liga (`Some`) ou desliga (`None`) o rastro para as sessões abertas daqui em diante, no
+/// lugar de [`VARIAVEL`].
+pub fn usar_pasta(pasta: Option<std::path::PathBuf>) {
+    if let Ok(mut p) = PASTA.lock() {
+        *p = pasta;
+    }
+}
 
 /// O arquivo de rastro de uma sessão.
 #[derive(Debug)]
@@ -33,11 +43,15 @@ pub struct Rastro {
 }
 
 impl Rastro {
-    /// Abre o rastro se `ZYLOS_RASTRO_FIO` estiver ligado; senão `None`. Falha ao criar o
+    /// Abre o rastro se `ZYLOS_RASTRO_FIO` estiver ligado (ou [`usar_pasta`]); senão `None`. Falha ao criar o
     /// arquivo vira aviso no log (a sessão segue sem rastro).
     pub fn do_ambiente(protocolo: &str, nome: &str) -> Option<Arc<Rastro>> {
-        let pasta = std::env::var_os(VARIAVEL).filter(|p| !p.is_empty())?;
-        match Rastro::em(Path::new(&pasta), protocolo, nome) {
+        let escolhida = PASTA.lock().ok().and_then(|p| p.clone());
+        let pasta = match escolhida {
+            Some(p) => p,
+            None => std::env::var_os(VARIAVEL).filter(|p| !p.is_empty())?.into(),
+        };
+        match Rastro::em(&pasta, protocolo, nome) {
             Ok(r) => Some(r),
             Err(e) => {
                 tracing::warn!(erro = %e, "rastro do fio não abriu; sessão segue sem rastro");
