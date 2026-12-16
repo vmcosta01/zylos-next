@@ -18,6 +18,11 @@ const LOJA: &str = r##"<html><body>
   <input id="cvc" autocomplete="cc-csc">
   <button id="enviar">Continuar</button>
 </form>
+<label>CVV do cartão <input id="implicito"></label>
+<input id="otp" autocomplete="one-time-code">
+<input id="venc" placeholder="MM/AA">
+<button class="btn-delete" id="lixo"></button>
+<button id="amz">Place your order</button>
 <input id="busca" placeholder="Buscar produto">
 <input id="pw" type="password">
 <button id="pagar">Pagar agora</button>
@@ -103,6 +108,23 @@ async fn pagina_de_teste_pede_confirmacao_pelo_campo() {
             json!({"seletor": "#enviar"}),
             "formulário com campo de cartão",
         ),
+        (
+            "digitar",
+            json!({"seletor": "#implicito", "texto": "1"}),
+            "cartão",
+        ),
+        (
+            "digitar",
+            json!({"seletor": "#otp", "texto": "1"}),
+            "verificação",
+        ),
+        (
+            "digitar",
+            json!({"seletor": "#venc", "texto": "1"}),
+            "cartão",
+        ),
+        ("clicar", json!({"seletor": "#lixo"}), "botão"),
+        ("clicar", json!({"seletor": "#amz"}), "Place your order"),
     ] {
         let m = pede(acao, a.clone()).await;
         assert!(

@@ -526,26 +526,31 @@ impl Sessoes {
 const RISCO_JS: &str = r#"(el, modo) => {
   if (!el) return null;
   const tira = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const texto = (x) => ((x.innerText || x.value || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
+  const texto = (x) => ((x.innerText || x.textContent || x.value || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
+  // Botão só com ícone: id, data-testid e classe também dizem o que ele faz.
+  const nomes = (x) => [x.id, x.getAttribute('name'), x.getAttribute('data-testid'), typeof x.className === 'string' ? x.className : ''].filter(Boolean).join(' ');
   const sensivel = (x) => {
     if (!x || !x.matches || !x.matches('input,textarea,select')) return null;
     if ((x.type || '').toLowerCase() === 'password') return 'campo de senha';
     const ac = (x.getAttribute('autocomplete') || '').toLowerCase();
     if (ac.startsWith('cc-')) return 'campo de cartão';
-    const r = tira([x.labels && x.labels[0] ? x.labels[0].innerText : '', x.name, x.id, x.placeholder,
+    const rotulo = (x.labels && x.labels[0] ? x.labels[0].innerText : '') || (x.closest && x.closest('label') ? x.closest('label').innerText : '');
+    const r = tira([rotulo, x.name, x.id, x.placeholder,
       x.getAttribute('aria-label'), ac].filter(Boolean).join(' '));
-    if (/cartao|\bcard\b|cardnumber|card.number|cvv|cvc|codigo de seguranca|security code|validade|expira/.test(r)) return 'campo de cartão';
+    if (/cartao|\bcard\b|cardnumber|card.number|cvv|cvc|codigo de seguranca|security code|validade|vencimento|expira|expiry|valid thru|mm\s*\/\s*[ay]{2}/.test(r)) return 'campo de cartão';
+    if (ac === 'one-time-code' || /\botp\b|2fa|codigo de verificacao|verification code|one.time/.test(r)) return 'campo de código de verificação';
     if (/senha|password|passcode|\bpin\b/.test(r)) return 'campo de senha';
     return null;
   };
   if (modo === 'digitar') return sensivel(el);
   const alvo = (el.closest && el.closest('button,a,input,[role=button],[role=link]')) || el;
   if (modo === 'clicar') {
-    const t = tira(texto(alvo));
-    if (/\b(pagar|pague|pagamento|pay|payment|comprar|compre|buy|checkout|finalizar compra|finalizar pedido|place order|assinar|subscribe|excluir|exclua|deletar|delete|apagar|apague|remover|remova|remove|publicar|publique|publish|postar|poste|post|transferir|transfer|enviar pix|doar|donate)\b/.test(t))
+    const t = tira(texto(alvo) + ' ' + nomes(alvo));
+    if (/\b(pagar|pague|pagamento|pay|payment|comprar|compre|buy|checkout|finalizar compra|finalizar pedido|completar compra|confirmar compra|confirmar pedido|confirmar pagamento|place (your )?order|assinar|subscribe|excluir|exclua|deletar|delete|apagar|apague|remover|remova|remove|publicar|publique|publish|postar|poste|post|transferir|transfer|enviar pix|doar|donate)\b/.test(t))
       return 'botão "' + texto(alvo).slice(0, 40) + '"';
   }
-  const envia = modo === 'enter' || (alvo.matches && alvo.matches('button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]'));
+  // Qualquer botão dentro de formulário com cartão ou senha (checkout com botão JS também).
+  const envia = modo === 'enter' || (alvo.matches && alvo.matches('button:not([type=reset]),input[type=submit],input[type=image],input[type=button],[role=button]'));
   const form = (modo === 'enter' ? el.form : alvo.form) || (el.closest && el.closest('form'));
   if (form && envia) {
     for (const c of form.querySelectorAll('input,textarea,select')) {
