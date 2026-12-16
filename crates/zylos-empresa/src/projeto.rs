@@ -108,6 +108,49 @@ pub fn estado_conversa(t: &Tarefa, espera: Espera) -> EstadoConversa {
     }
 }
 
+/// Por que a conversa está onde está (43.10): um estágio só, que o cockpit mostra ao lado
+/// do estado.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Estagio {
+    EsperaResposta,
+    EsperaRevisao,
+    Bloqueada,
+    Falhou,
+    Trabalhando,
+    Ociosa,
+    Concluida,
+}
+
+impl Estagio {
+    pub fn rotulo(self) -> &'static str {
+        match self {
+            Estagio::EsperaResposta => "espera resposta",
+            Estagio::EsperaRevisao => "espera revisão",
+            Estagio::Bloqueada => "bloqueada",
+            Estagio::Falhou => "falhou",
+            Estagio::Trabalhando => "trabalhando",
+            Estagio::Ociosa => "ociosa",
+            Estagio::Concluida => "concluída",
+        }
+    }
+}
+
+/// O estágio pela primeira regra que casa: precisa de você = espera resposta; pronta para
+/// revisão = espera revisão; parada = bloqueada; falhou; concluída; e "trabalhando" só com a
+/// execução rodando de verdade, senão ociosa.
+pub fn estagio(estado: EstadoConversa, execucao_rodando: bool) -> Estagio {
+    match estado {
+        EstadoConversa::PrecisaDeVoce => Estagio::EsperaResposta,
+        EstadoConversa::ProntaParaRevisao => Estagio::EsperaRevisao,
+        EstadoConversa::Parada => Estagio::Bloqueada,
+        EstadoConversa::Falhou => Estagio::Falhou,
+        EstadoConversa::Concluida => Estagio::Concluida,
+        EstadoConversa::Trabalhando if execucao_rodando => Estagio::Trabalhando,
+        EstadoConversa::Trabalhando => Estagio::Ociosa,
+    }
+}
+
 /// Conversas paradas cujo lembrete venceu (voltam para a lista).
 pub fn lembretes_vencidos(tarefas: &[Tarefa], agora: DateTime<Utc>) -> Vec<&Tarefa> {
     tarefas
@@ -604,9 +647,18 @@ pub struct FilaAvisos {
 }
 
 impl FilaAvisos {
-    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera.
+    /// Chegou um aviso. Com a pessoa presente ele sai na hora (`Some`); fora, espera, e
+    /// substitui o aviso da mesma conversa que ainda não saiu num resumo (43.12).
     pub fn chegou(&mut self, a: Aviso, fora: bool) -> Option<Aviso> {
         if fora {
+            let lidos = self.ja_resumidos.min(self.pendentes.len());
+            if let Some(i) = a.tarefa.and_then(|t| {
+                self.pendentes[lidos..]
+                    .iter()
+                    .position(|p| p.tarefa == Some(t))
+            }) {
+                self.pendentes.remove(lidos + i);
+            }
             self.pendentes.push(a);
             None
         } else {
@@ -2438,6 +2490,18 @@ pub fn pedido_de_revisao(e: &crate::Empresa, t: &crate::Tarefa) -> Option<(Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn estagio_pela_primeira_regra() {
+        use EstadoConversa as E;
+        assert_eq!(estagio(E::PrecisaDeVoce, true), Estagio::EsperaResposta);
+        assert_eq!(estagio(E::ProntaParaRevisao, false), Estagio::EsperaRevisao);
+        assert_eq!(estagio(E::Parada, true), Estagio::Bloqueada);
+        assert_eq!(estagio(E::Falhou, false), Estagio::Falhou);
+        assert_eq!(estagio(E::Concluida, false), Estagio::Concluida);
+        assert_eq!(estagio(E::Trabalhando, true), Estagio::Trabalhando);
+        assert_eq!(estagio(E::Trabalhando, false), Estagio::Ociosa);
+    }
     use crate::{Quadro, TarefaNova};
 
     #[test]
@@ -3268,6 +3332,29 @@ mod tests {
             "{p}"
         );
         assert!(p.contains("sem inventar"), "{p}");
+    }
+
+    #[test]
+    fn cinco_avisos_da_mesma_conversa_viram_um() {
+        use EstadoConversa as E;
+        let mut f = FilaAvisos::default();
+        for estado in [E::Trabalhando, E::PrecisaDeVoce, E::Trabalhando] {
+            assert!(f.chegou(aviso(1, "Login", estado), true).is_none());
+        }
+        f.chegou(aviso(2, "Relatório", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Trabalhando), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        let vistos: Vec<_> = f.pendentes.iter().map(|a| (a.tarefa, a.estado)).collect();
+        assert_eq!(vistos, [(Some(2), E::Trabalhando), (Some(1), E::Falhou)]);
+
+        // O que já saiu num resumo de fora fica; o novo só substitui o não lido.
+        let depois = ler_data(&agora()).unwrap() + chrono::Duration::hours(1);
+        assert!(f.resumo_de_fora(depois, 10).is_some());
+        f.chegou(aviso(1, "Login", E::Concluida), true);
+        f.chegou(aviso(1, "Login", E::Falhou), true);
+        assert_eq!(f.pendentes.len(), 3);
+        assert_eq!(f.pendentes[1].estado, E::Falhou);
+        assert_eq!(f.pendentes[2].estado, E::Falhou);
     }
 
     #[test]

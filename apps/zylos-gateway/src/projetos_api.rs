@@ -39,8 +39,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_empresa::projeto::{
-    checklist_do_plano, esta_fora, estado_conversa, lembretes_vencidos, Autor, CartaoNovo, Espera,
-    EstadoConversa, ItemChecklist,
+    checklist_do_plano, esta_fora, estado_conversa, estagio, lembretes_vencidos, Autor, CartaoNovo,
+    Espera, EstadoConversa, ItemChecklist,
 };
 use zylos_empresa::{Loja, Situacao, Tarefa};
 
@@ -117,17 +117,17 @@ fn loja_com(st: &ExecucoesState, quem: &Identidade, nome: &str) -> Result<Loja, 
     }
 }
 
-/// O que a execução da conversa espera da pessoa e o checklist que ela tem agora.
-fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, Option<Vec<ItemChecklist>>) {
+/// Da execução da conversa: se espera a pessoa, se ainda roda e o checklist que ela tem agora.
+fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, bool, Option<Vec<ItemChecklist>>) {
     let Some(id) = &t.execucao_id else {
-        return (false, None);
+        return (false, false, None);
     };
     let Some(entrada) = st.execucoes.get(id).map(|e| e.value().clone()) else {
-        return (false, None);
+        return (false, false, None);
     };
     // A vista da árvore: um subagente esperando alguém conta como esperando (B7).
     let Some(e) = crate::execucoes_api::vista_da_arvore(st, &entrada) else {
-        return (false, None);
+        return (false, false, None);
     };
     let checklist = (!e.plano.is_empty()).then(|| {
         checklist_do_plano(
@@ -136,11 +136,11 @@ fn da_execucao(st: &ExecucoesState, t: &Tarefa) -> (bool, Option<Vec<ItemCheckli
                 .map(|i| (i.descricao.as_str(), i.estado.as_str())),
         )
     });
-    (e.estado.aguardando(), checklist)
+    (e.estado.aguardando(), !e.estado.terminou(), checklist)
 }
 
 fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Value {
-    let (esperando, checklist) = da_execucao(st, t);
+    let (esperando, rodando, checklist) = da_execucao(st, t);
     let estado = estado_conversa(
         t,
         Espera {
@@ -148,12 +148,15 @@ fn conversa_json(st: &ExecucoesState, t: &Tarefa, cartoes_abertos: &[u64]) -> Va
             cartao_aberto: cartoes_abertos.contains(&t.id),
         },
     );
+    let estagio = estagio(estado, rodando);
     json!({
         "id": t.id,
         "titulo": t.titulo,
         "cargo": t.cargo,
         "estado": estado,
         "rotulo": estado.rotulo(),
+        "estagio": estagio,
+        "estagio_rotulo": estagio.rotulo(),
         "situacao": t.situacao,
         "checklist": checklist.unwrap_or_else(|| t.checklist.clone()),
         "execucao_id": t.execucao_id,
