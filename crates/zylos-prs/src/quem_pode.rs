@@ -33,6 +33,7 @@ impl Nivel {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Regra {
     pub lugar: String,
     pub pessoa: String,
@@ -40,6 +41,7 @@ pub struct Regra {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct QuemPode {
     #[serde(default, rename = "regra")]
     pub regras: Vec<Regra>,
@@ -183,6 +185,15 @@ mod testes {
         QuemPode::do_toml(LISTA)
             .unwrap()
             .decidir(lugar, &Pedinte { login, robo }, chamou)
+    }
+
+    #[test]
+    fn campo_desconhecido_recusa_o_arquivo_inteiro() {
+        // F60.13: um nome de campo errado não pode valer pela metade.
+        let t =
+            "[[regra]]\nlugar = \"direta\"\npessoa = \"ana\"\nnivel = \"explicito\"\nnivell = 1\n";
+        assert!(QuemPode::do_toml(t).is_err());
+        assert!(QuemPode::do_toml("regras = []\n").is_err());
     }
 
     #[test]
