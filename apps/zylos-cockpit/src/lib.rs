@@ -71,7 +71,7 @@ pub mod ui_error;
 /// Avisa o gateway de que a pessoa está no cockpit (F56.10).
 pub mod presenca;
 
-/// Lista que só desenha o que aparece, para conversas longas (F62.6).
+// Lista que só desenha o que aparece, para conversas longas (F62.6): a doc fica no módulo.
 pub mod lista_virtual;
 
 /// Teclado por padrão nos componentes (F56.17): setas, Home/End e digitar para buscar.
