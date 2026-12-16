@@ -240,6 +240,13 @@ pub async fn receber(
         *c = Conversa::default();
         return vec![texto("Pronto, esqueci esta conversa.")];
     }
+    // F61.15: acordar o PC de casa pelo zylos que fica ligado.
+    if let Some(nome) = msg
+        .strip_prefix("/acordar")
+        .filter(|r| r.is_empty() || r.starts_with(char::is_whitespace))
+    {
+        return vec![texto(crate::acordar_api::no_canal(&eu, nome.trim()).await)];
+    }
     // F41.15: comando com barra de um mod responde aqui, sem gastar o modelo. Mods rodam
     // código instalado pelo dono, então só quem administra a instalação usa pelo canal.
     if msg.starts_with('/') && c.pendente.is_none() && eu.administra_a_instalacao() {

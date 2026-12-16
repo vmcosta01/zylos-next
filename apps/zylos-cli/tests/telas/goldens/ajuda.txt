@@ -28,6 +28,7 @@ Commands:
   prs         Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
   rastros     Rastros das execuções do agente
   modelos     Modelos locais (embeddings e reordenador da busca por significado)
+  acordar     Acorda um computador da rede local (Wake-on-LAN): um nome de `ZYLOS_ACORDAR` ou um MAC
   doutor      Diagnóstico desta máquina: executores de código, agentes de código externos e a integridade dos bancos do zylos
   contexto    Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
   problema    Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem dado pessoal (nada é enviado: só mostra)
