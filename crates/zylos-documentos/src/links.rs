@@ -130,17 +130,19 @@ pub fn e_stub(md: &str) -> bool {
     if linhas.next().map(str::trim_end) != Some("---") {
         return false;
     }
+    // Só vale o frontmatter fechado: `---` aberto sem fim não é frontmatter.
+    let mut stub = false;
     for linha in linhas {
         let linha = linha.trim();
         if linha == "---" {
-            return false;
+            return stub;
         }
         let Some((chave, valor)) = linha.split_once(':') else {
             continue;
         };
         if chave.trim().eq_ignore_ascii_case("status") {
             let valor = valor.trim().trim_matches(['"', '\'']);
-            return valor.eq_ignore_ascii_case("stub");
+            stub = valor.eq_ignore_ascii_case("stub");
         }
     }
     false
@@ -151,8 +153,10 @@ fn entradas_do_contrato(md: &str) -> Vec<String> {
     let mut na_secao = false;
     let mut entradas = Vec::new();
     for linha in md.lines() {
-        if let Some(titulo) = linha.strip_prefix("## ") {
-            na_secao = titulo.trim().eq_ignore_ascii_case("entradas");
+        // Qualquer título (inclusive `###`) fecha a seção; só `## Entradas` abre.
+        if linha.starts_with('#') {
+            let titulo = linha.strip_prefix("## ").map(str::trim);
+            na_secao = titulo.is_some_and(|t| t.eq_ignore_ascii_case("entradas"));
             continue;
         }
         let linha = linha.trim();
@@ -294,6 +298,7 @@ mod testes {
         assert!(!e_stub("---\nstatus: pronto\n---\n"));
         assert!(!e_stub("# A\n\nstatus: stub\n"));
         assert!(!e_stub("---\ntitulo: x\n---\nstatus: stub\n"));
+        assert!(!e_stub("---\nstatus: stub\n# sem fechar o frontmatter\n"));
     }
 
     #[test]
@@ -319,7 +324,7 @@ mod testes {
         std::fs::write(d.path().join("etapas/notas.md"), "# N").expect("notas");
         std::fs::write(
             etapa.join("CONTEXT.md"),
-            "## Entradas\n- ../notas.md\n- `../01/falta.md`\n\n## Processo\n- ../nem_conta.md\n",
+            "## Entradas\n- ../notas.md\n- `../01/falta.md`\n### Observações\n- nem conta\n\n## Processo\n- ../nem_conta.md\n",
         )
         .expect("contrato");
         assert_eq!(

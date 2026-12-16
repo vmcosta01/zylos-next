@@ -91,6 +91,10 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
         }
         AcaoDocumentos::Proibidos { lista, alvos } => conferir_proibidos(&lista, &alvos),
         AcaoDocumentos::Impressao { termo } => {
+            // A conferência só olha sequências de até 6 palavras: impressão maior nunca acharia.
+            if proibidos::normalizar(&termo).len() > 6 {
+                bail!("o termo passa de 6 palavras e nunca seria achado");
+            }
             println!("{}", proibidos::impressao(&termo));
             Ok(())
         }

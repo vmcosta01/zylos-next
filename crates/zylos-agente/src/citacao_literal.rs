@@ -78,15 +78,30 @@ pub fn conferir(fonte: &str, citacao: &str) -> Result<(), Falha> {
 
 /// O primeiro recibo `r-` + 8 hex no começo de `texto` (até [`ATE_O_RECIBO`] caracteres).
 fn recibo_logo_depois(texto: &str) -> Option<String> {
-    let perto: String = texto.chars().take(ATE_O_RECIBO + 10).collect();
-    let perto = perto.to_lowercase();
-    let inicio = perto.find("r-")?;
-    if perto[..inicio].chars().count() > ATE_O_RECIBO {
-        return None;
+    let perto: String = texto
+        .chars()
+        .take(ATE_O_RECIBO + 11)
+        .collect::<String>()
+        .to_lowercase();
+    for (inicio, _) in perto.match_indices("r-") {
+        let antes = &perto[..inicio];
+        if antes.chars().count() > ATE_O_RECIBO {
+            return None;
+        }
+        let colado_antes = antes.chars().last().is_some_and(char::is_alphanumeric);
+        let Some(recibo) = perto.get(inicio..inicio + 10) else {
+            continue;
+        };
+        let colado_depois = perto[inicio + 10..]
+            .chars()
+            .next()
+            .is_some_and(char::is_alphanumeric);
+        let hex_ok = recibo[2..].chars().all(|c| c.is_ascii_hexdigit());
+        if hex_ok && !colado_antes && !colado_depois {
+            return Some(recibo.to_string());
+        }
     }
-    let recibo = perto.get(inicio..inicio + 10)?;
-    let hex_ok = recibo[2..].chars().all(|c| c.is_ascii_hexdigit());
-    hex_ok.then(|| recibo.to_string())
+    None
 }
 
 /// Pares (texto citado, recibo curto em minúsculas) da resposta.
@@ -151,7 +166,7 @@ mod testes {
     #[test]
     fn acha_citacoes_seguidas_de_recibo() {
         let resposta = "Diz \"o prazo vence em abril\" [r-1A2B3C4D]; e “segundo a cláusula” (r-deadbeef). \
-                        Curta \"só duas\" [r-11111111]; longe \"tem três palavras\" e muito texto depois r-22222222.";
+                        Curta \"só duas\" [r-11111111]; longe \"tem três palavras\" e muito texto depois r-22222222; \"colado no fim dela\" bar-33333333; \"outro recibo depois do falso\" ver r-azul [r-44444444]; \"recibo comprido demais aqui\" r-5555555566.";
         assert_eq!(
             citacoes_com_recibo(resposta),
             vec![
@@ -160,6 +175,10 @@ mod testes {
                     "r-1a2b3c4d".to_string()
                 ),
                 ("segundo a cláusula".to_string(), "r-deadbeef".to_string()),
+                (
+                    "outro recibo depois do falso".to_string(),
+                    "r-44444444".to_string()
+                ),
             ]
         );
     }
