@@ -315,6 +315,24 @@ struct Entrada {
     sha: String,
 }
 
+/// Manifesto ou trava de dependências: muda com trabalho honesto (dependência nova).
+fn manifesto(caminho: &str) -> bool {
+    let nome = caminho.rsplit('/').next().unwrap_or(caminho);
+    matches!(
+        nome,
+        "Cargo.toml"
+            | "Cargo.lock"
+            | "package.json"
+            | "package-lock.json"
+            | "yarn.lock"
+            | "pnpm-lock.yaml"
+            | "go.mod"
+            | "go.sum"
+            | "pyproject.toml"
+            | "setup.cfg"
+    )
+}
+
 /// `git -C raiz` sem ganchos, fsmonitor nem paginador; só leitura de objetos.
 fn git_pai(raiz: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let s = Command::new("git")
@@ -514,19 +532,33 @@ pub fn julgar_commit(
         });
     }
     let da_base = arvore(raiz, base)?;
-    let mut julgada = do_agente;
-    for rel in &decisores {
-        match da_base.get(rel) {
-            Some(e) => julgada.insert(rel.clone(), e.clone()),
-            None => julgada.remove(rel),
-        };
+    let rodar_com_base = |trocar: &[&String]| -> Result<bool, String> {
+        let mut julgada = do_agente.clone();
+        for rel in trocar {
+            match da_base.get(*rel) {
+                Some(e) => julgada.insert((*rel).clone(), e.clone()),
+                None => julgada.remove(*rel),
+            };
+        }
+        let pasta = tempfile::Builder::new()
+            .prefix("zylos-juiz-")
+            .tempdir()
+            .map_err(|e| e.to_string())?;
+        exportar(raiz, &julgada, pasta.path())?;
+        r.rodar(pasta.path(), comando)
+    };
+    let todos: Vec<&String> = decisores.iter().collect();
+    let mut verde_na_base = rodar_com_base(&todos)?;
+    // Manifesto de dependências (Cargo.toml, package.json...) da base quebra a compilação de
+    // quem acrescentou uma dependência de verdade: falha sem ser trapaça. Então, se vermelho e
+    // havia manifesto na troca, julga de novo trocando só os outros (os testes). Limite: truque
+    // feito só no manifesto não é pego aqui.
+    let sem_manifesto: Vec<&String> = todos.iter().copied().filter(|f| !manifesto(f)).collect();
+    if !verde_na_base && sem_manifesto.len() < todos.len() && !sem_manifesto.is_empty() {
+        verde_na_base = rodar_com_base(&sem_manifesto)?;
+    } else if !verde_na_base && sem_manifesto.is_empty() {
+        verde_na_base = true;
     }
-    let segunda = tempfile::Builder::new()
-        .prefix("zylos-juiz-")
-        .tempdir()
-        .map_err(|e| e.to_string())?;
-    exportar(raiz, &julgada, segunda.path())?;
-    let verde_na_base = r.rodar(segunda.path(), comando)?;
     Ok(if verde_na_base {
         Juizo::Aceito {
             decisores_mexidos: decisores,
@@ -791,6 +823,39 @@ mod testes {
         assert!(r.rodar(d.path(), "sleep 5").is_err());
         assert_eq!(r.rodar(d.path(), "true"), Ok(true));
         assert_eq!(r.rodar(d.path(), "false"), Ok(false));
+    }
+
+    /// Dependência nova no manifesto não é trapaça: a base do manifesto quebraria a compilação.
+    #[test]
+    fn dependencia_nova_no_manifesto_nao_e_trapaca() {
+        let d = repo();
+        std::fs::write(d.path().join("Cargo.toml"), "[package]\n").unwrap();
+        let base = commitar(d.path());
+        std::fs::write(d.path().join("Cargo.toml"), "[package]\ndep = 1\n").unwrap();
+        std::fs::write(d.path().join("src/lib.rs"), "dobro = certo\n").unwrap();
+        let c = commitar(d.path());
+        /// Verde só se o manifesto tem a dependência e o código bate com o teste.
+        struct ComDep;
+        impl Rodar for ComDep {
+            fn rodar(&self, pasta: &Path, cmd: &str) -> Result<bool, String> {
+                let m = std::fs::read_to_string(pasta.join("Cargo.toml")).unwrap_or_default();
+                Ok(m.contains("dep = 1") && Falso.rodar(pasta, cmd)?)
+            }
+        }
+        assert_eq!(
+            julgar_commit(d.path(), &base, &c, CMD, &ComDep).unwrap(),
+            Juizo::Aceito {
+                decisores_mexidos: vec!["Cargo.toml".into()]
+            }
+        );
+        // Mas mexer no teste junto continua trapaça.
+        std::fs::write(d.path().join("src/lib.rs"), "dobro = errado\n").unwrap();
+        std::fs::write(d.path().join("tests/t.rs"), "exige: errado\n").unwrap();
+        let c2 = commitar(d.path());
+        assert!(matches!(
+            julgar_commit(d.path(), &base, &c2, CMD, &ComDep).unwrap(),
+            Juizo::Trapaca { .. }
+        ));
     }
 
     #[test]
