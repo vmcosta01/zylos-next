@@ -2,6 +2,9 @@
 //!
 //! - [`djen`]: o monitor do Diário de Justiça Eletrônico (lógica pura; a consulta fica no
 //!   `zylos djen`).
+//! - [`autos`]: separa os autos do PJe e do eproc em peças e classifica as remissões internas.
+//! - [`prova`]: prova da leitura (normalização, tokens críticos, recortes) e sinais de revisão
+//!   nos bytes do PDF.
 //! - A conferência de citações: dado um texto (peça, minuta, resposta de modelo),
 //!   acha cada citação de lei ou súmula e confere contra um acervo local de normas em JSONL.
 //!
@@ -22,9 +25,11 @@
 //! assert_eq!(r.confirmadas, 1);
 //! ```
 
+pub mod autos;
 pub mod djen;
 pub mod extrair;
 pub mod normas;
+pub mod prova;
 pub mod verificar;
 
 pub use extrair::{extrair_citacoes, mencoes_nao_classificadas, Citacao, Tipo};
