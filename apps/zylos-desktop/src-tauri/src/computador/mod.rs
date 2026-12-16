@@ -32,6 +32,8 @@ pub const JANELA_BARRA: &str = "controle";
 pub const URL_PARAR: &str = "https://parar.zylos.invalid/";
 /// A barra some depois deste tempo sem ação.
 const OCIOSO: Duration = Duration::from_secs(20);
+/// Quantas vezes seguidas a mesma ação pode repetir antes de ser recusada.
+const REPETICOES_MAX: u32 = 3;
 
 /// URL e token do servidor desta partida (o gateway embutido recebe com o controle ligado).
 pub static CANAL: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
@@ -96,6 +98,8 @@ struct Sessao {
     /// Última janela que o agente focou nesta execução; se o foco sair dela (uma
     /// notificação, a barra), ela volta antes de digitar.
     alvo: Option<u32>,
+    /// Assinatura da última ação que mexe na máquina e quantas vezes seguidas.
+    repeticao: Option<(String, u32)>,
 }
 
 /// O servidor e o estado das sessões.
@@ -143,6 +147,20 @@ fn pasta_da_execucao(id: &str) -> String {
     }
 }
 
+/// Os argumentos que vão para o rastro: em `digitar`, o texto digitado não é gravado no
+/// disco, só o tamanho dele. Nas outras ações, os argumentos ficam como estão.
+fn argumentos_para_rastro(acao: &str, args: &Value) -> Value {
+    if acao != "digitar" || !args.is_object() {
+        return args.clone();
+    }
+    let Some(t) = args["texto"].as_str() else {
+        return args.clone();
+    };
+    let mut v = args.clone();
+    v["texto"] = json!(format!("‹texto, {} caracteres›", t.chars().count()));
+    v
+}
+
 impl Controle {
     pub fn novo(
         maquina: Arc<dyn Maquina>,
@@ -187,6 +205,16 @@ impl Controle {
             tracing::warn!("controle do computador parado ({motivo}): execução {id}");
             self.avisos.cancelar_execucao(id);
         }
+        // Nada fica apertado: em outra thread para o atalho do Esc não esperar a ação
+        // em curso terminar.
+        if !paradas.is_empty() {
+            let m = self.maquina.clone();
+            std::thread::spawn(move || {
+                if let Err(e) = m.soltar_tudo() {
+                    tracing::warn!("não deu para soltar teclas e botões: {e}");
+                }
+            });
+        }
         self.trocar_barra(false);
         paradas
     }
@@ -225,6 +253,7 @@ impl Controle {
             parada: false,
             ultima: Instant::now(),
             alvo: None,
+            repeticao: None,
         });
         if x.parada {
             return Err(Recusa::negada(
@@ -234,6 +263,34 @@ impl Controle {
         x.passos += 1;
         x.ultima = Instant::now();
         Ok(x.passos)
+    }
+
+    /// Trava de repetição: a mesma ação que mexe na máquina não pode passar de
+    /// [`REPETICOES_MAX`] vezes seguidas na mesma execução. Só confere; quem conta é
+    /// [`Controle::contar_repeticao`], depois que a ação deu certo (falha não trava).
+    fn conferir_repeticao(&self, p: &Pedido) -> Result<Option<(String, u32)>, Recusa> {
+        if !matches!(p.acao.as_str(), "clicar" | "tecla" | "digitar") {
+            return Ok(None);
+        }
+        let assinatura = format!("{}:{}", p.acao, p.argumentos);
+        let s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        let n = match s.get(&p.execucao).and_then(|x| x.repeticao.as_ref()) {
+            Some((anterior, n)) if *anterior == assinatura => n + 1,
+            _ => 1,
+        };
+        if n > REPETICOES_MAX {
+            return Err(Recusa::negada(
+                "a mesma ação 4 vezes seguidas: confira a tela antes de repetir (outra ação libera)",
+            ));
+        }
+        Ok(Some((assinatura, n)))
+    }
+
+    fn contar_repeticao(&self, execucao: &str, repeticao: (String, u32)) {
+        let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(x) = s.get_mut(execucao) {
+            x.repeticao = Some(repeticao);
+        }
     }
 
     fn janela_em_foco(&self, js: &[Janela]) -> Result<Janela, Recusa> {
@@ -322,11 +379,17 @@ impl Controle {
             )));
         }
         let passo = self.tocar_sessao(&p.execucao)?;
+        let repeticao = self.conferir_repeticao(&p)?;
         self.trocar_barra(true);
         let eu = self.clone();
-        tauri::async_runtime::spawn_blocking(move || eu.agir(&regras, &p, passo))
+        let execucao = p.execucao.clone();
+        let r = tauri::async_runtime::spawn_blocking(move || eu.agir(&regras, &p, passo))
             .await
-            .map_err(|e| Recusa::falhou(e.to_string()))?
+            .map_err(|e| Recusa::falhou(e.to_string()))?;
+        if let (Ok(_), Some(rep)) = (&r, repeticao) {
+            self.contar_repeticao(&execucao, rep);
+        }
+        r
     }
 
     fn agir(&self, regras: &ControleComputador, p: &Pedido, passo: u32) -> Result<Value, Recusa> {
@@ -505,7 +568,8 @@ impl Controle {
             .as_ref()
             .is_some_and(|j| j.pid == self.meu_pid || regras.bloqueio(&j.titulo).is_some());
         let mut v = json!({ "texto": texto });
-        let mut rastro = json!({ "acao": p.acao, "argumentos": p.argumentos });
+        let mut rastro =
+            json!({ "acao": p.acao, "argumentos": argumentos_para_rastro(&p.acao, &p.argumentos) });
         if let Some(j) = &foco {
             rastro["janela"] = json!(j.titulo);
         }
@@ -665,6 +729,9 @@ pub mod barra {
             .skip_taskbar(true)
             .focused(false)
             .focusable(false)
+            // 67.3: a barra não aparece no print que vai para o modelo (no Windows,
+            // `WDA_EXCLUDEFROMCAPTURE`; no macOS, `NSWindowSharingNone`).
+            .content_protected(true)
             .visible_on_all_workspaces(true)
             .on_navigation(move |url| {
                 if url.as_str().starts_with(super::URL_PARAR) {
@@ -791,6 +858,10 @@ mod tests {
         fn campo_senha_em_foco(&self) -> bool {
             self.senha
         }
+        fn soltar_tudo(&self) -> Result<(), String> {
+            self.feitos.lock().unwrap().push("soltar".into());
+            Ok(())
+        }
     }
 
     #[derive(Default)]
@@ -916,6 +987,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quarta_acao_igual_seguida_e_recusada() {
+        let (c, m, _, _d) = montar(false, true);
+        // 3 cliques iguais seguidos passam.
+        for _ in 0..3 {
+            c.atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 100, "y": 100})),
+            )
+            .await
+            .unwrap();
+        }
+        // O 4º igual é recusado.
+        let e = c
+            .atender(
+                Some(&aut(&c)),
+                pedido("clicar", json!({"x": 100, "y": 100})),
+            )
+            .await
+            .unwrap_err();
+        assert!(e.negada && e.erro.contains("4 vezes seguidas"), "{e:?}");
+        assert_eq!(m.feitos.lock().unwrap().len(), 3);
+        // Um clique em outro ponto passa e libera o primeiro ponto de novo.
+        c.atender(
+            Some(&aut(&c)),
+            pedido("clicar", json!({"x": 200, "y": 200})),
+        )
+        .await
+        .unwrap();
+        c.atender(
+            Some(&aut(&c)),
+            pedido("clicar", json!({"x": 100, "y": 100})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(m.feitos.lock().unwrap().len(), 5);
+    }
+
+    #[tokio::test]
     async fn digitar_respeita_senha_e_titulos() {
         let (c, m, _, _d) = montar(true, true);
         let e = c
@@ -1007,6 +1116,14 @@ mod tests {
             .await
             .unwrap_err();
         assert!(e.negada);
+        // Ao parar, nada fica apertado: em até 1 s o feito "soltar" aparece.
+        for _ in 0..100 {
+            if m.feitos.lock().unwrap().iter().any(|f| f == "soltar") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(m.feitos.lock().unwrap().iter().any(|f| f == "soltar"));
     }
 
     #[tokio::test]
@@ -1028,5 +1145,15 @@ mod tests {
         assert_eq!(pasta_da_execucao(""), "sem-execucao");
         assert!(mesmo_token("abc", "abc") && !mesmo_token("abc", "abd") && !mesmo_token("a", "ab"));
         assert_eq!(token_novo().len(), 64);
+    }
+
+    #[test]
+    fn rastro_nao_guarda_o_texto_digitado() {
+        let v = argumentos_para_rastro("digitar", &json!({"texto": "segredo123"}));
+        let s = v.to_string();
+        assert!(!s.contains("segredo123"), "{s}");
+        assert!(s.contains("10 caracteres"), "{s}");
+        let c = json!({"x": 1});
+        assert_eq!(argumentos_para_rastro("clicar", &c), c);
     }
 }
