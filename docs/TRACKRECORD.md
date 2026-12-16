@@ -111,7 +111,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
-| F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | ⬜ | (plano) |
+| F66 Jurídico mais seguro: prazos, processos e peças | 16 | 0 | 0 | 16 | ⬜ | #406 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
 | **Total** | **776** | **301** | **213** | **257** | | |
 
@@ -3887,7 +3887,7 @@ Revisão por outro modelo (gpt-6-astra via GhostCLI, conversa nova, 2026-12-14):
 
 Método: tarefas pequenas; simplificador (GPTAstra) e revisão por outro modelo (Opus 5.5, Fable na T4) pelo GhostCLI depois de cada tarefa; achados conferidos no código (reais: corte acima do teto, caso de portão faltando, toml inválido dizendo "já está lá", datas inexistentes, desempate da triagem). `cargo test -p zylos-prs`, clippy `-D warnings`, fmt, `cargo xtask aneis` e `manifesto` ok.
 
-### 2026-12-16 — F66: jurídico mais seguro, ideias de 13 repositórios jurídicos e do tópico processos-judiciais
+### 2026-12-16 — F66: jurídico mais seguro, ideias de 13 repositórios jurídicos e do tópico processos-judiciais (PR #406)
 
 - ✅ Análise de código de 13 links (redator-adversarial, proprio-punho, mcp-juridico-brasil, pje-ia, tj-mapa-cli, jurimetria-ia, jusbrasil-mcp, jus-mcp, jusmanizer, juridico-open, emissor-nfse-nacional, ctresb/leis, perfil RatioJuris) e dos 4 repositórios do tópico `processos-judiciais` (AuditorProcessual, maat-monitor, data-venia, buscaprocessos-api): um pacote de código por repositório, cada um lido numa conversa nova da GhostCLI (GLM-5.3, MiMo-V2.6-Pro, DeepSeek-V4.1), comparado com a F64. Lacunas conferidas no código da F64 (97b19a54). Revisão por outro modelo: GLM-5.3 (riscos) e MiMo (prioridade e esforço); Opus e Fable deram tempo esgotado.
 - ✅ 2026-12-16 13:51Z: Victor aprovou os 15 itens e a nota fiscal (66.16). F66 no fim do PLANO-100 e no TRACKRECORD (total 776, 257 ⬜). Só documentação.
