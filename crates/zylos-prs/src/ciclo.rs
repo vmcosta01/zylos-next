@@ -656,7 +656,8 @@ async fn rodar_dentro(
             && pr.autor.eq_ignore_ascii_case(&cfg.login_zylos)
             && crate::reproducao::e_conserto(pr)
         {
-            let registro = repo.ler_no_commit(&pr.sha, &crate::reproducao::caminho(&pr.ramo));
+            let caminho = crate::reproducao::caminho(&pr.ramo);
+            let registro = repo.ler_no_commit(&pr.sha, &caminho);
             if let Err(m) = crate::reproducao::conferir(registro.as_deref()) {
                 r.ci_vermelho.push((pr.numero, m.clone()));
                 if estado.avisar_uma_vez(format!("{}:{}:reproducao", pr.numero, pr.sha))
@@ -665,7 +666,7 @@ async fn rodar_dentro(
                     let _ = forja
                         .comentar(
                             pr.numero,
-                            &format!("{m}. Grave em `{}` duas rodadas do comando com o erro (antes) e duas sem o erro (depois); o PR fica fora da fila até lá.", crate::reproducao::caminho(&pr.ramo)),
+                            &format!("{m}. Grave em `{}` duas rodadas do comando com o erro (antes) e duas sem o erro (depois); o PR fica fora da fila até lá.", caminho),
                         )
                         .await;
                 }

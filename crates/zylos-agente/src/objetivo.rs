@@ -520,7 +520,11 @@ pub fn corte_sem_citacao(falas_da_pessoa: &[&str], resposta: &str) -> bool {
     }
     let falas: Vec<_> = falas_da_pessoa.iter().map(|f| termos(f)).collect();
     let citou = CITACAO.captures_iter(resposta).any(|c| {
-        let trecho = c.iter().skip(1).flatten().next().map_or("", |m| m.as_str());
+        let trecho = c
+            .get(1)
+            .or_else(|| c.get(2))
+            .or_else(|| c.get(3))
+            .map_or("", |m| m.as_str());
         let t = termos(trecho);
         t.len() >= 2
             && falas.iter().any(|f| {

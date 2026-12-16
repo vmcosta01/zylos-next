@@ -86,7 +86,6 @@ pub fn contrato_contra(e: &Execucao) -> Contrato {
     }
 }
 
-/// As duas pastas de casos minerados.
 /// O cartão de valor (54.10) de um caso minerado, escrito a partir do grupo de falhas.
 fn cartao_do_grupo(g: &zylos_regressao::Grupo) -> zylos_regressao::Cartao {
     zylos_regressao::Cartao {
@@ -105,6 +104,7 @@ fn cartao_do_grupo(g: &zylos_regressao::Grupo) -> zylos_regressao::Cartao {
     }
 }
 
+/// As duas pastas de casos minerados.
 pub fn pasta_casos(p: &Pastas) -> PathBuf {
     p.estado.join("casos")
 }
