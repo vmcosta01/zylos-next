@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 318 de 789 tarefas auditadas; 270 com código no master esperando teste real; 196 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 39 somaram a F62 e os itens das F43, F44, F46, F47, F49 a F52, F54, F57, F58 e F59 a F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 323 de 789 tarefas auditadas; 277 com código no master esperando teste real; 184 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 39 somaram a F62 e os itens das F43, F44, F46, F47, F49 a F52, F54, F57, F58 e F59 a F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -99,12 +99,12 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F46 Ideias do harness em Rust do openworker | 10 | 2 | 1 | 7 | 🟡 | #233 (plano), #326 |
 | F47 Tarefa vira skill, mapa do que automatizar, lote sem conflito (Altari) | 11 | 0 | 8 | 3 | 🟡 | #235, #237 (plano), #336, #339, #342, #343 |
 | F48 Ideias do CodeRabbit para a revisão de PRs | 6 | 4 | 1 | 1 | 🟡 | #236 (plano), #300 |
-| F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 1 | 2 | 15 | 🟡 | #238 (plano), #338 |
+| F49 Sala de reunião própria (no lugar do Google Meet) | 18 | 5 | 4 | 9 | 🟡 | #238 (plano), #338 |
 | F50 Revisão com gravidade, sintetizador e laço com parada (elephant-goldfish) | 12 | 1 | 5 | 6 | 🟡 | #239 (plano), #287, #333, #337 |
 | F51 Skills seguras e PRs de agente auditáveis | 7 | 0 | 6 | 1 | 🟡 | #240 (plano), #329, #332 |
 | F52 Economia que aprende com a experiência (TokenEconomizer) | 8 | 1 | 4 | 3 | 🟡 | #241 (plano), #328, #331 |
 | F53 Celular com o maior acerto (agentes de celular abertos) | 15 | 0 | 0 | 15 | ⬜ | #252 (plano) |
-| F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 11 | 6 | 🟡 | #253 (plano), #257, #271, #335 |
+| F54 Ideias do gstack e do pstack (repositório hostil, revisão com prova, fila em trem) | 17 | 0 | 17 | 0 | 🟡 | #253 (plano), #257, #271, #335 |
 | F55 Google Workspace pelos MCP oficiais | 6 | 5 | 1 | 0 | 🟡 | #254 (plano), #270 |
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290, #313 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 9 | 7 | 0 | 🟡 | #272 (plano), #278, #293, #324, #327, #334 |
@@ -114,7 +114,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
 | F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 4 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **318** | **270** | **196** | | |
+| **Total** | **789** | **323** | **277** | **184** | | |
 
 ---
 
