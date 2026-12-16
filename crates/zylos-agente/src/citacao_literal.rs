@@ -81,7 +81,9 @@ fn recibo_logo_depois(texto: &str) -> Option<String> {
     let perto: String = texto.chars().take(ATE_O_RECIBO + 10).collect();
     let perto = perto.to_lowercase();
     let inicio = perto.find("r-")?;
-    if perto[..inicio].chars().count() > ATE_O_RECIBO {
+    let antes = &perto[..inicio];
+    let colado = antes.chars().last().is_some_and(char::is_alphanumeric);
+    if colado || antes.chars().count() > ATE_O_RECIBO {
         return None;
     }
     let recibo = perto.get(inicio..inicio + 10)?;
@@ -151,7 +153,7 @@ mod testes {
     #[test]
     fn acha_citacoes_seguidas_de_recibo() {
         let resposta = "Diz \"o prazo vence em abril\" [r-1A2B3C4D]; e “segundo a cláusula” (r-deadbeef). \
-                        Curta \"só duas\" [r-11111111]; longe \"tem três palavras\" e muito texto depois r-22222222.";
+                        Curta \"só duas\" [r-11111111]; longe \"tem três palavras\" e muito texto depois r-22222222; \"colado no fim dela\" bar-33333333.";
         assert_eq!(
             citacoes_com_recibo(resposta),
             vec![

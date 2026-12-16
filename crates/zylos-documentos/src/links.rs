@@ -130,17 +130,19 @@ pub fn e_stub(md: &str) -> bool {
     if linhas.next().map(str::trim_end) != Some("---") {
         return false;
     }
+    // Só vale o frontmatter fechado: `---` aberto sem fim não é frontmatter.
+    let mut stub = false;
     for linha in linhas {
         let linha = linha.trim();
         if linha == "---" {
-            return false;
+            return stub;
         }
         let Some((chave, valor)) = linha.split_once(':') else {
             continue;
         };
         if chave.trim().eq_ignore_ascii_case("status") {
             let valor = valor.trim().trim_matches(['"', '\'']);
-            return valor.eq_ignore_ascii_case("stub");
+            stub = valor.eq_ignore_ascii_case("stub");
         }
     }
     false
@@ -294,6 +296,7 @@ mod testes {
         assert!(!e_stub("---\nstatus: pronto\n---\n"));
         assert!(!e_stub("# A\n\nstatus: stub\n"));
         assert!(!e_stub("---\ntitulo: x\n---\nstatus: stub\n"));
+        assert!(!e_stub("---\nstatus: stub\n# sem fechar o frontmatter\n"));
     }
 
     #[test]
