@@ -1,0 +1,192 @@
+diff --git a/apps/zylos-desktop/src-tauri/Cargo.toml b/apps/zylos-desktop/src-tauri/Cargo.toml
+--- a/apps/zylos-desktop/src-tauri/Cargo.toml
++++ b/apps/zylos-desktop/src-tauri/Cargo.toml
+@@ -55,6 +55,7 @@ windows-sys = { version = "0.59", features = [
+   "Win32_Security",
+   "Win32_System_JobObjects",
+   "Win32_System_Threading",
++  "Win32_UI_Input_KeyboardAndMouse",
+   "Win32_UI_WindowsAndMessaging",
+ ] }
+diff --git a/apps/zylos-desktop/src-tauri/src/computador/maquina.rs b/apps/zylos-desktop/src-tauri/src/computador/maquina.rs
+--- a/apps/zylos-desktop/src-tauri/src/computador/maquina.rs
++++ b/apps/zylos-desktop/src-tauri/src/computador/maquina.rs
+@@ -29,6 +29,10 @@ pub trait Maquina: Send + Sync {
+     fn focar(&self, janela: &Janela) -> Result<(), String>;
+     /// O foco do teclado está num campo de senha? (`false` quando o sistema não diz.)
+     fn campo_senha_em_foco(&self) -> bool;
++    /// A pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema agora?
++    fn modificador_apertado(&self) -> bool {
++        false
++    }
+ }
+@@ -226,6 +230,10 @@ impl Maquina for Real {
+     fn campo_senha_em_foco(&self) -> bool {
+         sistema::campo_senha_em_foco()
+     }
++
++    fn modificador_apertado(&self) -> bool {
++        sistema::modificador_apertado()
++    }
+ }
+
+ #[cfg(windows)]
+@@ -241,6 +249,21 @@ mod sistema {
+     /// `ES_PASSWORD` dos controles de edição do Win32.
+     const ES_PASSWORD: i32 = 0x0020;
+
++    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
++        GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
++    };
++
++    pub fn modificador_apertado() -> bool {
++        // SAFETY: GetAsyncKeyState só lê o estado do teclado; um código inválido só devolve 0.
++        unsafe {
++            (GetAsyncKeyState(VK_SHIFT as i32) as u16) & 0x8000 != 0
++                || (GetAsyncKeyState(VK_CONTROL as i32) as u16) & 0x8000 != 0
++                || (GetAsyncKeyState(VK_MENU as i32) as u16) & 0x8000 != 0
++                || (GetAsyncKeyState(VK_LWIN as i32) as u16) & 0x8000 != 0
++                || (GetAsyncKeyState(VK_RWIN as i32) as u16) & 0x8000 != 0
++        }
++    }
++
+     pub fn focar(j: &Janela) -> Result<(), String> {
+@@ -357,6 +380,11 @@ mod sistema {   (macOS)
+         // O macOS liga a "entrada segura" em campos de senha: nada digitado chega lá.
+         false
+     }
++
++    pub fn modificador_apertado() -> bool {
++        // sem leitura do teclado físico aqui
++        false
++    }
+ }
+@@ -387,6 +415,11 @@ mod sistema {   (Linux)
+     pub fn campo_senha_em_foco() -> bool {
+         false
+     }
++
++    pub fn modificador_apertado() -> bool {
++        // sem leitura do teclado físico aqui
++        false
++    }
+ }
+diff --git a/apps/zylos-desktop/src-tauri/src/computador/mod.rs b/apps/zylos-desktop/src-tauri/src/computador/mod.rs
+--- a/apps/zylos-desktop/src-tauri/src/computador/mod.rs
++++ b/apps/zylos-desktop/src-tauri/src/computador/mod.rs
+@@ -92,6 +92,7 @@ pub trait Avisos: Send + Sync {
+ struct Sessao {
+     passos: u32,
+     parada: bool,
++    inicio: Instant,
+     ultima: Instant,
+@@ -217,12 +218,13 @@ impl Controle {
+-    /// Começa (ou continua) a sessão da execução; recusa se a pessoa parou.
+-    fn tocar_sessao(&self, execucao: &str) -> Result<u32, Recusa> {
++    /// Começa (ou continua) a sessão da execução; recusa se a pessoa parou ou o prazo venceu.
++    fn tocar_sessao(&self, execucao: &str, prazo_min: u32) -> Result<u32, Recusa> {
+         let mut s = self.sessoes.lock().unwrap_or_else(|e| e.into_inner());
+         let x = s.entry(execucao.to_string()).or_insert(Sessao {
+             passos: 0,
+             parada: false,
++            inicio: Instant::now(),
+             ultima: Instant::now(),
+             alvo: None,
+         });
+         if x.parada {
+             return Err(Recusa::negada(
+                 "a pessoa parou o controle do computador (Esc) nesta execução",
+             ));
+         }
++        if prazo_min > 0 && x.inicio.elapsed() >= Duration::from_secs(u64::from(prazo_min) * 60) {
++            // Sem marcar `parada`: a mensagem continua dizendo que venceu, não que foi o Esc.
++            return Err(Recusa::negada(format!(
++                "a liberação do controle do computador para esta execução venceu ({prazo_min} min); peça à pessoa para liberar de novo"
++            )));
++        }
+         x.passos += 1;
+         x.ultima = Instant::now();
+         Ok(x.passos)
+     }
+
++    /// Recusa mexer no mouse ou teclado enquanto a pessoa segura um modificador: a tecla
++    /// dela somaria com a do agente (Ctrl + clique, Shift + texto).
++    fn sem_pessoa_no_teclado(&self) -> Result<(), Recusa> {
++        if self.maquina.modificador_apertado() {
++            return Err(Recusa::negada(
++                "a pessoa está segurando Shift, Ctrl, Alt ou a tecla do sistema; espere e tente de novo",
++            ));
++        }
++        Ok(())
++    }
+@@ -321,7 +340,7 @@ impl Controle {   (em atender)
+-        let passo = self.tocar_sessao(&p.execucao)?;
++        let passo = self.tocar_sessao(&p.execucao, regras.prazo_min)?;
+         self.trocar_barra(true);
+         let eu = self.clone();
+         tauri::async_runtime::spawn_blocking(move || eu.agir(&regras, &p, passo))
+@@ -408,6 +427,7 @@ impl Controle {   (em agir)
+             "clicar" => {
++                self.sem_pessoa_no_teclado()?;
+                 let x = a["x"].as_u64().ok_or_else(|| Recusa::invalida("falta x"))? as u32;
+@@ -435,6 +455,7 @@
+             "digitar" => {
++                self.sem_pessoa_no_teclado()?;
+                 let texto = a["texto"]
+@@ -455,6 +476,7 @@
+             "tecla" => {
++                self.sem_pessoa_no_teclado()?;
+                 let tecla = a["tecla"]
+@@ testes @@
++        modificador: std::sync::atomic::AtomicBool,   (campo novo da máquina falsa)
++        fn modificador_apertado(&self) -> bool {
++            self.modificador.load(Ordering::SeqCst)
++        }
++    #[tokio::test]
++    async fn modificador_da_pessoa_bloqueia_mouse_e_teclado() {
++        let (c, m, _, _d) = montar(false, true);
++        m.modificador.store(true, Ordering::SeqCst);
++        for (acao, args) in [
++            ("clicar", json!({"x": 100, "y": 100})),
++            ("digitar", json!({"texto": "oi"})),
++            ("tecla", json!({"tecla": "enter"})),
++        ] {
++            let e = c.atender(Some(&aut(&c)), pedido(acao, args)).await.unwrap_err();
++            assert!(e.negada && e.erro.contains("segurando"), "{acao}: {e:?}");
++        }
++        assert!(m.feitos.lock().unwrap().is_empty());
++        m.modificador.store(false, Ordering::SeqCst);
++        c.atender(Some(&aut(&c)), pedido("digitar", json!({"texto": "oi"}))).await.unwrap();
++        assert_eq!(m.feitos.lock().unwrap()[0], "digitar oi");
++    }
++
++    #[tokio::test]
++    async fn liberacao_vence_no_prazo() {
++        let (c, _, _, _d) = montar(false, true);
++        c.atender(Some(&aut(&c)), pedido("listar_janelas", json!({}))).await.unwrap();
++        c.sessoes.lock().unwrap().get_mut("exec-1").unwrap().inicio =
++            Instant::now() - Duration::from_secs(31 * 60);
++        let e = c.atender(Some(&aut(&c)), pedido("listar_janelas", json!({}))).await.unwrap_err();
++        assert!(e.negada && e.erro.contains("venceu"), "{e:?}");
++        let e = c.atender(Some(&aut(&c)), pedido("listar_janelas", json!({}))).await.unwrap_err();
++        assert!(e.negada, "{e:?}");
++    }
+diff --git a/apps/zylos-desktop/src-tauri/src/computador/regras.rs b/apps/zylos-desktop/src-tauri/src/computador/regras.rs
+--- a/apps/zylos-desktop/src-tauri/src/computador/regras.rs
++++ b/apps/zylos-desktop/src-tauri/src/computador/regras.rs
+@@ -23,6 +23,8 @@ pub struct ControleComputador {   (tem #[serde(default)])
+     pub apps_por_bot: BTreeMap<String, Vec<String>>,
+     pub titulos_bloqueados: Vec<String>,
++    /// Minutos que uma execução pode controlar o computador desde a primeira ação; depois a pessoa precisa liberar de novo (nova execução). 0 = sem prazo.
++    pub prazo_min: u32,
+ }
+@@ -74,6 +76,7 @@ impl Default for ControleComputador {
+             titulos_bloqueados: BLOQUEADOS_PADRAO.iter().map(|s| s.to_string()).collect(),
++            prazo_min: 30,
+         }
++    #[test]
++    fn prazo_min_padrao_e_trinta() {
++        assert_eq!(ControleComputador::default().prazo_min, 30);
++        let lido: ControleComputador = serde_json::from_str("{}").unwrap();
++        assert_eq!(lido.prazo_min, 30);
++    }
