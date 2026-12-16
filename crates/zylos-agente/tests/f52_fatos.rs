@@ -89,6 +89,12 @@ impl Ferramenta for Terminal {
         let c = a["codigo"].as_str().unwrap_or_default();
         if c.starts_with("pytest") {
             Err(ErroFerramenta::falhou("bash: pytest: command not found"))
+        } else if c.starts_with("cargo test") {
+            // Saída diferente a cada vez (não conta como volta sem fato novo), mesmo erro normalizado.
+            Err(ErroFerramenta::falhou(format!(
+                "test {} ... FAILED\nassertion `left == right` failed",
+                c.len() * 7
+            )))
         } else {
             Ok(Saida::texto("3 passed"))
         }
@@ -101,7 +107,7 @@ fn registro() -> Registro {
         "codigo.executar",
         "terminal falso",
         json!({"type": "object", "properties": {"linguagem": {"type": "string"}, "codigo": {"type": "string"}}}),
-        Efeito::Leitura,
+        Efeito::EscritaLocal,
     )))
     .unwrap();
     r
@@ -199,4 +205,59 @@ async fn aprende_em_sombra_e_so_injeta_quando_ligado() {
     assert!(vistos.iter().all(|ms| !com_bloco(ms)));
     assert_eq!(f52_armazem::carregar(d.path(), "teste").await.execucoes, 5);
     std::env::remove_var("ZYLOS_F52_FATOS");
+}
+
+fn veredito(preso: bool) -> RespostaConversa {
+    texto(&format!(
+        "{{\"preso\": {preso}, \"certeza\": 0.9, \"motivo\": \"o mesmo teste falhando\"}}"
+    ))
+}
+
+fn acoes(e: &Execucao) -> Vec<Value> {
+    e.passos
+        .iter()
+        .filter_map(|p| p.detalhe.get("f52_juiz").map(|j| j["acao"].clone()))
+        .collect()
+}
+
+/// 52.5 ligado: a espiral (mesmo erro 3x) abre o juiz, que manda um recado; seguindo preso,
+/// o segundo julgamento vira aviso à pessoa, e a execução continua até o fim.
+#[tokio::test]
+async fn juiz_manda_um_recado_e_depois_avisa_a_pessoa() {
+    std::env::set_var("ZYLOS_F52_JUIZ", "1");
+    let mut roteiro: Vec<RespostaConversa> = (1..=3)
+        .map(|i| bash(&i.to_string(), &format!("cargo test t{i}")))
+        .collect();
+    roteiro.push(veredito(true)); // 1º julgamento
+    roteiro.extend((4..=6).map(|i| bash(&i.to_string(), &format!("cargo test t{i}"))));
+    roteiro.push(veredito(true)); // 2º julgamento
+    roteiro.push(texto("pronto"));
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(roteiro.into()),
+        vistos: Mutex::new(vec![]),
+    });
+    let e = Agente::novo(c.clone(), registro())
+        .executar(pedido(), CancellationToken::new())
+        .await;
+    std::env::remove_var("ZYLOS_F52_JUIZ");
+    assert_eq!(
+        e.estado,
+        EstadoExecucao::Concluida,
+        "o juiz nunca para a execução: {:?} {:?}",
+        e.motivo_fim,
+        e.erro
+    );
+    let a = acoes(&e);
+    assert_eq!(a.len(), 2, "{a:?}");
+    assert!(a[0].get("Recado").is_some(), "{a:?}");
+    assert!(a[1].get("AvisarPessoa").is_some(), "{a:?}");
+    let recados = e
+        .mensagens
+        .iter()
+        .filter(|m| matches!(m, Mensagem::Usuario { partes } if partes.iter().any(|p| matches!(p, Parte::Texto { texto } if texto.starts_with("[zylos] Você parece estar repetindo")))))
+        .count();
+    assert_eq!(recados, 1, "um recado só");
+    // O custo dos dois julgamentos entra na conta (cada resposta do roteiro gasta 1100 tokens).
+    let chamadas = c.vistos.lock().unwrap().len() as u64;
+    assert_eq!(e.gasto.tokens_entrada, chamadas * 1000);
 }
