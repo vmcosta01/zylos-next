@@ -220,9 +220,14 @@ pub struct Decifrador {
 }
 
 impl Decifrador {
-    /// Inclui (ou troca) a chave de `kid`, com janela nova.
+    /// Inclui (ou troca) a chave de `kid`, com janela nova. Incluir de novo a mesma
+    /// chave não zera a janela (senão quadros velhos voltariam a ser aceitos). Cada
+    /// época do grupo precisa de chave base nova: o `Cifrador` recomeça o contador.
     pub fn incluir(&mut self, base: &ChaveBase, kid: u64) {
         let (aead, sal) = preparar(base, kid);
+        if self.leitores.get(&kid).is_some_and(|l| l.sal == sal) {
+            return;
+        }
         self.leitores.insert(
             kid,
             Leitor {
@@ -343,6 +348,8 @@ mod tests {
         let mut d = decifrador_com(1, KID_A);
         let s = c.cifrar(&meta(0), &quadro(1, 8)).unwrap();
         assert!(d.decifrar(&meta(0), &s).is_ok());
+        assert_eq!(d.decifrar(&meta(0), &s), Err(Erro::ContadorRepetido));
+        d.incluir(&chave(1), KID_A);
         assert_eq!(d.decifrar(&meta(0), &s), Err(Erro::ContadorRepetido));
     }
 
