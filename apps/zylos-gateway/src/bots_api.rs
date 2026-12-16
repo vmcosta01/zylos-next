@@ -594,6 +594,20 @@ fn resposta_padrao(alvo: Option<String>) -> serde_json::Value {
     serde_json::json!({ "padrao": alvo, "provedor": provedor, "modelo": modelo })
 }
 
+/// F47.4: a troca do padrão de `antigo` para `novo` sugere a carta de despedida do antigo. A
+/// tela pergunta à pessoa antes de pedir (custa uma execução do modelo antigo); `tarefa` é o
+/// atalho `/despedida` e `modelo` vai no `executar` para quem escreve ser o antigo.
+pub fn sugestao_de_despedida(
+    antigo: Option<&str>,
+    novo: Option<&str>,
+) -> Option<serde_json::Value> {
+    let (a, n) = (antigo?.trim(), novo?.trim());
+    if a.is_empty() || n.is_empty() || a == n {
+        return None;
+    }
+    Some(serde_json::json!({ "de": a, "para": n, "tarefa": format!("/despedida {n}") }))
+}
+
 /// `GET /api/v1/provedores/padrao` — o modelo padrão global, que os bots com
 /// `provedor = "padrao"` usam (ver [`resposta_padrao`]).
 async fn get_padrao(State(st): State<BotsState>, _quem: Identidade) -> Response {
@@ -668,11 +682,20 @@ async fn put_padrao(
     let cfg = st.cfg.clone();
     let gravar = alvo.clone();
     match tokio::task::spawn_blocking(move || {
-        zylos_pensar::definir_modelo_padrao(&cfg, gravar.as_deref())
+        let antigo = zylos_pensar::modelo_padrao(&cfg).ok().flatten();
+        zylos_pensar::definir_modelo_padrao(&cfg, gravar.as_deref())?;
+        let novo = zylos_pensar::modelo_padrao(&cfg).ok().flatten();
+        Ok::<_, ErroPensar>(sugestao_de_despedida(antigo.as_deref(), novo.as_deref()))
     })
     .await
     {
-        Ok(Ok(())) => Json(resposta_padrao(alvo)).into_response(),
+        Ok(Ok(despedida)) => {
+            let mut r = resposta_padrao(alvo);
+            if let Some(d) = despedida {
+                r["despedida"] = d;
+            }
+            Json(r).into_response()
+        }
         Ok(Err(ErroPensar::Catalogo(m))) => crate::execucoes_api::problema_simples(
             StatusCode::UNPROCESSABLE_ENTITY,
             "padrao-invalido",
