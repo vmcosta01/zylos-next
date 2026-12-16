@@ -45,6 +45,7 @@ pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
 pub mod especificacao;
+pub mod estagios_plano;
 pub mod estimador;
 pub mod experiencia;
 pub mod ferramentas_texto;
