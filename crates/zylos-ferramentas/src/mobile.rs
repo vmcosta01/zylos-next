@@ -1762,12 +1762,13 @@ struct Tocar {
 const TOQUES_LEMBRADOS: usize = 6;
 
 impl Tocar {
-    /// Já houve 2 toques iguais (mesmo aparelho e alvo) sem a tela mudar entre os últimos.
+    /// Os 2 últimos toques foram neste mesmo alvo (e aparelho), e nenhum mudou a tela.
     fn repetido_inutil(&self, chave: &str) -> bool {
         let toques = self.toques.lock().unwrap_or_else(|e| e.into_inner());
         toques
             .iter()
-            .filter(|(k, mudou)| k == chave && !mudou)
+            .rev()
+            .take_while(|(k, mudou)| k == chave && !mudou)
             .count()
             >= 2
     }
@@ -1893,7 +1894,8 @@ fn valor_junto<'a>(
     candidatos
         .filter_map(|([cx1, cy1, _, cy2], t)| {
             let abaixo = (cx1 - x1).abs() <= 40 && cy1 >= y2 - 5 && cy1 - y2 <= altura * 2;
-            let ao_lado = cx1 >= x2 && cy1 <= meio && meio <= cy2;
+            // Na mesma linha, mas não em outra coluna longe.
+            let ao_lado = cx1 >= x2 && cx1 - x2 <= altura * 8 && cy1 <= meio && meio <= cy2;
             if abaixo {
                 Some((cy1 - y2, t))
             } else if ao_lado {
