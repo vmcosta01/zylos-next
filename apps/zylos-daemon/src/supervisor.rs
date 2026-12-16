@@ -590,6 +590,41 @@ async fn encerrar_gateway_limpo(cfg: &ConfigSupervisor, gw: &mut Gateway) {
     match tokio::time::timeout(cfg.prazo_encerrar, gw.filho.wait()).await {
         Ok(_) => info!("gateway (pid {}) encerrado", gw.pid),
         Err(_) => {
+            // 63.19: com filho trabalhando (agente, build, teste), dá mais um prazo antes de
+            // matar. Consulta que falhou é "não verifiquei", nunca "sem filhos".
+            let pid = gw.pid;
+            let filhos = tokio::task::spawn_blocking(move || crate::processo::filhos_vivos(pid))
+                .await
+                .unwrap_or_else(|e| crate::processo::Filhos::NaoVerifiquei(e.to_string()));
+            let mais = match &filhos {
+                crate::processo::Filhos::Vivos(v) => {
+                    warn!(
+                        "gateway (pid {pid}) tem {} processo(s) filho(s) trabalhando ({v:?}); \
+                         espero mais {} s antes de matar",
+                        v.len(),
+                        cfg.prazo_encerrar.as_secs()
+                    );
+                    true
+                }
+                crate::processo::Filhos::NaoVerifiquei(e) => {
+                    // Sem prova de que não há filho trabalhando, dá o mesmo prazo a mais.
+                    warn!(
+                        "não verifiquei os filhos do gateway (pid {pid}): {e}; \
+                         espero mais {} s antes de matar",
+                        cfg.prazo_encerrar.as_secs()
+                    );
+                    true
+                }
+                crate::processo::Filhos::Nenhum => false,
+            };
+            if mais
+                && tokio::time::timeout(cfg.prazo_encerrar, gw.filho.wait())
+                    .await
+                    .is_ok()
+            {
+                info!("gateway (pid {pid}) encerrado depois de esperar os filhos");
+                return;
+            }
             warn!(
                 "gateway (pid {}) não saiu em {} s; matando",
                 gw.pid,

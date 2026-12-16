@@ -10,6 +10,7 @@ pub mod empacotar;
 pub mod impacto;
 pub mod manual;
 pub mod ranking;
+pub mod reversa;
 pub use impacto::*;
 
 use serde::Serialize;

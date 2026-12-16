@@ -24,6 +24,7 @@ pub mod hierarchy;
 pub mod miner;
 /// Módulo registry.
 pub mod registry;
+pub mod regua;
 /// Módulo scheduler.
 pub mod scheduler;
 /// Módulo schema.

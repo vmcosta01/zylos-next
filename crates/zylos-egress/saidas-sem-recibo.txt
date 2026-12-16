@@ -33,6 +33,7 @@ crates/zylos-sandbox/src/cliente.rs  # Cliente HTTP para interagir com o serviç
 crates/zylos-sandbox/src/executor_nativo.rs  # Executor de sandbox nativo que usa sockets UDP locais.
 
 # == Baixa coisas públicas ou só troca metadados (sem conteúdo da pessoa).
+apps/zylos-daemon/src/vigia.rs  # 63.15: GET vazio ao endereço que a pessoa configurou (ZYLOS_VIGIA_URL); não leva dado nenhum, só o sinal de vida.
 apps/zylos-cli/src/mods.rs  # Baixa módulos e atualizações públicas da rede.
 apps/zylos-gateway/src/coordenador.rs  # Só lê do GitHub o estado do PR (dono/repo/número), sem dados da pessoa.
 apps/zylos-gateway/src/crawl_api.rs  # Faz rastreamento e busca pública na web (crawl) sem enviar dados pessoais no corpo.

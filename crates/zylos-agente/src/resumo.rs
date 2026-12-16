@@ -112,6 +112,20 @@ pub fn parcial(e: &Execucao) -> String {
             .collect();
         s.push_str(&format!("\n\nFerramentas usadas: {}.", lista.join(", ")));
     }
+    // 63.23: frases-chave do que o modelo escreveu, escolhidas sem modelo.
+    let r = crate::resumo_extrativo::resumir(&e.mensagens[inicio..], 3);
+    if r.decisoes.len() > 1 {
+        s.push_str("\n\nPontos principais (resumo automático):");
+        for d in &r.decisoes {
+            s.push_str(&format!("\n- {}", cortar(d, 240)));
+        }
+    }
+    if !r.proximos_passos.is_empty() {
+        s.push_str("\n\nFicou para depois:");
+        for p in &r.proximos_passos {
+            s.push_str(&format!("\n- {}", cortar(p, 240)));
+        }
+    }
     if let Some((nome, t)) = ultimo_ok {
         s.push_str(&format!(
             "\n\nÚltimo resultado ({nome}):\n{}",

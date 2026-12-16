@@ -762,3 +762,26 @@ async fn frota_e_por_tenant_e_provedores_sao_da_instalacao() {
     .await;
     assert_eq!(st, StatusCode::OK);
 }
+
+/// 63.3: a prova de vida só diz "viva" quando o modelo repete a palavra-senha; recusa não vaza a chave.
+#[tokio::test]
+async fn provar_bot_so_diz_viva_com_eco_e_nao_vaza_chave() {
+    let (_d, app) = roteador().await;
+    let (st, v) = postar(&app, "/api/v1/bots/vigia/provar", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["viva"], true, "{v}");
+    assert_eq!(v["provedor"], "falso");
+    assert_eq!(v["modelo"], "m");
+
+    let (st, v) = postar(&app, "/api/v1/bots/recusado/provar", json!({})).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["viva"], false, "{v}");
+    assert!(v["detalhe"].as_str().unwrap().contains("401"), "{v}");
+    assert!(
+        !v.to_string().contains(CHAVE),
+        "a chave vazou na prova: {v}"
+    );
+
+    let (st, _) = postar(&app, "/api/v1/bots/nao-existe/provar", json!({})).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}
