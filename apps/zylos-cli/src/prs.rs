@@ -336,6 +336,11 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
         }
         None => Vec::new(),
     };
+    // 54.7: a revisão local lê os arquivos da pasta de trabalho.
+    let conteudos = caminhos
+        .iter()
+        .filter_map(|c| Some((c.to_string(), ler_disco(c)?)))
+        .collect();
     let pedido = PedidoRevisao {
         numero: 0,
         titulo: "revisão local".into(),
@@ -348,7 +353,7 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
         diff,
         abertos: Vec::new(),
         instrucoes,
-        conteudos: Vec::new(),
+        conteudos,
     };
     let (autor, _) = revisor.parecer(Papel::Autor, &pedido).await;
     let (auditor, _) = revisor.parecer(Papel::Auditor, &pedido).await;

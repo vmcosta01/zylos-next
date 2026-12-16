@@ -500,12 +500,11 @@ pub fn ancorar(
             .map(linha_limpa)
             .filter(|l| !l.is_empty() && !l.starts_with("```"))
             .collect();
-        let recusa = if !existe || !linha_ok {
+        let no_diff = em_sequencia(&evidencia, &linhas_diff);
+        // Linha além do fim do head pode ser de linha removida: vale se a citação está no diff.
+        let recusa = if !existe || (!linha_ok && !no_diff) {
             Some(Recusa::AncoraFalsa)
-        } else if !evidencia.is_empty()
-            && !em_sequencia(&evidencia, &linhas_arquivo)
-            && !em_sequencia(&evidencia, &linhas_diff)
-        {
+        } else if !evidencia.is_empty() && !no_diff && !em_sequencia(&evidencia, &linhas_arquivo) {
             Some(Recusa::CitacaoInexistente)
         } else {
             None
@@ -979,6 +978,26 @@ mod testes {
             &nada,
         );
         assert_eq!(d[0].1, Recusa::CitacaoInexistente);
+    }
+
+    #[test]
+    fn ancorar_aceita_linha_removida_citada_no_diff() {
+        let arqs = ["src/a.rs".to_string()];
+        let ler = |_: &str| Some("a\n".to_string());
+        let diff = "-let velho = 1;\n";
+        let (m, _) = ancorar(
+            vec![ach(
+                Gravidade::Bloqueador,
+                "src/a.rs",
+                120,
+                "let velho = 1;",
+                "x",
+            )],
+            &arqs,
+            diff,
+            &ler,
+        );
+        assert_eq!(m.len(), 1);
     }
 
     #[test]
