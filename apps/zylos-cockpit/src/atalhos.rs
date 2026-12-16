@@ -4,7 +4,7 @@
 //! ligação sem ação desliga o atalho naquele contexto (é assim que o editor de texto devolve
 //! Ctrl+K e Ctrl+1…9 para a digitação).
 //!
-//! Os atalhos da pessoa ficam no `localStorage` ([`CHAVE`]) como JSON:
+//! Os atalhos da pessoa ficam no `localStorage` (chave `zylos-atalhos`) como JSON:
 //! `[{"tecla": "Ctrl+J", "contexto": "global", "acao": "buscar"}]` (`"acao": null` desliga).
 
 use serde::Deserialize;
