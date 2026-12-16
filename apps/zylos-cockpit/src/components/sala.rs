@@ -158,6 +158,16 @@ pub enum Aviso {
     },
     /// F49.8: a ata não saiu (o motivo vai ao dono como erro).
     AtaFalhou,
+    /// F49.9: lembrete da reunião marcada (para quem já está na sala).
+    Lembrete {
+        /// Texto pronto.
+        texto: String,
+    },
+    /// F49.9: os agentes da reunião foram acordados com a pauta.
+    AgentesAcordados {
+        /// Nomes dos bots.
+        bots: Vec<String>,
+    },
     /// F49.7: o agente do dono passou a ouvir ou parou.
     Escuta {
         /// Se o agente está ouvindo.
@@ -546,6 +556,11 @@ mod navegador {
             Aviso::Escuta { ligada } => tela.escuta.set(ligada),
             Aviso::AtaEmAndamento => tela.gerando_ata.set(true),
             Aviso::AtaFalhou => tela.gerando_ata.set(false),
+            Aviso::Lembrete { texto } => tela.alerta.set(Some(texto)),
+            Aviso::AgentesAcordados { bots } => tela.alerta.set(Some(format!(
+                "Agentes avisados com a pauta: {}.",
+                bots.join(", ")
+            ))),
             Aviso::Ata { ata } => {
                 tela.gerando_ata.set(false);
                 tela.ata.set(Some(ata));
@@ -906,6 +921,16 @@ mod tests {
         };
         assert_eq!(politica, "relay");
         assert_eq!(servidores[0]["urls"][0], "stun:203.0.113.10:3478");
+    }
+
+    #[test]
+    fn le_lembrete_e_agentes_acordados() {
+        let l: Aviso =
+            serde_json::from_str(r#"{"tipo":"lembrete","texto":"começa em 10 minutos"}"#).unwrap();
+        assert!(matches!(l, Aviso::Lembrete { texto } if texto.contains("10 minutos")));
+        let a: Aviso =
+            serde_json::from_str(r#"{"tipo":"agentes_acordados","bots":["ata"]}"#).unwrap();
+        assert!(matches!(a, Aviso::AgentesAcordados { bots } if bots == ["ata"]));
     }
 
     #[test]

@@ -37,6 +37,8 @@ pub mod openapi;
 pub mod outcome;
 /// Módulo rate limit.
 pub mod rate_limit;
+/// F49.9: reuniões marcadas (agenda, lembretes, agentes acordados com a pauta).
+pub mod reunioes;
 /// Rotas HTTP e endpoints da API live-comm.
 pub mod routes;
 /// F49.3: convites fortes e DTLS-SRTP obrigatório da sala de reunião.

@@ -106,6 +106,7 @@ pub mod relay_api;
 pub mod remote_input;
 pub mod revisao;
 pub mod rotas_abas;
+pub mod sala_agenda;
 /// F49.4: sala de reunião (criar sala, convites, WebSocket de sinalização).
 pub mod sala_api;
 pub mod sala_ata;
@@ -536,6 +537,7 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     let modelo_sala = (
         estado_execucoes.cfg.clone(),
         estado_execucoes.cliente.clone(),
+        estado_execucoes.clone(),
     );
     let execucoes = execucoes_api::create_execucoes_router(estado_execucoes);
 
@@ -730,8 +732,12 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         auth_state.token_service(),
     ));
 
-    // F49.4: as salas ficam em memória (uma reunião não sobrevive a um reinício do gateway).
-    let salas = sala_api::SalasApi::default().com_modelo(modelo_sala.0, modelo_sala.1);
+    // F49.4: as salas ficam em memória; F49.9: as reuniões marcadas ficam em arquivo e as
+    // salas delas são refeitas na subida.
+    let salas = sala_api::SalasApi::default()
+        .com_modelo(modelo_sala.0, modelo_sala.1)
+        .com_agenda(sala_agenda::Agendas::do_ambiente(), modelo_sala.2);
+    sala_agenda::ligar(salas.clone());
     let abas_que_faltam = rotas_abas::Faltam::default();
     let relay = relay_api::RelayState::from_env();
     let rotas = Router::new()

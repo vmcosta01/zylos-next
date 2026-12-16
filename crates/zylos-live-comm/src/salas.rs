@@ -273,6 +273,8 @@ pub struct Sala {
     consentimentos: Vec<Consentimento>,
     /// O agente está ouvindo (decisão só do dono).
     escuta: bool,
+    /// F49.9: sala de reunião marcada; não some quando esvazia (só no fim, pela agenda).
+    marcada: bool,
 }
 
 impl Sala {
@@ -502,6 +504,7 @@ impl Salas {
             gravacao: Gravacao::Parada { negada_por: None },
             consentimentos: Vec::new(),
             escuta: false,
+            marcada: false,
         };
         self.salas.insert(id.clone(), sala);
         Ok((id, token))
@@ -668,7 +671,7 @@ impl Salas {
             return Envios::new();
         };
         let envios = retirar(sala, quem).unwrap_or_default();
-        if sala.participantes.is_empty() {
+        if sala.participantes.is_empty() && !sala.marcada {
             self.salas.remove(sala_id);
         }
         envios
@@ -721,6 +724,52 @@ impl Salas {
     /// A sala existe e é do tenant.
     pub fn existe(&self, sala: &str, tenant: &str) -> bool {
         self.salas.get(sala).is_some_and(|s| s.tenant == tenant)
+    }
+
+    /// F49.9: cria a sala de uma reunião marcada com os convites dela (só os hashes). Se a
+    /// sala já existe, só põe os convites que faltam: chamar de novo não zera os usos.
+    pub fn restaurar(&mut self, r: &crate::reunioes::ReuniaoMarcada) {
+        let ate = r.convites_ate();
+        let sala = self.salas.entry(r.id.clone()).or_insert_with(|| Sala {
+            id: r.id.clone(),
+            tenant: r.tenant.clone(),
+            dono: r.dono.clone(),
+            convites: Convites::default(),
+            hash_convite_dono: r.hash_convite_dono.clone(),
+            participantes: Vec::new(),
+            gravacao: Gravacao::Parada { negada_por: None },
+            consentimentos: Vec::new(),
+            escuta: false,
+            marcada: true,
+        });
+        if sala.tenant != r.tenant || sala.dono != r.dono {
+            return;
+        }
+        sala.marcada = true;
+        sala.convites
+            .registrar_hash(&r.id, &r.hash_convite_dono, USOS_CONVITE_DONO, ate);
+        for c in &r.convidados {
+            sala.convites.registrar_hash(
+                &r.id,
+                &c.hash_convite,
+                crate::reunioes::USOS_CONVITE_CONVIDADO,
+                ate,
+            );
+        }
+    }
+
+    /// F49.9: a reunião marcada acabou (ou foi desmarcada): a sala vira uma sala comum,
+    /// que some quando esvazia. Fecha já se não tem ninguém. `true` se fechou.
+    pub fn desmarcar(&mut self, sala: &str) -> bool {
+        let Some(s) = self.salas.get_mut(sala) else {
+            return false;
+        };
+        s.marcada = false;
+        if s.participantes.is_empty() {
+            self.salas.remove(sala);
+            return true;
+        }
+        false
     }
 }
 
@@ -1141,5 +1190,56 @@ mod tests {
         let envios = salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
         assert_eq!(para(&envios, &dono), vec![Aviso::GravacaoLiberada]);
         assert_eq!(salas.pode_gravar(&sala), Ok(()));
+    }
+
+    #[test]
+    fn reuniao_marcada_vira_sala_com_os_convites_e_sobrevive_a_restaurar_de_novo() {
+        use crate::reunioes::{Agenda, NovaReuniao};
+        let agora = Utc::now();
+        let inicio = (agora + Duration::hours(2))
+            .with_timezone(&chrono_tz::UTC)
+            .format("%Y-%m-%dT%H:%M")
+            .to_string();
+        let mut agenda = Agenda::default();
+        let (r, tokens) = agenda
+            .marcar(
+                "abc123",
+                "t",
+                "victor",
+                NovaReuniao {
+                    titulo: "x".into(),
+                    inicio,
+                    fuso: "UTC".into(),
+                    duracao_min: 30,
+                    pauta: vec![],
+                    convidados: vec!["Ana".into()],
+                    projeto: None,
+                    bots: vec![],
+                    lembretes_min: None,
+                },
+                agora,
+            )
+            .unwrap();
+        let mut salas = Salas::default();
+        salas.restaurar(&r);
+        let (dono, _) = salas
+            .entrar("abc123", &tokens.dono, "Victor", "o1", agora)
+            .unwrap();
+        assert!(salas.aprovado("abc123", &dono));
+        let (ana, _) = salas
+            .entrar("abc123", &tokens.convidados[0].1, "Ana", "o2", agora)
+            .unwrap();
+        assert!(!salas.aprovado("abc123", &ana));
+        // Refazer não derruba quem está dentro.
+        salas.restaurar(&r);
+        assert!(salas.aprovado("abc123", &dono));
+        assert!(!salas.desmarcar("abc123"));
+        salas.restaurar(&r);
+        salas.sair("abc123", &dono);
+        salas.sair("abc123", &ana);
+        // Sala marcada não some quando esvazia: o dono pode voltar.
+        assert!(salas.existe("abc123", "t"));
+        assert!(salas.desmarcar("abc123"));
+        assert!(!salas.existe("abc123", "t"));
     }
 }

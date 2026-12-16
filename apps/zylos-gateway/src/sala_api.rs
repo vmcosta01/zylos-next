@@ -68,6 +68,10 @@ pub struct SalasApi {
     atas: Arc<Mutex<HashMap<String, (serde_json::Value, String)>>>,
     /// Salas com ata sendo escrita (uma por vez).
     gerando_ata: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Reuniões marcadas (F49.9).
+    agendas: Arc<crate::sala_agenda::Agendas>,
+    /// Motor das execuções: acorda os bots da reunião e posta a ata no projeto (F49.9).
+    motor: Option<crate::execucoes_api::ExecucoesState>,
 }
 
 /// Falas guardadas por sala (as mais antigas saem).
@@ -94,6 +98,40 @@ impl SalasApi {
         self.redator =
             RedatorDoBot::do_ambiente(cfg, cliente).map(|r| Arc::new(r) as Arc<dyn Redator>);
         self
+    }
+
+    /// F49.9: agenda guardada em arquivo e o motor que acorda os bots.
+    pub fn com_agenda(
+        mut self,
+        agendas: crate::sala_agenda::Agendas,
+        motor: crate::execucoes_api::ExecucoesState,
+    ) -> Self {
+        self.agendas = Arc::new(agendas);
+        self.motor = Some(motor);
+        self
+    }
+
+    pub(crate) fn agendas(&self) -> &crate::sala_agenda::Agendas {
+        &self.agendas
+    }
+
+    pub(crate) fn motor(&self) -> Option<&crate::execucoes_api::ExecucoesState> {
+        self.motor.as_ref()
+    }
+
+    /// Cria (ou completa) a sala de uma reunião marcada.
+    pub(crate) fn restaurar(&self, r: &zylos_live_comm::reunioes::ReuniaoMarcada) {
+        self.salas().restaurar(r);
+    }
+
+    /// A reunião acabou ou foi desmarcada: a sala fecha quando esvaziar.
+    pub(crate) fn desmarcar_sala(&self, sala: &str) {
+        self.salas().desmarcar(sala);
+    }
+
+    /// Manda um aviso a quem está na chamada da sala.
+    pub(crate) fn avisar_sala(&self, sala: &str, valor: &serde_json::Value) {
+        self.a_todos(sala, &texto(valor));
     }
 
     /// Manda `msg` a quem está na chamada da sala.
@@ -153,6 +191,7 @@ impl SalasApi {
                     }
                     let valor = serde_json::to_value(&ata).unwrap_or_default();
                     let msg = texto(&json!({ "tipo": "ata", "ata": valor, "markdown": md }));
+                    crate::sala_agenda::ata_ao_projeto(&api, &sala, &md);
                     travar(&api.atas).insert(sala.clone(), (valor, md));
                     api.a_todos(&sala, &msg);
                 }
@@ -387,6 +426,14 @@ async fn ler_ata(
 pub fn rotas_api(api: SalasApi) -> Router {
     Router::new()
         .route("/salas", post(criar_sala))
+        .route(
+            "/salas/agenda",
+            post(crate::sala_agenda::marcar).get(crate::sala_agenda::listar),
+        )
+        .route(
+            "/salas/agenda/:id",
+            axum::routing::delete(crate::sala_agenda::desmarcar),
+        )
         .route("/salas/:id/convites", post(criar_convite))
         .route("/salas/:id/ata", get(ler_ata))
         .with_state(api)
