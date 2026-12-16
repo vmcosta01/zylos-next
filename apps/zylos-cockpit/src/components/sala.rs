@@ -171,6 +171,21 @@ pub enum Aviso {
         /// Dólares por ata.
         ata: f64,
     },
+    /// F49.11: o agente respondeu a quem o chamou pelo nome.
+    AgenteFala {
+        /// Nome do agente.
+        nome: String,
+        /// O que ele disse.
+        texto: String,
+        /// Áudio em base64 (sem a API de voz, não vem).
+        #[serde(default)]
+        audio: Option<String>,
+    },
+    /// F49.11: alguém mostrou a tela ao agente.
+    TelaComAgente {
+        /// Nome de quem mostrou.
+        quem: String,
+    },
     /// F49.9: lembrete da reunião marcada (para quem já está na sala).
     Lembrete {
         /// Texto pronto.
@@ -283,6 +298,27 @@ impl Gravacao {
     }
 }
 
+/// F49.11: maior pedaço da foto da tela numa mensagem (o servidor aceita até 48 KiB).
+pub const PEDACO_TELA: usize = 45 * 1024;
+
+/// F49.11: a foto da tela (JPEG em base64) em mensagens `tela_parte` para o WebSocket.
+pub fn pedacos_da_tela(base64: &str) -> Vec<serde_json::Value> {
+    let partes: Vec<&[u8]> = base64.as_bytes().chunks(PEDACO_TELA).collect();
+    let total = partes.len();
+    partes
+        .into_iter()
+        .enumerate()
+        .map(|(n, p)| {
+            serde_json::json!({
+                "tipo": "tela_parte",
+                "n": n,
+                "total": total,
+                "dados": String::from_utf8_lossy(p),
+            })
+        })
+        .collect()
+}
+
 fn dolar(v: f64) -> String {
     format!("US$ {v:.2}").replace('.', ",")
 }
@@ -358,9 +394,10 @@ mod navegador {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{
-        HtmlMediaElement, MediaStream, MediaStreamConstraints, MessageEvent, RtcConfiguration,
-        RtcIceCandidate, RtcIceCandidateInit, RtcPeerConnection, RtcPeerConnectionIceEvent,
-        RtcSdpType, RtcSessionDescriptionInit, RtcTrackEvent, WebSocket,
+        CanvasRenderingContext2d, HtmlCanvasElement, HtmlMediaElement, MediaStream,
+        MediaStreamConstraints, MediaStreamTrack, MessageEvent, RtcConfiguration, RtcIceCandidate,
+        RtcIceCandidateInit, RtcPeerConnection, RtcPeerConnectionIceEvent, RtcSdpType,
+        RtcSessionDescriptionInit, RtcTrackEvent, WebSocket,
     };
 
     use super::{AtaDaReuniao, Aviso, Fase, Gravacao};
@@ -433,6 +470,106 @@ mod navegador {
         SOCKET.with(|s| {
             if let Some(ws) = s.borrow().as_ref() {
                 let _ = ws.send_with_str(&valor.to_string());
+            }
+        });
+    }
+
+    /// F49.11: tira uma foto da tela que a pessoa escolher (o navegador pergunta qual) e
+    /// manda ao agente. A captura para logo depois da foto.
+    /// Para as faixas da captura da tela quando cai (em qualquer saída, até num erro).
+    struct PararCaptura(MediaStream);
+
+    impl Drop for PararCaptura {
+        fn drop(&mut self) {
+            for t in self.0.get_tracks().iter() {
+                if let Ok(t) = t.dyn_into::<MediaStreamTrack>() {
+                    t.stop();
+                }
+            }
+        }
+    }
+
+    thread_local! {
+        /// A voz do agente tocando agora: uma fala nova para a anterior.
+        static VOZ: std::cell::RefCell<Option<HtmlMediaElement>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    fn mostrar_tela(tela: Tela) {
+        spawn_local(async move {
+            let r: Result<(), JsValue> = async {
+                let janela = web_sys::window().ok_or("sem janela")?;
+                let md = janela.navigator().media_devices()?;
+                let fluxo: MediaStream =
+                    JsFuture::from(md.get_display_media()?).await?.dyn_into()?;
+                let _parar = PararCaptura(fluxo.clone());
+                let doc = janela.document().ok_or("sem documento")?;
+                let v: web_sys::HtmlVideoElement = doc.create_element("video")?.dyn_into()?;
+                v.set_muted(true);
+                v.set_src_object(Some(&fluxo));
+                let _ = JsFuture::from(v.play()?).await;
+                for _ in 0..50 {
+                    if v.video_width() > 0 {
+                        break;
+                    }
+                    gloo_timers::future::TimeoutFuture::new(100).await;
+                }
+                let (w, h) = (v.video_width(), v.video_height());
+                if w == 0 || h == 0 {
+                    return Err("a tela não apareceu".into());
+                }
+                let escala = (1280.0 / f64::from(w)).min(1.0);
+                let (lw, lh) = (f64::from(w) * escala, f64::from(h) * escala);
+                let canvas: HtmlCanvasElement = doc.create_element("canvas")?.dyn_into()?;
+                canvas.set_width(lw as u32);
+                canvas.set_height(lh as u32);
+                let ctx: CanvasRenderingContext2d =
+                    canvas.get_context("2d")?.ok_or("sem canvas")?.dyn_into()?;
+                ctx.draw_image_with_html_video_element_and_dw_and_dh(&v, 0.0, 0.0, lw, lh)?;
+                drop(_parar);
+                let url = canvas.to_data_url_with_type_and_encoder_options(
+                    "image/jpeg",
+                    &JsValue::from_f64(0.7),
+                )?;
+                let b64 = url.split_once("base64,").map(|(_, b)| b).unwrap_or("");
+                for m in super::pedacos_da_tela(b64) {
+                    enviar(m);
+                }
+                Ok(())
+            }
+            .await;
+            if let Err(e) = r {
+                web_sys::console::warn_1(&e);
+                tela.alerta
+                    .set(Some("A tela não foi mostrada ao agente.".into()));
+            }
+        });
+    }
+
+    /// Toca a voz do agente (mp3 em base64) sem pôr nada na página.
+    fn tocar_mp3(base64: &str) {
+        // Só letras de base64: nada de fechar o `data:` e mudar o tipo.
+        if !base64
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+        {
+            return;
+        }
+        let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+            return;
+        };
+        let Some(el) = doc
+            .create_element("audio")
+            .ok()
+            .and_then(|e| e.dyn_into::<HtmlMediaElement>().ok())
+        else {
+            return;
+        };
+        el.set_src(&format!("data:audio/mpeg;base64,{base64}"));
+        let _ = el.play();
+        VOZ.with(|v| {
+            if let Some(antes) = v.borrow_mut().replace(el) {
+                let _ = antes.pause();
             }
         });
     }
@@ -620,6 +757,9 @@ mod navegador {
                 armazenamento_gb_mes,
                 ata,
             })),
+            Aviso::TelaComAgente { quem } => tela.alerta.set(Some(format!(
+                "{quem} mostrou a tela ao agente; ele pode usá-la nas respostas."
+            ))),
             Aviso::Lembrete { texto } => tela.alerta.set(Some(texto)),
             Aviso::AgentesAcordados { bots } => tela.alerta.set(Some(format!(
                 "Agentes avisados com a pauta: {}.",
@@ -628,6 +768,16 @@ mod navegador {
             Aviso::Ata { ata } => {
                 tela.gerando_ata.set(false);
                 tela.ata.set(Some(ata));
+            }
+            Aviso::AgenteFala { nome, texto, audio } => {
+                if let Some(a) = audio {
+                    tocar_mp3(&a);
+                }
+                tela.falas.update(|f| {
+                    f.push((nome, texto));
+                    let excesso = f.len().saturating_sub(MAX_FALAS);
+                    f.drain(..excesso);
+                });
             }
             Aviso::Transcricao { quem, texto } => tela.falas.update(|f| {
                 f.push((quem, texto));
@@ -850,6 +1000,10 @@ mod navegador {
                     {move || tela.alerta.get().map(|m| view! { <p class="sala-alerta" role="alert">{m}</p> })}
                     <Show when=move || tela.escuta.get()>
                         <p class="sala-escuta" role="status">"O agente do dono está ouvindo e transcrevendo."</p>
+                        <button on:click=move |_| {
+                            tela.alerta.set(None);
+                            mostrar_tela(tela);
+                        }>"Mostrar minha tela ao agente"</button>
                     </Show>
                     <Show when=move || tela.sou_dono.get()>
                         <button on:click=move |_| {
@@ -1038,6 +1192,31 @@ mod tests {
         );
         assert_eq!(agora, "Custo estimado agora: US$ 0,60 por hora (banda US$ 0,60, transcrição US$ 0,00, gravação guardada US$ 0,00 por mês, ata US$ 0,00).");
         assert!(tudo.contains("transcrição US$ 0,36"), "{tudo}");
+    }
+
+    #[test]
+    fn foto_da_tela_vai_em_pedacos() {
+        let b = "A".repeat(PEDACO_TELA * 2 + 10);
+        let ps = pedacos_da_tela(&b);
+        assert_eq!(ps.len(), 3);
+        assert_eq!(ps[2]["n"], 2);
+        assert_eq!(ps[0]["total"], 3);
+        let junto: String = ps.iter().map(|p| p["dados"].as_str().unwrap()).collect();
+        assert_eq!(junto, b);
+        let a: Aviso = serde_json::from_str(r#"{"tipo":"tela_com_agente","quem":"Ana"}"#).unwrap();
+        assert!(matches!(a, Aviso::TelaComAgente { quem } if quem == "Ana"));
+    }
+
+    #[test]
+    fn le_a_fala_do_agente() {
+        let a: Aviso = serde_json::from_str(
+            r#"{"tipo":"agente_fala","nome":"zylos","texto":"O prazo é sexta.","audio":"SUQz","formato":"mp3","ms":900}"#,
+        )
+        .unwrap();
+        assert!(matches!(a, Aviso::AgenteFala { audio: Some(x), .. } if x == "SUQz"));
+        let sem: Aviso =
+            serde_json::from_str(r#"{"tipo":"agente_fala","nome":"zylos","texto":"Oi"}"#).unwrap();
+        assert!(matches!(sem, Aviso::AgenteFala { audio: None, .. }));
     }
 
     #[test]

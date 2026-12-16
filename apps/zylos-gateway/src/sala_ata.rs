@@ -20,6 +20,17 @@ pub const PRAZO: Duration = Duration::from_secs(110);
 #[async_trait::async_trait]
 pub trait Redator: Send + Sync {
     async fn redigir(&self, sistema: &str, pedido: &str) -> Result<String, String>;
+
+    /// F49.11: com uma imagem (JPEG em base64) junto do pedido. Quem não vê imagem só
+    /// recebe o texto.
+    async fn redigir_vendo(
+        &self,
+        sistema: &str,
+        pedido: &str,
+        _jpeg_base64: Option<&str>,
+    ) -> Result<String, String> {
+        self.redigir(sistema, pedido).await
+    }
 }
 
 /// O modelo de um bot do zylos escreve a ata.
@@ -37,12 +48,27 @@ impl RedatorDoBot {
             .to_string();
         (!bot.is_empty()).then_some(Self { cfg, cliente, bot })
     }
+
+    /// O modelo de um bot qualquer (F49.11: o agente que responde na reunião).
+    pub fn do_bot(cfg: Arc<zylos_pensar::Config>, cliente: reqwest::Client, bot: String) -> Self {
+        Self { cfg, cliente, bot }
+    }
 }
 
 #[async_trait::async_trait]
 impl Redator for RedatorDoBot {
     async fn redigir(&self, sistema: &str, pedido: &str) -> Result<String, String> {
+        self.redigir_vendo(sistema, pedido, None).await
+    }
+
+    async fn redigir_vendo(
+        &self,
+        sistema: &str,
+        pedido: &str,
+        jpeg_base64: Option<&str>,
+    ) -> Result<String, String> {
         use zylos_agente::Cerebro;
+        use zylos_pensar::conversa::{Mensagem, Parte};
         let (cfg, bot) = (self.cfg.clone(), self.bot.clone());
         let pronto = tokio::task::spawn_blocking(move || {
             zylos_pensar::preparar(&cfg, &crate::bots_api::ambiente, &bot)
@@ -51,9 +77,14 @@ impl Redator for RedatorDoBot {
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
         let cerebro = zylos_agente::CerebroProvedor::novo(self.cliente.clone(), &pronto);
-        let mensagens = [zylos_pensar::conversa::Mensagem::usuario(
-            pedido.to_string(),
-        )];
+        let mut partes = vec![Parte::texto(pedido.to_string())];
+        if let Some(b) = jpeg_base64 {
+            partes.push(Parte::Imagem {
+                mime: "image/jpeg".into(),
+                base64: b.to_string(),
+            });
+        }
+        let mensagens = [Mensagem::Usuario { partes }];
         let resposta = cerebro
             .pensar(sistema, &mensagens, &[])
             .await

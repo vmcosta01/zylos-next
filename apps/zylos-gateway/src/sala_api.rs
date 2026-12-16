@@ -68,6 +68,14 @@ pub struct SalasApi {
     atas: Arc<Mutex<HashMap<String, (serde_json::Value, String)>>>,
     /// Salas com ata sendo escrita (uma por vez).
     gerando_ata: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Quem responde quando o agente é chamado pelo nome (F49.11).
+    respondedor: Option<Arc<dyn Redator>>,
+    /// API de voz da resposta (F49.11), lida do ambiente na primeira vez.
+    falador: Arc<std::sync::OnceLock<Option<Arc<dyn crate::sala_voz::Falador>>>>,
+    /// Última foto de tela mostrada ao agente em cada sala (F49.11).
+    telas: Arc<Mutex<HashMap<String, crate::sala_tela::Tela>>>,
+    /// Salas com o agente respondendo (uma resposta por vez).
+    respondendo: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Reuniões marcadas (F49.9).
     agendas: Arc<crate::sala_agenda::Agendas>,
     /// Motor das execuções: acorda os bots da reunião e posta a ata no projeto (F49.9).
@@ -92,9 +100,21 @@ fn erro(mensagem: impl std::fmt::Display) -> Message {
     texto(&json!({ "tipo": "erro", "mensagem": mensagem.to_string() }))
 }
 
+/// A vez de uma sala com o agente respondendo; sai da lista ao cair.
+struct VezDeResponder(Arc<Mutex<std::collections::HashSet<String>>>, String);
+
+impl Drop for VezDeResponder {
+    fn drop(&mut self) {
+        travar(&self.0).remove(&self.1);
+    }
+}
+
 impl SalasApi {
     /// F49.8: a ata é escrita pelo modelo do bot `ZYLOS_SALA_ATA_BOT`.
     pub fn com_modelo(mut self, cfg: Arc<zylos_pensar::Config>, cliente: reqwest::Client) -> Self {
+        self.respondedor = crate::sala_voz::bot_do_agente().map(|bot| {
+            Arc::new(RedatorDoBot::do_bot(cfg.clone(), cliente.clone(), bot)) as Arc<dyn Redator>
+        });
         self.redator =
             RedatorDoBot::do_ambiente(cfg, cliente).map(|r| Arc::new(r) as Arc<dyn Redator>);
         self
@@ -264,6 +284,10 @@ impl SalasApi {
     /// F49.7: o agente ouve a sala enquanto o dono quiser (só ele liga e desliga); a
     /// escuta acompanha essa escolha.
     fn ajustar_escuta(&self, sala: &str) {
+        // Agente desligado esquece a tela que viu (F49.11).
+        if !self.salas().escutando(sala) {
+            travar(&self.telas).remove(sala);
+        }
         let (Some(sfu), Some(transcritor)) = (self.sfu(), self.transcritor()) else {
             return;
         };
@@ -330,12 +354,161 @@ impl SalasApi {
             });
         }
         let aviso = texto(&json!({ "tipo": "transcricao", "quem": nome, "texto": fala.texto }));
-        let conexoes = travar(&self.conexoes);
-        for id in aprovados {
-            if let Some(tx) = conexoes.get(&(sala.to_string(), id)) {
-                let _ = tx.send(aviso.clone());
+        {
+            let conexoes = travar(&self.conexoes);
+            for id in aprovados {
+                if let Some(tx) = conexoes.get(&(sala.to_string(), id)) {
+                    let _ = tx.send(aviso.clone());
+                }
             }
         }
+        let chamou =
+            zylos_live_comm::agente_sala::chamado(&fala.texto, &crate::sala_voz::nome_do_agente());
+        if let Some(pergunta) = chamou {
+            self.responder(sala, &nome, pergunta);
+        }
+    }
+
+    /// F49.11: chegou a foto inteira da tela de `quem`; vale para o agente da sala se ele
+    /// estiver ligado, e todos são avisados.
+    fn guardar_tela(&self, sala: &str, quem: &str, base64: String) -> Result<(), String> {
+        let nome = {
+            let salas = self.salas();
+            if !salas.escutando(sala) {
+                return Err("ligue o agente antes de mostrar a tela a ele".into());
+            }
+            salas
+                .participantes(sala)
+                .into_iter()
+                .find(|p| p.id == quem)
+                .map(|p| p.nome)
+                .ok_or("só quem está na chamada mostra a tela")?
+        };
+        travar(&self.telas).insert(
+            sala.to_string(),
+            crate::sala_tela::Tela {
+                base64,
+                quem: nome.clone(),
+                em: std::time::Instant::now(),
+            },
+        );
+        self.a_todos(
+            sala,
+            &texto(&json!({ "tipo": "tela_com_agente", "quem": nome })),
+        );
+        Ok(())
+    }
+
+    fn falador(&self) -> Option<&Arc<dyn crate::sala_voz::Falador>> {
+        self.falador
+            .get_or_init(|| {
+                crate::sala_voz::ConfigFala::do_ambiente().map(|c| {
+                    Arc::new(crate::sala_voz::FaladorHttp::new(c))
+                        as Arc<dyn crate::sala_voz::Falador>
+                })
+            })
+            .as_ref()
+    }
+
+    /// F49.11: alguém chamou o agente pelo nome; ele responde (texto e, com a API de voz,
+    /// áudio) a todos na chamada. Uma resposta por vez em cada sala.
+    fn responder(&self, sala: &str, quem: &str, pergunta: String) {
+        let Some(respondedor) = self.respondedor.clone() else {
+            return;
+        };
+        if !travar(&self.respondendo).insert(sala.to_string()) {
+            return;
+        }
+        let falas = travar(&self.transcricoes)
+            .get(sala)
+            .cloned()
+            .unwrap_or_default();
+        let mut pedido = zylos_live_comm::agente_sala::pedido(quem, &pergunta, &falas);
+        let tela = travar(&self.telas)
+            .get(sala)
+            .filter(|t| t.valida(std::time::Instant::now()))
+            .cloned();
+        if let Some(t) = &tela {
+            pedido.push_str(&format!(
+                "\nA imagem junto é a tela que {} mostrou ao agente; use-a se a pergunta for sobre ela.",
+                t.quem
+                    .chars()
+                    .take(64)
+                    .filter(|c| !c.is_control() && !matches!(c, '<' | '>'))
+                    .collect::<String>()
+            ));
+        }
+        let imagem = tela.map(|t| t.base64);
+        let falador = self.falador().cloned();
+        let (api, sala) = (self.clone(), sala.to_string());
+        tokio::spawn(async move {
+            // Solta a vez da sala em qualquer saída, até num pânico.
+            let _vez = VezDeResponder(api.respondendo.clone(), sala.clone());
+            let inicio = std::time::Instant::now();
+            let resposta = tokio::time::timeout(
+                crate::sala_voz::PRAZO_RESPOSTA,
+                respondedor.redigir_vendo(
+                    zylos_live_comm::agente_sala::SISTEMA,
+                    &pedido,
+                    imagem.as_deref(),
+                ),
+            )
+            .await
+            .map_err(|_| "o modelo demorou demais".to_string())
+            .and_then(|r| r);
+            let texto_resposta =
+                match resposta.map(|r| zylos_live_comm::agente_sala::limpar_resposta(&r)) {
+                    Ok(Some(t)) => t,
+                    Ok(None) => return,
+                    Err(e) => {
+                        tracing::warn!("sala: o agente não respondeu: {e}");
+                        return;
+                    }
+                };
+            let audio = match &falador {
+                Some(f) => match f.falar(&texto_resposta).await {
+                    Ok(a) => Some(base64::Engine::encode(
+                        &base64::engine::general_purpose::STANDARD,
+                        a,
+                    )),
+                    Err(e) => {
+                        tracing::warn!("sala: a voz do agente falhou: {e}");
+                        None
+                    }
+                },
+                None => None,
+            };
+            let ms = inicio.elapsed().as_millis() as u64;
+            tracing::info!(sala = %sala, ms, "sala: o agente respondeu");
+            {
+                let mut t = travar(&api.transcricoes);
+                let lista = t.entry(sala.clone()).or_default();
+                if lista.len() >= MAX_FALAS_GUARDADAS {
+                    lista.remove(0);
+                }
+                lista.push(FalaRegistrada {
+                    quem: crate::sala_voz::nome_do_agente(),
+                    texto: texto_resposta.clone(),
+                    em: Utc::now(),
+                });
+            }
+            drop(_vez);
+            // A escuta pode ter sido desligada enquanto o modelo pensava.
+            if !api.salas().escutando(&sala) {
+                return;
+            }
+            api.a_todos(
+                &sala,
+                &texto(&json!({
+                    "tipo": "agente_fala",
+                    "nome": crate::sala_voz::nome_do_agente(),
+                    "texto": texto_resposta,
+                    "audio": audio,
+                    "formato": "mp3",
+                    "ms": ms,
+                })),
+            );
+        });
     }
 
     /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
@@ -569,7 +742,26 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     };
 
     let mut no_sfu = false;
+    let mut montagem = crate::sala_tela::Montagem::default();
     while let Some(t) = proximo_texto(&mut do_cliente).await {
+        if let Ok(crate::sala_tela::PedidoTela::TelaParte { n, total, dados }) =
+            serde_json::from_str(&t)
+        {
+            let pronta = if api.salas().aprovado(&sala, &id) {
+                montagem.por(n, total, dados)
+            } else {
+                Err("só quem está na chamada mostra a tela".into())
+            };
+            let guardada = match pronta {
+                Ok(Some(foto)) => api.guardar_tela(&sala, &id, foto),
+                Ok(None) => Ok(()),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = guardada {
+                let _ = tx.send(erro(e));
+            }
+            continue;
+        }
         if serde_json::from_str::<PedidoAta>(&t).is_ok() {
             api.gerar_ata(&sala, &id, &tx);
             continue;
@@ -610,6 +802,7 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     // Sala vazia: a transcrição não fica guardada (a ata, se houver, fica).
     if api.salas().participantes(&sala).is_empty() {
         travar(&api.transcricoes).remove(&sala);
+        travar(&api.telas).remove(&sala);
     }
 }
 
