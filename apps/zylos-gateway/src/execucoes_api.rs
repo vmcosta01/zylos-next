@@ -2098,6 +2098,7 @@ async fn montar(
         .com_contaminacoes(contaminacoes_do_processo(&pronto, &cofre))
         .com_espacos(st.espacos_do_tenant(tenant))
         .com_instantaneos(st.espacos_do_tenant(tenant).join(".instantaneos"))
+        .com_fatos_projeto(crate::rastro_api::pasta_fatos(st, tenant))
         .com_capturas(st.espacos_do_tenant(tenant).join(".capturas"))
         .com_avaliador_condicao(avaliador_condicao);
     // Grava antes de mostrar: o `GET` e o SSE leem do Espelho, então quem vê um estado (por

@@ -8,10 +8,10 @@
 //! mostra: fatos aprendidos, o bloco que iria ao modelo, espirais, envelope e economia
 //! líquida estimada. Nada é ligado aqui: ligar por padrão depende do A/B real (52.8).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::panic::{self, AssertUnwindSafe};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::f52_detectores::{self as detectores, Detector, Tipo};
 use crate::f52_estagnacao::{self as estagnacao, Envelope};
@@ -123,11 +123,29 @@ pub struct Relatorio {
     pub anuncios: Vec<String>,
 }
 
-/// Os fatos aprendidos com seus detectores, para conferir sem modelo.
-#[derive(Debug, Default)]
-struct Aprendido {
-    fatos: Fatos,
-    detectores: BTreeMap<String, (Tipo, Detector)>,
+/// Execuções lembradas para não aprender a mesma duas vezes.
+pub const MAX_VISTAS: usize = 500;
+/// Execuções concluídas lembradas para o envelope.
+pub const MAX_SUCESSOS: usize = 200;
+
+/// O que a F52 aprendeu de um bot: fatos com seus detectores (para conferir sem modelo),
+/// execuções já vistas e passos das que deram certo. Guardado por bot em [`crate::f52_armazem`].
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Aprendizado {
+    pub fatos: Fatos,
+    pub detectores: BTreeMap<String, (Tipo, Detector)>,
+    pub execucoes: u64,
+    pub vistas: VecDeque<String>,
+    pub sucessos: VecDeque<u32>,
+}
+
+/// O que aprender uma execução rendeu.
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
+pub struct Passo52 {
+    pub anuncios: Vec<Anuncio>,
+    pub balanco: Balanco,
+    pub espiral: bool,
+    pub alem_do_envelope: bool,
 }
 
 /// Uma chamada bash (comando e erro em minúsculas) com o custo do pensamento seguinte.
@@ -198,43 +216,38 @@ fn contradiz(tipo: Tipo, det: &Detector, cs: &[Chamada]) -> bool {
     })
 }
 
-/// Passa execuções gravadas pela F52 em sombra (mais antigas primeiro; ids repetidos contam
-/// uma vez, então reimportar não duplica confirmação).
-pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Relatorio {
-    let mut execs: Vec<&Execucao> = execucoes.into_iter().collect();
-    execs.sort_by(|a, b| a.criada_em.cmp(&b.criada_em).then(a.id.cmp(&b.id)));
-    let mut vistos = BTreeSet::new();
-    execs.retain(|e| vistos.insert(e.id.clone()));
-
-    let mut r = Relatorio {
-        modo_fatos: Some(modo("fatos")),
-        ..Default::default()
-    };
-    let mut ap = Aprendido::default();
-    let mut sucessos: Vec<u32> = Vec::new();
-    let mut anuncios: Vec<Anuncio> = Vec::new();
-
-    for (n, e) in execs.iter().enumerate() {
-        if n > 0 && n % DECAIR_A_CADA == 0 {
-            ap.fatos.decair();
+impl Aprendizado {
+    /// Aprende uma execução (uma vez por id: repetir não muda nada) e diz o que a F52 faria.
+    pub fn aprender(&mut self, e: &Execucao) -> Passo52 {
+        let mut p = Passo52::default();
+        if self.vistas.contains(&e.id) {
+            return p;
         }
+        self.vistas.push_back(e.id.clone());
+        if self.vistas.len() > MAX_VISTAS {
+            self.vistas.pop_front();
+        }
+        if self.execucoes > 0 && self.execucoes.is_multiple_of(DECAIR_A_CADA as u64) {
+            self.fatos.decair();
+        }
+        self.execucoes += 1;
         let Some(cs) = protegido("52.6", || chamadas(e)) else {
-            continue;
+            return p;
         };
         // 52.1 em sombra: o bloco que teria ido ao modelo nesta execução e o que teria
         // evitado. A pertinência conta para todo fato ativo (também os barrados no portão,
         // senão um fato barrado nunca mais teria amostras para voltar).
-        let injetados: BTreeSet<String> = ap
+        let injetados: BTreeSet<String> = self
             .fatos
             .injetar()
             .into_iter()
             .map(|f| f.id.clone())
             .collect();
         if !injetados.is_empty() {
-            let tokens: u64 = ap.fatos.injetar().iter().map(|f| f.tokens() as u64).sum();
-            r.balanco.custo_tokens += tokens * chamadas_modelo(e).max(1);
+            let tokens: u64 = self.fatos.injetar().iter().map(|f| f.tokens() as u64).sum();
+            p.balanco.custo_tokens += tokens * chamadas_modelo(e).max(1);
         }
-        let ativos: Vec<Fato> = ap
+        let ativos: Vec<Fato> = self
             .fatos
             .itens
             .values()
@@ -242,7 +255,7 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
             .cloned()
             .collect();
         for f in &ativos {
-            let Some((_, det)) = ap.detectores.get(&f.id) else {
+            let Some((_, det)) = self.detectores.get(&f.id) else {
                 continue;
             };
             if !cs.iter().any(|c| c.texto.contains(&det.falha)) {
@@ -252,10 +265,11 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
                 .iter()
                 .filter(|c| c.erro && c.texto.contains(&det.falha))
                 .collect();
-            ap.fatos.registrar_pertinencia(&f.id, !evitadas.is_empty());
+            self.fatos
+                .registrar_pertinencia(&f.id, !evitadas.is_empty());
             if !evitadas.is_empty() && injetados.contains(&f.id) {
-                r.balanco.economia_tokens += evitadas.iter().map(|c| c.custo_seguinte).sum::<u64>();
-                anuncios.push(Anuncio {
+                p.balanco.economia_tokens += evitadas.iter().map(|c| c.custo_seguinte).sum::<u64>();
+                p.anuncios.push(Anuncio {
                     item: "52.1",
                     acao: format!(
                         "avisar \"{}\" em {} e poupar {} falha(s)",
@@ -270,11 +284,11 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
         // 52.2: aprender com esta execução.
         for c in protegido("52.2", || detectores::detectar(e)).unwrap_or_default() {
             let risco = c.tipo == Tipo::HostRecusado;
-            if let Some(id) = ap.fatos.propor(&c.chave, &c.texto, risco) {
-                ap.detectores
+            if let Some(id) = self.fatos.propor(&c.chave, &c.texto, risco) {
+                self.detectores
                     .insert(id.clone(), (c.tipo, c.detector.clone()));
-                if ap.fatos.confirmar(&id, &e.id, None) {
-                    anuncios.push(Anuncio {
+                if self.fatos.confirmar(&id, &e.id, None) {
+                    p.anuncios.push(Anuncio {
                         item: "52.1",
                         acao: format!("ativar o fato \"{}\"", c.texto),
                         agiu: false,
@@ -282,7 +296,7 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
                 }
             }
         }
-        let ativos: Vec<String> = ap
+        let ativos: Vec<String> = self
             .fatos
             .itens
             .values()
@@ -290,11 +304,11 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
             .map(|f| f.id.clone())
             .collect();
         for id in ativos {
-            let Some((tipo, det)) = ap.detectores.get(&id) else {
+            let Some((tipo, det)) = self.detectores.get(&id) else {
                 continue;
             };
-            if contradiz(*tipo, det, &cs) && ap.fatos.contradizer(&id) {
-                anuncios.push(Anuncio {
+            if contradiz(*tipo, det, &cs) && self.fatos.contradizer(&id) {
+                p.anuncios.push(Anuncio {
                     item: "52.1",
                     acao: format!("aposentar o fato {id}: {} desmentiu", e.id),
                     agiu: false,
@@ -304,8 +318,8 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
         // 52.4: espiral e envelope (o envelope só usa execuções anteriores).
         if let Some(m) = protegido("52.4", || estagnacao::medir(e)) {
             if m.espiral {
-                r.espirais += 1;
-                anuncios.push(Anuncio {
+                p.espiral = true;
+                p.anuncios.push(Anuncio {
                     item: "52.4",
                     acao: format!(
                         "marcar espiral em {} ({} de {} falhas repetidas)",
@@ -316,18 +330,46 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
             }
         }
         let passos = e.passos.len() as u32;
-        let env = estagnacao::envelope(&sucessos);
+        let env = estagnacao::envelope(self.sucessos.make_contiguous());
         if estagnacao::passou_limite_duro(&env, passos) {
-            r.alem_do_envelope += 1;
-            anuncios.push(Anuncio {
+            p.alem_do_envelope = true;
+            p.anuncios.push(Anuncio {
                 item: "52.4",
                 acao: format!("parar {} no limite duro ({passos} passos)", e.id),
                 agiu: false,
             });
         }
         if e.estado == EstadoExecucao::Concluida {
-            sucessos.push(passos);
+            self.sucessos.push_back(passos);
+            if self.sucessos.len() > MAX_SUCESSOS {
+                self.sucessos.pop_front();
+            }
         }
+        p
+    }
+}
+
+/// Passa execuções gravadas pela F52 em sombra (mais antigas primeiro; ids repetidos contam
+/// uma vez, então reimportar não duplica confirmação).
+pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Relatorio {
+    let mut execs: Vec<&Execucao> = execucoes.into_iter().collect();
+    execs.sort_by(|a, b| a.criada_em.cmp(&b.criada_em).then(a.id.cmp(&b.id)));
+    let mut vistos = BTreeSet::new();
+    execs.retain(|e| vistos.insert(e.id.clone()));
+
+    let mut r = Relatorio {
+        modo_fatos: Some(modo("fatos")),
+        ..Default::default()
+    };
+
+    let mut ap = Aprendizado::default();
+    let mut anuncios: Vec<Anuncio> = Vec::new();
+    for e in &execs {
+        let p = ap.aprender(e);
+        r.balanco.somar(&p.balanco);
+        r.espirais += u32::from(p.espiral);
+        r.alem_do_envelope += u32::from(p.alem_do_envelope);
+        anuncios.extend(p.anuncios);
     }
 
     r.execucoes = execs.len();
@@ -339,7 +381,8 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
         }
     }
     r.bloco = ap.fatos.bloco();
-    r.envelope = Some(estagnacao::envelope(&sucessos)).filter(|e| e.amostras > 0);
+    r.envelope =
+        Some(estagnacao::envelope(ap.sucessos.make_contiguous())).filter(|e| e.amostras > 0);
     r.economia_liquida = r.balanco.liquida();
     let pular = anuncios.len().saturating_sub(MAX_ANUNCIOS);
     r.anuncios = anuncios.iter().skip(pular).map(Anuncio::linha).collect();
@@ -347,7 +390,7 @@ pub fn reprocessar<'a>(execucoes: impl IntoIterator<Item = &'a Execucao>) -> Rel
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use serde_json::{json, Value};
     use zylos_pensar::conversa::UsoConversa;
@@ -400,7 +443,7 @@ mod tests {
         assert!(r.is_none());
     }
 
-    fn exec(id: &str, minuto: i64, passos: &[(TipoPasso, Value)]) -> Execucao {
+    pub(crate) fn exec(id: &str, minuto: i64, passos: &[(TipoPasso, Value)]) -> Execucao {
         let mut e = Execucao::nova(crate::PedidoExecucao {
             bot: "b".into(),
             sistema: String::new(),
@@ -428,7 +471,7 @@ mod tests {
         e
     }
 
-    fn bash(codigo: &str, erro: Option<&str>) -> (TipoPasso, Value) {
+    pub(crate) fn bash(codigo: &str, erro: Option<&str>) -> (TipoPasso, Value) {
         let mut d = json!({
             "nome": "codigo.executar",
             "argumentos": {"linguagem": "bash", "codigo": codigo},
@@ -440,12 +483,12 @@ mod tests {
         (TipoPasso::Ferramenta, d)
     }
 
-    fn pensar() -> (TipoPasso, Value) {
+    pub(crate) fn pensar() -> (TipoPasso, Value) {
         (TipoPasso::Pensamento, json!({}))
     }
 
     /// Uma execução que tropeça no `pytest` ausente e depois acerta com `python -m pytest`.
-    fn tropeco(id: &str, minuto: i64) -> Execucao {
+    pub(crate) fn tropeco(id: &str, minuto: i64) -> Execucao {
         exec(
             id,
             minuto,

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::tipos::{Execucao, TipoPasso};
 
@@ -18,7 +18,7 @@ use crate::tipos::{Execucao, TipoPasso};
 pub const MAX_TEXTO: usize = 120;
 
 /// O tipo de fato que o detector achou.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Tipo {
     ComandoAlternativo,
@@ -30,7 +30,7 @@ pub enum Tipo {
 
 /// Trechos (em minúsculas) que o zylos confere sem modelo: `falha` aparece no comando ou no
 /// erro de uma chamada que o fato teria evitado; `sucesso` é a forma que funcionou.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Detector {
     pub falha: String,
     pub sucesso: Option<String>,
