@@ -137,6 +137,30 @@ pub fn conferir(p: &Passo, r: &Rodado) -> Veredito {
     }
 }
 
+/// Roda os passos em ordem com `rodar` e para no primeiro que falha. `avisar` recebe cada
+/// passo com o veredito (para mostrar o andamento).
+pub async fn rodar_ate_falhar<F, Fut>(
+    passos: &[Passo],
+    mut rodar: F,
+    mut avisar: impl FnMut(usize, &Veredito),
+) -> Vec<Rodado>
+where
+    F: FnMut(&Passo) -> Fut,
+    Fut: std::future::Future<Output = Rodado>,
+{
+    let mut rodados = Vec::new();
+    for (i, p) in passos.iter().enumerate() {
+        let r = rodar(p).await;
+        let v = conferir(p, &r);
+        rodados.push(r);
+        avisar(i, &v);
+        if v != Veredito::Passou {
+            break;
+        }
+    }
+    rodados
+}
+
 /// `true` quando todos os passos rodaram e passaram.
 pub fn passou(passos: &[Passo], rodados: &[Rodado]) -> bool {
     passos.len() == rodados.len()
@@ -279,6 +303,36 @@ mod tests {
         assert!(t.contains("3. `c` — não rodado"));
         assert!(t.contains("Resultado: falhou (1 de 3 passaram)"));
         assert!(!passou(&ps, &rs));
+    }
+
+    /// Aceite da 48.6: a mesma jornada passa no PR bom e falha no quebrado, com prova.
+    #[tokio::test]
+    async fn jornada_passa_no_pr_bom_e_falha_no_quebrado() {
+        let corpo = format!(
+            "{INICIO}\n- `exemplo ola` → `Olá`\n- `exemplo --quebrar` ✗ → `erro:`\n- `test -f saida.txt`\n{FIM}"
+        );
+        let passos = ler(&corpo).unwrap().unwrap();
+        // O "app" do PR: no bom, `ola` cumprimenta; no quebrado, sai com 1.
+        let app = |quebrado: bool| {
+            move |p: &Passo| {
+                let r = match (p.comando.as_str(), quebrado) {
+                    ("exemplo ola", false) => rodado(0, "Olá, mundo", "", false),
+                    ("exemplo ola", true) => rodado(1, "", "panicked", false),
+                    ("exemplo --quebrar", _) => rodado(2, "", "erro: pedido", false),
+                    _ => rodado(0, "", "", false),
+                };
+                std::future::ready(r)
+            }
+        };
+        let bom = rodar_ate_falhar(&passos, app(false), |_, _| {}).await;
+        assert!(passou(&passos, &bom));
+        assert!(prova(1, "a", &passos, &bom).contains("Resultado: passou (3 de 3)"));
+        let mut vistos = 0;
+        let ruim = rodar_ate_falhar(&passos, app(true), |_, _| vistos += 1).await;
+        assert_eq!((ruim.len(), vistos), (1, 1));
+        assert!(!passou(&passos, &ruim));
+        let t = prova(2, "b", &passos, &ruim);
+        assert!(t.contains("panicked") && t.contains("Resultado: falhou (0 de 3 passaram)"));
     }
 
     #[test]

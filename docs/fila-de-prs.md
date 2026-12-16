@@ -85,6 +85,29 @@ O token do GitHub vem de `ZYLOS_GITHUB_TOKEN` (ou `GITHUB_TOKEN`) e nunca vai pa
 | `zylos prs sim <n>` | Dá o sim para o PR no commit atual dele. |
 | `zylos prs nao <n>` | Retira o sim. |
 | `zylos prs estado` | Sims, merges conferidos e gasto do dia. |
+| `zylos prs jornada <n>` | Repete na sandbox os passos da jornada descritos no PR e comenta a prova (48.6); sai 2 se um passo falha. `--sem-comentar` só grava e mostra; `--tempo` limita cada passo (padrão 600 s). |
+
+## Jornada do PR (48.6)
+
+O corpo do PR pode descrever, em passos, como provar que a mudança funciona:
+
+```text
+<!-- zylos:jornada -->
+### Jornada para conferir
+- `cargo run -q -p exemplo -- ola` → `Olá`
+- `test -f saida.txt`
+- `exemplo --quebrar` ✗ → `erro:`
+<!-- /zylos:jornada -->
+```
+
+Cada passo é uma linha de lista com o comando entre crases. `→` seguido de um trecho entre
+crases é o texto que a saída precisa conter; `✗` (ou `(falha)`) diz que o comando deve falhar
+(código diferente de 0). Até 20 passos. `zylos prs jornada <n>` busca o commit do PR numa
+worktree própria (`<dados>/prs/jornadas/<n>`, conferida contra armadilhas antes de rodar), roda
+cada passo como Bash na sandbox da escada de executores (`ZYLOS_CODIGO_EXECUTORES`; no nativo,
+sem rede e com a pasta do PR como pasta de trabalho), para no primeiro que falha e grava a
+prova em `<dados>/prs/jornadas/<n>-<commit>.md`: cada passo com ✅ ou ❌, o motivo, o código de
+saída e o fim da saída. Ainda não entra sozinha na rodada da fila nem tira foto da tela.
 
 ## Prova de pronto
 
