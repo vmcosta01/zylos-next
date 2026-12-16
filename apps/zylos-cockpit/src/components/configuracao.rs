@@ -357,12 +357,17 @@ pub fn ModeloPadrao() -> impl IntoView {
                         carta.set(None);
                         leptos::task::spawn_local(async move {
                             let url = format!("/api/v1/bots/{}/executar", crate::auth::url_encode(&bot));
-                            match post_json_detalhado::<_, serde_json::Value>(&url, &corpo_da_carta(&d)).await {
+                            let corpo = corpo_da_carta(&d);
+                            match post_json_detalhado::<_, serde_json::Value>(&url, &corpo).await {
                                 Ok(_) => msg.set(Some((true, crate::t!(
                                     "Carta pedida. As skills chegam em rascunho em Skills, para você aprovar.",
                                     "Letter requested. The skills arrive as drafts in Skills, for you to approve."
                                 ).into()))),
-                                Err(e) => msg.set(Some((false, e))),
+                                Err(e) => {
+                                    // O aviso volta para tentar com outro bot.
+                                    carta.set(Some(d));
+                                    msg.set(Some((false, e)));
+                                }
                             }
                         });
                     }
