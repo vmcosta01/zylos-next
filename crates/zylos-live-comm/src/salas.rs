@@ -387,27 +387,25 @@ impl Salas {
         match pedido {
             Pedido::Aprovar { id } => {
                 sala.exigir_dono(quem)?;
-                let alvo = sala
+                let pos = sala
                     .participantes
-                    .iter_mut()
-                    .find(|p| p.id == id)
+                    .iter()
+                    .position(|p| p.id == id)
                     .ok_or(ErroSala::ParticipanteInexistente)?;
-                if alvo.aprovado {
+                if sala.participantes[pos].aprovado {
                     return Ok(Envios::new());
                 }
                 let entrou = Aviso::Entrou {
                     id: id.clone(),
-                    nome: alvo.nome.clone(),
+                    nome: sala.participantes[pos].nome.clone(),
                 };
                 let mut envios = sala.aos_aprovados(&id, &entrou);
                 let aprovado = Aviso::Aprovado {
                     voce: id.clone(),
                     participantes: sala.aprovados(),
                 };
-                envios.push((id.clone(), aprovado));
-                if let Some(alvo) = sala.participantes.iter_mut().find(|p| p.id == id) {
-                    alvo.aprovado = true;
-                }
+                envios.push((id, aprovado));
+                sala.participantes[pos].aprovado = true;
                 Ok(envios)
             }
             Pedido::Recusar { id } => {

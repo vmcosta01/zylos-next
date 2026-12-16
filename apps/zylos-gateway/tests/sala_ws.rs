@@ -153,8 +153,8 @@ async fn recusado_e_desconectado() {
     let app = app(&api);
     let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let porta = ouvinte.local_addr().unwrap().port();
-    tokio::spawn(async move { axum::serve(ouvinte, app.into_make_service()).await });
-    let app = self::app(&api);
+    let servico = app.clone().into_make_service();
+    tokio::spawn(async move { axum::serve(ouvinte, servico).await });
 
     let sala = post(&app, "/api/v1/salas").await;
     let id_sala = sala["sala"].as_str().unwrap();

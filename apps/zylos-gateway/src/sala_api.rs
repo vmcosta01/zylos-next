@@ -101,9 +101,7 @@ async fn criar_sala(State(api): State<SalasApi>, quem: Identidade) -> Response {
 
 #[derive(Deserialize, Default)]
 struct PedidoConvite {
-    #[serde(default)]
     usos: Option<u32>,
-    #[serde(default)]
     validade_min: Option<i64>,
 }
 
