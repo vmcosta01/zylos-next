@@ -58,12 +58,39 @@ pub enum EvolucaoAcao {
     },
     /// F50.8: compara um plano (markdown) com o código Rust acompanhado pelo git e aponta o que
     /// o plano cita e o código não define, e atalhos (`todo!`, simulação) fora de teste. Sai com
-    /// código 2 quando acha desvio
+    /// código 2 quando acha desvio. Com `--bot`, um modelo também procura modelo incompleto e
+    /// arquitetura diferente (só leitura); se ele não conseguir verificar, sai com código 3 e o
+    /// `--json` traz `modelo_verificou: false`
     Desvio {
         /// Arquivo do plano (markdown)
         plano: std::path::PathBuf,
         /// Pastas ou arquivos do código (padrão: o repositório inteiro)
         caminhos: Vec<String>,
+        /// Bot que faz a parte com modelo (use um de família diferente de quem escreveu)
+        #[arg(long)]
+        bot: Option<String>,
+    },
+    /// F50.12: escreve um `_visao.md` em cada pasta do projeto, resumida por um bot (só leitura).
+    /// Mais de 15 pastas pede `--sim`; nunca sobrescreve um `_visao.md` escrito à mão
+    Pastas {
+        /// Bot que lê e resume cada pasta
+        #[arg(long)]
+        bot: String,
+        /// Raiz do projeto
+        #[arg(long, default_value = ".")]
+        raiz: std::path::PathBuf,
+        /// Níveis de pasta abaixo da raiz
+        #[arg(long, default_value_t = 2)]
+        profundidade: usize,
+        /// Maior arquivo lido, em bytes (a pasta inteira leva no máximo 10 vezes isso)
+        #[arg(long, default_value_t = 16 * 1024)]
+        teto_bytes: u64,
+        /// Confirma ler mais de 15 pastas (cada pasta é uma chamada de modelo)
+        #[arg(long)]
+        sim: bool,
+        /// Só mostra o relatório, sem gravar os `_visao.md`
+        #[arg(long)]
+        sem_gravar: bool,
     },
     /// F56.5: congela a linha de base (hash dos arquivos + resultado de cada teste) antes de
     /// uma reescrita grande
@@ -587,7 +614,11 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             }
             return Ok(());
         }
-        EvolucaoAcao::Desvio { plano, caminhos } => {
+        EvolucaoAcao::Desvio {
+            plano,
+            caminhos,
+            bot,
+        } => {
             let texto_plano = std::fs::read_to_string(&plano)
                 .with_context(|| format!("não deu para ler o plano {}", plano.display()))?;
             let arquivos: Vec<(String, String)> = ler_arquivos_acompanhados(&caminhos)?
@@ -595,15 +626,84 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
                 .filter(|(c, _)| c.ends_with(".rs"))
                 .filter_map(|(c, b)| String::from_utf8(b).ok().map(|t| (c, t)))
                 .collect();
-            let d = desvios_por_regra(&texto_plano, &arquivos);
+            let mut d = desvios_por_regra(&texto_plano, &arquivos);
+            let mut nao_verificado = None;
+            let com_modelo = bot.is_some();
+            if let Some(bot) = bot {
+                let pedido = pedido_desvio(&texto_plano, &arquivos);
+                let leitura =
+                    match crate::sem_tela::resposta_do_bot(base, &bot, &pedido, DESVIO_SEGUNDOS)
+                        .await
+                    {
+                        Ok(r) => zylos_evolucao::desvio::ler_resposta(&r.texto, r.cortada, &bot),
+                        Err(e) => zylos_evolucao::desvio::LeituraDesvio::NaoVerificado {
+                            motivo: format!("{e:#}"),
+                        },
+                    };
+                match leitura {
+                    zylos_evolucao::desvio::LeituraDesvio::Verificado(do_modelo) => {
+                        d = zylos_evolucao::desvio::juntar(vec![d, do_modelo]);
+                    }
+                    zylos_evolucao::desvio::LeituraDesvio::NaoVerificado { motivo } => {
+                        nao_verificado = Some(motivo);
+                    }
+                }
+            }
             if json_saida {
-                println!("{}", serde_json::to_string_pretty(&d)?);
+                // Sem `--bot`, a lista; com `--bot`, também se o modelo verificou.
+                let v = if com_modelo {
+                    json!({"desvios": d, "modelo_verificou": nao_verificado.is_none(), "motivo": nao_verificado})
+                } else {
+                    serde_json::to_value(&d)?
+                };
+                println!("{}", serde_json::to_string_pretty(&v)?);
             } else {
                 print!("{}", zylos_evolucao::desvio::relatorio(&d));
+            }
+            if let Some(motivo) = &nao_verificado {
+                eprintln!("a parte com modelo não verificou o plano: {motivo}");
             }
             std::io::Write::flush(&mut std::io::stdout())?;
             if !d.is_empty() {
                 std::process::exit(2);
+            }
+            if nao_verificado.is_some() {
+                std::process::exit(3);
+            }
+            return Ok(());
+        }
+        EvolucaoAcao::Pastas {
+            bot,
+            raiz,
+            profundidade,
+            teto_bytes,
+            sim,
+            sem_gravar,
+        } => {
+            use zylos_documentos::doc_pasta::{self, Plano};
+            let pastas = doc_pasta::pastas_do_projeto(&raiz, profundidade)
+                .with_context(|| format!("não deu para ler {}", raiz.display()))?;
+            let pastas = match doc_pasta::planejar(pastas, sim) {
+                Plano::Rodar(p) => p,
+                Plano::PedirConfirmacao { pergunta, .. } => {
+                    eprintln!("{pergunta} Rode de novo com --sim para confirmar.");
+                    std::process::exit(2);
+                }
+            };
+            let mut leitor = LeitorBot {
+                base: base.to_string(),
+                bot,
+            };
+            let resultados = tokio::task::block_in_place(|| {
+                doc_pasta::documentar(&raiz, &pastas, teto_bytes, &mut leitor)
+            });
+            print!("{}", doc_pasta::relatorio(&resultados));
+            if !sem_gravar {
+                let g = doc_pasta::gravar(&raiz, &resultados);
+                println!("\n{} `_visao.md` gravados.", g.gravadas.len());
+                for (pasta, motivo) in &g.puladas {
+                    println!("- pulada {}: {motivo}", pasta.display());
+                }
             }
             return Ok(());
         }
@@ -847,6 +947,53 @@ mod testes_melhorias {
             "[espera a ideia] (dor 5) esperar ideia grande\n"
         );
     }
+}
+
+/// Leitor da F50.12 que pergunta a um bot pelo gateway. Roda dentro de `block_in_place`.
+struct LeitorBot {
+    base: String,
+    bot: String,
+}
+
+/// Tempo máximo para resumir uma pasta.
+const PASTA_SEGUNDOS: u64 = 300;
+
+impl zylos_documentos::doc_pasta::Leitor for LeitorBot {
+    fn ler(
+        &mut self,
+        pasta: &std::path::Path,
+        arquivos: &[zylos_documentos::doc_pasta::ArquivoLido],
+    ) -> Result<String, String> {
+        let pedido = zylos_documentos::doc_pasta::pedido_leitor(pasta, arquivos);
+        let r = tokio::runtime::Handle::current()
+            .block_on(crate::sem_tela::resposta_do_bot(
+                &self.base,
+                &self.bot,
+                &pedido,
+                PASTA_SEGUNDOS,
+            ))
+            .map_err(|e| format!("{e:#}"))?;
+        if r.cortada {
+            return Err("resposta cortada antes do fim".into());
+        }
+        Ok(r.texto)
+    }
+}
+
+/// Tempo máximo da parte com modelo do desvio.
+const DESVIO_SEGUNDOS: u64 = 600;
+
+/// Teto do pedido ao modelo do desvio, em caracteres.
+const DESVIO_TETO: usize = 150_000;
+
+/// Pedido ao modelo do desvio (às cegas, com teto).
+pub fn pedido_desvio(plano: &str, arquivos: &[(String, String)]) -> String {
+    use zylos_evolucao::desvio::{pedido_modelo, ArquivoCodigo};
+    let codigo: Vec<ArquivoCodigo> = arquivos
+        .iter()
+        .map(|(caminho, texto)| ArquivoCodigo { caminho, texto })
+        .collect();
+    pedido_modelo(plano, &codigo, DESVIO_TETO)
 }
 
 /// F50.8: desvios achados por regra (sem modelo) entre o plano e os arquivos `(caminho, texto)`.
