@@ -17753,6 +17753,7 @@ dependencies = [
  "zylos-panel",
  "zylos-pensar",
  "zylos-personalities",
+ "zylos-planilha",
  "zylos-prs",
  "zylos-rag",
  "zylos-rastreador",

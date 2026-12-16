@@ -20,8 +20,10 @@
 //! assert_eq!(g.celulas[0][0].valor, "20");
 //! ```
 
-mod loja;
+pub mod grafico;
+pub mod loja;
 
+pub use grafico::TipoGrafico;
 pub use loja::Loja;
 
 use std::io::Cursor;
@@ -387,15 +389,23 @@ impl Planilha {
         Ok(linhas.len())
     }
 
+    /// Última linha e última coluna com conteúdo numa aba (0, 0 se vazia): o tamanho da grade.
+    pub fn usado(&self, aba: &str) -> Result<(i32, i32), Erro> {
+        let i = self.indice_da_aba(aba)?;
+        Ok(self
+            .modelo
+            .get_model()
+            .get_all_cells()
+            .into_iter()
+            .filter(|c| c.index == i)
+            .fold((0, 0), |(l, c), x| (l.max(x.row), c.max(x.column))))
+    }
+
     /// A aba como CSV (valores mostrados, separador `,`), até a última linha e coluna usadas.
     pub fn para_csv(&self, aba: &str) -> Result<String, Erro> {
         let i = self.indice_da_aba(aba)?;
         let m = self.modelo.get_model();
-        let (mut ul, mut uc) = (0, 0);
-        for cel in m.get_all_cells().into_iter().filter(|c| c.index == i) {
-            ul = ul.max(cel.row);
-            uc = uc.max(cel.column);
-        }
+        let (ul, uc) = self.usado(aba)?;
         let mut out = String::new();
         for l in 1..=ul {
             let campos: Vec<String> = (1..=uc)

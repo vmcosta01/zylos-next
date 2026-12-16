@@ -874,3 +874,96 @@ async fn precisa_de_mim_em_tres_listas_com_fonte() {
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn planilha_pela_tela_janela_escrita_desfazer_grafico_e_xlsx() {
+    // F47.11: a tela lê só a janela à vista e cada escrita dá para desfazer de uma vez.
+    let (_d, app) = montar();
+    criar(&app).await;
+    let base = "/api/v1/projetos/site/planilhas";
+    let (s, v) = pedir(&app, Method::POST, base, Some(json!({"nome": "Orçamento"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let p = format!("{base}/{}", v["nome"].as_str().unwrap());
+    let (s, _) = pedir(&app, Method::POST, base, Some(json!({"nome": "orçamento"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (_, v) = pedir(&app, Method::GET, base, None).await;
+    assert_eq!(v["planilhas"], json!(["orçamento"]));
+
+    let celulas: Vec<Value> = (1..=3)
+        .map(|i| json!({"celula": format!("B{i}"), "valor": (i * 10).to_string()}))
+        .chain([
+            json!({"celula": "A1", "valor": "x"}),
+            json!({"celula": "B100000", "valor": "=SUM(B1:B3)"}),
+        ])
+        .collect();
+    let (s, v) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/celulas"),
+        Some(json!({"celulas": celulas})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = pedir(
+        &app,
+        Method::GET,
+        &format!("{p}/janela?linha=99999&linhas=5000&colunas=2"),
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["usado"], json!([100000, 2]));
+    assert_eq!(
+        v["grade"]["celulas"].as_array().unwrap().len(),
+        200,
+        "a janela é cortada em 200 linhas"
+    );
+    assert_eq!(v["grade"]["celulas"][1][1]["valor"], "60");
+    assert_eq!(v["grade"]["celulas"][1][1]["formula"], "=SUM(B1:B3)");
+
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        &format!("{p}/formatar"),
+        Some(json!({"intervalo": "B1:B3", "formato": {"numero": "moeda"}})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{p}/grafico?intervalo=A1:B3&tipo=barras&titulo=T"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(r.headers()["content-type"], "image/svg+xml");
+    let r = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("{p}/xlsx"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap();
+    assert!(bytes.starts_with(b"PK"), "xlsx é um zip");
+
+    // Desfaz o formato e depois a escrita inteira.
+    for _ in 0..2 {
+        let (s, v) = pedir(&app, Method::POST, &format!("{p}/desfazer"), None).await;
+        assert_eq!((s, v["desfeito"].clone()), (StatusCode::OK, json!(true)));
+    }
+    let (_, v) = pedir(&app, Method::GET, &format!("{p}/janela"), None).await;
+    assert_eq!(v["usado"], json!([0, 0]), "{v}");
+    let (s, _) = pedir(&app, Method::GET, &format!("{base}/nada/janela"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/projetos/outro/planilhas", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
