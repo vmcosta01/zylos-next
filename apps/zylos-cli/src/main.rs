@@ -1308,11 +1308,34 @@ async fn handle_response(resp: reqwest::Response, success_msg: &str) -> Result<(
         }
     } else {
         let status = resp.status();
+        let codigo = resp
+            .headers()
+            .get(zylos_contrato::erros::CABECALHO_CODIGO)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
         let text = resp.text().await.unwrap_or_default();
-        eprintln!("Error ({status}): {text}");
+        eprintln!(
+            "{}",
+            explicar_erro(status.as_u16(), codigo.as_deref(), &text)
+        );
         std::process::exit(1);
     }
     Ok(())
+}
+
+/// F60.12: a linha de erro do CLI com o código fixo do contrato e se dá para tentar de novo.
+/// Usa o código que o gateway mandou; gateway antigo, sem ele, cai no código do status.
+fn explicar_erro(status: u16, codigo: Option<&str>, texto: &str) -> String {
+    use zylos_contrato::erros::Codigo;
+    let c = codigo
+        .and_then(Codigo::do_nome)
+        .unwrap_or_else(|| Codigo::do_status_http(status));
+    let tentar = if c.tentar_de_novo() {
+        "pode tentar de novo"
+    } else {
+        "não adianta repetir igual"
+    };
+    format!("Error ({status}) [{}; {tentar}]: {texto}", c.nome())
 }
 
 fn print_json_or_table(value: &Value, label: &str) {
@@ -1325,6 +1348,17 @@ fn print_json_or_table(value: &Value, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn erro_mostra_codigo_fixo_e_se_da_para_repetir() {
+        let l = explicar_erro(429, None, "devagar");
+        assert_eq!(
+            l,
+            "Error (429) [limite_de_uso; pode tentar de novo]: devagar"
+        );
+        let l = explicar_erro(400, Some("conflito"), "x");
+        assert!(l.contains("[conflito; não adianta repetir igual]"), "{l}");
+    }
 
     #[test]
     fn resumo_lista_o_que_fica_fora_e_o_que_poderia_rodar() {

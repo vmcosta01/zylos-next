@@ -17168,6 +17168,7 @@ dependencies = [
  "zylos-approval",
  "zylos-assinatura",
  "zylos-browser",
+ "zylos-contrato",
  "zylos-egress",
  "zylos-evidence-ledger",
  "zylos-evolucao",
@@ -17810,6 +17811,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "zylos-contrato",
 ]
 
 [[package]]
