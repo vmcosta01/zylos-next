@@ -263,3 +263,11 @@ com `mobile.fluxo` (ou `zylos-cli mobile`) sem modelo entre os passos.
 - O que foi digitado num campo de senha, PIN, token ou código sai como `TROQUE-PELA-SENHA`.
 - Quando um passo do fluxo falha, o relatório diz o passo e o motivo, sem a lista de textos
   da tela (que pode ter saldo, nome ou mensagem da pessoa).
+
+O mesmo pedido cobre o navegador: se a execução usou `navegador.*`, a resposta traz também
+`navegador: {url, acoes}`, no formato das `acoes` de `POST /api/v1/crawl` (veja
+[rastreador.md](rastreador.md)). A primeira página aberta vira a `url`; cliques, digitação e
+teclas viram ações pelo seletor CSS ou pelo texto visível do botão, como o bot usou. Clique pela
+ref `@eN` do retrato dá 422 (a ref muda a cada retrato), assim como abrir outra página no meio.
+O que foi digitado num campo de senha sai como `{{cofre:SENHA}}`: troque `SENHA` pelo nome no
+cofre e rode como login de um perfil (`POST /api/v1/crawl/perfis`), que é onde o cofre vale.
