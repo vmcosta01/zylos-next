@@ -5,8 +5,9 @@
 //! - `GET  /api/v1/execucoes?bot=&estado=&limite=` → resumo, mais novas primeiro
 //! - `GET  /api/v1/pedidos` → o que espera uma pessoa agora (pedidos tipados, F35.3)
 //! - `GET  /api/v1/execucoes/:id/recibos` → confere os recibos das ferramentas (F35.1)
-//! - `GET  /api/v1/execucoes/:id/roteiro` → as ações no celular que deram certo, como fluxo YAML
-//!   que roda sem modelo (`mobile.fluxo`); 422 com o motivo quando não dá para repetir (F61.9)
+//! - `GET  /api/v1/execucoes/:id/roteiro` → as ações no celular (fluxo YAML) e no navegador
+//!   (`{url, acoes}` do crawl) que deram certo, para rodar sem modelo (`mobile.fluxo`,
+//!   `POST /api/v1/crawl`); 422 com o motivo quando não dá para repetir (F61.9)
 //! - `POST /api/v1/execucoes/:id/cancelar`
 //! - `POST /api/v1/execucoes/:id/decidir` `{aprovar, motivo?}` → retoma a execução que aguarda aprovação
 //!
@@ -4433,18 +4434,45 @@ async fn get_roteiro(
         .filter_map(|p| p.ferramenta())
         .filter(|f| !f.erro)
         .collect();
-    let nome = Some(format!("roteiro de {}", e.id));
-    match zylos_ferramentas::mobile::roteiro::das_chamadas(
-        nome,
-        chamadas.iter().map(|f| (f.nome.as_str(), &f.argumentos)),
-    ) {
-        Ok(r) => Json(json!({"yaml": r.fluxo.para_yaml(), "avisos": r.avisos})).into_response(),
-        Err(motivo) => (
+    let nao_da = |motivo: String| {
+        (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({"erro": motivo})),
         )
-            .into_response(),
+            .into_response()
+    };
+    let tem = |prefixo: &str| chamadas.iter().any(|f| f.nome.starts_with(prefixo));
+    let (no_celular, no_navegador) = (tem("mobile."), tem("navegador."));
+    if !no_celular && !no_navegador {
+        return nao_da(
+            "a execução não tem ações no celular nem no navegador que deram certo".into(),
+        );
     }
+    let pares = || chamadas.iter().map(|f| (f.nome.as_str(), &f.argumentos));
+    let mut corpo = serde_json::Map::new();
+    let mut avisos = Vec::new();
+    if no_celular {
+        let nome = Some(format!("roteiro de {}", e.id));
+        match zylos_ferramentas::mobile::roteiro::das_chamadas(nome, pares()) {
+            Ok(r) => {
+                corpo.insert("yaml".into(), json!(r.fluxo.para_yaml()));
+                avisos.extend(r.avisos);
+            }
+            Err(motivo) => return nao_da(motivo),
+        }
+    }
+    // O navegador vira `{url, acoes}`, o mesmo formato de `POST /api/v1/crawl`.
+    if no_navegador {
+        match zylos_ferramentas::roteiro::das_chamadas_navegador(pares()) {
+            Ok(r) => {
+                corpo.insert("navegador".into(), json!({"url": r.url, "acoes": r.acoes}));
+                avisos.extend(r.avisos);
+            }
+            Err(motivo) => return nao_da(motivo),
+        }
+    }
+    corpo.insert("avisos".into(), json!(avisos));
+    Json(serde_json::Value::Object(corpo)).into_response()
 }
 
 async fn get_recibos(
