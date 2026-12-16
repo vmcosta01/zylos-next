@@ -852,6 +852,22 @@ async fn decidir_pela_execucao_limpa_a_caixa() {
 }
 
 #[tokio::test]
+async fn fatos_da_f52_por_bot() {
+    let d = pasta().await;
+    let app = Router::new().nest("/api/v1", create_execucoes_router(estado(d.path())));
+    let id = executar(&app, "calc", "conta").await;
+    esperar(&app, &id, |e| e == "concluida").await;
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/fatos/calc", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["bot"], "calc");
+    assert_eq!(v["modo"], "sombra");
+    assert!(v["fatos"].as_array().unwrap().is_empty());
+    assert!(v["bloco"].is_null());
+    let (s, _) = pedir(&app, Method::DELETE, "/api/v1/fatos/calc/abc123", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn rastro_custos_e_otlp() {
     // Coletor OTLP falso: guarda o que recebe.
     let recebidos: Arc<std::sync::Mutex<Vec<Value>>> = Default::default();

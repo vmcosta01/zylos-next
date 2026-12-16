@@ -47,6 +47,12 @@ pub mod efeitos;
 pub mod especificacao;
 pub mod estimador;
 pub mod experiencia;
+pub mod f52_armazem;
+pub mod f52_detectores;
+pub mod f52_estagnacao;
+pub mod f52_fatos;
+pub mod f52_juiz;
+pub mod f52_sombra;
 pub mod ferramentas_texto;
 pub mod fidelidade;
 pub mod fila;
@@ -546,6 +552,8 @@ pub struct Agente {
     governanca: Arc<dyn governanca::Governanca>,
     /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
     instantaneos: Option<std::path::PathBuf>,
+    /// Pasta dos fatos aprendidos pela F52, um arquivo por bot (ver [`f52_armazem`]).
+    fatos_projeto: Option<std::path::PathBuf>,
     /// Onde guardar as imagens que as ferramentas devolvem (F25.1m). `None` = desligado.
     capturas: Option<std::path::PathBuf>,
     /// Valores de `{{cofre:NOME}}` para as ferramentas (`http.*`, `api.*`).
@@ -643,6 +651,7 @@ impl Agente {
             resumidor: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             instantaneos: None,
+            fatos_projeto: None,
             capturas: None,
             segredos: Default::default(),
             politica_http: Default::default(),
@@ -1389,6 +1398,93 @@ impl Agente {
         self
     }
 
+    /// F52.5: juiz de "preso". Só abre depois do portão grátis (espiral ou além do envelope do
+    /// projeto) e com espera crescente entre julgamentos. Em sombra (padrão de
+    /// `ZYLOS_F52_JUIZ`) só anuncia que chamaria o juiz; ligado, pergunta ao modelo do
+    /// conselheiro (ou ao da execução) com um resumo sem conteúdo de arquivo, manda UM recado ao
+    /// modelo e, se seguir preso, avisa a pessoa. Nunca para a execução; o custo entra na conta.
+    async fn julgar_se_preso(&self, e: &mut Execucao, juiz: &mut f52_juiz::Juiz) {
+        let modo = f52_sombra::modo("juiz");
+        // A espera entre julgamentos conta chamadas de ferramenta, não todos os passos.
+        let passo = e
+            .passos
+            .iter()
+            .filter(|p| p.tipo == TipoPasso::Ferramenta)
+            .count() as u32;
+        if modo == f52_sombra::Modo::Desligado
+            || !juiz.pode_julgar(passo)
+            || f52_estagnacao::medir(e).falhas < 2
+        {
+            return;
+        }
+        let env = match &self.fatos_projeto {
+            Some(pasta) => {
+                let ap = f52_armazem::carregar(pasta, &e.bot).await;
+                let v: Vec<u32> = ap.sucessos.into_iter().collect();
+                f52_estagnacao::envelope(&v)
+            }
+            None => f52_estagnacao::envelope(&[]),
+        };
+        if !f52_juiz::portao_gratis(e, &env) {
+            return;
+        }
+        juiz.agendar(passo);
+        let resumo = f52_juiz::resumo(e, &env);
+        if modo == f52_sombra::Modo::Sombra {
+            let a = f52_sombra::Anuncio {
+                item: "52.5",
+                acao: format!("chamar o juiz de preso no passo {passo}"),
+                agiu: false,
+            };
+            let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+            e.fechar_passo(i);
+            return;
+        }
+        let cerebro = self
+            .conselheiro
+            .as_ref()
+            .map(|c| c.cerebro().clone())
+            .unwrap_or_else(|| self.cerebro.clone());
+        let msgs = [Mensagem::usuario(f52_juiz::pergunta(&resumo))];
+        let r = cerebro.pensar("", &msgs, &[]).await;
+        let veredito = match r {
+            Ok(r) => {
+                if let Some(uso) = &r.uso {
+                    e.gasto.somar_uso(uso);
+                    if let Some(custo) = self
+                        .precificador
+                        .as_ref()
+                        .and_then(|p| p.custo_usd(cerebro.provedor(), cerebro.modelo(), uso))
+                    {
+                        e.gasto.somar_custo(custo);
+                    }
+                }
+                f52_juiz::ler_veredito(&r.texto())
+            }
+            Err(err) => {
+                tracing::warn!(erro = ?err, "juiz de preso indisponível");
+                None
+            }
+        };
+        let acao = juiz.decidir(veredito.as_ref());
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({ "f52_juiz": { "veredito": veredito, "acao": acao } }),
+        );
+        e.fechar_passo(i);
+        match acao {
+            f52_juiz::Acao::Recado(t) => e.mensagens.push(Mensagem::usuario(t)),
+            f52_juiz::Acao::AvisarPessoa(t) => {
+                let ev = EventoAgente::Progresso {
+                    id_chamada: "f52.juiz".into(),
+                    texto: t,
+                };
+                self.emitir(&ev, e).await;
+            }
+            f52_juiz::Acao::Nada => {}
+        }
+    }
+
     /// F37.9: depois de falhas seguidas, pergunta ao conselheiro e põe a resposta para o modelo.
     async fn aconselhar_se_travado(&self, e: &mut Execucao) {
         let Some(c) = &self.conselheiro else {
@@ -1461,6 +1557,14 @@ impl Agente {
             }
         }
         self.programas = Some(p);
+        self
+    }
+
+    /// F52: guarda nesta pasta o que cada bot aprendeu (fatos do projeto, envelope). Ao fim de
+    /// cada execução aprende em sombra; o bloco de fatos só vai ao modelo com
+    /// `ZYLOS_F52_FATOS=1`, e `ZYLOS_F52_FATOS=0` desliga tudo (ver [`f52_armazem`]).
+    pub fn com_fatos_projeto(mut self, pasta: impl Into<std::path::PathBuf>) -> Self {
+        self.fatos_projeto = Some(pasta.into());
         self
     }
 
@@ -1784,6 +1888,7 @@ impl Agente {
         self.ler_regras(e);
         if self.ganchos_inicio(e).await {
             self.lembrar_experiencias(e).await;
+            self.mostrar_fatos_projeto(e).await;
             self.mostrar_catalogo_memoria(e).await;
             self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
@@ -2265,6 +2370,7 @@ impl Agente {
             e.resposta = Some(resumo::parcial(e));
         }
         self.guardar_experiencia(e).await;
+        self.aprender_fatos_projeto(e).await;
         self.emitir(
             &EventoAgente::Terminou {
                 estado,
@@ -2334,6 +2440,7 @@ impl Agente {
         // F39.14: perto do fim de custo, passos ou tempo, o modelo é avisado uma vez para fechar.
         // Na volta depois de uma pausa (aprovação, pergunta) o aviso já dado não se repete.
         let mut avisou_fechamento = e.passos.iter().any(|p| p.detalhe["aviso"] == "fechamento");
+        let mut juiz_f52 = f52_juiz::Juiz::default();
         // F39.13: "contexto cheio" do provedor ganha uma compactação forte antes de falhar.
         let mut compactou_por_falha = false;
         loop {
@@ -2369,6 +2476,7 @@ impl Agente {
             }
             self.aplicar_orientacoes(e).await;
             self.aconselhar_se_travado(e).await;
+            self.julgar_se_preso(e, &mut juiz_f52).await;
             // F39.18: o limite de contexto.recuperar_faixa vale por passo.
             e.arquivo_contexto.novo_turno();
             self.compactar_pedido(e).await;
@@ -5073,6 +5181,52 @@ impl Agente {
             e.catalogo_memoria = n as u32;
             e.mensagens.push(Mensagem::usuario(b));
         }
+    }
+
+    /// F52.1: com `ZYLOS_F52_FATOS=1`, os fatos ativos do bot entram no início (até 4 fatos e
+    /// 150 tokens). Em sombra (padrão) nada vai ao modelo.
+    async fn mostrar_fatos_projeto(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        if f52_sombra::modo("fatos") != f52_sombra::Modo::Ligado {
+            return;
+        }
+        let ap = f52_armazem::carregar(pasta, &e.bot).await;
+        let Some(bloco) = f52_sombra::protegido("52.1", || ap.fatos.bloco()).flatten() else {
+            return;
+        };
+        let n = ap.fatos.injetar().len();
+        e.mensagens.push(Mensagem::usuario(bloco));
+        let anuncio = f52_sombra::Anuncio {
+            item: "52.1",
+            acao: format!("{n} fato(s) do projeto no início"),
+            agiu: true,
+        };
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [anuncio.linha()] }));
+        e.fechar_passo(i);
+    }
+
+    /// F52: ao terminar, aprende com a execução (fatos, espiral, envelope) e guarda por bot.
+    /// O que faria vira um passo com as linhas de anúncio; nada disso vai ao modelo.
+    async fn aprender_fatos_projeto(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        if f52_sombra::modo("fatos") == f52_sombra::Modo::Desligado {
+            return;
+        }
+        let p = f52_armazem::aprender_e_guardar(pasta, e).await;
+        if p.anuncios.is_empty() {
+            return;
+        }
+        let linhas: Vec<String> = p.anuncios.iter().map(f52_sombra::Anuncio::linha).collect();
+        tracing::info!(execucao = %e.id, linhas = ?linhas, "F52");
+        let i = e.novo_passo(
+            TipoPasso::Coordenacao,
+            json!({ "f52": linhas, "economia_liquida": p.balanco.liquida() }),
+        );
+        e.fechar_passo(i);
     }
 
     /// F40.4: ao terminar (concluída ou falhou), grava uma nota de experiência.
