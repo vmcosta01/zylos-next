@@ -237,6 +237,7 @@ pub fn create_bots_router_with_precos(
         .route("/bots", get(get_bots))
         .route("/fleet/metrics", get(get_fleet_metrics))
         .route("/bots/:nome/perguntar", post(post_perguntar))
+        .route("/bots/:nome/provar", post(post_provar))
         .route("/provedores", get(get_provedores).post(post_provedor))
         .route("/provedores/descobrir", get(get_descobrir))
         .route("/provedores/padrao", get(get_padrao).put(put_padrao))
@@ -397,6 +398,52 @@ pub(crate) fn problema(e: &ErroPensar, instancia: String) -> Response {
 
 pub fn ambiente(n: &str) -> Option<String> {
     std::env::var(n).ok()
+}
+
+/// 63.3: `POST /bots/:nome/provar` faz uma pergunta real com palavra-senha ao modelo do bot.
+/// A lista de modelos não prova nada (responde 200 até com chave revogada); só o eco prova.
+async fn post_provar(
+    State(st): State<BotsState>,
+    quem: Identidade,
+    Path(nome): Path<String>,
+) -> Response {
+    if !quem.pode_executar() {
+        return sem_permissao("provar os bots");
+    }
+    if !crate::identidade::eh_tenant_da_instalacao(&quem.tenant) {
+        return sem_permissao("provar bots com as chaves da instalação");
+    }
+    let pronto = match zylos_pensar::preparar(&st.cfg, &ambiente, &nome) {
+        Ok(p) => p,
+        Err(e) => {
+            let (status, tipo, titulo) = status_e_tipo(&e);
+            return crate::execucoes_api::problema_simples(status, tipo, titulo, e.to_string());
+        }
+    };
+    let prova = zylos_pensar::prova_vida::provar(
+        &pronto.provedor,
+        &pronto.modelo,
+        &pronto.chave,
+        pronto.tempo_limite.min(std::time::Duration::from_secs(60)),
+    )
+    .await;
+    let corpo = match prova {
+        Ok(p) => serde_json::json!({
+            "bot": nome,
+            "provedor": pronto.provedor.nome,
+            "modelo": pronto.modelo,
+            "viva": p.viva(),
+            "detalhe": format!("{p:?}"),
+        }),
+        Err(e) => serde_json::json!({
+            "bot": nome,
+            "provedor": pronto.provedor.nome,
+            "modelo": pronto.modelo,
+            "viva": false,
+            "detalhe": format!("{e:?}"),
+        }),
+    };
+    Json(corpo).into_response()
 }
 
 async fn post_perguntar(
