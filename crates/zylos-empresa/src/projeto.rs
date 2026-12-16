@@ -860,11 +860,12 @@ pub fn bloco_entrevista() -> String {
     for (i, (_, p)) in zylos_skills::entrevista::PERGUNTAS.iter().enumerate() {
         s.push_str(&format!("\n{}. {p}", i + 1));
     }
-    s.push_str(
+    let n = zylos_skills::entrevista::PERGUNTAS.len();
+    s.push_str(&format!(
         "\nGrave cada resposta com projeto.memoria.gravar (assunto entrevista-<tarefa>) para não \
-         perder. Com as 8, abra uma conversa que chame skills.da_entrevista com as 8 respostas \
-         na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar.",
-    );
+         perder. Com as {n}, abra uma conversa que chame skills.da_entrevista com as {n} \
+         respostas na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar."
+    ));
     s
 }
 
