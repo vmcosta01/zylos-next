@@ -121,7 +121,7 @@ fn casa(palavra: &str, regra: &str) -> bool {
 }
 
 /// A mensagem sem blocos entre cercas ``` e sem linhas citadas com `>`, em minúsculas.
-fn texto_proprio(mensagem: &str) -> String {
+pub fn texto_proprio(mensagem: &str) -> String {
     let mut dentro_da_cerca = false;
     let mut partes: Vec<&str> = Vec::new();
     // Linhas da cerca aberta; se ela não fechar, não era cerca e as linhas voltam.

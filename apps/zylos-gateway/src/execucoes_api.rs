@@ -3862,7 +3862,12 @@ async fn post_executar(
     // F50.11: `/ideia`, `/rascunho`, `/revisar`, `/executar` viram o roteiro do fluxo. Roda
     // antes de qualquer expansão: só o pedido do usuário escolhe o fluxo, nunca o texto que
     // um prompt de servidor ou um comando salvo traz.
-    let tarefa = crate::fluxos::expandir(pedido.tarefa);
+    // Sem barra, o pedido em linguagem natural também é reconhecido: o texto da pessoa fica
+    // como está e a nota (o que foi entendido + roteiro) vai para o fim do prompt de sistema.
+    let (tarefa, entendido) = crate::fluxos::reconhecer(pedido.tarefa);
+    let nota_entendido = entendido
+        .as_ref()
+        .map(|e| crate::fluxos::nota_de_sistema(e, &tarefa));
     // F37.16: `/mcp__servidor__prompt ...` vira o texto do prompt do servidor.
     let tarefa = match crate::mcp_prompts::expandir(&st, &quem, tarefa).await {
         Ok(t) => t,
@@ -3928,7 +3933,10 @@ async fn post_executar(
         anexos,
         quem,
         sistema: None,
-        cliente: Default::default(),
+        cliente: DoCliente {
+            nota_sistema: nota_entendido,
+            ..Default::default()
+        },
         modo: pedido.modo,
         escolha,
         fim: FimPedido {
