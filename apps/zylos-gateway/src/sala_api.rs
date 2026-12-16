@@ -134,6 +134,11 @@ impl SalasApi {
         self.a_todos(sala, &texto(valor));
     }
 
+    /// F49.13: esquece a ata em memória de uma sala cujos arquivos venceram.
+    pub(crate) fn esquecer_ata(&self, sala: &str) {
+        travar(&self.atas).remove(sala);
+    }
+
     /// Manda `msg` a quem está na chamada da sala.
     fn a_todos(&self, sala: &str, msg: &Message) {
         let aprovados: Vec<String> = self
@@ -180,13 +185,14 @@ impl SalasApi {
             }
         }
         self.a_todos(sala, &texto(&json!({ "tipo": "ata_em_andamento" })));
+        let tenant = self.salas().tenant_de(sala);
         let (api, sala, tx) = (self.clone(), sala.to_string(), tx.clone());
         tokio::spawn(async move {
             let gerada = sala_ata::gerar(redator.as_ref(), &falas, &nomes).await;
             travar(&api.gerando_ata).remove(&sala);
             match gerada {
                 Ok((ata, md)) => {
-                    if let Err(e) = sala_ata::salvar(&sala, &ata, &md) {
+                    if let Err(e) = sala_ata::salvar(&sala, tenant.as_deref(), &ata, &md) {
                         tracing::warn!("sala: ata não foi salva: {e}");
                     }
                     let valor = serde_json::to_value(&ata).unwrap_or_default();

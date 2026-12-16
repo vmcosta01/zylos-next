@@ -726,6 +726,11 @@ impl Salas {
         self.salas.get(sala).is_some_and(|s| s.tenant == tenant)
     }
 
+    /// Tenant da sala (para a auditoria do prazo de guarda, F49.13).
+    pub fn tenant_de(&self, sala: &str) -> Option<String> {
+        self.salas.get(sala).map(|s| s.tenant.clone())
+    }
+
     /// F49.9: cria a sala de uma reunião marcada com os convites dela (só os hashes). Se a
     /// sala já existe, só põe os convites que faltam: chamar de novo não zera os usos.
     pub fn restaurar(&mut self, r: &crate::reunioes::ReuniaoMarcada) {

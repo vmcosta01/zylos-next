@@ -92,8 +92,9 @@ pub fn pasta(sala: &str) -> PathBuf {
         .join(sala)
 }
 
-/// Guarda a ata em Markdown e JSON; devolve o caminho do Markdown.
-pub fn salvar(sala: &str, ata: &Ata, md: &str) -> std::io::Result<PathBuf> {
+/// Guarda a ata em Markdown e JSON; devolve o caminho do Markdown. `tenant` vai em
+/// `sala.json`, para a auditoria saber de quem era quando o prazo de guarda apagar (F49.13).
+pub fn salvar(sala: &str, tenant: Option<&str>, ata: &Ata, md: &str) -> std::io::Result<PathBuf> {
     // O id da sala é hexadecimal (gerado pelo servidor); nada de `..` ou barras.
     if sala.is_empty() || !sala.chars().all(|c| c.is_ascii_hexdigit()) {
         return Err(std::io::Error::other("id de sala inválido"));
@@ -105,6 +106,11 @@ pub fn salvar(sala: &str, ata: &Ata, md: &str) -> std::io::Result<PathBuf> {
     std::fs::write(&caminho, md)?;
     let json = serde_json::to_vec_pretty(ata).map_err(std::io::Error::other)?;
     std::fs::write(dir.join(format!("{base}.json")), json)?;
+    if let Some(t) = tenant {
+        let dono = serde_json::to_vec(&serde_json::json!({ "tenant": t }))
+            .map_err(std::io::Error::other)?;
+        std::fs::write(dir.join(crate::sala_guarda::ARQUIVO_DONO), dono)?;
+    }
     Ok(caminho)
 }
 
@@ -155,7 +161,7 @@ mod tests {
             decisoes: vec![],
             tarefas: vec![],
         };
-        assert!(salvar("../x", &ata, "").is_err());
-        assert!(salvar("", &ata, "").is_err());
+        assert!(salvar("../x", None, &ata, "").is_err());
+        assert!(salvar("", None, &ata, "").is_err());
     }
 }

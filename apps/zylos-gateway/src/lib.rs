@@ -111,6 +111,7 @@ pub mod sala_agenda;
 pub mod sala_api;
 pub mod sala_ata;
 pub mod sala_escuta;
+pub mod sala_guarda;
 pub mod sala_sfu;
 pub mod sala_turn;
 pub mod sandboxes_api;
@@ -738,6 +739,8 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
         .com_modelo(modelo_sala.0, modelo_sala.1)
         .com_agenda(sala_agenda::Agendas::do_ambiente(), modelo_sala.2);
     sala_agenda::ligar(salas.clone());
+    // F49.13: atas (e gravações) vencidas saem do disco e a exclusão vai para a auditoria.
+    sala_guarda::ligar(salas.clone());
     let abas_que_faltam = rotas_abas::Faltam::default();
     let relay = relay_api::RelayState::from_env();
     let rotas = Router::new()
