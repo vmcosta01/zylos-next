@@ -766,6 +766,26 @@ impl ExecucoesState {
         self
     }
 
+    /// Execuções terminadas que alguém além do mapa ainda segura (F62.12, detector de
+    /// vazamento dos testes): `(id, quantas referências a mais)`. Uma terminada que sai do
+    /// mapa e continua presa nunca é solta.
+    pub fn presas(&self) -> Vec<(String, usize)> {
+        let mut presas: Vec<(String, usize)> = self
+            .execucoes
+            .iter()
+            .filter(|kv| {
+                kv.value()
+                    .execucao
+                    .lock()
+                    .is_ok_and(|e| e.estado.terminou())
+            })
+            .map(|kv| (kv.key().clone(), Arc::strong_count(kv.value()) - 1))
+            .filter(|(_, a_mais)| *a_mais > 0)
+            .collect();
+        presas.sort();
+        presas
+    }
+
     fn guardar(&self, id: String, e: Arc<Entrada>) {
         self.execucoes.insert(id, e);
         if self.execucoes.len() <= MAX_GUARDADAS {
@@ -816,12 +836,18 @@ impl Precificador for PrecosDoOperador {
 }
 
 /// Copia o estado da execução para o mapa a cada evento (o `GET` lê dali).
-struct Espelho(Arc<Mutex<Option<Arc<Entrada>>>>);
+/// Guarda a execução por `Weak`: a entrada segura o agente, que segura este observador;
+/// com `Arc` o ciclo nunca solta a execução (achado pelo detector da F62.12).
+struct Espelho(Arc<Mutex<Option<std::sync::Weak<Entrada>>>>);
 
 #[async_trait]
 impl Observador for Espelho {
     async fn evento(&self, ev: &EventoAgente, e: &Execucao) {
-        let alvo = self.0.lock().ok().and_then(|g| g.clone());
+        let alvo = self
+            .0
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().and_then(std::sync::Weak::upgrade));
         if let Some(entrada) = alvo {
             // Estado antes dos eventos: quem vê o fim no SSE já acha a execução terminada.
             if let Ok(mut g) = entrada.execucao.lock() {
@@ -1624,7 +1650,7 @@ struct Montado {
     agente: Arc<Agente>,
     /// Nível na cadeia de gatilhos por evento (ver [`Inicio::profundidade_evento`]).
     profundidade_evento: u32,
-    vaga: Arc<Mutex<Option<Arc<Entrada>>>>,
+    vaga: Arc<Mutex<Option<std::sync::Weak<Entrada>>>>,
     pronto: zylos_pensar::BotPronto,
 }
 
@@ -2014,7 +2040,7 @@ async fn montar(
             tracing::warn!(erro = %e, "agente.delegar não registrou; o bot não vai delegar");
         }
     }
-    let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
+    let vaga: Arc<Mutex<Option<std::sync::Weak<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
@@ -2282,7 +2308,7 @@ where
         eventos,
     ));
     if let Ok(mut v) = m.vaga.lock() {
-        *v = Some(entrada.clone());
+        *v = Some(Arc::downgrade(&entrada));
     }
     st.guardar(entrada.id.clone(), entrada.clone());
     let cancelar = entrada.cancelar.clone();
@@ -3276,7 +3302,7 @@ pub async fn restaurar(st: &ExecucoesState) -> usize {
                     g.eventos,
                 ));
                 if let Ok(mut v) = m.vaga.lock() {
-                    *v = Some(entrada.clone());
+                    *v = Some(Arc::downgrade(&entrada));
                 }
                 st.guardar(entrada.id.clone(), entrada.clone());
                 if let Some(r) = religada {

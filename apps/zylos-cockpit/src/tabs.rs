@@ -354,8 +354,9 @@ pub enum Shortcut {
     Atalhos,
 }
 
-/// Interpreta um keydown. `in_editable` = foco em input/textarea/contenteditable
-/// (nesse caso nenhum atalho é disparado, para não roubar a digitação).
+/// Interpreta um keydown só com os atalhos de fábrica (ver [`crate::atalhos`] para os da
+/// pessoa). `in_editable` = foco em input/textarea/contenteditable: aí Ctrl+K e Ctrl+1…9
+/// ficam com a digitação.
 pub fn shortcut_for(
     ctrl_or_meta: bool,
     alt: bool,
@@ -363,36 +364,9 @@ pub fn shortcut_for(
     key: &str,
     in_editable: bool,
 ) -> Option<Shortcut> {
-    if key == "F5" && !ctrl_or_meta && !alt {
-        return Some(Shortcut::Recarregar);
-    }
-    if !ctrl_or_meta || alt {
-        return None;
-    }
-    // Estes valem mesmo com o foco num campo de texto.
-    match (shift, key) {
-        (true, "a" | "A") => return Some(Shortcut::Aprovacoes),
-        (false, "n" | "N") => return Some(Shortcut::NovaConversa),
-        (false, ",") => return Some(Shortcut::Preferencias),
-        (_, "/" | "?") => return Some(Shortcut::Atalhos),
-        _ => {}
-    }
-    if shift || in_editable {
-        return None;
-    }
-    match key {
-        "k" | "K" => Some(Shortcut::OpenPalette),
-        _ => {
-            let mut chars = key.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c @ '1'..='9'), None) => {
-                    let idx = c as usize - '1' as usize;
-                    (idx < Tab::ALL.len()).then_some(Shortcut::SwitchTab(idx))
-                }
-                _ => None,
-            }
-        }
-    }
+    use crate::atalhos::{de_fabrica, pilha, resolver, Tecla};
+    let tecla = Tecla::do_evento(ctrl_or_meta, alt, shift, key);
+    resolver(pilha(in_editable), &tecla, &[], &de_fabrica())
 }
 
 #[cfg(test)]

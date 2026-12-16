@@ -81,6 +81,9 @@ Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 
    [TRACKRECORD](./docs/TRACKRECORD.md) (regra 2).
 5. **Mordida:** a suíte tem de ficar vermelha na asserção certa. Antes de concluir, confira o sha256 do alvo antes e
    depois.
+6. **Guia que roda** (F62.11): bloco de configuração num guia de `docs/` leva a marca na cerca
+   (```` ```toml bot ```` para `bot.toml`, ```` ```toml provedores ```` para `provedores.toml`) e o teste
+   `examples/tests/guias.rs` o passa pelo carregador de verdade.
 
 ## 5. Lacunas abertas (ordem sugerida)
 

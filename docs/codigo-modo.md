@@ -27,7 +27,7 @@ A ideia é a mesma de três referências:
 
 No `bot.toml`:
 
-```toml
+```toml bot
 [codigo_modo]
 modo = "auto"        # "auto" (padrão), "sempre" ou "nunca"
 tempo_s = 30         # tempo do programa, sem contar as ferramentas (1 a 300)
@@ -61,7 +61,7 @@ servidores MCP (`mcp.<servidor>.<ferramenta>` vira `zylos.mcp.<servidor>.<ferram
 O programa pode consultar um modelo barato, por exemplo um da GhostCLI, para resumir,
 classificar ou extrair dados em lote. Os modelos permitidos ficam no `bot.toml`:
 
-```toml
+```toml bot
 [modelos]
 ajudantes = ["ghostcli/zai-org/GLM-5.3-Flash", "ghostcli/deepseek-ai/DeepSeek-V4.1-Flash-1017"]
 ```

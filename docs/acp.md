@@ -183,7 +183,7 @@ args = ["--gateway-url", "http://outra-maquina:3000", "acp", "--bot", "calc"]
 
 Um bot pode pensar por um agente que a pessoa já tem logado na assinatura, sem chave de API. Um provedor com `lingua` de agente faz isso:
 
-```toml
+```toml provedores
 # ~/.zylos/provedores.toml
 [[provedor]]
 nome = "assinatura-claude"

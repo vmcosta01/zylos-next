@@ -34,7 +34,7 @@ Sem `nome_chave`, o pedido vai **sem** `Authorization`. A gambiarra antiga `OLLA
 `http://` só vale para esta máquina. Para um Ollama em `http://192.168.0.10:11434/v1`, a ficha
 precisa dizer `rede_interna = true`:
 
-```toml
+```toml provedores
 [[provedor]]
 nome = "ollama-sala"
 lingua = "openai_chat"

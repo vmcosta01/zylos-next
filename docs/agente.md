@@ -6,7 +6,7 @@ O agente recebe uma tarefa e repete o ciclo pensar → usar ferramenta → obser
 
 Tudo é opcional e cabe no `bot.toml` que já existe:
 
-```toml
+```toml bot
 provedor = "anthropic"
 modelo = "claude-sonnet-5-5"
 
@@ -65,7 +65,7 @@ Sem regra em `[aprovacao]`, decide o efeito da ferramenta: leitura, rede e escri
 
 ### Espaço de trabalho virtual (`[espaco]`)
 
-```toml
+```toml bot
 [espaco]
 modo = "disco"           # "disco" (padrão) ou "sobreposicao"
 ```
@@ -143,7 +143,7 @@ escape da regra.
 **Regras com argumentos.** `sempre`, `nunca` e a lista nova `negar` aceitam argumentos entre
 parênteses, com glob no valor (`*` não atravessa `/`, `**` atravessa, `?` é um caractere):
 
-```toml
+```toml bot
 [aprovacao]
 modo = "manual"
 nunca = ["arquivos.escrever(caminho: docs/**)"]           # docs/ grava sem perguntar
@@ -384,7 +384,7 @@ Login (sucesso e falha), criar e revogar token pessoal, decisões de aprovação
 
 São duas memórias separadas, ligadas na seção `[contexto]` do `bot.toml`:
 
-```toml
+```toml bot
 [contexto]
 observacoes_apos_turnos = 2  # 0 (padrão) desliga
 experiencia = true           # padrão: false
@@ -446,7 +446,7 @@ Você também pode marcar uma ferramenta como paga sem mexer no código. Existem
 
 No arquivo `bot.toml`, use a seção `[aprovacao.custos]`. O valor é em dólares por chamada e vence o custo que a ferramenta declara. Use `0` para deixar grátis uma ferramenta que se declara paga.
 
-```toml
+```toml bot
 [aprovacao.custos]
 "web.buscar" = 0.005
 ```
@@ -622,7 +622,7 @@ a parte da entrada que veio do cache).
 
 Um modelo mais forte que o agente consulta quando trava. Configure no bot:
 
-```toml
+```toml bot
 [modelos]
 conselheiro = "anthropic/claude-opus"   # qualquer alvo de provedor do zylos
 conselheiro_max = 3                     # consultas por execução (padrão 3)
@@ -695,7 +695,7 @@ Quando o agente muda arquivos (`arquivos.escrever`, `arquivos.editar`, `arquivos
 
 Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rodar` roda fora da sandbox e continua pedindo aprovação. Se a pessoa nega (ou uma regra barra) `testes.rodar`, a regra respeita e deixa encerrar.
 
-```toml
+```toml bot
 [encerrar]
 testar = true            # padrão
 exigir_mudanca = false   # true: recusa "terminei" quando nenhum arquivo mudou
@@ -862,7 +862,7 @@ O rastro de cada execução sai em OTLP/HTTP, que o Langfuse, o Phoenix (Arize),
 
 Tarefas longas ficam melhores com um plano e ajuda. Libere no bot:
 
-```toml
+```toml bot
 [ferramentas]
 permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 ```
@@ -880,7 +880,7 @@ permitidas = ["plano.*", "agente.delegar", "web.*", "arquivos.*"]
 
 ### Pesquisa profunda com citações conferidas
 
-```toml
+```toml bot
 [pesquisa]
 min_fontes = 20   # fontes distintas lidas e citadas
 max_rodadas = 2   # quantas vezes o relatório volta ao modelo
@@ -1025,7 +1025,7 @@ recusada com 403. Nesse modo a execução e as filhas usam a mesma pasta. Exempl
 
 ### Regras do repositório, pré-commit e skills de código
 
-```toml
+```toml bot
 [programador]
 regras = true
 pre_commit = ["cargo fmt --check", "cargo clippy -- -D warnings"]
@@ -1060,7 +1060,7 @@ no runner do PC.
 `[[ganchos]]` no `bot.toml` roda uma ação antes ou depois de cada ferramenta e quando o
 modelo diz que terminou, como os hooks do ruflo e do ecc:
 
-```toml
+```toml bot
 [[ganchos]]
 quando = "depois_ferramenta"          # antes_ferramenta | depois_ferramenta | ao_concluir
 ferramentas = ["arquivos.*"]          # só estas (vazio = todas); não vale em ao_concluir
@@ -1102,7 +1102,7 @@ bloquear = true
 Reflexo e acabamento se liberam com `ignorar: [{regra, motivo}]`. A saída traz `passou` e os
 achados com arquivo e linha, então a ferramenta serve de gancho que barra a resposta:
 
-```toml
+```toml bot
 [[ganchos]]
 quando = "ao_concluir"
 executar = "design.conferir"
@@ -1114,7 +1114,7 @@ bloquear = true
 
 A seção `[programador]` do `bot.toml` liga o laço e a revisão:
 
-```toml
+```toml bot
 [programador]
 testar = "testes.rodar"      # ou "testes.rodar_isolado"
 max_rodadas = 3              # padrão 3, no máximo 10
