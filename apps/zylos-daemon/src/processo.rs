@@ -93,6 +93,146 @@ pub fn encerrar_se_zylos(pid: u32, nomes_esperados: &[&str]) -> ResultadoSinal {
     }
 }
 
+/// Assinatura de identidade de um processo: pid + partida do sistema + instante de início + linha.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Assinatura {
+    pub pid: u32,
+    /// Id da partida do sistema (Linux: /proc/sys/kernel/random/boot_id). Vazio quando o SO não dá.
+    pub boot: String,
+    /// Instante de início do processo no relógio do SO (Linux: campo 22 de /proc/<pid>/stat, em
+    /// ticks; Windows: creation time de GetProcessTimes, FILETIME como u64).
+    pub inicio: u64,
+    /// Linha de comando (Linux: /proc/<pid>/cmdline com \0 trocado por espaço, sem espaço no fim).
+    /// Windows: o caminho do executável (QueryFullProcessImageNameW).
+    pub linha: String,
+}
+
+/// Assina o processo: identidade completa para detectar reaproveitamento de PID.
+/// None quando o processo não existe ou não dá para ler.
+pub fn assinar(pid: u32) -> Option<Assinatura> {
+    #[cfg(target_os = "linux")]
+    {
+        assinar_linux(pid)
+    }
+
+    #[cfg(windows)]
+    {
+        assinar_windows(pid)
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Encerra o processo SÓ se a assinatura atual bater com a esperada em TODOS os campos.
+pub fn encerrar_se_mesmo(esperada: &Assinatura) -> ResultadoSinal {
+    if esperada.pid == 0 || esperada.pid == 1 {
+        return ResultadoSinal::Recusado {
+            motivo: format!(
+                "PID {} é reservado pelo sistema e não pode ser sinalizado",
+                esperada.pid
+            ),
+        };
+    }
+    if esperada.pid == std::process::id() {
+        return ResultadoSinal::Recusado {
+            motivo: "Não é permitido enviar sinal de encerramento para o próprio processo"
+                .to_string(),
+        };
+    }
+
+    match assinar(esperada.pid) {
+        None => ResultadoSinal::JaAusente,
+        Some(atual) if atual != *esperada => ResultadoSinal::Recusado {
+            motivo: format!(
+                "o PID {} agora é de outro processo (assinatura mudou); não mexo nele",
+                esperada.pid
+            ),
+        },
+        Some(_) => enviar_sinal_encerramento(esperada.pid),
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn assinar_linux(pid: u32) -> Option<Assinatura> {
+    let boot = std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default();
+
+    let stat = std::fs::read_to_string(format!("/proc/{}/stat", pid)).ok()?;
+    // O campo 2 (comm) vem entre parênteses e pode ter espaços e ')': pegamos o texto depois do
+    // ÚLTIMO ')' e contamos os campos a partir daí (starttime é o 20º campo depois de ')').
+    let depois = stat.rsplit_once(')')?.1;
+    let campos: Vec<&str> = depois.split_whitespace().collect();
+    let inicio: u64 = campos.get(19)?.parse().ok()?;
+
+    let linha = std::fs::read_to_string(format!("/proc/{}/cmdline", pid))
+        .ok()?
+        .replace('\0', " ")
+        .trim_end()
+        .to_string();
+
+    Some(Assinatura {
+        pid,
+        boot,
+        inicio,
+        linha,
+    })
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn assinar_windows(pid: u32) -> Option<Assinatura> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+    use windows_sys::Win32::System::Threading::{
+        GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    // SAFETY: OpenProcess com flag válida e PID numérico é seguro; handle nulo indica falha.
+    let handle: HANDLE = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+
+    let zero = || FILETIME {
+        dwLowDateTime: 0,
+        dwHighDateTime: 0,
+    };
+    let (mut criacao, mut saida, mut kernel, mut usuario) = (zero(), zero(), zero(), zero());
+    // SAFETY: Handle válido; a função só preenche os quatro FILETIMEs de saída.
+    let ok =
+        unsafe { GetProcessTimes(handle, &mut criacao, &mut saida, &mut kernel, &mut usuario) };
+
+    let mut linha = String::new();
+    if ok != 0 {
+        let mut buf: [u16; 1024] = [0; 1024];
+        let mut size: u32 = buf.len() as u32;
+        // SAFETY: Buffer de 1024 WCHARs; size recebe o comprimento escrito.
+        let ok_nome = unsafe { QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut size) };
+        if ok_nome != 0 {
+            linha = String::from_utf16_lossy(&buf[..size as usize]);
+        }
+    }
+
+    // SAFETY: Sempre fechar o handle após uso.
+    unsafe { CloseHandle(handle) };
+
+    if ok == 0 {
+        return None;
+    }
+    let inicio = ((criacao.dwHighDateTime as u64) << 32) | criacao.dwLowDateTime as u64;
+    Some(Assinatura {
+        pid,
+        boot: String::new(),
+        inicio,
+        linha,
+    })
+}
+
 // ---------------------------------------------------------------------------
 // Implementações específicas por plataforma
 // ---------------------------------------------------------------------------
@@ -345,6 +485,72 @@ mod tests {
     use std::process::Command;
     #[cfg(unix)]
     use std::time::{Duration, Instant};
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn assina_o_proprio_processo() {
+        let s = assinar(std::process::id()).expect("assinar o próprio processo");
+        assert!(!s.boot.is_empty(), "boot_id deve existir no Linux");
+        assert!(s.inicio > 0, "starttime deve ser positivo");
+        assert!(!s.linha.is_empty(), "cmdline não deve ser vazia");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn pid_reaproveitado_nao_e_morto_e_o_certo_e() {
+        // Mata o filho mesmo se um assert falhar no meio (não deixa `sleep` órfão no CI).
+        struct Filho(std::process::Child);
+        impl Drop for Filho {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut filho = Filho(
+            Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep"),
+        );
+        let pid = filho.0.id();
+        let mut sig = None;
+        for _ in 0..100 {
+            if let Some(s) = assinar(pid).filter(|s| s.linha.contains("sleep")) {
+                sig = Some(s);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let sig = sig.expect("assinatura do filho");
+
+        // Mesmo PID, outro processo (início diferente): recusa e o filho continua vivo.
+        let mut falsa = sig.clone();
+        falsa.inicio += 1;
+        let r = encerrar_se_mesmo(&falsa);
+        assert!(matches!(r, ResultadoSinal::Recusado { .. }), "{r:?}");
+        assert!(
+            filho.0.try_wait().unwrap().is_none(),
+            "filho deveria continuar vivo"
+        );
+
+        assert_eq!(encerrar_se_mesmo(&sig), ResultadoSinal::Encerrado);
+        let inicio = Instant::now();
+        while filho.0.try_wait().unwrap().is_none() {
+            assert!(inicio.elapsed() < Duration::from_secs(5), "filho não saiu");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn pid_inexistente_na_assinatura_da_ja_ausente() {
+        let s = Assinatura {
+            pid: 999_999_999,
+            boot: String::new(),
+            inicio: 1,
+            linha: String::new(),
+        };
+        assert_eq!(encerrar_se_mesmo(&s), ResultadoSinal::JaAusente);
+    }
 
     #[test]
     fn pid_inexistente_retorna_ausente() {
