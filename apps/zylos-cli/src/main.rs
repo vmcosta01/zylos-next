@@ -23,6 +23,7 @@ mod autoinicio;
 mod avaliar;
 mod canais;
 mod contexto;
+mod documentos;
 mod doutor;
 mod evidencias;
 mod evolucao;
@@ -271,6 +272,8 @@ enum Commands {
     },
     /// Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
     Portao(portao::ArgsPortao),
+    /// Documentos em markdown: links e entradas de contrato quebrados (sem gateway)
+    Documentos(documentos::ArgsDocumentos),
     /// Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
     Ganchos(ganchos::ArgsGanchos),
     /// Execuções do agente: descrever ou listar direto do banco local (sem gateway)
@@ -405,6 +408,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
+            | Commands::Documentos(_)
             | Commands::Servico { .. }
             | Commands::Crawl(_)
             | Commands::Mobile(_)
@@ -503,6 +507,7 @@ async fn principal() -> Result<()> {
         Commands::Servico { action } => servico::rodar(&action)?,
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
+        Commands::Documentos(a) => documentos::rodar(a, cli.format == "json")?,
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,

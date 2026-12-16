@@ -33,6 +33,7 @@ Commands:
   problema    Relatório de problema pronto para colar numa issue, sem caminho, usuário, chave nem dado pessoal (nada é enviado: só mostra)
   acp         Agente ACP (Agent Client Protocol) por stdio: um bot do zylos dentro do Zed, JetBrains, Neovim ou Emacs. Configure o editor para abrir `zylos-cli acp --bot <nome>`
   portao      Portão de regressão: repete os casos gravados (sem chave, sem rede, sem custo)
+  documentos  Documentos em markdown: links e entradas de contrato quebrados (sem gateway)
   ganchos     Ganchos: regras que rodam antes e depois das ações do agente (listar, aprovar, remover)
   execucao    Execuções do agente: descrever ou listar direto do banco local (sem gateway)
   mods        Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
