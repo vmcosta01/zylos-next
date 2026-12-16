@@ -30,6 +30,14 @@ enum AcaoDocumentos {
     },
     /// A impressão de um termo, para pôr numa lista pública sem o termo em claro
     Impressao { termo: String },
+    /// Gera o _index.md de cada pasta com notas (F45.9); --conferir só aponta os desatualizados
+    Indice {
+        /// A pasta (padrão: a atual)
+        pasta: Option<PathBuf>,
+        /// Não grava: sai com erro se algum índice está desatualizado (para o CI)
+        #[arg(long)]
+        conferir: bool,
+    },
 }
 
 pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
@@ -42,38 +50,35 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
             println!("{}", proibidos::impressao(&termo));
             Ok(())
         }
+        AcaoDocumentos::Indice { pasta, conferir } => indice(&pasta_ou_atual(pasta), conferir),
     }
 }
 
-fn links(pasta: PathBuf, json_saida: bool) -> Result<()> {
-    let relatorio = links::conferir(&pasta);
-    if json_saida {
-        let quebrados: Vec<_> = relatorio
-            .quebrados
-            .iter()
-            .map(|q| json!({"arquivo": q.arquivo, "destino": q.destino}))
-            .collect();
-        let saida = json!({
-            "quebrados": quebrados,
-            "stubs": relatorio.stubs,
-            "arquivos": relatorio.arquivos,
-        });
-        println!("{saida}");
-    } else {
-        for q in &relatorio.quebrados {
-            eprintln!("{} -> {}", q.arquivo, q.destino);
-        }
-        println!("{} notas em rascunho (status: stub)", relatorio.stubs.len());
+fn pasta_ou_atual(pasta: Option<PathBuf>) -> PathBuf {
+    pasta.unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn indice(pasta: &Path, so_conferir: bool) -> Result<()> {
+    if !so_conferir {
+        let gravados = zylos_documentos::indice_pasta::aplicar(pasta)
+            .with_context(|| format!("gravar os índices em {}", pasta.display()))?;
+        println!("{gravados} índice(s) gravado(s)");
+        return Ok(());
     }
-    if !relatorio.quebrados.is_empty() {
+    let velhos = zylos_documentos::indice_pasta::conferir(pasta);
+    for v in &velhos {
+        eprintln!("desatualizado: {}", v.display());
+    }
+    if !velhos.is_empty() {
         bail!(
-            "{} link(s) ou entrada(s) quebrado(s) em {} arquivo(s)",
-            relatorio.quebrados.len(),
-            relatorio.arquivos
+            "{} índice(s) desatualizado(s): rode zylos-cli documentos indice",
+            velhos.len()
         );
     }
+    println!("índices em dia");
     Ok(())
 }
+
 
 /// Os arquivos a conferir: o próprio arquivo, ou os .md/.txt/.rs dentro da pasta.
 fn arquivos_de(alvo: &Path, saida: &mut Vec<PathBuf>) -> Result<()> {
