@@ -78,8 +78,15 @@ fn comunitaria_so_lista_e_cache_e_conferido() {
     fs::remove_file(casa.join("oficial.json")).expect("apaga");
     let (ok, saida) = zylos(casa, &["catalogo"]);
     assert!(ok && saida.contains("cópia guardada"), "{saida}");
-    fs::write(casa.join("mods-cache/oficial.json"), "{\"versao\":1,\"mods\":[]}").expect("mexe");
+    fs::write(
+        casa.join("mods-cache/oficial.json"),
+        "{\"versao\":1,\"mods\":[]}",
+    )
+    .expect("mexe");
     let (_, saida) = zylos(casa, &["catalogo"]);
-    assert!(saida.contains("aviso: fonte oficial (cópia guardada)"), "{saida}");
+    assert!(
+        saida.contains("aviso: fonte oficial (cópia guardada)"),
+        "{saida}"
+    );
     assert!(!saida.contains("Fonte oficial"), "{saida}");
 }
