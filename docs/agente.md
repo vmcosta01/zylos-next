@@ -492,6 +492,10 @@ derivada da dos links de aprovação, e o registro fica em `visitantes.json` na 
 (a revogação vale depois de reiniciar). A tarefa e a resposta aparecem como estão: crie o
 link só quando puder mostrá-las. Com `ZYLOS_URL_PUBLICA`, o link sai completo.
 
+No cockpit, o detalhe da execução (aba Activity, linha do tempo) tem a seção **Link de
+visitante**: **Criar link** (24 h) mostra o link para copiar, e cada link valendo aparece com a
+hora em que vence e o botão **Revogar**.
+
 ### Formulários, tabelas e gráficos no chat
 
 Com `campos`, `humano.perguntar` vira um formulário no cockpit (tipos `texto`, `longo`,

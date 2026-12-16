@@ -28,11 +28,16 @@ fn panel_for(key: &str) -> AnyView {
         let id = id.to_string();
         return view! { <zylos_cockpit::components::quadros::Quadros execucao_id=id /> }.into_any();
     }
-    // 44.7: economia por ferramenta da execução, montada pela linha do tempo.
+    // 44.7: economia por ferramenta da execução, montada pela linha do tempo. F61.14: o link
+    // de visitante vem junto, para não somar nada ao módulo principal.
     if let Some(id) = key.strip_prefix("economia:") {
         let id = id.to_string();
-        return view! { <zylos_cockpit::components::economia::Economia execucao_id=id /> }
-            .into_any();
+        let vid = id.clone();
+        return view! {
+            <zylos_cockpit::components::economia::Economia execucao_id=id />
+            <zylos_cockpit::components::visitante::Visitante execucao_id=vid />
+        }
+        .into_any();
     }
     match key {
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.
