@@ -34,7 +34,14 @@ fn main() {
     {
         // No desktop, espera o gateway embutido subir (ou mostra a tela de erro de partida).
         // A janela de pergunta rápida (F19.B6) é a mesma página com `?rapida`.
-        if components::pergunta_rapida::na_rapida() {
+        // F49.4: o link da sala abre só a página da sala, sem o cockpit nem login.
+        let caminho = web_sys::window()
+            .and_then(|w| w.location().pathname().ok())
+            .unwrap_or_default();
+        if components::sala::na_sala(&caminho).is_some() {
+            nativo::tirar_splash();
+            mount_to_body(components::sala::PaginaSala);
+        } else if components::pergunta_rapida::na_rapida() {
             mount_to_body(|| {
                 view! {
                     <nativo::PartidaDesktop>
