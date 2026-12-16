@@ -18893,6 +18893,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "zylos-sala-cripto"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm 0.10.3",
+ "hkdf 0.12.4",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "zylos-sandbox"
 version = "1.0.0"
 dependencies = [
