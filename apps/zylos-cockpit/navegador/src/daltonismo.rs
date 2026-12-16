@@ -3,7 +3,7 @@
 //! As matrizes são as de Machado, Oliveira e Fernandes (2009) com severidade 1,0, aplicadas
 //! em RGB linear. Cada captura de aba ganha três versões em `daltonismo/` (protanopia,
 //! deuteranopia, tritanopia), em meia escala, para olhar sem abrir o cockpit. O teste
-//! [`tests::cores_de_estado_se_distinguem_com_daltonismo`] lê `styles/design-tokens.css` e
+//! `cores_de_estado_se_distinguem_com_daltonismo` lê `styles/design-tokens.css` e
 //! exige que `--ok` e `--err` continuem distintos nas três simulações, no tema claro e no escuro.
 
 use anyhow::{Context, Result};
