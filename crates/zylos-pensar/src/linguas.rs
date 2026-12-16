@@ -259,11 +259,12 @@ pub async fn perguntar(
         .map_err(|e| erro_de_rede(e, &p))?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    let cab_resp = resp.headers().clone();
     let texto = resp.text().await.map_err(|e| erro_de_rede(e, &p))?;
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
-            trecho: cortar(&sem_chave(&texto, p.chave)),
+            trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
         });
     }
@@ -291,7 +292,7 @@ pub(crate) fn erro_de_rede_com(
     } else {
         // `without_url`: o texto não leva o endereço; `sem_chave` por garantia.
         ErroProvedor::Rede {
-            motivo: sem_chave(&e.without_url().to_string(), chave),
+            motivo: crate::falhas::trecho_seguro(&e.without_url().to_string(), chave),
         }
     }
 }
@@ -354,6 +355,7 @@ pub async fn listar_modelos(
         .map_err(|e| erro_de_rede_com(e, chave, tempo_limite))?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    let cab_resp = resp.headers().clone();
     let texto = resp
         .text()
         .await
@@ -361,7 +363,7 @@ pub async fn listar_modelos(
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
-            trecho: cortar(&sem_chave(&texto, chave)),
+            trecho: crate::falhas::trecho_com_pedido(&texto, chave, &cab_resp),
             espera_s,
         });
     }

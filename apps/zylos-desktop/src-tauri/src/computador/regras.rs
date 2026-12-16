@@ -23,6 +23,10 @@ pub struct ControleComputador {
     pub apps_por_bot: BTreeMap<String, Vec<String>>,
     /// Pedaços de título que bloqueiam a janela (sem diferença de maiúsculas e acentos).
     pub titulos_bloqueados: Vec<String>,
+    /// Minutos que uma execução pode controlar o computador desde a primeira ação (F46.2);
+    /// depois disso só uma execução nova, que a pessoa começa ou aprova, volta a controlar.
+    /// 0 = sem prazo.
+    pub prazo_min: u32,
 }
 
 /// Bloqueados de fábrica: senhas e bancos mais comuns no Brasil e fora.
@@ -74,6 +78,7 @@ impl Default for ControleComputador {
             ligado: false,
             apps_por_bot: BTreeMap::new(),
             titulos_bloqueados: BLOQUEADOS_PADRAO.iter().map(|s| s.to_string()).collect(),
+            prazo_min: 30,
         }
     }
 }
@@ -426,5 +431,12 @@ mod tests {
         assert!(r.titulos_bloqueados.iter().any(|t| t == "senha"));
         let lido: ControleComputador = serde_json::from_str("{}").unwrap();
         assert_eq!(lido, r);
+    }
+
+    #[test]
+    fn prazo_min_padrao_e_trinta() {
+        assert_eq!(ControleComputador::default().prazo_min, 30);
+        let lido: ControleComputador = serde_json::from_str("{}").unwrap();
+        assert_eq!(lido.prazo_min, 30);
     }
 }
