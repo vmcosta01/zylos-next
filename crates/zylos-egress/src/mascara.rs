@@ -9,6 +9,9 @@
 //! A tabela marca → valor vive só na memória do processo e nunca é serializada.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use serde_json::Value;
 
@@ -24,6 +27,17 @@ pub const TIPOS_PADRAO: [Tipo; 6] = [
     Tipo::Cartao,
     Tipo::Iban,
 ];
+
+/// 63.9: pedaço de CPF ou CNPJ no fim do texto, do jeito que sobra quando alguém corta o
+/// texto antes de mascarar (`529.982.2…`). O dígito verificador não dá para conferir, então
+/// a forma tem de ser bem de documento: três grupos com ponto, barra do CNPJ, ou 9-10 e 12-13
+/// dígitos seguidos. Uma reticência de corte depois do pedaço é aceita.
+static PEDACO_NO_FIM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?:^|[^\d.\-/])((?:\d{3}\.\d{3}\.\d{1,3}(?:-\d{0,2})?)|(?:\d{2}\.\d{3}\.\d{3}/\d{0,4}(?:-\d{0,2})?)|\d{12,13}|\d{9,10})(?:…|\.\.\.)?$",
+    )
+    .unwrap()
+});
 
 /// Uma máscara por execução.
 #[derive(Debug, Default)]
@@ -86,6 +100,20 @@ impl Mascara {
             .into_iter()
             .filter(|(t, _, _)| self.tipos.contains(t))
             .collect();
+        // 63.9: o texto pode ter sido cortado antes de chegar aqui, partindo um documento.
+        if let Some(m) = PEDACO_NO_FIM.captures(texto).and_then(|c| c.get(1)) {
+            let tipo = if m.as_str().contains('/') || m.as_str().len() >= 12 {
+                Tipo::Cnpj
+            } else {
+                Tipo::Cpf
+            };
+            let coberto = trechos
+                .iter()
+                .any(|(_, i, f)| *i < m.end() && m.start() < *f);
+            if self.tipos.contains(&tipo) && !coberto {
+                trechos.push((tipo, m.start(), m.end()));
+            }
+        }
         if trechos.is_empty() {
             return texto.to_string();
         }
@@ -199,5 +227,36 @@ mod testes {
             m.desmascarar("[[CPF_9]] e [[ aberto"),
             "[[CPF_9]] e [[ aberto"
         );
+    }
+
+    /// 63.9: texto cortado no meio de um CPF não deixa o pedaço sair; a volta é byte a byte.
+    #[test]
+    fn pedaco_de_documento_no_fim_do_texto_cortado_e_mascarado() {
+        let mut m = Mascara::nova(Segredos::novo());
+        for cortado in [
+            "cliente 529.982.24",
+            "cliente 529.982.247-2…",
+            "cnpj 11.222.333/00",
+            "cpf 5299822472",
+            "id 1122233300018",
+        ] {
+            let saida = m.mascarar(cortado);
+            assert!(saida.contains("[["), "{cortado} -> {saida}");
+            assert!(!saida.contains("982") && !saida.contains("222"), "{saida}");
+            assert_eq!(m.desmascarar(&saida), cortado, "volta byte a byte");
+        }
+        // Número comum no fim e no meio fica como está.
+        for normal in ["custa R$ 1.500", "ano 2026", "529.982.24 no meio do texto"] {
+            assert_eq!(m.mascarar(normal), normal);
+        }
+    }
+
+    #[test]
+    fn volta_byte_a_byte_com_acentos_e_documentos() {
+        let mut m = Mascara::nova(Segredos::novo());
+        let t = "Ação: CPF 529.982.247-25, ção — CNPJ 11.222.333/0001-81 ✓ fim";
+        let s = m.mascarar(t);
+        assert!(!s.contains("529.982") && !s.contains("11.222"), "{s}");
+        assert_eq!(m.desmascarar(&s).as_bytes(), t.as_bytes());
     }
 }
