@@ -109,10 +109,10 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F56 Ideias da rodada de 40 repositórios | 17 | 14 | 3 | 0 | 🟡 | #265 (plano), #266, #269, #274, #285, #290 |
 | F57 context-mode por completo (config de outros programas, doutor que cura, medir economia) | 16 | 8 | 6 | 2 | 🟡 | #272 (plano), #278, #293 |
 | F58 Confiança verificável (ideias do anneal do Google) | 15 | 4 | 11 | 0 | 🟡 | #277 (plano), #279, #284, #287, #292 |
-| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
+| F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | 🔵 | #298 (plano), #380 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **760** | **301** | **213** | **241** | | |
+| **Total** | **760** | **301** | **215** | **239** | | |
 
 ---
 
@@ -1279,8 +1279,8 @@ Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 | 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | ⬜ | — | — | — |
 | 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | ⬜ | — | — | — |
 | 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | ⬜ | — | — | — |
-| 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | ⬜ | — | — | — |
-| 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | ⬜ | — | — | — |
+| 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | 🟡 | #380 | `crates/zylos-mods/src/gerente.rs` (`Gerente::fixar`, teste `mod_recarregado_no_meio_nao_muda_a_execucao`); aceite: ver no cockpit o aviso ao atualizar um mod com execução rodando | — |
+| 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | 🟡 | #380 | `crates/zylos-egress/src/sistema.rs` (teste `npm_vira_npm_cmd_so_no_windows`); aceite: levar aspas do shell e nome do serviço para o `Sistema` | — |
 | 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ⬜ | — | — | — |
 | 59.10 | Trava de tela no PC: testes que abrem janela (desktop E2E, capturas, celular) pe… | ⬜ | — | — | — |
 | 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | ⬜ | — | — | — |
