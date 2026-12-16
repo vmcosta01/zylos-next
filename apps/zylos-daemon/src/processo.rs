@@ -99,10 +99,10 @@ pub struct Assinatura {
     pub pid: u32,
     /// Id da partida do sistema (Linux: /proc/sys/kernel/random/boot_id). Vazio quando o SO não dá.
     pub boot: String,
-    /// Instante de início do processo no relógio do SO (Linux: campo 22 de /proc/<pid>/stat, em
+    /// Instante de início do processo no relógio do SO (Linux: campo 22 de `/proc/<pid>/stat`, em
     /// ticks; Windows: creation time de GetProcessTimes, FILETIME como u64).
     pub inicio: u64,
-    /// Linha de comando (Linux: /proc/<pid>/cmdline com \0 trocado por espaço, sem espaço no fim).
+    /// Linha de comando (Linux: `/proc/<pid>/cmdline` com \0 trocado por espaço, sem espaço no fim).
     /// Windows: o caminho do executável (QueryFullProcessImageNameW).
     pub linha: String,
 }

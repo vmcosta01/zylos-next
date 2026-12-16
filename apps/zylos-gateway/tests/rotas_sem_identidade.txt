@@ -70,3 +70,4 @@ zylos-modelo-falso/lib::rota_is_sleeping  # F39 E: servidor de modelo falso só 
 zylos-modelo-falso/lib::rota_models  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
 zylos-modelo-falso/lib::rota_sleep  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
 zylos-modelo-falso/lib::rota_wake_up  # F39 E: servidor de modelo falso só para testes (imita a API OpenAI e o dormir/acordar do llama-server); não faz parte do gateway
+sala_api::sinal  # F49.4: WebSocket público da sala; quem entra se identifica pelo convite (256 bits, uso limitado) na primeira mensagem, e só o dono aprova
