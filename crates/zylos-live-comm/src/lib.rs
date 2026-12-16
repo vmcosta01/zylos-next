@@ -40,6 +40,8 @@ pub mod rate_limit;
 pub mod routes;
 /// F49.3: convites fortes e DTLS-SRTP obrigatório da sala de reunião.
 pub mod sala;
+/// F49.4: sala de espera e sinalização da sala de reunião.
+pub mod salas;
 /// Módulo security.
 pub mod security;
 /// Módulo sentinel.
