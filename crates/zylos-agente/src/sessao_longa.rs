@@ -87,12 +87,7 @@ impl IdentidadeHost {
     /// SHA-256 em hex da identidade inteira: cada campo entra prefixado pelo próprio
     /// tamanho, para dois campos diferentes nunca virarem a mesma sequência.
     pub fn digest(&self) -> String {
-        let mut h = Sha256::new();
-        for campo in [&self.bundle, &self.politica, &self.endpoint] {
-            h.update((campo.len() as u64).to_be_bytes());
-            h.update(campo.as_bytes());
-        }
-        format!("{:x}", h.finalize())
+        digest_partes(&[&self.bundle, &self.politica, &self.endpoint])
     }
 }
 
@@ -295,12 +290,14 @@ fn exigir_trava(raiz: &Path, sessao: &str) -> Result<Trava, String> {
     }
 }
 
-/// Digest SHA-256 em hex de um campo, com o tamanho na frente para dois campos
-/// diferentes nunca virarem a mesma sequência.
-fn digest_campo(texto: &str) -> String {
+/// SHA-256 em hex das partes, cada uma com o tamanho na frente para duas sequências
+/// diferentes de partes nunca virarem os mesmos bytes.
+fn digest_partes(partes: &[&str]) -> String {
     let mut h = Sha256::new();
-    h.update((texto.len() as u64).to_be_bytes());
-    h.update(texto.as_bytes());
+    for p in partes {
+        h.update((p.len() as u64).to_be_bytes());
+        h.update(p.as_bytes());
+    }
     format!("{:x}", h.finalize())
 }
 
@@ -315,9 +312,9 @@ struct DigestsHost {
 
 fn digests_de(host: &IdentidadeHost) -> DigestsHost {
     DigestsHost {
-        bundle: digest_campo(&host.bundle),
-        politica: digest_campo(&host.politica),
-        endpoint: digest_campo(&host.endpoint),
+        bundle: digest_partes(&[&host.bundle]),
+        politica: digest_partes(&[&host.politica]),
+        endpoint: digest_partes(&[&host.endpoint]),
         total: host.digest(),
     }
 }
@@ -326,8 +323,10 @@ fn gravar_host(caminho: &Path, d: &DigestsHost) -> Result<(), ErroIdentidadeHost
     let t = serde_json::to_string_pretty(d)
         .map_err(|e| ErroIdentidadeHost::Arquivo(e.to_string()))?
         + "\n";
-    std::fs::write(caminho, t).map_err(|e| ErroIdentidadeHost::Arquivo(e.to_string()))?;
-    Ok(())
+    // Temporário + rename: uma queda no meio não deixa um host.json pela metade.
+    let tmp = caminho.with_extension("json.tmp");
+    std::fs::write(&tmp, t).map_err(|e| ErroIdentidadeHost::Arquivo(e.to_string()))?;
+    std::fs::rename(&tmp, caminho).map_err(|e| ErroIdentidadeHost::Arquivo(e.to_string()))
 }
 
 /// Confere a identidade do host contra `.zylos/sessao/host.json`. Na primeira vez grava
@@ -341,23 +340,35 @@ fn conferir_host(
 ) -> Result<Vec<&'static str>, ErroIdentidadeHost> {
     let novos = digests_de(host);
     let caminho = pasta(raiz).join(HOST);
-    let antigos = std::fs::read_to_string(&caminho)
-        .ok()
-        .and_then(|t| serde_json::from_str::<DigestsHost>(&t).ok());
-    let Some(antigos) = antigos else {
-        gravar_host(&caminho, &novos)?;
-        return Ok(Vec::new());
+    let antigos = match std::fs::read_to_string(&caminho) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            gravar_host(&caminho, &novos)?;
+            return Ok(Vec::new());
+        }
+        Err(e) => return Err(ErroIdentidadeHost::Arquivo(e.to_string())),
+        // Ilegível não vira "primeira vez": aceitaria qualquer host em silêncio.
+        Ok(t) => match serde_json::from_str::<DigestsHost>(&t) {
+            Ok(d) => Some(d),
+            Err(_) if aceitar_novo => None,
+            Err(e) => {
+                return Err(ErroIdentidadeHost::Arquivo(format!(
+                    "ilegível ({e}); confira o arquivo ou repita com aceitar_host_novo: true"
+                )))
+            }
+        },
     };
-    let mut campos = Vec::new();
-    if antigos.bundle != novos.bundle {
-        campos.push("bundle");
-    }
-    if antigos.politica != novos.politica {
-        campos.push("politica");
-    }
-    if antigos.endpoint != novos.endpoint {
-        campos.push("endpoint");
-    }
+    let campos: Vec<&'static str> = match &antigos {
+        None => vec!["bundle", "politica", "endpoint"],
+        Some(a) => [
+            ("bundle", &a.bundle, &novos.bundle),
+            ("politica", &a.politica, &novos.politica),
+            ("endpoint", &a.endpoint, &novos.endpoint),
+        ]
+        .into_iter()
+        .filter(|(_, x, y)| x != y)
+        .map(|(nome, _, _)| nome)
+        .collect(),
+    };
     if campos.is_empty() {
         return Ok(Vec::new());
     }
@@ -877,6 +888,12 @@ mod testes {
         let antes = host_json(raiz);
         assert!(iniciar_sessao_com_host(raiz, "s9", &host("pol-c"), true).is_err());
         assert_eq!(host_json(raiz), antes);
+        // host.json ilegível: recusa; com aceitar_host_novo, regrava.
+        std::fs::write(raiz.join(PASTA).join(HOST), "{quebrado").unwrap();
+        let e = iniciar_sessao_com_host(raiz, "s1", &host("pol-b"), false).unwrap_err();
+        assert!(e.contains("ilegível"), "{e}");
+        iniciar_sessao_com_host(raiz, "s1", &host("pol-b"), true).unwrap();
+        iniciar_sessao_com_host(raiz, "s1", &host("pol-b"), false).unwrap();
         // O host.json vai para o histórico (é o que outra máquina confere).
         let ignora = std::fs::read_to_string(raiz.join(PASTA).join(".gitignore")).unwrap();
         assert!(!ignora.contains(HOST), "{ignora}");
