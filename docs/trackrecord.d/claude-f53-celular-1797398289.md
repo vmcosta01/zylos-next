@@ -10,3 +10,16 @@
 - 🟡 53.13 — `mobile.tocar` recusa o terceiro toque no mesmo alvo, no mesmo aparelho, entre os 6 últimos, quando os dois anteriores não mudaram a tela. Teste `terceiro_toque_inutil_no_mesmo_alvo_e_recusado`.
 - 🟡 53.5 — Modo cuidadoso: ao concluir, se houve ação no celular, o zylos lê a tela e o verificador confere se ela mostra o pedido feito. Não usa shell nem oráculo da tarefa. Na primeira recusa, o agente recebe o motivo; na segunda, a execução falha com "sem evidência". Testes `conclusao_sem_prova_na_tela_e_recusada_e_depois_falha` e `conclusao_com_prova_na_tela_encerra`.
 - Pendente: medir de novo as 10 tarefas da D4 no emulador do PC. Fica para quando o PC puder compilar e rodar o emulador, sem placa de vídeo e com no máximo 2 processos de compilação.
+- Auditoria isolada da D4 (#217), feita em 2026-12-16 pelo DeepSeek-V4.1-Flash, que não tinha lido este código: o diff inteiro em 14 pedaços, cada um numa conversa nova. Os modelos fortes estavam com 502.
+  - Achados conferidos no código e corrigidos neste PR:
+    - a retomada da rodada refaz as execuções com `provedor_falhou`;
+    - a leitura do parcial só trata o arquivo ausente como vazio;
+    - as checagens "0" das tarefas 03 e 08 viraram `igual`;
+    - a tarefa 10 para se o `_id` do contato vier vazio;
+    - `contendo` apara o esperado;
+    - o OCR com filtro sem casamento diz quantos textos leu.
+  - Descartados depois de conferidos:
+    - o OCR "morto" em `localizar_alvo` (a captura é lida logo depois);
+    - `restaurar_aparelho` por execução (ele vale para a rodada);
+    - o `[[example]]` e a feature `ocr` (o build e os testes passam);
+    - as dependências em `[dependencies]` no crate de exemplos.

@@ -1930,8 +1930,13 @@ fn tela_por_ocr(
             t
         })
         .collect();
-    let corpo = if lidas.is_empty() {
+    let corpo = if lidas.is_empty() && linhas.is_empty() {
         "(nenhum texto lido)".to_string()
+    } else if lidas.is_empty() {
+        format!(
+            "(nenhum texto lido casa com o filtro; {} textos lidos)",
+            linhas.len()
+        )
     } else {
         lidas.join("\n")
     };
@@ -2526,14 +2531,20 @@ mod tests {
             ([48, 760, 400, 810], "Build number"),
             ([600, 1200, 700, 1250], "longe"),
         ];
-        assert_eq!(valor_junto(rotulo, outros.iter().map(|(c, t)| (*c, *t))), Some("14"));
+        assert_eq!(
+            valor_junto(rotulo, outros.iter().map(|(c, t)| (*c, *t))),
+            Some("14")
+        );
         let ao_lado = [([800, 610, 1000, 640], "Ligado")];
         assert_eq!(
             valor_junto(rotulo, ao_lado.iter().map(|(c, t)| (*c, *t))),
             Some("Ligado")
         );
         let nada = [([600, 1200, 700, 1250], "longe")];
-        assert_eq!(valor_junto(rotulo, nada.iter().map(|(c, t)| (*c, *t))), None);
+        assert_eq!(
+            valor_junto(rotulo, nada.iter().map(|(c, t)| (*c, *t))),
+            None
+        );
         // Pela captura: a versão sai junto do rótulo, sem o modelo ler a imagem.
         let linha = |t: &str, c: [i32; 4]| localizar::LinhaLida {
             texto: t.into(),
@@ -2545,7 +2556,10 @@ mod tests {
             linha("14", [48, 655, 200, 700]),
         ];
         let t = tela_por_ocr(&falha("x"), &lidas, Some("android version"));
-        assert!(t.contains("\"Android version\" em (274, 625) → valor: \"14\""), "{t}");
+        assert!(
+            t.contains("\"Android version\" em (274, 625) → valor: \"14\""),
+            "{t}"
+        );
     }
 
     #[tokio::test]
