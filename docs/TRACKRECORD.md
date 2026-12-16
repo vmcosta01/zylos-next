@@ -113,7 +113,8 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 0 | 0 | 16 | ⬜ | #308 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **776** | **301** | **216** | **254** | | |
+| F67 Controle do computador seguro e rápido (ideias do DeskDive) | 12 | 0 | 0 | 12 | ⬜ | (plano) |
+| **Total** | **788** | **301** | **216** | **266** | | |
 
 ---
 
@@ -1329,6 +1330,27 @@ Aprovada pelo Victor em 2026-12-15 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expi… | ⬜ | — | — | — |
 | 61.15 | Acordar o PC pela rede (Wake-on-LAN) pelo celular, via outro aparelho ligado na… | ⬜ | — | — | — |
 | 61.16 | Servidor MCP que sobe mesmo sem um recurso e responde "indisponível, faça X" em… | ⬜ | — | — | — |
+
+---
+
+### F67 — Controle do computador seguro e rápido (ideias do DeskDive)
+
+Aprovada pelo Victor em 2026-12-16 (12 itens). Plano: `docs/PLANO-100.md`, seção F67. Análise: `docs/reverse-engineering/deskdive-2026-12-16.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 67.1 | O humano retoma na hora. Ganchos de baixo nível do Windows olham o mouse e o tec… | ⬜ | — | — | — |
+| 67.2 | Nada fica apertado ao parar. O controle anota teclas e botões pressionados e, ao… | ⬜ | — | — | — |
+| 67.3 | A barra do zylos fica fora do print. A barra de controle usa `WDA_EXCLUDEFROMCAP… | ⬜ | — | — | — |
+| 67.4 | Ação aprovada só roda se a tela ainda for a mesma. Na hora de executar uma ação… | ⬜ | — | — | — |
+| 67.5 | Trava de repetição. Quatro cliques ou teclas idênticos seguidos no mesmo ponto s… | ⬜ | — | — | — |
+| 67.6 | Vários monitores e coordenadas de 0 a 1. `maquina.rs` deixa de usar só a tela pr… | ⬜ | — | — | — |
+| 67.7 | Rastro sem o texto digitado. O rastro do controle guarda só os campos declarados… | ⬜ | — | — | — |
+| 67.8 | Cada ação tem número de rodada. Pedido de ação leva execução, rodada e id do pri… | ⬜ | — | — | — |
+| 67.9 | Conferir o resultado, barato primeiro. Liga a comparação local que já existe (dH… | ⬜ | — | — | — |
+| 67.10 | Clique por descrição. "Clique no botão Salvar": o zylos recorta a região, pede o… | ⬜ | — | — | — |
+| 67.11 | Medidor e diagnóstico do controle. Mede captura, clique e parada (p50/p95) e rod… | ⬜ | — | — | — |
+| 67.12 | Mostrar na tela o que o bot vai fazer. Camada transparente desenha círculo, seta… | ⬜ | — | — | — |
 
 ---
 
