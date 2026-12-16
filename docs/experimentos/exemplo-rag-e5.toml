@@ -22,6 +22,18 @@ tempo_limite_s = 1800
 # Quantas tentativas o propositor pode fazer por noite.
 max_tentativas = 20
 
+# Ganho exigido, em %, por linha a mais (F43.16): com 0,05, somar 20 linhas pede 1% de ganho.
+custo_por_linha_pct = 0.05
+
+# Tentativas seguidas sem ganho que contam como "empacou" e pedem direção nova (F43.17).
+empacou_apos = 3
+
+# Quantas vezes o laço pode pedir direção nova (0 desliga).
+max_trocas = 2
+
+# Para depois de tantas tentativas seguidas sem ganho (opcional).
+paciencia = 8
+
 # Arquivos que o propositor PODE mudar.
 editaveis = ["crates/zylos-rag/src/embeddings_onnx.rs"]
 

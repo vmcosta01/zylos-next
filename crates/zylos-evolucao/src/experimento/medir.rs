@@ -192,6 +192,10 @@ mod testes {
             direcao: super::super::alvo::Direcao::Menor,
             tempo_limite_s: 5,
             max_tentativas: 20,
+            custo_por_linha_pct: 0.05,
+            paciencia: None,
+            empacou_apos: 3,
+            max_trocas: 2,
             editaveis: vec!["src/".into()],
             selados: vec![],
         }
