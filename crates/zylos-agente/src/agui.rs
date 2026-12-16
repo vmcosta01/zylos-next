@@ -309,6 +309,7 @@ impl Tradutor {
                         Some(MotivoFim::ObjetivoNaoCumprido) => "objetivo_nao_cumprido",
                         Some(MotivoFim::Truncada) => "truncada",
                         Some(MotivoFim::SemVerificacao) => "sem_verificacao",
+                        Some(MotivoFim::SemEntrega) => "sem_entrega",
                         Some(MotivoFim::IdsInventados) => "ids_inventados",
                         Some(MotivoFim::SemProgresso) => "sem_progresso",
                         Some(MotivoFim::HumanoAssumiu) => "humano_assumiu",

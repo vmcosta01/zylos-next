@@ -44,6 +44,7 @@ pub mod duravel;
 pub mod economia;
 pub mod economia_ferramentas;
 pub mod efeitos;
+pub mod entrega;
 pub mod especificacao;
 pub mod estimador;
 pub mod experiencia;
@@ -75,6 +76,7 @@ pub mod pedidos;
 pub mod pesquisa;
 pub mod piso_caminhos;
 mod plano;
+pub mod porte;
 pub mod pre_parada;
 pub mod programa;
 pub mod programa_sob_demanda;
@@ -443,6 +445,9 @@ impl Execucao {
             tentativas_formato: 0,
             condicao_termino: None,
             voltas_condicao: 0,
+            entrega: None,
+            avisos_entrega: 0,
+            porte_conferido: false,
             ultima_chamada_modelo: None,
             arquivo_contexto: Default::default(),
             dobras: Default::default(),
@@ -475,8 +480,28 @@ impl Execucao {
         let c = condicao::condicao_valida(condicao)?;
         self.sistema.push_str("\n\n");
         self.sistema.push_str(&condicao::instrucao(&c));
+        // F38.9: o objetivo pode trazer a entrega numa linha `Entrega: a.md, b.md`.
+        if self.entrega.is_none() {
+            if let Some(ent) = entrega::do_texto(&c) {
+                self.fixar_entrega(ent);
+            }
+        }
         self.condicao_termino = Some(c);
         Ok(())
+    }
+
+    /// Declara a entrega (F38.9): a execução só conclui quando esses arquivos existirem, com
+    /// conteúdo, na pasta da execução. Erro = lista recusada (mensagem para a pessoa).
+    pub fn pedir_entrega(&mut self, arquivos: &[String]) -> Result<(), String> {
+        let ent = entrega::declarar(arquivos)?;
+        self.fixar_entrega(ent);
+        Ok(())
+    }
+
+    fn fixar_entrega(&mut self, ent: entrega::Entrega) {
+        self.sistema.push_str("\n\n");
+        self.sistema.push_str(&entrega::instrucao(&ent));
+        self.entrega = Some(ent);
     }
 
     /// Troca o modo de permissão (37.4) e deixa um passo `modo` no rastro. Devolve `false`
@@ -597,6 +622,8 @@ pub struct Agente {
     conselheiro: Option<Arc<conselheiro::Conselheiro>>,
     /// F40.3: verificação antes de encerrar.
     pre_parada: pre_parada::Config,
+    /// F38.10: tarefa grande começa no modo plano até a pessoa aprovar um resumo (desligado = None).
+    porte: Option<porte::Config>,
     /// F40.4: resultados com tantas respostas do modelo depois viram começo+fim (0 = não).
     observacoes_turnos: usize,
     /// F40.4: grava uma nota de experiência ao fim e lembra as parecidas no início.
@@ -666,6 +693,7 @@ impl Agente {
             juiz_risco: None,
             ganchos: None,
             pre_parada: pre_parada::Config::default(),
+            porte: None,
             observacoes_turnos: 0,
             experiencia: false,
             catalogo_memoria: false,
@@ -1041,6 +1069,13 @@ impl Agente {
     /// esta chamada vale o padrão: exige `testes.rodar` verde depois de mudar arquivos.
     pub fn com_pre_parada(mut self, cfg: pre_parada::Config) -> Self {
         self.pre_parada = cfg;
+        self
+    }
+
+    /// Liga a regra F38.10: tarefa grande (sem "teste rápido") começa no modo plano e nada
+    /// muda até a pessoa aprovar o resumo apresentado com `plano.apresentar`.
+    pub fn com_porte(mut self, cfg: porte::Config) -> Self {
+        self.porte = Some(cfg);
         self
     }
 
@@ -1650,6 +1685,13 @@ impl Agente {
     /// sistema, uma vez por execução.
     fn carregar_instrucoes(&self, e: &mut Execucao) {
         self.carregar_simplicidade(e);
+        self.conferir_porte(e);
+        // F38.9: a tarefa pode declarar a entrega numa linha `Entrega: ...`.
+        if e.entrega.is_none() {
+            if let Some(ent) = entrega::do_texto(&e.tarefa) {
+                e.fixar_entrega(ent);
+            }
+        }
         let Some(o) = &self.instrucoes else { return };
         if e.instrucoes_iniciais {
             return;
@@ -1661,6 +1703,41 @@ impl Agente {
             &mut e.instrucoes_carregadas,
         );
         e.sistema.push_str(&instrucoes::bloco(&fontes, true));
+    }
+
+    /// F38.10: uma vez por execução principal, mede a tarefa. Grande e sem "teste rápido":
+    /// começa no modo plano (nada muda até a pessoa aprovar o resumo). Grande com "teste
+    /// rápido": segue, e o motivo fica num passo. Sem pessoa para aprovar (`sem_perguntar`)
+    /// ou já no modo plano, só registra.
+    fn conferir_porte(&self, e: &mut Execucao) {
+        let Some(cfg) = &self.porte else { return };
+        if e.porte_conferido || e.pai_id.is_some() {
+            return;
+        }
+        e.porte_conferido = true;
+        let (motivo, teste_rapido, nota) = match porte::decidir(cfg, &e.tarefa) {
+            porte::Decisao::Seguir => return,
+            porte::Decisao::SeguirRegistrado(m) => (m, true, None),
+            porte::Decisao::ExigirResumo { motivo, nota } => (motivo, false, Some(nota)),
+        };
+        let modo = e.aprovacao.modo;
+        let exige =
+            nota.is_some() && !matches!(modo, ModoPermissao::Plano | ModoPermissao::SemPerguntar);
+        let i = e.novo_passo(
+            TipoPasso::Verificacao,
+            json!({
+                "porte": motivo,
+                "teste_rapido": teste_rapido,
+                "resumo_antes": exige,
+                "modo": modo,
+            }),
+        );
+        e.fechar_passo(i);
+        if let (true, Some(nota)) = (exige, nota) {
+            e.trocar_modo(ModoPermissao::Plano, Some("porte"));
+            e.sistema.push_str("\n\n");
+            e.sistema.push_str(&nota);
+        }
     }
 
     /// As regras do simplificador entram no começo da tarefa de código, uma vez por execução:
@@ -2875,6 +2952,32 @@ impl Agente {
                             return self
                                 .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemVerificacao)
                                 .await;
+                        }
+                    }
+                    // F38.9: com entrega declarada, só encerra quando ela existe.
+                    if let (Some(ent), Some(pasta)) = (e.entrega.clone(), self.pasta_da(e)) {
+                        let d = entrega::decidir(&ent, &pasta, &mut e.avisos_entrega);
+                        if d != entrega::Decisao::Encerrar {
+                            let i = e.novo_passo(
+                                TipoPasso::Verificacao,
+                                json!({"entrega": ent.arquivos, "faltando": entrega::faltando(&ent, &pasta)}),
+                            );
+                            e.fechar_passo(i);
+                        }
+                        match d {
+                            entrega::Decisao::Encerrar => {}
+                            entrega::Decisao::Continuar(nota) => {
+                                self.descartar_texto(e, &texto, "entrega").await;
+                                e.mensagens.push(Mensagem::usuario(nota));
+                                continue;
+                            }
+                            entrega::Decisao::Falhar(m) => {
+                                e.resposta = Some(texto);
+                                e.erro = Some(m);
+                                return self
+                                    .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemEntrega)
+                                    .await;
+                            }
                         }
                     }
                 }
