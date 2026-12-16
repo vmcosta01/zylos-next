@@ -585,6 +585,38 @@ async fn eventos_ao_vivo_com_replay() {
     assert!(!tudo.contains("SEGREDO-DA-ALMA") && !tudo.contains(CHAVE));
 }
 
+/// F62.12: depois do fim e do SSE fechado, só o mapa segura a execução. Uma referência a
+/// mais (ciclo, tarefa esquecida) faz a execução nunca ser solta quando sai do mapa.
+#[tokio::test]
+async fn execucao_terminada_fica_solta() {
+    let d = pasta().await;
+    let st = estado(d.path());
+    let app = Router::new().nest("/api/v1", create_execucoes_router(st.clone()));
+    let id = executar(&app, "calc", "Quanto é (17*23)+sqrt(144)?").await;
+    let req = Request::builder()
+        .uri(format!("/api/v1/execucoes/{id}/eventos"))
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        tipos(&ler_sse(&app, req).await).last().unwrap(),
+        "RUN_FINISHED"
+    );
+    esperar(&app, &id, |e| e == "concluida").await;
+    // As tarefas soltam a execução logo depois do fim; espera um pouco antes de acusar.
+    let mut presas = st.presas();
+    for _ in 0..80 {
+        if presas.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        presas = st.presas();
+    }
+    assert!(
+        presas.is_empty(),
+        "execuções presas depois do fim: {presas:?}"
+    );
+}
+
 #[tokio::test]
 async fn agui_run_compativel_com_http_agent() {
     let (_d, app) = roteador().await;

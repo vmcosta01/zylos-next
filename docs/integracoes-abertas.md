@@ -12,7 +12,7 @@ o modelo só vê o nome dela.
 Segredo vai por nome: `{"Authorization": "Bearer {{cofre:GITHUB_TOKEN}}"}`. O zylos troca pelo
 valor só na hora de mandar, depois do egress, e troca de volta se a resposta ecoar o valor.
 
-```toml
+```toml bot
 # bot.toml
 [ferramentas]
 permitidas = ["http.*"]
