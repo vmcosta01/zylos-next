@@ -54,7 +54,7 @@ fn travar(r: &MutexStd<Registro>) -> MutexGuard<'_, Registro> {
 }
 
 /// (bytes a ler do fio, bytes úteis) do quadro que começa com `cabecalho`.
-/// `None` quando não é STUN nem ChannelData ou passa de [`MAX_QUADRO`] (a conexão é fechada).
+/// `None` quando não é STUN nem ChannelData ou passa de `MAX_QUADRO` (a conexão é fechada).
 pub fn tamanho_do_quadro(cabecalho: &[u8; 4]) -> Option<(usize, usize)> {
     let tamanho = usize::from(u16::from_be_bytes([cabecalho[2], cabecalho[3]]));
     if 20 + tamanho > MAX_QUADRO {
