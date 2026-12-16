@@ -6,6 +6,7 @@
 
 /// F49.11: o agente da reunião responde quando chamado pelo nome.
 pub mod agente_sala;
+pub mod controle;
 pub mod agui;
 /// Módulo approval.
 pub mod approval;

@@ -60,6 +60,8 @@ pub struct SalasApi {
     transcritor: Arc<std::sync::OnceLock<Option<Arc<dyn Transcritor>>>>,
     /// Salas que o agente está ouvindo (F49.7).
     escutando: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// F49.15: controle remoto da tela do dono (só com `ZYLOS_SALA_CONTROLE=1`).
+    controle: Option<Arc<crate::sala_controle::ControleDaSala>>,
     /// F49.14: salas com gravação em curso.
     gravando: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Falas transcritas de cada sala, para a ata (F49.8).
@@ -131,6 +133,79 @@ impl SalasApi {
         self.agendas = Arc::new(agendas);
         self.motor = Some(motor);
         self
+    }
+
+    /// F49.15: liga o controle remoto da tela do dono.
+    pub fn com_controle(
+        mut self,
+        controle: Option<Arc<crate::sala_controle::ControleDaSala>>,
+    ) -> Self {
+        self.controle = controle;
+        self
+    }
+
+    /// F49.15: o vigia confere o prazo do controle e o mouse do dono; quando o controle
+    /// acaba, avisa a sala.
+    pub fn ligar_controle(&self) {
+        let Some(controle) = self.controle.clone() else {
+            return;
+        };
+        let api = self.clone();
+        tokio::spawn(async move {
+            let mut relogio = tokio::time::interval(crate::sala_controle::VIGIA);
+            loop {
+                relogio.tick().await;
+                for (sala, m) in controle.vigiar() {
+                    api.avisar_controle(&sala, m);
+                }
+            }
+        });
+    }
+
+    /// F49.15: põe a mudança do controle na tela de quem precisa saber.
+    fn avisar_controle(&self, sala: &str, m: crate::sala_controle::Mudanca) {
+        use crate::sala_controle::Mudanca;
+        let pessoas = self.salas().participantes(sala);
+        let nome = |id: &str| {
+            pessoas
+                .iter()
+                .find(|p| p.id == id)
+                .map(|p| p.nome.clone())
+                .unwrap_or_default()
+        };
+        let a = |id: &str, msg: serde_json::Value| {
+            if let Some(tx) = travar(&self.conexoes).get(&(sala.to_string(), id.to_string())) {
+                let _ = tx.send(texto(&msg));
+            }
+        };
+        match m {
+            Mudanca::Pedido { quem } => {
+                if let Some(dono) = pessoas.iter().find(|p| p.papel == Papel::Dono) {
+                    a(
+                        &dono.id,
+                        json!({ "tipo": "controle_pedido", "quem": quem, "nome": nome(&quem) }),
+                    );
+                }
+            }
+            Mudanca::Concedido { para, segundos } => self.a_todos(
+                sala,
+                &texto(&json!({
+                    "tipo": "controle",
+                    "para": para,
+                    "nome": nome(&para),
+                    "segundos": segundos,
+                })),
+            ),
+            Mudanca::Devolvido { motivo, .. } => self.a_todos(
+                sala,
+                &texto(&json!({ "tipo": "controle", "para": null, "motivo": motivo })),
+            ),
+            Mudanca::Recusado { quem } => a(
+                &quem,
+                json!({ "tipo": "controle", "para": null, "motivo": "o dono não aceitou o pedido de controle" }),
+            ),
+            Mudanca::Nada => {}
+        }
     }
 
     pub(crate) fn agendas(&self) -> &crate::sala_agenda::Agendas {
@@ -608,6 +683,10 @@ impl SalasApi {
             if matches!(aviso, Aviso::Aprovado { .. }) && self.sfu().is_some() {
                 let _ = tx.send(texto(&json!({ "tipo": "modo", "sfu": true })));
             }
+            // F49.15: quem entra fica sabendo que pode pedir o controle da tela do dono.
+            if matches!(aviso, Aviso::Aprovado { .. }) && self.controle.is_some() {
+                let _ = tx.send(texto(&json!({ "tipo": "controle_disponivel" })));
+            }
             if matches!(
                 aviso,
                 Aviso::Aprovado {
@@ -844,6 +923,26 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
             }
             continue;
         }
+        if let Ok(pedido) = serde_json::from_str::<crate::sala_controle::PedidoControle>(&t) {
+            let papel = api
+                .salas()
+                .participantes(&sala)
+                .into_iter()
+                .find(|p| p.id == id)
+                .map(|p| p.papel);
+            let r = match (&api.controle, papel) {
+                (None, _) => Err("o controle remoto está desligado neste zylos".to_string()),
+                (Some(_), None) => Err("só quem está na chamada pede o controle".to_string()),
+                (Some(c), Some(papel)) => c.pedido(&sala, &id, papel == Papel::Dono, pedido),
+            };
+            match r {
+                Ok(m) => api.avisar_controle(&sala, m),
+                Err(e) => {
+                    let _ = tx.send(erro(e));
+                }
+            }
+            continue;
+        }
         if serde_json::from_str::<PedidoAta>(&t).is_ok() {
             api.gerar_ata(&sala, &id, &tx);
             continue;
@@ -879,6 +978,15 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
         });
     }
     travar(&api.conexoes).remove(&(sala.clone(), id.clone()));
+    if let Some(c) = api.controle.clone() {
+        let dono = api
+            .salas()
+            .participantes(&sala)
+            .into_iter()
+            .any(|p| p.id == id && p.papel == Papel::Dono);
+        let m = c.saiu(&sala, &id, dono);
+        api.avisar_controle(&sala, m);
+    }
     let saida = api.salas().sair(&sala, &id);
     api.entregar(&sala, saida, None);
     api.ajustar_escuta(&sala);

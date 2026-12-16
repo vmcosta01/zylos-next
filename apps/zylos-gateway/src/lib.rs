@@ -110,6 +110,7 @@ pub mod sala_agenda;
 /// F49.4: sala de reunião (criar sala, convites, WebSocket de sinalização).
 pub mod sala_api;
 pub mod sala_ata;
+pub mod sala_controle;
 pub mod sala_escuta;
 pub mod sala_gravacao;
 pub mod sala_guarda;
@@ -740,8 +741,11 @@ pub fn build_roteadores(state: AppState, handles: ApiHandles) -> Roteadores {
     // salas delas são refeitas na subida.
     let salas = sala_api::SalasApi::default()
         .com_modelo(modelo_sala.0, modelo_sala.1)
-        .com_agenda(sala_agenda::Agendas::do_ambiente(), modelo_sala.2);
+        .com_agenda(sala_agenda::Agendas::do_ambiente(), modelo_sala.2)
+        .com_controle(sala_controle::ControleDaSala::do_ambiente());
     sala_agenda::ligar(salas.clone());
+    // F49.15: controle remoto da tela do dono (desligado por padrão).
+    salas.ligar_controle();
     // F49.13: atas (e gravações) vencidas saem do disco e a exclusão vai para a auditoria.
     sala_guarda::ligar(salas.clone());
     let abas_que_faltam = rotas_abas::Faltam::default();

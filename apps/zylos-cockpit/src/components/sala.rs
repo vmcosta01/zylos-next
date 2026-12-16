@@ -42,6 +42,9 @@ pub struct Pessoa {
     pub id: String,
     /// Nome de exibição.
     pub nome: String,
+    /// `"dono"` ou `"convidado"` (F49.15: o controle é da tela do dono).
+    #[serde(default)]
+    pub papel: String,
 }
 
 /// Mensagens do servidor (o espelho de `zylos_live_comm::salas::Aviso`, mais o erro).
@@ -91,6 +94,26 @@ pub enum Aviso {
         id: String,
         /// Nome de quem espera.
         nome: String,
+    },
+    /// F49.15: este zylos aceita controle remoto da tela do dono.
+    ControleDisponivel,
+    /// F49.15 (só para o dono): alguém pede o controle da tela.
+    ControlePedido {
+        /// Id de quem pede.
+        quem: String,
+        /// Nome de quem pede.
+        nome: String,
+    },
+    /// F49.15: quem está com o controle da tela do dono (`para` vazio: ninguém).
+    Controle {
+        #[serde(default)]
+        para: Option<String>,
+        #[serde(default)]
+        nome: Option<String>,
+        #[serde(default)]
+        segundos: Option<u64>,
+        #[serde(default)]
+        motivo: Option<String>,
     },
     /// Alguém entrou na chamada.
     Entrou {
@@ -331,6 +354,34 @@ fn dolar(v: f64) -> String {
     format!("US$ {v:.2}").replace('.', ",")
 }
 
+/// F49.15: onde o clique caiu na imagem do vídeo, de 0 a 1 em cada eixo. O `<video>`
+/// mostra a imagem inteira dentro da caixa (como `object-fit: contain`), com faixas
+/// vazias dos lados ou em cima e embaixo; clique nas faixas não conta.
+pub fn ponto_no_video(
+    (cx, cy): (f64, f64),
+    (caixa_l, caixa_a): (f64, f64),
+    (video_l, video_a): (f64, f64),
+) -> Option<(f64, f64)> {
+    if caixa_l <= 0.0 || caixa_a <= 0.0 || video_l <= 0.0 || video_a <= 0.0 {
+        return None;
+    }
+    let escala = (caixa_l / video_l).min(caixa_a / video_a);
+    let (l, a) = (video_l * escala, video_a * escala);
+    let (x0, y0) = ((caixa_l - l) / 2.0, (caixa_a - a) / 2.0);
+    let (x, y) = ((cx - x0) / l, (cy - y0) / a);
+    ((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y)).then_some((x, y))
+}
+
+/// F49.15: a faixa que diz quem está com o controle.
+pub fn texto_controle(nome: &str, eu: bool, segundos: u64) -> String {
+    let minutos = segundos.div_ceil(60);
+    if eu {
+        format!("Você está com o controle da tela do dono por até {minutos} min. Clique no vídeo dele para clicar na tela; o teclado também vai para lá.")
+    } else {
+        format!("{nome} está com o controle da tela do dono por até {minutos} min.")
+    }
+}
+
 /// F49.14: o aviso ao dono quando a gravação é guardada.
 fn texto_gravacao(trilhas: usize, cortada: bool) -> String {
     let base = format!(
@@ -423,6 +474,81 @@ mod navegador {
     use super::{AtaDaReuniao, Aviso, Fase, Gravacao};
 
     thread_local! {
+        /// F49.15: estou com o controle da tela do dono (o teclado vai para lá).
+        static CONTROLANDO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// F49.15: número da próxima ação (com a hora, vira o id único dela).
+        static ACAO: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    /// F49.15: manda uma ação ao computador do dono, com id único.
+    fn acao_controle(acao: serde_json::Value) {
+        let n = ACAO.with(|a| {
+            let n = a.get() + 1;
+            a.set(n);
+            n
+        });
+        let id = format!("{}-{n}", js_sys::Date::now() as u64);
+        enviar(json!({ "tipo": "controle_acao", "id": id, "acao": acao }));
+    }
+
+    /// F49.15: clique no vídeo do dono vira clique na tela dele.
+    fn clique_no_video(e: web_sys::MouseEvent, dono: &str) {
+        if !CONTROLANDO.with(|c| c.get()) {
+            return;
+        }
+        let Some(v) = video(&format!("video-{dono}"))
+            .and_then(|v| v.dyn_into::<web_sys::HtmlVideoElement>().ok())
+        else {
+            return;
+        };
+        let r = v.get_bounding_client_rect();
+        let ponto = super::ponto_no_video(
+            (
+                f64::from(e.client_x()) - r.left(),
+                f64::from(e.client_y()) - r.top(),
+            ),
+            (r.width(), r.height()),
+            (f64::from(v.video_width()), f64::from(v.video_height())),
+        );
+        let botao = match e.button() {
+            1 => "middle",
+            2 => "right",
+            _ => "left",
+        };
+        if let Some((x, y)) = ponto {
+            e.prevent_default();
+            acao_controle(json!({ "clique": { "x": x, "y": y, "botao": botao } }));
+        }
+    }
+
+    /// F49.15: enquanto controlo, as teclas vão para o computador do dono (uma vez só por
+    /// página).
+    fn ligar_teclado_do_controle() {
+        thread_local! {
+            static LIGADO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        }
+        if LIGADO.with(|l| l.replace(true)) {
+            return;
+        }
+        let Some(janela) = web_sys::window() else {
+            return;
+        };
+        for (evento, apertada) in [("keydown", true), ("keyup", false)] {
+            let f = Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(
+                move |e: web_sys::KeyboardEvent| {
+                    if !CONTROLANDO.with(|c| c.get()) || e.repeat() {
+                        return;
+                    }
+                    e.prevent_default();
+                    acao_controle(json!({ "tecla": { "tecla": e.key(), "apertada": apertada } }));
+                },
+            );
+            let _ = janela.add_event_listener_with_callback(evento, f.as_ref().unchecked_ref());
+            f.forget();
+        }
+    }
+
+    thread_local! {
         static SOCKET: RefCell<Option<WebSocket>> = const { RefCell::new(None) };
         static LOCAL: RefCell<Option<MediaStream>> = const { RefCell::new(None) };
         /// Uma conexão por participante (malha P2P).
@@ -484,6 +610,16 @@ mod navegador {
         falas: RwSignal<Vec<(String, String)>>,
         /// F49.12: preços do gateway (só o dono recebe).
         precos: RwSignal<Option<zylos_contrato::sala_custo::Precos>>,
+        /// F49.15: meu id na sala.
+        eu: RwSignal<String>,
+        /// F49.15: id do dono (a tela que pode ser controlada).
+        dono_id: RwSignal<Option<String>>,
+        /// F49.15: este zylos aceita controle remoto.
+        controle_disponivel: RwSignal<bool>,
+        /// F49.15 (dono): quem pede o controle (id, nome).
+        pedido_controle: RwSignal<Option<(String, String)>>,
+        /// F49.15: quem está com o controle (id, nome, segundos).
+        controle: RwSignal<Option<(String, String, u64)>>,
     }
 
     fn enviar(valor: serde_json::Value) {
@@ -781,9 +917,36 @@ mod navegador {
                 "{quem} mostrou a tela ao agente; ele pode usá-la nas respostas."
             ))),
             Aviso::Lembrete { texto } => tela.alerta.set(Some(texto)),
-            Aviso::GravacaoSalva { trilhas, cortada } => {
-                tela.alerta.set(Some(super::texto_gravacao(trilhas, cortada)))
+            Aviso::ControleDisponivel => tela.controle_disponivel.set(true),
+            Aviso::ControlePedido { quem, nome } => tela.pedido_controle.set(Some((quem, nome))),
+            Aviso::Controle {
+                para,
+                nome,
+                segundos,
+                motivo,
+            } => {
+                tela.pedido_controle.set(None);
+                match para {
+                    Some(para) => {
+                        CONTROLANDO.with(|c| c.set(para == tela.eu.get_untracked()));
+                        tela.controle.set(Some((
+                            para,
+                            nome.unwrap_or_default(),
+                            segundos.unwrap_or(0),
+                        )));
+                    }
+                    None => {
+                        CONTROLANDO.with(|c| c.set(false));
+                        tela.controle.set(None);
+                        if let Some(m) = motivo {
+                            tela.alerta.set(Some(format!("Controle da tela: {m}.")));
+                        }
+                    }
+                }
             }
+            Aviso::GravacaoSalva { trilhas, cortada } => tela
+                .alerta
+                .set(Some(super::texto_gravacao(trilhas, cortada))),
             Aviso::AgentesAcordados { bots } => tela.alerta.set(Some(format!(
                 "Agentes avisados com a pauta: {}.",
                 bots.join(", ")
@@ -815,11 +978,20 @@ mod navegador {
             | Aviso::GravacaoParada => {}
             Aviso::NaEspera { id, nome } => tela.na_espera.update(|v| v.push((id, nome))),
             Aviso::Aprovado {
+                voce,
                 participantes,
                 papel,
-                ..
             } => {
                 tela.sou_dono.set(papel == "dono");
+                tela.dono_id.set(if papel == "dono" {
+                    Some(voce.clone())
+                } else {
+                    participantes
+                        .iter()
+                        .find(|p| p.papel == "dono")
+                        .map(|p| p.id.clone())
+                });
+                tela.eu.set(voce);
                 tela.pessoas.set(
                     participantes
                         .iter()
@@ -924,6 +1096,11 @@ mod navegador {
             na_espera: RwSignal::new(Vec::new()),
             pessoas: RwSignal::new(Vec::new()),
             precos: RwSignal::new(None),
+            eu: RwSignal::new(String::new()),
+            dono_id: RwSignal::new(None),
+            controle_disponivel: RwSignal::new(false),
+            pedido_controle: RwSignal::new(None),
+            controle: RwSignal::new(None),
             sou_dono: RwSignal::new(false),
             gravacao: RwSignal::new(Gravacao::Nenhuma),
             pedido_gravacao: RwSignal::new(None),
@@ -1028,6 +1205,34 @@ mod navegador {
                             mostrar_tela(tela);
                         }>"Mostrar minha tela ao agente"</button>
                     </Show>
+                    <Show when=move || tela.controle_disponivel.get() && !tela.sou_dono.get() && tela.controle.get().is_none()>
+                        <button on:click=move |_| {
+                            ligar_teclado_do_controle();
+                            enviar(json!({ "tipo": "controle_pedir" }));
+                            tela.alerta.set(Some("Pedido de controle enviado ao dono.".into()));
+                        }>"Pedir controle da tela do dono"</button>
+                    </Show>
+                    {move || tela.pedido_controle.get().map(|(_, nome)| view! {
+                        <p class="sala-controle-pedido" role="alert">
+                            {format!("{nome} pede o controle da sua tela (mouse e teclado). ")}
+                            <button on:click=move |_| enviar(json!({ "tipo": "controle_responder", "aceito": true, "minutos": 5 }))>"Permitir por 5 min"</button>
+                            <button on:click=move |_| {
+                                enviar(json!({ "tipo": "controle_responder", "aceito": false }));
+                                tela.pedido_controle.set(None);
+                            }>"Recusar"</button>
+                        </p>
+                    })}
+                    {move || tela.controle.get().map(|(para, nome, segundos)| {
+                        let eu = para == tela.eu.get();
+                        view! {
+                            <p class="sala-controle" role="status">
+                                {super::texto_controle(&nome, eu, segundos)}
+                                <Show when=move || eu || tela.sou_dono.get()>
+                                    <button on:click=move |_| enviar(json!({ "tipo": "controle_devolver" }))>"Devolver o controle"</button>
+                                </Show>
+                            </p>
+                        }
+                    })}
                     <Show when=move || tela.sou_dono.get()>
                         <button on:click=move |_| {
                             tela.alerta.set(None);
@@ -1096,7 +1301,22 @@ mod navegador {
                     <video id="video-local" autoplay=true muted=true playsinline=true style:width=LARGURA_VIDEO></video>
                     <For each=move || tela.pessoas.get() key=|(id, _)| id.clone() let:pessoa>
                         <figure>
-                            <video id=format!("video-{}", pessoa.0) autoplay=true playsinline=true style:width=LARGURA_VIDEO></video>
+                            <video
+                                id=format!("video-{}", pessoa.0)
+                                autoplay=true
+                                playsinline=true
+                                style:width=LARGURA_VIDEO
+                                style:cursor={let id = pessoa.0.clone(); move || {
+                                    let controlando = tela.controle.get().is_some_and(|(p, _, _)| p == tela.eu.get());
+                                    if controlando && tela.dono_id.get().as_deref() == Some(id.as_str()) { "crosshair" } else { "default" }
+                                }}
+                                on:mousedown={let id = pessoa.0.clone(); move |e| {
+                                    if tela.dono_id.get_untracked().as_deref() == Some(id.as_str()) {
+                                        clique_no_video(e, &id);
+                                    }
+                                }}
+                                on:contextmenu=move |e| { if CONTROLANDO.with(|c| c.get()) { e.prevent_default(); } }
+                            ></video>
                             <figcaption>{pessoa.1.clone()}</figcaption>
                         </figure>
                     </For>
@@ -1146,6 +1366,7 @@ mod tests {
         let dono = Pessoa {
             id: "d".into(),
             nome: "Dono".into(),
+            papel: "dono".into(),
         };
         assert_eq!(
             a,
@@ -1240,6 +1461,55 @@ mod tests {
         let sem: Aviso =
             serde_json::from_str(r#"{"tipo":"agente_fala","nome":"zylos","texto":"Oi"}"#).unwrap();
         assert!(matches!(sem, Aviso::AgenteFala { audio: None, .. }));
+    }
+
+    #[test]
+    fn clique_no_video_vira_ponto_da_tela() {
+        // Caixa 400x300 com vídeo 16:9: imagem 400x225, faixas de 37,5 em cima e embaixo.
+        assert_eq!(
+            ponto_no_video((200.0, 150.0), (400.0, 300.0), (1920.0, 1080.0)),
+            Some((0.5, 0.5))
+        );
+        assert_eq!(
+            ponto_no_video((0.0, 37.5), (400.0, 300.0), (1920.0, 1080.0)),
+            Some((0.0, 0.0))
+        );
+        assert_eq!(
+            ponto_no_video((200.0, 10.0), (400.0, 300.0), (1920.0, 1080.0)),
+            None
+        );
+        assert_eq!(
+            ponto_no_video((1.0, 1.0), (0.0, 300.0), (1920.0, 1080.0)),
+            None
+        );
+    }
+
+    #[test]
+    fn le_os_avisos_do_controle() {
+        let c: Aviso =
+            serde_json::from_str(r#"{"tipo":"controle","para":"b","nome":"Bia","segundos":300}"#)
+                .unwrap();
+        assert!(
+            matches!(c, Aviso::Controle { para: Some(ref p), segundos: Some(300), .. } if p == "b")
+        );
+        let fim: Aviso =
+            serde_json::from_str(r#"{"tipo":"controle","para":null,"motivo":"o tempo acabou"}"#)
+                .unwrap();
+        assert!(matches!(
+            fim,
+            Aviso::Controle {
+                para: None,
+                motivo: Some(_),
+                ..
+            }
+        ));
+        let p: Aviso =
+            serde_json::from_str(r#"{"tipo":"controle_pedido","quem":"b","nome":"Bia"}"#).unwrap();
+        assert!(matches!(p, Aviso::ControlePedido { .. }));
+        let d: Aviso = serde_json::from_str(r#"{"tipo":"controle_disponivel"}"#).unwrap();
+        assert_eq!(d, Aviso::ControleDisponivel);
+        assert!(texto_controle("Bia", false, 299).contains("Bia está com o controle"));
+        assert!(texto_controle("Bia", true, 61).contains("até 2 min"));
     }
 
     #[test]
