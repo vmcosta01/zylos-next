@@ -81,13 +81,18 @@ enum AcaoMods {
     },
     /// Compila a pasta de um mod para `mod.wasm` (precisa de `rustup target add wasm32-unknown-unknown`)
     Compilar { pasta: PathBuf },
-    /// Mostra os mods de um catálogo assinado (arquivo local com `.assinatura.json` ao lado)
-    Catalogo { arquivo: PathBuf },
-    /// Instala ou atualiza um mod de um catálogo assinado (depois você aprova as permissões)
+    /// Mostra os mods de um catálogo assinado (arquivo local com `.assinatura.json` ao lado).
+    /// Sem arquivo, mostra todas as fontes de `mods-fontes.toml`, da maior prioridade para a menor
+    Catalogo { arquivo: Option<PathBuf> },
+    /// Instala ou atualiza um mod de um catálogo assinado (depois você aprova as permissões).
+    /// Sem `--catalogo`, procura nas fontes; de fonte comunitária, pede confirmação
     Instalar {
         nome: String,
         #[arg(long)]
-        catalogo: PathBuf,
+        catalogo: Option<PathBuf>,
+        /// Não pergunta ao instalar de uma fonte comunitária
+        #[arg(long)]
+        sim: bool,
     },
 }
 
@@ -174,6 +179,40 @@ fn abrir_catalogo(casa: &Path, arquivo: &Path) -> Result<zylos_mods::catalogo::I
     let mut vistos = zylos_assinatura::Vistos::em_memoria();
     zylos_mods::catalogo::verificar_indice(arquivo, &confianca, &mut vistos)
         .map_err(|e| anyhow!("o catálogo não passou na conferência: {e}"))
+}
+
+/// Os catálogos a usar: o arquivo dado (tratado como confiável, como antes) ou as fontes
+/// de `<casa>/mods-fontes.toml`, em ordem de prioridade. Fonte que falha vira aviso.
+fn catalogos(casa: &Path, arquivo: Option<&Path>) -> Result<Vec<zylos_mods::fontes::Lido>> {
+    use zylos_mods::fontes;
+    if let Some(arquivo) = arquivo {
+        return Ok(vec![fontes::Lido {
+            fonte: fontes::Fonte {
+                nome: "arquivo".into(),
+                arquivo: arquivo.to_path_buf(),
+                prioridade: 0,
+                tipo: fontes::TipoFonte::Confiavel,
+            },
+            indice: abrir_catalogo(casa, &absoluto(arquivo)?)?,
+            do_cache: false,
+        }]);
+    }
+    let lista = fontes::ler_fontes(casa).map_err(|e| anyhow!(e))?;
+    if lista.is_empty() {
+        return Err(anyhow!(
+            "nenhuma fonte de catálogo: passe o arquivo do catálogo ou crie {}",
+            casa.join(fontes::ARQUIVO_FONTES).display()
+        ));
+    }
+    let confianca = zylos_assinatura::Confianca::de_arquivo(&casa.join("mods-chaves.txt"));
+    let mut lidos = Vec::new();
+    for f in &lista {
+        match fontes::abrir(casa, f, &confianca) {
+            Ok(l) => lidos.push(l),
+            Err(e) => eprintln!("aviso: {e}"),
+        }
+    }
+    Ok(lidos)
 }
 
 /// Baixa um arquivo do catálogo (só HTTPS, até 16 MiB, 60 s).
@@ -597,47 +636,80 @@ pub fn rodar(a: ArgsMods) -> Result<()> {
             println!("Compilado: {}", wasm.display());
         }
         AcaoMods::Catalogo { arquivo } => {
-            let indice = abrir_catalogo(&casa, &absoluto(&arquivo)?)?;
+            let lidos = catalogos(&casa, arquivo.as_deref())?;
             let (gerente, _) = gerente(&casa, a.projeto.clone());
             let instalados = gerente.lista();
-            if indice.mods.is_empty() {
-                println!("O catálogo está vazio.");
-            }
-            for e in &indice.mods {
-                let atual = instalados.iter().find(|i| i.nome == e.nome);
-                let pacote_atual = atual.and_then(|i| zylos_mods::ler_pasta(&i.pasta).ok());
-                let sit = zylos_mods::catalogo::situacao(
-                    e,
-                    pacote_atual.as_ref().map(|p| (p.versao, &p.permissoes)),
-                );
-                let texto = match sit {
-                    zylos_mods::catalogo::Situacao::NaoInstalado => "não instalado".to_string(),
-                    zylos_mods::catalogo::Situacao::Atualizado => "instalado e em dia".to_string(),
-                    zylos_mods::catalogo::Situacao::Atualizacao {
-                        de,
-                        para,
-                        permissoes_novas,
-                    } => {
-                        if permissoes_novas.is_empty() {
-                            format!("atualização v{de} → v{para}")
-                        } else {
-                            format!(
-                                "atualização v{de} → v{para}, PEDE PERMISSÃO NOVA: {}",
-                                permissoes_novas.join("; ")
-                            )
+            for lido in &lidos {
+                if arquivo.is_none() {
+                    let tipo = if lido.fonte.pode_instalar() {
+                        "pode instalar"
+                    } else {
+                        "comunitária: só para descobrir, instalar pede confirmação"
+                    };
+                    let cache = if lido.do_cache {
+                        ", cópia guardada"
+                    } else {
+                        ""
+                    };
+                    println!(
+                        "Fonte {} (prioridade {}, {tipo}{cache}):",
+                        lido.fonte.nome, lido.fonte.prioridade
+                    );
+                }
+                if lido.indice.mods.is_empty() {
+                    println!("O catálogo está vazio.");
+                }
+                for e in &lido.indice.mods {
+                    let atual = instalados.iter().find(|i| i.nome == e.nome);
+                    let pacote_atual = atual.and_then(|i| zylos_mods::ler_pasta(&i.pasta).ok());
+                    let sit = zylos_mods::catalogo::situacao(
+                        e,
+                        pacote_atual.as_ref().map(|p| (p.versao, &p.permissoes)),
+                    );
+                    let texto = match sit {
+                        zylos_mods::catalogo::Situacao::NaoInstalado => "não instalado".to_string(),
+                        zylos_mods::catalogo::Situacao::Atualizado => {
+                            "instalado e em dia".to_string()
                         }
-                    }
-                };
-                println!("- {} v{}: {} [{}]", e.nome, e.versao, e.descricao, texto);
+                        zylos_mods::catalogo::Situacao::Atualizacao {
+                            de,
+                            para,
+                            permissoes_novas,
+                        } => {
+                            if permissoes_novas.is_empty() {
+                                format!("atualização v{de} → v{para}")
+                            } else {
+                                format!(
+                                    "atualização v{de} → v{para}, PEDE PERMISSÃO NOVA: {}",
+                                    permissoes_novas.join("; ")
+                                )
+                            }
+                        }
+                    };
+                    println!("- {} v{}: {} [{}]", e.nome, e.versao, e.descricao, texto);
+                }
             }
         }
-        AcaoMods::Instalar { nome, catalogo } => {
-            let indice = abrir_catalogo(&casa, &absoluto(&catalogo)?)?;
-            let entrada = indice
-                .mods
-                .iter()
-                .find(|e| e.nome == nome)
-                .ok_or_else(|| anyhow!("o catálogo não tem o mod {nome}"))?;
+        AcaoMods::Instalar {
+            nome,
+            catalogo,
+            sim,
+        } => {
+            let lidos = catalogos(&casa, catalogo.as_deref())?;
+            let (fonte, entrada) = zylos_mods::fontes::escolher(&lidos, &nome)
+                .ok_or_else(|| anyhow!("nenhum catálogo tem o mod {nome}"))?;
+            if !fonte.pode_instalar() {
+                println!(
+                    "O mod {nome} vem da fonte comunitária {}: ela serve para descobrir, \
+                     ninguém conferiu o que está lá.",
+                    fonte.nome
+                );
+                if !sim && !confirmar("Instalar mesmo assim? [s/N] ")? {
+                    return Err(anyhow!(
+                        "não instalado: confirme com s, ou use --sim para instalar de fonte comunitária"
+                    ));
+                }
+            }
             println!("O mod {} v{} pede:", entrada.nome, entrada.versao);
             for p in entrada.permissoes.resumo() {
                 println!("  {p}");
