@@ -1,0 +1,195 @@
+//! `zylos ato`: o arco do ato judicial (F64.6). O estado fica num JSON (`--estado`); a lógica
+//! está em `zylos_juridico::ato`. `zylos ato pronto` sai com 1 enquanto algum portão estiver
+//! fechado.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use clap::{Args, Subcommand};
+use zylos_juridico::ato::{self, Ato, Secao, Tese};
+use zylos_juridico::verificar::Acervo;
+
+#[derive(Args)]
+pub struct ArgsAto {
+    /// O arquivo de estado do ato (criado se não existir)
+    #[arg(long, global = true, default_value = "ato.json")]
+    pub estado: PathBuf,
+    #[command(subcommand)]
+    pub acao: AcaoAto,
+}
+
+#[derive(Subcommand)]
+pub enum AcaoAto {
+    /// Mapeia uma questão a decidir
+    Questao { id: String, enunciado: String },
+    /// Mapeia a tese de uma parte, com o trecho dos autos de onde veio
+    Tese {
+        id: String,
+        #[arg(long)]
+        questao: String,
+        #[arg(long)]
+        parte: String,
+        #[arg(long)]
+        texto: String,
+        #[arg(long)]
+        origem: String,
+    },
+    /// Registra a decisão de uma questão (só uma pessoa nomeada decide)
+    Decidir {
+        questao: String,
+        resultado: String,
+        #[arg(long)]
+        por: String,
+    },
+    /// Corrige uma decisão por acréscimo (a anterior fica no histórico)
+    Corrigir {
+        questao: String,
+        resultado: String,
+        #[arg(long)]
+        por: String,
+        #[arg(long)]
+        motivo: String,
+    },
+    /// Declara uma seção do documento: o marcador que abre a linha e um trecho literal
+    Secao {
+        id: String,
+        #[arg(long)]
+        marcador: String,
+        #[arg(long)]
+        trecho: String,
+    },
+    /// Diz que uma seção enfrenta uma tese
+    Enfrentar { secao: String, tese: String },
+    /// Registra a conferência de uma citação fora do acervo
+    Conferir {
+        citacao: String,
+        #[arg(long)]
+        por: String,
+        #[arg(long)]
+        nota: String,
+    },
+    /// O mapa: questões, teses, decisões e o que falta decidir
+    Mapa,
+    /// O manifesto do documento: pronto ou o que falta (sai com 1 se não estiver pronto)
+    Pronto {
+        documento: PathBuf,
+        /// Pasta do acervo de normas
+        #[arg(long, env = "ZYLOS_CORPUS_LEIS")]
+        acervo: PathBuf,
+    },
+}
+
+fn ler(caminho: &Path) -> Result<Ato> {
+    match std::fs::read_to_string(caminho) {
+        Ok(t) => {
+            serde_json::from_str(&t).with_context(|| format!("{} corrompido", caminho.display()))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Ato::default()),
+        Err(e) => Err(e).with_context(|| format!("lendo {}", caminho.display())),
+    }
+}
+
+fn gravar(caminho: &Path, ato: &Ato) -> Result<()> {
+    let tmp = caminho.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(ato)?)?;
+    std::fs::rename(&tmp, caminho).with_context(|| format!("gravando {}", caminho.display()))
+}
+
+pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
+    let mut ato = ler(&a.estado)?;
+    let mudou = match a.acao {
+        AcaoAto::Questao { id, enunciado } => ato.adicionar_questao(&id, &enunciado).map(|_| true),
+        AcaoAto::Tese {
+            id,
+            questao,
+            parte,
+            texto,
+            origem,
+        } => ato
+            .adicionar_tese(Tese {
+                id,
+                questao,
+                parte,
+                texto,
+                origem,
+            })
+            .map(|_| true),
+        AcaoAto::Decidir {
+            questao,
+            resultado,
+            por,
+        } => ato.decidir(&questao, &resultado, &por).map(|_| true),
+        AcaoAto::Corrigir {
+            questao,
+            resultado,
+            por,
+            motivo,
+        } => ato
+            .corrigir(&questao, &resultado, &por, &motivo)
+            .map(|_| true),
+        AcaoAto::Secao {
+            id,
+            marcador,
+            trecho,
+        } => ato
+            .declarar_secao(Secao {
+                id,
+                marcador,
+                trecho,
+            })
+            .map(|_| true),
+        AcaoAto::Enfrentar { secao, tese } => ato.enfrentar(&secao, &tese).map(|_| true),
+        AcaoAto::Conferir { citacao, por, nota } => {
+            ato.conferir(&citacao, &por, &nota).map(|_| true)
+        }
+        AcaoAto::Mapa => {
+            if json {
+                println!("{}", serde_json::to_string(&ato)?);
+            } else {
+                for q in &ato.questoes {
+                    println!("questão {}: {}", q.id, q.enunciado);
+                    for t in ato.teses.iter().filter(|t| t.questao == q.id) {
+                        println!("  tese {} ({}): {}", t.id, t.parte, t.texto);
+                    }
+                    for d in ato.decisoes.iter().filter(|d| d.questao == q.id) {
+                        let marca = if d.corrigida { " (corrigida)" } else { "" };
+                        println!("  decisão: {} por {}{marca}", d.resultado, d.por);
+                    }
+                }
+                let p = ato.pendencias();
+                if !p.is_empty() {
+                    println!("Falta a decisão do magistrado em: {}", p.join(", "));
+                }
+            }
+            return Ok(0);
+        }
+        AcaoAto::Pronto { documento, acervo } => {
+            let doc = std::fs::read_to_string(&documento)
+                .with_context(|| format!("lendo {}", documento.display()))?;
+            let acervo = Acervo::carregar(&acervo).context("lendo o acervo de normas")?;
+            let m = ato::manifesto(&ato, &doc, &acervo);
+            if json {
+                println!("{}", serde_json::to_string(&m)?);
+            } else if m.pronto {
+                println!("PRONTO: todos os portões abertos.");
+            } else {
+                println!("NÃO está pronto. Falta:");
+                for f in &m.falta {
+                    println!("  - {f}");
+                }
+            }
+            return Ok(i32::from(!m.pronto));
+        }
+    };
+    match mudou {
+        Ok(_) => {
+            gravar(&a.estado, &ato)?;
+            println!("ok");
+            Ok(0)
+        }
+        Err(e) => {
+            eprintln!("recusado: {e}");
+            Ok(1)
+        }
+    }
+}

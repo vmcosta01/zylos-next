@@ -19,6 +19,7 @@
 
 mod acp;
 mod aprovacoes;
+mod ato;
 mod autoinicio;
 mod autos;
 mod avaliar;
@@ -275,6 +276,8 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
+    Ato(ato::ArgsAto),
     /// O caso como grafo: declarações, contradições, quem sabia de quê e desde quando
     Caso(caso::ArgsCaso),
     /// Separa o PDF de um processo em peças, classifica as remissões e lê os sinais do PDF
@@ -418,6 +421,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Ganchos(_)
             | Commands::Portao(_)
             | Commands::Citacoes(_)
+            | Commands::Ato(_)
             | Commands::Caso(_)
             | Commands::Autos(_)
             | Commands::Djen(_)
@@ -520,6 +524,7 @@ async fn principal() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
+        Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
         Commands::Autos(a) => autos::rodar(a, cli.format == "json")?,
         Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
