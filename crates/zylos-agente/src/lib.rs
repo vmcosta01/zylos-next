@@ -102,6 +102,7 @@ pub mod subagentes;
 pub mod tarefas_spec;
 pub mod tipos;
 pub mod trajetorias;
+pub mod trava_teste;
 pub mod trechos;
 pub mod verificador;
 pub mod worktree;
@@ -1196,6 +1197,7 @@ impl Agente {
             ganchos: self.ganchos.clone(),
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),
+            teste_falhou: e.laco_testes.teste_falhou,
         })
     }
 
@@ -4474,6 +4476,7 @@ impl Agente {
                 e.fontes_lidas.extend(lidas_filha.drain(..));
             }
             if let Some(p) = passou {
+                e.laco_testes.teste_falhou = !p;
                 if e.programador.as_ref().and_then(|p| p.testar.as_deref()) == Some(c.nome.as_str())
                 {
                     e.laco_testes.pendente = !p;

@@ -1301,7 +1301,7 @@ fn skills_chamadas(e: &zylos_agente::tipos::Execucao) -> Vec<(bool, String)> {
             _ => None,
         })
         .flatten()
-        .filter(|c| c.nome == "skills.ler" || c.nome == "skills.copiar")
+        .filter(|c| matches!(c.nome.as_str(), "skills.ler" | "skills.copiar" | "skills.copiar_aprovado"))
         .filter_map(|c| {
             let n = c.argumentos.get("nome").and_then(|n| n.as_str())?;
             Some((c.nome == "skills.ler", n.to_string()))
