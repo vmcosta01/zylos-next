@@ -453,6 +453,17 @@ pub fn PaginaSala() -> impl leptos::IntoView {
     "A sala de reunião só funciona no navegador."
 }
 
+/// F49.16: o navegador é de celular (Android, iPhone, iPad)?
+pub fn eh_celular(user_agent: &str) -> bool {
+    let agente = user_agent.to_lowercase();
+    ["android", "iphone", "ipad", "ipod", "mobile"]
+        .iter()
+        .any(|m| agente.contains(m))
+}
+
+/// F49.16: aviso para quem entra pelo celular.
+pub const AVISO_CELULAR: &str = "No celular, mantenha a tela ligada e esta página aberta durante a reunião: o navegador corta o áudio quando a tela apaga ou você troca de app.";
+
 #[cfg(target_arch = "wasm32")]
 mod navegador {
     use std::cell::RefCell;
@@ -478,6 +489,86 @@ mod navegador {
         static CONTROLANDO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// F49.15: número da próxima ação (com a hora, vira o id único dela).
         static ACAO: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+
+    thread_local! {
+        /// F49.16: a trava que mantém a tela ligada (o navegador solta quando a página some).
+        static TRAVA_TELA: RefCell<Option<JsValue>> = const { RefCell::new(None) };
+        /// F49.16: já pedi para manter a tela ligada (pedir de novo quando a página volta).
+        static QUER_TELA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        static OUVIU_VOLTA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// F49.16: pede ao navegador para não apagar a tela durante a reunião (Screen Wake
+    /// Lock). Navegador sem suporte: segue sem a trava.
+    fn manter_tela_ligada() {
+        QUER_TELA.with(|q| q.set(true));
+        let pedido: Result<JsValue, JsValue> = (|| {
+            let janela = web_sys::window().ok_or_else(|| JsValue::from_str("sem janela"))?;
+            let navegador = js_sys::Reflect::get(&janela, &JsValue::from_str("navigator"))?;
+            let trava = js_sys::Reflect::get(&navegador, &JsValue::from_str("wakeLock"))?;
+            let pedir = js_sys::Reflect::get(&trava, &JsValue::from_str("request"))?
+                .dyn_into::<js_sys::Function>()
+                .map_err(|_| JsValue::from_str("wakeLock.request indisponível"))?;
+            pedir.call1(&trava, &JsValue::from_str("screen"))
+        })();
+        if let Ok(promessa) = pedido {
+            if let Some(antiga) = TRAVA_TELA.with(|t| t.borrow_mut().replace(promessa)) {
+                soltar_promessa(antiga);
+            }
+        }
+    }
+
+    /// F49.16: solta a trava guardada (a promessa vira o "sentinel", que é liberado).
+    fn soltar_promessa(promessa: JsValue) {
+        let Ok(promessa) = promessa.dyn_into::<js_sys::Promise>() else {
+            return;
+        };
+        let liberar = Closure::once(move |sentinela: JsValue| {
+            if let Ok(soltar) = js_sys::Reflect::get(&sentinela, &JsValue::from_str("release"))
+                .and_then(|f| f.dyn_into::<js_sys::Function>())
+            {
+                let _ = soltar.call0(&sentinela);
+            }
+        });
+        let _ = promessa.then(&liberar);
+        liberar.forget();
+    }
+
+    /// F49.16: ao sair da reunião, deixa a tela voltar a apagar sozinha.
+    fn soltar_tela() {
+        QUER_TELA.with(|q| q.set(false));
+        if let Some(promessa) = TRAVA_TELA.with(|t| t.borrow_mut().take()) {
+            soltar_promessa(promessa);
+        }
+    }
+
+    /// F49.16: quando a página volta a aparecer, pede a trava de novo (uma vez só por
+    /// página).
+    fn ligar_volta_da_tela() {
+        if OUVIU_VOLTA.with(|o| o.get()) {
+            return;
+        }
+        let Some(documento) = web_sys::window().and_then(|j| j.document()) else {
+            return;
+        };
+        OUVIU_VOLTA.with(|o| o.set(true));
+        let retorno = Closure::<dyn FnMut()>::new(|| {
+            let visivel = web_sys::window()
+                .and_then(|j| j.document())
+                .is_some_and(|d| d.visibility_state() == web_sys::VisibilityState::Visible);
+            if visivel && QUER_TELA.with(|q| q.get()) {
+                manter_tela_ligada();
+            }
+        });
+        if documento
+            .add_event_listener_with_callback("visibilitychange", retorno.as_ref().unchecked_ref())
+            .is_ok()
+        {
+            retorno.forget();
+        } else {
+            OUVIU_VOLTA.with(|o| o.set(false));
+        }
     }
 
     /// F49.15: manda uma ação ao computador do dono, com id único.
@@ -587,7 +678,7 @@ mod navegador {
     const MAX_FALAS: usize = 50;
 
     /// Até 3 vídeos por linha em tela larga; 1 por linha no celular.
-    const LARGURA_VIDEO: &str = "min(100%, 32vw, 480px)";
+    const LARGURA_VIDEO: &str = "min(100%, max(32vw, 280px), 480px)";
 
     #[derive(Clone, Copy)]
     struct Tela {
@@ -999,6 +1090,8 @@ mod navegador {
                         .collect(),
                 );
                 tela.fase.set(Fase::NaChamada);
+                manter_tela_ligada();
+                ligar_volta_da_tela();
                 LOCAL.with(|l| {
                     if let (Some(local), Some(v)) = (l.borrow().as_ref(), video("video-local")) {
                         v.set_src_object(Some(local));
@@ -1069,6 +1162,7 @@ mod navegador {
                 tela.fase
                     .set(Fase::Erro("A conexão com a sala caiu.".into()));
             }
+            soltar_tela();
         });
         ws.set_onopen(Some(ao_abrir.as_ref().unchecked_ref()));
         ws.set_onmessage(Some(na_mensagem.as_ref().unchecked_ref()));
@@ -1171,9 +1265,16 @@ mod navegador {
             tela.na_espera.update(|v| v.retain(|(p, _)| *p != id));
         };
 
+        // F49.16: no celular, aviso para manter a tela ligada e a página aberta.
+        let celular = web_sys::window()
+            .and_then(|j| j.navigator().user_agent().ok())
+            .is_some_and(|ua| super::eh_celular(&ua));
         view! {
             <div class="sala">
                 <h1>"Sala de reunião"</h1>
+                <Show when=move || celular>
+                    <p class="sala-aviso-celular">{super::AVISO_CELULAR}</p>
+                </Show>
                 <Show when=move || tela.fase.get() == Fase::Inicio>
                     <label>"Seu nome " <input prop:value=nome on:input=move |e| nome.set(event_target_value(&e))/></label>
                     <button on:click=entrar.clone()>"Entrar"</button>
@@ -1461,6 +1562,14 @@ mod tests {
         let sem: Aviso =
             serde_json::from_str(r#"{"tipo":"agente_fala","nome":"zylos","texto":"Oi"}"#).unwrap();
         assert!(matches!(sem, Aviso::AgenteFala { audio: None, .. }));
+    }
+
+    #[test]
+    fn reconhece_celular() {
+        assert!(eh_celular("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"));
+        assert!(eh_celular("Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"));
+        assert!(!eh_celular("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"));
+        assert!(!eh_celular("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"));
     }
 
     #[test]
