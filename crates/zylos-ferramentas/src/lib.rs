@@ -60,6 +60,7 @@ pub mod mobile;
 #[cfg(feature = "navegador")]
 pub mod navegador;
 pub mod openapi;
+pub mod planilha;
 pub mod pontos;
 pub mod previa;
 pub mod programa;
@@ -649,6 +650,9 @@ impl Registro {
         }
         for f in dados::todas() {
             r.registrar_arc(f).expect("dados é válida");
+        }
+        for f in planilha::todas() {
+            r.registrar_arc(f).expect("planilha é válida");
         }
         r
     }

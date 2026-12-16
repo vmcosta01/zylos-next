@@ -33,6 +33,7 @@ members = [
     "crates/zylos-evolucao",
     "crates/zylos-ferramentas",
     "crates/zylos-grafo-codigo",
+    "crates/zylos-planilha",
     "crates/zylos-grafo",
     "crates/zylos-browser-persistent",
     "crates/zylos-fluxos",
@@ -85,6 +86,7 @@ repository = "https://github.com/vmcosta/zylos-next"
 [workspace.dependencies]
 zylos-adapters = { path = "crates/zylos-adapters" }
 zylos-grafo-codigo = { path = "crates/zylos-grafo-codigo" }
+zylos-planilha = { path = "crates/zylos-planilha" }
 zylos-memory-sync = { path = "crates/zylos-memory-sync" }
 zylos-modelo-falso = { path = "crates/zylos-modelo-falso" }
 zylos-agent-shield = { path = "crates/zylos-agent-shield" }
