@@ -9,12 +9,15 @@
 //! ([`verificar`]), na pasta onde o trabalho foi feito, e o resultado vai junto da resposta:
 //! "o subagente disse que terminou" deixa de bastar.
 //!
-//! Com briefing nos argumentos, a conferência vale sempre. Sem ele, só quando o operador liga
-//! `ZYLOS_BRIEFING=1` (aí toda delegação precisa de um).
+//! Com briefing nos argumentos, a conferência do texto vale sempre. Rodar o comando no fim é
+//! executar algo que o modelo escolheu nesta máquina, então só acontece quando o operador liga
+//! `ZYLOS_BRIEFING=1` (aí também toda delegação precisa de briefing); desligado, a resposta diz
+//! que o "pronto quando" não foi conferido.
 //!
-//! O comando roda sem shell (sem `|`, `;`, `&&`, `>`, `$(`): a primeira palavra precisa ser um
-//! executor de verificação conhecido ([`EXECUTORES`]). Isso deixa claro o que o supervisor
-//! executa e corta a porta de "pronto quando" que apaga arquivos.
+//! O comando roda sem shell (sem `|`, `;`, `&&`, `>`, `$(`), com o ambiente limpo (só o que as
+//! ferramentas de build precisam: nenhuma chave do gateway vaza para o teste), e a primeira
+//! palavra precisa ser um executor de verificação conhecido ([`EXECUTORES`]); interpretadores
+//! com código na linha (`python -c`, `node -e`) e `git -c` ficam de fora.
 
 use std::path::Path;
 use std::time::Duration;
@@ -34,15 +37,9 @@ const MAX_SAIDA: usize = 4000;
 pub const EXECUTORES: &[&str] = &[
     "cargo",
     "npm",
-    "npx",
     "pnpm",
     "yarn",
-    "node",
-    "deno",
-    "bun",
     "pytest",
-    "python",
-    "python3",
     "go",
     "make",
     "just",
@@ -62,6 +59,35 @@ pub const EXECUTORES: &[&str] = &[
     "mypy",
     "tsc",
     "eslint",
+];
+
+/// Argumentos que transformam um executor em "rode este código" (`-c`, `-e`, `--eval`) ou
+/// mudam a configuração na hora (`git -c core.pager=...`).
+const ARGS_PROIBIDOS: &[&str] = &["-c", "-e", "--eval", "--exec", "--config", "-exec"];
+
+/// Variáveis que passam para a verificação (o resto do ambiente do gateway fica de fora).
+const AMBIENTE: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USERPROFILE",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "LANG",
+    "SystemRoot",
+    "SYSTEMROOT",
+    "ComSpec",
+    "PATHEXT",
+    "WINDIR",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "CARGO_HOME",
+    "RUSTUP_HOME",
+    "RUSTUP_TOOLCHAIN",
+    "CARGO_TARGET_DIR",
+    "GOPATH",
+    "GOCACHE",
+    "GOMODCACHE",
 ];
 
 /// O briefing de uma tarefa.
@@ -153,6 +179,15 @@ pub fn comando(pronto_quando: &str) -> Result<Vec<String>, String> {
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or(primeira);
+    if let Some(a) = palavras.iter().skip(1).find(|a| {
+        ARGS_PROIBIDOS
+            .iter()
+            .any(|p| a.as_str() == *p || (a.starts_with(p) && a[p.len()..].starts_with('=')))
+    }) {
+        return Err(format!(
+            "{a:?} não vale no pronto quando (roda código ou muda a configuração na hora)"
+        ));
+    }
     let script = primeira.starts_with("./") && !primeira.contains("..");
     if !script && !EXECUTORES.contains(&nome) {
         return Err(format!(
@@ -315,6 +350,12 @@ pub async fn verificar(b: &Briefing, pasta: &Path, limite: Duration) -> Verifica
     };
     let mut c = tokio::process::Command::new(&palavras[0]);
     c.args(&palavras[1..])
+        .env_clear()
+        .envs(
+            AMBIENTE
+                .iter()
+                .filter_map(|k| std::env::var_os(k).map(|v| (*k, v))),
+        )
         .current_dir(pasta)
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
@@ -411,6 +452,9 @@ mod testes {
         assert!(comando("rm -rf target").is_err());
         assert!(comando("os testes passam").is_err());
         assert!(comando("../fora.sh").is_err());
+        assert!(comando("python -c 'import os'").is_err());
+        assert!(comando("git -c core.pager=x log").is_err());
+        assert!(comando("make --eval=x").is_err());
         assert!(comando("grep 'sem fim").is_err());
     }
 
@@ -462,5 +506,23 @@ mod testes {
         let v = verificar(&b, d.path(), Duration::from_millis(300)).await;
         assert!(!v.passou);
         assert_eq!(v.codigo, None);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn verificacao_nao_ve_as_chaves_do_gateway() {
+        let d = tempfile::tempdir().unwrap();
+        let s = d.path().join("ve.sh");
+        std::fs::write(&s, "#!/bin/sh\ntest -z \"$ZYLOS_TESTE_SEGREDO_BRIEFING\"\n").unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&s, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Variável só deste teste.
+        std::env::set_var("ZYLOS_TESTE_SEGREDO_BRIEFING", "chave");
+        let b = Briefing {
+            pronto_quando: "./ve.sh".into(),
+            ..completo()
+        };
+        let v = verificar(&b, d.path(), Duration::from_secs(10)).await;
+        assert!(v.passou, "a chave vazou para a verificação: {v:?}");
     }
 }

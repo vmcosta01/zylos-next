@@ -366,8 +366,9 @@ impl Delegacao {
             .as_ref()
             .map(|w| std::path::PathBuf::from(&w.pasta))
             .or_else(|| self.pasta.clone());
+        // Rodar o comando é executar o que o modelo escolheu: só com o operador de acordo.
         let conferencia = match (&briefing, onde) {
-            (Some(b), Some(onde)) if !falhou => Some(
+            (Some(b), Some(onde)) if !falhou && crate::briefing::obrigatorio() => Some(
                 crate::briefing::verificar(b, &onde, crate::briefing::LIMITE_VERIFICACAO).await,
             ),
             _ => None,
@@ -376,6 +377,10 @@ impl Delegacao {
             texto.push_str("\n\n");
             texto.push_str(&v.texto());
             falhou |= !v.passou;
+        } else if briefing.is_some() && !falhou {
+            texto.push_str(
+                "\n\nPronto quando não conferido pelo supervisor (ZYLOS_BRIEFING desligado).",
+            );
         }
         guarda.0 = None;
         let isolada = fechar(fim.execucao_id.clone()).await;

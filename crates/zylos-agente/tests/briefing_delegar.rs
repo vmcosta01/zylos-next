@@ -1,5 +1,6 @@
 //! F65.6: `agente.delegar` com briefing incompleto é recusado antes de a filha nascer; com
-//! briefing completo, o supervisor roda o "pronto quando" de novo no fim e vê se passou.
+//! briefing completo e `ZYLOS_BRIEFING=1`, o supervisor roda o "pronto quando" de novo no fim
+//! e vê se passou.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -169,6 +170,8 @@ async fn quatro_briefings_incompletos_sao_recusados_sem_filha() {
 #[cfg(unix)]
 #[tokio::test]
 async fn pronto_quando_roda_de_novo_no_fim() {
+    // O operador liga a conferência (rodar o comando escolhido pelo modelo).
+    std::env::set_var("ZYLOS_BRIEFING", "1");
     // A filha diz "pronto" e é verdade.
     let (e, filha) = rodar(vec![delegar("ok", completo())], "pronto\n").await;
     let t = resultado(&e, "ok");
