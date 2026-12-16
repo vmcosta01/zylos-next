@@ -29,6 +29,7 @@ mod evolucao;
 mod execucao;
 mod executar;
 mod experimento;
+mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
@@ -213,6 +214,8 @@ enum Commands {
         #[command(subcommand)]
         action: spec::SpecAcao,
     },
+    /// Exporta as skills para outro agente de código (60.6): claude-code, codex, copilot, gemini
+    Exportar(exportar::ExportarArgs),
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
         #[command(subcommand)]
@@ -411,6 +414,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
+            | Commands::Exportar(_)
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -671,6 +675,7 @@ async fn principal() -> Result<()> {
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
+        Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
