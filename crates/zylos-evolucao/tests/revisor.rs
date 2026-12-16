@@ -380,11 +380,11 @@ async fn cota_do_provedor_no_limite_nao_chama_o_modelo() {
     let (rv, modelo) = revisor("{}", Some(0.01));
     let c = conversa("e9", &[("usuario", "lembre que prefiro tabelas")], 0);
     let rel = rv.revisar(&ev, None, &c).await.unwrap();
-    assert!(rel.sem_orcamento && !rel.esgotou_agora);
+    assert!(rel.sem_cota && !rel.sem_orcamento && !rel.esgotou_agora);
     assert_eq!(modelo.chamadas.load(Ordering::SeqCst), 0);
 
     std::fs::write(&caminho, "{meio").unwrap();
     let rel = rv.revisar(&ev, None, &c).await.unwrap();
-    assert!(rel.sem_orcamento);
+    assert!(rel.sem_cota);
     assert_eq!(modelo.chamadas.load(Ordering::SeqCst), 0);
 }

@@ -209,13 +209,53 @@ impl Relatorio {
     }
 }
 
+/// Frases de uma linha: corta em `.`, `!` ou `?` seguidos de espaço ou do fim (um `3.5` ou
+/// `1.500` não corta).
+fn frases(linha: &str) -> Vec<&str> {
+    let mut v = Vec::new();
+    let mut inicio = 0;
+    let mut it = linha.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if matches!(c, '.' | '!' | '?') && it.peek().is_none_or(|(_, p)| p.is_whitespace()) {
+            let fim = i + c.len_utf8();
+            v.push(&linha[inicio..fim]);
+            inicio = fim;
+        }
+    }
+    if inicio < linha.len() {
+        v.push(&linha[inicio..]);
+    }
+    v
+}
+
+/// Tira só o marcador de lista do começo (`1. `, `2) `, `- `, `* `, `• `); um número que é
+/// parte da frase fica.
+fn sem_marcador_de_lista(t: &str) -> &str {
+    let t = t.trim_start();
+    let digitos = t.chars().take_while(char::is_ascii_digit).count();
+    let resto = &t[digitos..];
+    if (1..=3).contains(&digitos) {
+        if let Some(r) = resto.strip_prefix(['.', ')']) {
+            if r.starts_with(' ') {
+                return r.trim_start();
+            }
+        }
+    }
+    for m in ["- ", "* ", "• "] {
+        if let Some(r) = t.strip_prefix(m) {
+            return r.trim_start();
+        }
+    }
+    t
+}
+
 /// 63.4: cada frase da resposta que cita recibos válidos é conferida contra o texto dos
 /// resultados citados ([`zylos_verification::citacao::conferir`], como inferida).
 fn sem_apoio(resposta: &str, textos: &BTreeMap<String, String>) -> Vec<SemApoio> {
     let mut v = Vec::new();
     for frase in resposta
         .lines()
-        .flat_map(|l| l.split_inclusive(['.', '!', '?']))
+        .flat_map(frases)
         .map(str::trim)
         .filter(|f| !f.is_empty())
     {
@@ -231,9 +271,7 @@ fn sem_apoio(resposta: &str, textos: &BTreeMap<String, String>) -> Vec<SemApoio>
         for c in &citadas {
             afirmacao = afirmacao.replace(c.as_str(), " ");
         }
-        let afirmacao = afirmacao.trim_start_matches(|c: char| {
-            c.is_ascii_digit() || matches!(c, '-' | '*' | '.' | ')' | ' ')
-        });
+        let afirmacao = sem_marcador_de_lista(&afirmacao);
         let trecho: String = citadas
             .iter()
             .filter_map(|c| textos.get(c))
@@ -471,5 +509,36 @@ mod tests {
     fn debug_nao_mostra_a_chave() {
         let k = ChaveRecibos::de_bytes([7; 32]);
         assert_eq!(format!("{k:?}"), "ChaveRecibos(..)");
+    }
+}
+
+#[cfg(test)]
+mod testes_63_4 {
+    use super::*;
+
+    #[test]
+    fn frase_nao_corta_no_decimal_e_marcador_so_tira_lista() {
+        assert_eq!(
+            frases("custou 3.5 mil. Depois veio 1.500!"),
+            vec!["custou 3.5 mil.", " Depois veio 1.500!"]
+        );
+        assert_eq!(sem_marcador_de_lista("1. Achei 7 itens"), "Achei 7 itens");
+        assert_eq!(
+            sem_marcador_de_lista("7 resultados vieram"),
+            "7 resultados vieram"
+        );
+        assert_eq!(sem_marcador_de_lista("- 2 itens"), "2 itens");
+    }
+
+    #[test]
+    fn numero_no_comeco_da_frase_conta() {
+        let mut t = BTreeMap::new();
+        t.insert(
+            "r-0000abcd".to_string(),
+            "3 resultados para rust".to_string(),
+        );
+        let v = sem_apoio("7 resultados para rust r-0000abcd.", &t);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!(sem_apoio("3 resultados para rust r-0000abcd.", &t).is_empty());
     }
 }

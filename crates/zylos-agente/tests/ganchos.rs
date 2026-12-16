@@ -211,7 +211,7 @@ async fn gancho_barra_a_ferramenta_e_o_agente_segue() {
         "{r:?}"
     );
     assert!(r[0].0.contains("Bloqueada por uma regra"));
-    assert!(e.passos.iter().any(|p| p.tipo == TipoPasso::Gancho));    // 63.6: a medida do gancho fica na execução para o cockpit.
+    assert!(e.passos.iter().any(|p| p.tipo == TipoPasso::Gancho)); // 63.6: a medida do gancho fica na execução para o cockpit.
     let (nome, m) = &e.medidas_ganchos[0];
     assert_eq!(nome, "teste verde");
     assert_eq!(m.vezes, 1, "{m:?}");

@@ -1286,6 +1286,13 @@ async fn faltou_rota(
     let Some(evo) = st else {
         return desligada();
     };
+    if p.texto.chars().count() > 500 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "o pedido passa de 500 caracteres; diga o que faltou em poucas palavras"})),
+        )
+            .into_response();
+    }
     let quem = format!("{}:{}", quem.0.tenant, quem.0.dono);
     match zylos_evolucao::faltou::registrar(evo.evolucao().pastas(), &p.texto, &quem, Utc::now()) {
         Ok(a) => {

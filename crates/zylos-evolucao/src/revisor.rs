@@ -296,6 +296,8 @@ pub struct Relatorio {
     pub chamou_modelo: bool,
     /// Faltou orçamento.
     pub sem_orcamento: bool,
+    /// 63.2: a cota do provedor estava no limite ou sem medida (não é falta de verba).
+    pub sem_cota: bool,
     /// Gasto real (US$).
     pub custo_usd: f64,
     pub memorias: Vec<MemoriaAchada>,
@@ -351,6 +353,7 @@ impl Revisor {
             sinais: sinais.clone(),
             chamou_modelo: false,
             sem_orcamento: false,
+            sem_cota: false,
             custo_usd: 0.0,
             memorias: Vec::new(),
             skill: None,
@@ -384,7 +387,7 @@ impl Revisor {
             }
             // 63.2: cota do provedor no limite ou sem medida: não gasta, sem marcar o dia.
             Err(ErroEvolucao::CotaBloqueada { .. } | ErroEvolucao::CotaNaoMedida { .. }) => {
-                rel.sem_orcamento = true;
+                rel.sem_cota = true;
                 return Ok(rel);
             }
             Err(e) => return Err(e),

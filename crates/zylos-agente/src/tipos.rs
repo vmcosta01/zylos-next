@@ -662,8 +662,8 @@ pub struct Execucao {
     /// Conferência dos recibos feita ao terminar (F35.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verificacao_recibos: Option<crate::recibos::Relatorio>,
-    /// 63.6: tempo e falhas de cada gancho (acumulados no motor de ganchos até o fim desta
-    /// execução), para o cockpit mostrar qual gancho pesa.
+    /// 63.6: tempo e falhas de cada gancho no motor de ganchos desta execução (o gateway
+    /// monta um motor por execução), para o cockpit mostrar qual gancho pesa.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub medidas_ganchos: Vec<(String, zylos_ganchos::saude::Medida)>,
     /// Quantas vezes seguidas um gancho de `fim_turno` mandou continuar (F37.3).

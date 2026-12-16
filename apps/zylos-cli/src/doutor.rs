@@ -260,6 +260,13 @@ pub async fn provar_bots(
                     Ok(pv) => (pv.viva(), format!("{pv:?}")),
                     Err(e) => (false, format!("{e:?}")),
                 };
+                // Por garantia, a chave nunca sai no detalhe, venha o erro de onde vier.
+                let chave = p.chave.expor();
+                let detalhe = if chave.len() >= 4 {
+                    detalhe.replace(chave, "***")
+                } else {
+                    detalhe
+                };
                 item["viva"] = viva.into();
                 item["detalhe"] = detalhe.chars().take(300).collect::<String>().into();
             }

@@ -81,7 +81,7 @@ pub fn MedidasGanchos(execucao_id: String) -> impl IntoView {
                                             <td>{l.media_ms}</td>
                                             <td>{l.pior_ms}</td>
                                             <td>{l.falhas_seguidas}</td>
-                                            <td>{if l.calado { "sim" } else { "—" }}</td>
+                                            <td>{if l.calado { crate::t!("sim", "yes") } else { "—" }}</td>
                                         </tr>
                                     }).collect_view()}
                                 </tbody>
