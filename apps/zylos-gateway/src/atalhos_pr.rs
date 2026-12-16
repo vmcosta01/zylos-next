@@ -2,6 +2,8 @@
 //! mudanças até o merge pela fila de PRs (37.1) e vigia o PR por um prazo (padrão 7 dias);
 //! `/vigiar <número> [dias]` só vigia um PR já aberto; `/conselheiro <modelo> tarefa` roda a
 //! tarefa com esse modelo de conselheiro (37.9) no lugar do `[modelos] conselheiro` do bot.
+//! `/despedida <modelo novo>` (F47.4) pede ao modelo atual a carta de despedida, que vira
+//! skills em rascunho por `skills.carta_de_despedida`.
 //!
 //! `/enviar` e `/vigiar` viram roteiros, como o `/simplificar`; o prazo fica no estado da fila
 //! (`zylos prs enviar|vigiar --dias`), que tira o vigia (e o sim do `/enviar`) quando ele vence.
@@ -20,6 +22,8 @@ pub enum Atalho {
     Enviar { dias: u32, alvo: String },
     /// Só vigia o PR `numero`.
     Vigiar { numero: u64, dias: u32 },
+    /// Carta de despedida para o modelo que vai entrar (F47.4).
+    Despedida { novo: String },
 }
 
 /// `7`, `7d` ou `7dias` → 7, se couber no prazo aceito.
@@ -59,6 +63,16 @@ pub fn ler(tarefa: &str) -> Option<Atalho> {
             let dias = palavras.next().and_then(dias).unwrap_or(DIAS_PADRAO);
             Some(Atalho::Vigiar { numero, dias })
         }
+        "/despedida" | "/farewell" => {
+            let novo = limpar_citacao(resto);
+            Some(Atalho::Despedida {
+                novo: if novo.is_empty() {
+                    "outro modelo".into()
+                } else {
+                    novo
+                },
+            })
+        }
         _ => None,
     }
 }
@@ -94,6 +108,13 @@ pub fn roteiro(a: &Atalho) -> String {
              vigiar {numero} --dias {dias}. Isso só vigia o PR (não dá sim para o merge) por \
              {dias} dias. Responda até quando ele fica vigiado; se o comando falhar, mostre o \
              erro."
+        ),
+        Atalho::Despedida { novo } => format!(
+            "A pessoa pediu /despedida: o modelo padrão deste projeto vai mudar. {}\n\n\
+             Escreva a carta inteira e chame skills.carta_de_despedida com modelo_antigo = o \
+             seu id de modelo e carta = o texto completo. Depois mostre à pessoa o índice e diga \
+             que as skills só valem quando ela publicar (skills.publicar).",
+            zylos_skills::despedida::pedido("o modelo atual", &format!("\"{novo}\""))
         ),
     }
 }
@@ -170,6 +191,12 @@ mod tests {
         let v = expandir("/vigiar 7".into());
         assert!(v.contains("zylos prs vigiar 7 --dias 7") && v.contains("não dá sim"));
         assert_eq!(expandir("oi".into()), "oi");
+        let d = expandir("/despedida openai/gpt-7 \"x\"".into());
+        assert!(
+            d.contains("skills.carta_de_despedida") && d.contains("\"openai/gpt-7 'x'\""),
+            "{d}"
+        );
+        assert!(d.contains(zylos_skills::despedida::FIM));
     }
 
     #[test]

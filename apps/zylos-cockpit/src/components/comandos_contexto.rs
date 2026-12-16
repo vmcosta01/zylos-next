@@ -100,6 +100,10 @@ pub const EMBUTIDOS: &[(&str, &str)] = &[
         "/conselheiro modelo tarefa",
         "faz a tarefa com esse modelo como conselheiro quando o bot travar",
     ),
+    (
+        "/despedida [modelo novo]",
+        "antes de trocar de modelo, o atual deixa de 10 a 16 skills (rascunho) de como trabalha aqui",
+    ),
 ];
 
 /// Texto do `/ajuda`, com os comandos do usuário (nome e descrição) no fim.
