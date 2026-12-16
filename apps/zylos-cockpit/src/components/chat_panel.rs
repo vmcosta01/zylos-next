@@ -593,6 +593,47 @@ pub fn ChatPanel() -> impl IntoView {
                     let visto = ler_visto(&space, &bot);
                     ao_voltar
                         .set(resumo_ao_voltar(&msgs, visto, now_ms()).map(|(n, t)| (n, t, visto)));
+                    // F46.6: resposta que pode ter sido cortada por fechamento do app:
+                    // religa o fluxo para gravar a mensagem que ficou faltando.
+                    let pendente = super::resposta_pendente::ler(&id, now_ms());
+                    if let (Some(run), None) = (pendente, live.get_untracked()) {
+                        live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run.clone())));
+                        let (espaco, nome, id_run) = (space.clone(), bot.clone(), id.clone());
+                        let encerrar = move |fim: super::execucao_ao_vivo::AoVivo| {
+                            let answer = fim.texto_final();
+                            let pensado =
+                                (!fim.raciocinio.trim().is_empty()).then(|| fim.raciocinio.clone());
+                            let t = id_run.clone();
+                            let guardar = answer.clone();
+                            wasm_bindgen_futures::spawn_local(async move {
+                                persist(Some(t.as_str()), "assistant", &guardar, save_warning)
+                                    .await;
+                                super::resposta_pendente::limpar(&t);
+                            });
+                            live.set(None);
+                            // Só mostra se a conversa continua em tela: mesmo bot e Space.
+                            if selected_bot.get_untracked().as_deref() == Some(nome.as_str())
+                                && active_space() == espaco
+                            {
+                                messages.update(|m| {
+                                    m.push(ChatMessage {
+                                        role: MessageRole::Bot,
+                                        content: answer,
+                                        timestamp_ms: now_ms(),
+                                        // O AoVivo não traz o modelo da execução religada.
+                                        model: None,
+                                        raciocinio: pensado,
+                                        versoes: Vec::new(),
+                                        versao: 0,
+                                    })
+                                });
+                                state.set(ChatState::Active);
+                            }
+                        };
+                        if super::execucao_ao_vivo::acompanhar(live, encerrar).is_err() {
+                            live.set(None);
+                        }
+                    }
                     thread_id.set(Some(id));
                     messages.set(msgs);
                     carregada.set(Some((space.clone(), bot.clone())));
@@ -781,6 +822,13 @@ pub fn ChatPanel() -> impl IntoView {
             {
                 Ok(run_id) => {
                     ultima_execucao.set(Some(run_id.clone()));
+                    // F46.6: marca a execução em andamento, para religar o fluxo se o
+                    // app fechar antes da resposta terminar.
+                    if !temporario {
+                        if let Some(t) = tid.as_deref() {
+                            super::resposta_pendente::marcar(t, &run_id, now_ms());
+                        }
+                    }
                     live.set(Some(super::execucao_ao_vivo::AoVivo::novo(run_id)));
                     let ainda = ainda_atual.clone();
                     let modelo_usado = fixa.nome.clone();
@@ -796,6 +844,10 @@ pub fn ChatPanel() -> impl IntoView {
                         wasm_bindgen_futures::spawn_local(async move {
                             if !temporario && mesma_geracao {
                                 persist(tid.as_deref(), "assistant", &guardar, save_warning).await;
+                                // F46.6: a resposta já está na thread; a marca pode sair.
+                                if let Some(t) = tid.as_deref() {
+                                    super::resposta_pendente::limpar(t);
+                                }
                             }
                         });
                         live.set(None);
