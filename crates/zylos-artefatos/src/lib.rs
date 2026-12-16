@@ -74,7 +74,18 @@ fn nome_valido(nome: &str) -> bool {
         && nome != "."
         && nome != ".."
         && !nome.contains(['/', '\\', ':'])
+        && !nome.ends_with(['.', ' '])
+        && !reservado_no_windows(nome)
         && Path::new(nome).file_name().is_some_and(|f| f == nome)
+}
+
+/// `con`, `nul`, `com1`... (com ou sem extensão) abrem um dispositivo no Windows.
+fn reservado_no_windows(nome: &str) -> bool {
+    let base = nome.split('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(base.as_str(), "con" | "prn" | "aux" | "nul")
+        || ((base.starts_with("com") || base.starts_with("lpt"))
+            && base.len() == 4
+            && base.as_bytes()[3].is_ascii_digit())
 }
 
 impl Gravador {
@@ -158,7 +169,11 @@ impl Gravador {
         };
         let corpo = serde_json::to_vec(&m).map_err(|e| io(&self.manifesto, e.into()))?;
         let tmp = self.manifesto.with_extension("json.tmp");
-        std::fs::write(&tmp, corpo).map_err(|e| io(&tmp, e))?;
+        {
+            let mut f = File::create(&tmp).map_err(|e| io(&tmp, e))?;
+            f.write_all(&corpo).map_err(|e| io(&tmp, e))?;
+            f.sync_data().map_err(|e| io(&tmp, e))?;
+        }
         std::fs::rename(&tmp, &self.manifesto).map_err(|e| io(&self.manifesto, e))?;
         self.desde_registro = 0;
         Ok(())
@@ -172,7 +187,8 @@ impl Gravador {
         let obtido = hex(self.hasher.clone());
         if let Some(esperado) = sha256_esperado {
             if !esperado.eq_ignore_ascii_case(&obtido) {
-                self.registrar()?;
+                // Guarda o ponto de retomada, mas o erro que importa é o SHA divergente.
+                let _ = self.registrar();
                 return Err(ErroArtefato::ShaDiferente {
                     esperado: esperado.into(),
                     obtido,
@@ -284,7 +300,9 @@ mod testes {
     #[test]
     fn nome_com_pasta_e_recusado() {
         let pasta = tempfile::tempdir().unwrap();
-        for ruim in ["", "..", "a/b", "../x", "a\\b", "c:x"] {
+        for ruim in [
+            "", "..", "a/b", "../x", "a\\b", "c:x", "con", "NUL.txt", "com1", "x.", "x ",
+        ] {
             assert!(
                 matches!(
                     Gravador::retomar_ou_criar(pasta.path(), ruim),
