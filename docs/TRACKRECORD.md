@@ -1278,7 +1278,7 @@ Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 | 59.3 | Telas comparadas com a foto aprovada: `cargo xtask capturas` compara cada aba do… | ⬜ | — | — | — |
 | 59.4 | Lints de segurança no workspace inteiro: `undocumented_unsafe_blocks` (hoje em 6… | ⬜ | — | — | — |
 | 59.5 | Receita do terminal de agente (dentro da 32.13): leitor das marcas OSC 633/133 q… | ⬜ | — | — | — |
-| 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | 🟡 | #385 | `crates/zylos-fluxos/src/vigia.rs` (janela 75 ms, criar+apagar anulam, pasta apagada engole filhos) + `apps/zylos-gateway/src/gatilhos_api.rs` (vigia por projeto, volta à varredura com aviso em `problemas`); testes rajada de 200 arquivos = 1 disparo e pasta recriada volta a disparar | aceite: gatilho de arquivo real no PC (Windows) com checkout grande |
+| 59.6 | Vigia de arquivos para os gatilhos (34.12): crate `notify`, janela fixa de 75 ms… | 🟡 | #386 | `crates/zylos-fluxos/src/vigia.rs` (janela 75 ms, criar+apagar anulam, pasta apagada engole filhos) + `apps/zylos-gateway/src/gatilhos_api.rs` (vigia por projeto, volta à varredura com aviso em `problemas`); testes rajada de 200 arquivos = 1 disparo e pasta recriada volta a disparar | aceite: gatilho de arquivo real no PC (Windows) com checkout grande |
 | 59.7 | Mod em uso não troca no meio da execução (41.4): recarregar/atualizar não muda e… | ⬜ | — | — | — |
 | 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | ⬜ | — | — | — |
 | 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ⬜ | — | — | — |
