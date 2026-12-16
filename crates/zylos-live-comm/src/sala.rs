@@ -134,11 +134,10 @@ impl Convites {
         if let Some(lista) = self.falhas.get_mut(origem) {
             lista.retain(|f| *f > agora - janela);
             if lista.len() >= self.limite.falhas_max as usize {
-                if let Some(mais_antiga) = lista.iter().min() {
-                    return Err(ErroConvite::Bloqueado {
-                        ate: *mais_antiga + janela,
-                    });
-                }
+                let mais_antiga = lista.iter().min().copied().unwrap_or(agora);
+                return Err(ErroConvite::Bloqueado {
+                    ate: mais_antiga + janela,
+                });
             }
         }
         let resultado = self.consumir(token, agora);
@@ -157,9 +156,10 @@ impl Convites {
         if !formato_ok {
             return Err(ErroConvite::Desconhecido);
         }
+        let hash = hash_token(&token.to_ascii_lowercase());
         let convite = self
             .por_hash
-            .get_mut(&hash_token(&token.to_ascii_lowercase()))
+            .get_mut(&hash)
             .ok_or(ErroConvite::Desconhecido)?;
         if agora >= convite.expira_em {
             return Err(ErroConvite::Vencido);
