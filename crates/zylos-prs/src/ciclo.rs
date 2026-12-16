@@ -46,6 +46,11 @@ pub trait Repositorio: Bancada {
         let _ = (de, ate);
         None
     }
+    /// 54.8: hash da árvore de um commit; `None` quando não dá para saber.
+    fn arvore(&self, sha: &str) -> Option<String> {
+        let _ = sha;
+        None
+    }
 }
 
 impl Repositorio for GitLocal {
@@ -69,6 +74,9 @@ impl Repositorio for GitLocal {
     }
     fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
         GitLocal::arquivos_mudados(self, de, ate)
+    }
+    fn arvore(&self, sha: &str) -> Option<String> {
+        GitLocal::arvore(self, sha)
     }
 }
 
@@ -770,10 +778,19 @@ async fn rodar_dentro(
                         sha: pr.sha.clone(),
                         base,
                         merge_base,
+                        arvore: repo.arvore(&pr.sha).unwrap_or_default(),
                         arquivos: arquivos.clone(),
                         diff,
                         abertos,
                         instrucoes,
+                        // 54.7: o head lido para conferir âncoras e citações dos achados.
+                        conteudos: arquivos
+                            .iter()
+                            .filter_map(|a| {
+                                let t = repo.ler_no_commit(&pr.sha, &a.caminho)?;
+                                Some((a.caminho.clone(), t))
+                            })
+                            .collect(),
                     };
                     let hoje = dia(agora);
                     let (mut decisao, mut reg) = revisao::revisar(

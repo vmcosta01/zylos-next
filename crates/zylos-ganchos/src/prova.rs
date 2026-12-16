@@ -243,7 +243,7 @@ pub async fn provar(g: &Gancho, base: &Path) -> Prova {
         let (saida, tg) = medir(g, &entrada, &projeto, &amb).await;
         prova.pares += 1;
         match saida {
-            Saida::Falhou(m) => {
+            Saida::Falhou(m) | Saida::Ilegivel(m) => {
                 prova.veredito = Veredito::Falhou(m);
                 return prova;
             }

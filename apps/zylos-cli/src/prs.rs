@@ -393,16 +393,24 @@ async fn revisar_local(base: String, ndjson: bool, portao: Option<&str>) -> Resu
         }
         None => Vec::new(),
     };
+    // 54.7: a revisão local lê os arquivos da pasta de trabalho.
+    let conteudos = caminhos
+        .iter()
+        .filter_map(|c| Some((c.to_string(), ler_disco(c)?)))
+        .collect();
     let pedido = PedidoRevisao {
         numero: 0,
         titulo: "revisão local".into(),
         sha: git(&["rev-parse", "HEAD"])?.trim().to_string(),
         merge_base: git(&["merge-base", &base, "HEAD"])?.trim().to_string(),
         base,
+        // A revisão local lê a pasta de trabalho, que pode não ser a árvore do HEAD.
+        arvore: String::new(),
         arquivos,
         diff,
         abertos: Vec::new(),
         instrucoes,
+        conteudos,
     };
     let (autor, _) = revisor.parecer(Papel::Autor, &pedido).await;
     let (auditor, _) = revisor.parecer(Papel::Auditor, &pedido).await;

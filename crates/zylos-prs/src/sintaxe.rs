@@ -147,6 +147,7 @@ fn achado(regra: &RegraSintaxe, caminho: &str, codigo: &str, linha: usize) -> Ac
         texto: format!("[{}] {}", regra.id, regra.mensagem),
         fontes: vec![FONTE.to_string()],
         rebaixado: false,
+        recusa: None,
     }
 }
 
