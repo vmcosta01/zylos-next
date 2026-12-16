@@ -152,6 +152,9 @@ mod navegador {
         static CONEXOES: RefCell<HashMap<String, RtcPeerConnection>> = RefCell::new(HashMap::new());
     }
 
+    /// Até 3 vídeos por linha em tela larga; 1 por linha no celular.
+    const LARGURA_VIDEO: &str = "min(100%, 32vw, 480px)";
+
     #[derive(Clone, Copy)]
     struct Tela {
         fase: RwSignal<Fase>,
@@ -427,11 +430,11 @@ mod navegador {
                         </li>
                     </For>
                 </ul>
-                <div class="sala-videos" style:display=move || if tela.fase.get() == Fase::NaChamada { "flex" } else { "none" }>
-                    <video id="video-local" autoplay=true muted=true playsinline=true></video>
+                <div class="sala-videos" style:display=move || if tela.fase.get() == Fase::NaChamada { "flex" } else { "none" } style:flex-wrap="wrap" style:gap="8px">
+                    <video id="video-local" autoplay=true muted=true playsinline=true style:width=LARGURA_VIDEO></video>
                     <For each=move || tela.pessoas.get() key=|(id, _)| id.clone() let:pessoa>
                         <figure>
-                            <video id=format!("video-{}", pessoa.0) autoplay=true playsinline=true></video>
+                            <video id=format!("video-{}", pessoa.0) autoplay=true playsinline=true style:width=LARGURA_VIDEO></video>
                             <figcaption>{pessoa.1.clone()}</figcaption>
                         </figure>
                     </For>

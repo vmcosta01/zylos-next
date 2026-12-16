@@ -36,6 +36,7 @@ fn main() {
             .and_then(|w| w.location().pathname().ok())
             .unwrap_or_default();
         if components::sala::na_sala(&caminho).is_some() {
+            nativo::tirar_splash();
             mount_to_body(components::sala::PaginaSala);
         } else if components::pergunta_rapida::na_rapida() {
             mount_to_body(|| {
