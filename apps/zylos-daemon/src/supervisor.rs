@@ -110,6 +110,8 @@ pub struct EstadoSupervisor {
     pub reinicios_total: u64,
     pub ultimo_erro: Option<String>,
     pub ultima_atualizacao: Option<String>,
+    /// Desde quando o health do gateway passa do prazo (processo ocupado, não morto; 54.5).
+    pub ocupado_desde: Option<DateTime<Utc>>,
 }
 
 /// Estado compartilhado entre handlers e o loop do supervisor.
@@ -128,6 +130,7 @@ pub fn estado_inicial() -> EstadoCompartilhado {
         reinicios_total: 0,
         ultimo_erro: None,
         ultima_atualizacao: None,
+        ocupado_desde: None,
     }))
 }
 
@@ -148,6 +151,9 @@ struct AnuncioGateway {
     versao: Option<String>,
     iniciado_em: DateTime<Utc>,
     dono: String,
+    /// Assinatura do processo (pid + boot + início + linha), para provar a identidade depois (54.5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    assinatura: Option<crate::processo::Assinatura>,
 }
 
 /// Contador de quedas com janela deslizante.
@@ -265,6 +271,8 @@ pub async fn rodar(
     let mut quedas_seguidas: u32 = 0;
     let mut porta = escolher_porta(cfg.porta_preferida);
 
+    // Gateway órfão de um daemon anterior só é encerrado se a assinatura provar quem ele é.
+    recolher_gateway_orfao(&cfg.arquivo_anuncio).await;
     // Um anúncio que sobrou de um daemon que morreu de repente não vale mais.
     remover_anuncio_se_nosso(&cfg.arquivo_anuncio, None).await;
 
@@ -530,6 +538,7 @@ async fn vigiar_gateway(
         rotas::completa(rotas::SAUDE)
     );
     let mut falhas: u32 = 0;
+    let mut ocupado_logado = false;
     let mut relogio = tokio::time::interval(cfg.intervalo_saude);
     relogio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     relogio.tick().await;
@@ -546,12 +555,31 @@ async fn vigiar_gateway(
                 if r.is_err() || pediram_parar(parar) { return Fim::Parar; }
             }
             _ = relogio.tick() => {
-                match http.get(&url).send().await {
-                    Ok(r) if r.status().is_success() => {
+                match classificar_saude(&http.get(&url).send().await) {
+                    Saude::Ok => {
                         falhas = 0;
-                        atualizar_estado(estado, |e| e.ultima_saude_ok = Some(Utc::now())).await;
+                        ocupado_logado = false;
+                        atualizar_estado(estado, |e| {
+                            e.ultima_saude_ok = Some(Utc::now());
+                            e.ocupado_desde = None;
+                        })
+                        .await;
                     }
-                    _ => {
+                    Saude::Ocupado => {
+                        // Ocupado ≠ morto: um processo lento não é morto (54.5).
+                        if !ocupado_logado {
+                            ocupado_logado = true;
+                            warn!(
+                                "o gateway (pid {}) está ocupado: o health passou do prazo; não vou matar um processo lento",
+                                gw.pid
+                            );
+                        }
+                        atualizar_estado(estado, |e| {
+                            e.ocupado_desde.get_or_insert_with(Utc::now);
+                        })
+                        .await;
+                    }
+                    Saude::Falhou => {
                         falhas += 1;
                         if falhas >= 3 {
                             let _ = gw.filho.kill().await;
@@ -734,6 +762,7 @@ async fn escrever_anuncio(
         versao: versao.map(|s| s.to_string()),
         iniciado_em,
         dono: "zylos-daemon".into(),
+        assinatura: crate::processo::assinar(pid),
     };
     let json = serde_json::to_vec_pretty(&anuncio).context("serializar anúncio")?;
     let tmp = caminho.with_extension("tmp");
@@ -752,6 +781,54 @@ async fn escrever_anuncio(
         .await
         .context("renomear anúncio para destino final")?;
     Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Saude {
+    Ok,
+    Ocupado,
+    Falhou,
+}
+
+/// Timeout é o gateway ocupado, não morto; recusa de conexão ou HTTP de erro é falha.
+fn classificar_saude(r: &Result<reqwest::Response, reqwest::Error>) -> Saude {
+    match r {
+        Ok(resp) if resp.status().is_success() => Saude::Ok,
+        Err(e) if e.is_timeout() => Saude::Ocupado,
+        _ => Saude::Falhou,
+    }
+}
+
+/// Encerra um gateway órfão de um daemon anterior SÓ se a assinatura provar que é o mesmo
+/// processo anunciado (54.5). Anúncio antigo, sem assinatura, não prova nada: não mexe.
+async fn recolher_gateway_orfao(caminho: &Path) {
+    let Ok(conteudo) = fs::read_to_string(caminho).await else {
+        return;
+    };
+    let Ok(anuncio) = serde_json::from_str::<AnuncioGateway>(&conteudo) else {
+        return;
+    };
+    if anuncio.dono != "zylos-daemon" {
+        return;
+    }
+    let Some(assinatura) = anuncio.assinatura else {
+        warn!(
+            "anúncio anterior do gateway (pid {}) sem assinatura: não dá para provar quem é, não mexo nele",
+            anuncio.pid
+        );
+        return;
+    };
+    let pid = assinatura.pid;
+    let r =
+        tokio::task::spawn_blocking(move || crate::processo::encerrar_se_mesmo(&assinatura)).await;
+    match r {
+        Ok(crate::processo::ResultadoSinal::Encerrado) => {
+            info!("gateway órfão de um daemon anterior encerrado (pid {pid})")
+        }
+        Ok(crate::processo::ResultadoSinal::JaAusente) => {}
+        Ok(crate::processo::ResultadoSinal::Recusado { motivo }) => warn!("{motivo}"),
+        Err(e) => warn!("não deu para conferir o gateway anterior (pid {pid}): {e}"),
+    }
 }
 
 /// Remove o anúncio apenas se o PID bater (ou se pid for None, remove sempre).
@@ -1084,6 +1161,33 @@ mod tests {
 
         tx.send(true).unwrap();
         handle.await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn health_lento_e_ocupado_e_porta_fechada_e_falha() {
+        // Aceita a conexão e nunca responde: timeout = ocupado, não morto (54.5).
+        let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let porta = ouvinte.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut abertas = Vec::new();
+            while let Ok((sock, _)) = ouvinte.accept().await {
+                abertas.push(sock);
+            }
+        });
+        let http = cliente(Duration::from_millis(200));
+        let r = http.get(format!("http://127.0.0.1:{porta}/")).send().await;
+        assert_eq!(classificar_saude(&r), Saude::Ocupado);
+
+        let fechada = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let r = http
+            .get(format!("http://127.0.0.1:{fechada}/"))
+            .send()
+            .await;
+        assert_eq!(classificar_saude(&r), Saude::Falhou);
     }
 
     #[test]
