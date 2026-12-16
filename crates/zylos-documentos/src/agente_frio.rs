@@ -97,16 +97,25 @@ fn andar(raiz: &Path, pasta: &Path, r: &mut Relatorio) {
 /// Confere se um agente sem contexto consegue se orientar só lendo `raiz`.
 pub fn frio(raiz: &Path) -> Relatorio {
     let mut r = Relatorio::default();
-    let entrada = ENTRADAS
+    // Basta uma entrada curta; se só há entradas longas, aponta a primeira.
+    let entradas: Vec<(&str, usize)> = ENTRADAS
         .iter()
-        .find_map(|e| std::fs::read_to_string(raiz.join(e)).ok().map(|t| (e, t)));
-    match entrada {
+        .filter_map(|e| {
+            std::fs::read_to_string(raiz.join(e))
+                .ok()
+                .map(|t| (*e, t.lines().count()))
+        })
+        .collect();
+    let tem_curta = entradas
+        .iter()
+        .any(|(_, linhas)| *linhas <= MAX_LINHAS_DA_ENTRADA);
+    match entradas.first() {
         None => r
             .problemas
             .push(format!("sem entrada na raiz ({})", ENTRADAS.join(", "))),
-        Some((nome, texto)) if texto.lines().count() > MAX_LINHAS_DA_ENTRADA => r.problemas.push(
-            format!("{nome} passa de {MAX_LINHAS_DA_ENTRADA} linhas: a entrada precisa ser curta"),
-        ),
+        Some((nome, _)) if !tem_curta => r.problemas.push(format!(
+            "{nome} passa de {MAX_LINHAS_DA_ENTRADA} linhas: a entrada precisa ser curta"
+        )),
         Some(_) => {}
     }
     andar(raiz, raiz, &mut r);
@@ -115,9 +124,8 @@ pub fn frio(raiz: &Path) -> Relatorio {
             .push(format!("{}: link quebrado para {}", q.arquivo, q.destino));
     }
     for d in crate::fatos::fatos(raiz) {
-        let lugares: Vec<String> = d.lugares.iter().map(|(a, l)| format!("{a}:{l}")).collect();
         r.problemas
-            .push(format!("fato repetido em {}", lugares.join(", ")));
+            .push(format!("fato repetido em {}", d.lugares_texto()));
     }
     r
 }

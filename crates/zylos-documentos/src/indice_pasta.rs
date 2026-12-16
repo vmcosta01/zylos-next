@@ -48,10 +48,6 @@ fn linha_da_nota(nome: &str, md: &str) -> String {
     linha
 }
 
-fn ignorada(nome: &str) -> bool {
-    IGNORADAS.contains(&nome)
-}
-
 /// O índice de `pasta` (e o das subpastas, antes): `None` se ela não tem nota.
 fn gerar_em(pasta: &Path, saida: &mut Vec<(PathBuf, String)>) -> Option<String> {
     let Ok(entradas) = std::fs::read_dir(pasta) else {
@@ -62,7 +58,7 @@ fn gerar_em(pasta: &Path, saida: &mut Vec<(PathBuf, String)>) -> Option<String> 
     for entrada in entradas.flatten() {
         let nome = entrada.file_name().to_string_lossy().into_owned();
         let caminho = entrada.path();
-        if ignorada(&nome) || nome.starts_with('.') {
+        if IGNORADAS.contains(&nome.as_str()) || nome.starts_with('.') {
             continue;
         }
         if caminho.is_dir() {

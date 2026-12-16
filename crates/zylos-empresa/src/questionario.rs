@@ -53,6 +53,9 @@ impl Questionario {
         if !PERGUNTAS.iter().any(|(c, _)| *c == chave) {
             return Err(format!("pergunta desconhecida: {chave}"));
         }
+        if texto.trim().is_empty() {
+            return Err(format!("resposta vazia para {chave}"));
+        }
         self.respostas
             .insert(chave.to_string(), texto.trim().to_string());
         if self.completo() {
@@ -189,6 +192,7 @@ mod testes {
             );
         }
         assert!(q.responder("outra", "x").is_err());
+        assert!(q.responder("voz", "  ").is_err());
         Ok(())
     }
 

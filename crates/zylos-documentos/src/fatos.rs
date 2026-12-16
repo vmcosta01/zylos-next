@@ -18,6 +18,18 @@ pub struct Duplicado {
     pub lugares: Vec<(String, usize)>,
 }
 
+impl Duplicado {
+    /// `arquivo:linha` de cada lugar, separados por vírgula.
+    pub fn lugares_texto(&self) -> String {
+        let lugares: Vec<String> = self
+            .lugares
+            .iter()
+            .map(|(a, l)| format!("{a}:{l}"))
+            .collect();
+        lugares.join(", ")
+    }
+}
+
 fn sem_acento(c: char) -> char {
     match c {
         'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
@@ -36,6 +48,8 @@ fn chave(linha: &str) -> Option<String> {
     if linha.starts_with('#') {
         return None;
     }
+    // Marcador de lista ou citação não faz parte do fato.
+    let linha = linha.trim_start_matches(['-', '*', '>', ' ']);
     let normal: String = linha.to_lowercase().chars().map(sem_acento).collect();
     let palavras: Vec<&str> = normal.split_whitespace().collect();
     (palavras.len() >= MIN_PALAVRAS).then(|| palavras.join(" "))
@@ -103,7 +117,7 @@ mod testes {
         std::fs::write(d.path().join("a.md"), format!("# A\n\n{FATO}\n"))?;
         std::fs::write(
             d.path().join("b.md"),
-            "o PRAZO de entrega do relatorio mensal é o dia cinco de cada mês.\n",
+            "- o PRAZO de entrega do relatorio mensal é o dia cinco de cada mês.\n",
         )?;
         assert_eq!(
             fatos(d.path()),

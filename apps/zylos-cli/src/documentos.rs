@@ -212,8 +212,7 @@ fn frio(pasta: &Path) -> Result<()> {
 fn fatos(pasta: &Path) -> Result<()> {
     let duplicados = zylos_documentos::fatos::fatos(pasta);
     for d in &duplicados {
-        let lugares: Vec<String> = d.lugares.iter().map(|(a, l)| format!("{a}:{l}")).collect();
-        eprintln!("\"{}\"\n  em {}", d.trecho, lugares.join(", "));
+        eprintln!("\"{}\"\n  em {}", d.trecho, d.lugares_texto());
         eprintln!("  deixe em {} e ponha um link nos outros", d.lugares[0].0);
     }
     if !duplicados.is_empty() {
