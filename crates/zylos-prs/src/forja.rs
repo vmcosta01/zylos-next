@@ -86,6 +86,10 @@ pub trait Forja: Send + Sync {
             "esta forja não edita comentários".into(),
         ))
     }
+    /// Corpo (descrição) do PR (F58.11). `None` quando a forja não sabe ler.
+    async fn corpo(&self, _numero: u64) -> Result<Option<String>, ErroForja> {
+        Ok(None)
+    }
 }
 
 /// GitHub pela API REST.
@@ -295,6 +299,11 @@ impl Forja for Github {
             .iter()
             .filter_map(pr_do_json)
             .collect())
+    }
+
+    async fn corpo(&self, numero: u64) -> Result<Option<String>, ErroForja> {
+        let v = self.get(&format!("pulls/{numero}")).await?;
+        Ok(Some(v["body"].as_str().unwrap_or_default().to_string()))
     }
 
     async fn arquivos(&self, numero: u64) -> Result<Vec<ArquivoMudado>, ErroForja> {

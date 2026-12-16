@@ -313,6 +313,9 @@ mod testes {
         assert!(host_casa("API.OPENAI.COM", "api.openai.com"));
         assert!(host_casa("api.openai.com", "API.OPENAI.COM:443"));
         assert!(!host_casa("*.", "qualquer.coisa"));
+        // Rótulo vazio ou com caractere estranho também não vale (F58.8).
+        assert!(!host_casa("*.a..com", "x.a..com"));
+        assert!(!host_casa("*.a b.com", "x.a b.com"));
         assert!(!host_casa("*. ", "qualquer.coisa"));
         assert!(!host_casa("*..com", "x..com"));
     }
