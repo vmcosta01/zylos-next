@@ -2,6 +2,8 @@
 //!
 //! - `ver <pasta>` mostra, sem gateway, o que entra no começo de uma execução com esta pasta
 //!   fixa e quais regras só entram quando o agente tocar um caminho.
+//! - `pilha [pasta]` mostra as camadas (F60.8): qual ficou ativa, qual foi escondida e qual
+//!   teve uma seção trocada.
 //! - `iniciar <bot>` pede ao bot (que trabalha numa pasta fixa) para ler o repositório e
 //!   escrever o primeiro `ZYLOS.md`. A escrita pede aprovação como qualquer outra.
 
@@ -20,6 +22,12 @@ pub enum InstrucoesAcao {
         /// Simula o agente tocando este caminho (pode repetir): mostra o que entra a mais
         #[arg(long)]
         tocar: Vec<String>,
+    },
+    /// Mostra a pilha de instruções do começo: cada camada, o modo dela e se ficou ativa,
+    /// escondida ou com uma seção trocada por outra
+    Pilha {
+        /// A pasta do repositório (padrão: a pasta atual)
+        pasta: Option<PathBuf>,
     },
     /// Pede ao bot para ler o repositório da pasta fixa dele e escrever o primeiro ZYLOS.md
     Iniciar {
@@ -51,6 +59,20 @@ pub async fn rodar(base: &str, acao: InstrucoesAcao, json: bool) -> Result<()> {
                 return Ok(());
             }
             println!("{}", texto(&inicio, &tocou));
+            Ok(())
+        }
+        InstrucoesAcao::Pilha { pasta } => {
+            let raiz = match pasta {
+                Some(p) => p,
+                None => std::env::current_dir()?,
+            };
+            let casa = zylos_pensar::casa_zylos(&|k| std::env::var(k).ok());
+            let (_, composto) = instrucoes::pilha_do_inicio(Some(&raiz), Some(&casa));
+            if json {
+                println!("{}", serde_json::to_string_pretty(&composto.relatorio)?);
+            } else {
+                println!("{}", texto_pilha(&composto.relatorio));
+            }
             Ok(())
         }
         InstrucoesAcao::Iniciar { bot, sem_esperar } => {
@@ -97,4 +119,44 @@ fn linha(f: &instrucoes::Fonte) -> String {
         instrucoes::Motivo::Aviso => "aviso".to_string(),
     };
     format!("  - {} ({motivo}, {} bytes)\n", f.caminho, f.texto.len())
+}
+
+/// A pilha em português: uma linha por camada, da mais geral para a mais específica.
+pub fn texto_pilha(relatorio: &[zylos_agente::camadas::Linha]) -> String {
+    use zylos_agente::camadas::{Estado, Modo};
+    if relatorio.is_empty() {
+        return "Nenhuma instrução no começo.".to_string();
+    }
+    let mut s = String::from("Pilha de instruções (da mais geral para a mais específica):\n");
+    for (i, l) in relatorio.iter().enumerate() {
+        let modo = match &l.modo {
+            Modo::Depois => "depois".to_string(),
+            Modo::Antes => "antes".to_string(),
+            Modo::Envolver => "envolver".to_string(),
+            Modo::Trocar { secao: None } => "trocar tudo".to_string(),
+            Modo::Trocar { secao: Some(x) } => format!("trocar a seção \"{x}\""),
+        };
+        let estados: Vec<String> = l
+            .estados
+            .iter()
+            .map(|e| match e {
+                Estado::Ativa => "ativa".to_string(),
+                Estado::Escondida { por } => format!("ESCONDIDA por {por}"),
+                Estado::SecaoTrocada { secao, por } => {
+                    format!("seção \"{secao}\" trocada por {por}")
+                }
+                Estado::SecaoNaoAchada { secao } => {
+                    format!("seção \"{secao}\" não existe nas camadas de baixo: entrou no fim")
+                }
+                Estado::SemMarca => "sem {{anterior}}: entrou no fim".to_string(),
+            })
+            .collect();
+        s.push_str(&format!(
+            "  {}. {} [{modo}]: {}\n",
+            i + 1,
+            l.origem,
+            estados.join("; ")
+        ));
+    }
+    s
 }
