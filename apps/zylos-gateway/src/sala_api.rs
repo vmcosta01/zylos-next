@@ -33,6 +33,7 @@ use tokio::sync::OnceCell;
 use zylos_live_comm::salas::{Aviso, Envios, ErroSala, Pedido, Salas};
 
 use crate::identidade::Identidade;
+use crate::sala_escuta::{self, ConfigTranscricao, Fala, Transcritor, TranscritorHttp};
 use crate::sala_sfu::{Comando, ConfigSfu, Sfu};
 use crate::sala_turn::{ConfigTurn, Turn};
 
@@ -54,6 +55,9 @@ pub struct SalasApi {
     conexoes: Arc<Mutex<Conexoes>>,
     turn: Arc<OnceCell<Option<Turn>>>,
     sfu: Arc<std::sync::OnceLock<Option<Sfu>>>,
+    transcritor: Arc<std::sync::OnceLock<Option<Arc<dyn Transcritor>>>>,
+    /// Salas que o agente está ouvindo (F49.7).
+    escutando: Arc<Mutex<std::collections::HashSet<String>>>,
 }
 
 /// Maior SDP aceito pela sinalização do SFU.
@@ -112,6 +116,81 @@ impl SalasApi {
                     .ok()
             })
             .as_ref()
+    }
+
+    /// Quem transcreve as falas (F49.7), se configurado.
+    fn transcritor(&self) -> Option<&Arc<dyn Transcritor>> {
+        self.transcritor
+            .get_or_init(|| {
+                ConfigTranscricao::do_ambiente()
+                    .map(|c| Arc::new(TranscritorHttp::new(c)) as Arc<dyn Transcritor>)
+            })
+            .as_ref()
+    }
+
+    /// F49.7: o agente ouve a sala só enquanto todos aceitaram gravar (F49.5); liga e
+    /// desliga a escuta conforme isso muda.
+    fn ajustar_escuta(&self, sala: &str) {
+        let (Some(sfu), Some(transcritor)) = (self.sfu(), self.transcritor()) else {
+            return;
+        };
+        let liberada = self.salas().pode_gravar(sala).is_ok();
+        let mut escutando = travar(&self.escutando);
+        if liberada == escutando.contains(sala) {
+            return;
+        }
+        if !liberada {
+            escutando.remove(sala);
+            sfu.enviar(Comando::PararDeOuvir {
+                sala: sala.to_string(),
+            });
+            return;
+        }
+        escutando.insert(sala.to_string());
+        let (tx, pacotes) = mpsc::unbounded_channel();
+        let (tx_fala, mut falas) = mpsc::unbounded_channel();
+        sfu.enviar(Comando::Ouvir {
+            sala: sala.to_string(),
+            tx,
+        });
+        let liberada = {
+            let (salas, sala) = (self.salas.clone(), sala.to_string());
+            Arc::new(move || travar(&salas).pode_gravar(&sala).is_ok())
+        };
+        sala_escuta::ouvir(pacotes, transcritor.clone(), liberada, tx_fala);
+        let (api, sala) = (self.clone(), sala.to_string());
+        tokio::spawn(async move {
+            while let Some(fala) = falas.recv().await {
+                api.publicar_fala(&sala, fala);
+            }
+        });
+    }
+
+    /// Manda a fala transcrita a quem está na chamada, com o nome de quem falou. Confere
+    /// o aceite de novo: uma fala que chega depois de alguém recusar não sai.
+    fn publicar_fala(&self, sala: &str, fala: Fala) {
+        let (nome, aprovados) = {
+            let salas = self.salas();
+            if salas.pode_gravar(sala).is_err() {
+                return;
+            }
+            let pessoas = salas.participantes(sala);
+            let Some(nome) = pessoas
+                .iter()
+                .find(|p| p.id == fala.pessoa)
+                .map(|p| p.nome.clone())
+            else {
+                return;
+            };
+            (nome, pessoas.into_iter().map(|p| p.id).collect::<Vec<_>>())
+        };
+        let aviso = texto(&json!({ "tipo": "transcricao", "quem": nome, "texto": fala.texto }));
+        let conexoes = travar(&self.conexoes);
+        for id in aprovados {
+            if let Some(tx) = conexoes.get(&(sala.to_string(), id)) {
+                let _ = tx.send(aviso.clone());
+            }
+        }
     }
 
     /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
@@ -281,6 +360,7 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
             Ok(envios) => {
                 let turn = if aprovar { api.turn().await } else { None };
                 api.entregar(&sala, envios, turn);
+                api.ajustar_escuta(&sala);
             }
             Err(e) => {
                 let _ = tx.send(erro(e));
@@ -298,6 +378,7 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     travar(&api.conexoes).remove(&(sala.clone(), id.clone()));
     let saida = api.salas().sair(&sala, &id);
     api.entregar(&sala, saida, None);
+    api.ajustar_escuta(&sala);
 }
 
 /// Oferta ou resposta para o SFU; só de quem está na chamada.

@@ -65,7 +65,7 @@ zylos-audit-log = { path = "../../crates/zylos-audit-log" }
 zylos-egress = { workspace = true }
 zylos-ferramentas = { workspace = true, features = ["codigo", "memoria", "navegador"] }
 async-trait = "0.1"
-reqwest = { version = "0.12", features = ["json"] }
+reqwest = { version = "0.12", features = ["json", "multipart"] }
 tokio = { workspace = true }
 axum = { workspace = true }
 tower = { workspace = true }
@@ -109,6 +109,7 @@ rand = { workspace = true }
 turn = "0.17.4"
 util = { package = "webrtc-util", version = "0.17.4", default-features = false, features = ["conn", "vnet"] }
 str0m = { version = "0.26.0", default-features = false, features = ["rust-crypto"] }
+opus-decoder = "0.1.1"
 base64 = "0.22"
 
 [dev-dependencies]

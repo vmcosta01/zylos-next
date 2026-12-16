@@ -89,6 +89,23 @@ pub enum Comando {
     },
     /// Saiu da sala (ou a conexão caiu).
     Sair { sala: String, pessoa: String },
+    /// F49.7: passa a entregar a `tx` cada pacote de áudio (Opus) da sala, com quem falou.
+    /// Substitui o ouvinte anterior da sala.
+    Ouvir {
+        sala: String,
+        tx: UnboundedSender<PacoteDeAudio>,
+    },
+    /// Para de entregar o áudio da sala.
+    PararDeOuvir { sala: String },
+}
+
+/// Um pacote de áudio Opus de alguém da sala, como chegou (sem decodificar).
+#[derive(Debug, Clone)]
+pub struct PacoteDeAudio {
+    /// Id da pessoa na sala.
+    pub pessoa: String,
+    /// Carga Opus de um pacote RTP; vazia quando a pessoa saiu.
+    pub opus: Arc<[u8]>,
 }
 
 /// Alça do SFU: manda comandos ao laço, que roda numa thread própria.
@@ -439,6 +456,8 @@ struct Laco {
     endereco: SocketAddr,
     comandos: Receiver<Comando>,
     clientes: Vec<Cliente>,
+    /// Quem ouve o áudio de cada sala (F49.7).
+    ouvintes: std::collections::HashMap<String, UnboundedSender<PacoteDeAudio>>,
     fila: VecDeque<(u64, Repasse)>,
     proximo_id: u64,
 }
@@ -450,6 +469,7 @@ impl Laco {
             endereco,
             comandos,
             clientes: Vec::new(),
+            ouvintes: std::collections::HashMap::new(),
             fila: VecDeque::new(),
             proximo_id: 0,
         }
@@ -540,6 +560,19 @@ impl Laco {
                     c.rtc.disconnect();
                 }
                 self.clientes.retain(Cliente::vivo);
+                // Pacote vazio: a escuta fecha a fala em curso e esquece a pessoa.
+                if let Some(ouvinte) = self.ouvintes.get(&sala) {
+                    let _ = ouvinte.send(PacoteDeAudio {
+                        pessoa,
+                        opus: Arc::from(Vec::new()),
+                    });
+                }
+            }
+            Comando::Ouvir { sala, tx } => {
+                self.ouvintes.insert(sala, tx);
+            }
+            Comando::PararDeOuvir { sala } => {
+                self.ouvintes.remove(&sala);
             }
         }
     }
@@ -600,14 +633,25 @@ impl Laco {
 
     /// Entrega o que `origem` produziu a quem está na mesma sala.
     fn repassar(&mut self, origem: u64, r: Repasse) {
-        let Some(sala) = self
-            .clientes
-            .iter()
-            .find(|c| c.id == origem)
-            .map(|c| c.sala.clone())
-        else {
+        let Some(de) = self.clientes.iter().find(|c| c.id == origem) else {
             return;
         };
+        let sala = de.sala.clone();
+        if let (Repasse::Midia(dados), Some(ouvinte)) = (&r, self.ouvintes.get(&sala)) {
+            let audio = de
+                .entradas
+                .iter()
+                .any(|e| e.faixa.mid == dados.mid && e.faixa.tipo == MediaKind::Audio);
+            if audio {
+                let pacote = PacoteDeAudio {
+                    pessoa: de.pessoa.clone(),
+                    opus: dados.data.clone(),
+                };
+                if ouvinte.send(pacote).is_err() {
+                    self.ouvintes.remove(&sala);
+                }
+            }
+        }
         for c in self
             .clientes
             .iter_mut()

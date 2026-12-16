@@ -149,6 +149,13 @@ pub enum Aviso {
     },
     /// O dono parou.
     GravacaoParada,
+    /// F49.7: o agente transcreveu uma fala.
+    Transcricao {
+        /// Nome de quem falou.
+        quem: String,
+        /// O que disse.
+        texto: String,
+    },
     /// Pedido recusado pelo servidor.
     Erro {
         /// Motivo.
@@ -294,6 +301,9 @@ mod navegador {
         });
     }
 
+    /// Falas mantidas na tela.
+    const MAX_FALAS: usize = 50;
+
     /// Até 3 vídeos por linha em tela larga; 1 por linha no celular.
     const LARGURA_VIDEO: &str = "min(100%, 32vw, 480px)";
 
@@ -308,6 +318,8 @@ mod navegador {
         pedido_gravacao: RwSignal<Option<String>>,
         /// Erro durante a chamada (não tira a pessoa da chamada).
         alerta: RwSignal<Option<String>>,
+        /// Últimas falas transcritas: (quem, texto).
+        falas: RwSignal<Vec<(String, String)>>,
     }
 
     fn enviar(valor: serde_json::Value) {
@@ -485,6 +497,11 @@ mod navegador {
             }
             Aviso::Erro { mensagem } => tela.fase.set(Fase::Erro(mensagem)),
             Aviso::PedidoDeGravacao { por } => tela.pedido_gravacao.set(Some(por)),
+            Aviso::Transcricao { quem, texto } => tela.falas.update(|f| {
+                f.push((quem, texto));
+                let excesso = f.len().saturating_sub(MAX_FALAS);
+                f.drain(..excesso);
+            }),
             // Tratados acima, por `Gravacao::depois`.
             Aviso::GravacaoAguardando { .. }
             | Aviso::GravacaoLiberada
@@ -605,6 +622,7 @@ mod navegador {
             gravacao: RwSignal::new(Gravacao::Nenhuma),
             pedido_gravacao: RwSignal::new(None),
             alerta: RwSignal::new(None),
+            falas: RwSignal::new(Vec::new()),
         };
         let nome = RwSignal::new(String::new());
         let janela = web_sys::window().expect("janela do navegador");
@@ -694,6 +712,13 @@ mod navegador {
                         </div>
                     })}
                     {move || tela.alerta.get().map(|m| view! { <p class="sala-alerta" role="alert">{m}</p> })}
+                    <Show when=move || !tela.falas.get().is_empty()>
+                        <ol class="sala-transcricao" aria-live="polite" aria-label="Transcrição">
+                            {move || tela.falas.get().into_iter().map(|(quem, texto)| view! {
+                                <li><strong>{quem}": "</strong>{texto}</li>
+                            }).collect_view()}
+                        </ol>
+                    </Show>
                 </Show>
                 <ul class="sala-espera">
                     <For each=move || tela.na_espera.get() key=|(id, _)| id.clone() let:pessoa>
