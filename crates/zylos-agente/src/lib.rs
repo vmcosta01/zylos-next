@@ -30,6 +30,7 @@ pub mod ccr;
 pub mod cerebro;
 pub mod cerebro_agente;
 pub mod circuito;
+pub mod circulo;
 pub mod cliente;
 pub mod conclusao;
 pub mod condicao;
@@ -407,6 +408,8 @@ impl Execucao {
             atualizada_em: agora,
             ultima_assinatura: None,
             repeticoes: 0,
+            circulo: Default::default(),
+            aviso_circulo: None,
             aprovadas: Vec::new(),
             liberadas_revisor: Default::default(),
             origem: None,
@@ -2378,6 +2381,14 @@ impl Agente {
             self.compactar_observacoes(e);
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
+            if let Some(aviso) = e.aviso_circulo.take() {
+                match e.mensagens.last_mut() {
+                    Some(Mensagem::ResultadoFerramenta { partes, .. }) => {
+                        partes.push(Parte::texto(aviso))
+                    }
+                    _ => e.mensagens.push(Mensagem::usuario(aviso)),
+                }
+            }
             // F41: `inicio_turno` (só contexto, não barra).
             self.ganchos_contexto(e, zylos_ganchos::Evento::InicioTurno)
                 .await;
@@ -3589,6 +3600,14 @@ impl Agente {
                     .await;
                 return Fim::Para;
             }
+        }
+        // 63.22: o mesmo conjunto de chamadas voltando na janela (mesmo sem ser seguido).
+        if let Some(aviso) = e.circulo.registrar(circulo::impressao(&chamadas)) {
+            tracing::warn!(execucao = %e.id, "agente andando em círculo");
+            e.novo_passo(TipoPasso::Coordenacao, json!({ "circulo": &aviso }));
+            let i = e.passos.len() - 1;
+            e.fechar_passo(i);
+            e.aviso_circulo = Some(aviso);
         }
 
         // F56.16: a pessoa assumiu a tela que o bot usa: para na hora, sem clicar por cima.

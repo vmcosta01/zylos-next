@@ -539,6 +539,12 @@ pub struct Execucao {
     pub ultima_assinatura: Option<String>,
     #[serde(default)]
     pub repeticoes: u32,
+    /// 63.22: impressões das últimas voltas, para pegar o agente andando em círculo.
+    #[serde(default)]
+    pub circulo: crate::circulo::Circulo,
+    /// Aviso de círculo esperando para ir ao modelo na próxima volta.
+    #[serde(default)]
+    pub aviso_circulo: Option<String>,
     /// Quantas vezes o juiz de objetivo recusou a conclusão (F32.3).
     #[serde(default)]
     pub rejeicoes_objetivo: u32,
