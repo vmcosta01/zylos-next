@@ -117,10 +117,13 @@ async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
     git(&["-C", &clone_s, "fetch", "--quiet", "origin", &pr.sha])?;
     let pasta_jornada = pasta().join("jornadas").join(numero.to_string());
     let caminho_wt = pasta_jornada.to_string_lossy().to_string();
+    // A worktree da rodada anterior fica para quem quiser olhar; some aqui, na próxima.
     if pasta_jornada.exists() {
         let _ = git(&["-C", &clone_s, "worktree", "remove", "--force", &caminho_wt]);
         let _ = std::fs::remove_dir_all(&pasta_jornada);
     }
+    // Registro de uma worktree apagada à mão travaria o `worktree add`.
+    let _ = git(&["-C", &clone_s, "worktree", "prune"]);
     git(&["-C", &clone_s, "worktree", "add", "--force", "--detach", &caminho_wt, &pr.sha])?;
     if let Err(motivo) = zylos_repo_armadilha::exigir_seguro(&pasta_jornada) {
         bail!("o PR #{numero} tem armadilhas e não será rodado:\n{motivo}");
@@ -174,7 +177,8 @@ async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
         .join("jornadas")
         .join(format!("{numero}-{}.md", &pr.sha[..pr.sha.len().min(12)]));
     std::fs::write(&caminho, &texto)?;
-    println!("{texto}");
+    // A saída vem do código do PR: sem escapes de terminal.
+    println!("{}", zylos_egress::tela::limpar(&texto));
     println!("Prova gravada em {}.", caminho.display());
     if !sem_comentar {
         f.comentar(numero, &texto).await?;
