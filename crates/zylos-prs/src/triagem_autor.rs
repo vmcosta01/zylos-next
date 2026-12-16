@@ -197,6 +197,7 @@ mod tests {
             texto: "texto".to_string(),
             fontes: vec![],
             rebaixado: false,
+            recusa: None,
         }
     }
 

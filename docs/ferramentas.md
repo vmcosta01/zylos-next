@@ -9,7 +9,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Família | Ferramentas |
 | --- | --- |
 | [`agente`](#agente) | 2 |
-| [`arquivos`](#arquivos) | 7 |
+| [`arquivos`](#arquivos) | 8 |
 | [`codigo`](#codigo) | 14 |
 | [`computador`](#computador) | 6 |
 | [`contexto`](#contexto) | 3 |
@@ -32,7 +32,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | [`previa`](#previa) | 3 |
 | [`processo`](#processo) | 3 |
 | [`relogio`](#relogio) | 1 |
-| [`skills`](#skills) | 8 |
+| [`skills`](#skills) | 9 |
 | [`testes`](#testes) | 2 |
 | [`video`](#video) | 2 |
 | [`web`](#web) | 2 |
@@ -49,6 +49,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | Ferramenta | Efeito | Argumentos | O que faz |
 | --- | --- | --- | --- |
 | `arquivos.aplicar` | escrita local, aprovação obrigatória | — | Aplica as mudanças pendentes da sobreposição ao disco. Só funciona quando [espaco] modo = "sobreposicao". Aprovação humana obrigatória (não pode ser desligada por [aprovacao] nunca). Devolve o resumo das mudanças antes de gravar. |
+| `arquivos.aplicar_patch` | escrita local | `patch`* | Muda vários arquivos de uma vez no formato `*** Begin Patch` ... `*** End Patch` (`*** Add File:`, `*** Delete File:`, `*** Update File:` com trechos `@@` e linhas ' '/'-'/'+', `*** Move to:`). Tudo ou nada: se um trecho não bater ou uma escrita falhar, nenhum arquivo muda. |
 | `arquivos.editar` | escrita local | `antigo`*, `caminho`*, `novo`*, `todas` | Troca um trecho exato de um arquivo por outro. O trecho precisa aparecer uma vez só, a não ser que todas = true. |
 | `arquivos.editar_varios` | escrita local | `edicoes`* | Várias edições em um ou mais arquivos, tudo ou nada: se uma falhar, nenhum arquivo muda. Cada edição troca um trecho exato ('antigo' por 'novo') ou cria o arquivo com 'conteudo'. |
 | `arquivos.escrever` | escrita local | `caminho`*, `conteudo`* | Cria ou substitui um arquivo de texto no espaço de trabalho (cria as pastas que faltarem). |
@@ -260,6 +261,7 @@ Servidores MCP configurados entram como `mcp.<servidor>.<ferramenta>` e não apa
 | --- | --- | --- | --- |
 | `skills.carta_de_despedida` | escrita local | `carta`*, `modelo_antigo`* | Guarda a carta de despedida do modelo (F47.4): de 10 a 16 skills no formato `=== skill: nome \| ganho: 1-5 \| descrição ===` + corpo, terminando em `=== fim ===`. Cada skill vira RASCUNHO e o índice por ganho também; nada fica ativo sem skills.publicar e aprovação humana. |
 | `skills.copiar` | escrita local | `nome`* | Copia os arquivos de uma skill para skills/<nome>/ no espaço de trabalho, para rodar com codigo.executar. |
+| `skills.copiar_aprovado` | escrita local, aprovação obrigatória | `nome`* | Como skills.copiar, para a skill de terceiros com scripts ou que a varredura mandou revisar. Sempre pede aprovação da pessoa. |
 | `skills.da_entrevista` | escrita local | `descricao`*, `nome`*, `respostas`* | Transforma uma tarefa explicada pela pessoa num RASCUNHO de skill (F47.1). Faça as 8 perguntas da descrição de `respostas`, UMA POR VEZ, esperando cada resposta, e depois chame esta ferramenta com as respostas dela, sem inventar. O rascunho só vira skill com skills.publicar e aprovação humana. |
 | `skills.ler` | leitura | `nome`* | Lê as instruções completas de uma skill e a lista dos seus arquivos. |
 | `skills.listar` | leitura | `consulta` | Lista as skills disponíveis (procedimentos prontos), com nome e descrição. Filtre por palavras com consulta. |
