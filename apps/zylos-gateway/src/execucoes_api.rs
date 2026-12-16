@@ -1337,6 +1337,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .merge(crate::otimizacoes_api::rotas())
         .merge(crate::grafos_api::rotas())
         .merge(crate::telemetria_api::rotas())
+        .merge(crate::nao_lidas::rotas())
         .route("/bots/:nome/executar", post(post_executar))
         .route("/bots/:nome/memorias", get(get_memorias))
         .route("/execucoes", get(get_execucoes))
@@ -2298,6 +2299,8 @@ where
         let _vez = e2.vez.lock().await;
         let t0 = std::time::Instant::now();
         let fim = tarefa(agente, execucao, cancelar).await;
+        // F61.3: o resultado fica não lido até a pessoa abrir.
+        crate::nao_lidas::registrar(&fim);
         revisar_se_terminou(&st2, &fim).await;
         if let Ok(mut g) = e2.execucao.lock() {
             *g = fim.clone();
@@ -4058,7 +4061,17 @@ async fn get_execucao(
     let Some(entrada) = visivel(&st, &quem, &id) else {
         return nao_encontrada(&id);
     };
-    let v = entrada.execucao.lock().map(|e| publica(&e));
+    let v = entrada.execucao.lock().map(|e| {
+        let dela = e.estado.terminou() && e.tenant == quem.tenant && e.dono == quem.dono;
+        (publica(&e), dela)
+    });
+    // F61.3: a dona abrindo uma execução terminada tira a marca de não lida.
+    let v = v.map(|(v, dela)| {
+        if dela {
+            crate::nao_lidas::aberta(&id, &quem.tenant, &quem.dono);
+        }
+        v
+    });
     match v {
         Ok(mut v) => {
             // Um subagente parado esperando alguém aparece na mãe (B7).

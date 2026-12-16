@@ -46,6 +46,18 @@ cockpit ou o app desktop: a aba visível e com foco manda `POST /api/v1/presenca
 fechada, PC dormindo) também conta como fora. As respostas a conversas no Telegram não
 esperam. `ZYLOS_AVISOS_PRESENCA=desligado` manda tudo na hora, como antes.
 
+**Resposta não lida (F61.3).** O resultado final de cada execução de primeiro nível (concluída
+ou com falha) fica marcado como não lido até você abrir: no cockpit ou no celular, ao abrir a
+execução (`GET /api/v1/execucoes/:id`) ou com `POST /api/v1/nao_lidas/:id/lida`; no Telegram,
+pelo botão **✓ Lida** que vem na resposta final (só vale para quem está vinculado à dona da
+execução). `GET /api/v1/nao_lidas` lista o que falta ler, mais novo primeiro: quem ficou
+desligado vê tudo ao voltar. No Telegram, a resposta que não chegou (rede ou Telegram fora) e a
+que passou do tempo de espera ("ainda estou trabalhando") são mandadas de novo como
+"Resultado pronto (…)": a cada minuto o gateway confere, com intervalo crescente entre as
+tentativas (1, 2, 4… minutos, no máximo uma hora), por até um dia. O registro fica em
+`nao_lidas.json` na pasta de dados (até 500 itens). Webhook, Discord e WhatsApp ainda não
+reenviam: o que não chegou por eles aparece no cockpit.
+
 ## Webhook (Feishu, Slack e afins)
 
 Para ligar outro serviço, uma ponte pequena repassa as mensagens:
