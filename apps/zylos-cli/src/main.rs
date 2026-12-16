@@ -49,6 +49,7 @@ mod rotina;
 mod sem_tela;
 mod servico;
 mod sessao;
+mod skills;
 mod spec;
 mod versao;
 
@@ -296,6 +297,8 @@ enum Commands {
         #[command(subcommand)]
         acao: execucao::ExecucaoAcao,
     },
+    /// Skills: grava e confere o skills.lock (impressão digital de cada skill instalada)
+    Skills(skills::ArgsSkills),
     /// Mods: extensões em wasm isoladas, com permissões aprovadas por você (listar, validar, aprovar, assinar, modo seguro)
     Mods(mods::ArgsMods),
     /// Prepara executores de código (runtimes WASM, distro WSL)
@@ -430,6 +433,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
             | Commands::Exportar(_)
+            | Commands::Skills(_)
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -527,6 +531,7 @@ async fn principal() -> Result<()> {
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,
         Commands::Mods(a) => mods::rodar(a)?,
+        Commands::Skills(a) => skills::rodar(a)?,
         Commands::Logout => login::logout()?,
         Commands::Canais { action } => canais::rodar(&client, &gateway_url, action).await?,
         Commands::Aprovacoes { action } => aprovacoes::rodar(&client, &gateway_url, action).await?,

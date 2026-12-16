@@ -206,7 +206,7 @@ fn cabecalho(md: &str) -> (Option<String>, Option<String>) {
     (nome, desc)
 }
 
-fn nome_valido(n: &str) -> bool {
+pub fn nome_valido(n: &str) -> bool {
     !n.is_empty()
         && n.len() <= 64
         && n.chars()
@@ -234,6 +234,10 @@ pub fn ler_skill(pasta: &Path) -> Option<Skill> {
         return None;
     };
     if !nome_valido(&nome) || !assinatura_ok(pasta, &nome, &|k| std::env::var(k).ok()) {
+        return None;
+    }
+    if let Err(e) = crate::skills_lock::pode_carregar(pasta, &|k| std::env::var(k).ok()) {
+        tracing::warn!(skill = nome, erro = %e, "skill recusada pelo skills.lock");
         return None;
     }
     let varredura = varredura_skill::varrer(pasta, &hosts_aceitos(&|k| std::env::var(k).ok()));
@@ -461,6 +465,14 @@ fn arquivos_da(pasta: &Path) -> Vec<String> {
 /// outro byte 0. Lê no máximo `MAX_COPIA` bytes no total; arquivo ilegível entra só pelo
 /// caminho. Qualquer mudança de conteúdo ou de nome de arquivo muda a versão.
 pub fn versao(pasta: &Path) -> String {
+    let mut v = impressao(pasta);
+    v.truncate(12);
+    v
+}
+
+/// O SHA-256 inteiro (hex) que [`versao`] corta: a impressão digital da pasta no
+/// `skills.lock` (F51.4).
+pub fn impressao(pasta: &Path) -> String {
     use sha2::{Digest, Sha256};
     use std::io::Read;
     let mut h = Sha256::new();
@@ -478,9 +490,7 @@ pub fn versao(pasta: &Path) -> String {
         }
         h.update([0u8]);
     }
-    let mut v = hex::encode(h.finalize());
-    v.truncate(12);
-    v
+    hex::encode(h.finalize())
 }
 
 fn copiar(de: &Path, para: &Path) -> Result<usize, String> {
@@ -1083,6 +1093,9 @@ fn executar_publicar(
 
     // Limpa o rascunho após publicação bem-sucedida.
     let _ = std::fs::remove_dir_all(&pasta_rascunho);
+    // F51.4: a pessoa aprovou a publicação; se a raiz tem skills.lock, ele passa a incluir a
+    // versão publicada (sem isso a skill não carregaria).
+    crate::skills_lock::registrar(raiz, &destino).map_err(ErroFerramenta::falhou)?;
 
     Ok(Saida::texto(format!(
         "Skill '{}' publicada em {}. Agora aparece em skills.listar.",
