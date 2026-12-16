@@ -277,8 +277,9 @@ pub fn descobrir(raizes: &[PathBuf], inquilino: Option<&str>) -> Vec<Skill> {
             .map(|e| e.path())
             .filter(|p| {
                 let nome_pasta = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                // Sempre exclui a pasta de rascunhos.
-                if nome_pasta == PASTA_RASCUNHOS {
+                // Sempre exclui a pasta de rascunhos e as pastas ocultas (inclui as de troca
+                // da publicação, F60.10).
+                if nome_pasta == PASTA_RASCUNHOS || nome_pasta.starts_with('.') {
                     return false;
                 }
                 // Com filtro de inquilino: se a pasta é uma skill (tem SKILL.md/skill.json),
@@ -992,34 +993,9 @@ fn executar_publicar(
         )));
     }
 
-    // Nova versão substitui a anterior inteira: arquivos que sumiram não ficam órfãos.
-    if destino.exists() {
-        std::fs::remove_dir_all(&destino)
-            .map_err(|e| ErroFerramenta::falhou(format!("não removi a versão anterior: {e}")))?;
-    }
-    // Copia tudo exceto o meta.
-    std::fs::create_dir_all(&destino)
-        .map_err(|e| ErroFerramenta::falhou(format!("não criei a pasta da skill: {e}")))?;
-    for entry in walkdir::WalkDir::new(&pasta_rascunho)
-        .follow_links(false)
-        .into_iter()
-        .flatten()
-    {
-        let rel = entry
-            .path()
-            .strip_prefix(&pasta_rascunho)
-            .map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-        if rel == Path::new(META_RASCUNHO) {
-            continue;
-        }
-        let alvo = destino.join(rel);
-        if entry.file_type().is_dir() {
-            std::fs::create_dir_all(&alvo).map_err(|e| ErroFerramenta::falhou(e.to_string()))?;
-        } else if entry.file_type().is_file() {
-            std::fs::copy(entry.path(), &alvo)
-                .map_err(|e| ErroFerramenta::falhou(format!("falha ao copiar: {e}")))?;
-        }
-    }
+    // Nova versão substitui a anterior inteira (arquivos que sumiram não ficam órfãos), e de
+    // uma vez só: se algo falhar, a versão anterior continua (F60.10).
+    publicar_trocando(&pasta_rascunho, &destino).map_err(ErroFerramenta::falhou)?;
 
     // Limpa o rascunho após publicação bem-sucedida.
     let _ = std::fs::remove_dir_all(&pasta_rascunho);
@@ -1029,6 +1005,78 @@ fn executar_publicar(
         nome,
         destino.display()
     )))
+}
+
+/// F60.10: prepara a skill numa pasta oculta ao lado do destino (sem o meta do rascunho) e
+/// troca de uma vez. Se a cópia falhar, nada muda; se a troca falhar, a versão anterior volta.
+fn publicar_trocando(rascunho: &Path, destino: &Path) -> Result<(), String> {
+    let pai = destino.parent().ok_or("destino sem pasta")?;
+    let nome = destino
+        .file_name()
+        .ok_or("destino sem nome")?
+        .to_string_lossy();
+    let nova = pai.join(format!(".{nome}.nova"));
+    let antiga = pai.join(format!(".{nome}.antiga"));
+    // Uma troca anterior interrompida no meio deixou a versão publicada de lado: volta com ela.
+    if antiga.exists() && !destino.exists() {
+        std::fs::rename(&antiga, destino)
+            .map_err(|e| format!("não recuperei {}: {e}", antiga.display()))?;
+    }
+    for sobra in [&nova, &antiga] {
+        if sobra.exists() {
+            std::fs::remove_dir_all(sobra)
+                .map_err(|e| format!("não limpei {}: {e}", sobra.display()))?;
+        }
+    }
+    if let Err(e) = copiar_rascunho(rascunho, &nova) {
+        let _ = std::fs::remove_dir_all(&nova);
+        return Err(format!("falha ao preparar a skill: {e}"));
+    }
+    let tinha = destino.exists();
+    if tinha {
+        if let Err(e) = std::fs::rename(destino, &antiga) {
+            let _ = std::fs::remove_dir_all(&nova);
+            return Err(format!("não tirei a versão anterior do lugar: {e}"));
+        }
+    }
+    if let Err(e) = std::fs::rename(&nova, destino) {
+        let _ = std::fs::remove_dir_all(&nova);
+        if tinha {
+            if let Err(r) = std::fs::rename(&antiga, destino) {
+                return Err(format!(
+                    "não troquei a skill e não consegui voltar a anterior (está em {}): {e}; {r}",
+                    antiga.display()
+                ));
+            }
+        }
+        return Err(format!("não troquei a skill (a anterior foi mantida): {e}"));
+    }
+    if tinha {
+        let _ = std::fs::remove_dir_all(&antiga);
+    }
+    Ok(())
+}
+
+/// Copia o rascunho para `para`, sem o meta e sem links simbólicos.
+fn copiar_rascunho(de: &Path, para: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(para)?;
+    for entry in walkdir::WalkDir::new(de).follow_links(false) {
+        let entry = entry?;
+        let rel = entry
+            .path()
+            .strip_prefix(de)
+            .map_err(std::io::Error::other)?;
+        if rel == Path::new(META_RASCUNHO) {
+            continue;
+        }
+        let alvo = para.join(rel);
+        if entry.file_type().is_dir() {
+            std::fs::create_dir_all(&alvo)?;
+        } else if entry.file_type().is_file() {
+            std::fs::copy(entry.path(), &alvo)?;
+        }
+    }
+    Ok(())
 }
 
 /// Registra as três ferramentas de rascunho. `propor` e `melhorar` são escrita local
@@ -1858,5 +1906,46 @@ mod tests {
             msg.contains("inquilino") || msg.contains("inválido"),
             "{msg}"
         );
+    }
+
+    #[test]
+    fn publicar_trocando_substitui_inteira_e_volta_se_falhar() {
+        let d = tempfile::tempdir().unwrap();
+        let rascunho = d.path().join("rascunho");
+        let destino = d.path().join("skills").join("resumo");
+        std::fs::create_dir_all(&rascunho).unwrap();
+        std::fs::create_dir_all(&destino).unwrap();
+        std::fs::write(rascunho.join("SKILL.md"), "v2").unwrap();
+        std::fs::write(rascunho.join(META_RASCUNHO), "{}").unwrap();
+        std::fs::write(destino.join("SKILL.md"), "v1").unwrap();
+        std::fs::write(destino.join("velho.txt"), "x").unwrap();
+
+        publicar_trocando(&rascunho, &destino).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(destino.join("SKILL.md")).unwrap(),
+            "v2"
+        );
+        assert!(!destino.join("velho.txt").exists());
+        assert!(!destino.join(META_RASCUNHO).exists());
+        let sobras: Vec<_> = std::fs::read_dir(d.path().join("skills"))
+            .unwrap()
+            .collect();
+        assert_eq!(sobras.len(), 1, "sem pastas de troca sobrando");
+
+        // Rascunho que some no meio: a versão publicada continua.
+        assert!(publicar_trocando(&d.path().join("sumiu"), &destino).is_err());
+        assert_eq!(
+            std::fs::read_to_string(destino.join("SKILL.md")).unwrap(),
+            "v2"
+        );
+    }
+
+    #[test]
+    fn pasta_oculta_nao_vira_skill() {
+        let d = tempfile::tempdir().unwrap();
+        let oculta = d.path().join(".resumo.antiga");
+        std::fs::create_dir_all(&oculta).unwrap();
+        std::fs::write(oculta.join("SKILL.md"), "---\nname: resumo\n---\nx").unwrap();
+        assert!(descobrir(&[d.path().to_path_buf()], None).is_empty());
     }
 }

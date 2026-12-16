@@ -39,6 +39,7 @@ mod mcp_inscrever;
 mod mcp_login;
 mod mobile;
 mod mods;
+mod pergunta;
 mod portao;
 mod problema;
 mod prs;
@@ -1070,7 +1071,8 @@ async fn cmd_task_submit(client: &reqwest::Client, base: &str, spec_path: &str) 
         let corpo: Value = serde_json::from_str(&texto).unwrap_or(Value::Null);
         if let Some((resumo, ha_parte_valida)) = resumo_dag_invalido(&corpo) {
             println!("{resumo}");
-            if ha_parte_valida {
+            // Sem tela (F60.14) vale o padrão da pergunta: não.
+            if ha_parte_valida && pergunta::ha_tela() {
                 print!("Executar só a parte válida? (s/N) ");
                 std::io::Write::flush(&mut std::io::stdout()).ok();
                 let mut linha = String::new();
@@ -1079,6 +1081,10 @@ async fn cmd_task_submit(client: &reqwest::Client, base: &str, spec_path: &str) 
                     let resp = enviar_dag(client, base, &com_parte_valida(&payload)).await?;
                     return handle_response(resp, "task submitted (parte válida)").await;
                 }
+            } else if ha_parte_valida {
+                println!(
+                    "Sem tela: não perguntei se roda só a parte válida (a resposta padrão é não)."
+                );
             }
             println!("Nada foi executado.");
         } else {
@@ -1134,13 +1140,7 @@ fn resumo_dag_invalido(corpo: &Value) -> Option<(String, bool)> {
     Some((texto, !nomes.is_empty()))
 }
 
-/// Só "s"/"sim" (ou "y"/"yes") confirmam; o padrão é não.
-fn resposta_e_sim(linha: &str) -> bool {
-    matches!(
-        linha.trim().to_lowercase().as_str(),
-        "s" | "sim" | "y" | "yes"
-    )
-}
+use pergunta::resposta_e_sim;
 
 /// O mesmo pedido sem a marcação de parte válida.
 fn sem_parte_valida(payload: &Value) -> Value {
