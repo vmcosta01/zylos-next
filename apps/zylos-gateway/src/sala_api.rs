@@ -128,13 +128,13 @@ impl SalasApi {
             .as_ref()
     }
 
-    /// F49.7: o agente ouve a sala só enquanto todos aceitaram gravar (F49.5); liga e
-    /// desliga a escuta conforme isso muda.
+    /// F49.7: o agente ouve a sala enquanto o dono quiser (só ele liga e desliga); a
+    /// escuta acompanha essa escolha.
     fn ajustar_escuta(&self, sala: &str) {
         let (Some(sfu), Some(transcritor)) = (self.sfu(), self.transcritor()) else {
             return;
         };
-        let liberada = self.salas().pode_gravar(sala).is_ok();
+        let liberada = self.salas().escutando(sala);
         let mut escutando = travar(&self.escutando);
         if liberada == escutando.contains(sala) {
             return;
@@ -155,7 +155,7 @@ impl SalasApi {
         });
         let liberada = {
             let (salas, sala) = (self.salas.clone(), sala.to_string());
-            Arc::new(move || travar(&salas).pode_gravar(&sala).is_ok())
+            Arc::new(move || travar(&salas).escutando(&sala))
         };
         sala_escuta::ouvir(pacotes, transcritor.clone(), liberada, tx_fala);
         let (api, sala) = (self.clone(), sala.to_string());
@@ -166,12 +166,12 @@ impl SalasApi {
         });
     }
 
-    /// Manda a fala transcrita a quem está na chamada, com o nome de quem falou. Confere
-    /// o aceite de novo: uma fala que chega depois de alguém recusar não sai.
+    /// Manda a fala transcrita a quem está na chamada, com o nome de quem falou. Confere de
+    /// novo: uma fala que chega depois de o dono desligar o agente não sai.
     fn publicar_fala(&self, sala: &str, fala: Fala) {
         let (nome, aprovados) = {
             let salas = self.salas();
-            if salas.pode_gravar(sala).is_err() {
+            if !salas.escutando(sala) {
                 return;
             }
             let pessoas = salas.participantes(sala);

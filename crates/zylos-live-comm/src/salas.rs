@@ -92,6 +92,11 @@ pub enum Pedido {
     },
     /// O dono desiste da gravação (ou a encerra).
     PararGravacao,
+    /// F49.7: só o dono liga ou desliga o agente que ouve e transcreve.
+    Escuta {
+        /// `true` liga; `false` desliga.
+        ligada: bool,
+    },
 }
 
 /// Participante como os outros o veem.
@@ -186,6 +191,11 @@ pub enum Aviso {
     },
     /// O dono parou a gravação.
     GravacaoParada,
+    /// O agente do dono passou a ouvir (`true`) ou parou (`false`). Todos veem.
+    Escuta {
+        /// Se o agente está ouvindo.
+        ligada: bool,
+    },
 }
 
 /// Avisos a entregar: (id do destinatário, aviso).
@@ -261,6 +271,8 @@ pub struct Sala {
     participantes: Vec<Participante>,
     gravacao: Gravacao,
     consentimentos: Vec<Consentimento>,
+    /// O agente está ouvindo (decisão só do dono).
+    escuta: bool,
 }
 
 impl Sala {
@@ -489,6 +501,7 @@ impl Salas {
             participantes: Vec::new(),
             gravacao: Gravacao::Parada { negada_por: None },
             consentimentos: Vec::new(),
+            escuta: false,
         };
         self.salas.insert(id.clone(), sala);
         Ok((id, token))
@@ -638,6 +651,14 @@ impl Salas {
             Pedido::PedirGravacao => sala.pedir_gravacao(quem),
             Pedido::ResponderGravacao { aceito } => sala.responder_gravacao(quem, aceito),
             Pedido::PararGravacao => sala.parar_gravacao(quem),
+            Pedido::Escuta { ligada } => {
+                sala.exigir_dono(quem)?;
+                if sala.escuta == ligada {
+                    return Ok(Envios::new());
+                }
+                sala.escuta = ligada;
+                Ok(sala.a_todos(&Aviso::Escuta { ligada }))
+            }
         }
     }
 
@@ -685,6 +706,11 @@ impl Salas {
         }
     }
 
+    /// F49.7: o agente do dono está ouvindo esta sala.
+    pub fn escutando(&self, sala: &str) -> bool {
+        self.salas.get(sala).is_some_and(|s| s.escuta)
+    }
+
     /// `quem` está na chamada (aprovado) desta sala.
     pub fn aprovado(&self, sala: &str, quem: &str) -> bool {
         self.salas
@@ -716,6 +742,11 @@ fn retirar(sala: &mut Sala, quem: &str) -> Result<Envios, ErroSala> {
         },
     );
     envios.extend(sala.saiu_da_gravacao(quem));
+    // Sem o dono, ninguém mais poderia desligar o agente: ele para.
+    if saiu.papel == Papel::Dono && sala.escuta {
+        sala.escuta = false;
+        envios.extend(sala.a_todos(&Aviso::Escuta { ligada: false }));
+    }
     Ok(envios)
 }
 
@@ -990,6 +1021,24 @@ mod tests {
         assert!(!salas.aprovado(&sala, &conv), "na espera");
         assert!(!salas.aprovado(&sala, "outro"));
         assert!(!salas.aprovado("sem-sala", &dono));
+    }
+
+    #[test]
+    fn so_o_dono_liga_o_agente_e_todos_sabem() {
+        let (mut salas, sala, dono, c1, _) = tres();
+        assert!(!salas.escutando(&sala));
+        assert!(salas
+            .decidir(&sala, &c1, Pedido::Escuta { ligada: true })
+            .is_err());
+        let envios = salas
+            .decidir(&sala, &dono, Pedido::Escuta { ligada: true })
+            .unwrap();
+        assert!(salas.escutando(&sala), "não depende do aceite dos outros");
+        assert_eq!(para(&envios, &c1), vec![Aviso::Escuta { ligada: true }]);
+        assert_eq!(para(&envios, &dono), vec![Aviso::Escuta { ligada: true }]);
+        let envios = salas.sair(&sala, &dono);
+        assert!(!salas.escutando(&sala), "sem o dono, o agente para");
+        assert!(para(&envios, &c1).contains(&Aviso::Escuta { ligada: false }));
     }
 
     #[test]

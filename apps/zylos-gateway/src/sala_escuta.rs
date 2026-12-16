@@ -6,8 +6,8 @@
 //! vai a um [`Transcritor`]. O padrão é um provedor no formato OpenAI
 //! (`POST {url}/audio/transcriptions`), configurado por `ZYLOS_TRANSCRICAO_*`.
 //!
-//! Só roda com o aceite de todos para gravar (F49.5): ouvir e transcrever é tratar a voz
-//! das pessoas, então segue a mesma regra da gravação.
+//! Só o dono da sala liga e desliga o agente (decisão do Victor, 2026-12-16), à parte do
+//! aceite para gravar (F49.5); todos na chamada veem quando ele está ouvindo.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -210,7 +210,7 @@ struct Voz {
 pub const TRANSCRICOES_SIMULTANEAS: usize = 2;
 
 /// Ouve os pacotes da sala até o SFU fechar o canal; cada fala transcrita vai a `saida`.
-/// `liberada` é conferido logo antes de mandar a fala ao transcritor: se o aceite caiu, o
+/// `liberada` é conferido logo antes de mandar a fala ao transcritor: se o dono desligou, o
 /// áudio que ainda estava na fila não sai do servidor. Um pacote vazio avisa que a pessoa
 /// saiu: a fala em curso dela fecha e o estado dela é apagado.
 pub fn ouvir(

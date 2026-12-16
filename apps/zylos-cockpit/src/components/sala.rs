@@ -149,6 +149,11 @@ pub enum Aviso {
     },
     /// O dono parou.
     GravacaoParada,
+    /// F49.7: o agente do dono passou a ouvir ou parou.
+    Escuta {
+        /// Se o agente está ouvindo.
+        ligada: bool,
+    },
     /// F49.7: o agente transcreveu uma fala.
     Transcricao {
         /// Nome de quem falou.
@@ -318,6 +323,8 @@ mod navegador {
         pedido_gravacao: RwSignal<Option<String>>,
         /// Erro durante a chamada (não tira a pessoa da chamada).
         alerta: RwSignal<Option<String>>,
+        /// O agente do dono está ouvindo.
+        escuta: RwSignal<bool>,
         /// Últimas falas transcritas: (quem, texto).
         falas: RwSignal<Vec<(String, String)>>,
     }
@@ -497,6 +504,7 @@ mod navegador {
             }
             Aviso::Erro { mensagem } => tela.fase.set(Fase::Erro(mensagem)),
             Aviso::PedidoDeGravacao { por } => tela.pedido_gravacao.set(Some(por)),
+            Aviso::Escuta { ligada } => tela.escuta.set(ligada),
             Aviso::Transcricao { quem, texto } => tela.falas.update(|f| {
                 f.push((quem, texto));
                 let excesso = f.len().saturating_sub(MAX_FALAS);
@@ -622,6 +630,7 @@ mod navegador {
             gravacao: RwSignal::new(Gravacao::Nenhuma),
             pedido_gravacao: RwSignal::new(None),
             alerta: RwSignal::new(None),
+            escuta: RwSignal::new(false),
             falas: RwSignal::new(Vec::new()),
         };
         let nome = RwSignal::new(String::new());
@@ -712,6 +721,15 @@ mod navegador {
                         </div>
                     })}
                     {move || tela.alerta.get().map(|m| view! { <p class="sala-alerta" role="alert">{m}</p> })}
+                    <Show when=move || tela.escuta.get()>
+                        <p class="sala-escuta" role="status">"O agente do dono está ouvindo e transcrevendo."</p>
+                    </Show>
+                    <Show when=move || tela.sou_dono.get()>
+                        <button on:click=move |_| {
+                            tela.alerta.set(None);
+                            enviar(json!({ "tipo": "escuta", "ligada": !tela.escuta.get_untracked() }));
+                        }>{move || if tela.escuta.get() { "Desligar o agente" } else { "Ligar o agente" }}</button>
+                    </Show>
                     <Show when=move || !tela.falas.get().is_empty()>
                         <ol class="sala-transcricao" aria-live="polite" aria-label="Transcrição">
                             {move || tela.falas.get().into_iter().map(|(quem, texto)| view! {
