@@ -486,11 +486,21 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn pid_reaproveitado_nao_e_morto_e_o_certo_e() {
-        let mut filho = Command::new("sleep")
-            .arg("30")
-            .spawn()
-            .expect("spawn sleep");
-        let pid = filho.id();
+        // Mata o filho mesmo se um assert falhar no meio (não deixa `sleep` órfão no CI).
+        struct Filho(std::process::Child);
+        impl Drop for Filho {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let mut filho = Filho(
+            Command::new("sleep")
+                .arg("30")
+                .spawn()
+                .expect("spawn sleep"),
+        );
+        let pid = filho.0.id();
         let mut sig = None;
         for _ in 0..100 {
             if let Some(s) = assinar(pid).filter(|s| s.linha.contains("sleep")) {
@@ -507,13 +517,13 @@ mod tests {
         let r = encerrar_se_mesmo(&falsa);
         assert!(matches!(r, ResultadoSinal::Recusado { .. }), "{r:?}");
         assert!(
-            filho.try_wait().unwrap().is_none(),
+            filho.0.try_wait().unwrap().is_none(),
             "filho deveria continuar vivo"
         );
 
         assert_eq!(encerrar_se_mesmo(&sig), ResultadoSinal::Encerrado);
         let inicio = Instant::now();
-        while filho.try_wait().unwrap().is_none() {
+        while filho.0.try_wait().unwrap().is_none() {
             assert!(inicio.elapsed() < Duration::from_secs(5), "filho não saiu");
             std::thread::sleep(Duration::from_millis(50));
         }

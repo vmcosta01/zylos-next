@@ -492,7 +492,7 @@ pub struct JuizHeuristico;
 /// Frases de quem corta ou contraria o pedido (54.15).
 static CORTE_DE_ESCOPO: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(fora do escopo|deixei de fora|deixei (isso |isto )?para (depois|outra)|cortei|optei por n[ãa]o|preferi n[ãa]o|em vez do que (foi )?pedi|n[ãa]o (era|é|e) necess[áa]ri[oa]|n[ãa]o (vou|irei) fazer|out of scope|left (it )?out|chose not to)\b",
+        r"(?i)\b(fora do escopo|deixei de fora|deixei (isso |isto )?para (depois|outra)|cortei|optei por n[ãa]o|preferi n[ãa]o|em vez do que (foi )?pedi|n[ãa]o (vou|irei) fazer|out of scope|left (it )?out|chose not to)\b",
     )
     .expect("regex de corte de escopo")
 });

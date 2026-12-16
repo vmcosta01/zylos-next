@@ -794,7 +794,8 @@ enum Saude {
 fn classificar_saude(r: &Result<reqwest::Response, reqwest::Error>) -> Saude {
     match r {
         Ok(resp) if resp.status().is_success() => Saude::Ok,
-        Err(e) if e.is_timeout() => Saude::Ocupado,
+        // Timeout ao conectar não é processo lento: ninguém aceitou a conexão.
+        Err(e) if e.is_timeout() && !e.is_connect() => Saude::Ocupado,
         _ => Saude::Falhou,
     }
 }

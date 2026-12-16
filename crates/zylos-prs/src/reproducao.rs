@@ -38,7 +38,7 @@ pub fn e_conserto(pr: &Pr) -> bool {
     ["fix/", "conserto/", "zylos/fix-", "zylos/conserto-"]
         .iter()
         .any(|p| ramo.starts_with(p))
-        || ["fix", "conserto", "corrige", "corrigir"]
+        || ["fix:", "fix(", "fix ", "conserto", "corrige", "corrigir"]
             .iter()
             .any(|p| titulo.starts_with(p))
 }
@@ -135,6 +135,8 @@ mod testes {
         };
         pr.ramo = "feat/x".into();
         pr.titulo = "feat: coisa".into();
+        assert!(!e_conserto(&pr));
+        pr.titulo = "fixtures: atualizar".into();
         assert!(!e_conserto(&pr));
         pr.titulo = "fix(daemon): pid".into();
         assert!(e_conserto(&pr));
