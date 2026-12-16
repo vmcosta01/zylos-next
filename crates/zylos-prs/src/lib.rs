@@ -22,6 +22,8 @@
 //! - [`sintaxe`]: regras de sintaxe do repositório (`.zylos/regras-sintaxe.toml`) rodadas nos
 //!   `.rs` mudados, fora de teste (48.4).
 //! - [`triagem`]: o que cada PR aberto precisa, por prioridade, e o resumo diário (48.5).
+//! - [`triagem_autor`] e [`laco`]: o autor tria cada achado (consertar, contestar, escalar,
+//!   recusar; nunca rebaixa) e o laço para em 2 rodadas limpas ou pergunta ao Victor (F50.3/50.4).
 //! - [`estado`]: o "sim" do Victor (preso ao commit aprovado), reruns, gasto do dia e merges.
 
 #![forbid(unsafe_code)]
@@ -40,6 +42,8 @@ pub mod fila;
 pub mod forja;
 pub mod git;
 pub mod instrucoes;
+pub mod laco;
+pub mod lentes;
 pub mod licoes;
 pub mod marcador;
 pub mod modelo;
@@ -54,6 +58,7 @@ pub mod revisor_codigo;
 pub mod seguranca;
 pub mod sintaxe;
 pub mod triagem;
+pub mod triagem_autor;
 pub mod vazamento;
 
 pub use aviso::Aviso;

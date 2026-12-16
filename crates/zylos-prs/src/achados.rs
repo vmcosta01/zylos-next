@@ -179,6 +179,11 @@ pub fn ler_resposta(texto: &str, fim: Fim) -> Leitura {
             rebaixado,
         });
     }
+    // F50.10: elogio não é achado.
+    let (mut achados, termos) = tirar_bajulacao(achados);
+    if !termos.is_empty() {
+        tracing::debug!("achados de elogio descartados: {}", termos.join(", "));
+    }
     if achados.len() > TETO_ACHADOS {
         // Ordenação estável: entre iguais, fica a ordem do revisor.
         achados.sort_by_key(|a| std::cmp::Reverse(a.gravidade));
@@ -313,8 +318,19 @@ fn fundir(grupo: &mut Achado, ach: &Achado, modelo: &str) {
         (Some(x), Some(y)) => Some(x.min(y)),
         (x, y) => x.or(y),
     };
-    if !grupo.fontes.iter().any(|f| f == modelo) {
-        grupo.fontes.push(modelo.to_string());
+    for f in fontes_de(ach, modelo) {
+        if !grupo.fontes.contains(&f) {
+            grupo.fontes.push(f);
+        }
+    }
+}
+
+/// As fontes que o achado já traz (cópias juntadas antes, F50.7) ou, sem nenhuma, o revisor.
+fn fontes_de(ach: &Achado, modelo: &str) -> Vec<String> {
+    if ach.fontes.is_empty() {
+        vec![modelo.to_string()]
+    } else {
+        ach.fontes.clone()
     }
 }
 
@@ -331,7 +347,7 @@ pub fn sintetizar(por_revisor: &[(String, Vec<Achado>)]) -> Vec<Achado> {
                 fundir(g, ach, modelo);
             } else {
                 let mut novo = ach.clone();
-                novo.fontes = vec![modelo.clone()];
+                novo.fontes = fontes_de(ach, modelo);
                 grupos.push(novo);
             }
         }
@@ -369,6 +385,79 @@ pub fn resumo(a: &Achado) -> String {
         ""
     };
     format!("[{}] {local} — {}{ev}{reb}", a.gravidade.nome(), a.texto)
+}
+
+/// Elogio ou desculpa de revisor (F50.10): termos que não são achado.
+pub const TERMOS_BAJULACAO: &[&str] = &[
+    "ótimo trabalho",
+    "otimo trabalho",
+    "excelente trabalho",
+    "bom trabalho",
+    "parabéns",
+    "parabens",
+    "bem feito",
+    "muito bem",
+    "código limpo",
+    "codigo limpo",
+    "desculpe",
+    "desculpa",
+    "peço desculpas",
+    "great job",
+    "nice work",
+    "well done",
+    "looks good",
+    "lgtm",
+    "sorry",
+    "i apologize",
+    "my apologies",
+    "excellent work",
+];
+
+/// Termos de [`TERMOS_BAJULACAO`] presentes no texto, por palavra inteira, sem repetição.
+pub fn bajulacao(texto: &str) -> Vec<&'static str> {
+    let alvo = format!(" {} ", normalizar(texto));
+    TERMOS_BAJULACAO
+        .iter()
+        .copied()
+        .filter(|t| alvo.contains(&format!(" {} ", normalizar(t))))
+        .collect()
+}
+
+/// Abaixo disto (em palavras, tirados os termos de elogio) um Detalhe elogioso não tem achado.
+const PALAVRAS_DE_ACHADO: usize = 4;
+
+/// Palavras do texto que sobram depois de tirar os termos.
+fn palavras_sem(texto: &str, termos: &[&str]) -> usize {
+    let mut resto = format!(" {} ", normalizar(texto));
+    for t in termos {
+        resto = resto.replace(&format!(" {} ", normalizar(t)), " ");
+    }
+    resto.split_whitespace().count()
+}
+
+/// Tira os achados Detalhe que são só elogio ou desculpa (sobram menos de
+/// `PALAVRAS_DE_ACHADO` palavras sem os termos); Maior e Bloqueador ficam sempre.
+/// Devolve os achados que ficaram e os termos achados nos que saíram.
+pub fn tirar_bajulacao(achados: Vec<Achado>) -> (Vec<Achado>, Vec<&'static str>) {
+    let mut termos: Vec<&'static str> = Vec::new();
+    let mut ficam = Vec::with_capacity(achados.len());
+    for a in achados {
+        let achou = if a.gravidade == Gravidade::Detalhe {
+            bajulacao(&a.texto)
+        } else {
+            Vec::new()
+        };
+        if achou.is_empty() || palavras_sem(&a.texto, &achou) >= PALAVRAS_DE_ACHADO {
+            ficam.push(a);
+        } else {
+            for t in achou {
+                if !termos.contains(&t) {
+                    termos.push(t);
+                }
+            }
+        }
+    }
+    (ficam, termos)
 }
 
 /// Formato pedido ao revisor (F50.10 + F58.13), para o fim do prompt de sistema.
@@ -733,5 +822,58 @@ mod testes {
         let r = resumo(&a);
         assert!(r.starts_with("[bloqueador] src/a.rs:12 — erro (evidência: "));
         assert_eq!(r.matches('e').count(), 80 + 3); // 80 da evidência + "bloqueador", "erro" e "evidência"
+    }
+
+    fn achado_texto(g: Gravidade, texto: &str) -> Achado {
+        Achado {
+            gravidade: g,
+            arquivo: Some("a.rs".into()),
+            linha: Some(1),
+            evidencia: "x".into(),
+            texto: texto.into(),
+            fontes: vec![],
+            rebaixado: false,
+        }
+    }
+
+    #[test]
+    fn bajulacao_acha_elogio_e_desculpa_por_palavra_inteira() {
+        assert_eq!(bajulacao("Ótimo trabalho!"), vec!["ótimo trabalho"]);
+        assert_eq!(bajulacao("LGTM, looks good"), vec!["looks good", "lgtm"]);
+        assert_eq!(bajulacao("Desculpe a demora"), vec!["desculpe"]);
+        assert!(bajulacao("desculpabilidade do teste").is_empty());
+        assert!(bajulacao("o código ficou otimo").is_empty());
+    }
+
+    #[test]
+    fn tirar_bajulacao_tira_so_o_detalhe_elogioso() {
+        let (ficam, termos) = tirar_bajulacao(vec![
+            achado_texto(Gravidade::Detalhe, "Ótimo trabalho, parabéns!"),
+            achado_texto(
+                Gravidade::Detalhe,
+                "Desculpe, mas falta testar o caso vazio",
+            ),
+            achado_texto(Gravidade::Maior, "great job, mas o erro é real"),
+            achado_texto(Gravidade::Detalhe, "renomear variável para clareza"),
+        ]);
+        assert_eq!(ficam.len(), 3);
+        assert!(ficam[0].texto.starts_with("Desculpe"));
+        assert_eq!(ficam[1].gravidade, Gravidade::Maior);
+        assert_eq!(termos, vec!["ótimo trabalho", "parabéns"]);
+    }
+
+    #[test]
+    fn resposta_so_com_elogio_vira_revisao_sem_achados() {
+        let r = r#"{"revisado": true, "achados": [{"gravidade": "detalhe", "arquivo": "a.rs",
+            "linha": 1, "evidencia": "x", "texto": "Parabéns, bem feito!"}]}"#;
+        match ler_resposta(r, Fim::Completo) {
+            Leitura::Revisado { achados, .. } => assert!(achados.is_empty()),
+            outra => panic!("{outra:?}"),
+        }
+    }
+
+    #[test]
+    fn instrucoes_proibem_elogio_e_desculpa() {
+        assert!(INSTRUCOES_FORMATO.starts_with("Comece pelo erro: sem elogio, sem desculpa"));
     }
 }

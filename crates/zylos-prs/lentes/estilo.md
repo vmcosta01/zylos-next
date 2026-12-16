@@ -1,0 +1,1 @@
+Restrinja-se a violações das regras do repositório ou a pontos que atrapalham a leitura: formatação fora do padrão, convenções de nome quebradas, imports desorganizados, comentários desnecessários ou caducos. Não levante preferência pessoal sem base nas regras existentes. Tudo o que encontrar aqui é, no máximo, detalhe; se algo parecer mais sério, pertence a outra lente.
