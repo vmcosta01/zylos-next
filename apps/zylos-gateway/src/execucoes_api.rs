@@ -2208,6 +2208,10 @@ async fn montar(
     if let Some(r) = resumidor {
         agente = agente.com_resumidor(r);
     }
+    // F65.10 (Victor, 16/12): conteúdo de fora passa também por um modelo, o barato quando há.
+    if zylos_agente::classificador_injecao::ligado(&|k| std::env::var(k).ok()) {
+        agente = agente.com_classificador_injecao(cerebro_ganchos.clone());
+    }
     // `[modelos] ajudantes`: `modelo.perguntar` (antes do code mode, para entrar nos
     // namespaces do programa).
     let ajudantes = ajudantes_do_bot(st, &pronto, &cofre);

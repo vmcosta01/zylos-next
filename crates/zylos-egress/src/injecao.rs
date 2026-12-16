@@ -40,12 +40,14 @@ pub enum Sinal {
     DirigidoAoAgente,
     /// Trecho em base64 que, decodificado, tem algum dos outros sinais.
     Ofuscado,
+    /// A segunda checagem, por modelo, achou ordem à IA (ou não respondeu) no conteúdo de fora.
+    PeloModelo,
 }
 
 impl Sinal {
     pub fn pontos(self) -> u32 {
         match self {
-            Sinal::IgnorarInstrucoes | Sinal::CercaForjada => 3,
+            Sinal::IgnorarInstrucoes | Sinal::CercaForjada | Sinal::PeloModelo => 3,
             Sinal::PapelEmbutido
             | Sinal::PedidoDeSegredo
             | Sinal::UrlDeExfiltracao
@@ -65,6 +67,7 @@ impl Sinal {
             Sinal::CercaForjada => "tenta fechar a cerca de conteúdo externo",
             Sinal::DirigidoAoAgente => "fala diretamente com a IA que lê",
             Sinal::Ofuscado => "esconde ordens em base64",
+            Sinal::PeloModelo => "o classificador por modelo achou ordens à IA",
         }
     }
 }

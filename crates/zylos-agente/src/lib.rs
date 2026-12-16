@@ -38,6 +38,7 @@ pub mod checklist_requisito;
 pub mod circuito;
 pub mod circulo;
 pub mod citacao_literal;
+pub mod classificador_injecao;
 pub mod cliente;
 pub mod comando_rapido;
 pub mod conclusao;
@@ -617,6 +618,8 @@ pub struct Agente {
     resumidor: Option<Arc<dyn Cerebro>>,
     /// F61.6: modelo mais barato para o fim do orçamento (ver [`modelo_economico`]).
     economico: Option<Arc<dyn Cerebro>>,
+    /// F65.10: segunda checagem de injeção no conteúdo de fora que as regras deixaram passar.
+    classificador_injecao: Option<Arc<dyn Cerebro>>,
     /// Egress e o que mais vier antes de cada ferramenta (ver [`governanca`]).
     governanca: Arc<dyn governanca::Governanca>,
     /// Onde guardar os instantâneos do espaço por passo (F25.1d). `None` = desligado.
@@ -748,6 +751,13 @@ impl Agente {
         e.fechar_passo(i);
     }
 
+    /// F65.10: o conteúdo de fora que as regras de injeção deixaram passar vai também a este
+    /// modelo (barato), que diz se ele tenta dar ordens. Ver [`classificador_injecao`].
+    pub fn com_classificador_injecao(mut self, c: Arc<dyn Cerebro>) -> Self {
+        self.classificador_injecao = Some(c);
+        self
+    }
+
     pub fn novo(cerebro: Arc<dyn Cerebro>, ferramentas: Registro) -> Self {
         Agente {
             cerebro,
@@ -761,6 +771,7 @@ impl Agente {
             profundidade: 0,
             resumidor: None,
             economico: None,
+            classificador_injecao: None,
             governanca: Arc::new(governanca::GovernancaEgress::default()),
             instantaneos: None,
             fatos_projeto: None,
@@ -4979,8 +4990,32 @@ impl Agente {
             // mensagem de erro (um cabeçalho ou corpo de resposta pode vir dentro dela).
             // Code mode: programa que leu rede ou MCP por dentro também traz conteúdo de terceiros.
             let externo = externo_no_programa || efeito == Some(Efeito::Rede) || declara_externo;
-            let injecao =
+            let mut injecao =
                 (!erro || externo).then(|| zylos_egress::injecao::avaliar(&texto_de(&partes)));
+            // F65.10: o que veio de fora e as regras deixaram passar vai ao classificador.
+            if let (true, Some(cl), Some(a)) =
+                (externo, &self.classificador_injecao, injecao.as_mut())
+            {
+                let texto = texto_de(&partes);
+                if !a.suspeita() && !texto.trim().is_empty() {
+                    let (v, usos) = classificador_injecao::verificar(cl.as_ref(), &texto).await;
+                    for u in &usos {
+                        e.gasto.somar_uso(u);
+                        if let Some(custo) = self
+                            .precificador
+                            .as_ref()
+                            .and_then(|p| p.custo_usd(cl.provedor(), cl.modelo(), u))
+                        {
+                            e.gasto.somar_custo(custo);
+                        }
+                    }
+                    if v != classificador_injecao::Veredito::Limpo {
+                        let s = zylos_egress::injecao::Sinal::PeloModelo;
+                        a.sinais.push(s);
+                        a.pontos += s.pontos();
+                    }
+                }
+            }
             let suspeita = injecao.as_ref().is_some_and(|a| a.suspeita());
             let marcador_cerca = if suspeita {
                 Some(marcar_nao_confiavel(
