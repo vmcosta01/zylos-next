@@ -24,7 +24,7 @@ pub const INICIO: &str = "<!-- zylos:auditavel -->";
 pub const FIM: &str = "<!-- /zylos:auditavel -->";
 
 /// Histórico mínimo (PRs que já saíram) para comparar o tempo na fila.
-const HISTORICO_MINIMO: usize = 5;
+pub const HISTORICO_MINIMO: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
