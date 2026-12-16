@@ -17173,6 +17173,7 @@ dependencies = [
  "zylos-evolucao",
  "zylos-ferramentas",
  "zylos-ganchos",
+ "zylos-grafo-codigo",
  "zylos-migracoes",
  "zylos-mods",
  "zylos-pensar",
