@@ -708,6 +708,9 @@ pub struct Execucao {
     /// `contexto.recuperar`. A mesma saída de novo nesta execução vem inteira.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub apostas_perdidas: std::collections::BTreeSet<String>,
+    /// F61.6: perto do teto de gasto o agente passou para o modelo econômico.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub modelo_economico: bool,
     /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
     #[serde(
         default,

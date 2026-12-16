@@ -5,6 +5,8 @@
 //! - `GET  /api/v1/execucoes?bot=&estado=&limite=` → resumo, mais novas primeiro
 //! - `GET  /api/v1/pedidos` → o que espera uma pessoa agora (pedidos tipados, F35.3)
 //! - `GET  /api/v1/execucoes/:id/recibos` → confere os recibos das ferramentas (F35.1)
+//! - `GET  /api/v1/execucoes/:id/roteiro` → as ações no celular que deram certo, como fluxo YAML
+//!   que roda sem modelo (`mobile.fluxo`); 422 com o motivo quando não dá para repetir (F61.9)
 //! - `POST /api/v1/execucoes/:id/cancelar`
 //! - `POST /api/v1/execucoes/:id/decidir` `{aprovar, motivo?}` → retoma a execução que aguarda aprovação
 //!
@@ -1354,6 +1356,7 @@ pub fn create_execucoes_router(st: ExecucoesState) -> Router {
         .route("/execucoes/:id/responder", post(post_responder))
         .route("/pedidos", get(get_pedidos))
         .route("/execucoes/:id/recibos", get(get_recibos))
+        .route("/execucoes/:id/roteiro", get(get_roteiro))
         .route("/execucoes/:id/orientar", post(post_orientar))
         // F39.12: a fila das orientações que ainda não chegaram ao modelo.
         .route("/execucoes/:id/orientacoes", get(get_orientacoes))
@@ -2026,6 +2029,8 @@ async fn montar(
     }
     let vaga: Arc<Mutex<Option<Arc<Entrada>>>> = Arc::new(Mutex::new(None));
     let (cerebro, resumidor, juiz, revisor) = cerebros_do_bot(st, &pronto, &cofre);
+    // F61.6: escolhido antes de o principal ir para o agente.
+    let economico = economico_do_bot(st, &pronto, &cofre, cerebro.as_ref());
     // O egress desta execução também conhece os valores do cofre do tenant.
     let segredos = if cofre.is_empty() {
         st.seguranca.segredos.clone()
@@ -2132,6 +2137,10 @@ async fn montar(
     let ajudantes = ajudantes_do_bot(st, &pronto, &cofre);
     if !ajudantes.is_empty() {
         agente = agente.com_ajudantes(ajudantes);
+    }
+    // F61.6: perto do teto de gasto, o resto da execução vai a um modelo mais barato.
+    if let Some(c) = economico {
+        agente = agente.com_cerebro_economico(c);
     }
     // F37.9: `[modelos] conselheiro`, um modelo mais forte consultado quando o agente trava.
     if let Some(c) = conselheiro_do_bot(st, &pronto, &cofre) {
@@ -2442,6 +2451,33 @@ pub(crate) async fn cerebro_do_bot(
     .await
     .map_err(|e| e.to_string())??;
     Ok(cerebros_do_bot(st, &pronto, &cofre).0)
+}
+
+/// F61.8: o modelo barato (`[modelos] resumo`) de um bot, mascarado; `None` sem ele.
+pub(crate) async fn resumidor_do_bot(
+    st: &ExecucoesState,
+    tenant: &str,
+    nome: &str,
+) -> Option<Arc<dyn zylos_agente::Cerebro>> {
+    let cfg = st.cfg.clone();
+    let n = nome.to_string();
+    let cofres = st.seguranca.cofres.clone();
+    let t = tenant.to_string();
+    let (pronto, cofre) = tokio::task::spawn_blocking(move || {
+        let cofre = cofres.valores(&t).ok()?;
+        zylos_pensar::preparar_com_cofre(
+            &cfg,
+            &crate::bots_api::ambiente,
+            &|k| cofre.get(k).cloned(),
+            &n,
+        )
+        .ok()
+        .map(|p| (p, cofre))
+    })
+    .await
+    .ok()??;
+    pronto.bot.agente.modelos.resumo.as_ref()?;
+    cerebros_do_bot(st, &pronto, &cofre).1
 }
 
 /// A `ALMA.md` do bot como o tenant a vê (o otimizador de prompt parte dela, F25.1e).
@@ -2802,6 +2838,52 @@ fn ajudantes_do_bot(
 }
 
 /// O modelo de `[modelos] conselheiro`. Alvo mal configurado fica de fora com um aviso.
+/// F61.6: o modelo econômico do bot: `[modelos] economico` ou, sem ele, a reserva mais barata
+/// que o principal pela tabela de preços. Sai mascarado como o principal (F35.7).
+fn economico_do_bot(
+    st: &ExecucoesState,
+    pronto: &zylos_pensar::BotPronto,
+    cofre: &crate::cofre_tenant::Valores,
+    principal: &dyn zylos_agente::Cerebro,
+) -> Option<Arc<dyn zylos_agente::Cerebro>> {
+    let amb = &crate::bots_api::ambiente;
+    let do_cofre = |k: &str| cofre.get(k).cloned();
+    let modelos = &pronto.bot.agente.modelos;
+    let preparar = |alvo: &str| {
+        zylos_pensar::preparar_alvo_com_cofre(&st.cfg, amb, &do_cofre, pronto, alvo)
+            .map_err(|e| {
+                tracing::warn!(bot = %pronto.bot.nome, alvo, erro = %e, "modelo econômico ignorado");
+            })
+            .ok()
+            .map(|p| cerebro_de(st, &p))
+    };
+    let custo =
+        |c: &dyn zylos_agente::Cerebro| st.precos.custo_usd(c.provedor(), c.modelo(), 1_000, 250);
+    // A reserva mais barata que o principal; vale também quando o `economico` dito não sobe.
+    let da_reserva = || {
+        let teto = custo(principal)?;
+        modelos
+            .reserva
+            .iter()
+            .filter_map(|a| preparar(a))
+            .filter_map(|c| custo(c.as_ref()).map(|v| (v, c)))
+            .filter(|(v, _)| *v < teto)
+            .min_by(|(a, _), (b, _)| a.total_cmp(b))
+            .map(|(_, c)| c)
+    };
+    let escolhido = match modelos.economico.as_deref().map(str::trim) {
+        Some(alvo) if !alvo.is_empty() => preparar(alvo).or_else(da_reserva)?,
+        _ => da_reserva()?,
+    };
+    let mut segredos = (*st.seguranca.segredos).clone();
+    for v in cofre.values() {
+        segredos.acrescentar(v);
+    }
+    Some(zylos_agente::mascara_provedor::CerebroMascarado::envolver(
+        escolhido, segredos,
+    ))
+}
+
 fn conselheiro_do_bot(
     st: &ExecucoesState,
     pronto: &zylos_pensar::BotPronto,
@@ -4330,6 +4412,38 @@ async fn get_memorias(
         })
         .collect();
     Json(json!({ "memorias": memorias })).into_response()
+}
+
+/// F61.9: a tarefa resolvida vira roteiro. Só as chamadas que deram certo, na ordem.
+async fn get_roteiro(
+    State(st): State<ExecucoesState>,
+    quem: Identidade,
+    Path(id): Path<String>,
+) -> Response {
+    let Some(entrada) = visivel(&st, &quem, &id) else {
+        return nao_encontrada(&id);
+    };
+    let Ok(e) = entrada.execucao.lock().map(|e| e.clone()) else {
+        return nao_encontrada(&id);
+    };
+    let chamadas: Vec<_> = e
+        .passos
+        .iter()
+        .filter_map(|p| p.ferramenta())
+        .filter(|f| !f.erro)
+        .collect();
+    let nome = Some(format!("roteiro de {}", e.id));
+    match zylos_ferramentas::mobile::roteiro::das_chamadas(
+        nome,
+        chamadas.iter().map(|f| (f.nome.as_str(), &f.argumentos)),
+    ) {
+        Ok(r) => Json(json!({"yaml": r.fluxo.para_yaml(), "avisos": r.avisos})).into_response(),
+        Err(motivo) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({"erro": motivo})),
+        )
+            .into_response(),
+    }
 }
 
 async fn get_recibos(
