@@ -190,7 +190,7 @@ pub enum GravidadePlano {
 }
 
 /// Um achado da revisão num estágio.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct AchadoPlano {
     pub estagio: Estagio,
     pub gravidade: GravidadePlano,
@@ -199,7 +199,8 @@ pub struct AchadoPlano {
 }
 
 /// O que se tirou da resposta de um estágio.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
 pub enum LeituraEstagio {
     Lida(Vec<AchadoPlano>),
     NaoLida { motivo: String },
@@ -281,7 +282,7 @@ pub fn ler_estagio(e: Estagio, recorte: &str, texto: &str, cortada: bool) -> Lei
 }
 
 /// Resultado de um estágio.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct ResultadoEstagio {
     pub estagio: Estagio,
     pub leitura: LeituraEstagio,
@@ -298,10 +299,7 @@ pub fn rodar(
     for e in estagios_a_rodar(cfg) {
         let (texto, cortada) = perguntar(e, &pedido_estagio(p, e));
         let leitura = ler_estagio(e, &recorte(p, e), &texto, cortada);
-        let parar = match &leitura {
-            LeituraEstagio::NaoLida { .. } => true,
-            LeituraEstagio::Lida(a) => a.iter().any(|x| x.gravidade == GravidadePlano::Bloqueador),
-        };
+        let parar = deve_parar(&leitura);
         resultados.push(ResultadoEstagio {
             estagio: e,
             leitura,
@@ -311,6 +309,14 @@ pub fn rodar(
         }
     }
     resultados
+}
+
+/// Depois deste estágio, os seguintes não rodam: não foi lido ou tem bloqueador.
+pub fn deve_parar(leitura: &LeituraEstagio) -> bool {
+    match leitura {
+        LeituraEstagio::NaoLida { .. } => true,
+        LeituraEstagio::Lida(a) => a.iter().any(|x| x.gravidade == GravidadePlano::Bloqueador),
+    }
 }
 
 /// Desligada, aprova sempre. Ligada, todos os estágios a rodar têm de estar presentes, lidos e

@@ -7,7 +7,10 @@
 //!   "2 - SQLite", "sim" para tudo) e devolve a próxima rodada, ou `decidida: true`.
 //! - `POST /api/v1/planos/plano` `{bot_forte, objetivo, contexto, arvore}`: com a árvore
 //!   decidida, o bot forte escreve o plano autocontido; volta o plano, os problemas que a
-//!   validação achou e o plano em Markdown.
+//!   validação achou e o plano em Markdown. Com `estagios: {"ligado": true}` e um
+//!   `bot_revisor` diferente do `bot_forte`, o plano é revisado em estágios (F50.6: escopo,
+//!   decisões, passos, pronto; cada um com o seu recorte, parando no bloqueador) e o resultado
+//!   volta em `revisao_estagios`.
 //! - `POST /api/v1/planos/executar` `{bot_barato, bot_forte, plano}`: plano sem problema é
 //!   executado pelo bot barato (passo a passo, com a verificação de cada um) e revisado pelo
 //!   bot forte contra o "pronto quando". Plano com problema é recusado antes de gastar.
@@ -23,6 +26,7 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zylos_agente::afiar::{self, ArvoreDecisoes, PlanoAutocontido, Rodada};
+use zylos_agente::estagios_plano::{self, ConfigEstagios, ResultadoEstagio};
 
 use crate::execucoes_api::ExecucoesState;
 use crate::identidade::Identidade;
@@ -169,6 +173,44 @@ struct PedidoPlano {
     #[serde(default)]
     contexto: String,
     arvore: ArvoreDecisoes,
+    /// F50.6: revisão do plano em estágios, desligada por padrão.
+    #[serde(default)]
+    estagios: ConfigEstagios,
+    /// Quem revisa os estágios: tem de ser outro bot, não o que escreveu o plano.
+    #[serde(default)]
+    bot_revisor: Option<String>,
+}
+
+/// F50.6: roda os estágios na ordem com o bot revisor; para no bloqueador ou no não lido.
+/// Devolve o que rodou, o custo de tudo o que foi pago e, se o revisor falhou, o motivo.
+async fn revisar_em_estagios(
+    st: &ExecucoesState,
+    quem: &Identidade,
+    bot: &str,
+    cfg: &ConfigEstagios,
+    plano: &PlanoAutocontido,
+) -> (Vec<ResultadoEstagio>, f64, Option<String>) {
+    let mut resultados = Vec::new();
+    let mut custo = 0.0;
+    for e in estagios_plano::estagios_a_rodar(cfg) {
+        let Ok((t, c)) = pedir(st, quem, bot, estagios_plano::pedido_estagio(plano, e)).await
+        else {
+            let motivo = format!("o bot revisor não respondeu no estágio {}", e.nome());
+            return (resultados, custo, Some(motivo));
+        };
+        custo += c;
+        // A resposta vem inteira do bot (texto final), então não há corte a avisar.
+        let leitura = estagios_plano::ler_estagio(e, &estagios_plano::recorte(plano, e), &t, false);
+        let parar = estagios_plano::deve_parar(&leitura);
+        resultados.push(ResultadoEstagio {
+            estagio: e,
+            leitura,
+        });
+        if parar {
+            break;
+        }
+    }
+    (resultados, custo, None)
 }
 
 async fn post_plano(
@@ -190,6 +232,21 @@ async fn post_plano(
             json!({"rodada": afiar::proxima_rodada(&p.arvore, 1)}),
         );
     }
+    // Conferido antes do gasto: revisão ligada precisa de outro bot para revisar.
+    let revisor = if p.estagios.ligado {
+        match p.bot_revisor.as_deref().map(str::trim) {
+            Some(b) if !b.is_empty() && b != p.bot_forte.trim() => Some(b.to_string()),
+            _ => {
+                return recusa(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "a revisão em estágios precisa de `bot_revisor`, diferente do `bot_forte`",
+                    json!({}),
+                )
+            }
+        }
+    } else {
+        None
+    };
     let (t, custo) = match pedir(
         &st,
         &quem,
@@ -204,11 +261,25 @@ async fn post_plano(
     match afiar::ler_plano(&t) {
         Ok(plano) => {
             let problemas = afiar::validar_plano(&plano);
+            let mut custo_total = custo;
+            let revisao = match &revisor {
+                Some(bot) => {
+                    let (r, c, erro) =
+                        revisar_em_estagios(&st, &quem, bot, &p.estagios, &plano).await;
+                    custo_total += c;
+                    // Revisor que falhou reprova: o plano já pago volta mesmo assim.
+                    let aprovado = erro.is_none() && estagios_plano::aprovado(&r, &p.estagios);
+                    json!({"bot": bot, "resultados": r, "aprovado": aprovado,
+                           "erro": erro, "custo_usd": c})
+                }
+                None => Value::Null,
+            };
             Json(json!({
                 "markdown": afiar::plano_em_markdown(&plano),
                 "plano": plano,
                 "problemas": problemas,
-                "custo_usd": custo,
+                "revisao_estagios": revisao,
+                "custo_usd": custo_total,
             }))
             .into_response()
         }

@@ -3859,8 +3859,12 @@ async fn post_executar(
             motivo,
         );
     }
+    // F50.11: `/ideia`, `/rascunho`, `/revisar`, `/executar` viram o roteiro do fluxo. Roda
+    // antes de qualquer expansão: só o pedido do usuário escolhe o fluxo, nunca o texto que
+    // um prompt de servidor ou um comando salvo traz.
+    let tarefa = crate::fluxos::expandir(pedido.tarefa);
     // F37.16: `/mcp__servidor__prompt ...` vira o texto do prompt do servidor.
-    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, pedido.tarefa).await {
+    let tarefa = match crate::mcp_prompts::expandir(&st, &quem, tarefa).await {
         Ok(t) => t,
         Err(motivo) => {
             return problema_simples(
