@@ -3,8 +3,8 @@
 //!
 //! [`preparar`] troca chaves de API, senhas anunciadas, segredos conhecidos e o SHA-256 de
 //! segredos conhecidos (publicar o hash de uma chave curta deixa adivinhá-la) por
-//! `[segredo removido]` e só então calcula o `id` (os 12 primeiros
-//! dígitos do SHA-256 do texto publicado). Um id calculado antes de mascarar seria função do
+//! `[segredo removido]` e só então calcula o `id` (os 12 primeiros dígitos do SHA-256 do
+//! texto publicado). Um id calculado antes de mascarar seria função do
 //! segredo; este não é.
 //!
 //! Os segredos do gateway entram uma vez por [`instalar`]; quem publica não precisa carregá-los.
@@ -124,7 +124,6 @@ mod testes {
         assert!(!p.texto.contains("AKIAIOSFODNN7EXAMPLE"), "{}", p.texto);
         // Hash que não é de segredo (um commit) fica.
         assert!(p.texto.contains("0123456789abcdef0123456789abcdef"));
-        // Nada que o varredor ache sobra.
         // Nada que o varredor ache sobra ("Token: [segredo removido]" ainda parece senha
         // anunciada, mas o valor já é a marca).
         let sobra = varredura::tipos_no_texto(&p.texto, &s);
