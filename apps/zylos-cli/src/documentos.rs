@@ -43,6 +43,14 @@ enum AcaoDocumentos {
         /// A pasta (padrão: a atual)
         pasta: Option<PathBuf>,
     },
+    /// Quem é afetado se este documento mudar: consumes/produces, CONTEXT.md, links e consumidores de fora (F45.10)
+    Impacto {
+        /// O arquivo, relativo à pasta
+        alvo: String,
+        /// A pasta do projeto (padrão: a atual)
+        #[arg(long)]
+        pasta: Option<PathBuf>,
+    },
     /// Teste do agente frio: dá para se orientar só lendo os arquivos? (F45.12)
     Frio {
         /// A pasta (padrão: a atual)
@@ -63,6 +71,9 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
         AcaoDocumentos::Indice { pasta, conferir } => indice(&pasta_ou_atual(pasta), conferir),
         AcaoDocumentos::Fatos { pasta } => fatos(&pasta_ou_atual(pasta)),
         AcaoDocumentos::Frio { pasta } => frio(&pasta_ou_atual(pasta)),
+        AcaoDocumentos::Impacto { alvo, pasta } => {
+            impacto(&pasta_ou_atual(pasta), &alvo, json_saida)
+        }
     }
 }
 
@@ -88,6 +99,30 @@ fn indice(pasta: &Path, so_conferir: bool) -> Result<()> {
         );
     }
     println!("índices em dia");
+    Ok(())
+}
+
+fn impacto(pasta: &Path, alvo: &str, json_saida: bool) -> Result<()> {
+    let i = zylos_grafo_codigo::impacto_docs::impacto(pasta, alvo);
+    if json_saida {
+        println!("{}", serde_json::to_string(&i)?);
+        return Ok(());
+    }
+    println!("Se você mexer em {alvo}:");
+    for (titulo, lista) in [
+        ("consomem direto", &i.diretos),
+        ("consomem o que esses produzem", &i.indiretos),
+        ("de fora do projeto", &i.de_fora),
+    ] {
+        println!(
+            "  {titulo}: {}",
+            if lista.is_empty() {
+                "nenhum".to_string()
+            } else {
+                lista.join(", ")
+            }
+        );
+    }
     Ok(())
 }
 
