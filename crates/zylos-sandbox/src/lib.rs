@@ -14,6 +14,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+pub mod acordado;
 pub mod arvore;
 pub mod canario;
 pub mod cliente;

@@ -2454,8 +2454,12 @@ where
     // Nível da cadeia de gatilhos por evento: o herdado do disparo ou, num subagente,
     // o número de ancestrais (o maior dos dois).
     let prof = profundidade(st, &execucao).max(prof_evento);
+    // F65.3: execução longa (passou de 2 min) mantém o PC acordado até acabar.
+    zylos_sandbox::acordado::vigiar();
     tokio::spawn(async move {
         let _vez = e2.vez.lock().await;
+        // Conta só depois de pegar a vez: esperando na fila não é trabalhando.
+        let _acordado = zylos_sandbox::acordado::Pedido::novo();
         let t0 = std::time::Instant::now();
         let fim = tarefa(agente, execucao, cancelar).await;
         if let Some(r) = &rota {
