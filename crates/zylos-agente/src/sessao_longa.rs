@@ -28,6 +28,8 @@ use async_trait::async_trait;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use thiserror::Error;
 use zylos_ferramentas::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Pasta do protocolo, relativa à raiz do repositório.
@@ -36,6 +38,7 @@ pub const FUNCIONALIDADES: &str = "funcionalidades.json";
 pub const PROGRESSO: &str = "progresso.md";
 pub const INICIO: &str = "inicio.sh";
 pub const TRAVA: &str = "trava.json";
+pub const HOST: &str = "host.json";
 
 pub const INICIAR: &str = "sessao.iniciar";
 pub const MARCAR: &str = "sessao.marcar_pronta";
@@ -69,6 +72,44 @@ impl Lista {
     pub fn prontas(&self) -> usize {
         self.funcionalidades.iter().filter(|f| f.passa).count()
     }
+}
+
+/// A identidade do host de trabalho: bundle do bot, política HTTP e endpoint (tenant).
+/// O arquivo `host.json` guarda só os digests de cada campo, nunca o texto.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdentidadeHost {
+    pub bundle: String,
+    pub politica: String,
+    pub endpoint: String,
+}
+
+impl IdentidadeHost {
+    /// SHA-256 em hex da identidade inteira: cada campo entra prefixado pelo próprio
+    /// tamanho, para dois campos diferentes nunca virarem a mesma sequência.
+    pub fn digest(&self) -> String {
+        let mut h = Sha256::new();
+        for campo in [&self.bundle, &self.politica, &self.endpoint] {
+            h.update((campo.len() as u64).to_be_bytes());
+            h.update(campo.as_bytes());
+        }
+        format!("{:x}", h.finalize())
+    }
+}
+
+/// Erro da conferência do host no começo da sessão.
+#[derive(Debug, Error)]
+pub enum ErroIdentidadeHost {
+    /// O `host.json` não bate com a identidade desta sessão.
+    #[error(
+        "a identidade do host mudou nos campos {} (sessao.iniciar recusou); se é mesmo \
+         um host novo, repita sessao.iniciar com aceitar_host_novo: true para regravar \
+         .zylos/sessao/host.json e registrar a mudança no progresso",
+        .campos.join(", ")
+    )]
+    Diferente { campos: Vec<&'static str> },
+    /// Não deu para ler ou gravar o `host.json`.
+    #[error("host.json: {0}")]
+    Arquivo(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,8 +295,111 @@ fn exigir_trava(raiz: &Path, sessao: &str) -> Result<Trava, String> {
     }
 }
 
+/// Digest SHA-256 em hex de um campo, com o tamanho na frente para dois campos
+/// diferentes nunca virarem a mesma sequência.
+fn digest_campo(texto: &str) -> String {
+    let mut h = Sha256::new();
+    h.update((texto.len() as u64).to_be_bytes());
+    h.update(texto.as_bytes());
+    format!("{:x}", h.finalize())
+}
+
+/// O que `.zylos/sessao/host.json` guarda: só digests, nunca o texto dos campos.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct DigestsHost {
+    bundle: String,
+    politica: String,
+    endpoint: String,
+    total: String,
+}
+
+fn digests_de(host: &IdentidadeHost) -> DigestsHost {
+    DigestsHost {
+        bundle: digest_campo(&host.bundle),
+        politica: digest_campo(&host.politica),
+        endpoint: digest_campo(&host.endpoint),
+        total: host.digest(),
+    }
+}
+
+fn gravar_host(caminho: &Path, d: &DigestsHost) -> Result<(), ErroIdentidadeHost> {
+    let t = serde_json::to_string_pretty(d)
+        .map_err(|e| ErroIdentidadeHost::Arquivo(e.to_string()))?
+        + "\n";
+    std::fs::write(caminho, t).map_err(|e| ErroIdentidadeHost::Arquivo(e.to_string()))?;
+    Ok(())
+}
+
+/// Confere a identidade do host contra `.zylos/sessao/host.json`. Na primeira vez grava
+/// o arquivo; se mudou, recusa com [`ErroIdentidadeHost::Diferente`], a não ser que
+/// `aceitar_novo` regrave o arquivo e registre a mudança no progresso, devolvendo os
+/// campos que mudaram.
+fn conferir_host(
+    raiz: &Path,
+    host: &IdentidadeHost,
+    aceitar_novo: bool,
+) -> Result<Vec<&'static str>, ErroIdentidadeHost> {
+    let novos = digests_de(host);
+    let caminho = pasta(raiz).join(HOST);
+    let antigos = std::fs::read_to_string(&caminho)
+        .ok()
+        .and_then(|t| serde_json::from_str::<DigestsHost>(&t).ok());
+    let Some(antigos) = antigos else {
+        gravar_host(&caminho, &novos)?;
+        return Ok(Vec::new());
+    };
+    let mut campos = Vec::new();
+    if antigos.bundle != novos.bundle {
+        campos.push("bundle");
+    }
+    if antigos.politica != novos.politica {
+        campos.push("politica");
+    }
+    if antigos.endpoint != novos.endpoint {
+        campos.push("endpoint");
+    }
+    if campos.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !aceitar_novo {
+        return Err(ErroIdentidadeHost::Diferente {
+            campos: campos.clone(),
+        });
+    }
+    anotar(
+        raiz,
+        &format!(
+            "- {} host novo aceito ({}), registrado em {PASTA}/{HOST}\n",
+            agora(),
+            campos.join(", ")
+        ),
+    )
+    .map_err(ErroIdentidadeHost::Arquivo)?;
+    gravar_host(&caminho, &novos)?;
+    Ok(campos)
+}
+
 /// Começo de sessão: pega a trava e devolve o briefing (progresso, git log, próxima).
+/// Sem conferência de host: mantido para quem já chamava antes do host.json existir.
 pub fn iniciar_sessao(raiz: &Path, sessao: &str) -> Result<String, String> {
+    iniciar_sessao_interno(raiz, sessao, None)
+}
+
+/// Começo de sessão com a identidade do host conferida contra `.zylos/sessao/host.json`.
+pub fn iniciar_sessao_com_host(
+    raiz: &Path,
+    sessao: &str,
+    host: &IdentidadeHost,
+    aceitar_host_novo: bool,
+) -> Result<String, String> {
+    iniciar_sessao_interno(raiz, sessao, Some((host, aceitar_host_novo)))
+}
+
+fn iniciar_sessao_interno(
+    raiz: &Path,
+    sessao: &str,
+    host: Option<(&IdentidadeHost, bool)>,
+) -> Result<String, String> {
     let lista = ler(raiz)?;
     if let Some(t) = ler_trava(raiz) {
         let idade = Utc::now() - t.desde;
@@ -267,6 +411,21 @@ pub fn iniciar_sessao(raiz: &Path, sessao: &str) -> Result<String, String> {
             ));
         }
     }
+    // Só depois de saber que a trava é desta sessão: outra sessão em andamento não deixa
+    // regravar o host.json.
+    let aceitos = match host {
+        Some((h, aceitar)) => conferir_host(raiz, h, aceitar).map_err(|e| e.to_string())?,
+        None => Vec::new(),
+    };
+    let aviso_host = if aceitos.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "Aviso: a identidade do host mudou ({}); o novo host foi aceito e \
+             registrado em {PASTA}/{HOST}.\n\n",
+            aceitos.join(", ")
+        )
+    };
     gravar_trava(
         raiz,
         &Trava {
@@ -300,7 +459,7 @@ pub fn iniciar_sessao(raiz: &Path, sessao: &str) -> Result<String, String> {
         None => "nenhuma: todas passam".to_string(),
     };
     Ok(format!(
-        "Sessão {sessao} começou. {prontas} de {total} funcionalidades passam.\n\n\
+        "{aviso_host}Sessão {sessao} começou. {prontas} de {total} funcionalidades passam.\n\n\
          Antes de mexer: rode {PASTA}/{INICIO} (sobe o ambiente e faz o teste básico). Se o \
          teste básico falhar, conserte isso primeiro.\n\n\
          Próxima funcionalidade:\n{proxima}\n\n\
@@ -429,9 +588,22 @@ pub fn ferramentas() -> Vec<Arc<dyn Ferramenta>> {
     vec![
         Arc::new(Iniciar(Perfil::novo(
             INICIAR,
-            "Começa uma sessão do protocolo de sessão longa no repositório: pega a trava e \
-             devolve o progresso, os últimos commits e a próxima funcionalidade a fazer.",
-            json!({"type": "object", "properties": {}, "additionalProperties": false}),
+            "Começa uma sessão do protocolo de sessão longa no repositório: confere a \
+             identidade do host (bot, política de rede e tenant) contra \
+             .zylos/sessao/host.json, pega a trava e devolve o progresso, os últimos commits e \
+             a próxima funcionalidade a fazer. Se o host mudou de propósito, repita com \
+             aceitar_host_novo: true.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "aceitar_host_novo": {
+                        "type": "boolean",
+                        "description": "Aceita um host cuja identidade mudou: regrava host.json \
+                                        e registra a mudança no progresso."
+                    }
+                },
+                "additionalProperties": false
+            }),
             Efeito::EscritaLocal,
         ))),
         Arc::new(Marcar(Perfil::novo(
@@ -491,10 +663,16 @@ impl Ferramenta for Iniciar {
     fn perfil(&self) -> &Perfil {
         &self.0
     }
-    async fn executar(&self, _a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
+    async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {
         let raiz = raiz_do(ctx)?;
         let id = ctx.id_execucao.clone();
-        let t = bloqueante(move || iniciar_sessao(&raiz, &id)).await?;
+        let host = IdentidadeHost {
+            bundle: ctx.bot.clone().unwrap_or_default(),
+            politica: serde_json::to_string(&ctx.http).unwrap_or_default(),
+            endpoint: ctx.tenant.clone().unwrap_or_default(),
+        };
+        let aceitar = a["aceitar_host_novo"].as_bool().unwrap_or(false);
+        let t = bloqueante(move || iniciar_sessao_com_host(&raiz, &id, &host, aceitar)).await?;
         Ok(Saida::texto(t))
     }
 }
@@ -655,5 +833,52 @@ mod testes {
         assert!(inicializar(d.path(), vec![func(1), func(1)], "x").is_err());
         let d = repo(2);
         assert!(inicializar(d.path(), vec![func(5)], "x").is_err());
+    }
+
+    fn host(politica: &str) -> IdentidadeHost {
+        IdentidadeHost {
+            bundle: "bot".into(),
+            politica: politica.into(),
+            endpoint: "tenant-a".into(),
+        }
+    }
+
+    fn host_json(raiz: &Path) -> String {
+        std::fs::read_to_string(raiz.join(PASTA).join(HOST)).unwrap()
+    }
+
+    #[test]
+    fn host_registra_confere_e_aceita_novo() {
+        let d = repo(2);
+        let raiz = d.path();
+        // Primeira vez: grava o host.json só com digests.
+        let b = iniciar_sessao_com_host(raiz, "s1", &host("pol-a"), false).unwrap();
+        assert!(b.contains("0 de 2"), "{b}");
+        let arq = host_json(raiz);
+        assert!(arq.contains("total"), "{arq}");
+        assert!(
+            !arq.contains("pol-a"),
+            "o texto da política não vai para o arquivo"
+        );
+        // Mesmo host: passa.
+        iniciar_sessao_com_host(raiz, "s1", &host("pol-a"), false).unwrap();
+        // Política diferente: recusa listando o campo.
+        let e = iniciar_sessao_com_host(raiz, "s1", &host("pol-b"), false).unwrap_err();
+        assert!(e.contains("politica"), "{e}");
+        assert!(e.contains("aceitar_host_novo"), "{e}");
+        // aceitar_host_novo: regrava e registra no progresso.
+        let b = iniciar_sessao_com_host(raiz, "s1", &host("pol-b"), true).unwrap();
+        assert!(b.contains("host mudou"), "{b}");
+        assert!(!host_json(raiz).contains("pol-b"));
+        iniciar_sessao_com_host(raiz, "s1", &host("pol-b"), false).unwrap();
+        let prog = std::fs::read_to_string(raiz.join(PASTA).join(PROGRESSO)).unwrap();
+        assert!(prog.contains("host novo aceito (politica)"), "{prog}");
+        // Outra sessão, com a trava de s1 ainda valendo, não regrava o host.
+        let antes = host_json(raiz);
+        assert!(iniciar_sessao_com_host(raiz, "s9", &host("pol-c"), true).is_err());
+        assert_eq!(host_json(raiz), antes);
+        // O host.json vai para o histórico (é o que outra máquina confere).
+        let ignora = std::fs::read_to_string(raiz.join(PASTA).join(".gitignore")).unwrap();
+        assert!(!ignora.contains(HOST), "{ignora}");
     }
 }
