@@ -27,7 +27,7 @@ use zylos_pensar::conversa::Parte;
 
 use crate::roteiro::{validar_acoes, AcaoPagina, CookieSimples, Roteiro};
 use crate::web::{html_para_markdown, resolver_seguro, OpcoesWeb};
-use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
+use crate::{Cancelamento, Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 
 /// Abas abertas ao mesmo tempo; a mais antiga fecha quando passa disto.
 const MAX_ABAS: usize = 4;
@@ -521,6 +521,118 @@ impl Sessoes {
     }
 }
 
+/// F65.14: o elemento pede confirmação pelo que ele é na página, não pelo nome da ação.
+/// `modo` é "clicar", "digitar" ou "enter". Devolve o motivo ou `null`.
+const RISCO_JS: &str = r#"(el, modo) => {
+  if (!el) return null;
+  const tira = (s) => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const texto = (x) => ((x.innerText || x.value || '') + ' ' + (x.getAttribute('aria-label') || '') + ' ' + (x.getAttribute('title') || '')).replace(/\s+/g, ' ').trim();
+  const sensivel = (x) => {
+    if (!x || !x.matches || !x.matches('input,textarea,select')) return null;
+    if ((x.type || '').toLowerCase() === 'password') return 'campo de senha';
+    const ac = (x.getAttribute('autocomplete') || '').toLowerCase();
+    if (ac.startsWith('cc-')) return 'campo de cartão';
+    const r = tira([x.labels && x.labels[0] ? x.labels[0].innerText : '', x.name, x.id, x.placeholder,
+      x.getAttribute('aria-label'), ac].filter(Boolean).join(' '));
+    if (/cartao|\bcard\b|cardnumber|card.number|cvv|cvc|codigo de seguranca|security code|validade|expira/.test(r)) return 'campo de cartão';
+    if (/senha|password|passcode|\bpin\b/.test(r)) return 'campo de senha';
+    return null;
+  };
+  if (modo === 'digitar') return sensivel(el);
+  const alvo = (el.closest && el.closest('button,a,input,[role=button],[role=link]')) || el;
+  if (modo === 'clicar') {
+    const t = tira(texto(alvo));
+    if (/\b(pagar|pague|pagamento|pay|payment|comprar|compre|buy|checkout|finalizar compra|finalizar pedido|place order|assinar|subscribe|excluir|exclua|deletar|delete|apagar|apague|remover|remova|remove|publicar|publique|publish|postar|poste|post|transferir|transfer|enviar pix|doar|donate)\b/.test(t))
+      return 'botão "' + texto(alvo).slice(0, 40) + '"';
+  }
+  const envia = modo === 'enter' || (alvo.matches && alvo.matches('button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]'));
+  const form = (modo === 'enter' ? el.form : alvo.form) || (el.closest && el.closest('form'));
+  if (form && envia) {
+    for (const c of form.querySelectorAll('input,textarea,select')) {
+      const s = sensivel(c);
+      if (s) return 'envio de formulário com ' + s;
+    }
+  }
+  return null;
+}"#;
+
+impl Sessoes {
+    /// Por que esta ação na página pede confirmação (F65.14), olhando o elemento de verdade.
+    /// `None` também quando não dá para olhar: a própria ação vai falhar e dizer por quê.
+    async fn risco_do_alvo(&self, id: &str, acao: Acao, a: &Value) -> Option<String> {
+        let aba = self.aba_existente(id).await.ok()?;
+        let modo = match acao {
+            Acao::Clicar => "clicar",
+            Acao::Digitar => "digitar",
+            Acao::Tecla
+                if a["tecla"]
+                    .as_str()
+                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("enter")) =>
+            {
+                "enter"
+            }
+            _ => return None,
+        };
+        let js = |v: &str| serde_json::to_string(v).unwrap_or_else(|_| "\"\"".into());
+        let ref_no = a
+            .get("ref")
+            .and_then(Value::as_str)
+            .filter(|_| modo != "enter")
+            .map(str::to_string);
+        let v = if let Some(r) = ref_no {
+            let no = self
+                .refs
+                .lock()
+                .await
+                .get(id)
+                .and_then(|m| m.no_da_ref(&r))?;
+            let obj = aba
+                .comando("DOM.resolveNode", json!({"backendNodeId": no}))
+                .await
+                .ok()?;
+            let objeto = obj["object"]["objectId"].as_str()?.to_string();
+            let r = aba
+                .comando(
+                    "Runtime.callFunctionOn",
+                    json!({
+                        "objectId": objeto,
+                        "functionDeclaration": format!("function() {{ return ({RISCO_JS})(this, {}); }}", js(modo)),
+                        "returnByValue": true
+                    }),
+                )
+                .await
+                .ok()?;
+            r["result"]["value"].clone()
+        } else {
+            let (sel, txt) = alvo(a);
+            let achar = if modo == "enter" {
+                "document.activeElement".to_string()
+            } else {
+                format!(
+                    r#"(() => {{
+  const sel = {sel}, txt = {txt};
+  if (sel) return document.querySelector(sel);
+  if (!txt) return null;
+  const alvo = txt.trim().toLowerCase();
+  const cands = [...document.querySelectorAll('a,button,input,textarea,select,label,[role=button],[role=link],summary,[onclick]')];
+  const de = (e) => (e.innerText || e.value || e.getAttribute('aria-label') || e.placeholder || '').trim().toLowerCase();
+  let el = cands.find(e => de(e) === alvo) || cands.find(e => de(e).includes(alvo));
+  if (el && el.tagName === 'LABEL' && el.control) el = el.control;
+  return el || null;
+}})()"#,
+                    sel = sel.map(js).unwrap_or_else(|| "null".into()),
+                    txt = txt.map(js).unwrap_or_else(|| "null".into()),
+                )
+            };
+            aba.avaliar(&format!("({RISCO_JS})({achar}, {})", js(modo)))
+                .await
+                .ok()?
+        };
+        v.as_str()
+            .map(|m| format!("a página pede confirmação: {m}"))
+    }
+}
+
 fn alvo(a: &Value) -> (Option<&str>, Option<&str>) {
     (
         a.get("seletor").and_then(Value::as_str),
@@ -532,6 +644,20 @@ fn alvo(a: &Value) -> (Option<&str>, Option<&str>) {
 impl Ferramenta for FerramentaNavegador {
     fn perfil(&self) -> &Perfil {
         &self.perfil
+    }
+
+    async fn aprovacao_pelo_alvo_na_execucao(
+        &self,
+        execucao: &str,
+        a: &Value,
+        _cancelar: &Cancelamento,
+    ) -> Option<String> {
+        let id = if execucao.is_empty() {
+            "sem-execucao"
+        } else {
+            execucao
+        };
+        self.sessoes.risco_do_alvo(id, self.acao, a).await
     }
 
     async fn executar(&self, a: Value, ctx: &Contexto) -> Result<Saida, ErroFerramenta> {

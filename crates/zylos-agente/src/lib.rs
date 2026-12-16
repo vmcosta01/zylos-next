@@ -1983,7 +1983,7 @@ impl Agente {
             return None;
         }
         self.ferramentas
-            .aprovacao_pelo_alvo(&c.nome, &c.argumentos, cancelar)
+            .aprovacao_pelo_alvo(&c.nome, &e.id, &c.argumentos, cancelar)
             .await
     }
 
