@@ -46,6 +46,7 @@ pub mod interface;
 pub mod mcp;
 pub mod mcp_oauth;
 pub mod mcp_projeto;
+pub mod mcp_skills;
 #[cfg(feature = "memoria")]
 pub mod memoria;
 pub mod normaliza;
