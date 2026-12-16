@@ -5,6 +5,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod zonas;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Representa um nó capturado do DOM com seus estilos computados.
