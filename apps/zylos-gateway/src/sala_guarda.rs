@@ -1,8 +1,9 @@
 //! F49.13: prazo de guarda (LGPD) do que as reuniões deixam no disco.
 //!
-//! Atas (e, com a F49.14, gravações) ficam em `<casa do zylos>/salas/<sala>/`. Arquivo mais
-//! velho que `ZYLOS_SALA_GUARDA_DIAS` (padrão [`DIAS_PADRAO`]) é apagado; pasta que fica
-//! vazia sai também. Cada exclusão vai para a auditoria (`GET /api/v1/auditoria`) com a ação
+//! Atas (e, com a F49.14, gravações) ficam em `<casa do zylos>/salas/<sala>/`. **Por padrão
+//! nada é apagado** (decisão do Victor, 2026-12-16: as atas ficam guardadas para sempre).
+//! Só com `ZYLOS_SALA_GUARDA_DIAS` definido, o arquivo mais velho que esse prazo é apagado e
+//! a pasta que fica vazia sai também. Cada exclusão vai para a auditoria (`GET /api/v1/auditoria`) com a ação
 //! `sala.guarda.apagar`, o tenant da sala e o caminho relativo. A varredura roda 1 minuto
 //! depois da subida e depois a cada [`INTERVALO`].
 //!
@@ -14,8 +15,6 @@ use std::time::{Duration, SystemTime};
 
 use crate::sala_api::SalasApi;
 
-/// Dias que atas e gravações ficam guardadas quando o ambiente não diz.
-pub const DIAS_PADRAO: u64 = 30;
 /// Maior prazo aceito (10 anos).
 pub const DIAS_MAXIMO: u64 = 3650;
 /// De quanto em quanto tempo a varredura roda.
@@ -25,12 +24,12 @@ pub const ARQUIVO_DONO: &str = "sala.json";
 /// Tenant registrado quando a sala não deixou `sala.json`.
 const TENANT_DESCONHECIDO: &str = "desconhecido";
 
-/// Prazo de `ZYLOS_SALA_GUARDA_DIAS` (de 1 a [`DIAS_MAXIMO`]; valor ruim fica no padrão).
-pub fn dias_de(valor: Option<String>) -> u64 {
+/// Prazo de `ZYLOS_SALA_GUARDA_DIAS` (de 1 a [`DIAS_MAXIMO`]). Sem a variável, ou com valor
+/// que não presta, `None`: guarda para sempre.
+pub fn dias_de(valor: Option<String>) -> Option<u64> {
     valor
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|d| (1..=DIAS_MAXIMO).contains(d))
-        .unwrap_or(DIAS_PADRAO)
 }
 
 /// Um arquivo apagado.
@@ -154,7 +153,10 @@ pub fn ligar(api: SalasApi) {
         tracing::warn!("prazo de guarda desligado: sem auditoria");
         return;
     };
-    let dias = dias_de(std::env::var("ZYLOS_SALA_GUARDA_DIAS").ok());
+    let Some(dias) = dias_de(std::env::var("ZYLOS_SALA_GUARDA_DIAS").ok()) else {
+        tracing::info!("prazo de guarda desligado: atas e gravações ficam guardadas para sempre");
+        return;
+    };
     let prazo = Duration::from_secs(dias * 24 * 3600);
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(60)).await;
@@ -232,11 +234,11 @@ mod tests {
 
     #[test]
     fn prazo_do_ambiente() {
-        assert_eq!(dias_de(None), DIAS_PADRAO);
-        assert_eq!(dias_de(Some("7".into())), 7);
-        assert_eq!(dias_de(Some("0".into())), DIAS_PADRAO);
-        assert_eq!(dias_de(Some("abc".into())), DIAS_PADRAO);
-        assert_eq!(dias_de(Some("99999".into())), DIAS_PADRAO);
+        assert_eq!(dias_de(None), None, "padrão: guarda para sempre");
+        assert_eq!(dias_de(Some("7".into())), Some(7));
+        assert_eq!(dias_de(Some("0".into())), None);
+        assert_eq!(dias_de(Some("abc".into())), None);
+        assert_eq!(dias_de(Some("99999".into())), None);
     }
 
     #[tokio::test]
