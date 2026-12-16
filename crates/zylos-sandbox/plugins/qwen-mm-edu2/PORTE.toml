@@ -1,0 +1,40 @@
+# Tabela de porte do qwen-mm-edu2 (F59.9): o que foi feito com cada arquivo de origem.
+# Conferir e mapear um diff da origem: `cargo xtask origem [--diff ARQ]`.
+origem = "https://github.com/QwenLM/Qwen-MM-Plugins"
+commit = "eea016154bf6e85a9a2d45331e7ae4e786a412c1"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/_shared.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu/src/dist.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu2.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_geometry_verification.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu2/src/checks_c.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu2.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_smooth_curve.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu2/src/checks_a.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu2.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_splint_orientation.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu2/src/checks_a.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu2.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_svg_arrow.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu2/src/checks_b.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu2.rs::porte_wasm_passa_no_portao"
+
+[[arquivo]]
+caminho = "src/capabilities/edu-agent/skill/scripts/check_svg_label_on_figure.py"
+status = "conferido"
+parte = ["crates/zylos-sandbox/plugins/qwen-mm-edu2/src/checks_b.rs"]
+teste = "crates/zylos-assimilator/tests/qwen_mm_edu2.rs::porte_wasm_passa_no_portao"

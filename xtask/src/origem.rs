@@ -454,7 +454,12 @@ mod testes {
         let comum = bloco("_shared.py");
         assert!(comum.contains("qwen-mm-edu/src/dist.rs"), "{r}");
         assert!(
-            r.contains(&format!("{EDU}/check_novo.py (na pasta de qwen-mm-edu3)")),
+            comum.contains("qwen-mm-edu2 [conferido]"),
+            "um arquivo, vários portes: {r}"
+        );
+        assert!(
+            r.contains(&format!("{EDU}/check_novo.py (na pasta de "))
+                && r.contains("qwen-mm-edu3): decida"),
             "{r}"
         );
         assert!(!r.contains("README.md"), "{r}");
