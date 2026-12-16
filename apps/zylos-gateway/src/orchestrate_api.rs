@@ -1652,7 +1652,10 @@ mod tests {
         assert!(erro.contains("próprio trabalho"), "{erro}");
 
         // Sem vestígios: avisa; com `exigir_vestigios`, veta.
-        let sem = json!([{"ground": "confirmed"}, {"ground": "observed"}]);
+        let sem = json!([
+            {"ground": "confirmed", "modelo": "claude-opus-5-5"},
+            {"ground": "observed", "modelo": "z-ai/glm-5.3"}
+        ]);
         let r = deliberar(sem.clone()).await.unwrap();
         assert_eq!(r["falso_sucesso_detectado"], true, "{r}");
         assert_eq!(r["agreed"], true, "{r}");
@@ -1665,8 +1668,9 @@ mod tests {
         assert_eq!(r["agreed"], false, "{r}");
 
         let com = json!([
-            {"ground": "confirmed", "vestigios": ["teste passou: cargo test -p x"]},
-            {"ground": "observed"}
+            {"ground": "confirmed", "modelo": "claude-opus-5-5",
+             "vestigios": ["teste passou: cargo test -p x"]},
+            {"ground": "observed", "modelo": "z-ai/glm-5.3"}
         ]);
         let r = dispatch_verification(
             "panel_deliberate",
@@ -1735,10 +1739,19 @@ mod tests {
 
     #[tokio::test]
     async fn painel_dois_validos_aprovam() {
+        let r = deliberar(json!([
+            {"ground": "confirmed", "modelo": "claude-opus-5-5"},
+            {"ground": "observed", "modelo": "XiaomiMiMo/MiMo-V2.6-Pro"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], true, "{r}");
+        assert_eq!(r["valid_count"], 2, "{r}");
+        // 63.5: sem dizer o modelo, os juízes não provam famílias diferentes.
         let r = deliberar(json!([{"ground": "confirmed"}, {"ground": "observed"}]))
             .await
             .unwrap();
-        assert_eq!(r["agreed"], true, "{r}");
-        assert_eq!(r["valid_count"], 2, "{r}");
+        assert_eq!(r["agreed"], false, "{r}");
+        assert_eq!(r["revisao_humana"], true, "{r}");
     }
 }

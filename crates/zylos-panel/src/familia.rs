@@ -62,8 +62,22 @@ pub fn modelo_normalizado(id: &str) -> String {
     if let Some(p) = nome.rfind('/') {
         nome = &nome[p + 1..];
     }
-    nome.trim().to_lowercase().replace(' ', "")
+    nome.trim().to_lowercase().replace([' ', '-', '_', '.'], "")
 }
+
+/// Famílias que `familia_do_modelo` reconhece pelo nome.
+pub const CONHECIDAS: &[&str] = &[
+    "anthropic",
+    "openai",
+    "glm",
+    "mimo",
+    "deepseek",
+    "qwen",
+    "hunyuan",
+    "google",
+    "meta",
+    "mistral",
+];
 
 #[cfg(test)]
 mod testes {

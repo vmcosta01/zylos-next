@@ -73,24 +73,53 @@ pub struct JudgeVote {
 
 impl JudgeVote {
     /// Família de modelo deste voto (63.5).
+    /// Sem `modelo`, o `judge_id` só vale se for um modelo conhecido; ids genéricos
+    /// (`judge-0`, `j1`) caem todos em `desconhecida`, que conta como uma família só.
     pub fn familia(&self) -> String {
-        familia::familia_do_modelo(self.modelo.as_deref().unwrap_or(&self.judge_id))
+        match self.modelo_declarado() {
+            Some(m) => familia::familia_do_modelo(m),
+            None => {
+                let f = familia::familia_do_modelo(&self.judge_id);
+                if familia::CONHECIDAS.contains(&f.as_str()) {
+                    f
+                } else {
+                    "desconhecida".to_string()
+                }
+            }
+        }
+    }
+
+    fn modelo_declarado(&self) -> Option<&str> {
+        self.modelo
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())
     }
 
     fn modelo_normalizado(&self) -> String {
-        familia::modelo_normalizado(self.modelo.as_deref().unwrap_or(&self.judge_id))
+        familia::modelo_normalizado(self.modelo_declarado().unwrap_or(&self.judge_id))
     }
 }
 
 /// 63.5: duas rotas do mesmo modelo contam como um voto só (fica o primeiro). Devolve os votos
 /// que sobram e quantos saíram.
 pub fn um_voto_por_modelo(votos: &[JudgeVote]) -> (Vec<JudgeVote>, usize) {
-    let mut vistos = std::collections::HashSet::new();
-    let ficam: Vec<JudgeVote> = votos
-        .iter()
-        .filter(|v| vistos.insert(v.modelo_normalizado()))
-        .cloned()
-        .collect();
+    let mut ficam: Vec<JudgeVote> = Vec::new();
+    let mut onde = std::collections::HashMap::new();
+    for v in votos {
+        match onde.entry(v.modelo_normalizado()) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                e.insert(ficam.len());
+                ficam.push(v.clone());
+            }
+            // Repetido: uma reprovação do mesmo modelo não some atrás de uma aprovação.
+            std::collections::hash_map::Entry::Occupied(e) => {
+                if ficam[*e.get()].aprovado && !v.aprovado {
+                    ficam[*e.get()] = v.clone();
+                }
+            }
+        }
+    }
     let saiu = votos.len() - ficam.len();
     (ficam, saiu)
 }
@@ -467,6 +496,11 @@ mod tests {
             LenteCanonica::Funcionalidade,
             1,
         ));
+        // Ids genéricos sem modelo não provam famílias diferentes.
+        let d = aggregate_votes(&PanelConfig::default(), &v);
+        assert!(!d.aprovado && d.revisao_humana);
+        v[0].modelo = Some("claude-opus-5-5".into());
+        v[1].modelo = Some("z-ai/glm-5.3[1m]".into());
         let d = aggregate_votes(&PanelConfig::default(), &v);
         assert!(d.aprovado);
         assert_eq!(d.confianca, Confidencia::Alta);
@@ -528,5 +562,40 @@ mod tests {
     #[test]
     fn test_guardrail_portuguese() {
         assert!(guardrail_deterministico("SIM").is_some());
+    }
+
+    #[test]
+    fn juizes_sem_modelo_e_com_id_generico_sao_uma_familia_so() {
+        let v = vec![
+            mk_vote(
+                "judge-0",
+                None,
+                true,
+                None,
+                LenteCanonica::Funcionalidade,
+                1,
+            ),
+            mk_vote(
+                "judge-1",
+                None,
+                true,
+                None,
+                LenteCanonica::Funcionalidade,
+                1,
+            ),
+        ];
+        assert_eq!(familias(&v), vec!["desconhecida".to_string()]);
+    }
+
+    #[test]
+    fn repetido_do_mesmo_modelo_nao_esconde_a_reprovacao() {
+        let mut sim = voto_de("claude-opus-5-5", None);
+        sim.aprovado = true;
+        let mut nao = voto_de("anthropic/Claude-Opus-5.5[1m]", None);
+        nao.aprovado = false;
+        nao.refutacao_aterrada = Some("quebra".into());
+        let (ficam, saiu) = um_voto_por_modelo(&[sim, nao]);
+        assert_eq!(saiu, 1);
+        assert!(!ficam[0].aprovado);
     }
 }

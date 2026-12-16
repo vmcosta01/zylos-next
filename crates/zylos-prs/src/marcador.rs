@@ -158,6 +158,7 @@ pub fn conferir(marcadores: &[Marcador], sha_atual: &str) -> Result<String, Vec<
     let familias: std::collections::HashSet<String> = ultimo
         .revisores
         .iter()
+        .filter(|r| !r.modelo.trim().is_empty())
         .map(|r| zylos_panel::familia::familia_do_modelo(&r.modelo))
         .collect();
     if familias.len() < 2 {
