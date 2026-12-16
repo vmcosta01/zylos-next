@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 303 de 789 tarefas auditadas; 239 com código no master esperando teste real; 242 não começaram (tabela conferida contra o master em 2026-12-15; lote 37 somou a F62 e os itens das F59, F60, F61 e F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 304 de 789 tarefas auditadas; 238 com código no master esperando teste real; 242 não começaram (tabela conferida contra o master em 2026-12-15; lote 37 somou a F62 e os itens das F59, F60, F61 e F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -112,9 +112,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | 🔵 | #298 (plano), #314 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 0 | 8 | 8 | 🟡 | #308 (plano), #312, #317, #320 |
-| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 2 | 5 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
+| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 4 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **303** | **239** | **242** | | |
+| **Total** | **789** | **304** | **238** | **242** | | |
 
 ---
 
@@ -1343,7 +1343,7 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.4 | Vigia de travamento do gateway e do daemon: mede quanto tempo o laço principal f… | 🟡 | #319 | `zylos_relogio::vigia` no gateway (`/health/detalhada` campo `vigia`) e no daemon; 13 testes do crate | aceite: campo `vigia` no PC depois de suspender e acordar o Windows, sem travamento falso |
 | 62.5 | Atalhos por contexto no cockpit: o atalho depende de onde está o foco, com prece… | ⬜ | — | — | — |
 | 62.6 | Conversa longa sem travar e sem pular: lista que só desenha o que aparece, para… | ⬜ | — | — | — |
-| 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, pá… | 🟡 | #323 | `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) ligado em `web.ler`; 4 testes | aceite: ligar também na leitura de documentos e nas respostas de provedor |
+| 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, pá… | ✅ | #323 | `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) ligado em `web.ler`, `documentos.importar` e `apps/zylos-gateway/src/modelos_api.rs`; 6 testes | — |
 | 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e aloca… | ⬜ | — | — | — |
 | 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | ⬜ | — | — | — |
 | 62.10 | Ouvintes que podem se descadastrar no meio do disparo sem pular ninguém nem disp… | ✅ | #323 | barramento (`crates/zylos-live-comm/src/event_bus.rs`) e ganchos conferidos; teste `ouvinte_que_sai_no_meio_nao_atrapalha_os_outros` | — |
@@ -4075,5 +4075,5 @@ Método: GhostCLI, conversa nova por tarefa; rascunhos GLM-5.3/GPTAstra, simplif
 
 - ✅ 62.13 Guarda contra dublê de teste em produção: `deny.toml` bane `zylos-modelo-falso` (só `zylos-pensar` e `zylos-gateway` podem usá-lo, como `wrappers`) e as features `simulado` (`zylos-search-mcp`) e `teste` (`zylos-desktop-app`) no grafo normal; o teste `xtask/src/dubles.rs` (`dubles_so_em_teste`) reprova se um wrapper puxar o dublê fora de `[dev-dependencies]`. Rodado: `cargo deny check bans` ok, e reprova ao pôr o dublê no daemon; o teste do xtask reprova ao pôr o dublê nas dependências normais do `zylos-pensar`.
 - ✅ 62.10 Ouvintes que saem no meio do disparo: conferido o código atual. O barramento de eventos (`crates/zylos-live-comm/src/event_bus.rs`) entrega por canal e não chama ouvinte com a trava presa, e os ganchos (`zylos-ganchos`) disparam numa lista que não muda durante o disparo; não precisou mexer. Teste novo `ouvinte_que_sai_no_meio_nao_atrapalha_os_outros` (5 ouvintes, 40 eventos, um sai no 5º): os outros recebem tudo, em ordem, sem repetição.
-- 🟡 62.7 Uma busca por vez para o mesmo pedido: `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) junta pedidos iguais simultâneos numa busca só, solta a chave ao terminar (nada velho é servido) e, se o buscador for cancelado, quem esperava busca de novo; 4 testes rodados. Ligado em `web.ler`. aceite: ligar também na leitura de documentos e nas respostas de provedor.
+- ✅ 62.7 Uma busca por vez para o mesmo pedido: `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) junta pedidos iguais simultâneos numa busca só, solta a chave ao terminar (nada velho é servido) e, se o buscador for cancelado, quem esperava busca de novo; 4 testes rodados. Ligado em `web.ler` (a mesma página), em `documentos.importar` (o mesmo arquivo na mesma coleção é lido e indexado uma vez; teste `o_mesmo_arquivo_ao_mesmo_tempo_entra_uma_vez`) e na lista de modelos de cada provedor do gateway (`apps/zylos-gateway/src/modelos_api.rs`: várias telas abrindo com a lista vencida fazem uma pergunta só; teste `telas_juntas_perguntam_uma_vez_ao_provedor`). Respostas de geração não são juntadas: dois pedidos iguais ao modelo devem ter cada um a sua resposta. Revisão por outro modelo: GLM-5.3; 2 achados reais corrigidos (chave do documento passou a ser o caminho inteiro; trava envenenada não impede gravar a lista).
 - Revisão por outro modelo: GLM-5.3 (achados conferidos no código; aplicado: resultado em `Arc` para não copiar a página por esperador); simplificação: DeepSeek-V4.1 (nada a simplificar). Escrita: Claude (GPTAstra deu 502).
