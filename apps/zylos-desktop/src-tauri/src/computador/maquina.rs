@@ -29,6 +29,9 @@ pub trait Maquina: Send + Sync {
     fn focar(&self, janela: &Janela) -> Result<(), String>;
     /// O foco do teclado está num campo de senha? (`false` quando o sistema não diz.)
     fn campo_senha_em_foco(&self) -> bool;
+    /// Solta Ctrl, Alt, Shift, Meta e os três botões do mouse, para nada ficar
+    /// pressionado depois de parar.
+    fn soltar_tudo(&self) -> Result<(), String>;
 }
 
 /// Teclas que o modelo pode pedir.
@@ -225,6 +228,20 @@ impl Maquina for Real {
 
     fn campo_senha_em_foco(&self) -> bool {
         sistema::campo_senha_em_foco()
+    }
+
+    fn soltar_tudo(&self) -> Result<(), String> {
+        use enigo::{Button, Direction, Key, Keyboard, Mouse};
+        self.com_enigo(|e| {
+            // `let _ =`: não importa se já estava solto.
+            for k in [Key::Control, Key::Alt, Key::Shift, Key::Meta] {
+                let _ = e.key(k, Direction::Release);
+            }
+            for b in [Button::Left, Button::Right, Button::Middle] {
+                let _ = e.button(b, Direction::Release);
+            }
+            Ok(())
+        })
     }
 }
 
