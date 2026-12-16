@@ -56,6 +56,15 @@ pub enum EvolucaoAcao {
         #[arg(long, default_value = "origin/master")]
         base: String,
     },
+    /// F50.8: compara um plano (markdown) com o código Rust acompanhado pelo git e aponta o que
+    /// o plano cita e o código não define, e atalhos (`todo!`, simulação) fora de teste. Sai com
+    /// código 2 quando acha desvio
+    Desvio {
+        /// Arquivo do plano (markdown)
+        plano: std::path::PathBuf,
+        /// Pastas ou arquivos do código (padrão: o repositório inteiro)
+        caminhos: Vec<String>,
+    },
     /// F56.5: congela a linha de base (hash dos arquivos + resultado de cada teste) antes de
     /// uma reescrita grande
     LinhaBase {
@@ -578,6 +587,26 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
             }
             return Ok(());
         }
+        EvolucaoAcao::Desvio { plano, caminhos } => {
+            let texto_plano = std::fs::read_to_string(&plano)
+                .with_context(|| format!("não deu para ler o plano {}", plano.display()))?;
+            let arquivos: Vec<(String, String)> = ler_arquivos_acompanhados(&caminhos)?
+                .into_iter()
+                .filter(|(c, _)| c.ends_with(".rs"))
+                .filter_map(|(c, b)| String::from_utf8(b).ok().map(|t| (c, t)))
+                .collect();
+            let d = desvios_por_regra(&texto_plano, &arquivos);
+            if json_saida {
+                println!("{}", serde_json::to_string_pretty(&d)?);
+            } else {
+                print!("{}", zylos_evolucao::desvio::relatorio(&d));
+            }
+            std::io::Write::flush(&mut std::io::stdout())?;
+            if !d.is_empty() {
+                std::process::exit(2);
+            }
+            return Ok(());
+        }
         EvolucaoAcao::Revisao { base } => {
             let saida = std::process::Command::new("git")
                 .args(["diff", "--name-status", &format!("{}...HEAD", base.trim())])
@@ -647,6 +676,35 @@ pub async fn evolucao(base: &str, json_saida: bool, acao: EvolucaoAcao) -> Resul
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    #[test]
+    fn desvio_por_regra_acha_funcao_ausente_e_atalho() {
+        let plano =
+            "- Passo 1: `gravar_relatorio` salva o relatório.\n- Passo 2: `ler_relatorio`.\n";
+        let arquivos = vec![
+            (
+                "src/lib.rs".to_string(),
+                "pub fn ler_relatorio() {}\nfn x() { todo!() }\n".to_string(),
+            ),
+            (
+                "tests/fim.rs".to_string(),
+                "fn y() { todo!() }\n".to_string(),
+            ),
+        ];
+        let d = desvios_por_regra(plano, &arquivos);
+        let tipos: Vec<_> = d.iter().map(|x| (x.tipo.nome(), x.linha)).collect();
+        assert_eq!(d.len(), 2, "{d:?}");
+        assert!(
+            d.iter().any(|x| x.texto.contains("gravar_relatorio")),
+            "{tipos:?}"
+        );
+        assert!(d
+            .iter()
+            .any(|x| x.arquivo.as_deref() == Some("src/lib.rs") && x.linha == Some(2)));
+        assert!(desvios_por_regra("Sem nomes de código.", &arquivos[..1])
+            .iter()
+            .all(|x| x.arquivo.is_some()));
+    }
 
     #[test]
     fn historico_mostra_origem_e_motivo() {
@@ -789,6 +847,19 @@ mod testes_melhorias {
             "[espera a ideia] (dor 5) esperar ideia grande\n"
         );
     }
+}
+
+/// F50.8: desvios achados por regra (sem modelo) entre o plano e os arquivos `(caminho, texto)`.
+pub fn desvios_por_regra(
+    plano: &str,
+    arquivos: &[(String, String)],
+) -> Vec<zylos_evolucao::desvio::Desvio> {
+    use zylos_evolucao::desvio::{atalhos, funcoes_ausentes, juntar, ArquivoCodigo};
+    let codigo: Vec<ArquivoCodigo> = arquivos
+        .iter()
+        .map(|(caminho, texto)| ArquivoCodigo { caminho, texto })
+        .collect();
+    juntar(vec![funcoes_ausentes(plano, &codigo), atalhos(&codigo)])
 }
 
 /// Roda um comando no shell e devolve saída + erros juntos (o código de saída não importa:
