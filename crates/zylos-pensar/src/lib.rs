@@ -26,6 +26,9 @@ pub mod rodizio;
 pub mod sse;
 pub mod texto;
 
+/// O cliente HTTP que [`perguntar`] recebe, para quem chama sem depender do reqwest direto.
+pub use reqwest;
+
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 

@@ -30,8 +30,11 @@ case "$1 $2" in
   "exec-out screencap")
     printf '\211PNG\r\n\032\nfalso' ;;
   "shell monkey")
+    if [ -f "$D/sem-monkey" ]; then echo "  bash arg: -p"; echo "args: [-p, $4]"; echo "** No activities found to run, monkey aborted."; exit 252; fi
     echo login > "$D/atual" ;;
-  "shell pm"|"shell am")
+  "shell pm")
+    if [ "$3" = "list" ]; then printf 'package:com.google.android.contacts\npackage:com.android.providers.contacts\npackage:com.android.settings\n'; else echo Success; fi ;;
+  "shell am")
     echo Success ;;
   "shell wm")
     echo "Physical size: 1080x1920" ;;
@@ -387,4 +390,159 @@ async fn sem_serial_o_alvo_fica_fixo_e_celular_real_precisa_do_argumento() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("2 aparelhos"), "{e}");
+}
+
+/// `adb` falso de uma tela que não assenta. `$D/tty` = o que o dump no terminal escreve
+/// (vazio: o aparelho não escreve no terminal). No arquivo, as `$D/falhas` primeiras tentativas
+/// escrevem `$D/erro` e saem com 0 sem reescrever o arquivo (que guarda uma tela velha).
+const ADB_SEM_IDLE: &str = r#"#!/bin/sh
+D=$(dirname "$0")
+echo "$*" >> "$D/log"
+if [ "$1" = "-s" ]; then shift 2; fi
+case "$1 $2" in
+  "exec-out uiautomator")
+    cat "$D/tty" ;;
+  "shell rm")
+    rm -f "$D/sdcard.xml" ;;
+  "shell uiautomator")
+    n=$(cat "$D/falhas")
+    if [ "$n" -gt 0 ]; then
+      echo $((n - 1)) > "$D/falhas"
+      cat "$D/erro"
+    else
+      cp "$D/nova.xml" "$D/sdcard.xml"
+      echo "UI hierchary dumped to: /sdcard/zylos-tela.xml"
+    fi ;;
+  "exec-out cat")
+    if [ -f "$D/sdcard.xml" ]; then cat "$D/sdcard.xml"; else echo "No such file" >&2; exit 1; fi ;;
+  *)
+    echo "comando desconhecido: $*" >&2; exit 1 ;;
+esac
+"#;
+
+const SEM_IDLE: &str = "ERROR: could not get idle state.\n";
+
+fn adb_sem_idle(d: &Path, tty: &str, falhas: u32, erro: &str) -> Dispositivo {
+    // A tela velha, de outra hora, ainda está no arquivo do aparelho.
+    std::fs::write(d.join("sdcard.xml"), LOGIN).unwrap();
+    std::fs::write(d.join("nova.xml"), INICIO).unwrap();
+    std::fs::write(d.join("tty"), tty).unwrap();
+    std::fs::write(d.join("erro"), erro).unwrap();
+    std::fs::write(d.join("falhas"), falhas.to_string()).unwrap();
+    let p = d.join("adb");
+    std::fs::write(&p, ADB_SEM_IDLE).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Dispositivo::novo(p).com_serial(Some("emulator-5554".into()))
+}
+
+fn log(d: &Path) -> String {
+    std::fs::read_to_string(d.join("log")).unwrap()
+}
+
+#[tokio::test]
+async fn tela_que_nao_para_desiste_no_primeiro_dump() {
+    use zylos_ferramentas::mobile::Aparelho;
+    let d = tempfile::tempdir().unwrap();
+    // Cada dump que falha leva ~11 s no emulador: um só, e nada do arquivo velho.
+    let dv = adb_sem_idle(d.path(), SEM_IDLE, 99, SEM_IDLE);
+    let e = dv.tela(&Cancelamento::new()).await.unwrap_err().to_string();
+    assert!(
+        e.contains("could not get idle state") && e.contains("mobile.captura"),
+        "{e}"
+    );
+    let l = log(d.path());
+    assert_eq!(l.matches("uiautomator dump").count(), 1, "{l}");
+    assert!(!l.contains("exec-out cat"), "{l}");
+}
+
+#[tokio::test]
+async fn pelo_arquivo_tambem_desiste_e_nunca_le_o_velho() {
+    use zylos_ferramentas::mobile::Aparelho;
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_sem_idle(d.path(), "", 99, SEM_IDLE);
+    let e = dv.tela(&Cancelamento::new()).await.unwrap_err().to_string();
+    assert!(e.contains("could not get idle state"), "{e}");
+    let l = log(d.path());
+    assert_eq!(l.matches("shell uiautomator dump").count(), 1, "{l}");
+    assert!(!l.contains("exec-out cat"), "{l}");
+}
+
+#[tokio::test]
+async fn outro_erro_tenta_de_novo_e_sai_a_tela_nova() {
+    use zylos_ferramentas::mobile::Aparelho;
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_sem_idle(
+        d.path(),
+        "",
+        1,
+        "ERROR: null root node returned by UiTestAutomationBridge.\n",
+    );
+    let tela = dv.tela(&Cancelamento::new()).await.unwrap();
+    let textos: Vec<&str> = tela.iter().map(|e| e.texto.as_str()).collect();
+    assert!(textos.contains(&"Bem-vindo, ana"), "{textos:?}");
+    assert!(
+        !textos.contains(&"Entrar"),
+        "não é a tela velha: {textos:?}"
+    );
+    let l = log(d.path());
+    assert_eq!(l.matches("shell uiautomator dump").count(), 2, "{l}");
+}
+
+#[tokio::test]
+async fn abrir_pacote_que_nao_existe_aponta_os_parecidos() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    std::fs::write(d.path().join("sem-monkey"), "").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    let e = reg
+        .chamar("mobile.abrir", json!({"app": "com.android.contacts"}), &ctx)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("não abriu com.android.contacts"), "{e}");
+    assert!(
+        e.contains("com.google.android.contacts, com.android.providers.contacts"),
+        "{e}"
+    );
+    assert!(!e.contains("settings"), "{e}");
+}
+
+#[tokio::test]
+async fn digitar_com_limpar_apaga_o_campo_antes() {
+    let d = tempfile::tempdir().unwrap();
+    let dv = adb_falso(d.path());
+    std::fs::write(d.path().join("atual"), "login").unwrap();
+    let mut reg = Registro::novo();
+    for f in zylos_ferramentas::mobile::ferramentas(dv) {
+        reg.registrar_arc(f).unwrap();
+    }
+    let ctx = Contexto {
+        id_execucao: "t".into(),
+        cancelar: Cancelamento::new(),
+        pasta_trabalho: Some(d.path().join("espaco")),
+        bot: None,
+        ..Default::default()
+    };
+    reg.chamar(
+        "mobile.digitar",
+        json!({"valor": "Zylos", "texto": "E-mail", "limpar": true}),
+        &ctx,
+    )
+    .await
+    .unwrap();
+    let l = log(d.path());
+    let limpar = l.find("shell input keyevent 123 67 67").expect(&l);
+    let digitar = l.find("shell input text Zylos").expect(&l);
+    assert!(limpar < digitar, "{l}");
+    assert!(l.contains(&" 67".repeat(120)), "{l}");
 }

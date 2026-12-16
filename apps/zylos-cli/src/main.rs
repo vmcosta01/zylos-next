@@ -28,6 +28,7 @@ mod evidencias;
 mod evolucao;
 mod execucao;
 mod executar;
+mod experimento;
 mod ganchos;
 mod http;
 mod instrucoes;
@@ -416,6 +417,7 @@ fn precisa_gateway(c: &Commands) -> bool {
                     | evolucao::EvolucaoAcao::Sessoes { .. }
                     | evolucao::EvolucaoAcao::Candidato { .. }
                     | evolucao::EvolucaoAcao::Revisao { .. }
+                    | evolucao::EvolucaoAcao::Experimento(_)
             }
     )
 }

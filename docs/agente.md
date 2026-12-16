@@ -1441,3 +1441,25 @@ Com `isolar: true`, o subagente trabalha numa worktree própria do repositório:
 - Ao fim do subagente, o que ele mudou vira um commit na branch, e o pai recebe o texto com a branch e o comando para juntar (`git merge zylos/<nome>`, depois `git worktree remove` e `git branch -d`). Se nada mudou, a worktree e a branch são apagadas.
 - O gateway só usa a worktree se ela estiver dentro das pastas liberadas do tenant (as de `ZYLOS_PASTAS_APROVADAS`, só para o tenant da instalação, ou o espaço de trabalho do tenant). Numa worktree dentro do espaço descartável, ganchos e instruções da pasta não são lidos.
 
+## Experimentos noturnos (F43.14/43.15)
+
+De vez em quando o zylos tenta melhorar um pedaço de si mesmo sozinho: um bot propõe uma
+mudança pequena, o zylos mede se ficou melhor e só mantém o que melhorou de verdade. Cada
+tentativa vira um commit num ramo próprio, e nada é mexido fora dos arquivos liberados.
+
+O que pode ser mudado fica descrito num arquivo toml (o "alvo"). O exemplo é o 22.9, que quer
+deixar o modelo local de vetores mais rápido em CPU: `docs/experimentos/exemplo-rag-e5.toml`.
+Nesse alvo, só `crates/zylos-rag/src/embeddings_onnx.rs` pode mudar; o programa que mede o
+tempo (`crates/zylos-rag/examples/perfil_modelo.rs`) é selado, para ninguém "arrumar" a régua.
+
+Para rodar (no PC, com os bots configurados):
+
+```
+zylos evolucao experimento --alvo docs/experimentos/exemplo-rag-e5.toml --propositor <bot> [--revisor <outro-bot>] [--pr]
+```
+
+O que sai: uma tabela no terminal e, em `<casa zylos>/evolucao/experimentos/<nome>/`, o
+`resultados.tsv`, o `relatorio.json` e o nome do ramo criado no repositório. Com `--pr`, se
+algo foi mantido, o zylos faz push do ramo e abre um PR em rascunho para uma pessoa revisar.
+Sem melhoria, não abre PR nenhum.
+
