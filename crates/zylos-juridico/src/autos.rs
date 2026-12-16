@@ -456,6 +456,10 @@ mod tests {
             (p[1].id.as_str(), p[1].pagina_fim, p[1].tipo),
             ("ev-5", 5, "decisao")
         );
+        // O evento citando o próprio número (na página de separação) não é remissão.
+        assert!(remissoes(&p, &pags)
+            .iter()
+            .all(|r| r.citado != "Evento 1" && r.citado != "Evento 5"));
     }
 
     #[test]
