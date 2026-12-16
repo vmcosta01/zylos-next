@@ -637,7 +637,10 @@ mod tests {
             "o que veio junto com a pasta conta: {m:?}"
         );
         std::fs::write(raiz.join("src/b.rs"), "fn b() {}").unwrap();
-        assert_eq!(esperar_mudancas(&g), vec!["src/b.rs".to_string()]);
+        // No Windows o aviso de criação do a.rs pode chegar de novo pelo
+        // vigia novo; o que importa é que o b.rs, escrito depois, dispara.
+        let m = esperar_mudancas(&g);
+        assert!(m.contains(&"src/b.rs".to_string()), "{m:?}");
     }
 
     #[test]
