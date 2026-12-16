@@ -1119,5 +1119,5 @@ Arquivos que ainda não têm seção própria.
 - [Manual de comportamentos do zylos](manual-zylos/README.md) · `docs/manual-zylos/README.md`
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
+- [349.md](trackrecord.d/349.md) · `docs/trackrecord.d/349.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
-- [claude-f62-restantes.md](trackrecord.d/claude-f62-restantes.md) · `docs/trackrecord.d/claude-f62-restantes.md`
