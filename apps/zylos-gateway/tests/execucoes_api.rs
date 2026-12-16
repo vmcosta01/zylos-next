@@ -1290,13 +1290,26 @@ async fn etapa_com_contrato_le_a_saida_editada_da_anterior() {
     let gravado = std::fs::read_to_string(etapas.join("01/output/r.md")).unwrap();
     assert_eq!(saida["resposta"], gravado.as_str());
 
+    // Rodar de novo sem ninguém mexer: a saída ainda é a que o zylos gravou, então é regravada.
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        r.results[0].output["saida_arquivo"],
+        "etapas/01/output/r.md"
+    );
+
     std::fs::write(etapas.join("01/output/r.md"), "corrigido pela pessoa").unwrap();
-    // Rodar a etapa 01 de novo não troca a saída que já existe pela resposta.
+    // Editada à mão: rodar a etapa 01 de novo mantém a edição e avisa.
     let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
         .await
         .unwrap();
     assert!(r.results[0].success, "{:?}", r.results[0].error);
     assert!(r.results[0].output.get("saida_arquivo").is_none());
+    assert_eq!(
+        r.results[0].output["saida_mantida"],
+        "etapas/01/output/r.md"
+    );
     assert_eq!(
         std::fs::read_to_string(etapas.join("01/output/r.md")).unwrap(),
         "corrigido pela pessoa"
@@ -1314,6 +1327,45 @@ async fn etapa_com_contrato_le_a_saida_editada_da_anterior() {
     let tarefa = v["tarefa"].as_str().unwrap_or_default();
     assert!(tarefa.contains("corrigido pela pessoa"), "{tarefa}");
     assert!(!tarefa.contains(&gravado), "{tarefa}");
+
+    // Apagada: a etapa grava de novo.
+    std::fs::remove_file(etapas.join("01/output/r.md")).unwrap();
+    let r = executar_fluxo(&st, &etapa(proj.path(), "etapas/01/CONTEXT.md"), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        r.results[0].output["saida_arquivo"],
+        "etapas/01/output/r.md"
+    );
+}
+
+/// F45.4: o check.md que ficou de outra rodada (editado à mão, a etapa não o trocou) não vale.
+#[tokio::test]
+async fn portao_recusa_checagem_mais_velha_que_a_etapa() {
+    use zylos_gateway::orchestrate_api::{executar_fluxo, DagNode};
+    let d = pasta().await;
+    let st = estado(d.path());
+    let proj = tempfile::tempdir().unwrap();
+    let e = proj.path().join("e");
+    std::fs::create_dir_all(&e).unwrap();
+    std::fs::write(
+        e.join("CONTEXT.md"),
+        "## Processo\nConfira.\n\n## Saídas\n- check.md\n\n## Checagem\npass ou fail.\n",
+    )
+    .unwrap();
+    std::fs::write(e.join("check.md"), "pass\n").unwrap();
+    let pasta_proj = proj.path().to_string_lossy().to_string();
+    let nos: Vec<DagNode> = serde_json::from_value(json!([
+        {"id": "etapa", "subsystem": "agente", "action": "calc",
+         "payload": {"contrato": "e/CONTEXT.md", "pasta": pasta_proj}},
+        {"id": "portao", "subsystem": "portao", "action": "checar",
+         "payload": {"arquivo": "e/check.md", "pasta": pasta_proj}, "depends_on": ["etapa"]}
+    ]))
+    .unwrap();
+    let r = executar_fluxo(&st, &nos, false).await.unwrap();
+    assert_eq!(r.results[0].output["saida_mantida"], "e/check.md");
+    let erro = r.results[1].error.clone().unwrap_or_default();
+    assert!(erro.contains("check.md mais velho que a etapa"), "{erro}");
 }
 
 #[tokio::test]

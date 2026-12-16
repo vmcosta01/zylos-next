@@ -18,7 +18,7 @@ use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::po
 use serde::{Deserialize, Serialize};
 use tracing::{error, info};
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use futures_util::StreamExt;
@@ -622,6 +622,10 @@ pub(crate) async fn rodar_agente(
         None => LimitesPedidos::default(),
     };
     let mut saida_antes = None;
+    let inicio_ms = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
     if let Some(etapa) = &etapa {
         // O modelo pode citar o caminho canônico ou o caminho como a pasta do fluxo foi
         // escrita (link simbólico, `/tmp` no macOS): os padrões valem para os dois.
@@ -705,6 +709,10 @@ pub(crate) async fn rodar_agente(
         "custo_usd": e.gasto.custo_usd,
         "passos": e.passos.len(),
     });
+    if etapa.is_some() {
+        // F45.4: o portão seguinte recusa uma checagem mais velha que esta etapa.
+        saida["inicio_ms"] = json!(inicio_ms);
+    }
     if let Some(etapa) = etapa.as_ref().filter(|etapa| etapa.contexto.estourou) {
         // F45.8: com `ao_estourar: bloquear` o `montar` já recusou; aqui só sobra avisar.
         debug_assert_eq!(etapa.contrato.ao_estourar, AoEstourar::Avisar);
@@ -720,8 +728,12 @@ pub(crate) async fn rodar_agente(
     let resposta_da_etapa = etapa.as_ref().zip(e.resposta.as_deref());
     if let (EstadoExecucao::Concluida, Some((etapa, resposta))) = (e.estado, resposta_da_etapa) {
         match gravar_saida(etapa, saida_antes, resposta) {
-            Ok(Some(rel)) => saida["saida_arquivo"] = json!(rel),
-            Ok(None) => {}
+            Ok(Gravacao::Gravou(rel)) => saida["saida_arquivo"] = json!(rel),
+            Ok(Gravacao::Mantida(rel)) => {
+                tracing::warn!(saida = %rel, "saída mantida: editada à mão");
+                saida["saida_mantida"] = json!(rel);
+            }
+            Ok(Gravacao::Nada) => {}
             Err(erro) => return Err((erro, saida)),
         }
     }
@@ -1043,11 +1055,19 @@ async fn rodar_laco(
 }
 
 /// F45.3: o texto vem do `texto` do bloco ou do arquivo de checagem dentro da `pasta` do fluxo.
-fn rodar_portao(p: &Value) -> Result<Value, String> {
+/// F45.4: lido do arquivo, um check.md mais velho que o começo da etapa anterior (`inicio_ms`
+/// na saída dela) é de outra rodada e não vale.
+fn rodar_portao(p: &Value, deps: &Value) -> Result<Value, String> {
     use zylos_fluxos::portao::{avaliar, Veredito};
     let texto = match p.get("texto").and_then(Value::as_str) {
         Some(t) if !t.trim().is_empty() => t.to_string(),
-        _ => ler_checagem(p)?,
+        _ => {
+            let (caminho, texto) = ler_checagem(p)?;
+            if checagem_velha(&caminho, deps) {
+                return Err("portão reprovou: check.md mais velho que a etapa".into());
+            }
+            texto
+        }
     };
     match avaliar(&texto)? {
         Veredito::Passou => Ok(json!({"veredito": "pass"})),
@@ -1082,14 +1102,35 @@ fn ler_na_pasta(pasta: &str, arquivo: &str, oque: &str) -> Result<(PathBuf, Stri
     Ok((caminho, texto))
 }
 
-/// Lê o arquivo de checagem do portão.
-fn ler_checagem(p: &Value) -> Result<String, String> {
+/// Lê o arquivo de checagem do portão: caminho canônico e texto.
+fn ler_checagem(p: &Value) -> Result<(PathBuf, String), String> {
     let arquivo = p
         .get("arquivo")
         .and_then(Value::as_str)
         .unwrap_or(zylos_fluxos::portao::ARQUIVO_PADRAO);
-    let (_, texto) = ler_na_pasta(pasta_do_fluxo(p, "portão")?, arquivo, "portão")?;
-    Ok(texto)
+    ler_na_pasta(pasta_do_fluxo(p, "portão")?, arquivo, "portão")
+}
+
+/// O arquivo é mais velho que o começo da etapa mais recente entre as dependências do portão.
+/// Sem `inicio_ms` nas dependências (etapa sem contrato), não dá para saber: vale como hoje.
+fn checagem_velha(caminho: &Path, deps: &Value) -> bool {
+    let Some(inicio_ms) = deps
+        .as_object()
+        .into_iter()
+        .flat_map(|d| d.values())
+        .filter_map(|saida| saida.get("inicio_ms").and_then(Value::as_u64))
+        .max()
+    else {
+        return false;
+    };
+    let Some(modificado) = modificado_em(caminho) else {
+        return false;
+    };
+    let modificado_ms = modificado
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    modificado_ms < inicio_ms
 }
 
 /// O nó `agente` com contrato de etapa (F45): o contrato lido e o contexto montado.
@@ -1147,28 +1188,76 @@ fn modificado_em(caminho: &Path) -> Option<SystemTime> {
     std::fs::metadata(caminho).and_then(|m| m.modified()).ok()
 }
 
-/// F45.4: grava a resposta na primeira saída do contrato só quando o arquivo não existia antes
-/// da etapa e o agente não o criou. Um arquivo que já existia (gravado antes ou corrigido pela
-/// pessoa) nunca é trocado pela resposta: rodando a etapa de novo, o modelo costuma responder
-/// sobre o arquivo ("já existe e atende"), não com o conteúdo. Devolve o caminho gravado.
+/// O que `gravar_saida` fez com a saída da etapa.
+enum Gravacao {
+    Gravou(String),
+    /// Existia e foi editada à mão depois da última gravação do zylos: fica como está.
+    Mantida(String),
+    Nada,
+}
+
+/// Onde fica o sha256 do que o zylos gravou em cada saída: `<pasta do fluxo>/.zylos/`.
+const HASHES_DAS_SAIDAS: &str = ".zylos/saidas.sha256";
+
+fn sha256_hex(texto: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(texto))
+}
+
+/// As linhas `<sha256>  <saída relativa>` do arquivo lateral.
+fn hashes_das_saidas(pasta: &Path) -> BTreeMap<String, String> {
+    let texto = std::fs::read_to_string(pasta.join(HASHES_DAS_SAIDAS)).unwrap_or_default();
+    texto
+        .lines()
+        .filter_map(|l| l.split_once("  "))
+        .map(|(hash, rel)| (rel.to_string(), hash.to_string()))
+        .collect()
+}
+
+fn anotar_hash(pasta: &Path, rel: &str, hash: String) -> std::io::Result<()> {
+    let mut hashes = hashes_das_saidas(pasta);
+    hashes.insert(rel.to_string(), hash);
+    let texto: String = hashes
+        .iter()
+        .map(|(rel, hash)| format!("{hash}  {rel}\n"))
+        .collect();
+    let arquivo = pasta.join(HASHES_DAS_SAIDAS);
+    if let Some(pai) = arquivo.parent() {
+        std::fs::create_dir_all(pai)?;
+    }
+    std::fs::write(arquivo, texto)
+}
+
+/// F45.4: grava a resposta na primeira saída do contrato. Se o agente gravou o arquivo durante a
+/// execução, vale o dele. Se o arquivo já existia, só é trocado quando ainda é o que o próprio
+/// zylos gravou da última vez (sha256 em `.zylos/saidas.sha256`); editado à mão, fica.
 fn gravar_saida(
     etapa: &Etapa,
     antes: Option<SystemTime>,
     resposta: &str,
-) -> Result<Option<String>, String> {
+) -> Result<Gravacao, String> {
     let Some(saida) = caminho_da_saida(etapa) else {
-        return Ok(None);
+        return Ok(Gravacao::Nada);
     };
     let (caminho, rel) = saida?;
-    if antes.is_some() || modificado_em(&caminho).is_some() {
-        return Ok(None);
+    if modificado_em(&caminho) != antes {
+        return Ok(Gravacao::Nada);
+    }
+    if antes.is_some() {
+        // Existe: sem conseguir ler, ou com conteúdo diferente do que o zylos gravou, fica.
+        let atual = std::fs::read(&caminho).ok().map(|b| sha256_hex(&b));
+        let gravado_pelo_zylos = hashes_das_saidas(&etapa.pasta).get(&rel).cloned();
+        if atual.is_none() || atual != gravado_pelo_zylos {
+            return Ok(Gravacao::Mantida(rel));
+        }
     }
     let falha = |e: std::io::Error| format!("não consegui gravar {rel}: {e}");
     if let Some(pai) = caminho.parent() {
         std::fs::create_dir_all(pai).map_err(falha)?;
     }
     std::fs::write(&caminho, resposta).map_err(falha)?;
-    Ok(Some(rel))
+    anotar_hash(&etapa.pasta, &rel, sha256_hex(resposta.as_bytes())).map_err(falha)?;
+    Ok(Gravacao::Gravou(rel))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1258,7 +1347,7 @@ async fn rodar_no(
             _ => deps,
         }),
         // F45.3: lê a checagem da etapa; `fail` para o fluxo aqui, com o motivo.
-        "portao" => simples(rodar_portao(&payload)),
+        "portao" => simples(rodar_portao(&payload, &deps)),
         "laco" => rodar_laco(state, motor, node, &payload, saidas, ctx).await,
         "humano" => simples(
             rodar_humano(
