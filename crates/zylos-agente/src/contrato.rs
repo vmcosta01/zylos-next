@@ -222,6 +222,8 @@ pub fn ler(texto: &str) -> Result<Contrato, ErroContrato> {
 /// texto (sem tocar o disco), tira `./` do começo. `..` além do começo fica
 /// como `..` no começo. Caminho que começa com `/` continua começando com `/`.
 pub fn normalizar(caminho: &str) -> String {
+    // O Windows devolve caminho canônico com `\\?\` na frente; o modelo escreve sem ele.
+    let caminho = caminho.strip_prefix(r"\\?\").unwrap_or(caminho);
     let caminho = caminho.replace('\\', "/");
     let mut partes: Vec<&str> = Vec::new();
     for parte in caminho.split('/') {
@@ -245,6 +247,14 @@ pub fn normalizar(caminho: &str) -> String {
 /// O padrão (já normalizado) casa com o caminho (já normalizado): igual, pasta que o
 /// contém ou glob.
 pub fn casa(padrao: &str, caminho: &str) -> bool {
+    // Windows e macOS não diferenciam maiúsculas no nome de arquivo (`C:` ou `c:`).
+    let sem_caixa = cfg!(any(windows, target_os = "macos"));
+    let (padrao, caminho) = if sem_caixa {
+        (padrao.to_lowercase(), caminho.to_lowercase())
+    } else {
+        (padrao.to_string(), caminho.to_string())
+    };
+    let (padrao, caminho) = (padrao.as_str(), caminho.as_str());
     if padrao == caminho || caminho.starts_with(&format!("{padrao}/")) {
         return true;
     }
@@ -288,7 +298,7 @@ pub fn chamada_bloqueada(
     }
     let mut textos = Vec::new();
     textos_de(argumentos, &mut textos);
-    let base = pasta.map(|p| p.to_string_lossy().replace('\\', "/"));
+    let base = pasta.map(|p| normalizar(&p.to_string_lossy()));
     for candidato in textos.into_iter().flat_map(candidatos) {
         let caminho = match &base {
             Some(base) if !e_absoluto(candidato) => normalizar(&format!("{base}/{candidato}")),
@@ -588,6 +598,19 @@ Texto livre: como a etapa é conferida. A etapa grava check.md com `pass` ou `fa
                 "{argumentos}"
             );
         }
+    }
+
+    /// O teste com modelo real achou: no Windows a pasta da execução vem canônica, com
+    /// `\\?\` na frente, e o caminho relativo pedido pelo modelo escapava do padrão.
+    #[test]
+    fn pasta_canonica_do_windows_nao_deixa_escapar() {
+        let padroes = vec!["C:/proj/etapas/02/isca.md".to_string()];
+        let pasta = Path::new(r"\\?\C:\proj");
+        let argumentos = json!({"caminho": "etapas/02/isca.md"});
+        assert_eq!(
+            chamada_bloqueada(&padroes, &argumentos, Some(pasta)).as_deref(),
+            Some("C:/proj/etapas/02/isca.md")
+        );
     }
 
     #[test]
