@@ -179,7 +179,8 @@ pub fn casar(texto: &str) -> Option<Comando> {
     let minusc = original.to_lowercase();
     for verbo in VERBOS_DIGITAR {
         if minusc.starts_with(verbo) {
-            let resto = original[verbo.len()..].trim();
+            // `get`: a minúscula pode ter mudado o tamanho em bytes de alguma letra.
+            let resto = original.get(verbo.len()..)?.trim();
             let resto = tirar_aspas(resto);
             if resto.is_empty() || resto.chars().count() > 500 {
                 return None;
