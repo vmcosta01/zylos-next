@@ -73,6 +73,7 @@ pub mod pesquisador;
 pub mod portao;
 pub mod proponente;
 pub mod refletor;
+pub mod regras_com_prova;
 pub mod resumo;
 pub mod retomada;
 pub mod revisor;
