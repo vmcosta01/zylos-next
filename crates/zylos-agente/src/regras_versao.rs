@@ -281,7 +281,11 @@ fn citacoes(raiz: &Path, id: Option<&str>, texto_antigo: &str) -> Vec<String> {
                 let cita = id.is_some_and(|id| cita_id(linha, id))
                     || (texto_ok && linha.contains(texto_antigo));
                 if cita {
-                    achados.push(format!("{}:{}", rel.display(), n + 1));
+                    achados.push(format!(
+                        "{}:{}",
+                        rel.to_string_lossy().replace('\\', "/"),
+                        n + 1
+                    ));
                 }
             }
         }
