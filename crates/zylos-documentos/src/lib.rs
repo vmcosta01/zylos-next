@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agente_frio;
 pub mod busca;
 pub mod catalogo;
 pub mod correcao;

@@ -43,6 +43,11 @@ enum AcaoDocumentos {
         /// A pasta (padrão: a atual)
         pasta: Option<PathBuf>,
     },
+    /// Teste do agente frio: dá para se orientar só lendo os arquivos? (F45.12)
+    Frio {
+        /// A pasta (padrão: a atual)
+        pasta: Option<PathBuf>,
+    },
 }
 
 pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
@@ -57,6 +62,7 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
         }
         AcaoDocumentos::Indice { pasta, conferir } => indice(&pasta_ou_atual(pasta), conferir),
         AcaoDocumentos::Fatos { pasta } => fatos(&pasta_ou_atual(pasta)),
+        AcaoDocumentos::Frio { pasta } => frio(&pasta_ou_atual(pasta)),
     }
 }
 
@@ -82,6 +88,24 @@ fn indice(pasta: &Path, so_conferir: bool) -> Result<()> {
         );
     }
     println!("índices em dia");
+    Ok(())
+}
+
+fn frio(pasta: &Path) -> Result<()> {
+    let relatorio = zylos_documentos::agente_frio::frio(pasta);
+    for n in &relatorio.notas {
+        println!("nota: {n}");
+    }
+    for p in &relatorio.problemas {
+        eprintln!("problema: {p}");
+    }
+    if !relatorio.problemas.is_empty() {
+        bail!(
+            "{} problema(s): um agente sem contexto não se orienta nesta pasta",
+            relatorio.problemas.len()
+        );
+    }
+    println!("um agente sem contexto se orienta nesta pasta");
     Ok(())
 }
 
