@@ -5127,6 +5127,7 @@ async fn perto_do_teto_troca_para_o_modelo_economico() {
     let e = sem.executar(p, CancellationToken::new()).await;
     assert!(!e.modelo_economico);
     assert_eq!(e.motivo_fim, Some(MotivoFim::Orcamento));
+}
 
 /// Ferramentas falsas da trava de teste (F51.1): um "rodar testes" que diz se passou e um
 /// "gravar" que anota o caminho.
