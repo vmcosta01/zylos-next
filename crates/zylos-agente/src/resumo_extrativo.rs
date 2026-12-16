@@ -38,7 +38,6 @@ const PROXIMOS: &[&str] = &[
     "ainda",
     "precisa",
     "precisam",
-    "todo",
     "a seguir",
 ];
 

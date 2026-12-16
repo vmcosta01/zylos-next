@@ -50,6 +50,7 @@ pub fn endereco_local(endereco: &str) -> bool {
     host == "localhost"
         || host.ends_with(".localhost")
         || host == "::1"
+        || host == "0.0.0.0"
         || host.strip_prefix("127.").is_some_and(|r| {
             r.split('.').count() == 3 && r.split('.').all(|p| p.parse::<u8>().is_ok())
         })
@@ -111,6 +112,7 @@ mod testes {
     fn enderecos_locais() {
         for e in [
             "http://localhost:11434/v1",
+            "http://0.0.0.0:8000/v1",
             "http://127.0.0.1:8000/v1",
             "http://[::1]:1234/v1",
             "http://ollama.localhost/v1",

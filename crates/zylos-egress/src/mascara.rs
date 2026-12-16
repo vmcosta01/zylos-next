@@ -102,7 +102,10 @@ impl Mascara {
             .collect();
         // 63.9: o texto pode ter sido cortado antes de chegar aqui, partindo um documento.
         if let Some(m) = PEDACO_NO_FIM.captures(texto).and_then(|c| c.get(1)) {
-            let tipo = if m.as_str().contains('/') || m.as_str().len() >= 12 {
+            // Pela forma: CNPJ pontuado sempre tem barra; CPF pontuado nunca. Só o número
+            // sem pontuação é decidido pelo tamanho (12-13 dígitos não cabem num CPF).
+            let pedaco = m.as_str();
+            let tipo = if pedaco.contains('/') || (!pedaco.contains('.') && pedaco.len() >= 12) {
                 Tipo::Cnpj
             } else {
                 Tipo::Cpf
@@ -249,6 +252,10 @@ mod testes {
         for normal in ["custa R$ 1.500", "ano 2026", "529.982.24 no meio do texto"] {
             assert_eq!(m.mascarar(normal), normal);
         }
+        // Classificado pela forma: só a máscara de CPF ligada ainda pega o CPF cortado com dígito.
+        let mut so_cpf = Mascara::com_tipos(Segredos::novo(), [Tipo::Cpf]);
+        let s = so_cpf.mascarar("cliente 529.982.247-2");
+        assert!(s.contains("[[") && !s.contains("982"), "{s}");
     }
 
     #[test]

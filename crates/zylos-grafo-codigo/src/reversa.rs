@@ -58,33 +58,43 @@ pub fn comparar(indice: &GrafoCodigo, atual: &GrafoCodigo) -> Vec<Achado> {
         .filter(|(a, _)| !antes.contains_key(*a))
         .map(|(a, s)| (*a, s))
         .collect();
+    let sumidos: Vec<(&str, &BTreeSet<&str>)> = antes
+        .iter()
+        .filter(|(a, _)| !agora.contains_key(*a))
+        .map(|(a, s)| (*a, s))
+        .collect();
+    // Emparelha do par mais parecido para o menos: um sumido não rouba o novo que é
+    // mais parecido com outro sumido. Empate decide pelo nome, para a ordem ser estável.
+    let mut pares: Vec<(f64, &str, &str)> = sumidos
+        .iter()
+        .flat_map(|(de, s)| {
+            novos
+                .iter()
+                .map(move |(para, n)| (jaccard(s, n), *de, *para))
+        })
+        .filter(|(j, _, _)| *j >= PARECIDO)
+        .collect();
+    pares.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(b.1)).then(a.2.cmp(b.2)));
+    let mut destino: BTreeMap<&str, (&str, f64)> = BTreeMap::new();
     let mut usados = BTreeSet::new();
-    let mut achados = Vec::new();
-    for (arq, simbolos) in &antes {
-        if agora.contains_key(arq) {
-            continue;
-        }
-        let melhor = novos
-            .iter()
-            .filter(|(n, _)| !usados.contains(n))
-            .map(|(n, s)| (*n, jaccard(simbolos, s)))
-            .filter(|(_, j)| *j >= PARECIDO)
-            .max_by(|a, b| a.1.total_cmp(&b.1));
-        match melhor {
-            Some((para, semelhanca)) => {
-                usados.insert(para);
-                achados.push(Achado::MudouDeNome {
-                    de: arq.to_string(),
-                    para: para.to_string(),
-                    semelhanca,
-                });
-            }
-            None => achados.push(Achado::Sumiu {
-                arquivo: arq.to_string(),
-            }),
+    for (j, de, para) in pares {
+        if !destino.contains_key(de) && usados.insert(para) {
+            destino.insert(de, (para, j));
         }
     }
-    achados
+    sumidos
+        .iter()
+        .map(|(de, _)| match destino.get(de) {
+            Some((para, semelhanca)) => Achado::MudouDeNome {
+                de: de.to_string(),
+                para: para.to_string(),
+                semelhanca: *semelhanca,
+            },
+            None => Achado::Sumiu {
+                arquivo: de.to_string(),
+            },
+        })
+        .collect()
 }
 
 /// Reconstrói o grafo de `raiz` e compara com o índice guardado.
@@ -137,6 +147,33 @@ mod testes {
             }
         );
         assert!(comparar(&depois, &depois).is_empty());
+    }
+
+    #[test]
+    fn o_mais_parecido_leva_o_arquivo_novo() {
+        let antes = g(&[
+            ("src/a.rs", "fn um() {}\nfn dois() {}\nfn tres() {}\n"),
+            (
+                "src/b.rs",
+                "fn um() {}\nfn dois() {}\nfn tres() {}\nfn quatro() {}\n",
+            ),
+        ]);
+        let depois = g(&[(
+            "src/novo.rs",
+            "fn um() {}\nfn dois() {}\nfn tres() {}\nfn quatro() {}\n",
+        )]);
+        let a = comparar(&antes, &depois);
+        assert_eq!(
+            a[0],
+            Achado::Sumiu {
+                arquivo: "src/a.rs".into()
+            },
+            "{a:?}"
+        );
+        assert!(
+            matches!(&a[1], Achado::MudouDeNome { de, para, .. } if de == "src/b.rs" && para == "src/novo.rs"),
+            "{a:?}"
+        );
     }
 
     #[test]

@@ -54,7 +54,11 @@ pub fn gravar(pasta: &Path, verificacao: &str, estado: Estado) -> Result<(), Str
         quando: Utc::now(),
         estado,
     };
-    let tmp = destino.with_extension("json.tmp");
+    // Temporário próprio de cada gravação: duas gravações juntas nunca dividem o mesmo.
+    let unico = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let tmp = destino.with_extension(format!("json.{}.{unico}.tmp", std::process::id()));
     let corpo = serde_json::to_vec(&m).map_err(|e| e.to_string())?;
     std::fs::write(&tmp, corpo).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, &destino).map_err(|e| e.to_string())

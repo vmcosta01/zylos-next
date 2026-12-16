@@ -804,6 +804,7 @@ impl EvalFlywheel {
             regua: Some(crate::regua::Regua::de(
                 &(
                     &self.config.criteria,
+                    &test_case.criteria_override,
                     self.config.pass_threshold,
                     self.config.review_threshold,
                 ),

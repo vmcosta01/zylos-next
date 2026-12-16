@@ -607,8 +607,13 @@ async fn encerrar_gateway_limpo(cfg: &ConfigSupervisor, gw: &mut Gateway) {
                     true
                 }
                 crate::processo::Filhos::NaoVerifiquei(e) => {
-                    warn!("não verifiquei os filhos do gateway (pid {pid}): {e}");
-                    false
+                    // Sem prova de que não há filho trabalhando, dá o mesmo prazo a mais.
+                    warn!(
+                        "não verifiquei os filhos do gateway (pid {pid}): {e}; \
+                         espero mais {} s antes de matar",
+                        cfg.prazo_encerrar.as_secs()
+                    );
+                    true
                 }
                 crate::processo::Filhos::Nenhum => false,
             };

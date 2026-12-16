@@ -73,8 +73,11 @@ const RUIDO: &[&str] = &[
 ];
 
 fn eh_ruido(o: &Ocorrencia) -> bool {
-    let t = format!("{} {}", o.origem, o.causa).to_lowercase();
-    RUIDO.iter().any(|r| t.contains(r))
+    // Só a origem decide: uma causa real pode falar de "lembrete" ou "ataque".
+    let origem = o.origem.to_lowercase();
+    origem
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|w| RUIDO.contains(&w))
 }
 
 /// Causa sem o que muda de uma vez para outra: números, hashes, caminhos e aspas.
@@ -112,6 +115,11 @@ fn arquivo_existe(raiz: &Path, rel: &str) -> bool {
         && p.components()
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
         && raiz.join(p).is_file()
+        // Um link simbólico dentro do repo não pode levar a um arquivo de fora.
+        && match (raiz.canonicalize(), raiz.join(p).canonicalize()) {
+            (Ok(r), Ok(a)) => a.starts_with(r),
+            _ => false,
+        }
 }
 
 /// 63.12: o que pode virar regra agora.
@@ -203,6 +211,13 @@ pub fn efeito(servida: &[DateTime<Utc>], erros: &[DateTime<Utc>], agora: DateTim
         .iter()
         .filter(|t| **t < inicio && **t >= inicio - Duration::days(dias.max(1)))
         .collect();
+    // Antes do prazo é cedo, até para chamar o sinal de inválido por um dia ruim.
+    if dias < DIAS_PARA_JULGAR || servida.len() < OPORTUNIDADES_PARA_JULGAR {
+        return Efeito::Cedo {
+            dias,
+            oportunidades: servida.len(),
+        };
+    }
     let mut por_dia: BTreeMap<NaiveDate, usize> = BTreeMap::new();
     for t in &depois {
         *por_dia.entry(t.date_naive()).or_default() += 1;
@@ -215,12 +230,6 @@ pub fn efeito(servida: &[DateTime<Utc>], erros: &[DateTime<Utc>], agora: DateTim
                 total: depois.len(),
             };
         }
-    }
-    if dias < DIAS_PARA_JULGAR || servida.len() < OPORTUNIDADES_PARA_JULGAR {
-        return Efeito::Cedo {
-            dias,
-            oportunidades: servida.len(),
-        };
     }
     let d = dias.max(1) as f64;
     let (a, b) = (antes.len() as f64 / d, depois.len() as f64 / d);
@@ -250,6 +259,26 @@ mod testes {
             artefato: Artefato::TesteVermelho { nome: "t".into() },
             arquivo: Some(arq.into()),
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn link_simbolico_para_fora_do_repo_nao_conta_como_arquivo() {
+        let fora = tempfile::tempdir().unwrap();
+        std::fs::write(fora.path().join("x.rs"), "").unwrap();
+        let d = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(fora.path().join("x.rs"), d.path().join("link.rs")).unwrap();
+        std::fs::write(d.path().join("dentro.rs"), "").unwrap();
+        assert!(!arquivo_existe(d.path(), "link.rs"));
+        assert!(arquivo_existe(d.path(), "dentro.rs"));
+    }
+
+    #[test]
+    fn ruido_vem_da_origem_e_nao_da_causa() {
+        let mut o = oc(1, "falha ao gerar lembrete do relatório", "src/a.rs");
+        assert!(!eh_ruido(&o));
+        o.origem = "redteam-noturno".into();
+        assert!(eh_ruido(&o));
     }
 
     #[test]

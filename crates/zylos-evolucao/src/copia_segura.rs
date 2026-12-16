@@ -96,8 +96,12 @@ pub fn ler_testemunha(destino: &Path) -> Result<Option<Testemunha>, String> {
             .map(Some)
             .map_err(|e| format!("testemunha ilegível em {}: {e}; parei", p.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            if destino.exists() && std::fs::read_dir(destino).is_ok_and(|mut d| d.next().is_some())
-            {
+            let tem_arquivos = match std::fs::read_dir(destino) {
+                Ok(mut d) => d.next().is_some(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+                Err(e) => return Err(format!("{}: {e}; parei", destino.display())),
+            };
+            if tem_arquivos {
                 Err(format!(
                     "{} tem arquivos mas não tem testemunha; parei",
                     destino.display()
@@ -125,12 +129,14 @@ pub fn conferir(agora: &Testemunha, antes: &Testemunha, l: Limites) -> Result<()
             agora.bytes, antes.bytes
         ));
     }
-    if let (Some(a), Some(b)) = (agora.mais_recente, antes.mais_recente) {
-        if a < b {
-            motivos.push(format!(
-                "a origem voltou no tempo: o arquivo mais novo é de {a}, a cópia boa tem de {b}"
-            ));
+    match (agora.mais_recente, antes.mais_recente) {
+        (Some(a), Some(b)) if a < b => motivos.push(format!(
+            "a origem voltou no tempo: o arquivo mais novo é de {a}, a cópia boa tem de {b}"
+        )),
+        (None, Some(_)) => {
+            motivos.push("não li a data de nenhum arquivo da origem; sem data não troco".into())
         }
+        _ => {}
     }
     if motivos.is_empty() {
         Ok(())
@@ -167,12 +173,20 @@ pub fn espelhar(
     std::fs::create_dir_all(pai).map_err(|e| e.to_string())?;
     let novo = pai.join(format!(".{nome}.novo"));
     let _ = std::fs::remove_dir_all(&novo);
-    for r in &lista {
-        let alvo = novo.join(r);
-        if let Some(d) = alvo.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    let copiar = || -> Result<(), String> {
+        for r in &lista {
+            let alvo = novo.join(r);
+            if let Some(d) = alvo.parent() {
+                std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+            }
+            std::fs::copy(origem.join(r), &alvo).map_err(|e| format!("{}: {e}", r.display()))?;
         }
-        std::fs::copy(origem.join(r), &alvo).map_err(|e| format!("{}: {e}", r.display()))?;
+        Ok(())
+    };
+    if let Err(e) = copiar() {
+        // Cópia pela metade não fica no disco.
+        let _ = std::fs::remove_dir_all(&novo);
+        return Err(e);
     }
     // A cópia confere com a medição antes de virar a cópia boa.
     let (copiado, _) = medir(&novo)?;
@@ -193,7 +207,15 @@ pub fn espelhar(
         let _ = std::fs::remove_dir_all(&velho);
         std::fs::rename(destino, &velho).map_err(|e| e.to_string())?;
     }
-    std::fs::rename(&novo, destino).map_err(|e| e.to_string())?;
+    if let Err(e) = std::fs::rename(&novo, destino) {
+        // A cópia boa volta para o lugar dela; o destino nunca fica vazio.
+        if velho.exists() && !destino.exists() {
+            let _ = std::fs::rename(&velho, destino);
+        }
+        return Err(format!(
+            "não troquei a cópia: {e}; a cópia boa ficou como estava"
+        ));
+    }
     Ok(t)
 }
 
@@ -249,6 +271,10 @@ mod testes {
         agora.mais_recente = antes.mais_recente;
         agora.arquivos = 11;
         assert!(conferir(&agora, &antes, Limites::default()).is_ok());
+        agora.mais_recente = None;
+        assert!(conferir(&agora, &antes, Limites::default())
+            .unwrap_err()
+            .contains("sem data"));
 
         let d = tempfile::tempdir().unwrap();
         std::fs::write(d.path().join(TESTEMUNHA), "{meio").unwrap();

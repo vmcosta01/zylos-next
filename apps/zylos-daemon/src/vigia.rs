@@ -48,7 +48,7 @@ fn configurar(url: &str, segundos: Option<&str>) -> Result<Option<ConfigVigia>, 
     };
     Ok(Some(ConfigVigia {
         url: url.to_string(),
-        intervalo: Duration::from_secs(s.max(30)),
+        intervalo: Duration::from_secs(s.clamp(30, 86_400)),
     }))
 }
 
@@ -70,11 +70,18 @@ pub async fn rodar(
         "vigia do vigia ligado: sinal de vida a cada {} s",
         cfg.intervalo.as_secs()
     );
-    let http = reqwest::Client::builder()
+    let http = match reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .unwrap_or_default();
+    {
+        Ok(c) => c,
+        Err(e) => {
+            // Sem o cliente com prazo e sem redirecionar, não manda nada.
+            warn!("vigia do vigia desligado: não montei o cliente HTTP: {e}");
+            return;
+        }
+    };
     let mut relogio = tokio::time::interval(cfg.intervalo);
     loop {
         tokio::select! {
