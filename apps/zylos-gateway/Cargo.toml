@@ -104,6 +104,9 @@ hmac = "0.12"
 hex = { workspace = true }
 ed25519-dalek = "2"
 rand = { workspace = true }
+# F49.10: servidor TURN/STUN embutido para a sala (webrtc-rs, MIT/Apache-2.0).
+turn = "0.17.4"
+util = { package = "webrtc-util", version = "0.17.4", default-features = false, features = ["conn", "vnet"] }
 base64 = "0.22"
 
 [dev-dependencies]

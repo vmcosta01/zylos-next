@@ -50,6 +50,13 @@ pub struct Pessoa {
 pub enum Aviso {
     /// Na sala de espera.
     Espera,
+    /// STUN/TURN do zylos (F49.10), chega logo antes do `aprovado`.
+    Ice {
+        /// `"relay"` (toda mídia pelo servidor) ou `"all"`.
+        politica: String,
+        /// Lista no formato `iceServers` do WebRTC.
+        servidores: serde_json::Value,
+    },
     /// Aprovado; `participantes` são os outros que já estão na chamada.
     Aprovado {
         /// Meu id.
@@ -160,6 +167,18 @@ mod navegador {
         /// Vídeo de cada participante, guardado porque ele pode chegar antes da tela criar o
         /// `<video>` dele.
         static REMOTOS: RefCell<HashMap<String, MediaStream>> = RefCell::new(HashMap::new());
+        /// Configuração WebRTC (JSON) com o STUN/TURN que o servidor mandou.
+        static ICE: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    /// `RtcConfiguration` com os servidores ICE recebidos (vazia se o servidor não tem TURN).
+    fn configuracao() -> RtcConfiguration {
+        ICE.with(|i| {
+            i.borrow()
+                .as_deref()
+                .and_then(|json| js_sys::JSON::parse(json).ok())
+                .map_or_else(RtcConfiguration::new, |v| v.unchecked_into())
+        })
     }
 
     /// Põe no `<video>` de cada participante o vídeo que já chegou dele.
@@ -199,13 +218,12 @@ mod navegador {
             .ok()
     }
 
-    /// Conexão com `id`, criando-a com as faixas locais se ainda não existe. Sem servidores
-    /// ICE por enquanto (só a rede local); o TURN próprio do zylos vem na F49.10.
+    /// Conexão com `id`, criando-a com as faixas locais e os servidores ICE se ainda não existe.
     fn conexao(id: &str) -> Option<RtcPeerConnection> {
         if let Some(pc) = CONEXOES.with(|c| c.borrow().get(id).cloned()) {
             return Some(pc);
         }
-        let pc = RtcPeerConnection::new_with_configuration(&RtcConfiguration::new()).ok()?;
+        let pc = RtcPeerConnection::new_with_configuration(&configuracao()).ok()?;
         LOCAL.with(|l| {
             if let Some(local) = l.borrow().as_ref() {
                 for faixa in local.get_tracks().iter() {
@@ -283,6 +301,14 @@ mod navegador {
     fn tratar(tela: Tela, aviso: Aviso) {
         match aviso {
             Aviso::Espera => tela.fase.set(Fase::Espera),
+            Aviso::Ice {
+                politica,
+                servidores,
+            } => {
+                let politica = if politica == "relay" { "relay" } else { "all" };
+                let cfg = json!({ "iceServers": servidores, "iceTransportPolicy": politica });
+                ICE.with(|i| *i.borrow_mut() = Some(cfg.to_string()));
+            }
             Aviso::Recusado => tela.fase.set(Fase::Recusado),
             Aviso::Erro { mensagem } => tela.fase.set(Fase::Erro(mensagem)),
             Aviso::NaEspera { id, nome } => tela.na_espera.update(|v| v.push((id, nome))),
@@ -525,5 +551,22 @@ mod tests {
                 mensagem: "x".into()
             }
         );
+    }
+
+    #[test]
+    fn le_os_servidores_ice() {
+        let aviso: Aviso = serde_json::from_str(
+            r#"{"tipo":"ice","politica":"relay","servidores":[{"urls":["stun:203.0.113.10:3478"]}]}"#,
+        )
+        .unwrap();
+        let Aviso::Ice {
+            politica,
+            servidores,
+        } = aviso
+        else {
+            panic!("esperava ice");
+        };
+        assert_eq!(politica, "relay");
+        assert_eq!(servidores[0]["urls"][0], "stun:203.0.113.10:3478");
     }
 }

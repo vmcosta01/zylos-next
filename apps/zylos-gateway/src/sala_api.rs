@@ -8,6 +8,9 @@
 //!   [`zylos_live_comm::salas::Pedido`]. A lógica (espera, aprovação do dono, sinalização só
 //!   entre aprovados, DTLS-SRTP obrigatório) fica em `zylos_live_comm::salas`; aqui só há
 //!   transporte. Nunca vão para o log o token nem o SDP.
+//! - F49.10: logo antes do `aprovado`, quem entra recebe `{"tipo":"ice",…}` com o STUN/TURN
+//!   embutido ([`crate::sala_turn`]) e credenciais de vida curta, para funcionar fora da
+//!   mesma rede. O TURN só sobe (na 1ª entrada) se `ZYLOS_TURN_IP_PUBLICO` estiver definida.
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -25,16 +28,22 @@ use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
+use serde_json::Value;
 use tokio::sync::mpsc;
+use tokio::sync::OnceCell;
 use zylos_live_comm::salas::{Aviso, Envios, ErroSala, Pedido, Salas};
 
 use crate::identidade::Identidade;
+use crate::sala_turn::{ConfigTurn, Turn};
 
 /// Tamanho máximo de uma mensagem do WebSocket (um SDP cabe com folga).
 pub const MAX_MENSAGEM: usize = 64 * 1024;
 
 /// Prazo para a mensagem de entrada chegar.
 const PRAZO_ENTRADA: Duration = Duration::from_secs(10);
+
+/// Validade das credenciais TURN entregues a quem foi aprovado (um dia de reuniões).
+const VIDA_CREDENCIAL: Duration = Duration::from_secs(8 * 60 * 60);
 
 type Conexoes = HashMap<(String, String), mpsc::UnboundedSender<Message>>;
 
@@ -43,6 +52,7 @@ type Conexoes = HashMap<(String, String), mpsc::UnboundedSender<Message>>;
 pub struct SalasApi {
     salas: Arc<Mutex<Salas>>,
     conexoes: Arc<Mutex<Conexoes>>,
+    turn: Arc<OnceCell<Option<Turn>>>,
 }
 
 fn travar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -62,13 +72,35 @@ impl SalasApi {
         travar(&self.salas)
     }
 
-    /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada.
-    fn entregar(&self, sala: &str, envios: Envios) {
+    /// Servidores ICE para quem acaba de ser aprovado; sobe o TURN na 1ª vez.
+    async fn ice(&self) -> Option<Value> {
+        let turn = self
+            .turn
+            .get_or_init(|| async {
+                let cfg = ConfigTurn::do_ambiente()?;
+                match Turn::iniciar(cfg).await {
+                    Ok(turn) => Some(turn),
+                    Err(e) => {
+                        tracing::warn!("{e}; a sala segue sem STUN/TURN");
+                        None
+                    }
+                }
+            })
+            .await;
+        turn.as_ref().map(|t| t.servidores_ice(VIDA_CREDENCIAL))
+    }
+
+    /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
+    /// quem foi aprovado recebe antes os servidores ICE.
+    fn entregar(&self, sala: &str, envios: Envios, ice: Option<&Value>) {
         let conexoes = travar(&self.conexoes);
         for (destino, aviso) in envios {
             let Some(tx) = conexoes.get(&(sala.to_string(), destino)) else {
                 continue;
             };
+            if let (Aviso::Aprovado { .. }, Some(ice)) = (&aviso, ice) {
+                let _ = tx.send(texto(ice));
+            }
             let _ = tx.send(texto(&aviso));
             if aviso == Aviso::Recusado {
                 let _ = tx.send(Message::Close(None));
@@ -183,8 +215,9 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
         }
     });
 
+    let ice = api.ice().await;
     let id = match tokio::time::timeout(PRAZO_ENTRADA, proximo_texto(&mut do_cliente)).await {
-        Ok(Some(t)) => entrar(&api, &sala, &origem, &t, &tx),
+        Ok(Some(t)) => entrar(&api, &sala, &origem, &t, &tx, ice.as_ref()),
         _ => Err("a entrada não chegou a tempo".to_string()),
     };
     let id = match id {
@@ -203,9 +236,13 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
             let _ = tx.send(erro("mensagem inválida: esperado um pedido em JSON"));
             continue;
         };
+        let aprovar = matches!(pedido, Pedido::Aprovar { .. });
         let decidido = api.salas().decidir(&sala, &id, pedido);
         match decidido {
-            Ok(envios) => api.entregar(&sala, envios),
+            Ok(envios) => {
+                let ice = if aprovar { api.ice().await } else { None };
+                api.entregar(&sala, envios, ice.as_ref());
+            }
             Err(e) => {
                 let _ = tx.send(erro(e));
             }
@@ -215,7 +252,7 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     envio.abort();
     travar(&api.conexoes).remove(&(sala.clone(), id.clone()));
     let saida = api.salas().sair(&sala, &id);
-    api.entregar(&sala, saida);
+    api.entregar(&sala, saida, None);
 }
 
 /// Trata a 1ª mensagem: registra a conexão e entrega os avisos da entrada.
@@ -225,6 +262,7 @@ fn entrar(
     origem: &str,
     t: &str,
     tx: &mpsc::UnboundedSender<Message>,
+    ice: Option<&Value>,
 ) -> Result<String, String> {
     let Ok(Entrada::Entrar { convite, nome }) = serde_json::from_str::<Entrada>(t) else {
         return Err(r#"envie primeiro {"tipo":"entrar","convite":"…","nome":"…"}"#.to_string());
@@ -234,6 +272,6 @@ fn entrar(
         .entrar(sala, &convite, &nome, origem, Utc::now());
     let (id, envios) = entrou.map_err(|e| e.to_string())?;
     travar(&api.conexoes).insert((sala.to_string(), id.clone()), tx.clone());
-    api.entregar(sala, envios);
+    api.entregar(sala, envios, ice);
     Ok(id)
 }
