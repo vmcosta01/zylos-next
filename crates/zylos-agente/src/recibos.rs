@@ -182,6 +182,19 @@ pub struct Relatorio {
     /// F58.2: afrouxamentos ligados nesta execução.
     #[serde(default)]
     pub contaminacoes: Vec<crate::contaminacoes::Contaminacao>,
+    /// 63.4: frases da resposta final que citam um recibo mas não batem com o resultado
+    /// citado (número que não está lá ou quase nenhum termo em comum). Só aviso: não marca
+    /// a execução, porque a frase pode resumir o resultado com outras palavras.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sem_apoio: Vec<SemApoio>,
+}
+
+/// 63.4: uma frase da resposta final sem apoio no resultado que ela cita.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemApoio {
+    pub citacao: String,
+    pub frase: String,
+    pub motivo: String,
 }
 
 impl Relatorio {
@@ -194,6 +207,64 @@ impl Relatorio {
     pub fn selo_verde(&self) -> bool {
         !self.marcado() && crate::contaminacoes::selo_verde(&self.contaminacoes)
     }
+}
+
+/// 63.4: cada frase da resposta que cita recibos válidos é conferida contra o texto dos
+/// resultados citados ([`zylos_verification::citacao::conferir`], como inferida).
+fn sem_apoio(resposta: &str, textos: &BTreeMap<String, String>) -> Vec<SemApoio> {
+    let mut v = Vec::new();
+    for frase in resposta
+        .lines()
+        .flat_map(|l| l.split_inclusive(['.', '!', '?']))
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+    {
+        let citadas: Vec<String> = citacoes(frase)
+            .into_iter()
+            .filter(|c| textos.contains_key(c))
+            .collect();
+        if citadas.is_empty() {
+            continue;
+        }
+        // A afirmação sem as próprias citações e sem o marcador de lista do começo.
+        let mut afirmacao = frase.to_string();
+        for c in &citadas {
+            afirmacao = afirmacao.replace(c.as_str(), " ");
+        }
+        let afirmacao = afirmacao.trim_start_matches(|c: char| {
+            c.is_ascii_digit() || matches!(c, '-' | '*' | '.' | ')' | ' ')
+        });
+        let trecho: String = citadas
+            .iter()
+            .filter_map(|c| textos.get(c))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
+        if let Err(r) = zylos_verification::citacao::conferir(
+            afirmacao,
+            &trecho,
+            zylos_verification::citacao::Origem::Inferido,
+        ) {
+            let motivo = match r {
+                zylos_verification::citacao::Reprovacao::NumeroForaDoTrecho(n) => {
+                    format!("número(s) fora do resultado citado: {}", n.join(", "))
+                }
+                zylos_verification::citacao::Reprovacao::PoucaSobreposicao { fracao, piso } => {
+                    format!(
+                        "só {:.0}% dos termos estão no resultado (piso {:.0}%)",
+                        fracao * 100.0,
+                        piso * 100.0
+                    )
+                }
+            };
+            v.push(SemApoio {
+                citacao: citadas.join(","),
+                frase: frase.chars().take(200).collect(),
+                motivo,
+            });
+        }
+    }
+    v
 }
 
 fn citacoes(texto: &str) -> BTreeSet<String> {
@@ -241,6 +312,7 @@ pub fn verificar<'a>(
         }
     }
     let mut validos: Vec<&Recibo> = Vec::new();
+    let mut textos: BTreeMap<String, String> = BTreeMap::new();
     for m in &e.mensagens {
         let Mensagem::ResultadoFerramenta {
             id_chamada, partes, ..
@@ -289,6 +361,15 @@ pub fn verificar<'a>(
                 .is_some_and(|a| hash_argumentos(a) == r.argumentos_sha256);
         if ok {
             rel.validos += 1;
+            let texto: String = corpo
+                .iter()
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            textos.insert(r.curto(), texto);
             validos.push(r);
         } else {
             rel.marcas.push(Marca::Alterado {
@@ -316,6 +397,9 @@ pub fn verificar<'a>(
         if !validos_curtos.contains(&c) {
             rel.marcas.push(Marca::CitacaoInventada { citacao: c });
         }
+    }
+    if let Some(resposta) = &e.resposta {
+        rel.sem_apoio = sem_apoio(resposta, &textos);
     }
     // Ferramenta citada na resposta final sem ter rodado.
     // Conta também a que rodou e depois foi compactada (o recibo continua válido).

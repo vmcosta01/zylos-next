@@ -441,3 +441,28 @@ async fn contaminacoes_ligadas_entram_no_recibo_e_tiram_o_selo_verde() {
     assert_eq!(sujo.contaminacoes, Contaminacao::TODAS.to_vec());
     assert!(!sujo.selo_verde());
 }
+
+/// 63.4: frase que cita o recibo com um número que não está no resultado vira aviso,
+/// sem marcar a execução; a frase que bate com o resultado passa.
+#[tokio::test]
+async fn frase_com_numero_fora_do_resultado_citado_e_avisada() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let e = rodar(
+        &chave,
+        vec![
+            chamada("c1", "web.buscar", json!({"q": "rust"})),
+            texto("Achei 3 resultados para rust {recibo}.\nForam 7 resultados para rust {recibo}."),
+        ],
+        vec![],
+    )
+    .await;
+    let r = conferir(&chave, &e);
+    assert!(!r.marcado(), "{:?}", r.marcas);
+    assert_eq!(r.sem_apoio.len(), 1, "{:?}", r.sem_apoio);
+    assert!(
+        r.sem_apoio[0].frase.contains("Foram 7"),
+        "{:?}",
+        r.sem_apoio
+    );
+    assert!(r.sem_apoio[0].motivo.contains('7'), "{:?}", r.sem_apoio);
+}
