@@ -261,7 +261,7 @@ async fn consultar_postgres(url: &str, sql: &str, max: usize) -> Result<Resultad
 
 /// Funções do Postgres que saem da transação só de leitura (outra conexão, arquivos do
 /// servidor, outros processos) ou prendem o banco.
-const FUNCOES_PROIBIDAS: [&str; 12] = [
+pub const FUNCOES_PROIBIDAS: [&str; 12] = [
     "dblink",
     "lo_export",
     "lo_import",
