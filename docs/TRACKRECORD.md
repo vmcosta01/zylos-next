@@ -112,6 +112,7 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 0 | 11 | ⬜ | #298 (plano) |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 0 | 14 | ⬜ | #299 (plano) |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 0 | 0 | 16 | ⬜ | #308 (plano) |
+| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 0 | 0 | 13 | ⬜ | #311 (plano) |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
 | **Total** | **776** | **301** | **216** | **254** | | |
 
@@ -1329,6 +1330,26 @@ Aprovada pelo Victor em 2026-12-15 (16 itens). Plano: `docs/PLANO-100.md`, seç�
 | 61.14 | Link de visitante: mostrar uma execução a alguém sem conta, só leitura, que expi… | ⬜ | — | — | — |
 | 61.15 | Acordar o PC pela rede (Wake-on-LAN) pelo celular, via outro aparelho ligado na… | ⬜ | — | — | — |
 | 61.16 | Servidor MCP que sobe mesmo sem um recurso e responde "indisponível, faça X" em… | ⬜ | — | — | — |
+
+### F62 — Aprender com o GPUI do Zed (testes, CI e travamentos)
+
+Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seção F62. Análise: `docs/reverse-engineering/gpui-2026-12-15.md`.
+
+| # | Tarefa | Status | PR | Evidência | Auditoria |
+|---|---|---|---|---|---|
+| 62.1 | Testes que falham sempre do mesmo jeito: relógio de teste controlado e número-se… | ⬜ | — | — | — |
+| 62.2 | CI que roda só o que mudou: um passo rápido lê os arquivos alterados e liga só o… | ⬜ | — | — | — |
+| 62.3 | Cache e ações do CI mais seguros: cache gravado só no `master` (PR só lê), todas… | ⬜ | — | — | — |
+| 62.4 | Vigia de travamento do gateway e do daemon: mede quanto tempo o laço principal f… | ⬜ | — | — | — |
+| 62.5 | Atalhos por contexto no cockpit: o atalho depende de onde está o foco, com prece… | ⬜ | — | — | — |
+| 62.6 | Conversa longa sem travar e sem pular: lista que só desenha o que aparece, para… | ⬜ | — | — | — |
+| 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, pá… | ⬜ | — | — | — |
+| 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e aloca… | ⬜ | — | — | — |
+| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | ⬜ | — | — | — |
+| 62.10 | Ouvintes que podem se descadastrar no meio do disparo sem pular ninguém nem disp… | ⬜ | — | — | — |
+| 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ⬜ | — | — | — |
+| 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ⬜ | — | — | — |
+| 62.13 | Guarda contra dublê de teste em produção: regra no `deny.toml` impede que gatewa… | ⬜ | — | — | — |
 
 ---
 
