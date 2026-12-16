@@ -4,6 +4,7 @@
 //!   `zylos djen`).
 //! - [`ato`]: o arco do ato judicial (portão do magistrado, cobertura das teses, ancoragem,
 //!   citações e voz) e o manifesto do que falta; [`voz`]: marcas de texto de máquina.
+//! - [`exner`]: do grafo de argumentos ao .docx, com o certificado do que foi provado.
 //! - [`caso`]: o caso como grafo (declarações, contradições, quem sabia de quê e desde quando).
 //! - [`autos`]: separa os autos do PJe e do eproc em peças e classifica as remissões internas.
 //! - [`prova`]: prova da leitura (normalização, tokens críticos, recortes) e sinais de revisão
@@ -32,6 +33,7 @@ pub mod ato;
 pub mod autos;
 pub mod caso;
 pub mod djen;
+pub mod exner;
 pub mod extrair;
 pub mod normas;
 pub mod prova;
