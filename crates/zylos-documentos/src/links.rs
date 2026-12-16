@@ -153,8 +153,10 @@ fn entradas_do_contrato(md: &str) -> Vec<String> {
     let mut na_secao = false;
     let mut entradas = Vec::new();
     for linha in md.lines() {
-        if let Some(titulo) = linha.strip_prefix("## ") {
-            na_secao = titulo.trim().eq_ignore_ascii_case("entradas");
+        // Qualquer título (inclusive `###`) fecha a seção; só `## Entradas` abre.
+        if linha.starts_with('#') {
+            let titulo = linha.strip_prefix("## ").map(str::trim);
+            na_secao = titulo.is_some_and(|t| t.eq_ignore_ascii_case("entradas"));
             continue;
         }
         let linha = linha.trim();
@@ -322,7 +324,7 @@ mod testes {
         std::fs::write(d.path().join("etapas/notas.md"), "# N").expect("notas");
         std::fs::write(
             etapa.join("CONTEXT.md"),
-            "## Entradas\n- ../notas.md\n- `../01/falta.md`\n\n## Processo\n- ../nem_conta.md\n",
+            "## Entradas\n- ../notas.md\n- `../01/falta.md`\n### Observações\n- nem conta\n\n## Processo\n- ../nem_conta.md\n",
         )
         .expect("contrato");
         assert_eq!(
