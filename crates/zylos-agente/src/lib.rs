@@ -83,6 +83,7 @@ pub mod rastro_pedidos;
 pub mod recibos;
 pub mod reforcos;
 pub mod regras;
+pub mod regras_versao;
 mod resumo;
 pub mod retencao;
 pub mod revisor;

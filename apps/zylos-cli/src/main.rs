@@ -410,6 +410,11 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
+            // F60.7: ver e revisar as regras do projeto só leem a pasta.
+            | Commands::Instrucoes {
+                action: instrucoes::InstrucoesAcao::Ver { .. }
+                    | instrucoes::InstrucoesAcao::Revisar { .. }
+            }
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
