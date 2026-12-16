@@ -3876,7 +3876,7 @@ mod tests {
             t("y", "crates/b/src/lib.rs"),
             t("z", "crates/a/src/lib.rs"),
         ];
-        let (texto, dados) = dividir_lote(&[r.clone()], &tarefas, false).unwrap();
+        let (texto, dados) = dividir_lote(std::slice::from_ref(&r), &tarefas, false).unwrap();
         assert!(texto.contains("primeira onda"), "{texto}");
         let ondas = dados["ondas"].as_array().unwrap();
         assert_eq!(ondas.len(), 2, "{dados}");
