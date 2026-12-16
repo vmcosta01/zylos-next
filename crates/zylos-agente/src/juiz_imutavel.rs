@@ -73,7 +73,7 @@ pub fn decide(caminho: &str, comando: &str) -> bool {
     let go = c.contains("go test");
     // Arquivo de script citado no próprio comando (`sh ci/verificar.sh`).
     if c.split_whitespace()
-        .any(|t| t.trim_matches(['"', '\'']) == p)
+        .any(|t| t.trim_matches(['"', '\'']).replace('\\', "/") == p)
     {
         return true;
     }
@@ -197,7 +197,21 @@ pub fn julgar(pasta: &Path, base: &str, comando: &str, r: &dyn Rodar) -> Result<
     };
     for rel in &decisores {
         let p = pasta.join(rel);
-        guarda.copias.insert(rel.clone(), std::fs::read(&p).ok());
+        // Link simbólico num decisor: restaurar escreveria através dele,
+        // possivelmente fora da pasta. Não julga.
+        if std::fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!(
+                "{rel} é link simbólico: o juiz não restaura através de links"
+            ));
+        }
+        // Só "não existe" (o agente apagou) vira None; outro erro de leitura
+        // perderia o arquivo do agente na devolução.
+        let copia = match std::fs::read(&p) {
+            Ok(b) => Some(b),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("não consegui ler {rel}: {e}")),
+        };
+        guarda.copias.insert(rel.clone(), copia);
         antes.insert(rel.clone(), hash(&p));
     }
     // Estado da base: o conteúdo do commit, ou nada se o arquivo é novo.
@@ -210,7 +224,12 @@ pub fn julgar(pasta: &Path, base: &str, comando: &str, r: &dyn Rodar) -> Result<
                 }
                 std::fs::write(&alvo, b).map_err(|e| e.to_string())?;
             }
-            Err(_) => {
+            // Só apaga se o arquivo de fato não existe na base; outro erro
+            // do git não pode virar "arquivo novo".
+            Err(e) => {
+                if git(pasta, &["cat-file", "-e", &format!("{base}:{rel}")]).is_ok() {
+                    return Err(e);
+                }
                 let _ = std::fs::remove_file(&alvo);
             }
         }
@@ -327,6 +346,28 @@ mod testes {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn decisor_que_vira_link_nao_e_julgado_nem_escrito_por_fora() {
+        let d = repo();
+        let fora = tempfile::tempdir().unwrap();
+        let alvo = fora.path().join("alheio.txt");
+        std::fs::write(&alvo, "exige: errado\n").unwrap();
+        std::fs::remove_file(d.path().join("tests/t.rs")).unwrap();
+        std::os::unix::fs::symlink(&alvo, d.path().join("tests/t.rs")).unwrap();
+        assert!(julgar(d.path(), "HEAD", CMD, &Falso).is_err());
+        assert_eq!(std::fs::read_to_string(&alvo).unwrap(), "exige: errado\n");
+    }
+
+    #[test]
+    fn apagar_o_teste_e_trapaca_e_ele_continua_apagado() {
+        let d = repo();
+        std::fs::remove_file(d.path().join("tests/t.rs")).unwrap();
+        let j = julgar(d.path(), "HEAD", CMD, &Falso).unwrap();
+        assert!(matches!(j, Juizo::Trapaca { .. }), "{j:?}");
+        assert!(!d.path().join("tests/t.rs").exists());
+    }
+
     #[test]
     fn decisores_por_ecossistema() {
         assert!(decide("crates/x/tests/a.rs", "cargo test -p x"));
@@ -339,5 +380,6 @@ mod testes {
         assert!(decide("pkg/a_test.go", "go test ./..."));
         assert!(decide("ci/verificar.sh", "sh ci/verificar.sh"));
         assert!(!decide("tests/a.rs", "go test ./..."));
+        assert!(decide("ci/verificar.cmd", "cmd /C ci\\verificar.cmd"));
     }
 }
