@@ -83,6 +83,15 @@ pub enum Pedido {
         /// Quem recusar.
         id: String,
     },
+    /// F49.5: o dono pede para gravar; todos os outros na chamada precisam aceitar.
+    PedirGravacao,
+    /// Resposta ao pedido de gravação.
+    ResponderGravacao {
+        /// Aceita ser gravado?
+        aceito: bool,
+    },
+    /// O dono desiste da gravação (ou a encerra).
+    PararGravacao,
 }
 
 /// Participante como os outros o veem.
@@ -106,6 +115,8 @@ pub enum Aviso {
     Aprovado {
         /// Seu id na sala.
         voce: String,
+        /// Seu papel (o dono vê os botões de aprovar e de gravar).
+        papel: Papel,
         /// Os outros aprovados.
         participantes: Vec<Resumo>,
     },
@@ -151,10 +162,58 @@ pub enum Aviso {
         /// Linha do candidato.
         candidato: String,
     },
+    /// Alguém pediu para gravar; responda com `responder_gravacao`.
+    PedidoDeGravacao {
+        /// Nome de quem pediu.
+        por: String,
+    },
+    /// (Para quem pediu) ainda falta o aceite destas pessoas.
+    GravacaoAguardando {
+        /// Nomes de quem ainda não respondeu.
+        faltam: Vec<String>,
+    },
+    /// Todos na chamada aceitaram: pode gravar.
+    GravacaoLiberada,
+    /// Alguém não aceitou: não grava.
+    GravacaoNegada {
+        /// Quem não aceitou.
+        motivo: String,
+    },
+    /// A gravação liberada voltou a esperar um aceite (alguém entrou na chamada).
+    GravacaoPausada {
+        /// Quem falta.
+        motivo: String,
+    },
+    /// O dono parou a gravação.
+    GravacaoParada,
 }
 
 /// Avisos a entregar: (id do destinatário, aviso).
 pub type Envios = Vec<(String, Aviso)>;
+
+/// Resposta a um pedido de gravação, guardada enquanto a sala existe (prova para a LGPD).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Consentimento {
+    /// Id de quem respondeu.
+    pub id: String,
+    /// Nome de quem respondeu.
+    pub nome: String,
+    /// Aceitou?
+    pub aceito: bool,
+    /// Quando.
+    pub em: DateTime<Utc>,
+}
+
+/// Situação da gravação na sala.
+#[derive(Debug, Clone, PartialEq)]
+enum Gravacao {
+    /// Ninguém pediu, o dono parou, ou alguém recusou (`negada_por`).
+    Parada { negada_por: Option<String> },
+    /// Pedida por `por`; falta a resposta de `pendentes` (ids).
+    Pedida { por: String, pendentes: Vec<String> },
+    /// Todos na chamada aceitaram.
+    Liberada { por: String },
+}
 
 /// Por que um pedido à sala foi recusado.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -200,6 +259,8 @@ pub struct Sala {
     convites: Convites,
     hash_convite_dono: String,
     participantes: Vec<Participante>,
+    gravacao: Gravacao,
+    consentimentos: Vec<Consentimento>,
 }
 
 impl Sala {
@@ -237,6 +298,139 @@ impl Sala {
             }
         }
         Ok(())
+    }
+
+    fn nome(&self, id: &str) -> String {
+        self.participante(id)
+            .map(|p| p.nome.clone())
+            .unwrap_or_default()
+    }
+
+    fn nomes(&self, ids: &[String]) -> Vec<String> {
+        ids.iter().map(|id| self.nome(id)).collect()
+    }
+
+    fn consentir(&mut self, id: &str, aceito: bool) {
+        self.consentimentos.push(Consentimento {
+            id: id.to_string(),
+            nome: self.nome(id),
+            aceito,
+            em: Utc::now(),
+        });
+    }
+
+    /// `aviso` para todos os aprovados.
+    fn a_todos(&self, aviso: &Aviso) -> Envios {
+        self.aos_aprovados("", aviso)
+    }
+
+    /// Depois que `pendentes` mudou: libera se ninguém falta, senão conta a quem pediu.
+    fn conferir_gravacao(&mut self) -> Envios {
+        let Gravacao::Pedida { por, pendentes } = &self.gravacao else {
+            return Envios::new();
+        };
+        if pendentes.is_empty() {
+            self.gravacao = Gravacao::Liberada { por: por.clone() };
+            return self.a_todos(&Aviso::GravacaoLiberada);
+        }
+        let faltam = self.nomes(pendentes);
+        vec![(por.clone(), Aviso::GravacaoAguardando { faltam })]
+    }
+
+    /// Alguém acabou de ser aprovado: com gravação pedida ou liberada, ele precisa aceitar.
+    fn novo_na_gravacao(&mut self, id: &str) -> Envios {
+        let (por, mut pendentes, estava_liberada) = match &self.gravacao {
+            Gravacao::Parada { .. } => return Envios::new(),
+            Gravacao::Pedida { por, pendentes } => (por.clone(), pendentes.clone(), false),
+            Gravacao::Liberada { por } => (por.clone(), Vec::new(), true),
+        };
+        pendentes.push(id.to_string());
+        let mut envios = Envios::new();
+        if estava_liberada {
+            let motivo = format!("{} entrou e ainda não aceitou", self.nome(id));
+            envios.extend(self.a_todos(&Aviso::GravacaoPausada { motivo }));
+        }
+        let pedido = Aviso::PedidoDeGravacao {
+            por: self.nome(&por),
+        };
+        envios.push((id.to_string(), pedido));
+        self.gravacao = Gravacao::Pedida { por, pendentes };
+        envios.extend(self.conferir_gravacao());
+        envios
+    }
+
+    fn pedir_gravacao(&mut self, quem: &str) -> Result<Envios, ErroSala> {
+        self.exigir_dono(quem)?;
+        if !matches!(self.gravacao, Gravacao::Parada { .. }) {
+            return Err(ErroSala::Invalido("a gravação já foi pedida".into()));
+        }
+        self.consentir(quem, true);
+        let pendentes: Vec<String> = self
+            .participantes
+            .iter()
+            .filter(|p| p.aprovado && p.id != quem)
+            .map(|p| p.id.clone())
+            .collect();
+        let pedido = Aviso::PedidoDeGravacao {
+            por: self.nome(quem),
+        };
+        let mut envios: Envios = pendentes
+            .iter()
+            .map(|id| (id.clone(), pedido.clone()))
+            .collect();
+        self.gravacao = Gravacao::Pedida {
+            por: quem.to_string(),
+            pendentes,
+        };
+        envios.extend(self.conferir_gravacao());
+        Ok(envios)
+    }
+
+    fn responder_gravacao(&mut self, quem: &str, aceito: bool) -> Result<Envios, ErroSala> {
+        let Gravacao::Pedida { pendentes, .. } = &mut self.gravacao else {
+            return Err(ErroSala::Invalido("não há pedido de gravação".into()));
+        };
+        let Some(pos) = pendentes.iter().position(|p| p == quem) else {
+            return Err(ErroSala::Invalido(
+                "o pedido de gravação não espera você".into(),
+            ));
+        };
+        pendentes.remove(pos);
+        self.consentir(quem, aceito);
+        if aceito {
+            return Ok(self.conferir_gravacao());
+        }
+        let nome = self.nome(quem);
+        let motivo = format!("{nome} não aceitou a gravação");
+        self.gravacao = Gravacao::Parada {
+            negada_por: Some(nome),
+        };
+        Ok(self.a_todos(&Aviso::GravacaoNegada { motivo }))
+    }
+
+    fn parar_gravacao(&mut self, quem: &str) -> Result<Envios, ErroSala> {
+        self.exigir_dono(quem)?;
+        if matches!(self.gravacao, Gravacao::Parada { .. }) {
+            return Ok(Envios::new());
+        }
+        self.gravacao = Gravacao::Parada { negada_por: None };
+        Ok(self.a_todos(&Aviso::GravacaoParada))
+    }
+
+    /// `quem` saiu: não precisa mais do aceite dele.
+    /// Se quem saiu foi quem pediu, a gravação para: ninguém mais poderia encerrá-la.
+    fn saiu_da_gravacao(&mut self, quem: &str) -> Envios {
+        match &mut self.gravacao {
+            Gravacao::Pedida { por, .. } | Gravacao::Liberada { por } if por == quem => {
+                self.gravacao = Gravacao::Parada { negada_por: None };
+                self.a_todos(&Aviso::GravacaoParada)
+            }
+            Gravacao::Pedida { pendentes, .. } => {
+                pendentes.retain(|p| p != quem);
+                self.conferir_gravacao()
+            }
+            _ => Envios::new(),
+        }
     }
 
     /// `aviso` para cada aprovado, menos `exceto`.
@@ -293,6 +487,8 @@ impl Salas {
             convites,
             hash_convite_dono: hash_token(&token),
             participantes: Vec::new(),
+            gravacao: Gravacao::Parada { negada_por: None },
+            consentimentos: Vec::new(),
         };
         self.salas.insert(id.clone(), sala);
         Ok((id, token))
@@ -347,6 +543,7 @@ impl Salas {
             ));
             let aprovado = Aviso::Aprovado {
                 voce: id.clone(),
+                papel: Papel::Dono,
                 participantes: sala.aprovados(),
             };
             envios.push((id.clone(), aprovado));
@@ -406,10 +603,12 @@ impl Salas {
                 let mut envios = sala.aos_aprovados(&id, &entrou);
                 let aprovado = Aviso::Aprovado {
                     voce: id.clone(),
+                    papel: sala.participantes[pos].papel,
                     participantes: sala.aprovados(),
                 };
-                envios.push((id, aprovado));
+                envios.push((id.clone(), aprovado));
                 sala.participantes[pos].aprovado = true;
+                envios.extend(sala.novo_na_gravacao(&id));
                 Ok(envios)
             }
             Pedido::Recusar { id } => {
@@ -436,6 +635,9 @@ impl Salas {
                 }
                 Ok(vec![(para, Aviso::Candidato { de, candidato })])
             }
+            Pedido::PedirGravacao => sala.pedir_gravacao(quem),
+            Pedido::ResponderGravacao { aceito } => sala.responder_gravacao(quem, aceito),
+            Pedido::PararGravacao => sala.parar_gravacao(quem),
         }
     }
 
@@ -459,6 +661,30 @@ impl Salas {
             .unwrap_or_default()
     }
 
+    /// Respostas aos pedidos de gravação da sala, em ordem (prova do consentimento).
+    pub fn consentimentos(&self, sala: &str) -> Vec<Consentimento> {
+        self.salas
+            .get(sala)
+            .map(|s| s.consentimentos.clone())
+            .unwrap_or_default()
+    }
+
+    /// F49.5: pode gravar? Só quando todos na chamada aceitaram; senão, o motivo.
+    pub fn pode_gravar(&self, sala: &str) -> Result<(), String> {
+        let sala = self.salas.get(sala).ok_or("sala inexistente")?;
+        match &sala.gravacao {
+            Gravacao::Liberada { .. } => Ok(()),
+            Gravacao::Pedida { pendentes, .. } => Err(format!(
+                "falta o aceite de: {}",
+                sala.nomes(pendentes).join(", ")
+            )),
+            Gravacao::Parada {
+                negada_por: Some(nome),
+            } => Err(format!("{nome} não aceitou a gravação")),
+            Gravacao::Parada { negada_por: None } => Err("ninguém pediu para gravar".into()),
+        }
+    }
+
     /// A sala existe e é do tenant.
     pub fn existe(&self, sala: &str, tenant: &str) -> bool {
         self.salas.get(sala).is_some_and(|s| s.tenant == tenant)
@@ -476,12 +702,14 @@ fn retirar(sala: &mut Sala, quem: &str) -> Result<Envios, ErroSala> {
     if !saiu.aprovado {
         return Ok(Envios::new());
     }
-    Ok(sala.aos_aprovados(
+    let mut envios = sala.aos_aprovados(
         quem,
         &Aviso::Saiu {
             id: quem.to_string(),
         },
-    ))
+    );
+    envios.extend(sala.saiu_da_gravacao(quem));
+    Ok(envios)
 }
 
 #[cfg(test)]
@@ -523,6 +751,7 @@ mod tests {
         let (dono, envios) = salas.entrar(&sala, &link_dono, "Dono", "o1", t0()).unwrap();
         let vazio = Aviso::Aprovado {
             voce: dono.clone(),
+            papel: Papel::Dono,
             participantes: vec![],
         };
         assert_eq!(envios, vec![(dono.clone(), vazio)]);
@@ -555,6 +784,7 @@ mod tests {
         };
         let aprovado = Aviso::Aprovado {
             voce: conv.clone(),
+            papel: Papel::Convidado,
             participantes: vec![Resumo {
                 id: dono.clone(),
                 nome: "Dono".into(),
@@ -674,5 +904,177 @@ mod tests {
         assert_eq!(p, Pedido::Aprovar { id: "x".into() });
         let espera = serde_json::to_string(&Aviso::Espera).unwrap();
         assert_eq!(espera, r#"{"tipo":"espera"}"#);
+    }
+
+    /// Dono, convidado aprovado e um 2º convidado na espera: (salas, sala, dono, c1, c2).
+    fn tres() -> (Salas, String, String, String, String) {
+        let (mut salas, sala, dono, c1) = dono_e_convidado();
+        salas
+            .decidir(&sala, &dono, Pedido::Aprovar { id: c1.clone() })
+            .unwrap();
+        let convite = salas
+            .convidar(&sala, "t1", "dono", 1, Duration::hours(1), t0())
+            .unwrap();
+        let (c2, _) = salas.entrar(&sala, &convite, "Bia", "o3", t0()).unwrap();
+        (salas, sala, dono, c1, c2)
+    }
+
+    fn para(envios: &Envios, id: &str) -> Vec<Aviso> {
+        envios
+            .iter()
+            .filter(|(d, _)| d == id)
+            .map(|(_, a)| a.clone())
+            .collect()
+    }
+
+    #[test]
+    fn todos_aceitam_e_a_gravacao_e_liberada() {
+        let (mut salas, sala, dono, c1, c2) = tres();
+        assert_eq!(
+            salas.pode_gravar(&sala),
+            Err("ninguém pediu para gravar".into())
+        );
+        let envios = salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
+        assert_eq!(
+            para(&envios, &c1),
+            vec![Aviso::PedidoDeGravacao { por: "Dono".into() }]
+        );
+        assert!(para(&envios, &c2).is_empty(), "quem espera não participa");
+        assert_eq!(
+            para(&envios, &dono),
+            vec![Aviso::GravacaoAguardando {
+                faltam: vec!["Cliente".into()]
+            }]
+        );
+        assert_eq!(
+            salas.pode_gravar(&sala),
+            Err("falta o aceite de: Cliente".into())
+        );
+
+        let envios = salas
+            .decidir(&sala, &c1, Pedido::ResponderGravacao { aceito: true })
+            .unwrap();
+        assert_eq!(para(&envios, &dono), vec![Aviso::GravacaoLiberada]);
+        assert_eq!(para(&envios, &c1), vec![Aviso::GravacaoLiberada]);
+        assert_eq!(salas.pode_gravar(&sala), Ok(()));
+        let registro = salas.consentimentos(&sala);
+        let quem: Vec<_> = registro
+            .iter()
+            .map(|c| (c.nome.as_str(), c.aceito))
+            .collect();
+        assert_eq!(quem, vec![("Dono", true), ("Cliente", true)]);
+
+        // Responder de novo não vale.
+        assert!(salas
+            .decidir(&sala, &c1, Pedido::ResponderGravacao { aceito: false })
+            .is_err());
+        let envios = salas.decidir(&sala, &dono, Pedido::PararGravacao).unwrap();
+        assert_eq!(para(&envios, &c1), vec![Aviso::GravacaoParada]);
+        assert_eq!(
+            salas.pode_gravar(&sala),
+            Err("ninguém pediu para gravar".into())
+        );
+    }
+
+    #[test]
+    fn quem_pediu_sai_e_a_gravacao_para() {
+        let (mut salas, sala, dono, c1, _) = tres();
+        salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
+        salas
+            .decidir(&sala, &c1, Pedido::ResponderGravacao { aceito: true })
+            .unwrap();
+        assert_eq!(salas.pode_gravar(&sala), Ok(()));
+        let envios = salas.sair(&sala, &dono);
+        assert!(para(&envios, &c1).contains(&Aviso::GravacaoParada));
+        assert_eq!(
+            salas.pode_gravar(&sala),
+            Err("ninguém pediu para gravar".into())
+        );
+    }
+
+    #[test]
+    fn uma_recusa_impede_e_diz_quem() {
+        let (mut salas, sala, dono, c1, _) = tres();
+        salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
+        let envios = salas
+            .decidir(&sala, &c1, Pedido::ResponderGravacao { aceito: false })
+            .unwrap();
+        let negada = Aviso::GravacaoNegada {
+            motivo: "Cliente não aceitou a gravação".into(),
+        };
+        assert_eq!(para(&envios, &dono), vec![negada.clone()]);
+        assert_eq!(para(&envios, &c1), vec![negada]);
+        assert_eq!(
+            salas.pode_gravar(&sala),
+            Err("Cliente não aceitou a gravação".into())
+        );
+        assert!(!salas.consentimentos(&sala)[1].aceito);
+        // O dono pode pedir de novo.
+        assert!(salas.decidir(&sala, &dono, Pedido::PedirGravacao).is_ok());
+    }
+
+    #[test]
+    fn so_o_dono_pede_e_nao_pede_duas_vezes() {
+        let (mut salas, sala, dono, c1, c2) = tres();
+        assert_eq!(
+            salas.decidir(&sala, &c1, Pedido::PedirGravacao),
+            Err(ErroSala::NaoEDono)
+        );
+        assert_eq!(
+            salas.decidir(&sala, &c1, Pedido::PararGravacao),
+            Err(ErroSala::NaoEDono)
+        );
+        salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
+        assert!(salas.decidir(&sala, &dono, Pedido::PedirGravacao).is_err());
+        // Quem está na espera não responde.
+        assert!(salas
+            .decidir(&sala, &c2, Pedido::ResponderGravacao { aceito: true })
+            .is_err());
+    }
+
+    #[test]
+    fn quem_entra_depois_pausa_ate_aceitar() {
+        let (mut salas, sala, dono, c1, c2) = tres();
+        salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
+        salas
+            .decidir(&sala, &c1, Pedido::ResponderGravacao { aceito: true })
+            .unwrap();
+        assert_eq!(salas.pode_gravar(&sala), Ok(()));
+
+        let envios = salas
+            .decidir(&sala, &dono, Pedido::Aprovar { id: c2.clone() })
+            .unwrap();
+        let pausada = Aviso::GravacaoPausada {
+            motivo: "Bia entrou e ainda não aceitou".into(),
+        };
+        assert!(para(&envios, &c1).contains(&pausada));
+        assert!(para(&envios, &c2).contains(&Aviso::PedidoDeGravacao { por: "Dono".into() }));
+        assert_eq!(
+            salas.pode_gravar(&sala),
+            Err("falta o aceite de: Bia".into())
+        );
+
+        let envios = salas
+            .decidir(&sala, &c2, Pedido::ResponderGravacao { aceito: true })
+            .unwrap();
+        assert_eq!(para(&envios, &c1), vec![Aviso::GravacaoLiberada]);
+        assert_eq!(salas.pode_gravar(&sala), Ok(()));
+    }
+
+    #[test]
+    fn pendente_que_sai_libera() {
+        let (mut salas, sala, dono, c1, _) = tres();
+        salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
+        let envios = salas.sair(&sala, &c1);
+        assert!(para(&envios, &dono).contains(&Aviso::GravacaoLiberada));
+        assert_eq!(salas.pode_gravar(&sala), Ok(()));
+    }
+
+    #[test]
+    fn sozinho_na_chamada_libera_na_hora() {
+        let (mut salas, sala, dono, _c1) = dono_e_convidado();
+        let envios = salas.decidir(&sala, &dono, Pedido::PedirGravacao).unwrap();
+        assert_eq!(para(&envios, &dono), vec![Aviso::GravacaoLiberada]);
+        assert_eq!(salas.pode_gravar(&sala), Ok(()));
     }
 }

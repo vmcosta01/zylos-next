@@ -61,6 +61,9 @@ pub enum Aviso {
     Aprovado {
         /// Meu id.
         voce: String,
+        /// `"dono"` ou `"convidado"`.
+        #[serde(default)]
+        papel: String,
         /// Quem já está na chamada.
         participantes: Vec<Pessoa>,
     },
@@ -106,11 +109,92 @@ pub enum Aviso {
         /// `RTCIceCandidate.toJSON()` em texto.
         candidato: String,
     },
+    /// F49.5: alguém pediu para gravar; preciso aceitar ou recusar.
+    PedidoDeGravacao {
+        /// Nome de quem pediu.
+        por: String,
+    },
+    /// (Para quem pediu) falta o aceite destas pessoas.
+    GravacaoAguardando {
+        /// Nomes.
+        faltam: Vec<String>,
+    },
+    /// Todos aceitaram.
+    GravacaoLiberada,
+    /// Alguém recusou.
+    GravacaoNegada {
+        /// Quem recusou.
+        motivo: String,
+    },
+    /// Alguém entrou e ainda não aceitou.
+    GravacaoPausada {
+        /// Quem falta.
+        motivo: String,
+    },
+    /// O dono parou.
+    GravacaoParada,
     /// Pedido recusado pelo servidor.
     Erro {
         /// Motivo.
         mensagem: String,
     },
+}
+
+/// Situação da gravação, como a tela mostra.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub enum Gravacao {
+    /// Ninguém pediu.
+    #[default]
+    Nenhuma,
+    /// Esperando o aceite destas pessoas.
+    Aguardando(Vec<String>),
+    /// Todos aceitaram.
+    Liberada,
+    /// Alguém recusou (motivo).
+    Negada(String),
+    /// Alguém entrou e ainda não aceitou (motivo).
+    Pausada(String),
+    /// O dono parou.
+    Parada,
+}
+
+impl Gravacao {
+    /// Situação depois de `aviso` (`None`: o aviso não é sobre gravação).
+    pub fn depois(aviso: &Aviso) -> Option<Gravacao> {
+        Some(match aviso {
+            Aviso::GravacaoAguardando { faltam } => Gravacao::Aguardando(faltam.clone()),
+            Aviso::GravacaoLiberada => Gravacao::Liberada,
+            Aviso::GravacaoNegada { motivo } => Gravacao::Negada(motivo.clone()),
+            Aviso::GravacaoPausada { motivo } => Gravacao::Pausada(motivo.clone()),
+            Aviso::GravacaoParada => Gravacao::Parada,
+            _ => return None,
+        })
+    }
+
+    /// Frase para a faixa da chamada.
+    pub fn texto(&self) -> String {
+        match self {
+            Gravacao::Nenhuma => String::new(),
+            Gravacao::Aguardando(faltam) => {
+                format!(
+                    "Pedido de gravação: falta o aceite de {}.",
+                    faltam.join(", ")
+                )
+            }
+            Gravacao::Liberada => "Todos aceitaram a gravação.".into(),
+            Gravacao::Negada(motivo) => format!("Sem gravação: {motivo}."),
+            Gravacao::Pausada(motivo) => format!("Gravação suspensa: {motivo}."),
+            Gravacao::Parada => "A gravação foi encerrada.".into(),
+        }
+    }
+
+    /// Há um pedido em andamento (o dono vê "Parar" em vez de "Pedir").
+    pub fn em_andamento(&self) -> bool {
+        matches!(
+            self,
+            Gravacao::Aguardando(_) | Gravacao::Liberada | Gravacao::Pausada(_)
+        )
+    }
 }
 
 /// Em que ponto a pessoa está.
@@ -157,7 +241,7 @@ mod navegador {
         RtcSdpType, RtcSessionDescriptionInit, RtcTrackEvent, WebSocket,
     };
 
-    use super::{Aviso, Fase};
+    use super::{Aviso, Fase, Gravacao};
 
     thread_local! {
         static SOCKET: RefCell<Option<WebSocket>> = const { RefCell::new(None) };
@@ -200,6 +284,12 @@ mod navegador {
         fase: RwSignal<Fase>,
         na_espera: RwSignal<Vec<(String, String)>>,
         pessoas: RwSignal<Vec<(String, String)>>,
+        sou_dono: RwSignal<bool>,
+        gravacao: RwSignal<Gravacao>,
+        /// Quem pediu para gravar, enquanto eu não respondi.
+        pedido_gravacao: RwSignal<Option<String>>,
+        /// Erro durante a chamada (não tira a pessoa da chamada).
+        alerta: RwSignal<Option<String>>,
     }
 
     fn enviar(valor: serde_json::Value) {
@@ -299,6 +389,14 @@ mod navegador {
     }
 
     fn tratar(tela: Tela, aviso: Aviso) {
+        if let Some(g) = Gravacao::depois(&aviso) {
+            if !g.em_andamento() {
+                tela.pedido_gravacao.set(None);
+            }
+            tela.gravacao.set(g);
+            tela.alerta.set(None);
+            return;
+        }
         match aviso {
             Aviso::Espera => tela.fase.set(Fase::Espera),
             Aviso::Ice {
@@ -310,9 +408,24 @@ mod navegador {
                 ICE.with(|i| *i.borrow_mut() = Some(cfg.to_string()));
             }
             Aviso::Recusado => tela.fase.set(Fase::Recusado),
+            Aviso::Erro { mensagem } if tela.fase.get_untracked() == Fase::NaChamada => {
+                tela.alerta.set(Some(mensagem));
+            }
             Aviso::Erro { mensagem } => tela.fase.set(Fase::Erro(mensagem)),
+            Aviso::PedidoDeGravacao { por } => tela.pedido_gravacao.set(Some(por)),
+            // Tratados acima, por `Gravacao::depois`.
+            Aviso::GravacaoAguardando { .. }
+            | Aviso::GravacaoLiberada
+            | Aviso::GravacaoNegada { .. }
+            | Aviso::GravacaoPausada { .. }
+            | Aviso::GravacaoParada => {}
             Aviso::NaEspera { id, nome } => tela.na_espera.update(|v| v.push((id, nome))),
-            Aviso::Aprovado { participantes, .. } => {
+            Aviso::Aprovado {
+                participantes,
+                papel,
+                ..
+            } => {
+                tela.sou_dono.set(papel == "dono");
                 tela.pessoas.set(
                     participantes
                         .iter()
@@ -411,6 +524,10 @@ mod navegador {
             fase: RwSignal::new(Fase::Inicio),
             na_espera: RwSignal::new(Vec::new()),
             pessoas: RwSignal::new(Vec::new()),
+            sou_dono: RwSignal::new(false),
+            gravacao: RwSignal::new(Gravacao::Nenhuma),
+            pedido_gravacao: RwSignal::new(None),
+            alerta: RwSignal::new(None),
         };
         let nome = RwSignal::new(String::new());
         let janela = web_sys::window().expect("janela do navegador");
@@ -454,6 +571,20 @@ mod navegador {
                 }
             });
         };
+        let responder_gravacao = move |aceito: bool| {
+            enviar(json!({ "tipo": "responder_gravacao", "aceito": aceito }));
+            tela.pedido_gravacao.set(None);
+            tela.alerta.set(None);
+        };
+        let gravacao = move |_| {
+            tela.alerta.set(None);
+            let tipo = if tela.gravacao.get_untracked().em_andamento() {
+                "parar_gravacao"
+            } else {
+                "pedir_gravacao"
+            };
+            enviar(json!({ "tipo": tipo }));
+        };
         let decidir = move |tipo: &'static str, id: String| {
             enviar(json!({ "tipo": tipo, "id": id }));
             tela.na_espera.update(|v| v.retain(|(p, _)| *p != id));
@@ -473,6 +604,20 @@ mod navegador {
                     Fase::Erro(m) => m,
                     Fase::Inicio | Fase::NaChamada => String::new(),
                 }}</p>
+                <Show when=move || tela.fase.get() == Fase::NaChamada>
+                    <p class="sala-gravacao" role="status">{move || tela.gravacao.get().texto()}</p>
+                    <Show when=move || tela.sou_dono.get()>
+                        <button on:click=gravacao>{move || if tela.gravacao.get().em_andamento() { "Parar gravação" } else { "Pedir para gravar" }}</button>
+                    </Show>
+                    {move || tela.pedido_gravacao.get().map(|por| view! {
+                        <div class="sala-consentimento" role="alertdialog">
+                            <p>{format!("{por} quer gravar a reunião. A gravação só acontece se todos aceitarem.")}</p>
+                            <button on:click=move |_| responder_gravacao(true)>"Aceito ser gravado"</button>
+                            <button on:click=move |_| responder_gravacao(false)>"Não aceito"</button>
+                        </div>
+                    })}
+                    {move || tela.alerta.get().map(|m| view! { <p class="sala-alerta" role="alert">{m}</p> })}
+                </Show>
                 <ul class="sala-espera">
                     <For each=move || tela.na_espera.get() key=|(id, _)| id.clone() let:pessoa>
                         <li>
@@ -541,6 +686,7 @@ mod tests {
             a,
             Aviso::Aprovado {
                 voce: "v".into(),
+                papel: String::new(),
                 participantes: vec![dono]
             }
         );
@@ -568,5 +714,31 @@ mod tests {
         };
         assert_eq!(politica, "relay");
         assert_eq!(servidores[0]["urls"][0], "stun:203.0.113.10:3478");
+    }
+
+    #[test]
+    fn situacao_da_gravacao_segue_os_avisos() {
+        let ler = |json: &str| serde_json::from_str::<Aviso>(json).unwrap();
+        let g = Gravacao::depois(&ler(
+            r#"{"tipo":"gravacao_aguardando","faltam":["Ana","Bia"]}"#,
+        ))
+        .unwrap();
+        assert_eq!(g.texto(), "Pedido de gravação: falta o aceite de Ana, Bia.");
+        assert!(g.em_andamento());
+        let g = Gravacao::depois(&ler(
+            r#"{"tipo":"gravacao_negada","motivo":"Bia não aceitou a gravação"}"#,
+        ))
+        .unwrap();
+        assert_eq!(g.texto(), "Sem gravação: Bia não aceitou a gravação.");
+        assert!(!g.em_andamento());
+        assert_eq!(
+            Gravacao::depois(&ler(r#"{"tipo":"gravacao_liberada"}"#)),
+            Some(Gravacao::Liberada)
+        );
+        assert_eq!(Gravacao::depois(&ler(r#"{"tipo":"espera"}"#)), None);
+        let pedido = ler(r#"{"tipo":"pedido_de_gravacao","por":"Dono"}"#);
+        assert_eq!(pedido, Aviso::PedidoDeGravacao { por: "Dono".into() });
+        let aprovado = ler(r#"{"tipo":"aprovado","voce":"v","papel":"dono","participantes":[]}"#);
+        assert!(matches!(aprovado, Aviso::Aprovado { papel, .. } if papel == "dono"));
     }
 }
