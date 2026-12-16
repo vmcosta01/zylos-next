@@ -22,6 +22,7 @@
 pub mod acp;
 pub mod claude;
 pub mod codex;
+pub mod fotografia;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -779,6 +780,13 @@ impl Ferramenta for DelegarCodigo {
             modelo: opcao(&a, "modelo")?,
             retomar: opcao(&a, "retomar")?,
         };
+        // 63.1: fotografia antes e depois para provar se o agente mexeu ou não na pasta.
+        let pasta_foto = pedido.pasta.clone();
+        let antes = tokio::task::spawn_blocking(move || {
+            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
+        })
+        .await
+        .unwrap_or_default();
         let (tx, mut rx) = mpsc::unbounded_channel();
         // Os passos chegam ao rastro pelo log enquanto rodam; o resultado leva todos.
         // Também viram progresso ao vivo no chat (a cópia do canal some quando o agente
@@ -799,11 +807,27 @@ impl Ferramenta for DelegarCodigo {
         });
         let r = agente.executar(&pedido, tx, ctx.cancelar.clone()).await;
         let _ = registro.await;
+        let pasta_foto = pedido.pasta.clone();
+        let depois = tokio::task::spawn_blocking(move || {
+            fotografia::Fotografia::tirar(&pasta_foto, fotografia::MAX_NOS)
+        })
+        .await
+        .unwrap_or_default();
+        // Só com a prova de que nada foi tocado a tarefa pode ir a outro provedor.
+        let nada_tocado = antes.nada_tocado(&depois);
         let res = match r {
             Ok(r) => r,
             Err(e) if e == "cancelada" => return Err(ErroFerramenta::Cancelada),
-            Err(e) => return Err(ErroFerramenta::falhou(e)),
+            Err(e) => {
+                let prova = if nada_tocado {
+                    "nada foi tocado na pasta"
+                } else {
+                    "a pasta pode ter sido mexida; confira antes de mandar a outro agente"
+                };
+                return Err(ErroFerramenta::falhou(format!("{e} ({prova})")));
+            }
         };
+        let mexidos = antes.diferencas(&depois);
 
         let mut dados = json!({
             "agente": agente.nome(),
@@ -815,7 +839,11 @@ impl Ferramenta for DelegarCodigo {
             "passos": res.passos,
             "passos_cortados": res.passos_cortados,
             "permissoes": permissoes,
+            "nada_tocado": nada_tocado,
         });
+        if !permissoes.edita() && !mexidos.is_empty() {
+            dados["mexeu_em_so_leitura"] = json!(mexidos.iter().take(50).collect::<Vec<_>>());
+        }
         let mut texto = String::new();
         if let Some(e) = &res.erro {
             texto.push_str(&format!("{} não concluiu: {e}\n\n", agente.titulo()));
@@ -825,6 +853,12 @@ impl Ferramenta for DelegarCodigo {
         } else {
             res.resposta.trim()
         });
+        if !permissoes.edita() && !mexidos.is_empty() {
+            texto.push_str(&format!(
+                "\n\nAtenção: em só leitura, {} arquivo(s) mudaram na pasta (63.1).",
+                mexidos.len()
+            ));
+        }
         if let Some(s) = &res.sessao {
             texto.push_str(&format!(
                 "\n\nSessão: {s} (use em `retomar` para continuar)."
@@ -852,6 +886,14 @@ impl Ferramenta for DelegarCodigo {
             let arquivos: Vec<String> = nomes.lines().map(str::to_string).collect();
             if diff.trim().is_empty() {
                 let _ = std::fs::remove_dir_all(&dir);
+                // 63.1: terminou "com sucesso" sem mudar nada numa tarefa que podia editar.
+                if res.erro.is_none() {
+                    return Err(ErroFerramenta::falhou(format!(
+                        "{} disse que terminou, mas não mudou nenhum arquivo: entrega recusada \
+                         (63.1). Se a tarefa não pedia mudança, use permissoes = so_leitura.",
+                        agente.titulo()
+                    )));
+                }
                 texto.push_str("\n\nNenhum arquivo mudou.");
             } else {
                 std::fs::write(dir.join("mudancas.patch"), &diff)
