@@ -347,12 +347,57 @@ impl SalasApi {
             if matches!(aviso, Aviso::Aprovado { .. }) && self.sfu().is_some() {
                 let _ = tx.send(texto(&json!({ "tipo": "modo", "sfu": true })));
             }
+            if matches!(
+                aviso,
+                Aviso::Aprovado {
+                    papel: Papel::Dono,
+                    ..
+                }
+            ) {
+                let _ = tx.send(texto(&precos_json(precos())));
+            }
             let _ = tx.send(texto(&aviso));
             if aviso == Aviso::Recusado {
                 let _ = tx.send(Message::Close(None));
             }
         }
     }
+}
+
+/// F49.12: preços da estimativa de custo, de `ZYLOS_SALA_PRECO_BANDA_GB`,
+/// `_TRANSCRICAO_MIN`, `_GPU_HORA`, `_ARMAZENAMENTO_GB_MES` e `_ATA` (dólares). Valor
+/// ausente, negativo ou que não é número fica no padrão.
+pub fn precos_de(ler: impl Fn(&str) -> Option<String>) -> zylos_contrato::sala_custo::Precos {
+    let padrao = zylos_contrato::sala_custo::Precos::default();
+    let v = |nome: &str, p: f64| {
+        ler(&format!("ZYLOS_SALA_PRECO_{nome}"))
+            .and_then(|t| t.trim().replace(',', ".").parse::<f64>().ok())
+            .filter(|x| x.is_finite() && *x >= 0.0)
+            .unwrap_or(p)
+    };
+    zylos_contrato::sala_custo::Precos {
+        banda_gb: v("BANDA_GB", padrao.banda_gb),
+        transcricao_min: v("TRANSCRICAO_MIN", padrao.transcricao_min),
+        gpu_hora: v("GPU_HORA", padrao.gpu_hora),
+        armazenamento_gb_mes: v("ARMAZENAMENTO_GB_MES", padrao.armazenamento_gb_mes),
+        ata: v("ATA", padrao.ata),
+    }
+}
+
+fn precos() -> &'static zylos_contrato::sala_custo::Precos {
+    static P: std::sync::OnceLock<zylos_contrato::sala_custo::Precos> = std::sync::OnceLock::new();
+    P.get_or_init(|| precos_de(|n| std::env::var(n).ok()))
+}
+
+fn precos_json(p: &zylos_contrato::sala_custo::Precos) -> serde_json::Value {
+    json!({
+        "tipo": "precos",
+        "banda_gb": p.banda_gb,
+        "transcricao_min": p.transcricao_min,
+        "gpu_hora": p.gpu_hora,
+        "armazenamento_gb_mes": p.armazenamento_gb_mes,
+        "ata": p.ata,
+    })
 }
 
 fn resposta_erro(e: ErroSala) -> Response {
@@ -616,4 +661,24 @@ fn entrar(
     travar(&api.conexoes).insert((sala.to_string(), id.clone()), tx.clone());
     api.entregar(sala, envios, turn);
     Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn precos_vem_do_ambiente_e_valor_ruim_fica_no_padrao() {
+        let p = precos_de(|n| match n {
+            "ZYLOS_SALA_PRECO_BANDA_GB" => Some("0,12".into()),
+            "ZYLOS_SALA_PRECO_GPU_HORA" => Some("-3".into()),
+            "ZYLOS_SALA_PRECO_ATA" => Some("abc".into()),
+            _ => None,
+        });
+        let d = zylos_contrato::sala_custo::Precos::default();
+        assert_eq!(p.banda_gb, 0.12);
+        assert_eq!(p.gpu_hora, d.gpu_hora);
+        assert_eq!(p.ata, d.ata);
+        assert_eq!(precos_json(&p)["tipo"], "precos");
+    }
 }

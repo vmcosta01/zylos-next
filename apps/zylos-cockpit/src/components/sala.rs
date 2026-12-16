@@ -158,6 +158,19 @@ pub enum Aviso {
     },
     /// F49.8: a ata não saiu (o motivo vai ao dono como erro).
     AtaFalhou,
+    /// F49.12: preços configurados no gateway (só o dono recebe), para a estimativa.
+    Precos {
+        /// Dólares por GB de saída.
+        banda_gb: f64,
+        /// Dólares por minuto de transcrição.
+        transcricao_min: f64,
+        /// Dólares por hora de GPU própria.
+        gpu_hora: f64,
+        /// Dólares por GB por mês de gravação guardada.
+        armazenamento_gb_mes: f64,
+        /// Dólares por ata.
+        ata: f64,
+    },
     /// F49.9: lembrete da reunião marcada (para quem já está na sala).
     Lembrete {
         /// Texto pronto.
@@ -270,6 +283,42 @@ impl Gravacao {
     }
 }
 
+fn dolar(v: f64) -> String {
+    format!("US$ {v:.2}").replace('.', ",")
+}
+
+/// F49.12: as duas linhas da estimativa para o dono: como a sala está agora e como fica
+/// com gravação e agente ligados (para ver o custo antes de ligar).
+pub fn texto_custo(
+    p: &zylos_contrato::sala_custo::Precos,
+    s: zylos_contrato::sala_custo::Situacao,
+) -> (String, String) {
+    use zylos_contrato::sala_custo::{estimar, Situacao};
+    let agora = estimar(p, s);
+    let tudo = estimar(
+        p,
+        Situacao {
+            gravando: true,
+            agente: true,
+            ..s
+        },
+    );
+    let linha = |e: &zylos_contrato::sala_custo::Estimativa| {
+        format!(
+            "{} por hora (banda {}, transcrição {}, gravação guardada {} por mês, ata {})",
+            dolar(e.usd_total),
+            dolar(e.usd_banda),
+            dolar(e.usd_transcricao),
+            dolar(e.usd_gravacao_mes),
+            dolar(e.usd_ata)
+        )
+    };
+    (
+        format!("Custo estimado agora: {}.", linha(&agora)),
+        format!("Com gravação e agente ligados: {}.", linha(&tudo)),
+    )
+}
+
 /// Em que ponto a pessoa está.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Fase {
@@ -376,6 +425,8 @@ mod navegador {
         escuta: RwSignal<bool>,
         /// Últimas falas transcritas: (quem, texto).
         falas: RwSignal<Vec<(String, String)>>,
+        /// F49.12: preços do gateway (só o dono recebe).
+        precos: RwSignal<Option<zylos_contrato::sala_custo::Precos>>,
     }
 
     fn enviar(valor: serde_json::Value) {
@@ -556,6 +607,19 @@ mod navegador {
             Aviso::Escuta { ligada } => tela.escuta.set(ligada),
             Aviso::AtaEmAndamento => tela.gerando_ata.set(true),
             Aviso::AtaFalhou => tela.gerando_ata.set(false),
+            Aviso::Precos {
+                banda_gb,
+                transcricao_min,
+                gpu_hora,
+                armazenamento_gb_mes,
+                ata,
+            } => tela.precos.set(Some(zylos_contrato::sala_custo::Precos {
+                banda_gb,
+                transcricao_min,
+                gpu_hora,
+                armazenamento_gb_mes,
+                ata,
+            })),
             Aviso::Lembrete { texto } => tela.alerta.set(Some(texto)),
             Aviso::AgentesAcordados { bots } => tela.alerta.set(Some(format!(
                 "Agentes avisados com a pauta: {}.",
@@ -686,6 +750,7 @@ mod navegador {
             fase: RwSignal::new(Fase::Inicio),
             na_espera: RwSignal::new(Vec::new()),
             pessoas: RwSignal::new(Vec::new()),
+            precos: RwSignal::new(None),
             sou_dono: RwSignal::new(false),
             gravacao: RwSignal::new(Gravacao::Nenhuma),
             pedido_gravacao: RwSignal::new(None),
@@ -796,6 +861,22 @@ mod navegador {
                             enviar(json!({ "tipo": "gerar_ata" }));
                         }>"Gerar ata"</button>
                     </Show>
+                    {move || {
+                        let p = tela.precos.get()?;
+                        let s = zylos_contrato::sala_custo::Situacao {
+                            pessoas: tela.pessoas.with(|v| v.len() as u32) + 1,
+                            sfu: SFU.with(|s| s.get()),
+                            gravando: tela.gravacao.with(|g| g.em_andamento()),
+                            agente: tela.escuta.get(),
+                        };
+                        let (agora, tudo) = super::texto_custo(&p, s);
+                        Some(view! {
+                            <div class="sala-custo" role="note">
+                                <p>{agora}</p>
+                                <p>{tudo}</p>
+                            </div>
+                        })
+                    }}
                     <Show when=move || tela.gerando_ata.get()>
                         <p class="sala-ata-andamento" role="status">"Escrevendo a ata da reunião…"</p>
                     </Show>
@@ -921,6 +1002,42 @@ mod tests {
         };
         assert_eq!(politica, "relay");
         assert_eq!(servidores[0]["urls"][0], "stun:203.0.113.10:3478");
+    }
+
+    #[test]
+    fn estimativa_mostra_agora_e_com_tudo_ligado() {
+        let p: Aviso = serde_json::from_str(
+            r#"{"tipo":"precos","banda_gb":0.09,"transcricao_min":0.006,"gpu_hora":0,"armazenamento_gb_mes":0.023,"ata":0.01}"#,
+        )
+        .unwrap();
+        let Aviso::Precos {
+            banda_gb,
+            transcricao_min,
+            gpu_hora,
+            armazenamento_gb_mes,
+            ata,
+        } = p
+        else {
+            panic!("esperava preços");
+        };
+        let precos = zylos_contrato::sala_custo::Precos {
+            banda_gb,
+            transcricao_min,
+            gpu_hora,
+            armazenamento_gb_mes,
+            ata,
+        };
+        let (agora, tudo) = texto_custo(
+            &precos,
+            zylos_contrato::sala_custo::Situacao {
+                pessoas: 4,
+                sfu: true,
+                gravando: false,
+                agente: false,
+            },
+        );
+        assert_eq!(agora, "Custo estimado agora: US$ 0,60 por hora (banda US$ 0,60, transcrição US$ 0,00, gravação guardada US$ 0,00 por mês, ata US$ 0,00).");
+        assert!(tudo.contains("transcrição US$ 0,36"), "{tudo}");
     }
 
     #[test]
