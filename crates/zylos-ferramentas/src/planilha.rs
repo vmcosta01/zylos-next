@@ -1,5 +1,6 @@
 //! Ferramentas da planilha própria (F47.11): `planilha.criar`, `planilha.ler`,
-//! `planilha.escrever`, `planilha.formatar`, `planilha.exportar` e `planilha.desfazer`.
+//! `planilha.escrever`, `planilha.formatar`, `planilha.exportar`, `planilha.desfazer` e
+//! `planilha.grafico`.
 //!
 //! As planilhas ficam em `planilhas/<nome>.xlsx` no espaço de trabalho (o Excel e o Google
 //! Sheets abrem direto). Cada chamada que muda a planilha guarda antes a versão anterior, então
@@ -27,6 +28,7 @@ enum Tipo {
     Formatar,
     Exportar,
     Desfazer,
+    Grafico,
 }
 
 pub struct FerramentaPlanilha {
@@ -111,6 +113,21 @@ impl FerramentaPlanilha {
                 vec!["nome", "formato", "destino"],
                 Efeito::EscritaLocal,
             ),
+            Tipo::Grafico => (
+                "planilha.grafico",
+                "Desenha um gráfico (barras, linhas, pizza ou dispersao) de um intervalo e grava \
+                 como SVG no espaço de trabalho. Primeira coluna = rótulos (ou X na dispersão), \
+                 demais = séries; primeira linha sem números = nomes das séries.",
+                json!({
+                    "nome": nome_prop(),
+                    "intervalo": {"type": "string"},
+                    "tipo": {"type": "string", "enum": ["barras", "linhas", "pizza", "dispersao"]},
+                    "titulo": {"type": "string"},
+                    "destino": {"type": "string", "description": "Caminho relativo do .svg; padrão planilhas/<nome>-grafico.svg"}
+                }),
+                vec!["nome", "intervalo", "tipo"],
+                Efeito::EscritaLocal,
+            ),
             Tipo::Desfazer => (
                 "planilha.desfazer",
                 "Desfaz a última mudança inteira (uma chamada de escrever/formatar/criar) ou, com \
@@ -143,6 +160,7 @@ pub fn todas() -> Vec<Arc<dyn Ferramenta>> {
         Tipo::Formatar,
         Tipo::Exportar,
         Tipo::Desfazer,
+        Tipo::Grafico,
     ]
     .into_iter()
     .map(|t| Arc::new(FerramentaPlanilha::nova(t)) as Arc<dyn Ferramenta>)
@@ -306,6 +324,35 @@ fn executar(tipo: Tipo, a: &Value, ctx: &Contexto) -> Result<Saida, ErroFerramen
                 bytes.len()
             )))
         }
+        Tipo::Grafico => {
+            let p = abrir()?;
+            let tipo: zylos_planilha::TipoGrafico = texto("tipo").parse().map_err(invalido)?;
+            let titulo = Some(texto("titulo"))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| nome.clone());
+            let svg = p
+                .grafico_svg(&texto("intervalo"), tipo, &titulo)
+                .map_err(invalido)?;
+            let rel = Some(texto("destino"))
+                .filter(|d| !d.is_empty())
+                .unwrap_or_else(|| {
+                    let base = zylos_planilha::loja::nome_seguro(&nome)
+                        .unwrap_or_else(|_| "planilha".into());
+                    format!("{PASTA}/{base}-grafico.svg")
+                });
+            if !rel.to_lowercase().ends_with(".svg") {
+                return Err(invalido("destino tem que terminar em .svg"));
+            }
+            let destino = crate::arquivos::resolver(&raiz, &rel)?;
+            if let Some(pai) = destino.parent() {
+                std::fs::create_dir_all(pai).map_err(falhou)?;
+            }
+            std::fs::write(&destino, &svg).map_err(falhou)?;
+            Ok(
+                Saida::texto(format!("Gráfico gravado em {rel} ({} bytes).", svg.len()))
+                    .com_dados(json!({"arquivo": rel, "svg": svg})),
+            )
+        }
         Tipo::Desfazer => {
             abrir()?;
             let versoes = loja.versoes(&nome).map_err(falhou)?;
@@ -424,6 +471,13 @@ mod tests {
             .await
             .unwrap();
         assert!(texto(&s).contains("Versões"));
+        let s = chamar(
+            Tipo::Grafico,
+            &d,
+            json!({"nome": "orc", "intervalo": "A1:B3", "tipo": "barras"}),
+        )
+        .await;
+        assert!(s.is_err(), "a escrita foi desfeita, então não há números");
 
         assert!(d.path().join("planilhas/orc.xlsx").is_file());
         assert!(chamar(Tipo::Criar, &d, json!({"nome": "orc"}))
@@ -494,6 +548,25 @@ mod tests {
                 .await
                 .is_err()
         );
-        assert_eq!(todas().len(), 6);
+        chamar(
+            Tipo::Grafico,
+            &d,
+            json!({"nome": "v", "intervalo": "Dados!A1:B2", "tipo": "pizza", "titulo": "V"}),
+        )
+        .await
+        .unwrap();
+        assert!(
+            std::fs::read_to_string(d.path().join("planilhas/v-grafico.svg"))
+                .unwrap()
+                .starts_with("<svg")
+        );
+        assert!(chamar(
+            Tipo::Grafico,
+            &d,
+            json!({"nome": "v", "intervalo": "Dados!A1:B2", "tipo": "pizza", "destino": "x.html"})
+        )
+        .await
+        .is_err());
+        assert_eq!(todas().len(), 7);
     }
 }

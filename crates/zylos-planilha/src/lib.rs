@@ -20,8 +20,10 @@
 //! assert_eq!(g.celulas[0][0].valor, "20");
 //! ```
 
-mod loja;
+pub mod grafico;
+pub mod loja;
 
+pub use grafico::TipoGrafico;
 pub use loja::Loja;
 
 use std::io::Cursor;
@@ -37,6 +39,9 @@ const FUSO: &str = "UTC";
 /// Limites do Excel.
 const MAX_LINHA: i32 = 1_048_576;
 const MAX_COLUNA: i32 = 16_384;
+
+/// Máximo de células formatadas de uma vez (uma coluna inteira cabe).
+pub const MAX_FORMATAR: usize = 2_000_000;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Erro {
@@ -324,7 +329,12 @@ impl Planilha {
 
     /// Aplica um formato a um intervalo.
     pub fn formatar(&mut self, texto: &str, f: &Formato) -> Result<(), Erro> {
-        let area = self.intervalo(texto)?.area();
+        let iv = self.intervalo(texto)?;
+        let celulas = iv.largura as usize * iv.altura as usize;
+        if celulas > MAX_FORMATAR {
+            return Err(Erro::Grande(celulas, MAX_FORMATAR));
+        }
+        let area = iv.area();
         let mut mudar = |caminho: &str, valor: &str| -> Result<(), Erro> {
             self.modelo.update_range_style(&area, caminho, valor)?;
             Ok(())
@@ -387,15 +397,23 @@ impl Planilha {
         Ok(linhas.len())
     }
 
+    /// Última linha e última coluna com conteúdo numa aba (0, 0 se vazia): o tamanho da grade.
+    pub fn usado(&self, aba: &str) -> Result<(i32, i32), Erro> {
+        let i = self.indice_da_aba(aba)?;
+        Ok(self
+            .modelo
+            .get_model()
+            .get_all_cells()
+            .into_iter()
+            .filter(|c| c.index == i)
+            .fold((0, 0), |(l, c), x| (l.max(x.row), c.max(x.column))))
+    }
+
     /// A aba como CSV (valores mostrados, separador `,`), até a última linha e coluna usadas.
     pub fn para_csv(&self, aba: &str) -> Result<String, Erro> {
         let i = self.indice_da_aba(aba)?;
         let m = self.modelo.get_model();
-        let (mut ul, mut uc) = (0, 0);
-        for cel in m.get_all_cells().into_iter().filter(|c| c.index == i) {
-            ul = ul.max(cel.row);
-            uc = uc.max(cel.column);
-        }
+        let (ul, uc) = self.usado(aba)?;
         let mut out = String::new();
         for l in 1..=ul {
             let campos: Vec<String> = (1..=uc)
@@ -489,6 +507,20 @@ fn campo_csv(v: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formatar_recusa_intervalo_gigante() {
+        let mut p = Planilha::nova("t").unwrap();
+        let f = Formato {
+            negrito: Some(true),
+            ..Default::default()
+        };
+        assert!(p.formatar("A1:C3", &f).is_ok());
+        assert!(matches!(
+            p.formatar("A1:XFD1048576", &f),
+            Err(Erro::Grande(_, MAX_FORMATAR))
+        ));
+    }
 
     fn par(a: &str, b: &str) -> (String, String) {
         (a.into(), b.into())
