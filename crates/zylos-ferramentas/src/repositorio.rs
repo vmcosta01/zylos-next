@@ -1182,6 +1182,7 @@ fn locais_sem_lsp() -> Vec<Arc<dyn Ferramenta>> {
     let mut v: Vec<Arc<dyn Ferramenta>> = vec![
         Arc::new(Mapa::default()),
         Arc::new(EditarVarios::default()),
+        Arc::new(crate::patch::AplicarPatch::default()),
         Arc::new(Ramo::default()),
     ];
     v.extend(crate::grafo::ferramentas());
