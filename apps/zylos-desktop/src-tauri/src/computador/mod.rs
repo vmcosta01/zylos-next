@@ -17,6 +17,7 @@ pub mod maquina;
     reason = "ler e da_corrida são do E2E, que inclui este arquivo"
 )]
 mod nonce_captura;
+pub mod recorte;
 pub mod regras;
 
 use std::collections::HashMap;
@@ -553,12 +554,16 @@ impl Controle {
                         b.titulo
                     )));
                 }
-                let (png, w, h) = png_da_tela(&tela.imagem)?;
+                // Só a janela em foco vai ao modelo (F65.11); sem recorte, sem print.
+                let mut imagem = tela.imagem;
+                recorte::so_a_janela(&mut imagem, tela.origem, &foco, &js)
+                    .map_err(|e| Recusa::falhou(format!("print não enviado: {e}")))?;
+                let (png, w, h) = png_da_tela(&imagem)?;
                 let caminho = self.guardar(p, passo, &png);
                 Ok(json!({
                     "texto": format!(
-                        "Tela {}x{} (imagem {w}x{h}; clique nas coordenadas da imagem). Em foco: {} \"{}\".",
-                        tela.imagem.width(), tela.imagem.height(), foco.app, foco.titulo
+                        "Tela {}x{} (imagem {w}x{h}; clique nas coordenadas da imagem; fora de \"{}\" fica preto). Em foco: {} \"{}\".",
+                        imagem.width(), imagem.height(), foco.titulo, foco.app, foco.titulo
                     ),
                     "imagem_png": base64::engine::general_purpose::STANDARD.encode(&png),
                     "dados": { "rastro": { "acao": p.acao, "print": caminho, "janela": foco.titulo } }
@@ -677,24 +682,24 @@ impl Controle {
         mut texto: String,
         antes: Option<&image::RgbaImage>,
     ) -> Result<Value, Recusa> {
-        let foco = self
-            .maquina
-            .janelas()
-            .ok()
-            .and_then(|js| js.into_iter().find(|j| j.foco));
-        // Depois da ação o foco pode ter ido para uma janela bloqueada: aí não há print.
+        let js = self.maquina.janelas().unwrap_or_default();
+        let foco = js.iter().find(|j| j.foco).cloned();
+        // Depois da ação o foco pode ter ido para uma janela bloqueada ou não liberada: aí não
+        // há print. Com print, só a janela em foco aparece (F65.11).
         let regras = (self.regras)();
-        let bloqueado = foco
-            .as_ref()
-            .is_some_and(|j| j.pid == self.meu_pid || regras.bloqueio(&j.titulo).is_some());
+        let bloqueado = foco.as_ref().is_none_or(|j| {
+            j.pid == self.meu_pid
+                || regras.bloqueio(&j.titulo).is_some()
+                || regras.alvo(&p.bot, j, self.meu_pid).is_err()
+        });
         let mut rastro =
             json!({ "acao": p.acao, "argumentos": argumentos_para_rastro(&p.acao, &p.argumentos) });
         if let Some(j) = &foco {
             rastro["janela"] = json!(j.titulo);
         }
         let mut imagem_png = None;
-        if !bloqueado {
-            if let Ok(tela) = self.maquina.tela() {
+        if let (false, Some(alvo)) = (bloqueado, &foco) {
+            if let Ok(mut tela) = self.maquina.tela() {
                 if let Some(a) = antes {
                     let mudanca = regras::mudanca_na_tela(a, &tela.imagem);
                     let mudou = mudanca > regras::MUDANCA_MINIMA;
@@ -708,7 +713,9 @@ impl Controle {
                     });
                 }
                 self.marcar_visto(&p.execucao, impressao(&tela.imagem));
-                if let Ok((png, _, _)) = png_da_tela(&tela.imagem) {
+                let recortada =
+                    recorte::so_a_janela(&mut tela.imagem, tela.origem, alvo, &js).is_ok();
+                if let (true, Ok((png, _, _))) = (recortada, png_da_tela(&tela.imagem)) {
                     rastro["print"] = json!(self.guardar(p, passo, &png));
                     imagem_png = Some(base64::engine::general_purpose::STANDARD.encode(&png));
                 }
@@ -1202,6 +1209,30 @@ mod tests {
         let lisa = image::RgbaImage::new(1600, 600);
         let bits = (impressao(&listras) ^ impressao(&lisa)).count_ones();
         assert!(bits > TELA_MUDOU, "bits={bits}");
+    }
+
+    #[tokio::test]
+    async fn print_mostra_so_a_janela_em_foco() {
+        let (c, _m, _, _d) = montar(false, true);
+        c.atender(Some(&aut(&c)), pedido("focar_janela", json!({"id": 1})))
+            .await
+            .unwrap();
+        let v = c
+            .atender(Some(&aut(&c)), pedido("capturar_tela", json!({})))
+            .await
+            .unwrap();
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(v["imagem_png"].as_str().unwrap())
+            .unwrap();
+        let img = image::load_from_memory(&png).unwrap().to_rgba8();
+        // A tela falsa é toda transparente; o Gmail (x ≥ 800 na tela) virou preto opaco.
+        let meio = img.width() / 2;
+        assert_eq!(img.get_pixel(10, 10).0[3], 0);
+        assert_eq!(img.get_pixel(meio + 10, 10).0, [0, 0, 0, 255]);
+        assert_eq!(
+            img.get_pixel(img.width() - 1, img.height() - 1).0,
+            [0, 0, 0, 255]
+        );
     }
 
     #[tokio::test]
