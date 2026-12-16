@@ -167,6 +167,13 @@ pub enum Marca {
     CitacaoInventada { citacao: String },
     /// A resposta final cita uma ferramenta que não rodou nesta execução.
     FerramentaQueNaoRodou { nome: String },
+    /// F45.6: a resposta final cita entre aspas um trecho que não está, palavra por palavra,
+    /// no resultado do recibo que ela aponta. `citacao` vem cortada em 120 caracteres.
+    CitacaoNaoLiteral {
+        recibo: String,
+        citacao: String,
+        motivo: String,
+    },
 }
 
 /// Resultado de [`verificar`].
@@ -241,6 +248,8 @@ pub fn verificar<'a>(
         }
     }
     let mut validos: Vec<&Recibo> = Vec::new();
+    // F45.6: o texto de cada resultado com recibo válido, para conferir citação literal.
+    let mut fontes: BTreeMap<String, String> = BTreeMap::new();
     for m in &e.mensagens {
         let Mensagem::ResultadoFerramenta {
             id_chamada, partes, ..
@@ -290,6 +299,7 @@ pub fn verificar<'a>(
         if ok {
             rel.validos += 1;
             validos.push(r);
+            fontes.insert(r.curto(), texto_das_partes(corpo));
         } else {
             rel.marcas.push(Marca::Alterado {
                 id_chamada: id_chamada.clone(),
@@ -342,7 +352,44 @@ pub fn verificar<'a>(
             }
         }
     }
+    if let Some(resposta) = &e.resposta {
+        rel.marcas.extend(citacoes_nao_literais(resposta, &fontes));
+    }
     rel
+}
+
+fn texto_das_partes(partes: &[Parte]) -> String {
+    let textos: Vec<&str> = partes
+        .iter()
+        .filter_map(|p| match p {
+            Parte::Texto { texto } => Some(texto.as_str()),
+            _ => None,
+        })
+        .collect();
+    textos.join("\n")
+}
+
+/// F45.6: citações da resposta final cujo recibo é válido mas o texto não está na fonte.
+/// Recibo inválido já é `CitacaoInventada`; resultado compactado não tem fonte para conferir.
+fn citacoes_nao_literais(resposta: &str, fontes: &BTreeMap<String, String>) -> Vec<Marca> {
+    use crate::citacao_literal::{citacoes_com_recibo, conferir, Falha};
+    let mut marcas = Vec::new();
+    for (citacao, recibo) in citacoes_com_recibo(resposta) {
+        let Some(fonte) = fontes.get(&recibo) else {
+            continue;
+        };
+        let motivo = match conferir(fonte, &citacao) {
+            Ok(()) => continue,
+            Err(Falha::NaoEncontrada) => "não está na fonte".to_string(),
+            Err(Falha::CorteTiraNegacao(palavra)) => format!("o corte tira a negação: {palavra}"),
+        };
+        marcas.push(Marca::CitacaoNaoLiteral {
+            recibo,
+            citacao: citacao.chars().take(120).collect(),
+            motivo,
+        });
+    }
+    marcas
 }
 
 #[cfg(test)]

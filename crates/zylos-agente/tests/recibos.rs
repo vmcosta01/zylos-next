@@ -296,6 +296,46 @@ async fn reais(chave: &Arc<ChaveRecibos>) -> Vec<(String, Execucao)> {
     v
 }
 
+/// F45.6: a citação entre aspas da resposta final tem de estar no resultado do recibo.
+#[tokio::test]
+async fn citacao_literal_confere_com_o_resultado_do_recibo() {
+    let chave = Arc::new(ChaveRecibos::aleatoria());
+    let busca = || {
+        chamada(
+            "c1",
+            "web.buscar",
+            json!({"q": "o prazo não vence em março"}),
+        )
+    };
+    let casos = [
+        ("\"resultados para o prazo\" [{recibo}]", None),
+        (
+            "\"o prazo vence em abril\" [{recibo}]",
+            Some("não está na fonte"),
+        ),
+        (
+            "\"para o prazo ... vence em marco\" [{recibo}]",
+            Some("o corte tira a negação: nao"),
+        ),
+    ];
+    for (resposta, esperado) in casos {
+        let e = rodar(&chave, vec![busca(), texto(resposta)], vec![]).await;
+        let motivos: Vec<String> = conferir(&chave, &e)
+            .marcas
+            .into_iter()
+            .filter_map(|m| match m {
+                Marca::CitacaoNaoLiteral { motivo, .. } => Some(motivo),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            motivos,
+            esperado.map(String::from).into_iter().collect::<Vec<_>>(),
+            "{resposta}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn marca_100_por_cento_dos_inventados_e_0_dos_reais() {
     let chave = Arc::new(ChaveRecibos::aleatoria());
