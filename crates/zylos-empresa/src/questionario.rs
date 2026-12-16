@@ -1,0 +1,222 @@
+//! F45.14: todo projeto começa com o mesmo questionário curto (voz, regras, o que é pronto,
+//! público e o que nunca fazer), gravado na pasta do projeto e perguntado uma vez só. E uma
+//! regra contra estrutura em excesso: pastas que só existem para existir.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+pub const ARQUIVO: &str = "questionario.json";
+
+/// As perguntas, nesta ordem: (chave, texto).
+pub const PERGUNTAS: [(&str, &str); 5] = [
+    ("voz", "Como os textos devem soar?"),
+    ("regras", "Que regras sempre valem neste projeto?"),
+    ("pronto", "O que é 'pronto' aqui?"),
+    ("publico", "Para quem é o resultado?"),
+    ("nao_fazer", "O que nunca fazer?"),
+];
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Questionario {
+    pub respostas: BTreeMap<String, String>,
+    /// Quando a última pergunta foi respondida (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub respondido_em: Option<String>,
+}
+
+impl Questionario {
+    /// O questionário gravado na pasta do projeto, ou um vazio.
+    pub fn ler(pasta: &Path) -> Questionario {
+        std::fs::read(pasta.join(ARQUIVO))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn gravar(&self, pasta: &Path) -> Result<(), String> {
+        let texto = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+        std::fs::write(pasta.join(ARQUIVO), texto).map_err(|e| e.to_string())
+    }
+
+    /// A primeira pergunta ainda sem resposta.
+    pub fn proxima_pergunta(&self) -> Option<(&'static str, &'static str)> {
+        PERGUNTAS
+            .into_iter()
+            .find(|(chave, _)| !self.respostas.contains_key(*chave))
+    }
+
+    /// Guarda a resposta de uma pergunta conhecida; chave desconhecida é erro.
+    pub fn responder(&mut self, chave: &str, texto: &str) -> Result<(), String> {
+        if !PERGUNTAS.iter().any(|(c, _)| *c == chave) {
+            return Err(format!("pergunta desconhecida: {chave}"));
+        }
+        self.respostas
+            .insert(chave.to_string(), texto.trim().to_string());
+        if self.completo() {
+            self.respondido_em = Some(chrono::Utc::now().to_rfc3339());
+        }
+        Ok(())
+    }
+
+    pub fn completo(&self) -> bool {
+        self.proxima_pergunta().is_none()
+    }
+
+    /// As respostas num bloco curto para o coordenador do projeto.
+    pub fn bloco_para_prompt(&self) -> String {
+        let mut bloco = String::from("Combinado com a pessoa no começo do projeto:\n");
+        for (chave, texto) in PERGUNTAS {
+            if let Some(resposta) = self.respostas.get(chave) {
+                bloco.push_str(&format!("- {texto} {resposta}\n"));
+            }
+        }
+        bloco
+    }
+}
+
+impl crate::Loja {
+    /// O questionário do projeto `nome` (vazio se nunca foi respondido ou o nome é inválido).
+    pub fn questionario(&self, nome: &str) -> Questionario {
+        self.pasta_de(nome)
+            .map(|p| Questionario::ler(&p))
+            .unwrap_or_default()
+    }
+
+    pub fn gravar_questionario(&self, nome: &str, q: &Questionario) -> Result<(), String> {
+        let pasta = self.pasta_de(nome).ok_or("nome inválido")?;
+        q.gravar(&pasta)
+    }
+}
+
+fn subpastas_e_arquivos(pasta: &Path) -> (Vec<std::path::PathBuf>, Vec<String>) {
+    let mut subpastas = Vec::new();
+    let mut arquivos = Vec::new();
+    for entrada in std::fs::read_dir(pasta).into_iter().flatten().flatten() {
+        let caminho = entrada.path();
+        if caminho.is_dir() {
+            subpastas.push(caminho);
+        } else {
+            arquivos.push(entrada.file_name().to_string_lossy().into_owned());
+        }
+    }
+    subpastas.sort();
+    arquivos.sort();
+    (subpastas, arquivos)
+}
+
+/// Pasta de etapa: nome `NN-algo` (dois dígitos e hífen).
+fn nome_de_etapa(nome: &str) -> bool {
+    let b = nome.as_bytes();
+    b.len() > 3 && b[0].is_ascii_digit() && b[1].is_ascii_digit() && b[2] == b'-'
+}
+
+/// Quantos níveis seguidos, a partir de `pasta`, têm só uma subpasta e nenhum arquivo.
+fn niveis_de_filho_unico(pasta: &Path) -> usize {
+    let (subpastas, arquivos) = subpastas_e_arquivos(pasta);
+    if subpastas.len() != 1 || !arquivos.is_empty() {
+        return 0;
+    }
+    1 + niveis_de_filho_unico(&subpastas[0])
+}
+
+fn excesso_em(raiz: &Path, pasta: &Path, achados: &mut Vec<String>) {
+    let (subpastas, arquivos) = subpastas_e_arquivos(pasta);
+    let rel = pasta
+        .strip_prefix(raiz)
+        .unwrap_or(pasta)
+        .to_string_lossy()
+        .replace('\\', "/");
+    let nome = pasta
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if subpastas.is_empty() && arquivos.is_empty() {
+        achados.push(format!("{rel}: pasta vazia"));
+    } else if subpastas.is_empty() && arquivos == ["_index.md"] {
+        achados.push(format!("{rel}: pasta só com _index.md"));
+    }
+    let tem_contrato = arquivos.iter().any(|a| a == "CONTEXT.md");
+    if nome_de_etapa(&nome) && !tem_contrato && !pasta.join("output").is_dir() {
+        achados.push(format!("{rel}: pasta de etapa sem CONTEXT.md nem output/"));
+    }
+    if pasta != raiz && niveis_de_filho_unico(pasta) >= 3 {
+        achados.push(format!("{rel}: 3 ou mais níveis de pasta com um filho só"));
+        return;
+    }
+    for sub in subpastas {
+        excesso_em(raiz, &sub, achados);
+    }
+}
+
+/// Estrutura em excesso: pasta vazia, pasta só com `_index.md`, etapa sem `CONTEXT.md` nem
+/// `output/`, e cadeia de pastas com um filho só por 3+ níveis.
+pub fn excesso(raiz: &Path) -> Vec<String> {
+    let mut achados = Vec::new();
+    excesso_em(raiz, raiz, &mut achados);
+    achados
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn responde_grava_e_nao_pergunta_de_novo() -> Result<(), String> {
+        let d = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let loja = crate::Loja::nova(d.path());
+        let mut q = loja.questionario("acme");
+        assert_eq!(
+            q.proxima_pergunta(),
+            Some(("voz", "Como os textos devem soar?"))
+        );
+        for (chave, _) in PERGUNTAS {
+            q.responder(chave, &format!("resposta de {chave}"))?;
+        }
+        loja.gravar_questionario("acme", &q)?;
+
+        let relido = crate::Loja::nova(d.path()).questionario("acme");
+        assert!(relido.completo());
+        assert_eq!(relido.proxima_pergunta(), None);
+        assert!(relido.respondido_em.is_some());
+        let bloco = relido.bloco_para_prompt();
+        for (chave, texto) in PERGUNTAS {
+            assert!(
+                bloco.contains(&format!("{texto} resposta de {chave}")),
+                "{bloco}"
+            );
+        }
+        assert!(q.responder("outra", "x").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn excesso_acha_os_quatro_casos_e_poupa_o_normal() -> std::io::Result<()> {
+        let d = tempfile::tempdir()?;
+        let r = d.path();
+        std::fs::create_dir_all(r.join("vazia"))?;
+        std::fs::create_dir_all(r.join("so_indice"))?;
+        std::fs::write(r.join("so_indice/_index.md"), "x")?;
+        std::fs::create_dir_all(r.join("etapas/02-revisao"))?;
+        std::fs::write(r.join("etapas/02-revisao/notas.md"), "x")?;
+        std::fs::create_dir_all(r.join("fundo/a/b/c"))?;
+        std::fs::write(r.join("fundo/a/b/c/x.md"), "x")?;
+        // Normal: etapa com contrato e saída, pasta com notas.
+        std::fs::create_dir_all(r.join("etapas/01-pesquisa/output"))?;
+        std::fs::write(r.join("etapas/01-pesquisa/CONTEXT.md"), "x")?;
+        std::fs::write(r.join("etapas/01-pesquisa/output/r.md"), "x")?;
+
+        assert_eq!(
+            excesso(r),
+            vec![
+                "etapas/02-revisao: pasta de etapa sem CONTEXT.md nem output/".to_string(),
+                "fundo: 3 ou mais níveis de pasta com um filho só".to_string(),
+                "so_indice: pasta só com _index.md".to_string(),
+                "vazia: pasta vazia".to_string(),
+            ]
+        );
+        Ok(())
+    }
+}
