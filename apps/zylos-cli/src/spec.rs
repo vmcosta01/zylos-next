@@ -17,9 +17,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
 use serde_json::json;
+use zylos_agente::analise_spec as analise;
 use zylos_agente::checklist_requisito as checklist;
 use zylos_agente::esclarecer;
 use zylos_agente::especificacao::{self as esp, Aprovacao, Delta, Estado};
+use zylos_agente::tarefas_spec as tarefas;
 
 #[derive(Subcommand)]
 pub enum SpecAcao {
@@ -58,6 +60,21 @@ pub enum SpecAcao {
     },
     /// Confere o texto dos requisitos: obrigação, medida, caso de erro, ambiguidade (60.4)
     Checklist {
+        nome: String,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Depois de aprovada: escreve `tarefas.md` (ou acrescenta só o que falta) e mostra o andamento (60.1)
+    Tarefas {
+        nome: String,
+        /// Saída do `cargo test`: tarefa só conta como feita com teste que passou (ou recibo)
+        #[arg(long)]
+        saida_testes: Option<PathBuf>,
+        #[arg(long, default_value = ".")]
+        raiz: PathBuf,
+    },
+    /// Confere spec, tarefas e regras do projeto; achado crítico sai com código 2 (60.3)
+    Analisar {
         nome: String,
         #[arg(long, default_value = ".")]
         raiz: PathBuf,
@@ -288,12 +305,12 @@ fn ler_saida(p: &Path) -> Result<String> {
     }
 }
 
-/// Exige aprovação intacta e todos os cenários provados; devolve a conferência.
-fn exigir_conferida(raiz: &Path, m: &Mudanca, saida: &Path) -> Result<esp::Conferencia> {
+/// Exige que a mudança esteja aprovada e o texto não tenha mudado depois.
+fn exigir_aprovada(raiz: &Path, m: &Mudanca) -> Result<()> {
     match estado_de(raiz, m)? {
-        Estado::Aprovada => {}
+        Estado::Aprovada => Ok(()),
         Estado::MudouDepoisDeAprovada => {
-            bail!("o texto mudou depois da aprovação: aprove de novo antes de conferir")
+            bail!("o texto mudou depois da aprovação: aprove de novo")
         }
         Estado::Valida => bail!("a mudança ainda não foi aprovada"),
         Estado::Proposta { problemas } => {
@@ -303,6 +320,25 @@ fn exigir_conferida(raiz: &Path, m: &Mudanca, saida: &Path) -> Result<esp::Confe
             )
         }
     }
+}
+
+/// O texto do arquivo, ou vazio se ele não existe.
+fn ler_ou_vazio(p: &Path) -> Result<String> {
+    if p.is_file() {
+        ler_texto(p)
+    } else {
+        Ok(String::new())
+    }
+}
+
+/// As tarefas gravadas da mudança (vazio se ainda não há `tarefas.md`).
+fn tarefas_gravadas(m: &Mudanca) -> Result<Vec<tarefas::Tarefa>> {
+    Ok(tarefas::ler(&ler_ou_vazio(&m.pasta.join("tarefas.md"))?))
+}
+
+/// Exige aprovação intacta e todos os cenários provados; devolve a conferência.
+fn exigir_conferida(raiz: &Path, m: &Mudanca, saida: &Path) -> Result<esp::Conferencia> {
+    exigir_aprovada(raiz, m)?;
     let passaram = esp::testes_que_passaram(&ler_saida(saida)?);
     Ok(esp::conferir(&m.deltas, &passaram))
 }
@@ -436,6 +472,63 @@ pub fn rodar(acao: SpecAcao, json_saida: bool) -> Result<()> {
             );
             if !itens.is_empty() {
                 std::process::exit(1);
+            }
+        }
+        SpecAcao::Tarefas {
+            nome,
+            saida_testes,
+            raiz,
+        } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            exigir_aprovada(&raiz, &m)?;
+            let passaram = match &saida_testes {
+                Some(p) => esp::testes_que_passaram(&ler_saida(p)?),
+                None => Default::default(),
+            };
+            let existentes = tarefas_gravadas(&m)?;
+            let lista = tarefas::convergir(&existentes, &tarefas::gerar(&m.deltas));
+            let novas = lista.len() - existentes.len();
+            if novas > 0 {
+                fs::write(m.pasta.join("tarefas.md"), tarefas::escrever(&nome, &lista))?;
+            }
+            let andamento: Vec<_> = lista
+                .iter()
+                .map(|t| (t, tarefas::situacao(t, &passaram)))
+                .collect();
+            let feitas = andamento
+                .iter()
+                .filter(|(_, s)| *s == tarefas::Situacao::Feita)
+                .count();
+            let mut texto = format!(
+                "{} tarefa(s), {novas} nova(s), {feitas} feita(s) com prova",
+                lista.len()
+            );
+            for (t, s) in &andamento {
+                if *s == tarefas::Situacao::MarcadaSemProva {
+                    texto.push_str(&format!(
+                        "\n- T{:03} marcada sem teste que passou nem recibo",
+                        t.numero
+                    ));
+                }
+            }
+            mostrar(
+                json_saida,
+                json!({"tarefas": andamento.iter().map(|(t, s)| json!({"tarefa": t, "situacao": s})).collect::<Vec<_>>(), "novas": novas, "feitas": feitas}),
+                texto,
+            );
+        }
+        SpecAcao::Analisar { nome, raiz } => {
+            let m = ler_mudanca(&raiz, &nome)?;
+            let regras_p = raiz.join("especificacoes").join("regras.md");
+            let regras = analise::ler_regras(&ler_ou_vazio(&regras_p)?);
+            let achados = analise::analisar(&m.deltas, &tarefas_gravadas(&m)?, &regras);
+            mostrar(
+                json_saida,
+                json!({"achados": achados}),
+                analise::escrever(&achados),
+            );
+            if analise::impede_comecar(&achados) {
+                std::process::exit(2);
             }
         }
         SpecAcao::Aprovar { nome, por, raiz } => {
