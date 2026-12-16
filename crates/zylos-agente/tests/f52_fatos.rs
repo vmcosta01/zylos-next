@@ -21,6 +21,8 @@ use zylos_pensar::linguas::ErroProvedor;
 struct Roteiro {
     respostas: Mutex<VecDeque<RespostaConversa>>,
     vistos: Mutex<Vec<Vec<Mensagem>>>,
+    /// Nomes das ferramentas oferecidas em cada chamada.
+    ofertas: Mutex<Vec<Vec<String>>>,
 }
 
 #[async_trait]
@@ -35,9 +37,13 @@ impl Cerebro for Roteiro {
         &self,
         _sistema: &str,
         mensagens: &[Mensagem],
-        _ferramentas: &[DefinicaoFerramenta],
+        ferramentas: &[DefinicaoFerramenta],
     ) -> Result<RespostaConversa, ErroProvedor> {
         self.vistos.lock().unwrap().push(mensagens.to_vec());
+        self.ofertas
+            .lock()
+            .unwrap()
+            .push(ferramentas.iter().map(|d| d.nome.clone()).collect());
         Ok(self
             .respostas
             .lock()
@@ -137,6 +143,7 @@ async fn rodar(pasta: &std::path::Path) -> (Execucao, Vec<Vec<Mensagem>>) {
             .into(),
         ),
         vistos: Mutex::new(vec![]),
+        ofertas: Mutex::new(vec![]),
     });
     let e = Agente::novo(c.clone(), registro())
         .com_fatos_projeto(pasta)
@@ -235,6 +242,7 @@ async fn juiz_manda_um_recado_e_depois_avisa_a_pessoa() {
     let c = Arc::new(Roteiro {
         respostas: Mutex::new(roteiro.into()),
         vistos: Mutex::new(vec![]),
+        ofertas: Mutex::new(vec![]),
     });
     let e = Agente::novo(c.clone(), registro())
         .executar(pedido(), CancellationToken::new())
@@ -260,4 +268,92 @@ async fn juiz_manda_um_recado_e_depois_avisa_a_pessoa() {
     // O custo dos dois julgamentos entra na conta (cada resposta do roteiro gasta 1100 tokens).
     let chamadas = c.vistos.lock().unwrap().len() as u64;
     assert_eq!(e.gasto.tokens_entrada, chamadas * 1000);
+}
+
+fn registro_com_calc() -> Registro {
+    let mut r = registro();
+    r.registrar(Terminal(Perfil::novo(
+        "calc.pi",
+        "devolve pi",
+        json!({"type": "object", "properties": {}}),
+        Efeito::Leitura,
+    )))
+    .unwrap();
+    r
+}
+
+fn calc(id: &str) -> RespostaConversa {
+    RespostaConversa {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: id.into(),
+            nome: "calc.pi".into(),
+            argumentos: json!({}),
+        }],
+        motivo_parada: MotivoParada::Ferramenta,
+        uso: uso(),
+    }
+}
+
+async fn rodar_calc(
+    pasta: &std::path::Path,
+    respostas: Vec<RespostaConversa>,
+) -> (Execucao, Vec<Vec<String>>) {
+    let c = Arc::new(Roteiro {
+        respostas: Mutex::new(respostas.into()),
+        vistos: Mutex::new(vec![]),
+        ofertas: Mutex::new(vec![]),
+    });
+    let e = Agente::novo(c.clone(), registro_com_calc())
+        .com_fatos_projeto(pasta)
+        .executar(pedido(), CancellationToken::new())
+        .await;
+    let ofertas = c.ofertas.lock().unwrap().clone();
+    (e, ofertas)
+}
+
+fn linhas_f52(e: &Execucao) -> Vec<String> {
+    e.passos
+        .iter()
+        .flat_map(|p| p.detalhe["f52"].as_array().cloned().unwrap_or_default())
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect()
+}
+
+/// 52.3: ferramenta sem uso em 5 execuções é anunciada em sombra e sai da lista quando
+/// ligada; o terminal (protegido) fica; chamar a podada traz todas de volta.
+#[tokio::test]
+async fn poda_ferramenta_sem_uso_e_devolve_se_chamada() {
+    let d = tempfile::tempdir().unwrap();
+    std::env::remove_var("ZYLOS_F52_PODA");
+    for _ in 0..5 {
+        let (e, _) = rodar_calc(d.path(), vec![texto("pronto")]).await;
+        assert!(linhas_f52(&e).iter().all(|l| !l.contains("52.3")));
+    }
+    // Sombra: anuncia e manda tudo.
+    let (e, ofertas) = rodar_calc(d.path(), vec![texto("pronto")]).await;
+    let l = linhas_f52(&e);
+    assert!(
+        l.iter()
+            .any(|l| l.starts_with("[sombra 52.3] faria: tirar 1 ferramenta(s) sem uso (calc.pi)")),
+        "{l:?}"
+    );
+    assert!(ofertas[0].iter().any(|n| n.contains("pi")), "{ofertas:?}");
+
+    // Ligada: calc.pi não vai; o terminal vai. O modelo chama mesmo assim: voltam todas.
+    std::env::set_var("ZYLOS_F52_PODA", "1");
+    let (e, ofertas) = rodar_calc(d.path(), vec![calc("1"), texto("pronto")]).await;
+    std::env::remove_var("ZYLOS_F52_PODA");
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    assert!(!ofertas[0].iter().any(|n| n.contains("pi")), "{ofertas:?}");
+    assert!(
+        ofertas[0].iter().any(|n| n.contains("executar")),
+        "{ofertas:?}"
+    );
+    assert!(ofertas[1].iter().any(|n| n.contains("pi")), "{ofertas:?}");
+    assert!(linhas_f52(&e).iter().any(|l| l.contains("voltam todas")));
+
+    // Usada uma vez, não sai mais.
+    let (e, _) = rodar_calc(d.path(), vec![texto("pronto")]).await;
+    assert!(linhas_f52(&e).iter().all(|l| !l.contains("52.3")));
 }

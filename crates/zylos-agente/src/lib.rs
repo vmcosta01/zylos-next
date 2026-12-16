@@ -52,6 +52,7 @@ pub mod f52_detectores;
 pub mod f52_estagnacao;
 pub mod f52_fatos;
 pub mod f52_juiz;
+pub mod f52_poda;
 pub mod f52_sombra;
 pub mod ferramentas_texto;
 pub mod fidelidade;
@@ -421,6 +422,7 @@ impl Execucao {
             plano: Vec::new(),
             motivos_aprovacao: Default::default(),
             categorias_abertas: Vec::new(),
+            ferramentas_podadas: Vec::new(),
             estado_cliente: None,
             ferramentas_cliente: Vec::new(),
             programador: None,
@@ -1889,6 +1891,7 @@ impl Agente {
         if self.ganchos_inicio(e).await {
             self.lembrar_experiencias(e).await;
             self.mostrar_fatos_projeto(e).await;
+            self.podar_ferramentas(e).await;
             self.mostrar_catalogo_memoria(e).await;
             self.mostrar_limites_ambiente(e);
             self.continuar(e, &cancelar).await;
@@ -2492,7 +2495,32 @@ impl Agente {
             // F56.4: com dobras ligadas, o encurtamento guarda o original (desdobrável).
             dobras::encurtar_reversivel(e);
             economia::encurtar_resultados_antigos_exceto(&mut e.mensagens, &e.dobras.abertos);
-            let mut definicoes = economia::definicoes_da_volta(&todas, &e.categorias_abertas);
+            // F52.3: as podadas não vão; se o modelo chamou uma (sabia dela), voltam todas.
+            if !e.ferramentas_podadas.is_empty() {
+                let chamadas: Vec<String> = e
+                    .passos
+                    .iter()
+                    .filter(|p| p.tipo == TipoPasso::Ferramenta)
+                    .filter_map(|p| p.detalhe["nome"].as_str().map(String::from))
+                    .collect();
+                if f52_poda::chamou_podada(&e.ferramentas_podadas, &chamadas) {
+                    e.ferramentas_podadas.clear();
+                    let a = f52_sombra::Anuncio {
+                        item: "52.3",
+                        acao: "o modelo chamou uma ferramenta podada: voltam todas".into(),
+                        agiu: true,
+                    };
+                    let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+                    e.fechar_passo(i);
+                }
+            }
+            let podadas = &e.ferramentas_podadas;
+            let ofertadas: Vec<_> = todas
+                .iter()
+                .filter(|d| !podadas.contains(&d.nome))
+                .cloned()
+                .collect();
+            let mut definicoes = economia::definicoes_da_volta(&ofertadas, &e.categorias_abertas);
             let nomes = economia::NomesCurtos::aplicar_entre(&mut definicoes, &todas);
             // F25.1j: as do cliente AG-UI e a do estado compartilhado, sempre visíveis.
             definicoes.extend(cliente::definicoes(e));
@@ -5207,6 +5235,45 @@ impl Agente {
         e.fechar_passo(i);
     }
 
+    /// F52.3: no início, as ferramentas sem uso no bot. Em sombra (padrão de `ZYLOS_F52_PODA`)
+    /// só anuncia quantas sairiam e quantos tokens por volta isso pouparia; ligada, tira da
+    /// lista desta execução (voltam todas se o modelo chamar uma delas).
+    async fn podar_ferramentas(&self, e: &mut Execucao) {
+        let Some(pasta) = &self.fatos_projeto else {
+            return;
+        };
+        let modo = f52_sombra::modo("poda");
+        if modo == f52_sombra::Modo::Desligado {
+            return;
+        }
+        let defs = self.ferramentas.definicoes();
+        let nomes: Vec<String> = defs.iter().map(|d| d.nome.clone()).collect();
+        let ap = f52_armazem::carregar(pasta, &e.bot).await;
+        let podadas = ap.uso.podadas(&nomes, ap.execucoes + 1);
+        if podadas.is_empty() {
+            return;
+        }
+        let tokens = f52_poda::tokens_por_volta(&defs, &podadas);
+        let mostra: Vec<&str> = podadas.iter().take(5).map(String::as_str).collect();
+        let mais = if podadas.len() > 5 { ", …" } else { "" };
+        let ligada = modo == f52_sombra::Modo::Ligado;
+        let a = f52_sombra::Anuncio {
+            item: "52.3",
+            acao: format!(
+                "{} {} ferramenta(s) sem uso ({}{mais}), ~{tokens} tokens por volta",
+                if ligada { "tirou" } else { "tirar" },
+                podadas.len(),
+                mostra.join(", ")
+            ),
+            agiu: ligada,
+        };
+        if ligada {
+            e.ferramentas_podadas = podadas;
+        }
+        let i = e.novo_passo(TipoPasso::Coordenacao, json!({ "f52": [a.linha()] }));
+        e.fechar_passo(i);
+    }
+
     /// F52: ao terminar, aprende com a execução (fatos, espiral, envelope) e guarda por bot.
     /// O que faria vira um passo com as linhas de anúncio; nada disso vai ao modelo.
     async fn aprender_fatos_projeto(&self, e: &mut Execucao) {
@@ -5216,7 +5283,13 @@ impl Agente {
         if f52_sombra::modo("fatos") == f52_sombra::Modo::Desligado {
             return;
         }
-        let p = f52_armazem::aprender_e_guardar(pasta, e).await;
+        let ofertadas: Vec<String> = self
+            .ferramentas
+            .definicoes()
+            .into_iter()
+            .map(|d| d.nome)
+            .collect();
+        let p = f52_armazem::aprender_e_guardar(pasta, e, &ofertadas).await;
         if p.anuncios.is_empty() {
             return;
         }

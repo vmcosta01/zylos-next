@@ -137,6 +137,9 @@ pub struct Aprendizado {
     pub execucoes: u64,
     pub vistas: VecDeque<String>,
     pub sucessos: VecDeque<u32>,
+    /// Uso de cada ferramenta nas execuções do bot (52.3).
+    #[serde(default)]
+    pub uso: crate::f52_poda::Uso,
 }
 
 /// O que aprender uma execução rendeu.

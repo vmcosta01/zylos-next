@@ -61,10 +61,21 @@ pub async fn guardar(pasta: &Path, bot: &str, a: &Aprendizado) -> io::Result<()>
 }
 
 /// Aprende uma execução para o bot dela e guarda, uma por vez no processo.
-pub async fn aprender_e_guardar(pasta: &Path, e: &Execucao) -> Passo52 {
+/// `ofertadas`: as ferramentas do registro (52.3 conta uso e falta de uso de cada uma).
+pub async fn aprender_e_guardar(pasta: &Path, e: &Execucao, ofertadas: &[String]) -> Passo52 {
     let _g = trava().lock().await;
     let mut ap = carregar(pasta, &e.bot).await;
+    let nova = !ap.vistas.contains(&e.id);
     let p = ap.aprender(e);
+    if nova && !ofertadas.is_empty() {
+        let usadas = e
+            .passos
+            .iter()
+            .filter(|p| p.tipo == crate::TipoPasso::Ferramenta)
+            .filter_map(|p| p.detalhe["nome"].as_str().map(String::from))
+            .collect();
+        ap.uso.registrar(ofertadas, &usadas);
+    }
     if let Err(erro) = guardar(pasta, &e.bot, &ap).await {
         tracing::warn!(%erro, bot = %e.bot, "não guardou o aprendizado da F52");
     }
@@ -100,8 +111,8 @@ mod tests {
     #[tokio::test]
     async fn ida_e_volta() {
         let d = tempfile::tempdir().unwrap();
-        aprender_e_guardar(d.path(), &tropeco("e0", 0)).await;
-        aprender_e_guardar(d.path(), &tropeco("e1", 1)).await;
+        aprender_e_guardar(d.path(), &tropeco("e0", 0), &[]).await;
+        aprender_e_guardar(d.path(), &tropeco("e1", 1), &[]).await;
         let a = carregar(d.path(), "b").await;
         assert_eq!((a.execucoes, a.vistas.len(), ativos(&a)), (2, 2, 0));
         assert_eq!(a.fatos.itens.len(), 1);
@@ -133,12 +144,12 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let es: Vec<_> = (0..3).map(|i| tropeco(&format!("e{i}"), i)).collect();
         for e in &es {
-            aprender_e_guardar(d.path(), e).await;
+            aprender_e_guardar(d.path(), e, &[]).await;
         }
         let antes = carregar(d.path(), "b").await;
         assert_eq!(ativos(&antes), 1);
         assert_eq!(
-            aprender_e_guardar(d.path(), &es[0]).await,
+            aprender_e_guardar(d.path(), &es[0], &[]).await,
             Passo52::default()
         );
         assert_eq!(carregar(d.path(), "b").await, antes);
@@ -148,7 +159,7 @@ mod tests {
     async fn esquecido_nao_volta() {
         let d = tempfile::tempdir().unwrap();
         for i in 0..3 {
-            aprender_e_guardar(d.path(), &tropeco(&format!("e{i}"), i)).await;
+            aprender_e_guardar(d.path(), &tropeco(&format!("e{i}"), i), &[]).await;
         }
         let id = carregar(d.path(), "b")
             .await
@@ -161,7 +172,7 @@ mod tests {
         assert!(esquecer(d.path(), "b", &id).await.unwrap());
         assert!(!esquecer(d.path(), "b", &id).await.unwrap());
         for i in 3..7 {
-            aprender_e_guardar(d.path(), &tropeco(&format!("e{i}"), i)).await;
+            aprender_e_guardar(d.path(), &tropeco(&format!("e{i}"), i), &[]).await;
         }
         let a = carregar(d.path(), "b").await;
         assert!(a.fatos.itens.is_empty() && a.fatos.bloco().is_none());
