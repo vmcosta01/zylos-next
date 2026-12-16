@@ -3871,6 +3871,26 @@ async fn post_executar(
             )
         }
     };
+    // F64.0: pedido sem a barra ("revisa o código do PR 12") ganha o comando que ele pede, e a
+    // expansão abaixo roda como se a pessoa tivesse digitado `/revisao ...`.
+    let tarefa = if tarefa.trim_start().starts_with('/') || crate::intencao::desligado() {
+        tarefa
+    } else {
+        let (pasta_bots, bot, tenant) =
+            (st.cfg.pasta_bots.clone(), nome.clone(), quem.tenant.clone());
+        let t = tarefa.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut cands = crate::intencao::embutidos();
+            cands.extend(crate::intencao::do_usuario(&crate::comandos_api::do_bot(
+                &pasta_bots,
+                &bot,
+                &tenant,
+            )));
+            crate::intencao::aplicar(t, &cands)
+        })
+        .await
+        .unwrap_or(tarefa)
+    };
     // F37.11: `/nome ...` de um comando do usuário vira o texto do comando (o cockpit já manda
     // expandido; aqui é para quem chama a API direto, como `zylos -p` e os canais).
     let tarefa = if tarefa.trim_start().starts_with('/') {
