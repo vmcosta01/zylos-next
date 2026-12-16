@@ -564,7 +564,7 @@ pub const MAX_TOKENS_COM_RACIOCINIO: u32 = 16_000;
 pub fn montar_conversa(p: &PedidoConversa<'_>) -> Result<(String, HeaderMap, Value), ErroProvedor> {
     let mut cab = HeaderMap::new();
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    por_chave(&mut cab, p.provedor.lingua, p.chave)?;
+    por_chave(&mut cab, p.provedor, p.chave)?;
     match p.provedor.lingua {
         Lingua::AgenteCli | Lingua::AgenteAcp => Err(crate::linguas::nao_http()),
         Lingua::OpenaiChat => Ok((
