@@ -20,6 +20,7 @@ mod provas;
 mod quarentena;
 mod skills;
 mod telas_mobile;
+mod trava_tela;
 mod travas;
 mod wasm_peso;
 
@@ -50,6 +51,12 @@ cargo xtask <comando>
   capturas [--url URL] [--saida PASTA] [--api URL] [--saude-falsa] [--navegador CAMINHO]
       Capturas de tela do cockpit pelo Chrome (CDP): uma sem gateway e uma por aba.
       Substitui docs/assets/screenshots/capture-cockpit-screenshots.js.
+      Pega a trava de tela antes (ver trava-tela).
+
+  trava-tela [--nome X] [--espera SEGUNDOS] -- COMANDO ARGS...
+      Trava de tela no PC (F59.10): roda o COMANDO só quando nenhum outro teste que abre janela
+      está rodando; quem espera vê uma vez 'esperando o teste X'; trava de processo morto é
+      tomada. Ex.: cargo xtask trava-tela --nome desktop-e2e -- cargo run -p zylos-desktop-e2e
 
   plugins [--conferir]
       Compila os plugins de skill de exemplo (crates/zylos-sandbox/plugins/*) para
@@ -166,6 +173,7 @@ fn main() -> Result<()> {
         "manifesto" => manifesto::rodar(args),
         "guardas" => guardas::rodar(args),
         "telas-mobile" => telas_mobile::rodar(args),
+        "trava-tela" => trava_tela::rodar(args),
         "capturas" => tokio::runtime::Runtime::new()
             .context("runtime do tokio")?
             .block_on(capturas::rodar(args)),

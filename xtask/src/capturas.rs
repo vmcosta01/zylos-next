@@ -24,6 +24,12 @@ const LARGURA: u32 = 1280;
 const ALTURA: u32 = 800;
 
 pub async fn rodar(mut args: Vec<String>) -> Result<()> {
+    // F59.10: abre janela do Chrome; não briga pela tela com outro teste no mesmo PC.
+    let _trava = crate::trava_tela::pegar(
+        &crate::trava_tela::caminho_padrao(),
+        "cargo xtask capturas",
+        Duration::from_secs(3600),
+    )?;
     let url = crate::opcao(&mut args, "--url")?.unwrap_or_else(|| "http://localhost:8080".into());
     let saida = crate::opcao(&mut args, "--saida")?
         .map(PathBuf::from)
