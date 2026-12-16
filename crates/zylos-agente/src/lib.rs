@@ -5286,9 +5286,9 @@ impl Agente {
         }
         // 52.3: só o que o modelo viu de fato (sem as podadas e, no modo preguiçoso, só as
         // categorias abertas); `ABRIR` não conta.
-        let todas: Vec<_> = self
-            .ferramentas
-            .definicoes()
+        let existentes: Vec<_> = self.ferramentas.definicoes();
+        let nomes: Vec<String> = existentes.iter().map(|d| d.nome.clone()).collect();
+        let todas: Vec<_> = existentes
             .into_iter()
             .filter(|d| !e.ferramentas_podadas.contains(&d.nome))
             .collect();
@@ -5297,7 +5297,7 @@ impl Agente {
             .map(|d| d.nome)
             .filter(|n| n != economia::ABRIR)
             .collect();
-        let p = f52_armazem::aprender_e_guardar(pasta, e, &ofertadas).await;
+        let p = f52_armazem::aprender_e_guardar(pasta, e, &ofertadas, &nomes).await;
         if p.anuncios.is_empty() {
             return;
         }

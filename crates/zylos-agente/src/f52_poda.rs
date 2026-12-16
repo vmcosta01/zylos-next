@@ -52,8 +52,14 @@ pub struct Uso {
 }
 
 impl Uso {
-    /// Registra o que foi oferecido e o que foi usado numa execução.
-    pub fn registrar(&mut self, ofertadas: &[String], usadas: &BTreeSet<String>) {
+    /// Registra o que foi oferecido e o que foi usado numa execução. `existentes` são as
+    /// ferramentas do registro (as podadas continuam lembradas mesmo sem oferta).
+    pub fn registrar(
+        &mut self,
+        ofertadas: &[String],
+        existentes: &[String],
+        usadas: &BTreeSet<String>,
+    ) {
         let oferta: BTreeSet<&String> = ofertadas.iter().collect();
         for nome in oferta.iter().copied().chain(usadas.iter()) {
             self.ferramentas.entry(nome.clone()).or_default();
@@ -68,7 +74,7 @@ impl Uso {
         }
         // Nunca usada e fora do registro agora: esquece.
         self.ferramentas
-            .retain(|nome, c| c.usos > 0 || oferta.contains(nome));
+            .retain(|nome, c| c.usos > 0 || oferta.contains(nome) || existentes.contains(nome));
     }
 
     /// As ofertadas que saem da lista nesta execução (número `execucao`, a partir de 1).
@@ -118,7 +124,7 @@ mod tests {
 
     fn sem_uso(u: &mut Uso, lista: &[String], vezes: usize) {
         for _ in 0..vezes {
-            u.registrar(lista, &BTreeSet::new());
+            u.registrar(lista, &[], &BTreeSet::new());
         }
     }
 
@@ -136,7 +142,7 @@ mod tests {
     fn usada_uma_vez_nunca_e_podada() {
         let lista = nomes(&["calc.pi"]);
         let mut u = Uso::default();
-        u.registrar(&lista, &usadas(&["calc.pi"]));
+        u.registrar(&lista, &[], &usadas(&["calc.pi"]));
         sem_uso(&mut u, &lista, 10);
         assert_eq!(u.ferramentas["calc.pi"].usos, 1, "conta uma vez só");
         assert!(u.podadas(&lista, 11).is_empty());
@@ -166,16 +172,26 @@ mod tests {
         let lista = nomes(&["calc.pi"]);
         sem_uso(&mut u, &lista, 6);
         // Podada (fora da oferta), o modelo chamou mesmo assim: volta e não sai mais.
-        u.registrar(&[], &usadas(&["calc.pi"]));
+        u.registrar(&[], &[], &usadas(&["calc.pi"]));
         assert_eq!(u.ferramentas["calc.pi"].usos, 1);
         assert!(u.podadas(&lista, 8).is_empty());
     }
 
     #[test]
+    fn podada_fora_da_oferta_continua_lembrada() {
+        let lista = nomes(&["calc.pi"]);
+        let mut u = Uso::default();
+        sem_uso(&mut u, &lista, 5);
+        // Ligada: não foi oferecida, mas continua no registro.
+        u.registrar(&[], &lista, &BTreeSet::new());
+        assert_eq!(u.podadas(&lista, 7), lista);
+    }
+
+    #[test]
     fn nunca_usada_que_sumiu_e_esquecida() {
         let mut u = Uso::default();
-        u.registrar(&nomes(&["calc.pi", "x.y"]), &usadas(&["x.y"]));
-        u.registrar(&[], &BTreeSet::new());
+        u.registrar(&nomes(&["calc.pi", "x.y"]), &[], &usadas(&["x.y"]));
+        u.registrar(&[], &[], &BTreeSet::new());
         assert!(!u.ferramentas.contains_key("calc.pi"));
         assert!(u.ferramentas.contains_key("x.y"));
     }
