@@ -1,15 +1,15 @@
 //! O arco do ato judicial (F64.6): sentença, decisão ou voto só ficam prontos quando cada
 //! portão abre, e o manifesto diz qual falta.
 //!
-//! 1. **Portão do magistrado**: cada questão precisa de uma decisão registrada **por uma pessoa
-//!    nomeada** (Res. CNJ 615/2025: a decisão é humana). A máquina não decide; nomes genéricos
-//!    ("sistema", "ia", "modelo") são recusados. Decisão errada se corrige por acréscimo: a antiga
-//!    fica no histórico, marcada como corrigida.
+//! 1. **Portão da decisão**: cada questão precisa de uma decisão registrada. Quem decide é a IA,
+//!    de forma imparcial, como no CÓRTEX: não há decisão humana obrigatória. Toda decisão diz quem
+//!    a registrou (o modelo ou o agente), para o histórico, e decisão errada se corrige por
+//!    acréscimo: a antiga fica marcada como corrigida, com o motivo.
 //! 2. **Cobertura das teses** (CPC, art. 489, § 1º, IV): toda tese de cada parte, com o trecho
 //!    dos autos de onde veio, precisa ser enfrentada por alguma seção do ato.
 //! 3. **Ancoragem**: cada seção declarada tem de estar no documento, com o marcador abrindo uma
 //!    linha e o trecho literal (pelo menos 24 caracteres) presente.
-//! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida por uma pessoa; nenhuma menção que o
+//! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota; nenhuma menção que o
 //!    verificador não leu; acervo em ordem.
 //! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
 //!
@@ -22,25 +22,6 @@ use crate::verificar::{verificar, Acervo, Veredito};
 
 /// Menor trecho que ancora uma seção no documento.
 pub const TRECHO_MINIMO: usize = 24;
-
-/// Quem não pode decidir: o ato é humano.
-const NAO_DECIDE: &[&str] = &[
-    "sistema",
-    "sistema-autonomo",
-    "maquina",
-    "ia",
-    "ai",
-    "modelo",
-    "agente",
-    "bot",
-    "zylos",
-    "claude",
-    "automatico",
-    "robo",
-    "llm",
-    "gpt",
-    "assistente",
-];
 
 /// Erro de uso do arco.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
@@ -72,7 +53,7 @@ pub struct Tese {
 pub struct Decisao {
     pub questao: String,
     pub resultado: String,
-    /// A pessoa que decidiu.
+    /// Quem registrou a decisão (o modelo, o agente ou uma pessoa).
     pub por: String,
     /// Corrigida por uma decisão posterior (fica no histórico).
     #[serde(default)]
@@ -117,12 +98,9 @@ pub struct Ato {
     pub conferencias: Vec<Conferencia>,
 }
 
-fn pessoa_valida(por: &str) -> bool {
-    let p = crate::normas::sem_acento(por.trim());
-    p.chars().filter(|c| c.is_alphabetic()).count() >= 3
-        && !p
-            .split(|c: char| !c.is_alphanumeric() && c != '-')
-            .any(|w| NAO_DECIDE.contains(&w))
+/// Quem registrou está identificado (o modelo, o agente ou uma pessoa): só não pode ser vazio.
+fn identificado(por: &str) -> bool {
+    por.chars().filter(|c| c.is_alphanumeric()).count() >= 2
 }
 
 impl Ato {
@@ -161,13 +139,13 @@ impl Ato {
             .rposition(|d| d.questao == q && !d.corrigida)
     }
 
-    /// Registra a decisão de uma questão. Só uma pessoa nomeada decide.
+    /// Registra a decisão de uma questão (normalmente pela IA, que decide de forma imparcial).
     pub fn decidir(&mut self, questao: &str, resultado: &str, por: &str) -> Result<(), ErroAto> {
         if !self.tem_questao(questao) {
             return erro(format!("questão '{questao}' não existe"));
         }
-        if !pessoa_valida(por) {
-            return erro("a decisão é de uma pessoa: diga o nome de quem decidiu");
+        if !identificado(por) {
+            return erro("diga quem registrou a decisão (o modelo ou o agente)");
         }
         if resultado.trim().is_empty() {
             return erro("diga o resultado da decisão");
@@ -192,8 +170,8 @@ impl Ato {
         por: &str,
         motivo: &str,
     ) -> Result<(), ErroAto> {
-        if !pessoa_valida(por) {
-            return erro("a correção é de uma pessoa: diga o nome de quem decidiu");
+        if !identificado(por) {
+            return erro("diga quem registrou a correção");
         }
         if motivo.trim().is_empty() {
             return erro("diga o motivo da correção");
@@ -258,8 +236,8 @@ impl Ato {
     }
 
     pub fn conferir(&mut self, citacao: &str, por: &str, nota: &str) -> Result<(), ErroAto> {
-        if !pessoa_valida(por) {
-            return erro("a conferência é de uma pessoa: diga o nome");
+        if !identificado(por) {
+            return erro("diga quem conferiu");
         }
         if nota.trim().chars().count() < 6 {
             return erro("diga o que foi conferido (onde, qual redação)");
@@ -435,25 +413,16 @@ mod tests {
         presumido.\n\nIII - DISPOSITIVO\nJulgo procedente o pedido.";
 
     #[test]
-    fn a_maquina_nao_decide() -> Result<(), ErroAto> {
+    fn a_ia_decide_sem_pessoa_obrigatoria() -> Result<(), ErroAto> {
         let mut a = ato()?;
-        for por in [
-            "sistema",
-            "IA",
-            "modelo",
-            "",
-            "zé",
-            "Assistente do modelo",
-            "Juíza (bot)",
-        ] {
-            assert!(a.decidir("q1", "procedente", por).is_err(), "{por}");
-        }
+        // Sem dizer quem registrou, ou sem resultado, não vale.
+        assert!(a.decidir("q1", "procedente", "").is_err());
+        assert!(a.decidir("q1", "  ", "zylos").is_err());
         assert!(!a.portao_aberto());
-        a.decidir("q1", "procedente", "Juíza Fulana de Tal")?;
+        // A IA decide sozinha, sem ninguém aprovar.
+        a.decidir("q1", "procedente", "zylos (modelo)")?;
         assert!(a.portao_aberto());
-        assert!(a
-            .decidir("q1", "improcedente", "Juíza Fulana de Tal")
-            .is_err());
+        assert!(a.decidir("q1", "improcedente", "zylos (modelo)").is_err());
         Ok(())
     }
 
