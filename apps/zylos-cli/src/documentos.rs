@@ -30,6 +30,58 @@ enum AcaoDocumentos {
     },
     /// A impressão de um termo, para pôr numa lista pública sem o termo em claro
     Impressao { termo: String },
+    /// Gera o _index.md de cada pasta com notas (F45.9); --conferir só aponta os desatualizados
+    Indice {
+        /// A pasta (padrão: a atual)
+        pasta: Option<PathBuf>,
+        /// Não grava: sai com erro se algum índice está desatualizado (para o CI)
+        #[arg(long)]
+        conferir: bool,
+    },
+    /// Frases de 8+ palavras repetidas em arquivos diferentes: uma casa por fato (F45.13)
+    Fatos {
+        /// A pasta (padrão: a atual)
+        pasta: Option<PathBuf>,
+    },
+    /// Quem é afetado se este documento mudar: consumes/produces, CONTEXT.md, links e consumidores de fora (F45.10)
+    Impacto {
+        /// O arquivo, relativo à pasta
+        alvo: String,
+        /// A pasta do projeto (padrão: a atual)
+        #[arg(long)]
+        pasta: Option<PathBuf>,
+    },
+    /// Reorganizar pastas com segurança: propor (mostra o hash) e aplicar com o hash aprovado (F45.11)
+    Reorganizar {
+        #[command(subcommand)]
+        acao: AcaoReorganizar,
+    },
+    /// Teste do agente frio: dá para se orientar só lendo os arquivos? (F45.12)
+    Frio {
+        /// A pasta (padrão: a atual)
+        pasta: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AcaoReorganizar {
+    /// Mostra o que o plano faria e o hash a aprovar
+    Propor {
+        /// O plano: [[mover]] de = "a/x.md" para = "b/x.md"
+        plano: PathBuf,
+        /// A pasta do projeto (padrão: a atual)
+        #[arg(long)]
+        pasta: Option<PathBuf>,
+    },
+    /// Aplica o plano; recusa se o disco mudou desde a proposta
+    Aplicar {
+        plano: PathBuf,
+        /// O hash mostrado pelo propor
+        #[arg(long)]
+        aprovado: String,
+        #[arg(long)]
+        pasta: Option<PathBuf>,
+    },
 }
 
 pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
@@ -46,7 +98,135 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
             println!("{}", proibidos::impressao(&termo));
             Ok(())
         }
+        AcaoDocumentos::Indice { pasta, conferir } => indice(&pasta_ou_atual(pasta), conferir),
+        AcaoDocumentos::Fatos { pasta } => fatos(&pasta_ou_atual(pasta)),
+        AcaoDocumentos::Frio { pasta } => frio(&pasta_ou_atual(pasta)),
+        AcaoDocumentos::Impacto { alvo, pasta } => {
+            impacto(&pasta_ou_atual(pasta), &alvo, json_saida)
+        }
+        AcaoDocumentos::Reorganizar { acao } => reorganizar(acao),
     }
+}
+
+fn pasta_ou_atual(pasta: Option<PathBuf>) -> PathBuf {
+    pasta.unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn indice(pasta: &Path, so_conferir: bool) -> Result<()> {
+    if !so_conferir {
+        let gravados = zylos_documentos::indice_pasta::aplicar(pasta)
+            .with_context(|| format!("gravar os índices em {}", pasta.display()))?;
+        println!("{gravados} índice(s) gravado(s)");
+        return Ok(());
+    }
+    let velhos = zylos_documentos::indice_pasta::conferir(pasta);
+    for v in &velhos {
+        eprintln!("desatualizado: {}", v.display());
+    }
+    if !velhos.is_empty() {
+        bail!(
+            "{} índice(s) desatualizado(s): rode zylos-cli documentos indice",
+            velhos.len()
+        );
+    }
+    println!("índices em dia");
+    Ok(())
+}
+
+fn impacto(pasta: &Path, alvo: &str, json_saida: bool) -> Result<()> {
+    if !pasta.join(alvo).exists() {
+        bail!("{alvo} não existe em {}", pasta.display());
+    }
+    let i = zylos_grafo_codigo::impacto_docs::impacto(pasta, alvo);
+    if json_saida {
+        println!("{}", serde_json::to_string(&i)?);
+        return Ok(());
+    }
+    println!("Se você mexer em {alvo}:");
+    for (titulo, lista) in [
+        ("consomem direto", &i.diretos),
+        ("consomem o que esses produzem", &i.indiretos),
+        ("de fora do projeto", &i.de_fora),
+    ] {
+        println!(
+            "  {titulo}: {}",
+            if lista.is_empty() {
+                "nenhum".to_string()
+            } else {
+                lista.join(", ")
+            }
+        );
+    }
+    Ok(())
+}
+
+fn ler_plano(caminho: &Path) -> Result<zylos_documentos::reorganizar::Plano> {
+    let texto =
+        std::fs::read_to_string(caminho).with_context(|| format!("ler {}", caminho.display()))?;
+    zylos_documentos::reorganizar::Plano::ler(&texto).map_err(anyhow::Error::msg)
+}
+
+fn reorganizar(acao: AcaoReorganizar) -> Result<()> {
+    use zylos_documentos::reorganizar::{aplicar, propor};
+    match acao {
+        AcaoReorganizar::Propor { plano, pasta } => {
+            let p =
+                propor(&pasta_ou_atual(pasta), &ler_plano(&plano)?).map_err(anyhow::Error::msg)?;
+            for (de, para) in &p.movimentos {
+                println!("mover {de} -> {para}");
+            }
+            for (arquivo, de, para) in &p.links_a_atualizar {
+                println!("link em {arquivo}: {de} -> {para}");
+            }
+            println!(
+                "para aplicar: zylos-cli documentos reorganizar aplicar {} --aprovado {}",
+                plano.display(),
+                p.hash
+            );
+            Ok(())
+        }
+        AcaoReorganizar::Aplicar {
+            plano,
+            aprovado,
+            pasta,
+        } => {
+            aplicar(&pasta_ou_atual(pasta), &ler_plano(&plano)?, &aprovado)
+                .map_err(anyhow::Error::msg)?;
+            println!("reorganizado, sem link quebrado");
+            Ok(())
+        }
+    }
+}
+
+fn frio(pasta: &Path) -> Result<()> {
+    let relatorio = zylos_documentos::agente_frio::frio(pasta);
+    for n in &relatorio.notas {
+        println!("nota: {n}");
+    }
+    for p in &relatorio.problemas {
+        eprintln!("problema: {p}");
+    }
+    if !relatorio.problemas.is_empty() {
+        bail!(
+            "{} problema(s): um agente sem contexto não se orienta nesta pasta",
+            relatorio.problemas.len()
+        );
+    }
+    println!("um agente sem contexto se orienta nesta pasta");
+    Ok(())
+}
+
+fn fatos(pasta: &Path) -> Result<()> {
+    let duplicados = zylos_documentos::fatos::fatos(pasta);
+    for d in &duplicados {
+        eprintln!("\"{}\"\n  em {}", d.trecho, d.lugares_texto());
+        eprintln!("  deixe em {} e ponha um link nos outros", d.lugares[0].0);
+    }
+    if !duplicados.is_empty() {
+        bail!("{} fato(s) repetido(s)", duplicados.len());
+    }
+    println!("nenhum fato repetido");
+    Ok(())
 }
 
 fn links(pasta: PathBuf, json_saida: bool) -> Result<()> {

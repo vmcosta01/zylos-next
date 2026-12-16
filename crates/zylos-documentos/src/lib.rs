@@ -11,17 +11,21 @@
 
 #![forbid(unsafe_code)]
 
+pub mod agente_frio;
 pub mod busca;
 pub mod catalogo;
 pub mod correcao;
 pub mod deriva;
 pub mod familia;
+pub mod fatos;
 pub mod indice;
+pub mod indice_pasta;
 pub mod links;
 pub mod metodo;
 pub mod pecas;
 pub mod portao;
 pub mod proibidos;
+pub mod reorganizar;
 pub mod runbook;
 
 pub use busca::{sugerir, Incidente, Sugestao};
