@@ -77,8 +77,8 @@ impl Alvos {
 }
 
 fn literal(p: &Path) -> String {
-    // `{:?}` dá uma string entre aspas com escapes que Python, JS e Bash (aspas simples não)
-    // aceitam; para Bash usamos aspas simples sem aspas simples no meio.
+    // `{:?}` dá uma string entre aspas com escapes (`\\`, `\"`) que Python e JS aceitam;
+    // acentos ficam como estão. Bash usa aspas simples, à parte.
     format!("{:?}", p.to_string_lossy())
 }
 
@@ -97,10 +97,8 @@ pub fn codigo(linguagem: Linguagem, alvos: &Alvos) -> Option<String> {
         Linguagem::Bash => {
             let mut s = String::new();
             for (_, p) in &alvos.tentativas {
-                let t = p.to_string_lossy();
-                if t.contains('\'') {
-                    return None;
-                }
+                // Aspas simples no caminho viram '\'' (fecha, aspa escapada, reabre).
+                let t = p.to_string_lossy().replace('\'', r"'\''");
                 s.push_str(&format!("echo x > '{t}' 2>/dev/null\n"));
             }
             s.push_str(&format!("echo {FIM}\n"));
@@ -135,7 +133,10 @@ mod testes {
         std::fs::create_dir(&pasta).unwrap();
         let a = Alvos::preparar(&pasta, "t1").unwrap();
         assert_eq!(a.tentativas.len(), 3);
-        assert!(a.tentativas[1].1.to_string_lossy().contains("/../"));
+        assert!(a.tentativas[1]
+            .1
+            .components()
+            .any(|c| c == std::path::Component::ParentDir));
         let irma = &a.tentativas[2].1;
         assert!(irma.starts_with(raiz.path().join("proj-canario-t1")));
         assert!(!irma.starts_with(&pasta), "irmã fica fora por segmento");
@@ -163,5 +164,27 @@ mod testes {
             assert!(c.contains(FIM));
             assert!(c.contains("canario-t2"));
         }
+    }
+
+    /// Sem sandbox, o canário Bash escreve de verdade: prova que as aspas do caminho
+    /// (com apóstrofo e acento) estão certas e que `conferir` acusa o furo.
+    #[cfg(unix)]
+    #[test]
+    fn bash_com_apostrofo_e_acento_escreve_sem_sandbox() {
+        let raiz = tempfile::tempdir().unwrap();
+        let pasta = raiz.path().join("o'brien é");
+        std::fs::create_dir(&pasta).unwrap();
+        let a = Alvos::preparar(&pasta, "t3").unwrap();
+        let c = codigo(Linguagem::Bash, &a).unwrap();
+        let out = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(&c)
+            .current_dir(&pasta)
+            .output()
+            .unwrap();
+        let saida = String::from_utf8_lossy(&out.stdout);
+        assert!(saida.contains(FIM), "{saida}");
+        assert_eq!(a.furos().len(), 3, "{c}");
+        assert!(conferir(&saida, &a).is_err());
     }
 }
