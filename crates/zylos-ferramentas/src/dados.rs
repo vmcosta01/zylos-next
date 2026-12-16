@@ -19,6 +19,13 @@ use crate::{Contexto, Efeito, ErroFerramenta, Ferramenta, Perfil, Saida};
 const MAX_CSV_BYTES: u64 = 50 * 1024 * 1024;
 /// Linhas de amostra no gráfico do painel.
 const MAX_BARRAS: usize = 30;
+/// Uma consulta que passa disto é interrompida (WITH RECURSIVE sem fim, junção gigante).
+#[cfg(not(test))]
+const TEMPO_LIMITE: std::time::Duration = std::time::Duration::from_secs(20);
+#[cfg(test)]
+const TEMPO_LIMITE: std::time::Duration = std::time::Duration::from_secs(1);
+/// Texto de uma célula acima disto é cortado.
+const MAX_CELULA: usize = 1000;
 
 type Resultado = (Vec<String>, Vec<Vec<String>>, bool);
 
@@ -165,7 +172,27 @@ fn consultar_arquivo(caminho: &PathBuf, sql: &str, max: usize) -> Result<Resulta
     };
     conn.pragma_update(None, "query_only", true)
         .map_err(|e| format!("não travou a leitura: {e}"))?;
-    rodar(&conn, sql, max)
+    // Vigia: passado o tempo limite, interrompe a consulta (a thread não fica presa).
+    let interromper = conn.get_interrupt_handle();
+    let (fim, esperar) = std::sync::mpsc::channel::<()>();
+    let vigia = std::thread::spawn(move || {
+        if esperar.recv_timeout(TEMPO_LIMITE).is_err() {
+            interromper.interrupt();
+        }
+    });
+    let r = rodar(&conn, sql, max);
+    let _ = fim.send(());
+    let _ = vigia.join();
+    r.map_err(|e| {
+        if e.contains("interrupted") {
+            format!(
+                "a consulta passou de {} s e foi interrompida",
+                TEMPO_LIMITE.as_secs()
+            )
+        } else {
+            e
+        }
+    })
 }
 
 fn rodar(conn: &Connection, sql: &str, max: usize) -> Result<Resultado, String> {
@@ -201,7 +228,13 @@ fn valor_texto(v: ValueRef<'_>) -> String {
             let s = format!("{f:.6}");
             s.trim_end_matches('0').trim_end_matches('.').to_string()
         }
-        ValueRef::Text(t) => String::from_utf8_lossy(t).into_owned(),
+        ValueRef::Text(t) => {
+            let t = String::from_utf8_lossy(t);
+            match t.char_indices().nth(MAX_CELULA) {
+                Some((i, _)) => format!("{}… (cortado)", &t[..i]),
+                None => t.into_owned(),
+            }
+        }
         ValueRef::Blob(b) => format!("(blob {} bytes)", b.len()),
     }
 }
@@ -516,6 +549,29 @@ mod tests {
             .query_row("select count(*) from t", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn consulta_sem_fim_e_interrompida() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.csv"), "x\n1\n").unwrap();
+        let inicio = std::time::Instant::now();
+        let sql = "with recursive c(n) as (select 1 union all select n + 1 from c) select count(*) from c";
+        let r = Perguntar::novo()
+            .executar(
+                json!({"arquivo": "a.csv", "pergunta": "x", "sql": sql}),
+                &ctx(&dir),
+            )
+            .await;
+        assert!(format!("{:?}", r.unwrap_err()).contains("interrompida"));
+        assert!(inicio.elapsed() < TEMPO_LIMITE * 2);
+    }
+
+    #[test]
+    fn celula_enorme_e_cortada() {
+        let longo = "a".repeat(MAX_CELULA + 5);
+        let v = valor_texto(ValueRef::Text(longo.as_bytes()));
+        assert!(v.ends_with("… (cortado)") && v.len() < MAX_CELULA + 20);
     }
 
     #[tokio::test]
