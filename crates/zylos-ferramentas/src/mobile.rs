@@ -152,6 +152,41 @@ fn e_sem_arvore(e: &ErroFerramenta) -> bool {
     matches!(e, ErroFerramenta::Falhou { mensagem, .. } if mensagem.starts_with(SEM_ARVORE))
 }
 
+/// Leituras seguidas iguais para dar a tela por assentada (53.6).
+const LEITURAS_IGUAIS: u32 = 3;
+/// Tempo máximo esperando a tela assentar; depois disso vale a última leitura.
+const ASSENTAR_ATE: Duration = Duration::from_secs(6);
+
+/// Espera a tela parar de mudar: lê de novo até [`LEITURAS_IGUAIS`] leituras seguidas
+/// darem a mesma lista, por até [`ASSENTAR_ATE`]. Devolve a última leitura. Se a árvore
+/// deixar de sair no meio, fica com a última que saiu.
+async fn assentar<A: Aparelho + ?Sized>(
+    ap: &A,
+    primeira: Vec<Elemento>,
+    c: &Cancelamento,
+) -> Result<Vec<Elemento>, ErroFerramenta> {
+    let fim = Instant::now() + ASSENTAR_ATE;
+    let mut tela = primeira;
+    let mut iguais = 1;
+    while iguais < LEITURAS_IGUAIS && Instant::now() < fim {
+        tokio::select! {
+            _ = tokio::time::sleep(ap.intervalo()) => {}
+            _ = c.cancelled() => return Err(ErroFerramenta::Cancelada),
+        }
+        let nova = match ap.tela(c).await {
+            Err(e) if e_sem_arvore(&e) => return Ok(tela),
+            r => r?,
+        };
+        if assinatura(&nova) == assinatura(&tela) {
+            iguais += 1;
+        } else {
+            iguais = 1;
+        }
+        tela = nova;
+    }
+    Ok(tela)
+}
+
 /// A árvore, ou vazia quando ela não sai (a comparação passa a ser pelas capturas).
 async fn tela_ou_vazia<A: Aparelho + ?Sized>(
     ap: &A,
@@ -641,14 +676,23 @@ pub trait Aparelho: Send + Sync {
     async fn deslizar_para(&self, direcao: &str, c: &Cancelamento) -> Result<(), ErroFerramenta> {
         let (w, h) = self.tamanho(c).await?;
         let (cx, cy) = (w / 2, h / 2);
-        let (de, para) = match normal(direcao).as_str() {
+        let direcao = normal(direcao);
+        // 53.10: o painel rápido (Wi-Fi, rotação, lanterna...) abre com dois puxões desde a
+        // borda de cima: o primeiro mostra as notificações, o segundo expande o painel.
+        if matches!(direcao.as_str(), "painel_rapido" | "painel") {
+            for _ in 0..2 {
+                self.deslizar((cx, 1), (cx, h * 6 / 10), 300, c).await?;
+            }
+            return Ok(());
+        }
+        let (de, para) = match direcao.as_str() {
             "cima" | "up" => ((cx, h * 7 / 10), (cx, h * 3 / 10)),
             "baixo" | "down" => ((cx, h * 3 / 10), (cx, h * 7 / 10)),
             "esquerda" | "left" => ((w * 8 / 10, cy), (w * 2 / 10, cy)),
             "direita" | "right" => ((w * 2 / 10, cy), (w * 8 / 10, cy)),
             d => {
                 return Err(ErroFerramenta::ArgumentosInvalidos(format!(
-                    "direção {d:?}: use cima, baixo, esquerda ou direita"
+                    "direção {d:?}: use cima, baixo, esquerda, direita ou painel_rapido"
                 )))
             }
         };
@@ -686,12 +730,17 @@ pub trait Aparelho: Send + Sync {
         let pelo_ocr = matches!(alvo, Alvo::Texto(_)) && self.leitor().is_some();
         let fim = Instant::now() + espera;
         loop {
-            let tela = match self.tela(c).await {
+            let mut tela = match self.tela(c).await {
                 Err(e) if pelo_ocr && e_sem_arvore(&e) => Vec::new(),
                 r => r?,
             };
-            if let Some(loc) = localizar::localizar(&tela, alvo, None) {
-                return Ok((loc, tela));
+            if localizar::localizar(&tela, alvo, None).is_some() {
+                // Achou na árvore: antes de tocar, espera a tela parar de mudar e acha de
+                // novo nela (numa transição o ponto da primeira leitura já pode ser outro).
+                tela = assentar(self, tela, c).await?;
+                if let Some(loc) = localizar::localizar(&tela, alvo, None) {
+                    return Ok((loc, tela));
+                }
             }
             if let Alvo::Texto(_) = alvo {
                 if let Some(linhas) = ler_captura(self, c).await? {
@@ -1166,6 +1215,51 @@ impl Aparelho for Dispositivo {
 }
 
 /// Os textos visíveis, curtos, para a mensagem de erro.
+/// Palavras de botão que confirmam (OK, Salvar...), comparadas sem acento.
+const CONFIRMAR: &[&str] = &[
+    "ok",
+    "salvar",
+    "confirmar",
+    "aplicar",
+    "concluir",
+    "concluido",
+    "pronto",
+    "aceitar",
+    "save",
+    "confirm",
+    "apply",
+    "done",
+    "accept",
+    "rename",
+];
+
+fn e_confirmacao(alvo: &Alvo) -> bool {
+    match alvo {
+        Alvo::Texto(t) => CONFIRMAR.contains(&localizar::sem_acento(t).as_str()),
+        _ => false,
+    }
+}
+
+/// O que a tela mostra depois de um OK, com aviso se ainda há botão de confirmar.
+fn depois_da_confirmacao(tela: &[Elemento]) -> String {
+    if tela.is_empty() {
+        return "Releia a tela (mobile.tela ou mobile.captura) antes de dar por concluído: \
+                pode ter vindo outro diálogo."
+            .into();
+    }
+    let aberto = tela.iter().filter(|e| e.visivel()).any(|e| {
+        let t = localizar::sem_acento(&e.texto);
+        e.clicavel && CONFIRMAR.contains(&t.as_str())
+    });
+    let mut t = format!("Agora na tela: {}.", resumo_tela(tela));
+    if aberto {
+        t.push_str(
+            " Ainda há um botão de confirmar: feche esse diálogo antes de dar por concluído.",
+        );
+    }
+    t
+}
+
 fn resumo_tela(tela: &[Elemento]) -> String {
     let v: Vec<String> = tela
         .iter()
@@ -1657,7 +1751,35 @@ macro_rules! ferramenta {
 
 ferramenta!(Dispositivos);
 ferramenta!(Tela);
-ferramenta!(Tocar);
+/// `mobile.tocar` lembra os últimos toques para recusar o terceiro toque inútil (53.13).
+struct Tocar {
+    perfil: Perfil,
+    d: Arc<Dispositivo>,
+    toques: std::sync::Mutex<std::collections::VecDeque<(String, bool)>>,
+}
+
+/// Quantos toques recentes contam para a repetição.
+const TOQUES_LEMBRADOS: usize = 6;
+
+impl Tocar {
+    /// Já houve 2 toques iguais (mesmo aparelho e alvo) sem a tela mudar entre os últimos.
+    fn repetido_inutil(&self, chave: &str) -> bool {
+        let toques = self.toques.lock().unwrap_or_else(|e| e.into_inner());
+        toques
+            .iter()
+            .filter(|(k, mudou)| k == chave && !mudou)
+            .count()
+            >= 2
+    }
+
+    fn lembrar(&self, chave: String, mudou: bool) {
+        let mut toques = self.toques.lock().unwrap_or_else(|e| e.into_inner());
+        if toques.len() == TOQUES_LEMBRADOS {
+            toques.pop_front();
+        }
+        toques.push_back((chave, mudou));
+    }
+}
 ferramenta!(Digitar);
 ferramenta!(Deslizar);
 ferramenta!(Tecla);
@@ -1722,19 +1844,31 @@ impl Ferramenta for Tela {
                 Err(motivo) => return Err(ErroFerramenta::falhou(format!("{e} ({motivo})"))),
             },
         };
+        let casa = |e: &Elemento, f: &str| {
+            normal(&e.texto).contains(f)
+                || normal(&e.descricao).contains(f)
+                || normal(&e.id).contains(f)
+        };
         let linhas: Vec<String> = tela
             .iter()
             .filter(|e| e.relevante())
-            .filter(|e| match &filtro {
-                Some(f) => {
-                    normal(&e.texto).contains(f.as_str())
-                        || normal(&e.descricao).contains(f.as_str())
-                        || normal(&e.id).contains(f.as_str())
-                }
-                None => true,
-            })
+            .filter(|e| filtro.as_deref().is_none_or(|f| casa(e, f)))
             .take(300)
-            .map(Elemento::linha)
+            .map(|e| {
+                let mut l = e.linha();
+                // 53.7: com filtro, o valor junto do rótulo ("Versão do Android" → "14"), para
+                // responder pela árvore em vez de ler a imagem.
+                if let Some(f) = filtro.as_deref() {
+                    let outros = tela
+                        .iter()
+                        .filter(|o| o.visivel() && !o.texto.is_empty() && !casa(o, f))
+                        .map(|o| (o.limites, o.texto.as_str()));
+                    if let Some(v) = valor_junto(e.limites, outros) {
+                        l.push_str(&format!(" → valor: {v:?}"));
+                    }
+                }
+                l
+            })
             .collect();
         let t = if linhas.is_empty() {
             "A tela não tem elementos com texto (talvez esteja carregando).".to_string()
@@ -1747,6 +1881,31 @@ impl Ferramenta for Tela {
 
 /// A tela lida pela captura quando a árvore não sai: uma linha por texto, com o centro para
 /// tocar por coordenada.
+/// O valor de um rótulo (53.7): o texto logo abaixo e alinhado à esquerda (o resumo de uma
+/// linha das Configurações) ou na mesma altura à direita. O mais perto ganha.
+fn valor_junto<'a>(
+    rotulo: [i32; 4],
+    candidatos: impl Iterator<Item = ([i32; 4], &'a str)>,
+) -> Option<&'a str> {
+    let [x1, y1, x2, y2] = rotulo;
+    let altura = (y2 - y1).max(1);
+    let meio = (y1 + y2) / 2;
+    candidatos
+        .filter_map(|([cx1, cy1, _, cy2], t)| {
+            let abaixo = (cx1 - x1).abs() <= 40 && cy1 >= y2 - 5 && cy1 - y2 <= altura * 2;
+            let ao_lado = cx1 >= x2 && cy1 <= meio && meio <= cy2;
+            if abaixo {
+                Some((cy1 - y2, t))
+            } else if ao_lado {
+                Some((cx1 - x2, t))
+            } else {
+                None
+            }
+        })
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, t)| t)
+}
+
 fn tela_por_ocr(
     erro: &ErroFerramenta,
     linhas: &[localizar::LinhaLida],
@@ -1758,7 +1917,17 @@ fn tela_por_ocr(
         .take(300)
         .map(|l| {
             let [x1, y1, x2, y2] = l.caixa;
-            format!("\"{}\" em ({}, {})", l.texto, (x1 + x2) / 2, (y1 + y2) / 2)
+            let mut t = format!("\"{}\" em ({}, {})", l.texto, (x1 + x2) / 2, (y1 + y2) / 2);
+            if let Some(f) = filtro {
+                let outras = linhas
+                    .iter()
+                    .filter(|o| !normal(&o.texto).contains(f))
+                    .map(|o| (o.caixa, o.texto.as_str()));
+                if let Some(v) = valor_junto(l.caixa, outras) {
+                    t.push_str(&format!(" → valor: {v:?}"));
+                }
+            }
+            t
         })
         .collect();
     let corpo = if lidas.is_empty() {
@@ -1896,6 +2065,15 @@ impl Ferramenta for Tocar {
             Duration::from_secs(3),
         );
         let c = &ctx.cancelar;
+        let chave = format!("{} {}", ap.nome(), alvo.descrever());
+        if self.repetido_inutil(&chave) {
+            return Err(falha(format!(
+                "já toquei em {} duas vezes sem a tela mudar; tocar de novo não vai adiantar. \
+                 Veja a tela (mobile.tela ou mobile.captura) e tente outro caminho: outro \
+                 elemento, deslizar, voltar ou o painel rápido.",
+                alvo.descrever()
+            )));
+        }
         let (loc, antes) = ap.localizar_alvo(&alvo, espera, c).await?;
         // Sem árvore (ou alvo achado pelo OCR), a conferência compara as capturas.
         let png_antes = if loc.fonte == localizar::Fonte::Ocr || antes.is_empty() {
@@ -1920,7 +2098,20 @@ impl Ferramenta for Tocar {
             c,
         )
         .await;
-        Ok(com_verificacao(feito, dados, v, esperar_ver.as_ref())?)
+        // Conferência que falhou não prova toque inútil: conta como se a tela mudasse.
+        let mudou = v.as_ref().map_or(true, |v| v.tela_mudou);
+        self.lembrar(chave, mudou);
+        let mut saida = com_verificacao(feito, dados, v, esperar_ver.as_ref())?;
+        if e_confirmacao(&alvo) {
+            // 53.12: depois de OK/Salvar costuma vir outro diálogo; mostra a tela de agora
+            // para o modelo não dar a tarefa por feita com um diálogo ainda aberto.
+            let depois = tela_ou_vazia(ap.as_ref(), c).await?;
+            if let Some(Parte::Texto { texto }) = saida.partes.first_mut() {
+                texto.push(' ');
+                texto.push_str(&depois_da_confirmacao(&depois));
+            }
+        }
+        Ok(saida)
     }
 }
 
@@ -2174,6 +2365,7 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
                 Efeito::EscritaLocal,
             ),
             d: d.clone(),
+            toques: Default::default(),
         }),
         Arc::new(Digitar {
             perfil: p(
@@ -2194,8 +2386,8 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
         Arc::new(Deslizar {
             perfil: p(
                 "mobile.deslizar",
-                "Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita.",
-                json!({"type": "object", "properties": {"direcao": {"type": "string", "enum": ["cima", "baixo", "esquerda", "direita"]}}, "required": ["direcao"], "additionalProperties": false}),
+                "Desliza o dedo: cima (a lista desce), baixo, esquerda ou direita. painel_rapido abre o painel de cima (Wi-Fi, rotação, lanterna, Não perturbe).",
+                json!({"type": "object", "properties": {"direcao": {"type": "string", "enum": ["cima", "baixo", "esquerda", "direita", "painel_rapido"]}}, "required": ["direcao"], "additionalProperties": false}),
                 Efeito::EscritaLocal,
             ),
             d: d.clone(),
@@ -2261,6 +2453,120 @@ pub fn ferramentas(d: Dispositivo) -> Vec<Arc<dyn Ferramenta>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Aparelho falso que devolve uma tela por leitura e repete a última.
+    struct Sequencia(std::sync::Mutex<Vec<Vec<Elemento>>>);
+
+    #[async_trait]
+    impl Aparelho for Sequencia {
+        fn nome(&self) -> String {
+            "falso".into()
+        }
+        fn intervalo(&self) -> Duration {
+            Duration::from_millis(1)
+        }
+        async fn tela(&self, _: &Cancelamento) -> Result<Vec<Elemento>, ErroFerramenta> {
+            let mut t = self.0.lock().unwrap();
+            Ok(if t.len() > 1 {
+                t.remove(0)
+            } else {
+                t[0].clone()
+            })
+        }
+        async fn tocar_em(&self, _: i32, _: i32, _: &Cancelamento) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn digitar(&self, _: &str, _: &Cancelamento) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn tecla(&self, _: &str, _: &Cancelamento) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn deslizar(
+            &self,
+            _: (i32, i32),
+            _: (i32, i32),
+            _: u32,
+            _: &Cancelamento,
+        ) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn tamanho(&self, _: &Cancelamento) -> Result<(i32, i32), ErroFerramenta> {
+            Ok((1080, 1920))
+        }
+        async fn abrir_app(&self, _: &str, _: &Cancelamento) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn abrir_url(&self, _: &str, _: &Cancelamento) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn parar_app(&self, _: &str, _: &Cancelamento) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn limpar_app(&self, _: &str, _: &Cancelamento) -> Result<(), ErroFerramenta> {
+            Ok(())
+        }
+        async fn captura(&self, _: &Cancelamento) -> Result<Vec<u8>, ErroFerramenta> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn botao_ok_em(y: i32) -> Vec<Elemento> {
+        ler_tela(&format!(
+            r#"<hierarchy><node text="OK" class="android.widget.Button" clickable="true" bounds="[400,{y}][680,{}]" /></hierarchy>"#,
+            y + 100
+        ))
+    }
+
+    #[test]
+    fn valor_vem_abaixo_ou_ao_lado_do_rotulo() {
+        let rotulo = [48, 600, 500, 650];
+        let outros = [
+            ([48, 655, 200, 700], "14"),
+            ([48, 760, 400, 810], "Build number"),
+            ([600, 1200, 700, 1250], "longe"),
+        ];
+        assert_eq!(valor_junto(rotulo, outros.iter().map(|(c, t)| (*c, *t))), Some("14"));
+        let ao_lado = [([800, 610, 1000, 640], "Ligado")];
+        assert_eq!(
+            valor_junto(rotulo, ao_lado.iter().map(|(c, t)| (*c, *t))),
+            Some("Ligado")
+        );
+        let nada = [([600, 1200, 700, 1250], "longe")];
+        assert_eq!(valor_junto(rotulo, nada.iter().map(|(c, t)| (*c, *t))), None);
+        // Pela captura: a versão sai junto do rótulo, sem o modelo ler a imagem.
+        let linha = |t: &str, c: [i32; 4]| localizar::LinhaLida {
+            texto: t.into(),
+            caixa: c,
+            palavras: vec![],
+        };
+        let lidas = [
+            linha("Android version", rotulo),
+            linha("14", [48, 655, 200, 700]),
+        ];
+        let t = tela_por_ocr(&falha("x"), &lidas, Some("android version"));
+        assert!(t.contains("\"Android version\" em (274, 625) → valor: \"14\""), "{t}");
+    }
+
+    #[tokio::test]
+    async fn toque_espera_a_tela_assentar_e_usa_o_ponto_final() {
+        // O diálogo sobe na tela: o OK passa por 1500 e 1200 e para em 900.
+        let ap = Sequencia(std::sync::Mutex::new(vec![
+            botao_ok_em(1500),
+            botao_ok_em(1200),
+            botao_ok_em(900),
+        ]));
+        let c = Cancelamento::new();
+        let (loc, _) = ap
+            .localizar_alvo(&Alvo::Texto("OK".into()), Duration::from_secs(1), &c)
+            .await
+            .unwrap();
+        assert_eq!(
+            loc.ponto,
+            (540, 950),
+            "ponto da tela parada, não da primeira leitura"
+        );
+    }
 
     const XML: &str = r#"<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="app" content-desc="" clickable="false" enabled="true" bounds="[0,0][1080,1920]"><node index="0" text="E-mail" resource-id="app:id/email" class="android.widget.EditText" clickable="true" enabled="true" bounds="[100,400][980,500]" /><node index="1" text="Entrar" resource-id="app:id/entrar" class="android.widget.Button" clickable="true" enabled="true" bounds="[400,1000][680,1100]" /><node index="2" text="Entrar com Google" resource-id="" class="android.widget.TextView" clickable="false" bounds="[300,1200][780,1260]" /><node index="3" text="" content-desc="Menu &amp; opções" class="android.widget.ImageButton" clickable="true" bounds="[0,0][100,100]" /><node index="4" text="oculto" class="android.widget.TextView" bounds="[0,0][0,0]" /></node></hierarchy>"#;
 
