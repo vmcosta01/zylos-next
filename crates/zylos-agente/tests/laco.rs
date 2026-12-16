@@ -3650,6 +3650,96 @@ async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
 }
 
 #[tokio::test]
+async fn objetivo_exige_testes_verdes_mesmo_com_testar_desligado() {
+    use condicao::EstadoCondicao::*;
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+        texto("Pronto."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Pronto, testes verdes."),
+    ]);
+    let desligado = pre_parada::Config {
+        testar: false,
+        exigir_mudanca: false,
+        simplificar: false,
+        podar_testes: false,
+    };
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![true])))
+        .com_pre_parada(desligado)
+        .com_avaliador_condicao(Arc::new(condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![aval(Cumprida, "ok")],
+        )));
+    let mut e = Execucao::nova(pedido("mude a.rs"));
+    e.pedir_condicao("a.rs mudado").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Pronto, testes verdes."));
+    assert_eq!(e.pre_parada.avisos, 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.contains("inclui compilar e testar"))
+    )));
+}
+
+// ---- F61.2: promete e não faz ----
+
+#[tokio::test]
+async fn promessa_sem_ferramenta_volta_ao_modelo() {
+    let c = Roteiro::com(vec![
+        texto("Entendi. Vou rodar os testes agora."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Rodei: tudo verde."),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![true])));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Rodei: tudo verde."));
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos[1].iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.starts_with(reforcos::NOTA_PROMESSA))
+    )));
+}
+
+#[tokio::test]
+async fn promessas_repetidas_refazem_a_visao_e_depois_param() {
+    let c = Roteiro::com(vec![
+        texto("Entendi o pedido. Vou rodar os testes agora para conferir."),
+        texto("Certo. Vou rodar os testes agora para conferir tudo."),
+        texto("Entendido. Vou rodar os testes agora e conferir."),
+        texto("Ok, vou rodar os testes agora."),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![])));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemProgresso));
+    let vistos = c.vistos.lock().unwrap();
+    let depois_da_recuperacao = &vistos[3];
+    assert!(depois_da_recuperacao.iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.starts_with("[visão refeita]"))
+    )));
+    let retiradas = depois_da_recuperacao
+        .iter()
+        .filter(|m| matches!(
+            m,
+            Mensagem::Assistente { partes, .. } if matches!(&partes[..], [Parte::Texto { texto }]
+                if texto == reforcos::PROMESSA_RETIRADA)
+        ))
+        .count();
+    assert_eq!(retiradas, 3);
+}
+
+#[tokio::test]
 async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
     let c = Roteiro::com(vec![
         texto("Já está feito."),

@@ -457,6 +457,7 @@ impl Execucao {
             reprovacoes_verificador: 0,
             erros_seguidos: 0,
             ids_inventados: 0,
+            promessas: Default::default(),
             progresso: Default::default(),
             catalogo_memoria: 0,
             programa_ligado: false,
@@ -2840,6 +2841,46 @@ impl Agente {
                         continue;
                     }
                 }
+                // F61.2: resposta que só promete agir ("vou rodar os testes") não encerra.
+                if !recusa && self.ferramentas.nomes().next().is_some() {
+                    let acao = e.promessas.decidir(&e.mensagens);
+                    let retiradas = if acao == reforcos::AcaoPromessa::Recuperar {
+                        reforcos::refazer_visao(&mut e.mensagens)
+                    } else {
+                        0
+                    };
+                    if acao != reforcos::AcaoPromessa::Seguir {
+                        let i = e.novo_passo(
+                            TipoPasso::Verificacao,
+                            json!({"promessa_sem_acao": format!("{acao:?}"), "retiradas": retiradas}),
+                        );
+                        e.fechar_passo(i);
+                    }
+                    match acao {
+                        reforcos::AcaoPromessa::Seguir => {}
+                        reforcos::AcaoPromessa::Avisar(n) => {
+                            e.mensagens
+                                .push(Mensagem::usuario(reforcos::aviso_promessa(n)));
+                            continue;
+                        }
+                        reforcos::AcaoPromessa::Recuperar => {
+                            e.mensagens
+                                .push(Mensagem::usuario(reforcos::nota_visao_refeita()));
+                            continue;
+                        }
+                        reforcos::AcaoPromessa::Parar => {
+                            e.resposta = Some(texto);
+                            e.erro = Some(
+                                "prometeu agir de novo sem usar ferramenta, mesmo depois de a \
+                                 conversa ser refeita"
+                                    .into(),
+                            );
+                            return self
+                                .terminar(e, EstadoExecucao::Falhou, MotivoFim::SemProgresso)
+                                .await;
+                        }
+                    }
+                }
                 // F37.3: uma regra do dono pode mandar continuar antes do juiz.
                 if !recusa {
                     if let Some(nota) = self.ganchos_fim_turno(e, &texto).await {
@@ -3061,6 +3102,7 @@ impl Agente {
             }
             // O modelo voltou a trabalhar: a contagem de recusas do juiz recomeça.
             e.rejeicoes_objetivo = 0;
+            e.promessas.usou_ferramenta();
             e.continuacoes_gancho = 0;
             // F39.3: um corte depois de voltar a usar ferramentas é um corte novo.
             truncadas = 0;
@@ -5161,6 +5203,30 @@ impl Agente {
     /// condição ou cumprida (pode concluir).
     async fn conferir_condicao(&self, e: &mut Execucao, texto: &str) -> Option<FimCondicao> {
         let cond = e.condicao_termino.clone()?;
+        // F61.1: a condição inclui testes verdes depois da última mudança, mesmo com
+        // `[encerrar] testar = false`; o avaliador só é chamado depois disso.
+        let tem_testes = self.ferramentas.perfil(pre_parada::TESTES).is_some();
+        if let Some(motivo) = pre_parada::falta_para_objetivo(&e.pre_parada, tem_testes) {
+            if e.pre_parada.avisos >= pre_parada::MAX_AVISOS {
+                e.erro = Some(format!(
+                    "a condição do objetivo inclui testes verdes: {motivo}, mesmo depois de {} \
+                     avisos",
+                    pre_parada::MAX_AVISOS
+                ));
+                return Some(FimCondicao::Parar(MotivoFim::SemVerificacao));
+            }
+            e.pre_parada.avisos += 1;
+            let i = e.novo_passo(
+                TipoPasso::Verificacao,
+                json!({"condicao": cond, "antes_de_conferir": e.pre_parada.detalhe()}),
+            );
+            e.fechar_passo(i);
+            return Some(FimCondicao::Continuar(format!(
+                "{} A condição de término inclui compilar e testar o que mudou: {motivo}. Rode \
+                 `testes.rodar`, corrija o que falhar e só então responda.",
+                condicao::NOTA_CONDICAO
+            )));
+        }
         let ev = objetivo::evidencias(&e.mensagens, &self.ferramentas);
         let avaliador: Arc<dyn condicao::AvaliadorCondicao> = match &self.avaliador_condicao {
             Some(a) => a.clone(),

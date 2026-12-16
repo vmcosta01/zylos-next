@@ -695,6 +695,8 @@ Quando o agente muda arquivos (`arquivos.escrever`, `arquivos.editar`, `arquivos
 
 Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rodar` roda fora da sandbox e continua pedindo aprovação. Se a pessoa nega (ou uma regra barra) `testes.rodar`, a regra respeita e deixa encerrar.
 
+F61.1: `testes.rodar` que termina com código 0 mas cujo log mostra que **nenhum teste rodou** (`test result: ... 0 passed; 0 failed` do cargo, ou o resumo do nextest) conta como falha, com o aviso "nenhum teste rodou (zero casos)"; os dados trazem `testes` (quantos rodaram) e `zero_testes`. Vale para esta regra e para o laço de testes do modo programador (F25.1l). E com `/objetivo` (F37.8) a condição de término inclui testes verdes depois da última mudança **mesmo com `testar = false`**: enquanto os arquivos estão sujos, o avaliador da condição nem é chamado; o modelo recebe a nota (até 3 avisos, contados junto com os desta regra) e depois a execução falha com `sem_verificacao`.
+
 ```toml
 [encerrar]
 testar = true            # padrão
@@ -722,6 +724,15 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   encerram o turno com uma resposta honesta (`motivo_fim = ids_inventados`), em vez de o
   modelo continuar chutando identificadores. O aviso de mudar de abordagem (F40.1) vem antes,
   aos 3 erros seguidos.
+- **Promete e não faz (F61.2, ideia do teaql-agent-kit):** uma resposta final sem ferramenta
+  que termina prometendo agir ("vou rodar os testes", "deixe-me olhar", "let me check") não
+  encerra: volta ao modelo com o aviso `[promessa sem ação]`. Na 3ª promessa seguida sem usar
+  ferramenta, a conversa é refeita: o texto das promessas vira "(resposta retirada: prometia
+  agir sem agir)", as mensagens da pessoa ficam e entra a nota `[visão refeita]`. Prometer de
+  novo depois disso, sem usar ferramenta, encerra com `sem_progresso`. Pergunta à pessoa
+  ("se quiser, vou criar o arquivo?") não conta, nem promessa no meio de um relatório (só os
+  últimos ~300 caracteres). Só vale para bots com ferramentas; cada aviso é um passo
+  `verificacao` com `promessa_sem_acao`.
 - **Busca sem fato novo:** voltas só de leitura (`Leitura` ou `Rede`) cujo resultado já foi
   visto (espaços não contam) avisam na 2ª seguida e encerram na 4ª (`sem_progresso`). Uma
   volta que escreve zera a conta.
