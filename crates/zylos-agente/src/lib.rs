@@ -23,6 +23,7 @@ pub mod arriscada;
 pub mod assinaturas;
 pub mod avaliacao;
 pub mod barreira_memoria;
+pub mod briefing;
 pub mod busca_contexto;
 pub mod cache_pedidos;
 pub mod cache_prefixo;

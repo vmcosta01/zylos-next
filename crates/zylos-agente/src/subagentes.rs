@@ -210,6 +210,23 @@ impl Delegacao {
                 .map(str::to_string)
         };
         let perfil = texto_de("perfil");
+        // F65.6: com briefing (ou com `ZYLOS_BRIEFING=1`), a tarefa só começa se ele estiver
+        // completo; o "pronto quando" roda de novo no fim.
+        let briefing = match argumentos.get("briefing").filter(|v| !v.is_null()) {
+            Some(v) => Some(
+                serde_json::from_value::<crate::briefing::Briefing>(v.clone())
+                    .map_err(|e| ErroFerramenta::falhou(format!("briefing inválido: {e}")))?,
+            ),
+            None if crate::briefing::obrigatorio() => Some(crate::briefing::Briefing::default()),
+            None => None,
+        };
+        if let Some(b) = &briefing {
+            if let Err(faltas) = crate::briefing::conferir(b) {
+                return Err(ErroFerramenta::falhou(crate::briefing::texto_recusa(
+                    &faltas,
+                )));
+            }
+        }
         let mut limites = orcamento.clone();
         if let Some(n) = argumentos["max_passos"].as_u64() {
             limites.max_passos = Some(limites.max_passos.map_or(n as u32, |m| m.min(n as u32)));
@@ -228,6 +245,10 @@ impl Delegacao {
             tarefa
         };
         let tarefa = com_regras_do_projeto(self.pasta.as_deref(), tarefa);
+        let tarefa = match &briefing {
+            Some(b) => format!("{tarefa}{}", crate::briefing::para_a_tarefa(b)),
+            None => tarefa,
+        };
         let pedido = PedidoDelegacao {
             pai_id: pai.id.clone(),
             bot_pai: pai.bot.clone(),
@@ -338,7 +359,24 @@ impl Delegacao {
         }
         let fim = self.delegador.esperar(&id, cancelar).await;
         guarda_filha.0 = None;
-        let (mut texto, falhou) = resultado_para_o_pai(&quem, &fim);
+        let (mut texto, mut falhou) = resultado_para_o_pai(&quem, &fim);
+        // F65.6: o supervisor confere o "pronto quando" onde o trabalho foi feito (a worktree
+        // isolada, antes de fechar, ou a pasta do pai). Filha que não terminou não é conferida.
+        let onde = worktree
+            .as_ref()
+            .map(|w| std::path::PathBuf::from(&w.pasta))
+            .or_else(|| self.pasta.clone());
+        let conferencia = match (&briefing, onde) {
+            (Some(b), Some(onde)) if !falhou => Some(
+                crate::briefing::verificar(b, &onde, crate::briefing::LIMITE_VERIFICACAO).await,
+            ),
+            _ => None,
+        };
+        if let Some(v) = &conferencia {
+            texto.push_str("\n\n");
+            texto.push_str(&v.texto());
+            falhou |= !v.passou;
+        }
         guarda.0 = None;
         let isolada = fechar(fim.execucao_id.clone()).await;
         if let Some((t, _, _)) = &isolada {
@@ -365,6 +403,7 @@ impl Delegacao {
                 "segundos_parado": fim.segundos_parado,
                 "fontes_lidas": fim.fontes_lidas,
                 "falhou": falhou,
+                "pronto_quando": conferencia,
                 "worktree": isolada.map(|(_, w, ok)| serde_json::json!({
                     "pasta": w.pasta, "branch": w.branch, "base": w.base, "fechou": ok,
                 })),
