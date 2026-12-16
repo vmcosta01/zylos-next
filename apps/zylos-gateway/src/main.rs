@@ -254,6 +254,12 @@ async fn main() -> anyhow::Result<()> {
         shutdown_token.clone(),
     ));
 
+    // 63.11: backup agendado e espelho que se recusa a encolher (desligado sem
+    // ZYLOS_BACKUP_A_CADA_HORAS).
+    tokio::spawn(zylos_gateway::backup::manter_agendado(
+        shutdown_token.clone(),
+    ));
+
     // Gateway embutido do `zylos-cli mcp` (F27.2): sai quando a entrada padrão fecha, ou seja,
     // quando a CLI que o subiu morre por qualquer motivo (o sistema fecha o cano). Sem isso,
     // cada cliente MCP que matasse a CLI deixava um gateway órfão para trás.
