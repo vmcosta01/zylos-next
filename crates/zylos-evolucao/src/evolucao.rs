@@ -193,6 +193,21 @@ impl Evolucao {
         &self.orcamento
     }
 
+    /// 63.2: freio das janelas de cota. Sem `cota.json` no estado, ninguém mede a cota
+    /// desta instalação e o freio fica solto; com o arquivo, ilegível ou velho bloqueia.
+    pub fn freio_cota(&self) -> crate::cota::Freio {
+        use crate::cota::{decidir, MedidorArquivo, MedidorCota, ARQUIVO, LIMIAR_PADRAO};
+        let caminho = self.pastas.estado.join(ARQUIVO);
+        if !caminho.exists() {
+            return crate::cota::Freio::Livre;
+        }
+        let m = MedidorArquivo {
+            caminho,
+            agora: chrono::Utc::now(),
+        };
+        decidir(m.medir(), LIMIAR_PADRAO)
+    }
+
     pub fn politica(&self) -> Politica {
         self.politica
     }

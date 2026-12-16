@@ -31,8 +31,13 @@ fn panel_for(key: &str) -> AnyView {
     // 44.7: economia por ferramenta da execução, montada pela linha do tempo.
     if let Some(id) = key.strip_prefix("economia:") {
         let id = id.to_string();
-        return view! { <zylos_cockpit::components::economia::Economia execucao_id=id /> }
-            .into_any();
+        // 63.6: junto, o tempo de cada gancho na mesma execução.
+        let id2 = id.clone();
+        return view! {
+            <zylos_cockpit::components::economia::Economia execucao_id=id />
+            <zylos_cockpit::components::medidas_ganchos::MedidasGanchos execucao_id=id2 />
+        }
+        .into_any();
     }
     match key {
         // Cartões do chat (F37.16, F37.22): montados pelo `CartoesChat` do app principal.

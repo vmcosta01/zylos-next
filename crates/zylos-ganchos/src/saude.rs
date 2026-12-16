@@ -47,7 +47,7 @@ pub struct TempoGancho {
 }
 
 /// O que se sabe de um gancho na sessão.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct Medida {
     pub vezes: u64,
     pub total_ms: u64,

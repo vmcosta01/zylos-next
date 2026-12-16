@@ -274,9 +274,16 @@ impl Pesquisador {
         let estimativa =
             (self.tarifa)(&provedor, &modelo, entrada, SAIDA_MAXIMA).unwrap_or(CUSTO_SEM_PRECO_USD);
         let hoje = hoje_local();
-        let reserva = match ev.orcamento().reservar(estimativa, hoje) {
+        let reserva = match ev
+            .orcamento()
+            .reservar_com_freio(estimativa, hoje, &ev.freio_cota())
+        {
             Ok(r) => r,
-            Err(ErroEvolucao::OrcamentoEsgotado { .. }) => return Ok(Rodada::SemOrcamento),
+            Err(
+                ErroEvolucao::OrcamentoEsgotado { .. }
+                | ErroEvolucao::CotaBloqueada { .. }
+                | ErroEvolucao::CotaNaoMedida { .. },
+            ) => return Ok(Rodada::SemOrcamento),
             Err(e) => return Err(e),
         };
         let resposta = self

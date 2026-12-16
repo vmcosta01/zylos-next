@@ -182,6 +182,19 @@ pub struct Relatorio {
     /// F58.2: afrouxamentos ligados nesta execução.
     #[serde(default)]
     pub contaminacoes: Vec<crate::contaminacoes::Contaminacao>,
+    /// 63.4: frases da resposta final que citam um recibo mas não batem com o resultado
+    /// citado (número que não está lá ou quase nenhum termo em comum). Só aviso: não marca
+    /// a execução, porque a frase pode resumir o resultado com outras palavras.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sem_apoio: Vec<SemApoio>,
+}
+
+/// 63.4: uma frase da resposta final sem apoio no resultado que ela cita.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SemApoio {
+    pub citacao: String,
+    pub frase: String,
+    pub motivo: String,
 }
 
 impl Relatorio {
@@ -194,6 +207,102 @@ impl Relatorio {
     pub fn selo_verde(&self) -> bool {
         !self.marcado() && crate::contaminacoes::selo_verde(&self.contaminacoes)
     }
+}
+
+/// Frases de uma linha: corta em `.`, `!` ou `?` seguidos de espaço ou do fim (um `3.5` ou
+/// `1.500` não corta).
+fn frases(linha: &str) -> Vec<&str> {
+    let mut v = Vec::new();
+    let mut inicio = 0;
+    let mut it = linha.char_indices().peekable();
+    while let Some((i, c)) = it.next() {
+        if matches!(c, '.' | '!' | '?') && it.peek().is_none_or(|(_, p)| p.is_whitespace()) {
+            let fim = i + c.len_utf8();
+            v.push(&linha[inicio..fim]);
+            inicio = fim;
+        }
+    }
+    if inicio < linha.len() {
+        v.push(&linha[inicio..]);
+    }
+    v
+}
+
+/// Tira só o marcador de lista do começo (`1. `, `2) `, `- `, `* `, `• `); um número que é
+/// parte da frase fica.
+fn sem_marcador_de_lista(t: &str) -> &str {
+    let t = t.trim_start();
+    let digitos = t.chars().take_while(char::is_ascii_digit).count();
+    let resto = &t[digitos..];
+    if (1..=3).contains(&digitos) {
+        if let Some(r) = resto.strip_prefix(['.', ')']) {
+            if r.starts_with(' ') {
+                return r.trim_start();
+            }
+        }
+    }
+    for m in ["- ", "* ", "• "] {
+        if let Some(r) = t.strip_prefix(m) {
+            return r.trim_start();
+        }
+    }
+    t
+}
+
+/// 63.4: cada frase da resposta que cita recibos válidos é conferida contra o texto dos
+/// resultados citados ([`zylos_verification::citacao::conferir`], como inferida).
+fn sem_apoio(resposta: &str, textos: &BTreeMap<String, String>) -> Vec<SemApoio> {
+    let mut v = Vec::new();
+    for frase in resposta
+        .lines()
+        .flat_map(frases)
+        .map(str::trim)
+        .filter(|f| !f.is_empty())
+    {
+        let citadas: Vec<String> = citacoes(frase)
+            .into_iter()
+            .filter(|c| textos.contains_key(c))
+            .collect();
+        if citadas.is_empty() {
+            continue;
+        }
+        // A afirmação sem as próprias citações e sem o marcador de lista do começo.
+        let mut afirmacao = frase.to_string();
+        for c in &citadas {
+            afirmacao = afirmacao.replace(c.as_str(), " ");
+        }
+        let afirmacao = sem_marcador_de_lista(&afirmacao);
+        let trecho: String = citadas
+            .iter()
+            .filter_map(|c| textos.get(c))
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n");
+        if let Err(r) = zylos_verification::citacao::conferir(
+            afirmacao,
+            &trecho,
+            zylos_verification::citacao::Origem::Inferido,
+        ) {
+            let motivo = match r {
+                zylos_verification::citacao::Reprovacao::NumeroForaDoTrecho(n) => {
+                    format!("número(s) fora do resultado citado: {}", n.join(", "))
+                }
+                zylos_verification::citacao::Reprovacao::PoucaSobreposicao { fracao, piso } => {
+                    format!(
+                        "só {:.0}% dos termos estão no resultado (piso {:.0}%)",
+                        fracao * 100.0,
+                        piso * 100.0
+                    )
+                }
+            };
+            v.push(SemApoio {
+                citacao: citadas.join(","),
+                frase: frase.chars().take(200).collect(),
+                motivo,
+            });
+        }
+    }
+    v
 }
 
 fn citacoes(texto: &str) -> BTreeSet<String> {
@@ -241,6 +350,7 @@ pub fn verificar<'a>(
         }
     }
     let mut validos: Vec<&Recibo> = Vec::new();
+    let mut textos: BTreeMap<String, String> = BTreeMap::new();
     for m in &e.mensagens {
         let Mensagem::ResultadoFerramenta {
             id_chamada, partes, ..
@@ -289,6 +399,15 @@ pub fn verificar<'a>(
                 .is_some_and(|a| hash_argumentos(a) == r.argumentos_sha256);
         if ok {
             rel.validos += 1;
+            let texto: String = corpo
+                .iter()
+                .filter_map(|p| match p {
+                    Parte::Texto { texto } => Some(texto.as_str()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            textos.insert(r.curto(), texto);
             validos.push(r);
         } else {
             rel.marcas.push(Marca::Alterado {
@@ -316,6 +435,9 @@ pub fn verificar<'a>(
         if !validos_curtos.contains(&c) {
             rel.marcas.push(Marca::CitacaoInventada { citacao: c });
         }
+    }
+    if let Some(resposta) = &e.resposta {
+        rel.sem_apoio = sem_apoio(resposta, &textos);
     }
     // Ferramenta citada na resposta final sem ter rodado.
     // Conta também a que rodou e depois foi compactada (o recibo continua válido).
@@ -387,5 +509,36 @@ mod tests {
     fn debug_nao_mostra_a_chave() {
         let k = ChaveRecibos::de_bytes([7; 32]);
         assert_eq!(format!("{k:?}"), "ChaveRecibos(..)");
+    }
+}
+
+#[cfg(test)]
+mod testes_63_4 {
+    use super::*;
+
+    #[test]
+    fn frase_nao_corta_no_decimal_e_marcador_so_tira_lista() {
+        assert_eq!(
+            frases("custou 3.5 mil. Depois veio 1.500!"),
+            vec!["custou 3.5 mil.", " Depois veio 1.500!"]
+        );
+        assert_eq!(sem_marcador_de_lista("1. Achei 7 itens"), "Achei 7 itens");
+        assert_eq!(
+            sem_marcador_de_lista("7 resultados vieram"),
+            "7 resultados vieram"
+        );
+        assert_eq!(sem_marcador_de_lista("- 2 itens"), "2 itens");
+    }
+
+    #[test]
+    fn numero_no_comeco_da_frase_conta() {
+        let mut t = BTreeMap::new();
+        t.insert(
+            "r-0000abcd".to_string(),
+            "3 resultados para rust".to_string(),
+        );
+        let v = sem_apoio("7 resultados para rust r-0000abcd.", &t);
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert!(sem_apoio("3 resultados para rust r-0000abcd.", &t).is_empty());
     }
 }

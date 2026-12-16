@@ -1271,6 +1271,49 @@ async fn abrir_melhoria_rota(State(st): State<Estado>, _quem: IdentidadeAdmin) -
     }
 }
 
+#[derive(Deserialize)]
+struct PedidoFaltou {
+    texto: String,
+}
+
+/// 63.24: "faltou X". Só vira melhoria no roteiro depois de [`zylos_evolucao::faltou::N_PEDIDOS`]
+/// pedidos em pessoas ou dias diferentes; antes disso só conta.
+async fn faltou_rota(
+    State(st): State<Estado>,
+    quem: IdentidadeAdmin,
+    Json(p): Json<PedidoFaltou>,
+) -> Response {
+    let Some(evo) = st else {
+        return desligada();
+    };
+    if p.texto.chars().count() > 500 {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "o pedido passa de 500 caracteres; diga o que faltou em poucas palavras"})),
+        )
+            .into_response();
+    }
+    let quem = format!("{}:{}", quem.0.tenant, quem.0.dono);
+    match zylos_evolucao::faltou::registrar(evo.evolucao().pastas(), &p.texto, &quem, Utc::now()) {
+        Ok(a) => {
+            let (situacao, vezes) = match a {
+                zylos_evolucao::faltou::Andamento::Contando { vezes } => ("contando", vezes),
+                zylos_evolucao::faltou::Andamento::Autorizado { vezes } => {
+                    ("entrou_na_lista", vezes)
+                }
+                zylos_evolucao::faltou::Andamento::JaNaLista { vezes } => ("ja_na_lista", vezes),
+            };
+            Json(json!({
+                "situacao": situacao,
+                "vezes": vezes,
+                "precisa": zylos_evolucao::faltou::N_PEDIDOS,
+            }))
+            .into_response()
+        }
+        Err(e) => (StatusCode::BAD_REQUEST, Json(json!({"error": e}))).into_response(),
+    }
+}
+
 /// As rotas (estado próprio; vira `Router<()>` para o `.merge`).
 pub fn router(st: Estado) -> Router {
     Router::new()
@@ -1286,6 +1329,7 @@ pub fn router(st: Estado) -> Router {
         .route("/evolucao/cacador", get(relatorio_cacador))
         .route("/evolucao/melhorias", get(melhorias_rota))
         .route("/evolucao/melhorias/abrir", post(abrir_melhoria_rota))
+        .route("/evolucao/faltou", post(faltou_rota))
         .route("/evolucao/lacos", get(lacos))
         .route("/evolucao/lacos/:id/descartar", post(descartar_laco))
         .with_state(st)
