@@ -607,6 +607,10 @@ pub struct Execucao {
     /// Categorias de ferramentas que o modelo abriu com `ferramentas.abrir` (F25.2).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub categorias_abertas: Vec<String>,
+    /// F52.3 ligada: ferramentas que não vão ao modelo nesta execução (sem uso no bot). Fica
+    /// vazia se o modelo chamar uma delas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ferramentas_podadas: Vec<String>,
     /// Estado compartilhado com o cliente AG-UI (CopilotKit `useCoAgent`, F25.1j): vem no
     /// `state` do pedido, o modelo lê e muda com `estado.atualizar`, e cada mudança sai num
     /// `STATE_DELTA`.
