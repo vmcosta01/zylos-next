@@ -627,6 +627,19 @@ pub(crate) async fn abrir_conversa(
             .map(|c| c.id.clone())
             .ok_or("o projeto não tem cargos")?,
     };
+    // 43.6: só guarda uma origem que chegou mesmo de fora, no chat do projeto.
+    if let Some(o) = &ajuste.pedido_por {
+        let veio = loja
+            .chat(&p.nome, Some(None))
+            .iter()
+            .any(|m| matches!(&m.autor, Autor::Fora { origem } if origem == o));
+        if !veio {
+            return Err(format!(
+                "\"{o}\" não é a origem de um pedido de fora deste projeto"
+            ));
+        }
+        crate::porta_github::reconferir(o)?;
+    }
     let (t, pedido, bot, resta) = {
         let _g = p.st.areas.empresas.trava.lock().await;
         let mut q = loja.quadro(&p.nome);
@@ -672,6 +685,14 @@ pub(crate) async fn abrir_conversa(
     };
     let _ = p.postar(Autor::Coordenador, tarefa, Some(t.id), None);
     lancar_execucao(p, t.id, &bot, pedido, Vec::new(), resta).await
+}
+
+/// 43.6: antes de o zylos retomar sozinho uma conversa pedida de fora, confere de novo se
+/// quem pediu ainda pode pedir. Uma mensagem da própria pessoa não passa por aqui.
+fn quem_pediu_ainda_pode(t: &Tarefa) -> Result<(), String> {
+    t.pedido_por
+        .as_deref()
+        .map_or(Ok(()), crate::porta_github::reconferir)
 }
 
 /// Põe uma mensagem nova numa conversa que já terminou: outra execução, com a conversa
@@ -737,6 +758,8 @@ pub(crate) struct AjusteConversa {
     pub(crate) esforco: Option<String>,
     /// A conversa nova revisa esta outra (42.5); gravado antes de ela começar a rodar.
     pub(crate) revisa: Option<u64>,
+    /// A origem de um pedido de fora que está no chat do projeto (43.6).
+    pub(crate) pedido_por: Option<String>,
 }
 
 impl AjusteConversa {
@@ -745,6 +768,11 @@ impl AjusteConversa {
             modelo: a["modelo"].as_str().map(|m| m.trim().to_string()),
             esforco: a["esforco"].as_str().map(|e| e.trim().to_string()),
             revisa: None,
+            pedido_por: a["origem"]
+                .as_str()
+                .map(str::trim)
+                .filter(|o| !o.is_empty())
+                .map(str::to_string),
         }
     }
 
@@ -771,6 +799,9 @@ impl AjusteConversa {
         }
         if self.revisa.is_some() {
             t.revisa = self.revisa;
+        }
+        if self.pedido_por.is_some() {
+            t.pedido_por = self.pedido_por.clone();
         }
     }
 }
@@ -1213,7 +1244,11 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 "Recados que chegaram enquanto você trabalhava:\n- {}",
                 recados.join("\n- ")
             );
-            if let Err(m) = retomar_com_mensagem(&p, t.id, &texto).await {
+            let retomou = match quem_pediu_ainda_pode(&t) {
+                Ok(()) => retomar_com_mensagem(&p, t.id, &texto).await.map(|_| ()),
+                Err(m) => Err(m),
+            };
+            if let Err(m) = retomou {
                 // Não perde os recados: voltam para a conversa até a próxima entrega.
                 let _ = mudar_situacao(&p, t.id, |x| {
                     let mut r = recados.clone();
@@ -1298,6 +1333,7 @@ fn depois_do_fim(p: Arc<Projeto>, t: Tarefa) {
                 modelo: Some(rev.modelo.clone()),
                 esforco: None,
                 revisa: Some(t.id),
+                pedido_por: None,
             },
         )
         .await
@@ -2468,7 +2504,8 @@ pub(crate) fn ferramentas(p: &Arc<Projeto>) -> Vec<Arc<dyn Ferramenta>> {
                     "cargo": {"type": "string", "maxLength": 64},
                     "aparelho": {"type": "string", "maxLength": 64, "description": "serial do Android (de projeto.aparelhos) em que a conversa age com as ferramentas mobile.*"},
                     "modelo": modelo_arg(),
-                    "esforco": esforco_arg()
+                    "esforco": esforco_arg(),
+                    "origem": {"type": "string", "maxLength": 200, "description": "para um pedido de fora (GitHub): copie a origem dele do chat, como github:dono/repo#7 @login"}
                 },
                 "required": ["titulo", "tarefa"],
                 "additionalProperties": false
@@ -2796,6 +2833,7 @@ impl FerramentaProjeto {
                         "a conversa #{id} está esperando uma pessoa; a mensagem não entra agora"
                     )));
                 }
+                quem_pediu_ainda_pode(&t).map_err(ErroFerramenta::falhou)?;
                 p.postar(Autor::Coordenador, texto, Some(id), None)
                     .map_err(ErroFerramenta::falhou)?;
                 retomar_com_mensagem(p, id, texto)
