@@ -26,6 +26,7 @@ Commands:
   evolucao     O que o zylos aprendeu sozinho: resumo, histórico, propostas, desfazer
   spec         Especificação com mudanças revisáveis (56.7): nova, validar, aprovar, conferir, arquivar
   resumo       "Meu mês" (47.7): execuções, conversas, pico, temas, custo por bot e 2 sugestões
+  lote         Divisor de lote sem conflito (47.3): em que ondas rodar tarefas em paralelo
   automatizar  Mapa do que automatizar (47.2): as 4 perguntas e a ordem por ganho
   entrevistar  Entrevista de tarefa (47.1): 8 perguntas, uma por vez, viram um rascunho de skill
   prs          Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
