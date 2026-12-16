@@ -91,6 +91,12 @@ pub struct Estado {
     /// Achados resolvidos por PR e id (F58.3), para reabrir se a superfície mudar depois.
     #[serde(default)]
     pub achados_resolvidos: BTreeMap<u64, BTreeMap<String, AchadoResolvido>>,
+    /// F50.4: laço de revisão de cada PR (rodadas, limpas seguidas, consertos da última rodada).
+    #[serde(default)]
+    pub lacos: BTreeMap<u64, crate::laco::Laco>,
+    /// F50.3: contestações do autor esperando a próxima rodada: PR → id do achado → motivo.
+    #[serde(default)]
+    pub contestacoes: BTreeMap<u64, BTreeMap<String, String>>,
 }
 
 impl Estado {

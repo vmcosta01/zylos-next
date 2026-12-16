@@ -4,6 +4,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use std::collections::BTreeMap;
+
 use crate::achados::{self, Achado, Leitura};
 use crate::estado::{AchadoResolvido, Estado};
 use crate::modelo::ArquivoMudado;
@@ -166,6 +168,10 @@ pub struct RegistroRevisao {
     /// 48.2: achados desta rodada tirados por lições de rejeição.
     #[serde(default)]
     pub filtrados_por_licao: usize,
+    /// F50.3/50.4: o que a revisão pede ao Victor (laço sem parar, conserto desfeito,
+    /// contestação perdida).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pergunta: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -398,6 +404,54 @@ pub fn reabrir_por_superficie(
     motivos
 }
 
+/// F50.3/50.4, depois de atualizar os abertos de uma rodada nova: contestações do autor (aceita
+/// vira lição; perdida vira pergunta) e o laço de revisão, que só conta rodadas revisadas de
+/// verdade. `antes` são os abertos do PR antes da rodada; os que ela fechou são os consertos.
+fn pergunta_ao_victor(
+    estado: &mut Estado,
+    numero: u64,
+    antes: &BTreeMap<String, Achado>,
+    desta_rodada: &[Achado],
+    pareceres: [&Parecer; 2],
+    agora: &str,
+) -> Option<String> {
+    let abertos_agora = estado.achados_abertos.get(&numero);
+    let consertados: Vec<Achado> = antes
+        .iter()
+        .filter(|(id, _)| !abertos_agora.is_some_and(|m| m.contains_key(*id)))
+        .map(|(_, a)| a.clone())
+        .collect();
+    let mut perguntas = Vec::new();
+    let pulados = pareceres
+        .iter()
+        .filter(|p| matches!(p.veredito, Veredito::Pulado { .. }))
+        .count();
+    // Contestação só se julga numa rodada em que os dois revisores leram o diff; senão espera.
+    if pulados == 0 {
+        for (id, motivo) in estado.contestacoes.remove(&numero).unwrap_or_default() {
+            let ainda = desta_rodada.iter().any(|a| achados::id(a) == id);
+            match crate::triagem_autor::contestacao_aceita(
+                estado, numero, &id, &motivo, ainda, agora,
+            ) {
+                Ok(Some(_)) => {}
+                Ok(None) => perguntas.push(format!(
+                    "a contestação do achado {id} não convenceu o revisor"
+                )),
+                Err(e) => tracing::debug!("contestação do achado {id} sem efeito: {e}"),
+            }
+        }
+    }
+    if pulados < pareceres.len() {
+        let laco = estado.lacos.entry(numero).or_default();
+        if let crate::laco::Proximo::PerguntarAoVictor { motivo } =
+            laco.registrar(desta_rodada, &consertados)
+        {
+            perguntas.push(motivo);
+        }
+    }
+    (!perguntas.is_empty()).then(|| perguntas.join("; "))
+}
+
 fn pulado(papel: Papel, modelo: String, motivo: MotivoPulo) -> Parecer {
     Parecer {
         papel,
@@ -474,25 +528,39 @@ pub async fn revisar(
         }
     };
 
-    let (achados, filtrados_por_licao) = atualizar_abertos(
+    let antes = estado
+        .achados_abertos
+        .get(&pedido.numero)
+        .cloned()
+        .unwrap_or_default();
+    let (desta_rodada, filtrados_por_licao) = atualizar_abertos(
         estado,
         pedido.numero,
         &pedido.sha,
         &autor_parecer,
         &auditor_parecer,
     );
+    let pergunta = pergunta_ao_victor(
+        estado,
+        pedido.numero,
+        &antes,
+        &desta_rodada,
+        [&autor_parecer, &auditor_parecer],
+        agora,
+    );
     let mut registro = RegistroRevisao {
         numero: pedido.numero,
         sha: pedido.sha.clone(),
         base: pedido.base.clone(),
         merge_base: pedido.merge_base.clone(),
-        achados,
+        achados: desta_rodada,
         divergencia: divergencia(&autor_parecer, &auditor_parecer),
         autor: autor_parecer,
         auditor: auditor_parecer,
         liberado: false,
         quando: agora.to_string(),
         filtrados_por_licao,
+        pergunta,
     };
     let decisao = decidir_com_abertos(estado, &registro);
     registro.liberado = matches!(decisao, DecisaoRevisao::Liberado);
@@ -1103,5 +1171,125 @@ mod testes {
             }
             outro => panic!("{outro:?}"),
         }
+    }
+
+    fn achado_maior() -> Achado {
+        Achado {
+            gravidade: crate::achados::Gravidade::Maior,
+            arquivo: Some("src/lib.rs".into()),
+            linha: Some(3),
+            evidencia: "evidencia".into(),
+            texto: "texto".into(),
+            fontes: vec![],
+            rebaixado: false,
+        }
+    }
+
+    fn reprova_com(a: Achado) -> Veredito {
+        Veredito::Reprova {
+            pontos: vec!["texto".into()],
+            achados: vec![a],
+        }
+    }
+
+    /// Estado com o achado Maior aberto no PR 7 e contestado pelo autor.
+    fn estado_contestado() -> (Estado, String) {
+        let mut estado = estado_vazio();
+        let a = achado_maior();
+        let id = achados::id(&a);
+        estado
+            .achados_abertos
+            .entry(7)
+            .or_default()
+            .insert(id.clone(), a);
+        estado
+            .contestacoes
+            .entry(7)
+            .or_default()
+            .insert(id.clone(), "o dado não vem da rede".into());
+        (estado, id)
+    }
+
+    #[tokio::test]
+    async fn contestacao_aceita_libera_e_vira_licao() {
+        let (mut estado, id) = estado_contestado();
+        let revisor = RevisorFalso::novo(
+            "modelo-a",
+            "modelo-b",
+            0.0,
+            0.0,
+            Veredito::Aprova,
+            Veredito::Aprova,
+        );
+        let (decisao, reg) =
+            revisar(Some(&revisor), &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert_eq!(decisao, DecisaoRevisao::Liberado);
+        assert_eq!(estado.licoes_revisao.len(), 1);
+        assert_eq!(estado.licoes_revisao[0].id, id);
+        assert!(!estado.achados_abertos.contains_key(&7));
+        assert!(estado.contestacoes.is_empty());
+        assert_eq!(reg.pergunta, None);
+    }
+
+    #[tokio::test]
+    async fn contestacao_perdida_continua_aberto_e_pergunta() {
+        let (mut estado, id) = estado_contestado();
+        let revisor = RevisorFalso::novo(
+            "modelo-a",
+            "modelo-b",
+            0.0,
+            0.0,
+            Veredito::Aprova,
+            reprova_com(achado_maior()),
+        );
+        let (decisao, reg) =
+            revisar(Some(&revisor), &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(decisao, DecisaoRevisao::Bloqueado { .. }));
+        assert!(estado.achados_abertos[&7].contains_key(&id));
+        assert!(estado.licoes_revisao.is_empty());
+        let pergunta = reg.pergunta.expect("pergunta esperada");
+        assert!(pergunta.contains("não convenceu"), "{pergunta}");
+    }
+
+    #[tokio::test]
+    async fn cinco_rodadas_com_o_mesmo_achado_perguntam_na_quinta() {
+        let mut estado = estado_vazio();
+        let revisor = RevisorFalso::novo(
+            "modelo-a",
+            "modelo-b",
+            0.0,
+            0.0,
+            Veredito::Aprova,
+            reprova_com(achado_maior()),
+        );
+        let mut pedido = pedido_teste();
+        for i in 1..=5 {
+            pedido.sha = format!("sha{i}");
+            let (_, reg) = revisar(Some(&revisor), &pedido, &mut estado, 1.0, "d", "t").await;
+            if i < 5 {
+                assert_eq!(reg.pergunta, None, "rodada {i}");
+            } else {
+                let p = reg.pergunta.expect("pergunta esperada");
+                assert!(p.contains("5 rodadas"), "{p}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn rodada_pulada_nao_conta_no_laco() {
+        let mut estado = estado_vazio();
+        let (_, reg) = revisar(None, &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert_eq!(reg.pergunta, None);
+        assert!(estado.lacos.is_empty());
+    }
+
+    #[tokio::test]
+    async fn contestacao_espera_rodada_com_os_dois_revisores() {
+        let (mut estado, id) = estado_contestado();
+        let (decisao, _) = revisar(None, &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(decisao, DecisaoRevisao::Bloqueado { .. }));
+        assert!(estado.achados_abertos[&7].contains_key(&id));
+        assert!(estado.licoes_revisao.is_empty());
+        assert_eq!(estado.contestacoes[&7].len(), 1);
     }
 }

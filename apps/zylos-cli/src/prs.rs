@@ -53,6 +53,21 @@ pub enum PrsAcao {
         #[arg(long)]
         motivo: String,
     },
+    /// O autor responde a um achado aberto: consertar, contestar, escalar ou recusar (F50.3)
+    Triar {
+        /// Número do PR
+        pr: u64,
+        /// Id do achado
+        id: String,
+        /// consertar | contestar | escalar | recusar
+        decisao: String,
+        /// Por quê (obrigatório fora de consertar)
+        #[arg(long, default_value = "")]
+        motivo: String,
+        /// Gravidade que o autor vê (só pode subir): detalhe | maior | bloqueador
+        #[arg(long)]
+        gravidade: Option<String>,
+    },
     /// Junta as lições da semana em `.zylos/revisao.toml` e abre um PR com elas (48.2)
     LicoesSemana {
         /// Só mostra as linhas novas do arquivo
@@ -121,6 +136,48 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
                 "Achado {id} do #{pr} rejeitado; não volta igual: {}",
                 licao.texto
             );
+            return Ok(());
+        }
+        PrsAcao::Triar {
+            pr,
+            id,
+            decisao,
+            motivo,
+            gravidade,
+        } => {
+            use zylos_prs::achados::Gravidade;
+            use zylos_prs::triagem_autor::{Decisao, Triagem};
+            let decisao = match decisao.as_str() {
+                "consertar" => Decisao::Consertar,
+                "contestar" => Decisao::Contestar { motivo },
+                "escalar" => Decisao::Escalar { motivo },
+                "recusar" => Decisao::Recusar { motivo },
+                outra => anyhow::bail!(
+                    "decisão desconhecida: {outra} (use consertar, contestar, escalar ou recusar)"
+                ),
+            };
+            let gravidade = match gravidade.as_deref() {
+                None => None,
+                Some("detalhe") => Some(Gravidade::Detalhe),
+                Some("maior") => Some(Gravidade::Maior),
+                Some("bloqueador") => Some(Gravidade::Bloqueador),
+                Some(g) => {
+                    anyhow::bail!("gravidade desconhecida: {g} (use detalhe, maior ou bloqueador)")
+                }
+            };
+            let mut estado = Estado::ler(&estado_arq)?;
+            let msg = zylos_prs::triagem_autor::registrar(
+                &mut estado,
+                pr,
+                Triagem {
+                    id,
+                    decisao,
+                    gravidade,
+                },
+            )
+            .map_err(anyhow::Error::msg)?;
+            estado.gravar(&estado_arq)?;
+            println!("{msg}");
             return Ok(());
         }
         PrsAcao::LicoesSemana { simular } => {

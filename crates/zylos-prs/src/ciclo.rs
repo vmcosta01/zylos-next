@@ -800,6 +800,17 @@ async fn rodar_dentro(
                             );
                         }
                     }
+                    // F50.3/50.4: o laço da revisão ou uma contestação pede o Victor.
+                    if let Some(pergunta) = &reg.pergunta {
+                        if estado.avisar_uma_vez(format!("{}:{}:laco", pr.numero, pr.sha)) {
+                            let txt = format!(
+                                "A revisão do PR #{} \"{}\" precisa de você: {pergunta}.",
+                                pr.numero, pr.titulo
+                            );
+                            avisos.avisar(&Aviso::texto(txt.clone())).await;
+                            r.avisos.push(txt);
+                        }
+                    }
                     if let Some(txt) = revisao::aviso_pulo(&reg, cfg.teto_dia_usd) {
                         let chave_pulo = format!("{}:{}:pulo", pr.numero, pr.sha);
                         if estado.avisar_uma_vez(chave_pulo) {
