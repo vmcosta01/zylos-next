@@ -1906,9 +1906,14 @@ impl Agente {
     pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
+        // F43.8: a nota de retomada é só para quem caiu no meio (estava rodando); uma
+        // bifurcação também passa por aqui, mas começa de um passo escolhido, não caiu.
+        let caiu = e.estado == EstadoExecucao::Rodando;
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
             duravel::Retomada::Continuar => {
-                duravel::anotar_retomada(e);
+                if caiu {
+                    duravel::anotar_retomada(e);
+                }
                 self.continuar(e, &cancelar).await;
             }
             duravel::Retomada::Repetir(v) => {
@@ -1919,7 +1924,9 @@ impl Agente {
                     return;
                 }
                 // Depois dos resultados: eles têm que vir logo após o pedido do modelo.
-                duravel::anotar_retomada(e);
+                if caiu {
+                    duravel::anotar_retomada(e);
+                }
                 self.continuar(e, &cancelar).await;
             }
             duravel::Retomada::Confirmar => {
