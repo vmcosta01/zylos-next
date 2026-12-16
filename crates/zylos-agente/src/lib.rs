@@ -1904,6 +1904,21 @@ impl Agente {
     /// roda de novo com a mesma chave só se a ferramenta for idempotente; senão para em
     /// `aguardando_aprovacao` com `resultado_desconhecido` para uma pessoa confirmar.
     pub async fn recuperar(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, true).await;
+    }
+
+    /// Como [`Agente::recuperar`], para uma cópia bifurcada de um passo: o zylos não caiu,
+    /// então a nota de retomada (43.8) não entra.
+    pub async fn seguir_copia(&self, e: &mut Execucao, cancelar: CancellationToken) {
+        self.seguir_do_checkpoint(e, cancelar, false).await;
+    }
+
+    async fn seguir_do_checkpoint(
+        &self,
+        e: &mut Execucao,
+        cancelar: CancellationToken,
+        caiu: bool,
+    ) {
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
         // F43.8: a nota de retomada é só para quem caiu no meio (estava rodando); uma

@@ -3846,7 +3846,7 @@ pub(crate) async fn bifurcar_com(
     }
     let novo = e.id.clone();
     let entrada = lancar(st, m, e, Vec::new(), |agente, mut e, cancelar| async move {
-        agente.recuperar(&mut e, cancelar).await;
+        agente.seguir_copia(&mut e, cancelar).await;
         e
     });
     Ok((novo, entrada, passos))
