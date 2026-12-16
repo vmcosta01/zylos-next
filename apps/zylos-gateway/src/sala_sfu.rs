@@ -31,6 +31,8 @@ use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 use tokio::sync::mpsc::UnboundedSender;
 
+use crate::sala_gravacao::{Codec as CodecGravado, PacoteDeMidia};
+
 /// Pessoas por sala no SFU.
 pub const MAX_POR_SALA: usize = 16;
 /// Conexões no SFU, somando todas as salas.
@@ -97,6 +99,13 @@ pub enum Comando {
     },
     /// Para de entregar o áudio da sala.
     PararDeOuvir { sala: String },
+    /// F49.14: passa a entregar a `tx` toda a mídia da sala (áudio e vídeo), para gravar.
+    Gravar {
+        sala: String,
+        tx: UnboundedSender<PacoteDeMidia>,
+    },
+    /// Para de entregar a mídia para a gravação (o gravador fecha os arquivos).
+    PararDeGravar { sala: String },
 }
 
 /// Um pacote de áudio Opus de alguém da sala, como chegou (sem decodificar).
@@ -458,6 +467,9 @@ struct Laco {
     clientes: Vec<Cliente>,
     /// Quem ouve o áudio de cada sala (F49.7).
     ouvintes: std::collections::HashMap<String, UnboundedSender<PacoteDeAudio>>,
+    /// Gravação por sala: o canal do gravador e as faixas de vídeo que já mandaram um quadro
+    /// chave (antes dele, o vídeo gravado não decodifica).
+    gravadores: std::collections::HashMap<String, Gravador>,
     fila: VecDeque<(u64, Repasse)>,
     proximo_id: u64,
 }
@@ -470,6 +482,7 @@ impl Laco {
             comandos,
             clientes: Vec::new(),
             ouvintes: std::collections::HashMap::new(),
+            gravadores: std::collections::HashMap::new(),
             fila: VecDeque::new(),
             proximo_id: 0,
         }
@@ -560,6 +573,19 @@ impl Laco {
                     c.rtc.disconnect();
                 }
                 self.clientes.retain(Cliente::vivo);
+                // Pacote sem codec: o gravador fecha as trilhas da pessoa.
+                if let Some((g, _)) = self.gravadores.get(&sala) {
+                    let _ = g.send(PacoteDeMidia {
+                        pessoa: pessoa.clone(),
+                        codec: None,
+                        faixa: String::new(),
+                        tempo: 0,
+                        freq: 0,
+                        chegada: Instant::now(),
+                        dados: Arc::from(Vec::new()),
+                        chave: false,
+                    });
+                }
                 // Pacote vazio: a escuta fecha a fala em curso e esquece a pessoa.
                 if let Some(ouvinte) = self.ouvintes.get(&sala) {
                     let _ = ouvinte.send(PacoteDeAudio {
@@ -573,6 +599,13 @@ impl Laco {
             }
             Comando::PararDeOuvir { sala } => {
                 self.ouvintes.remove(&sala);
+            }
+            Comando::Gravar { sala, tx } => {
+                self.gravadores
+                    .insert(sala, (tx, std::collections::HashSet::new()));
+            }
+            Comando::PararDeGravar { sala } => {
+                self.gravadores.remove(&sala);
             }
         }
     }
@@ -632,11 +665,42 @@ impl Laco {
     }
 
     /// Entrega o que `origem` produziu a quem está na mesma sala.
+    /// F49.14: entrega a mídia ao gravador da sala. O vídeo de cada faixa só começa num
+    /// quadro chave (pede um ao navegador enquanto não vem).
+    fn gravar(&mut self, origem: u64, sala: &str, dados: &MediaData) {
+        let Some((g, com_chave)) = self.gravadores.get_mut(sala) else {
+            return;
+        };
+        let Some(de) = self.clientes.iter_mut().find(|c| c.id == origem) else {
+            return;
+        };
+        let Some(pacote) = pacote_para_gravar(&de.pessoa, dados) else {
+            return;
+        };
+        let video = pacote.codec.is_some_and(|c| c != CodecGravado::Opus);
+        if video && !com_chave.contains(&(origem, dados.mid)) {
+            if !dados.is_keyframe() {
+                de.pedir_quadro_chave(dados.mid, dados.rid, KeyframeRequestKind::Pli);
+                return;
+            }
+            com_chave.insert((origem, dados.mid));
+        }
+        if g.send(pacote).is_err() {
+            self.gravadores.remove(sala);
+        }
+    }
+
     fn repassar(&mut self, origem: u64, r: Repasse) {
         let Some(de) = self.clientes.iter().find(|c| c.id == origem) else {
             return;
         };
         let sala = de.sala.clone();
+        if let Repasse::Midia(dados) = &r {
+            self.gravar(origem, &sala, dados);
+        }
+        let Some(de) = self.clientes.iter().find(|c| c.id == origem) else {
+            return;
+        };
         if let (Repasse::Midia(dados), Some(ouvinte)) = (&r, self.ouvintes.get(&sala)) {
             let audio = de
                 .entradas
@@ -678,6 +742,39 @@ impl Laco {
             }
         }
     }
+}
+
+/// F49.14: canal do gravador da sala e as faixas de vídeo (cliente, mid) que já mandaram
+/// um quadro chave.
+type Gravador = (
+    UnboundedSender<PacoteDeMidia>,
+    std::collections::HashSet<(u64, Mid)>,
+);
+
+/// F49.14: o pacote como o gravador quer; `None` para codec que não se grava.
+fn pacote_para_gravar(pessoa: &str, dados: &MediaData) -> Option<PacoteDeMidia> {
+    let spec = dados.params.spec();
+    let codec = match spec.codec {
+        str0m::format::Codec::Opus => CodecGravado::Opus,
+        str0m::format::Codec::Vp8 => CodecGravado::Vp8,
+        str0m::format::Codec::Vp9 => CodecGravado::Vp9,
+        str0m::format::Codec::H264 => CodecGravado::H264,
+        _ => return None,
+    };
+    let faixa = match &dados.rid {
+        Some(rid) => format!("{}/{}", dados.mid, rid),
+        None => dados.mid.to_string(),
+    };
+    Some(PacoteDeMidia {
+        pessoa: pessoa.to_string(),
+        codec: Some(codec),
+        faixa,
+        tempo: dados.time.rebase(spec.clock_rate).numer(),
+        freq: spec.clock_rate.get(),
+        chegada: dados.network_time,
+        dados: dados.data.clone(),
+        chave: dados.is_keyframe(),
+    })
 }
 
 #[cfg(test)]

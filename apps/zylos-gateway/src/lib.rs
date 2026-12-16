@@ -111,6 +111,7 @@ pub mod sala_agenda;
 pub mod sala_api;
 pub mod sala_ata;
 pub mod sala_escuta;
+pub mod sala_gravacao;
 pub mod sala_guarda;
 pub mod sala_sfu;
 pub mod sala_tela;

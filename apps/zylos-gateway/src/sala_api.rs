@@ -60,6 +60,8 @@ pub struct SalasApi {
     transcritor: Arc<std::sync::OnceLock<Option<Arc<dyn Transcritor>>>>,
     /// Salas que o agente está ouvindo (F49.7).
     escutando: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// F49.14: salas com gravação em curso.
+    gravando: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Falas transcritas de cada sala, para a ata (F49.8).
     transcricoes: Arc<Mutex<HashMap<String, Vec<FalaRegistrada>>>>,
     /// Quem escreve a ata (o modelo de um bot), se configurado.
@@ -319,6 +321,86 @@ impl SalasApi {
         tokio::spawn(async move {
             while let Some(fala) = falas.recv().await {
                 api.publicar_fala(&sala, fala);
+            }
+        });
+    }
+
+    /// F49.14: grava enquanto todos na chamada consentem (F49.5) e o SFU está no ar. Quem
+    /// entra depois volta o pedido a "pendente", e a gravação pausa até essa pessoa aceitar
+    /// (cada retomada é uma gravação nova, com seu manifesto).
+    fn ajustar_gravacao(&self, sala: &str) {
+        let Some(sfu) = self.sfu() else {
+            return;
+        };
+        let liberada = self.salas().pode_gravar(sala).is_ok();
+        let mut gravando = travar(&self.gravando);
+        if liberada == gravando.contains(sala) {
+            return;
+        }
+        if !liberada {
+            gravando.remove(sala);
+            sfu.enviar(Comando::PararDeGravar {
+                sala: sala.to_string(),
+            });
+            return;
+        }
+        // O id da sala é hexadecimal (gerado pelo servidor); nada de `..` ou barras.
+        if sala.is_empty() || !sala.chars().all(|c| c.is_ascii_hexdigit()) {
+            return;
+        }
+        let pasta = crate::sala_ata::pasta(sala);
+        let nomes = {
+            let (salas, sala) = (self.salas.clone(), sala.to_string());
+            Box::new(move |id: &str| {
+                travar(&salas)
+                    .participantes(&sala)
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .map(|p| p.nome)
+                    .unwrap_or_default()
+            }) as Box<dyn Fn(&str) -> String + Send>
+        };
+        let max =
+            crate::sala_gravacao::max_bytes_de(std::env::var("ZYLOS_SALA_GRAVACAO_MAX_MB").ok());
+        let gravacao = match crate::sala_gravacao::Gravacao::nova(&pasta, sala, max, nomes) {
+            Ok(g) => g,
+            Err(e) => {
+                tracing::warn!(sala, "a gravação não começou: {e}");
+                return;
+            }
+        };
+        if let Some(t) = self.salas().tenant_de(sala) {
+            let dono = json!({ "tenant": t }).to_string();
+            if let Err(e) = std::fs::write(pasta.join(crate::sala_guarda::ARQUIVO_DONO), dono) {
+                tracing::warn!(sala, "gravação: dono da pasta não foi anotado: {e}");
+            }
+        }
+        gravando.insert(sala.to_string());
+        let (tx, pacotes) = mpsc::unbounded_channel();
+        let (tx_fim, fim) = tokio::sync::oneshot::channel();
+        sfu.enviar(Comando::Gravar {
+            sala: sala.to_string(),
+            tx,
+        });
+        crate::sala_gravacao::gravar(gravacao, pacotes, tx_fim);
+        tracing::info!(sala, "gravação começou");
+        let (api, sala) = (self.clone(), sala.to_string());
+        tokio::spawn(async move {
+            let Ok(m) = fim.await else { return };
+            tracing::info!(sala = %sala, trilhas = m.trilhas.len(), "gravação guardada");
+            let dono = api
+                .salas()
+                .participantes(&sala)
+                .into_iter()
+                .find(|p| p.papel == Papel::Dono);
+            if let Some(dono) = dono {
+                if let Some(tx) = travar(&api.conexoes).get(&(sala.clone(), dono.id)) {
+                    let _ = tx.send(texto(&json!({
+                        "tipo": "gravacao_salva",
+                        "trilhas": m.trilhas.len(),
+                        "cortada": m.cortada,
+                    })));
+                }
             }
         });
     }
@@ -781,6 +863,7 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
                 let turn = if aprovar { api.turn().await } else { None };
                 api.entregar(&sala, envios, turn);
                 api.ajustar_escuta(&sala);
+                api.ajustar_gravacao(&sala);
             }
             Err(e) => {
                 let _ = tx.send(erro(e));
@@ -799,6 +882,7 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     let saida = api.salas().sair(&sala, &id);
     api.entregar(&sala, saida, None);
     api.ajustar_escuta(&sala);
+    api.ajustar_gravacao(&sala);
     // Sala vazia: a transcrição não fica guardada (a ata, se houver, fica).
     if api.salas().participantes(&sala).is_empty() {
         travar(&api.transcricoes).remove(&sala);

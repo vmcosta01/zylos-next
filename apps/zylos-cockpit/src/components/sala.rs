@@ -186,6 +186,14 @@ pub enum Aviso {
         /// Nome de quem mostrou.
         quem: String,
     },
+    /// F49.14: a gravação terminou e foi guardada (só o dono recebe).
+    GravacaoSalva {
+        /// Trilhas gravadas (áudio e vídeo de cada pessoa).
+        trilhas: usize,
+        /// Parou antes por ter chegado ao teto de tamanho.
+        #[serde(default)]
+        cortada: bool,
+    },
     /// F49.9: lembrete da reunião marcada (para quem já está na sala).
     Lembrete {
         /// Texto pronto.
@@ -321,6 +329,18 @@ pub fn pedacos_da_tela(base64: &str) -> Vec<serde_json::Value> {
 
 fn dolar(v: f64) -> String {
     format!("US$ {v:.2}").replace('.', ",")
+}
+
+/// F49.14: o aviso ao dono quando a gravação é guardada.
+fn texto_gravacao(trilhas: usize, cortada: bool) -> String {
+    let base = format!(
+        "Gravação guardada: {trilhas} trilhas, uma de áudio e uma de vídeo por pessoa, na pasta da sala."
+    );
+    if cortada {
+        format!("{base} Ela parou antes do fim por ter chegado ao tamanho máximo.")
+    } else {
+        base
+    }
 }
 
 /// F49.12: as duas linhas da estimativa para o dono: como a sala está agora e como fica
@@ -761,6 +781,9 @@ mod navegador {
                 "{quem} mostrou a tela ao agente; ele pode usá-la nas respostas."
             ))),
             Aviso::Lembrete { texto } => tela.alerta.set(Some(texto)),
+            Aviso::GravacaoSalva { trilhas, cortada } => {
+                tela.alerta.set(Some(super::texto_gravacao(trilhas, cortada)))
+            }
             Aviso::AgentesAcordados { bots } => tela.alerta.set(Some(format!(
                 "Agentes avisados com a pauta: {}.",
                 bots.join(", ")
@@ -1217,6 +1240,18 @@ mod tests {
         let sem: Aviso =
             serde_json::from_str(r#"{"tipo":"agente_fala","nome":"zylos","texto":"Oi"}"#).unwrap();
         assert!(matches!(sem, Aviso::AgenteFala { audio: None, .. }));
+    }
+
+    #[test]
+    fn le_a_gravacao_salva() {
+        let g: Aviso =
+            serde_json::from_str(r#"{"tipo":"gravacao_salva","trilhas":4,"cortada":false}"#)
+                .unwrap();
+        let Aviso::GravacaoSalva { trilhas, cortada } = g else {
+            panic!("esperava gravacao_salva");
+        };
+        assert_eq!(texto_gravacao(trilhas, cortada), "Gravação guardada: 4 trilhas, uma de áudio e uma de vídeo por pessoa, na pasta da sala.");
+        assert!(texto_gravacao(2, true).contains("tamanho máximo"));
     }
 
     #[test]
