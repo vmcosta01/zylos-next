@@ -482,6 +482,7 @@ pub fn PainelProjetos() -> impl IntoView {
                         <button class="run-item" on:click=move |_| escolher_conversa(Some(id))>
                             <strong>{format!("#{id} {}", txt(&c["titulo"]))}</strong>
                             <span class=classe_do_estado(&estado)>{txt(&c["rotulo"])}</span>
+                            {c["estagio_rotulo"].as_str().filter(|e| !e.is_empty()).map(|e| view! { <span class="muted">{format!("· {e}")}</span> })}
                             {(total > 0).then(|| view! { <span class="muted">{format!("{feitos}/{total}")}</span> })}
                             {selo_do_pr(&c["pr"]).map(|(t, classe)| view! { <span class=classe>{t}</span> })}
                         </button>
