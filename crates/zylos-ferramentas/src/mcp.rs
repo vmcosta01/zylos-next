@@ -339,6 +339,9 @@ enum Transporte {
     },
 }
 
+/// Rastro do fio e contagem dos métodos que o outro lado pediu e o zylos não atende (F59.11).
+pub use zylos_acp::rastro;
+
 /// Conexão com um servidor MCP.
 pub struct ClienteMcp {
     pub nome: String,

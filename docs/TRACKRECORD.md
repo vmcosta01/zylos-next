@@ -1283,7 +1283,7 @@ Aprovada pelo Victor em 2026-12-14 (11 itens). Plano: `docs/PLANO-100.md`, seç�
 | 59.8 | Lógica de Windows testada no Linux: regras que dependem do sistema sem chamá-lo… | ⬜ | — | — | — |
 | 59.9 | Tabela de portes do assimilador: por plugin portado (Qwen, Hermes), cada arquivo… | ⬜ | — | — | — |
 | 59.10 | Trava de tela no PC: testes que abrem janela (desktop E2E, capturas, celular) pe… | ⬜ | — | — | — |
-| 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | 🟡 | #381 | `crates/zylos-acp/src/rastro.rs` (ACP, MCP por stdio e por HTTP, cliente A2A; testes `metodo_inexistente_nao_derruba_a_sessao_e_conta`, `http_com_sessao_e_sse`, `rastro_do_fio_grava_pedido_e_resposta`); aceite: contagem dos métodos que faltam no cockpit | — |
+| 59.11 | Rastro do fio por sessão em MCP/ACP/A2A: chave que grava tudo que vai e vem numa… | 🟡 | #381 | `crates/zylos-acp/src/rastro.rs` (ACP, MCP por stdio e por HTTP, cliente A2A; testes `metodo_inexistente_nao_derruba_a_sessao_e_conta`, `http_com_sessao_e_sse`, `rastro_do_fio_grava_pedido_e_resposta`); contagem em `GET /api/v1/protocolos/metodos-que-faltam` e no painel de integrações; aceite: ver a contagem no cockpit numa sessão real com um servidor que pede método que o zylos não tem | — |
 
 ### F60 — Especificar antes de programar (spec-kit)
 

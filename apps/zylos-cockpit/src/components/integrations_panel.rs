@@ -268,6 +268,7 @@ pub fn IntegrationsPanel() -> impl IntoView {
                     }
                 />
             </div>
+            <crate::components::metodos_que_faltam::MetodosQueFaltam />
         </div>
     }
 }
