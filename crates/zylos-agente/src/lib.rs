@@ -4874,6 +4874,7 @@ impl Agente {
             ganchos: self.ganchos.clone(),
             observadores: self.observadores.clone(),
             pasta: self.pasta_da(pai),
+            juiz: juiz_imutavel::do_ambiente(),
         })
     }
 
