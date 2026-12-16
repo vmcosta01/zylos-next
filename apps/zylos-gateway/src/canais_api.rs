@@ -367,9 +367,10 @@ pub async fn receber(
         // Uma mensagem nova tomou o lugar desta: quem responde é a nova.
         return Vec::new();
     }
-    // F61.3: o Telegram tem entregador; se a resposta final não sair agora (ou a execução
-    // passar do tempo de espera), ele manda de novo.
-    if canal == "telegram"
+    // F61.3: o Telegram, o Discord (com token do bot) e o webhook de saída têm entregador;
+    // se a resposta final não sair agora (ou a execução passar do tempo de espera), ele manda
+    // de novo.
+    if entrega_ligada(st, canal)
         && matches!(
             e.estado,
             EstadoExecucao::Concluida
@@ -1152,8 +1153,123 @@ fn botao(dado: &str) -> Option<(bool, String)> {
     Some((aprovar, id.to_string()))
 }
 
+/// F61.3: se o canal tem como mandar de novo um resultado não lido. WhatsApp fica de fora
+/// (a parte da Meta espera o celular, F29).
+fn entrega_ligada(st: &ExecucoesState, canal: &str) -> bool {
+    match canal {
+        "telegram" => true,
+        "discord" => st
+            .areas
+            .canais
+            .nativos
+            .discord
+            .as_ref()
+            .is_some_and(|d| d.token_bot.is_some()),
+        "whatsapp" => false,
+        _ => webhook_saida().is_some(),
+    }
+}
+
+/// Webhook de saída (F61.3): `ZYLOS_CANAIS_WEBHOOK_SAIDA` (http ou https), assinado com
+/// `ZYLOS_CANAIS_SEGREDO`. `(url, segredo)`.
+pub fn webhook_saida() -> Option<(String, String)> {
+    let url = crate::bots_api::ambiente("ZYLOS_CANAIS_WEBHOOK_SAIDA")
+        .map(|s| s.trim().to_string())
+        .filter(|u| u.starts_with("https://") || u.starts_with("http://"))?;
+    let segredo = crate::bots_api::ambiente("ZYLOS_CANAIS_SEGREDO").filter(|s| s.len() >= 16)?;
+    Some((url, segredo))
+}
+
+/// `sha256=<hex>`: HMAC-SHA256 do corpo com o segredo, no cabeçalho `x-zylos-assinatura`.
+pub fn assinar(segredo: &str, corpo: &[u8]) -> String {
+    use hmac::{Hmac, Mac};
+    let mut m = <Hmac<sha2::Sha256> as Mac>::new_from_slice(segredo.as_bytes())
+        .expect("HMAC aceita chave de qualquer tamanho");
+    m.update(corpo);
+    format!("sha256={}", hex::encode(m.finalize().into_bytes()))
+}
+
+/// Manda um resultado não lido ao webhook de saída: `POST {tipo: "resultado", canal,
+/// conversa, execucao, tarefa, estado, texto}`. `true` com resposta 2xx.
+pub async fn entregar_webhook(
+    cli: &reqwest::Client,
+    (url, segredo): (&str, &str),
+    id: &str,
+    item: &crate::nao_lidas::Item,
+) -> bool {
+    let Some(c) = item.canal.as_ref() else {
+        return false;
+    };
+    let corpo = json!({
+        "tipo": "resultado",
+        "canal": c.canal,
+        "conversa": c.conversa,
+        "execucao": id,
+        "tarefa": item.tarefa,
+        "estado": item.estado,
+        "texto": item.texto,
+    });
+    let Ok(bytes) = serde_json::to_vec(&corpo) else {
+        return false;
+    };
+    if let Err(e) = recibo(url, &bytes, "canal:webhook") {
+        tracing::warn!("{e}");
+        return false;
+    }
+    cli.post(url)
+        .header("content-type", "application/json")
+        .header("x-zylos-assinatura", assinar(segredo, &bytes))
+        .body(bytes)
+        .send()
+        .await
+        .is_ok_and(|r| r.status().is_success())
+}
+
+/// Entregador do Discord e do webhook de saída: a cada minuto, o que está pronto e ainda não
+/// chegou (mesmas regras do Telegram: espera crescente, desiste em 24 h).
+fn ligar_entregador_outros(st: ExecucoesState) {
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            for (id, item) in crate::nao_lidas::para_entregar_fora_do_telegram() {
+                let Some(c) = item.canal.as_ref() else {
+                    continue;
+                };
+                let texto = format!("Resultado pronto ({}):\n\n{}", item.tarefa, item.texto);
+                let chegou = match c.canal.as_str() {
+                    "discord" => match st.areas.canais.nativos.discord.as_ref() {
+                        Some(dc) => {
+                            crate::canais_nativos::entregar_discord(&st.cliente, dc, &c.conversa, &texto)
+                                .await
+                        }
+                        None => continue,
+                    },
+                    "whatsapp" => continue,
+                    _ => match webhook_saida() {
+                        Some((url, segredo)) => {
+                            entregar_webhook(&st.cliente, (&url, &segredo), &id, &item).await
+                        }
+                        None => continue,
+                    },
+                };
+                crate::nao_lidas::entrega(&id, chegou);
+            }
+        }
+    });
+}
+
 /// Liga os canais configurados no ambiente.
 pub fn ligar(st: &ExecucoesState) {
+    let discord_com_token = st
+        .areas
+        .canais
+        .nativos
+        .discord
+        .as_ref()
+        .is_some_and(|d| d.token_bot.is_some());
+    if discord_com_token || webhook_saida().is_some() {
+        ligar_entregador_outros(st.clone());
+    }
     if let Some(tg) = Telegram::do_ambiente() {
         telegram(st.clone(), tg.clone());
         ligar_entregador(tg);
@@ -1339,6 +1455,14 @@ async fn escolher_pelo_telegram(st: &ExecucoesState, numero: u64, opcao: usize) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assinatura_do_webhook_e_hmac_sha256() {
+        assert_eq!(
+            assinar("segredo-de-teste-1234", br#"{"a":1}"#),
+            "sha256=c90eb1a156ab8c05d6ab424c5224564d5315efef901adb65c7caf699bd17ad3f"
+        );
+    }
 
     #[test]
     fn telegram_recebe_texto_limpo() {

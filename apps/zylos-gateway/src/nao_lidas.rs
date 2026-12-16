@@ -232,15 +232,20 @@ impl Registro {
     /// O que o entregador do `canal` manda agora: prontas, não entregues, na hora e com
     /// menos de um dia.
     pub fn para_entregar(&self, canal: &str, agora: i64) -> Vec<(String, Item)> {
+        self.para_entregar_onde(|c| c == canal, agora)
+    }
+
+    /// Como [`Self::para_entregar`], para os canais que `canal_ok` aceita.
+    pub fn para_entregar_onde(&self, canal_ok: impl Fn(&str) -> bool, agora: i64) -> Vec<(String, Item)> {
         let mut v: Vec<(String, Item)> = self
             .itens
             .iter()
             .filter(|(_, i)| {
                 i.pronta
                     && i.fim > agora - DESISTE_EM_S
-                    && i.canal
-                        .as_ref()
-                        .is_some_and(|c| c.canal == canal && !c.entregue && c.proxima <= agora)
+                    && i.canal.as_ref().is_some_and(|c| {
+                        canal_ok(&c.canal) && !c.entregue && c.proxima <= agora
+                    })
             })
             .map(|(id, i)| (id.clone(), i.clone()))
             .collect();
@@ -338,6 +343,11 @@ pub fn para_entregar(canal: &str) -> Vec<(String, Item)> {
     com_registro(false, |r| r.para_entregar(canal, agora()))
 }
 
+/// Os prontos para entregar nos canais fora do Telegram (Discord e webhook).
+pub fn para_entregar_fora_do_telegram() -> Vec<(String, Item)> {
+    com_registro(false, |r| r.para_entregar_onde(|c| c != "telegram", agora()))
+}
+
 /// A pessoa abriu a execução (cockpit ou celular).
 pub fn aberta(id: &str, tenant: &str, dono: &str) {
     com_registro(true, |r| r.lida(id, tenant, dono));
@@ -402,6 +412,22 @@ mod tests {
             pronta: true,
             canal: None,
         }
+    }
+
+    #[test]
+    fn fora_do_telegram_pega_discord_e_webhook() {
+        let mut r = Registro::default();
+        for (id, canal) in [("e1", "telegram"), ("e2", "discord"), ("e3", "webhook")] {
+            r.registrar(id, item("t", "ana", 10));
+            r.anotar_canal(id, canal, "c", 10);
+        }
+        let ids: Vec<String> = r
+            .para_entregar_onde(|c| c != "telegram", 200)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(ids.len(), 2);
+        assert!(!ids.contains(&"e1".to_string()));
     }
 
     #[test]

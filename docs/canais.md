@@ -55,8 +55,23 @@ desligado vê tudo ao voltar. No Telegram, a resposta que não chegou (rede ou T
 que passou do tempo de espera ("ainda estou trabalhando") são mandadas de novo como
 "Resultado pronto (…)": a cada minuto o gateway confere, com intervalo crescente entre as
 tentativas (1, 2, 4… minutos, no máximo uma hora), por até um dia. O registro fica em
-`nao_lidas.json` na pasta de dados (até 500 itens). Webhook, Discord e WhatsApp ainda não
-reenviam: o que não chegou por eles aparece no cockpit.
+`nao_lidas.json` na pasta de dados (até 500 itens). O app do celular mostra o mesmo selo de
+não lidas na aba Atividade, porque usa o mesmo painel do cockpit.
+
+O reenvio também vale para o Discord e para os webhooks, com o mesmo ritmo:
+
+- **Discord:** com `ZYLOS_DISCORD_TOKEN=<token do bot do app>`, o que não chegou é mandado
+  como mensagem nova no canal da conversa (`POST /channels/:id/messages`). O token do
+  comando vale só 15 minutos, por isso o reenvio precisa do token do bot. Sem ele, nada é
+  anotado para reenvio.
+- **Webhook (Feishu, Slack e afins):** com `ZYLOS_CANAIS_WEBHOOK_SAIDA=https://...` (e o
+  `ZYLOS_CANAIS_SEGREDO` de pelo menos 16 caracteres), o gateway faz
+  `POST {"tipo":"resultado","canal","conversa","execucao","tarefa","estado","texto"}` nesse
+  endereço, assinado no cabeçalho `x-zylos-assinatura: sha256=<HMAC-SHA256 do corpo com o
+  segredo>`. Resposta 2xx conta como entregue.
+
+O WhatsApp ainda não reenvia (fica para depois do celular, F29): o que não chegou por ele
+aparece no cockpit.
 
 ## Webhook (Feishu, Slack e afins)
 
