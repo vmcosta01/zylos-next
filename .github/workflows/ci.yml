@@ -765,8 +765,10 @@ jobs:
     # docs/capturas-base/. O cockpit compilado é servido pelo próprio Chrome (sem gateway, só a
     # saúde responde), então a tela não depende de dados. Tela mudada: job vermelho, com
     # diff-*.png no artefato e a captura nova em base64 no log (`cargo xtask capturas
-    # --do-log LOG --comparar docs/capturas-base` grava de volta). Mudança de propósito:
-    # `--aprovar` e commitar as fotos no mesmo PR.
+    # --do-log LOG --comparar docs/capturas-base --execucao N` grava de volta). F62.9: a
+    # foto aprovada só muda por essa promoção com o número N desta execução (fica em
+    # procedencia.json, com commit, imagem do runner e Chrome); o relatório avisa quando a
+    # máquina mudou.
     name: Telas iguais à foto aprovada
     # Imagem fixa: fontes e suavização mudam com a imagem do runner, e a foto aprovada junto.
     runs-on: ubuntu-24.04

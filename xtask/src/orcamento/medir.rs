@@ -67,7 +67,16 @@ pub async fn rodada(op: &Opcoes) -> Result<BTreeMap<String, f64>> {
 
     sleep_until((inicio + Duration::from_secs(cpu_ini)).into()).await;
     let (antes, t) = (cpu_ms(&mut sys, pid), Instant::now());
+    let trocas_antes = trocas_de_contexto(pid);
     sleep_until((inicio + Duration::from_secs(cpu_fim)).into()).await;
+    // F62.8: trocas de contexto do gateway parado (só no Linux; no Windows fica sem medir e
+    // não entra no orçamento, só na comparação entre versões).
+    if let (Some(t0), Some(t1)) = (trocas_antes, trocas_de_contexto(pid)) {
+        mapa.insert(
+            "gateway_trocas_contexto_parado".into(),
+            t1.saturating_sub(t0) as f64,
+        );
+    }
     if let (Some(c0), Some(c1)) = (antes, cpu_ms(&mut sys, pid)) {
         // Porcentagem de um núcleo.
         let pct = c1.saturating_sub(c0) as f64 / ms(t.elapsed()) * 100.0;
@@ -235,4 +244,40 @@ fn memoria_mb(sys: &mut System, pid: u32) -> Option<f64> {
 
 fn cpu_ms(sys: &mut System, pid: u32) -> Option<u64> {
     atualizar(sys, pid).map(|p| p.accumulated_cpu_time())
+}
+
+/// Trocas de contexto (voluntárias + forçadas) de todas as threads do processo, de
+/// `/proc/<pid>/task/*/status` (o `status` do processo conta só a thread principal). Só existe
+/// no Linux; nos outros sistemas devolve None.
+fn trocas_de_contexto(pid: u32) -> Option<u64> {
+    let mut total = 0;
+    for thread in std::fs::read_dir(format!("/proc/{pid}/task")).ok()? {
+        let status = std::fs::read_to_string(thread.ok()?.path().join("status")).ok()?;
+        total += somar_trocas(&status)?;
+    }
+    Some(total)
+}
+
+fn somar_trocas(status: &str) -> Option<u64> {
+    let mut total = None;
+    for linha in status.lines() {
+        if let Some(resto) = linha
+            .strip_prefix("voluntary_ctxt_switches:")
+            .or_else(|| linha.strip_prefix("nonvoluntary_ctxt_switches:"))
+        {
+            *total.get_or_insert(0) += resto.trim().parse::<u64>().ok()?;
+        }
+    }
+    total
+}
+
+#[cfg(test)]
+mod testes {
+    #[test]
+    fn soma_as_duas_trocas_de_contexto() {
+        let status =
+            "Name:\tzylos\nvoluntary_ctxt_switches:\t120\nnonvoluntary_ctxt_switches:\t7\n";
+        assert_eq!(super::somar_trocas(status), Some(127));
+        assert_eq!(super::somar_trocas("Name:\tzylos\n"), None);
+    }
 }

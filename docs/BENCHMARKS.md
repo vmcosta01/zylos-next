@@ -470,6 +470,21 @@ eventos aberto, CPU do gateway parado entre 60 e 90 s e tempo para fechar. Se a 
 ocupada por outros programas, a rodada não vale e é repetida sozinha (até `tentativas`). As
 linhas vão para um TSV no artefato do job.
 
+Para saber se uma mudança deixou o sistema mais lento (F62.8), compare as duas versões na mesma
+máquina: `cargo xtask orcamento --antes PASTA --depois PASTA --rodadas 3`, cada pasta com o
+`zylos-gateway` e o `zylos-daemon` de uma versão. As rodadas se alternam (antes, depois, antes,
+...) e a tabela mostra a média, a variação entre rodadas de cada lado e a diferença; diferença
+menor que o dobro da variação, ou menor que 10%, sai como "dentro do ruído". Duas rodadas do mesmo
+binário na nuvem já deram 8% de diferença no tempo para ficar pronto, daí o piso. Binários
+idênticos nas duas pastas geram um aviso: a comparação não mede nada. No Linux entra também o
+número de trocas de contexto do gateway parado.
+
+As fotos de tela aprovadas (F62.9) guardam a procedência em `procedencia.json`: commit, imagem
+da máquina do CI, versão do Chrome, sistema e o número da execução do CI de onde foram
+promovidas. Elas só mudam por essa promoção (`--execucao N`). Quando a máquina do CI muda, o
+relatório diz isso em vez de culpar o código. Entre sistemas diferentes, a comparação aceita até
+1% de pixels mudados por tela.
+
 Os benchmarks Criterion deste documento continuam valendo para medir à mão
 (`cargo bench -p <crate>`), mas não são portão de nada. As metas de TTFD, TTI e Lighthouse
 são metas, sem job que as confira.
