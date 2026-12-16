@@ -34,7 +34,7 @@ pub enum AcaoAto {
         #[arg(long)]
         origem: String,
     },
-    /// Registra a decisão de uma questão (só uma pessoa nomeada decide)
+    /// Registra a decisão de uma questão (a IA decide; diga quem registrou com --por)
     Decidir {
         questao: String,
         resultado: String,
