@@ -541,6 +541,24 @@ impl GitLocal {
         Ok(ramo)
     }
 
+    /// F58.3: arquivos que mudaram entre dois commits (`git diff --name-only`). `None` quando o
+    /// git falha (commit ausente, por exemplo).
+    pub fn arquivos_mudados(&self, de: &str, ate: &str) -> Option<Vec<String>> {
+        if [de, ate].iter().any(|r| r.is_empty() || r.starts_with('-')) {
+            return None;
+        }
+        let saida = self
+            .git(&["diff", "--name-only", "--no-renames", de, ate, "--"])
+            .ok()?;
+        Some(
+            saida
+                .lines()
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect(),
+        )
+    }
+
     /// `true` se o ramo existe no remoto (depois de `buscar`).
     pub fn ramo_existe(&self, ramo: &str) -> Result<bool, ErroGit> {
         self.buscar()?;

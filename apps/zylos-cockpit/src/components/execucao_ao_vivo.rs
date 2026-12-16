@@ -104,6 +104,8 @@ pub struct AoVivo {
     pub plano: Vec<(String, String)>,
     /// Subagentes criados: (perfil, id da execução filha).
     pub subagentes: Vec<(String, String)>,
+    /// Selo da execução no fim (F58.2): "verde" ou "contaminado: ...".
+    pub selo: Option<String>,
     /// Tabelas e gráficos que o agente mandou desenhar (`zylos.interface`).
     pub componentes: Vec<Value>,
     /// Trechos de documento que a resposta usou (`zylos.fontes`, F22.7), sem repetição.
@@ -354,6 +356,7 @@ impl AoVivo {
                 self.aprovacao = None;
                 self.pergunta = None;
                 self.pedido = None;
+                self.selo = ev["result"]["selo"].as_str().map(str::to_string);
                 self.fim = Some(Fim::Resposta(
                     ev["result"]["resposta"].as_str().map(str::to_string),
                 ));
@@ -373,7 +376,7 @@ impl AoVivo {
 
     /// O texto final para guardar na conversa.
     pub fn texto_final(&self) -> String {
-        let t = match &self.fim {
+        let mut t = match &self.fim {
             Some(Fim::Resposta(Some(r))) if !r.trim().is_empty() => r.clone(),
             Some(Fim::Erro { mensagem, codigo }) => {
                 if codigo == "cancelada" {
@@ -387,6 +390,10 @@ impl AoVivo {
             }
             _ => self.texto.clone(),
         };
+        // F58.2: o selo contaminado fica guardado na conversa; o verde não enche cada resposta.
+        if let Some(selo) = self.selo.as_deref().filter(|s| *s != "verde") {
+            t = format!("{t}\n\n{}", crate::tf!("⚠ Selo: {selo}", "⚠ Seal: {selo}"));
+        }
         if self.fontes.is_empty() || matches!(self.fim, Some(Fim::Erro { .. })) {
             return t;
         }
@@ -825,6 +832,14 @@ pub fn PainelAoVivo(estado: RwSignal<Option<AoVivo>>) -> impl IntoView {
             <div class="live-run">
                 <div class="live-run-bar">
                     <span>{e.passo.clone().unwrap_or_else(|| "começando".into())}{custo}</span>
+                    {e.selo.clone().map(|s| {
+                        let rotulo = if s == "verde" {
+                            crate::t!("selo verde", "green seal")
+                        } else {
+                            crate::t!("contaminado", "contaminated")
+                        };
+                        view! { <span class="badge" title=s>{rotulo}</span> }
+                    })}
                     {rodando.then(|| view! {
                         <button class="btn btn-sm" on:click=move |_| mandar("cancelar", serde_json::json!({}))>{crate::t!("Parar", "Stop")}</button>
                     })}
@@ -1100,6 +1115,21 @@ mod tests {
         );
         assert_eq!(e.texto_final(), "A execução falhou: chegou ao limite");
         assert_eq!(bonito("{\"a\":1}"), "{\n  \"a\": 1\n}");
+    }
+
+    #[test]
+    fn selo_contaminado_fica_na_resposta_e_o_verde_nao() {
+        let mut e = AoVivo::novo("x");
+        e.aplicar(None, &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto", "selo": "contaminado: sem sandbox", "selo_verde": false}}));
+        assert!(
+            e.texto_final().ends_with("Selo: contaminado: sem sandbox"),
+            "{}",
+            e.texto_final()
+        );
+        let mut e = AoVivo::novo("x");
+        e.aplicar(None, &json!({"type": "RUN_FINISHED", "result": {"resposta": "pronto", "selo": "verde", "selo_verde": true}}));
+        assert_eq!(e.selo.as_deref(), Some("verde"));
+        assert_eq!(e.texto_final(), "pronto");
     }
 
     #[test]
