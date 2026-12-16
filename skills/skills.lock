@@ -33,6 +33,10 @@
       "impressao": "e6637a267d28a411a85ce2fea1d735244a25d46c3852d00f2e0a4142cab5d107",
       "origem": "nao_verificada"
     },
+    "coordenar-subagentes": {
+      "impressao": "8dfce414111e4d91a208bd7f55c990af6691d6339a23288c967ee9013f2fc03c",
+      "origem": "nao_verificada"
+    },
     "dashboard-author": {
       "impressao": "781ec5df16ec5a143862a5138a6a5e3b6d93e6ccc1f5536b9e3d84380441920d",
       "origem": "nao_verificada"
@@ -46,7 +50,7 @@
       "origem": "nao_verificada"
     },
     "handoff-author": {
-      "impressao": "36bb5ef79e51f6761cbeb9a29706dc95bc10bee1ae94339c329047a8e005fd58",
+      "impressao": "ca68d602e14cb2d6cfbe514f419dd42dcef2158e8424220f711a81e40941ba3e",
       "origem": "nao_verificada"
     },
     "implementation-plan-author": {
