@@ -48,6 +48,7 @@ pub mod economia_ferramentas;
 pub mod efeitos;
 pub mod esclarecer;
 pub mod especificacao;
+pub mod estado_compacto;
 pub mod estimador;
 pub mod experiencia;
 pub mod f52_armazem;
@@ -70,6 +71,7 @@ pub mod instrucoes;
 pub mod juiz;
 pub mod legendas;
 pub mod leitor_offline;
+pub mod lembranca;
 pub mod limites_ambiente;
 pub mod mascara_provedor;
 pub mod minerador;
@@ -2446,6 +2448,12 @@ impl Agente {
             self.compactar_ocioso(e).await;
             self.compactar_se_preciso(e).await;
             self.compactar_observacoes(e);
+            // F44.6: pedido novo depois da compactação traz de volta os trechos arquivados que
+            // casam com ele (desligado por padrão até o 57.7 no PC).
+            if lembranca::renovar(e) {
+                let i = e.novo_passo(TipoPasso::Coordenacao, json!({"lembranca": true}));
+                e.fechar_passo(i);
+            }
             self.entregar_avisos(e);
             Self::entregar_fundo(e);
             // F41: `inicio_turno` (só contexto, não barra).
@@ -5559,6 +5567,8 @@ impl Agente {
             tirar_raciocinio(e);
             // F56.4: o grafo de trabalho atravessa a compactação inteiro.
             dobras::renovar_nota_do_grafo(e);
+            // F44.5: estado de 2 KB sem modelo (desligado por padrão até o 57.7 no PC).
+            estado_compacto::renovar(e);
             let i = e.novo_passo(
                 TipoPasso::Compactacao,
                 json!({
