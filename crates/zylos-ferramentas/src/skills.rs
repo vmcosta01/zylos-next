@@ -58,6 +58,8 @@ pub struct Extra {
     pub modelo: Option<String>,
     pub esforco: Option<String>,
     pub subagente: bool,
+    /// Skill aprendida que ainda não provou valor (54.6): aparece marcada e não é copiada.
+    pub quarentena: bool,
 }
 
 /// `[a, b]`, `a, b` ou `a b` → lista.
@@ -96,6 +98,7 @@ pub fn cabecalho_completo(md: &str) -> (Option<String>, Option<String>, Extra) {
                 "subagente" | "agent" => {
                     extra.subagente |= matches!(v, "sim" | "true" | "yes" | "1")
                 }
+                "quarentena" => extra.quarentena |= matches!(v, "sim" | "true" | "yes" | "1"),
                 _ => {}
             }
         }
@@ -141,10 +144,10 @@ pub fn indice(
         "\n\nSkills disponíveis (procedimentos prontos; leia com skills.ler antes de usar; as marcadas [subagente] rodam isoladas com agente.delegar e skill=<nome>):",
     );
     for s in todas.iter().take(max_itens) {
-        let marca = if s.extra.subagente {
-            " [subagente]"
-        } else {
-            ""
+        let marca = match (s.extra.quarentena, s.extra.subagente) {
+            (true, _) => " [quarentena: aprendida há pouco, confira cada passo antes de seguir]",
+            (false, true) => " [subagente]",
+            (false, false) => "",
         };
         let d: String = s.descricao.chars().take(200).collect();
         let linha = format!("\n- {}{marca}: {d}", s.nome);
@@ -529,6 +532,12 @@ impl Ferramenta for FerramentaSkill {
                 let inq = inquilino.clone();
                 let (r, v) = tokio::task::spawn_blocking(move || {
                     let s = cat.achar(&nome, inq.as_deref(), espaco.as_deref())?;
+                    if s.extra.quarentena {
+                        return Err(ErroFerramenta::Negada(format!(
+                            "a skill {nome} está em quarentena (54.6): leia com skills.ler e siga \
+                             à mão; o código dela só roda depois que sair da quarentena"
+                        )));
+                    }
                     let n = copiar(&s.pasta, &destino).map_err(ErroFerramenta::falhou)?;
                     Ok::<_, ErroFerramenta>((n, versao(&s.pasta)))
                 })
@@ -1110,6 +1119,18 @@ mod tests {
     /// Instruções que passam na conferência de escrita (F44.9).
     fn ok_md(corpo: &str) -> String {
         format!("{corpo}\n\n## Autoconferência\n- Conferi o passo.")
+    }
+
+    #[test]
+    fn quarentena_no_cabecalho_marca_o_indice() {
+        let md = "---\nname: x\ndescription: d\nquarentena: sim\n---\ncorpo";
+        assert!(cabecalho_completo(md).2.quarentena);
+        assert!(!cabecalho_completo("---\nname: x\n---\n").2.quarentena);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("x")).unwrap();
+        std::fs::write(dir.path().join("x/SKILL.md"), md).unwrap();
+        let idx = indice(&[dir.path().to_path_buf()], None, 10, 10_000).unwrap();
+        assert!(idx.contains("x [quarentena"), "{idx}");
     }
 
     #[test]

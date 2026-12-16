@@ -54,7 +54,10 @@ async fn grupo_repetido_vira_caso_uma_vez_so() {
         Some(n.assinatura.as_str())
     );
     // 54.10: o caso minerado vem com o cartão de valor completo.
-    let cartao = caso.cartao.as_ref().expect("caso minerado sem cartão de valor");
+    let cartao = caso
+        .cartao
+        .as_ref()
+        .expect("caso minerado sem cartão de valor");
     assert!(!cartao.nao_prova.trim().is_empty());
     assert_eq!(zylos_regressao::conferir_cartao(&caso, &[]), Ok(()));
 
