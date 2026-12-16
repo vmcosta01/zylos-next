@@ -859,8 +859,11 @@ pub enum EventoAgente {
     EsperandoProvedor {
         segundos: u64,
         ate: String,
-        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada` ou `rede`.
+        /// `sobrecarga`, `limite_de_taxa`, `cota_esgotada`, `rede` ou `sem_saldo`.
         motivo: String,
+        /// Só em `sem_saldo` (F43.13): "HH:MM" de quando o saldo acabou.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        desde: Option<String>,
     },
     /// O plano mudou.
     Plano {

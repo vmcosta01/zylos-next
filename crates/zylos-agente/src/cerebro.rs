@@ -65,6 +65,8 @@ pub struct AvisoEspera {
     pub segundos: u64,
     pub ate: String,
     pub motivo: String,
+    /// Só em `motivo = "sem_saldo"` (F43.13): "HH:MM" local de quando o saldo acabou.
+    pub desde: Option<String>,
 }
 
 type ParModelo = (String, String);
@@ -84,6 +86,9 @@ pub struct Capacidades {
     /// Sondagens de `suporta_ferramentas = "auto"`: a sondagem custa uma chamada e o modelo
     /// não muda de capacidade.
     sondagens: std::sync::Mutex<std::collections::HashMap<ParModelo, bool>>,
+    /// Provedores que recusaram por falta de saldo e desde quando (F43.13). A próxima
+    /// resposta boa do mesmo provedor limpa.
+    sem_saldo: std::sync::Mutex<std::collections::HashMap<String, std::time::SystemTime>>,
 }
 
 /// As capacidades aprendidas neste processo.
@@ -117,6 +122,25 @@ impl Capacidades {
             }
             None => None,
         }
+    }
+
+    /// Anota que `provedor` está sem saldo; devolve desde quando (o primeiro aviso vale).
+    pub fn marcar_sem_saldo(
+        &self,
+        provedor: &str,
+        agora: std::time::SystemTime,
+    ) -> std::time::SystemTime {
+        *trava(&self.sem_saldo)
+            .entry(provedor.to_string())
+            .or_insert(agora)
+    }
+
+    pub fn limpar_sem_saldo(&self, provedor: &str) {
+        trava(&self.sem_saldo).remove(provedor);
+    }
+
+    pub fn sem_saldo_desde(&self, provedor: &str) -> Option<std::time::SystemTime> {
+        trava(&self.sem_saldo).get(provedor).copied()
     }
 
     fn aceita_raciocinio(&self, endereco: &str, modelo: &str) -> bool {
@@ -161,9 +185,28 @@ fn avisar_espera(espera: Duration, motivo: &str) {
         segundos: espera.as_secs().max(1),
         ate: zylos_pensar::espera::quando_volta(espera, chrono::Local::now()),
         motivo: motivo.to_string(),
+        desde: None,
     };
+    enviar_aviso(a);
+}
+
+fn enviar_aviso(a: AvisoEspera) {
     // Sem ninguém ouvindo (fora de uma execução) o aviso não tem para onde ir: ignorar é certo.
     let _ = AVISOS_ESPERA.try_with(|tx| tx.send(a));
+}
+
+/// Cartão "esperando saldo desde HH:MM" (F43.13).
+fn avisar_sem_saldo(desde: std::time::SystemTime) {
+    enviar_aviso(AvisoEspera {
+        segundos: 0,
+        ate: String::new(),
+        motivo: "sem_saldo".into(),
+        desde: Some(
+            chrono::DateTime::<chrono::Local>::from(desde)
+                .format("%H:%M")
+                .to_string(),
+        ),
+    });
 }
 
 /// O que fazer com um erro na tentativa `tentativa` (já feitas), com a espera do backoff.
@@ -522,6 +565,7 @@ impl CerebroProvedor {
             }
             match resposta {
                 Ok(r) => {
+                    cap.limpar_sem_saldo(&self.provedor.nome);
                     if self.chaves.len() > 1 {
                         rodizio::global().marcar_ok(self.impressoes[indice]);
                     }
@@ -558,6 +602,10 @@ impl CerebroProvedor {
                                 &self.provedor.nome,
                                 std::time::SystemTime::now() + Duration::from_secs(s),
                             );
+                        }
+                        if zylos_pensar::espera::sem_saldo(*status, trecho) {
+                            let agora = std::time::SystemTime::now();
+                            avisar_sem_saldo(cap.marcar_sem_saldo(&self.provedor.nome, agora));
                         }
                     }
                     let Some((agora, motivo)) =
@@ -936,6 +984,20 @@ mod tests {
         assert!(a.ate.contains(':'));
         // Fora de um pensar, o aviso não tem para onde ir e não quebra nada.
         avisar_espera(Duration::from_secs(1), "rede");
+    }
+
+    #[test]
+    fn sem_saldo_guarda_o_primeiro_desde_e_limpa() {
+        let cap = Capacidades::default();
+        let antes = std::time::SystemTime::now() - Duration::from_secs(60);
+        assert_eq!(cap.marcar_sem_saldo("p", antes), antes);
+        assert_eq!(
+            cap.marcar_sem_saldo("p", std::time::SystemTime::now()),
+            antes
+        );
+        assert_eq!(cap.sem_saldo_desde("p"), Some(antes));
+        cap.limpar_sem_saldo("p");
+        assert_eq!(cap.sem_saldo_desde("p"), None);
     }
 
     #[tokio::test]

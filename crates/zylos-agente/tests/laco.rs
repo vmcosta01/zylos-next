@@ -1174,6 +1174,30 @@ async fn recuperar_repete_leitura() {
 }
 
 #[tokio::test]
+async fn recuperar_poe_a_nota_de_retomada_depois_dos_resultados() {
+    let c = Roteiro::com(vec![texto("deu 2")]);
+    let a = Agente::novo(c, Registro::com_embutidas());
+    let mut e = Execucao::nova(pedido("conta"));
+    e.estado = EstadoExecucao::Rodando;
+    e.mensagens.push(Mensagem::Assistente {
+        partes: vec![],
+        chamadas: vec![ChamadaFerramenta {
+            id: "m1".into(),
+            nome: "matematica.calcular".into(),
+            argumentos: json!({"expressao": "1+1"}),
+        }],
+    });
+    a.recuperar(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida);
+    let pos = |f: &dyn Fn(&Mensagem) -> bool| e.mensagens.iter().position(f).unwrap();
+    let resultado = pos(
+        &|m| matches!(m, Mensagem::ResultadoFerramenta { id_chamada, .. } if id_chamada == "m1"),
+    );
+    let nota = pos(&|m| *m == Mensagem::usuario(zylos_agente::duravel::NOTA_RETOMADA));
+    assert_eq!(nota, resultado + 1);
+}
+
+#[tokio::test]
 async fn plano_muda_e_vira_evento() {
     struct Planos(Mutex<Vec<usize>>);
     #[async_trait]
