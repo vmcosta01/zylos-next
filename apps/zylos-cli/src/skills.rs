@@ -7,7 +7,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, Result};
 use clap::{Args, Subcommand};
 use zylos_ferramentas::{skills, skills_importar, skills_lock};
 
@@ -54,51 +54,9 @@ enum AcaoSkills {
     },
 }
 
-/// Pasta local da fonte. URL `https://` vira um clone raso numa pasta temporária, que é
-/// apagada quando o valor sai de escopo.
-struct Fonte {
-    pasta: PathBuf,
-    temporaria: bool,
-}
-
-impl Drop for Fonte {
-    fn drop(&mut self) {
-        if self.temporaria {
-            let _ = std::fs::remove_dir_all(&self.pasta);
-        }
-    }
-}
-
-fn abrir_fonte(fonte: &str) -> Result<Fonte> {
-    if !fonte.starts_with("https://") {
-        let pasta = PathBuf::from(fonte);
-        if !pasta.is_dir() {
-            bail!("{fonte} não é uma pasta nem uma URL https");
-        }
-        return Ok(Fonte {
-            pasta,
-            temporaria: false,
-        });
-    }
-    let pasta = std::env::temp_dir().join(format!(
-        "zylos-skills-fonte-{}-{}",
-        std::process::id(),
-        chrono::Utc::now().timestamp_millis()
-    ));
-    let fonte_local = Fonte {
-        pasta,
-        temporaria: true,
-    };
-    let ok = std::process::Command::new("git")
-        .args(["clone", "--depth", "1", "--quiet", "--", fonte])
-        .arg(&fonte_local.pasta)
-        .status()
-        .context("não consegui rodar o git")?
-        .success();
-    if !ok {
-        bail!("o git não conseguiu clonar {fonte}");
-    }
-    Ok(fonte_local)
+fn abrir_fonte(fonte: &str) -> Result<skills_importar::Fonte> {
+    let teto = skills_importar::teto_do_clone(&|k| std::env::var(k).ok());
+    skills_importar::abrir_fonte(fonte, true, teto).map_err(|e| anyhow!(e))
 }
 
 fn raizes(pasta: Option<PathBuf>) -> Result<Vec<PathBuf>> {
