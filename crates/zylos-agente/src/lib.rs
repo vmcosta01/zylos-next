@@ -1836,7 +1836,10 @@ impl Agente {
         // Caiu antes de começar: as instruções do começo ainda não entraram.
         self.carregar_instrucoes(e);
         match duravel::preparar_retomada(e, &self.ferramentas, self.efeitos.as_deref()) {
-            duravel::Retomada::Continuar => self.continuar(e, &cancelar).await,
+            duravel::Retomada::Continuar => {
+                duravel::anotar_retomada(e);
+                self.continuar(e, &cancelar).await;
+            }
             duravel::Retomada::Repetir(v) => {
                 e.estado = EstadoExecucao::Rodando;
                 let inicio = Instant::now();
@@ -1844,6 +1847,8 @@ impl Agente {
                 if let Fim::Para = self.executar_chamadas(e, v, &cancelar, inicio, base).await {
                     return;
                 }
+                // Depois dos resultados: eles têm que vir logo após o pedido do modelo.
+                duravel::anotar_retomada(e);
                 self.continuar(e, &cancelar).await;
             }
             duravel::Retomada::Confirmar => {
@@ -2465,6 +2470,7 @@ impl Agente {
                                 segundos: a.segundos,
                                 ate: a.ate,
                                 motivo: a.motivo,
+                                desde: a.desde,
                             };
                             self.avisar(&ev, &*e).await;
                         }

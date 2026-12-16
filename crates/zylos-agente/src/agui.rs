@@ -242,11 +242,18 @@ impl Tradutor {
                 segundos,
                 ate,
                 motivo,
-            } => vec![json!({
-                "type": "CUSTOM",
-                "name": "zylos.esperando_provedor",
-                "value": {"segundos": segundos, "ate": ate, "motivo": motivo},
-            })],
+                desde,
+            } => {
+                let mut valor = json!({"segundos": segundos, "ate": ate, "motivo": motivo});
+                if let Some(d) = desde {
+                    valor["desde"] = json!(d);
+                }
+                vec![json!({
+                    "type": "CUSTOM",
+                    "name": "zylos.esperando_provedor",
+                    "value": valor,
+                })]
+            }
             EventoAgente::Plano { itens } => vec![json!({
                 "type": "STATE_DELTA",
                 "delta": [{"op": "replace", "path": "/plano", "value": itens}],
