@@ -51,9 +51,35 @@ enum AcaoDocumentos {
         #[arg(long)]
         pasta: Option<PathBuf>,
     },
+    /// Reorganizar pastas com segurança: propor (mostra o hash) e aplicar com o hash aprovado (F45.11)
+    Reorganizar {
+        #[command(subcommand)]
+        acao: AcaoReorganizar,
+    },
     /// Teste do agente frio: dá para se orientar só lendo os arquivos? (F45.12)
     Frio {
         /// A pasta (padrão: a atual)
+        pasta: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum AcaoReorganizar {
+    /// Mostra o que o plano faria e o hash a aprovar
+    Propor {
+        /// O plano: [[mover]] de = "a/x.md" para = "b/x.md"
+        plano: PathBuf,
+        /// A pasta do projeto (padrão: a atual)
+        #[arg(long)]
+        pasta: Option<PathBuf>,
+    },
+    /// Aplica o plano; recusa se o disco mudou desde a proposta
+    Aplicar {
+        plano: PathBuf,
+        /// O hash mostrado pelo propor
+        #[arg(long)]
+        aprovado: String,
+        #[arg(long)]
         pasta: Option<PathBuf>,
     },
 }
@@ -74,6 +100,7 @@ pub fn rodar(args: ArgsDocumentos, json_saida: bool) -> Result<()> {
         AcaoDocumentos::Impacto { alvo, pasta } => {
             impacto(&pasta_ou_atual(pasta), &alvo, json_saida)
         }
+        AcaoDocumentos::Reorganizar { acao } => reorganizar(acao),
     }
 }
 
@@ -124,6 +151,44 @@ fn impacto(pasta: &Path, alvo: &str, json_saida: bool) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn ler_plano(caminho: &Path) -> Result<zylos_documentos::reorganizar::Plano> {
+    let texto =
+        std::fs::read_to_string(caminho).with_context(|| format!("ler {}", caminho.display()))?;
+    zylos_documentos::reorganizar::Plano::ler(&texto).map_err(anyhow::Error::msg)
+}
+
+fn reorganizar(acao: AcaoReorganizar) -> Result<()> {
+    use zylos_documentos::reorganizar::{aplicar, propor};
+    match acao {
+        AcaoReorganizar::Propor { plano, pasta } => {
+            let p =
+                propor(&pasta_ou_atual(pasta), &ler_plano(&plano)?).map_err(anyhow::Error::msg)?;
+            for (de, para) in &p.movimentos {
+                println!("mover {de} -> {para}");
+            }
+            for (arquivo, de, para) in &p.links_a_atualizar {
+                println!("link em {arquivo}: {de} -> {para}");
+            }
+            println!(
+                "para aplicar: zylos-cli documentos reorganizar aplicar {} --aprovado {}",
+                plano.display(),
+                p.hash
+            );
+            Ok(())
+        }
+        AcaoReorganizar::Aplicar {
+            plano,
+            aprovado,
+            pasta,
+        } => {
+            aplicar(&pasta_ou_atual(pasta), &ler_plano(&plano)?, &aprovado)
+                .map_err(anyhow::Error::msg)?;
+            println!("reorganizado, sem link quebrado");
+            Ok(())
+        }
+    }
 }
 
 fn frio(pasta: &Path) -> Result<()> {

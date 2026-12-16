@@ -25,6 +25,7 @@ pub mod metodo;
 pub mod pecas;
 pub mod portao;
 pub mod proibidos;
+pub mod reorganizar;
 pub mod runbook;
 
 pub use busca::{sugerir, Incidente, Sugestao};
