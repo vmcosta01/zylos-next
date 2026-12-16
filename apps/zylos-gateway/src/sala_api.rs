@@ -28,7 +28,6 @@ use futures_util::stream::SplitStream;
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
-use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::sync::OnceCell;
 use zylos_live_comm::salas::{Aviso, Envios, ErroSala, Pedido, Salas};
@@ -72,12 +71,18 @@ impl SalasApi {
         travar(&self.salas)
     }
 
-    /// Servidores ICE para quem acaba de ser aprovado; sobe o TURN na 1ª vez.
-    async fn ice(&self) -> Option<Value> {
-        let turn = self
-            .turn
+    /// O TURN da sala, se configurado; sobe na 1ª vez.
+    async fn turn(&self) -> Option<&Turn> {
+        self.turn
             .get_or_init(|| async {
-                let cfg = ConfigTurn::do_ambiente()?;
+                let Some(cfg) = ConfigTurn::do_ambiente() else {
+                    if std::env::var_os("ZYLOS_TURN_IP_PUBLICO").is_some() {
+                        tracing::warn!(
+                            "configuração ZYLOS_TURN_* inválida ou incompleta; a sala segue sem STUN/TURN"
+                        );
+                    }
+                    return None;
+                };
                 match Turn::iniciar(cfg).await {
                     Ok(turn) => Some(turn),
                     Err(e) => {
@@ -86,20 +91,21 @@ impl SalasApi {
                     }
                 }
             })
-            .await;
-        turn.as_ref().map(|t| t.servidores_ice(VIDA_CREDENCIAL))
+            .await
+            .as_ref()
     }
 
     /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
-    /// quem foi aprovado recebe antes os servidores ICE.
-    fn entregar(&self, sala: &str, envios: Envios, ice: Option<&Value>) {
+    /// quem foi aprovado recebe antes os servidores ICE, com credencial só dele.
+    fn entregar(&self, sala: &str, envios: Envios, turn: Option<&Turn>) {
         let conexoes = travar(&self.conexoes);
         for (destino, aviso) in envios {
             let Some(tx) = conexoes.get(&(sala.to_string(), destino)) else {
                 continue;
             };
-            if let (Aviso::Aprovado { .. }, Some(ice)) = (&aviso, ice) {
-                let _ = tx.send(texto(ice));
+            if let (Aviso::Aprovado { voce, .. }, Some(turn)) = (&aviso, turn) {
+                let ice = turn.servidores_ice(&format!("{sala}/{voce}"), VIDA_CREDENCIAL);
+                let _ = tx.send(texto(&ice));
             }
             let _ = tx.send(texto(&aviso));
             if aviso == Aviso::Recusado {
@@ -215,9 +221,8 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
         }
     });
 
-    let ice = api.ice().await;
     let id = match tokio::time::timeout(PRAZO_ENTRADA, proximo_texto(&mut do_cliente)).await {
-        Ok(Some(t)) => entrar(&api, &sala, &origem, &t, &tx, ice.as_ref()),
+        Ok(Some(t)) => entrar(&api, &sala, &origem, &t, &tx, api.turn().await),
         _ => Err("a entrada não chegou a tempo".to_string()),
     };
     let id = match id {
@@ -240,8 +245,8 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
         let decidido = api.salas().decidir(&sala, &id, pedido);
         match decidido {
             Ok(envios) => {
-                let ice = if aprovar { api.ice().await } else { None };
-                api.entregar(&sala, envios, ice.as_ref());
+                let turn = if aprovar { api.turn().await } else { None };
+                api.entregar(&sala, envios, turn);
             }
             Err(e) => {
                 let _ = tx.send(erro(e));
@@ -262,7 +267,7 @@ fn entrar(
     origem: &str,
     t: &str,
     tx: &mpsc::UnboundedSender<Message>,
-    ice: Option<&Value>,
+    turn: Option<&Turn>,
 ) -> Result<String, String> {
     let Ok(Entrada::Entrar { convite, nome }) = serde_json::from_str::<Entrada>(t) else {
         return Err(r#"envie primeiro {"tipo":"entrar","convite":"…","nome":"…"}"#.to_string());
@@ -272,6 +277,6 @@ fn entrar(
         .entrar(sala, &convite, &nome, origem, Utc::now());
     let (id, envios) = entrou.map_err(|e| e.to_string())?;
     travar(&api.conexoes).insert((sala.to_string(), id.clone()), tx.clone());
-    api.entregar(sala, envios, ice);
+    api.entregar(sala, envios, turn);
     Ok(id)
 }

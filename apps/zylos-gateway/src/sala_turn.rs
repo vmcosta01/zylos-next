@@ -5,30 +5,40 @@
 //! maioria dos casos; o TURN retransmite quando a rede não deixa passar direto.
 //!
 //! - Liga só com `ZYLOS_TURN_IP_PUBLICO` (o IP que os clientes enxergam). Opcionais:
-//!   `ZYLOS_TURN_PORTA` (padrão 3478/UDP), `ZYLOS_TURN_PORTAS` (faixa de retransmissão,
-//!   padrão `49160-49559`) e `ZYLOS_TURN_SO_RETRANSMISSAO=1` (toda mídia passa pelo
-//!   servidor, então ninguém vê o IP de ninguém).
-//! - Credenciais de vida curta (esquema "TURN REST"): usuário = instante de expiração,
+//!   `ZYLOS_TURN_PORTA` (padrão 3478, UDP e TCP), `ZYLOS_TURN_PORTAS` (faixa de
+//!   retransmissão, padrão `49160-49559`) e `ZYLOS_TURN_SO_RETRANSMISSAO=1` (toda mídia
+//!   passa pelo servidor, então ninguém vê o IP de ninguém).
+//! - TURN por TLS ([`tcp`]), para redes que só deixam sair HTTPS: `ZYLOS_TURN_TLS_DOMINIO`,
+//!   `ZYLOS_TURN_TLS_CERT` e `ZYLOS_TURN_TLS_CHAVE` (PEM do certificado desse domínio) e
+//!   `ZYLOS_TURN_TLS_PORTA` (padrão 443; a porta precisa estar livre).
+//! - Credenciais de vida curta, uma por pessoa ([`cota`]): usuário = `<expira>:<sala>/<id>`,
 //!   senha = HMAC do usuário com um segredo sorteado a cada subida do gateway. Só quem foi
-//!   aprovado na sala recebe; vencida, o servidor recusa.
+//!   aprovado na sala recebe; vencida, o servidor recusa. Cada pessoa ocupa no máximo
+//!   [`cota::LIMITE_POR_PESSOA`] portas de retransmissão.
 //! - Nunca retransmite para rede interna (loopback, privada, link-local, CGNAT…), senão o
 //!   TURN viraria porta de entrada para a rede do servidor. A única exceção é outra porta de
 //!   retransmissão do próprio servidor (as duas pontas usando TURN).
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use rand::RngCore;
 use serde_json::{json, Value};
-use turn::auth::{generate_long_term_credentials, LongTermAuthHandler};
 use turn::relay::relay_range::RelayAddressGeneratorRanges;
 use turn::relay::RelayAddressGenerator;
 use turn::server::config::{ConnConfig, ServerConfig};
 use turn::server::Server;
 use util::vnet::net::Net;
 use util::Conn;
+
+pub mod cota;
+pub mod tcp;
+
+use cota::{credenciais, Autorizacao, ConexaoComCota, Cota, LIMITE_POR_PESSOA};
+use tcp::ConexaoTcp;
 
 /// Porta padrão do STUN/TURN.
 pub const PORTA_PADRAO: u16 = 3478;
@@ -49,6 +59,21 @@ pub struct ConfigTurn {
     pub portas_max: u16,
     /// Toda mídia pela retransmissão (esconde o IP de cada participante).
     pub so_retransmissao: bool,
+    /// TURN por TLS (porta 443), se configurado.
+    pub tls: Option<ConfigTls>,
+}
+
+/// TURN por TLS: o navegador confere o certificado pelo nome, então precisa de domínio.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigTls {
+    /// Domínio do certificado (vai na URL `turns:`).
+    pub dominio: String,
+    /// Porta TCP (padrão 443).
+    pub porta: u16,
+    /// Certificado em PEM (cadeia completa).
+    pub cert: PathBuf,
+    /// Chave privada em PEM.
+    pub chave: PathBuf,
 }
 
 impl ConfigTurn {
@@ -78,12 +103,45 @@ pub fn de_valores(ler: impl Fn(&str) -> Option<String>) -> Option<ConfigTurn> {
         None => PORTAS_PADRAO,
     };
     let so_retransmissao = ler("ZYLOS_TURN_SO_RETRANSMISSAO").is_some_and(|v| v.trim() == "1");
+    let tls = match (
+        ler("ZYLOS_TURN_TLS_DOMINIO"),
+        ler("ZYLOS_TURN_TLS_CERT"),
+        ler("ZYLOS_TURN_TLS_CHAVE"),
+    ) {
+        (None, None, None) => None,
+        (Some(dominio), Some(cert), Some(chave)) => {
+            let porta = match ler("ZYLOS_TURN_TLS_PORTA") {
+                Some(v) => v.trim().parse().ok().filter(|p| *p != 0)?,
+                None => 443,
+            };
+            let dominio = dominio.trim().to_string();
+            let valido = !dominio.is_empty()
+                && dominio
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.');
+            if !valido {
+                return None;
+            }
+            Some(ConfigTls {
+                dominio,
+                porta,
+                cert: PathBuf::from(cert.trim()),
+                chave: PathBuf::from(chave.trim()),
+            })
+        }
+        // Meio configurado: melhor não subir do que subir sem o que foi pedido.
+        _ => return None,
+    };
+    if tls.as_ref().is_some_and(|t| t.porta == porta) {
+        return None;
+    }
     Some(ConfigTurn {
         ip_publico,
         porta,
         portas_min,
         portas_max,
         so_retransmissao,
+        tls,
     })
 }
 
@@ -220,41 +278,95 @@ pub struct Turn {
     cfg: Arc<ConfigTurn>,
 }
 
-impl Turn {
-    /// Sobe o STUN/TURN em `0.0.0.0:porta` (UDP).
-    pub async fn iniciar(cfg: ConfigTurn) -> Result<Turn, String> {
-        let mut bytes = [0u8; 32];
-        rand::rngs::OsRng.fill_bytes(&mut bytes);
-        let segredo = hex::encode(bytes);
-        let escuta = if cfg.ip_publico.is_ipv4() {
-            "0.0.0.0"
-        } else {
-            "::"
-        };
-        let socket = tokio::net::UdpSocket::bind((escuta, cfg.porta))
-            .await
-            .map_err(|e| format!("TURN: não consegui ouvir a porta UDP {}: {e}", cfg.porta))?;
-        let cfg = Arc::new(cfg);
-        let gerador = GeradorFiltrado {
+/// Escuta do servidor com o filtro de destino e a cota já aplicados.
+fn escuta(
+    conn: Arc<dyn Conn + Send + Sync>,
+    cfg: &Arc<ConfigTurn>,
+    cota: &Arc<Cota>,
+    endereco: &str,
+) -> ConnConfig {
+    ConnConfig {
+        conn: Arc::new(ConexaoComCota::new(conn, Arc::clone(cota))),
+        relay_addr_generator: Box::new(GeradorFiltrado {
             interno: RelayAddressGeneratorRanges {
                 relay_address: cfg.ip_publico,
                 min_port: cfg.portas_min,
                 max_port: cfg.portas_max,
                 max_retries: 0,
-                address: escuta.to_string(),
+                address: endereco.to_string(),
                 net: Arc::new(Net::new(None)),
             },
-            cfg: Arc::clone(&cfg),
+            cfg: Arc::clone(cfg),
+        }),
+    }
+}
+
+/// Lê o certificado e a chave em PEM.
+fn config_tls(tls: &ConfigTls) -> Result<Arc<rustls::ServerConfig>, String> {
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+    let certs = CertificateDer::pem_file_iter(&tls.cert)
+        .and_then(|i| i.collect::<Result<Vec<_>, _>>())
+        .map_err(|e| format!("TURN TLS: certificado ilegível: {e}"))?;
+    let chave = PrivateKeyDer::from_pem_file(&tls.chave)
+        .map_err(|e| format!("TURN TLS: chave ilegível: {e}"))?;
+    let provedor = Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = rustls::ServerConfig::builder_with_provider(provedor)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| format!("TURN TLS: {e}"))?
+        .with_no_client_auth()
+        .with_single_cert(certs, chave)
+        .map_err(|e| format!("TURN TLS: certificado e chave não combinam: {e}"))?;
+    Ok(Arc::new(cfg))
+}
+
+impl Turn {
+    /// Sobe o STUN/TURN na porta configurada (UDP e TCP) e, se configurado, o TLS.
+    pub async fn iniciar(cfg: ConfigTurn) -> Result<Turn, String> {
+        let mut bytes = [0u8; 32];
+        rand::rngs::OsRng.fill_bytes(&mut bytes);
+        let segredo = hex::encode(bytes);
+        let endereco = if cfg.ip_publico.is_ipv4() {
+            "0.0.0.0"
+        } else {
+            "::"
         };
+        let escutar = |porta: u16| {
+            SocketAddr::new(
+                endereco
+                    .parse()
+                    .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+                porta,
+            )
+        };
+        let udp = tokio::net::UdpSocket::bind(escutar(cfg.porta))
+            .await
+            .map_err(|e| format!("TURN: não consegui ouvir a porta UDP {}: {e}", cfg.porta))?;
+        let tcp = ConexaoTcp::ouvir(escutar(cfg.porta), None)
+            .await
+            .map_err(|e| format!("TURN: não consegui ouvir a porta TCP {}: {e}", cfg.porta))?;
+        let cfg = Arc::new(cfg);
+        let cota = Arc::new(Cota::new(LIMITE_POR_PESSOA));
+        let mut escutas = vec![
+            escuta(Arc::new(udp), &cfg, &cota, endereco),
+            escuta(tcp, &cfg, &cota, endereco),
+        ];
+        if let Some(dados) = cfg.tls.as_ref() {
+            let conn = ConexaoTcp::ouvir(escutar(dados.porta), Some(config_tls(dados)?))
+                .await
+                .map_err(|e| {
+                    format!("TURN: não consegui ouvir a porta TLS {}: {e}", dados.porta)
+                })?;
+            escutas.push(escuta(conn, &cfg, &cota, endereco));
+        }
+        let (fechadas_tx, fechadas) = tokio::sync::mpsc::channel(1024);
+        Arc::clone(&cota).vigiar_fechamentos(fechadas);
         let servidor = Server::new(ServerConfig {
-            conn_configs: vec![ConnConfig {
-                conn: Arc::new(socket),
-                relay_addr_generator: Box::new(gerador),
-            }],
+            conn_configs: escutas,
             realm: "zylos".to_string(),
-            auth_handler: Arc::new(LongTermAuthHandler::new(segredo.clone())),
+            auth_handler: Arc::new(Autorizacao::new(segredo.clone())),
             channel_bind_timeout: Duration::ZERO,
-            alloc_close_notify: None,
+            alloc_close_notify: Some(fechadas_tx),
         })
         .await
         .map_err(|e| format!("TURN: falha ao iniciar: {e}"))?;
@@ -265,9 +377,13 @@ impl Turn {
         })
     }
 
-    /// Mensagem `{"tipo":"ice",…}` com STUN e credenciais TURN válidas por `vida`.
-    pub fn servidores_ice(&self, vida: Duration) -> Value {
-        servidores_ice(&self.cfg, &self.segredo, vida)
+    /// Mensagem `{"tipo":"ice",…}` com STUN e a credencial TURN própria de `quem`,
+    /// válida por `vida`.
+    pub fn servidores_ice(&self, quem: &str, vida: Duration) -> Value {
+        let agora = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        servidores_ice(&self.cfg, &self.segredo, quem, agora + vida.as_secs())
     }
 
     /// Para o servidor.
@@ -276,16 +392,20 @@ impl Turn {
     }
 }
 
-fn servidores_ice(cfg: &ConfigTurn, segredo: &str, vida: Duration) -> Value {
+fn servidores_ice(cfg: &ConfigTurn, segredo: &str, quem: &str, expira: u64) -> Value {
     let endereco = SocketAddr::new(cfg.ip_publico, cfg.porta);
-    let mut servidores = vec![json!({ "urls": [format!("stun:{endereco}")] })];
-    if let Ok((usuario, senha)) = generate_long_term_credentials(segredo, vida) {
-        servidores.push(json!({
-            "urls": [format!("turn:{endereco}?transport=udp")],
-            "username": usuario,
-            "credential": senha,
-        }));
+    let (usuario, senha) = credenciais(segredo, quem, expira);
+    let mut urls = vec![
+        format!("turn:{endereco}?transport=udp"),
+        format!("turn:{endereco}?transport=tcp"),
+    ];
+    if let Some(tls) = &cfg.tls {
+        urls.push(format!("turns:{}:{}?transport=tcp", tls.dominio, tls.porta));
     }
+    let servidores = json!([
+        { "urls": [format!("stun:{endereco}")] },
+        { "urls": urls, "username": usuario, "credential": senha },
+    ]);
     let politica = if cfg.so_retransmissao { "relay" } else { "all" };
     json!({ "tipo": "ice", "politica": politica, "servidores": servidores })
 }
@@ -301,6 +421,7 @@ mod testes {
             portas_min: 49160,
             portas_max: 49559,
             so_retransmissao: false,
+            tls: None,
         }
     }
 
@@ -373,19 +494,34 @@ mod testes {
         assert_eq!(so_ip, Some(cfg("203.0.113.10")));
 
         let tudo = de_valores(|c| {
-            Some(match c {
-                "ZYLOS_TURN_IP_PUBLICO" => "2001:4860::1",
-                "ZYLOS_TURN_PORTA" => "5349",
-                "ZYLOS_TURN_PORTAS" => "60000-60100",
-                "ZYLOS_TURN_SO_RETRANSMISSAO" => "1",
-                _ => return None,
-            })
+            match c {
+                "ZYLOS_TURN_IP_PUBLICO" => Some("2001:4860::1"),
+                "ZYLOS_TURN_PORTA" => Some("5349"),
+                "ZYLOS_TURN_PORTAS" => Some("60000-60100"),
+                "ZYLOS_TURN_SO_RETRANSMISSAO" => Some("1"),
+                _ => None,
+            }
             .map(String::from)
         })
         .unwrap();
         assert_eq!(tudo.porta, 5349);
         assert_eq!((tudo.portas_min, tudo.portas_max), (60000, 60100));
         assert!(tudo.so_retransmissao);
+        assert_eq!(tudo.tls, None);
+
+        let com_tls = de_valores(|c| {
+            match c {
+                "ZYLOS_TURN_IP_PUBLICO" => Some("203.0.113.10"),
+                "ZYLOS_TURN_TLS_DOMINIO" => Some("turn.exemplo.com"),
+                "ZYLOS_TURN_TLS_CERT" => Some("/certs/turn.pem"),
+                "ZYLOS_TURN_TLS_CHAVE" => Some("/certs/turn.key"),
+                _ => None,
+            }
+            .map(String::from)
+        })
+        .unwrap();
+        let tls = com_tls.tls.unwrap();
+        assert_eq!((tls.dominio.as_str(), tls.porta), ("turn.exemplo.com", 443));
 
         // Valor inválido desliga em vez de subir diferente do pedido.
         for (chave, valor) in [
@@ -393,6 +529,9 @@ mod testes {
             ("ZYLOS_TURN_PORTA", "0"),
             ("ZYLOS_TURN_PORTAS", "50000-40000"),
             ("ZYLOS_TURN_PORTAS", "abc"),
+            // TLS só pela metade.
+            ("ZYLOS_TURN_TLS_DOMINIO", "turn.exemplo.com"),
+            ("ZYLOS_TURN_TLS_CERT", "/certs/turn.pem"),
         ] {
             let lido = de_valores(|c| match c {
                 c if c == chave => Some(valor.into()),
@@ -404,36 +543,47 @@ mod testes {
     }
 
     #[test]
-    fn credenciais_vencem_e_batem_com_o_servidor() {
-        let c = cfg("203.0.113.10");
-        let ice = servidores_ice(&c, "segredo", Duration::from_secs(600));
+    fn cada_pessoa_recebe_a_propria_credencial_e_o_servidor_aceita() {
+        let mut c = cfg("203.0.113.10");
+        c.tls = Some(ConfigTls {
+            dominio: "turn.exemplo.com".into(),
+            porta: 443,
+            cert: PathBuf::new(),
+            chave: PathBuf::new(),
+        });
+        let agora = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let ice = servidores_ice(&c, "segredo", "sala1/ana", agora + 600);
         assert_eq!(ice["tipo"], "ice");
         assert_eq!(ice["politica"], "all");
         assert_eq!(ice["servidores"][0]["urls"][0], "stun:203.0.113.10:3478");
         let turn = &ice["servidores"][1];
-        assert_eq!(turn["urls"][0], "turn:203.0.113.10:3478?transport=udp");
+        assert_eq!(
+            turn["urls"],
+            json!([
+                "turn:203.0.113.10:3478?transport=udp",
+                "turn:203.0.113.10:3478?transport=tcp",
+                "turns:turn.exemplo.com:443?transport=tcp",
+            ])
+        );
         let usuario = turn["username"].as_str().unwrap();
-        let expira: u64 = usuario.parse().unwrap();
-        let agora = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        assert!((agora + 590..=agora + 610).contains(&expira));
+        assert_eq!(usuario, format!("{}:sala1/ana", agora + 600));
+        let outra = servidores_ice(&c, "segredo", "sala1/bia", agora + 600);
+        assert_ne!(outra["servidores"][1]["credential"], turn["credential"]);
 
-        // O servidor aceita a credencial certa e recusa a vencida.
         use turn::auth::AuthHandler;
         let origem: SocketAddr = "8.8.8.8:1".parse().unwrap();
-        let aut = LongTermAuthHandler::new("segredo".into());
+        let aut = Autorizacao::new("segredo".into());
         assert!(aut.auth_handle(usuario, "zylos", origem).is_ok());
-        let vencido = (agora - 1).to_string();
-        assert!(aut.auth_handle(&vencido, "zylos", origem).is_err());
     }
 
     #[test]
     fn ipv6_vai_entre_colchetes_e_so_retransmissao_vira_relay() {
         let mut c = cfg("2001:4860::10");
         c.so_retransmissao = true;
-        let ice = servidores_ice(&c, "s", Duration::from_secs(60));
+        let ice = servidores_ice(&c, "s", "x", 1);
         assert_eq!(ice["politica"], "relay");
         assert_eq!(ice["servidores"][0]["urls"][0], "stun:[2001:4860::10]:3478");
     }
