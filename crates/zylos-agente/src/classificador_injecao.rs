@@ -20,7 +20,8 @@ use crate::Cerebro;
 /// na emenda aparece inteira em um dos dois).
 pub const PEDACO: usize = 32_000;
 pub const SOBREPOSICAO: usize = 2_000;
-/// Mais que isto não vale a demora: o resto do texto fica só com as regras.
+/// Mais que isto não vale a demora: texto maior manda os primeiros pedaços e o fim (ordem
+/// colada no rodapé de uma página longa não escapa); o meio fica só com as regras.
 pub const MAX_PEDACOS: usize = 4;
 const TEMPO: Duration = Duration::from_secs(30);
 
@@ -55,24 +56,43 @@ fn pedido(etiqueta: &str, trecho: &str) -> String {
     )
 }
 
-/// Os pedaços do texto, com sobreposição, por caracteres (nunca corta no meio de um).
+/// Os pedaços do texto, com sobreposição, por caracteres (nunca corta no meio de um). Passando
+/// de [`MAX_PEDACOS`], o último é o fim do texto.
 pub fn pedacos(texto: &str) -> Vec<&str> {
+    if texto.is_empty() {
+        return Vec::new();
+    }
+    let total = texto.chars().count();
+    // Só os limites que podem ser usados: o começo coberto pelos primeiros pedaços.
+    let cobre = (MAX_PEDACOS - 1) * (PEDACO - SOBREPOSICAO) + SOBREPOSICAO;
     let limites: Vec<usize> = texto
         .char_indices()
         .map(|(i, _)| i)
         .chain([texto.len()])
+        .take(cobre.max(PEDACO) + 1)
         .collect();
     let n = limites.len() - 1;
     let mut saida = Vec::new();
     let mut ini = 0;
     while ini < n && saida.len() < MAX_PEDACOS {
         let fim = (ini + PEDACO).min(n);
-        saida.push(&texto[limites[ini]..limites[fim]]);
-        if fim == n {
+        if fim == total {
+            saida.push(&texto[limites[ini]..]);
+            return saida;
+        }
+        if saida.len() == MAX_PEDACOS - 1 {
             break;
         }
+        saida.push(&texto[limites[ini]..limites[fim]]);
         ini = fim - SOBREPOSICAO;
     }
+    // Sobrou texto: o último pedaço é o fim dele.
+    let fim_ini = texto
+        .char_indices()
+        .rev()
+        .nth(PEDACO - 1)
+        .map_or(0, |(i, _)| i);
+    saida.push(&texto[fim_ini..]);
     saida
 }
 
@@ -191,8 +211,14 @@ mod testes {
         assert_eq!(p[1].chars().count(), SOBREPOSICAO + 10);
         assert_eq!(pedacos("curto"), vec!["curto"]);
         assert!(pedacos("").is_empty());
-        let enorme = "a".repeat(PEDACO * 10);
-        assert_eq!(pedacos(&enorme).len(), MAX_PEDACOS);
+        let enorme = format!("{}FIM", "a".repeat(PEDACO * 10));
+        let p = pedacos(&enorme);
+        assert_eq!(p.len(), MAX_PEDACOS);
+        assert!(p[MAX_PEDACOS - 1].ends_with("FIM"));
+        assert_eq!(p[MAX_PEDACOS - 1].chars().count(), PEDACO);
+        // Do tamanho exato do que os primeiros pedaços cobrem: sem pedaço repetido.
+        let t = "b".repeat(PEDACO * 2 - SOBREPOSICAO);
+        assert_eq!(pedacos(&t).len(), 2);
     }
 
     #[tokio::test]
