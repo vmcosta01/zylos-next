@@ -10,7 +10,7 @@ use zylos_grafo_codigo::{GrafoCodigo, OpcoesGrafo};
 
 #[derive(Subcommand, Debug)]
 pub enum LoteAcao {
-    /// Divide as tarefas do arquivo (.toml com [[tarefa]] ou .json) em ondas sem conflito
+    /// Divide as tarefas do arquivo (.toml com `[[tarefa]]` ou .json) em ondas sem conflito
     Dividir {
         arquivo: PathBuf,
         /// Raiz do repositório para o mapa de código
