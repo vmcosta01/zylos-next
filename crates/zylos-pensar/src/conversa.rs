@@ -793,6 +793,8 @@ pub async fn conversar(
         .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
+    // 63.2: a cota que sobrou, para o freio da evolução.
+    crate::limites::anotar(&p.provedor.nome, resp.headers());
     let texto = resp
         .text()
         .await
