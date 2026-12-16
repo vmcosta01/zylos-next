@@ -795,8 +795,12 @@ pub fn pedido_do_coordenador(
          (um assunto por arquivo).\n\
          - Responda curto, em frases completas, começando pelo resultado ou pelo pedido. \
          Se não houver nada a dizer à pessoa, responda só \"(sem resposta)\" \
-         (não vai para o chat).",
+         (não vai para o chat).\n\
+         - Antes de abrir duas ou mais conversas que mexem no código do mesmo repositório, \
+         use projeto.dividir_lote e abra só as da primeira onda; as outras, quando a onda \
+         anterior terminar.",
     );
+    s.push_str(&bloco_entrevista());
     s.push_str(&bloco_regras_de_trabalho(e));
     if !e.instrucoes.trim().is_empty() {
         s.push_str(&format!(
@@ -843,6 +847,24 @@ pub fn pedido_do_coordenador(
     for m in motivos {
         s.push_str(&format!("\n- {m}"));
     }
+    s
+}
+
+/// F47.1: como o coordenador conduz a entrevista que vira skill. As perguntas são as de
+/// `zylos_skills::entrevista::PERGUNTAS`, na mesma ordem que `skills.da_entrevista` espera.
+pub fn bloco_entrevista() -> String {
+    let mut s = String::from(
+        "\n\nEntrevista de tarefa: se a pessoa quiser ensinar uma tarefa que se repete (\"aprenda \
+         a fazer X\", \"entrevista\"), faça estas perguntas, uma por mensagem, na ordem:",
+    );
+    for (i, (_, p)) in zylos_skills::entrevista::PERGUNTAS.iter().enumerate() {
+        s.push_str(&format!("\n{}. {p}", i + 1));
+    }
+    s.push_str(
+        "\nGrave cada resposta com projeto.memoria.gravar (assunto entrevista-<tarefa>) para não \
+         perder. Com as 8, abra uma conversa que chame skills.da_entrevista com as 8 respostas \
+         na ordem: a skill nasce em rascunho e só vale depois que a pessoa aprovar.",
+    );
     s
 }
 
@@ -2790,6 +2812,20 @@ mod tests {
         assert!(p.ends_with("- ana escreveu no chat: e o post?"));
         // Os cargos abaixo do topo aparecem para abrir conversa.
         assert!(p.contains("Cargos que podem levar uma conversa:"));
+    }
+
+    #[test]
+    fn coordenador_conduz_a_entrevista_e_divide_o_lote() {
+        let e = crate::tests::redacao();
+        let c = pedido_do_coordenador(&e, &[], &[], &[], "");
+        assert!(c.contains("projeto.dividir_lote"));
+        assert!(c.contains("skills.da_entrevista"));
+        let mut ultima = 0;
+        for (_, p) in zylos_skills::entrevista::PERGUNTAS {
+            let pos = c.find(p).expect("pergunta no pedido");
+            assert!(pos > ultima, "perguntas fora de ordem");
+            ultima = pos;
+        }
     }
 
     #[test]

@@ -17517,6 +17517,7 @@ dependencies = [
  "toml_edit 0.22.27",
  "zylos-fluxos",
  "zylos-pensar",
+ "zylos-skills",
 ]
 
 [[package]]
@@ -17742,6 +17743,7 @@ dependencies = [
  "zylos-ganchos",
  "zylos-goals",
  "zylos-grafo",
+ "zylos-grafo-codigo",
  "zylos-integrations",
  "zylos-live-comm",
  "zylos-mcp-servidor",
