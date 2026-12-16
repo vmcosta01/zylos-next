@@ -4,6 +4,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod familia;
+
 use serde::{Deserialize, Serialize};
 
 /// Confidence level of a panel decision.
@@ -64,6 +66,56 @@ pub struct JudgeVote {
     pub lente: LenteCanonica,
     /// Evidence traces supporting the vote decision.
     pub vestigios: Vec<String>,
+    /// 63.5: o modelo que votou (sem ele, a família sai do `judge_id`).
+    #[serde(default)]
+    pub modelo: Option<String>,
+}
+
+impl JudgeVote {
+    /// Família de modelo deste voto (63.5).
+    pub fn familia(&self) -> String {
+        familia::familia_do_modelo(self.modelo.as_deref().unwrap_or(&self.judge_id))
+    }
+
+    fn modelo_normalizado(&self) -> String {
+        familia::modelo_normalizado(self.modelo.as_deref().unwrap_or(&self.judge_id))
+    }
+}
+
+/// 63.5: duas rotas do mesmo modelo contam como um voto só (fica o primeiro). Devolve os votos
+/// que sobram e quantos saíram.
+pub fn um_voto_por_modelo(votos: &[JudgeVote]) -> (Vec<JudgeVote>, usize) {
+    let mut vistos = std::collections::HashSet::new();
+    let ficam: Vec<JudgeVote> = votos
+        .iter()
+        .filter(|v| vistos.insert(v.modelo_normalizado()))
+        .cloned()
+        .collect();
+    let saiu = votos.len() - ficam.len();
+    (ficam, saiu)
+}
+
+/// 63.5: famílias distintas entre os votos, em ordem.
+pub fn familias(votos: &[JudgeVote]) -> Vec<String> {
+    let mut v: Vec<String> = votos.iter().map(JudgeVote::familia).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// 63.5: num arquivo marcado como freio, voto da mesma família do gerador não conta.
+pub fn filtrar_familia_do_gerador(votos: &[JudgeVote]) -> (Vec<JudgeVote>, usize) {
+    let ficam: Vec<JudgeVote> = votos
+        .iter()
+        .filter(|v| {
+            v.gerador_id
+                .as_deref()
+                .is_none_or(|g| familia::familia_do_modelo(g) != v.familia())
+        })
+        .cloned()
+        .collect();
+    let saiu = votos.len() - ficam.len();
+    (ficam, saiu)
 }
 
 /// Aggregated decision produced by the adversarial panel.
@@ -87,6 +139,12 @@ pub struct PanelDecision {
     pub falso_sucesso_detectado: bool,
     /// Canonical lenses covered by at least one vote.
     pub lentes_cobertas: Vec<LenteCanonica>,
+    /// 63.5: famílias de modelo que sobraram.
+    #[serde(default)]
+    pub familias: Vec<String>,
+    /// 63.5: sobrou uma família só (ou nenhuma): não é consenso, sobe para revisão humana.
+    #[serde(default)]
+    pub revisao_humana: bool,
 }
 
 /// Configuration for the adversarial panel aggregator.
@@ -98,6 +156,10 @@ pub struct PanelConfig {
     pub min_votos: usize,
     /// Minimum evidence traces required to avoid false-success flagging.
     pub falso_sucesso_min_vestigios: usize,
+    /// 63.5: o artefato é de um arquivo marcado como freio: revisor da família do gerador
+    /// não conta.
+    #[serde(default)]
+    pub freio: bool,
 }
 impl Default for PanelConfig {
     fn default() -> Self {
@@ -105,6 +167,7 @@ impl Default for PanelConfig {
             lentes: LenteCanonica::todas(),
             min_votos: 3,
             falso_sucesso_min_vestigios: 1,
+            freio: false,
         }
     }
 }
@@ -156,6 +219,14 @@ pub fn guardrail_deterministico(conteudo: &str) -> Option<String> {
 /// Aggregate judge votes into a single panel decision, applying all guardrails.
 pub fn aggregate_votes(config: &PanelConfig, votos: &[JudgeVote]) -> PanelDecision {
     let (filtrados, auto_filtrados) = filtrar_auto_julgamento(votos);
+    let (filtrados, _) = um_voto_por_modelo(&filtrados);
+    let filtrados = if config.freio {
+        filtrar_familia_do_gerador(&filtrados).0
+    } else {
+        filtrados
+    };
+    let familias_restantes = familias(&filtrados);
+    let revisao_humana = familias_restantes.len() < 2;
     // O guardrail confere o texto de cada refutação (antes olhava uma string vazia e
     // ficava sempre ativo).
     let guard = filtrados
@@ -170,7 +241,7 @@ pub fn aggregate_votes(config: &PanelConfig, votos: &[JudgeVote]) -> PanelDecisi
         .filter(|v| !v.aprovado && v.refutacao_aterrada.is_some())
         .count();
     let lentes_cobertas: Vec<LenteCanonica> = filtrados.iter().map(|v| v.lente.clone()).collect();
-    let aprovado = refutacoes == 0 && !falso_sucesso && aprovados > 0;
+    let aprovado = refutacoes == 0 && !falso_sucesso && aprovados > 0 && !revisao_humana;
     let confianca = vote_confidence(total, aprovados, refutacoes);
     PanelDecision {
         aprovado,
@@ -182,6 +253,8 @@ pub fn aggregate_votes(config: &PanelConfig, votos: &[JudgeVote]) -> PanelDecisi
         guardrail_ativo: guard.is_some(),
         falso_sucesso_detectado: falso_sucesso,
         lentes_cobertas,
+        familias: familias_restantes,
+        revisao_humana,
     }
 }
 
@@ -221,7 +294,72 @@ mod tests {
             refutacao_aterrada: reff.map(Into::into),
             lente,
             vestigios: (0..vest).map(|i| format!("v{}", i)).collect(),
+            modelo: None,
         }
+    }
+
+    fn voto_de(modelo: &str, gerador: Option<&str>) -> JudgeVote {
+        JudgeVote {
+            judge_id: format!("j-{modelo}"),
+            gerador_id: gerador.map(Into::into),
+            aprovado: true,
+            refutacao_aterrada: None,
+            lente: LenteCanonica::Funcionalidade,
+            vestigios: vec!["rodou os testes".into()],
+            modelo: Some(modelo.into()),
+        }
+    }
+
+    #[test]
+    fn uma_familia_so_sobe_para_revisao_humana() {
+        let votos = vec![
+            voto_de("claude-opus-5-5", None),
+            voto_de("openrouter/anthropic/claude-sonnet-5-5", None),
+        ];
+        let d = aggregate_votes(&PanelConfig::default(), &votos);
+        assert!(d.revisao_humana && !d.aprovado, "{d:?}");
+        assert_eq!(d.familias, vec!["anthropic".to_string()]);
+        let votos = vec![
+            voto_de("claude-opus-5-5", None),
+            voto_de("z-ai/glm-5.3[1m]", None),
+        ];
+        let d = aggregate_votes(&PanelConfig::default(), &votos);
+        assert!(!d.revisao_humana && d.aprovado, "{d:?}");
+    }
+
+    #[test]
+    fn duas_rotas_do_mesmo_modelo_sao_um_voto() {
+        let votos = vec![
+            voto_de("claude-opus-5-5", None),
+            voto_de("openrouter/anthropic/claude-opus-5-5[1m]", None),
+            voto_de("gpt-6-astra", None),
+        ];
+        let (ficam, saiu) = um_voto_por_modelo(&votos);
+        assert_eq!((ficam.len(), saiu), (2, 1));
+        assert_eq!(
+            aggregate_votes(&PanelConfig::default(), &votos).votos_totais,
+            2
+        );
+    }
+
+    #[test]
+    fn freio_exige_familia_diferente_da_do_gerador() {
+        let votos = vec![
+            voto_de("claude-opus-5-5", Some("claude-sonnet-5-5")),
+            voto_de("gpt-6-astra", Some("claude-sonnet-5-5")),
+            voto_de("z-ai/glm-5.3", Some("claude-sonnet-5-5")),
+        ];
+        let sem = aggregate_votes(&PanelConfig::default(), &votos);
+        assert_eq!(sem.votos_totais, 3);
+        let com = aggregate_votes(
+            &PanelConfig {
+                freio: true,
+                ..PanelConfig::default()
+            },
+            &votos,
+        );
+        assert_eq!(com.votos_totais, 2);
+        assert!(!com.familias.contains(&"anthropic".to_string()));
     }
     #[test]
     fn test_guardrail_empty() {
@@ -317,6 +455,18 @@ mod tests {
             LenteCanonica::Funcionalidade,
             1,
         )];
+        // 63.5: um voto só é uma família só: não é consenso.
+        let d = aggregate_votes(&PanelConfig::default(), &v);
+        assert!(!d.aprovado && d.revisao_humana);
+        let mut v = v;
+        v.push(mk_vote(
+            "j2",
+            None,
+            true,
+            None,
+            LenteCanonica::Funcionalidade,
+            1,
+        ));
         let d = aggregate_votes(&PanelConfig::default(), &v);
         assert!(d.aprovado);
         assert_eq!(d.confianca, Confidencia::Alta);

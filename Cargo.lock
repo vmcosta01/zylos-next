@@ -17466,6 +17466,7 @@ dependencies = [
  "zylos-egress",
  "zylos-ferramentas",
  "zylos-memory-system",
+ "zylos-panel",
  "zylos-pensar",
  "zylos-regressao",
  "zylos-skills",
@@ -17992,6 +17993,7 @@ dependencies = [
  "toml 0.8.23",
  "tracing",
  "zylos-egress",
+ "zylos-panel",
  "zylos-provado",
  "zylos-repo-armadilha",
 ]
