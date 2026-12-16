@@ -83,8 +83,10 @@ pub fn exportar(repo: &Path, base: &str, cabeca: &str, destino: &Path) -> Result
         cabeca: c,
     };
     let marcador = serde_json::to_string(&pacote).map_err(|e| format!("marcador: {e}"))?;
-    std::fs::write(marcador_de(destino), marcador)
-        .map_err(|e| format!("não gravou o marcador: {e}"))?;
+    if let Err(e) = std::fs::write(marcador_de(destino), marcador) {
+        let _ = std::fs::remove_file(destino);
+        return Err(format!("não gravou o marcador: {e}"));
+    }
     Ok(pacote)
 }
 
@@ -96,6 +98,10 @@ pub fn importar(
     sha256_esperado: &str,
     ramo: &str,
 ) -> Result<String, ErroPacote> {
+    // 0. O nome do ramo é um nome de ramo de verdade (vai para refs/heads/ e para o merge).
+    if ramo.starts_with('-') || git(repo, &["check-ref-format", "--branch", ramo]).is_err() {
+        return Err(ErroPacote::Git(format!("nome de ramo inválido: `{ramo}`")));
+    }
     // 1. O arquivo que chegou é o mesmo que foi exportado.
     let sha = sha_do_arquivo(pacote).map_err(ErroPacote::BundleInvalido)?;
     if sha != sha256_esperado {
@@ -106,7 +112,7 @@ pub fn importar(
         .map_err(|e| ErroPacote::BundleInvalido(format!("não leu o marcador: {e}")))?;
     let m: Pacote = serde_json::from_str(&texto)
         .map_err(|e| ErroPacote::BundleInvalido(format!("marcador quebrado: {e}")))?;
-    if m.sha256 != sha || m.sha256 != sha256_esperado {
+    if m.sha256 != sha {
         return Err(ErroPacote::MarcadorDiferente);
     }
     // 3. O bundle é válido para este repositório (pré-requisitos presentes) e a cabeça do
@@ -119,7 +125,11 @@ pub fn importar(
         let (sha, nome) = l.split_once(' ')?;
         (sha == m.cabeca).then(|| nome.trim().to_string())
     }) else {
-        return Err(ErroPacote::MarcadorDiferente);
+        return Err(if cabecas.trim().is_empty() {
+            ErroPacote::BundleInvalido("o pacote não traz nenhuma ref".into())
+        } else {
+            ErroPacote::MarcadorDiferente
+        });
     };
     // 4. Busca para uma ref temporária; o git do `worktree` já liga `transfer.fsckObjects`.
     let temp = format!("refs/zylos/pacote/{}", nome_seguro(ramo));
@@ -240,7 +250,12 @@ mod testes {
         );
         // Ramo aberto avança por fast-forward: pasta limpa, já com o arquivo novo.
         assert_eq!(git_t(c.path(), &["status", "--porcelain"]), "");
-        assert_eq!(std::fs::read_to_string(c.path().join("a.txt")).unwrap().trim(), "dois");
+        assert_eq!(
+            std::fs::read_to_string(c.path().join("a.txt"))
+                .unwrap()
+                .trim(),
+            "dois"
+        );
         assert_eq!(git_t(c.path(), &["for-each-ref", "refs/zylos/pacote"]), "");
     }
 

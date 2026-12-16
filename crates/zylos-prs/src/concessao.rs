@@ -88,23 +88,27 @@ impl Concessoes {
     ) -> Result<String, String> {
         let mut lista = self.lista.write().unwrap_or_else(|e| e.into_inner());
         let id = format!("c{}-{agora}", lista.len() + 1);
-        lista.push(Concessao {
+        let mut nova = lista.clone();
+        nova.push(Concessao {
             id: id.clone(),
             prefixos,
             ate_unix: agora.saturating_add(duracao_s),
             revogada: false,
         });
-        self.gravar(&lista)?;
+        // Grava antes de valer: se o arquivo falha, a memória não diverge dele.
+        self.gravar(&nova)?;
+        *lista = nova;
         Ok(id)
     }
 
     /// Revoga na hora. `Ok(false)` se o id não existe.
     pub fn revogar(&self, id: &str) -> Result<bool, String> {
         let mut lista = self.lista.write().unwrap_or_else(|e| e.into_inner());
-        let Some(c) = lista.iter_mut().find(|c| c.id == id) else {
+        let Some(i) = lista.iter().position(|c| c.id == id) else {
             return Ok(false);
         };
-        c.revogada = true;
+        // Revogar vale na memória mesmo se o arquivo falhar: fechar nunca espera o disco.
+        lista[i].revogada = true;
         self.gravar(&lista)?;
         Ok(true)
     }
@@ -148,7 +152,7 @@ fn gravar_atomico(arquivo: &Path, corpo: &[u8]) -> Result<(), String> {
     if let Some(pai) = arquivo.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(pai).map_err(|e| format!("{}: {e}", pai.display()))?;
     }
-    let tmp = arquivo.with_extension("json.tmp");
+    let tmp = arquivo.with_extension(format!("json.{}.tmp", std::process::id()));
     std::fs::write(&tmp, corpo).map_err(|e| format!("{}: {e}", tmp.display()))?;
     std::fs::rename(&tmp, arquivo).map_err(|e| format!("{}: {e}", arquivo.display()))
 }
