@@ -326,6 +326,8 @@ enum Transporte {
         _filho: tokio::process::Child,
         entrada: Arc<Mutex<tokio::process::ChildStdin>>,
         pendentes: Pendentes,
+        /// Rastro do fio desta sessão (F59.11), com `ZYLOS_RASTRO_FIO` ligado.
+        rastro: Option<Arc<zylos_acp::rastro::Rastro>>,
     },
     Http {
         url: String,
@@ -565,10 +567,14 @@ pub fn responder_servidor(v: &Value) -> Option<Value> {
         "elicitation/create" => {
             json!({"jsonrpc": "2.0", "id": id, "result": {"action": "decline"}})
         }
-        _ => json!({"jsonrpc": "2.0", "id": id, "error": {
-            "code": -32601,
-            "message": format!("o zylos não atende {metodo}")
-        }}),
+        // Erro tipado: o servidor segue, e a contagem diz o que falta implementar (F59.11).
+        _ => {
+            zylos_acp::rastro::contar_falta("mcp", metodo);
+            json!({"jsonrpc": "2.0", "id": id, "error": {
+                "code": -32601,
+                "message": format!("o zylos não atende {metodo}")
+            }})
+        }
     })
 }
 
@@ -712,6 +718,8 @@ impl ClienteMcp {
                 filho.stdin.take().ok_or_else(|| erro("sem stdin"))?,
             ));
             let saida = filho.stdout.take().ok_or_else(|| erro("sem stdout"))?;
+            let rastro = zylos_acp::rastro::Rastro::do_ambiente("mcp", &cfg.nome);
+            let r2 = rastro.clone();
             let pendentes: Pendentes = Arc::new(Mutex::new(HashMap::new()));
             let p2 = pendentes.clone();
             let e2 = entrada.clone();
@@ -720,6 +728,9 @@ impl ClienteMcp {
             tokio::spawn(async move {
                 let mut linhas = BufReader::new(saida).lines();
                 while let Ok(Some(l)) = linhas.next_line().await {
+                    if let Some(r) = &r2 {
+                        r.chegou(&l);
+                    }
                     let Ok(v) = serde_json::from_str::<Value>(&l) else {
                         continue;
                     };
@@ -728,8 +739,12 @@ impl ClienteMcp {
                         // Pergunta à pessoa: responde em outra tarefa, sem travar a leitura.
                         if eh_pergunta(&v) {
                             let (e3, quem, nome_srv) = (e2.clone(), quem.clone(), nome_srv.clone());
+                            let r3 = r2.clone();
                             tokio::spawn(async move {
                                 let r = responder_elicitacao(&nome_srv, &v, &quem).await;
+                                if let Some(rastro) = &r3 {
+                                    rastro.saiu(&r.to_string());
+                                }
                                 let mut e = e3.lock().await;
                                 let _ = e.write_all(format!("{r}\n").as_bytes()).await;
                                 let _ = e.flush().await;
@@ -738,6 +753,9 @@ impl ClienteMcp {
                         }
                         // Pedido do servidor: responde (ping, roots/list...).
                         if let Some(r) = responder_servidor(&v) {
+                            if let Some(rastro) = &r2 {
+                                rastro.saiu(&r.to_string());
+                            }
                             let mut e = e2.lock().await;
                             let _ = e.write_all(format!("{r}\n").as_bytes()).await;
                             let _ = e.flush().await;
@@ -759,6 +777,7 @@ impl ClienteMcp {
                 _filho: filho,
                 entrada,
                 pendentes,
+                rastro,
             }
         } else {
             Transporte::Http {
@@ -804,7 +823,12 @@ impl ClienteMcp {
     async fn notificar(&self, metodo: &str) -> Result<(), ErroFerramenta> {
         let msg = json!({"jsonrpc": "2.0", "method": metodo});
         match &self.transporte {
-            Transporte::Stdio { entrada, .. } => {
+            Transporte::Stdio {
+                entrada, rastro, ..
+            } => {
+                if let Some(r) = rastro {
+                    r.saiu(&msg.to_string());
+                }
                 let mut e = entrada.lock().await;
                 e.write_all(format!("{msg}\n").as_bytes())
                     .await
@@ -1029,8 +1053,14 @@ impl ClienteMcp {
         let msg = json!({"jsonrpc": "2.0", "id": id, "method": metodo, "params": params});
         let resposta = match &self.transporte {
             Transporte::Stdio {
-                entrada, pendentes, ..
+                entrada,
+                pendentes,
+                rastro,
+                ..
             } => {
+                if let Some(r) = rastro {
+                    r.saiu(&msg.to_string());
+                }
                 let (tx, rx) = oneshot::channel();
                 pendentes.lock().await.insert(id, tx);
                 {
@@ -1920,8 +1950,17 @@ for linha in sys.stdin:
         assert_eq!(r["result"], json!({}));
         let r = responder_servidor(&json!({"id": 8, "method": "elicitation/create"})).unwrap();
         assert_eq!(r["result"]["action"], "decline");
+        let antes = zylos_acp::rastro::metodos_que_faltam()
+            .get("mcp:sampling/createMessage")
+            .copied()
+            .unwrap_or(0);
         let r = responder_servidor(&json!({"id": 9, "method": "sampling/createMessage"})).unwrap();
         assert_eq!(r["error"]["code"], -32601);
+        // F59.11: o método que falta entra na contagem.
+        assert_eq!(
+            zylos_acp::rastro::metodos_que_faltam()["mcp:sampling/createMessage"],
+            antes + 1
+        );
         assert!(responder_servidor(&json!({"method": "notifications/progress"})).is_none());
     }
 

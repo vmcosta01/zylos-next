@@ -7,6 +7,7 @@
 //!   (permissão, arquivos, terminal); [`cliente::AnfitriaoPasta`] é o pronto, preso a uma
 //!   pasta.
 //! - [`fichas`]: `~/.zylos/agentes_acp.toml` e as fichas de fábrica.
+//! - [`rastro`]: rastro do fio por sessão (`ZYLOS_RASTRO_FIO`) e contagem dos métodos que faltam.
 //! - [`rpc`]: JSON-RPC 2.0 nos dois sentidos, uma mensagem por linha.
 //!
 //! Versão do protocolo: 1 (conferida contra `agent-client-protocol-schema` 1.22 nos testes).
@@ -18,6 +19,7 @@
 pub mod agente;
 pub mod cliente;
 pub mod fichas;
+pub mod rastro;
 pub mod rpc;
 
 /// A versão do ACP que o zylos fala.
