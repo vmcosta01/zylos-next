@@ -271,7 +271,7 @@ pub fn MapaAutomacao() -> impl IntoView {
                                     {l.notas.into_iter().enumerate().map(|(i, n)| view! {
                                         <td><select class="input" aria-label=move || rotulo(i)
                                             on:change=move |ev| n.set(event_target_value(&ev).parse().unwrap_or(0))>
-                                            {(0u8..=2).map(|v| view! { <option value=v.to_string() selected=move || n.get() == v>{v}</option> }).collect_view()}
+                                            {(0u8..=2).map(|v| view! { <option value=v.to_string() prop:selected=move || n.get() == v>{v}</option> }).collect_view()}
                                         </select></td>
                                     }).collect_view()}
                                     <td><input class="input" inputmode="decimal" size="6" aria-label={crate::t!("Minutos por mês", "Minutes per month")}

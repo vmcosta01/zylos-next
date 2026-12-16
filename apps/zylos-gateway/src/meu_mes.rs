@@ -220,6 +220,8 @@ pub(crate) async fn get_resumo(
 
 /// Máximo de tarefas num mapa de automação.
 const MAX_TAREFAS: usize = 200;
+/// Minutos por mês acima disso não existem (um mês tem ~44.640).
+const MAX_MINUTOS: f64 = 100_000.0;
 
 #[derive(Deserialize)]
 pub(crate) struct PedidoMapa {
@@ -229,12 +231,16 @@ pub(crate) struct PedidoMapa {
 /// `POST /api/v1/automatizar/mapa` (F47.2 na tela): as 4 perguntas e o mapa ordenado por ganho.
 /// Só faz a conta (nada é gravado); `GET` devolve só as perguntas.
 pub(crate) async fn post_mapa(_quem: Identidade, Json(p): Json<PedidoMapa>) -> Response {
-    if p.tarefas.len() > MAX_TAREFAS || p.tarefas.iter().any(|t| t.nome.chars().count() > 200) {
+    if p.tarefas.len() > MAX_TAREFAS
+        || p.tarefas
+            .iter()
+            .any(|t| t.nome.chars().count() > 200 || t.minutos_por_mes > MAX_MINUTOS)
+    {
         return crate::execucoes_api::problema_simples(
             axum::http::StatusCode::UNPROCESSABLE_ENTITY,
             "mapa-grande-demais",
             "Mapa grande demais",
-            format!("até {MAX_TAREFAS} tarefas, com nome de até 200 caracteres"),
+            format!("até {MAX_TAREFAS} tarefas, com nome de até 200 caracteres e até {MAX_MINUTOS} minutos por mês"),
         );
     }
     match zylos_skills::automatizar::mapa(&p.tarefas) {

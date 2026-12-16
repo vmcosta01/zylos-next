@@ -999,4 +999,12 @@ async fn meu_mes_e_mapa_de_automacao_pela_tela() {
     )
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/automatizar/mapa",
+        Some(json!({"tarefas": [t("x", [1, 1, 1, 1], 1e300)]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 }
