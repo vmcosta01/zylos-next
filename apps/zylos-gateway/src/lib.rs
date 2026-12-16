@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod a2a_api;
+pub mod acordar_api;
 pub mod agentes_arquivo;
 pub mod agents_api;
 pub mod agui_api;
