@@ -93,24 +93,38 @@ fn numero_na_pagina(n: &Number, pag: &str) -> bool {
     if pag.contains(&texto) {
         return true;
     }
-    let f = match n.as_f64() {
-        Some(f) if f.is_finite() => f,
-        _ => return false,
+    let (sinal, sem_sinal) = match texto.strip_prefix('-') {
+        Some(r) => ("-", r),
+        None => ("", texto.as_str()),
     };
-    if f.fract() != 0.0 {
-        return pag.contains(&texto.replace('.', ","));
-    }
-    if f < 1000.0 {
-        return false;
-    }
-    let digitos = if let Some(i) = n.as_i64() {
-        i.to_string()
-    } else if let Some(u) = n.as_u64() {
-        u.to_string()
-    } else {
-        format!("{f:.0}")
+    let (inteira, decimal) = match sem_sinal.split_once('.') {
+        Some((i, d)) => (i, Some(d)),
+        None => (sem_sinal, None),
     };
-    pag.contains(&milhar(&digitos, '.')) || pag.contains(&milhar(&digitos, ','))
+    if !inteira.bytes().all(|b| b.is_ascii_digit()) {
+        return false; // notação científica e afins: só a forma direta vale
+    }
+    // (milhar, decimal): 1.234,5 / 1,234.5 / 1 234,5; sem milhar abaixo de 1000.
+    let formas: &[(Option<char>, char)] = &[
+        (None, ','),
+        (Some('.'), ','),
+        (Some(','), '.'),
+        (Some(' '), ','),
+        (Some(' '), '.'),
+    ];
+    formas.iter().any(|&(sep, dec)| {
+        let parte = match sep {
+            Some(_) if inteira.len() <= 3 => return false,
+            Some(sep) => milhar(inteira, sep),
+            None => inteira.to_string(),
+        };
+        let forma = match decimal {
+            Some(d) => format!("{sinal}{parte}{dec}{d}"),
+            None if sep.is_none() => return false,
+            None => format!("{sinal}{parte}"),
+        };
+        pag.contains(&forma)
+    })
 }
 
 /// Junta os dígitos em grupos de 3 com o separador.
@@ -169,6 +183,14 @@ mod testes {
     fn numero_ausente_vira_nulo_e_conta_um() {
         let (saida, nulos) = ancorar(&json!(42), "Oferta especial sem números");
         assert!(saida.is_null());
+        assert_eq!(nulos, 1);
+    }
+
+    #[test]
+    fn numeros_com_milhar_decimal_e_sinal() {
+        let pagina = "Total R$ 1.234,56; saldo -1.234.567; área 12 345,5 m²";
+        let (saida, nulos) = ancorar(&json!([1234.56, -1234567, 12345.5, 99.5]), pagina);
+        assert_eq!(saida, json!([1234.56, -1234567, 12345.5, null]));
         assert_eq!(nulos, 1);
     }
 }
