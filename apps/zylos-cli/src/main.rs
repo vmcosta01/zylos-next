@@ -20,6 +20,7 @@
 mod acp;
 mod aprovacoes;
 mod ato;
+mod audiencia;
 mod autoinicio;
 mod autos;
 mod avaliar;
@@ -277,6 +278,8 @@ enum Commands {
     },
     /// Confere as citações de lei de um texto contra o acervo local (sem rede, sem modelo)
     Citacoes(citacoes::ArgsCitacoes),
+    /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
+    Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
     Exner(exner::ArgsExner),
     /// O arco do ato judicial: questões, teses, decisão do magistrado, seções e o manifesto
@@ -424,6 +427,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Ganchos(_)
             | Commands::Portao(_)
             | Commands::Citacoes(_)
+            | Commands::Audiencia(_)
             | Commands::Exner(_)
             | Commands::Ato(_)
             | Commands::Caso(_)
@@ -528,6 +532,7 @@ async fn principal() -> Result<()> {
         Commands::Status => cmd_status(&client, &gateway_url).await?,
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
+        Commands::Audiencia(a) => audiencia::rodar(a)?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
