@@ -57,6 +57,22 @@ pub enum Aviso {
         /// Lista no formato `iceServers` do WebRTC.
         servidores: serde_json::Value,
     },
+    /// F49.6: o servidor tem SFU; chega antes do `aprovado`. Com ele, a mídia vai por
+    /// uma conexão só com o servidor em vez da malha P2P.
+    Modo {
+        /// `true` quando o SFU está ligado.
+        sfu: bool,
+    },
+    /// Oferta SDP do SFU (renegociação: alguém entrou ou saiu).
+    SfuOferta {
+        /// SDP.
+        sdp: String,
+    },
+    /// Resposta SDP do SFU à minha oferta.
+    SfuResposta {
+        /// SDP.
+        sdp: String,
+    },
     /// Aprovado; `participantes` são os outros que já estão na chamada.
     Aprovado {
         /// Meu id.
@@ -251,6 +267,8 @@ mod navegador {
         /// Vídeo de cada participante, guardado porque ele pode chegar antes da tela criar o
         /// `<video>` dele.
         static REMOTOS: RefCell<HashMap<String, MediaStream>> = RefCell::new(HashMap::new());
+        /// A mídia vai pelo SFU do servidor (F49.6) em vez da malha P2P.
+        static SFU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// Configuração WebRTC (JSON) com o STUN/TURN que o servidor mandou.
         static ICE: RefCell<Option<String>> = const { RefCell::new(None) };
     }
@@ -308,6 +326,9 @@ mod navegador {
             .ok()
     }
 
+    /// Chave da conexão única com o SFU em `CONEXOES`.
+    const CHAVE_SFU: &str = "sfu";
+
     /// Conexão com `id`, criando-a com as faixas locais e os servidores ICE se ainda não existe.
     fn conexao(id: &str) -> Option<RtcPeerConnection> {
         if let Some(pc) = CONEXOES.with(|c| c.borrow().get(id).cloned()) {
@@ -326,6 +347,10 @@ mod navegador {
         let para = id.to_string();
         let no_candidato = Closure::<dyn FnMut(RtcPeerConnectionIceEvent)>::new(
             move |e: RtcPeerConnectionIceEvent| {
+                // O SFU é ICE-lite: descobre o endereço pelas checagens; não precisa deles.
+                if para == CHAVE_SFU {
+                    return;
+                }
                 let Some(c) = e.candidate() else { return };
                 let Ok(texto) = js_sys::JSON::stringify(&c.to_json()) else {
                     return;
@@ -341,7 +366,13 @@ mod navegador {
             let Ok(fluxo) = e.streams().get(0).dyn_into::<MediaStream>() else {
                 return;
             };
-            REMOTOS.with(|r| r.borrow_mut().insert(de.clone(), fluxo));
+            // Pelo SFU, o id do fluxo é o id de quem mandou a faixa.
+            let dono = if de == CHAVE_SFU {
+                fluxo.id()
+            } else {
+                de.clone()
+            };
+            REMOTOS.with(|r| r.borrow_mut().insert(dono, fluxo));
             ligar_videos();
         });
         pc.set_ontrack(Some(na_faixa.as_ref().unchecked_ref()));
@@ -388,6 +419,39 @@ mod navegador {
         });
     }
 
+    /// Abre a conexão com o SFU e manda a oferta com as minhas faixas.
+    fn entrar_no_sfu() {
+        spawn_local(async move {
+            let Some(pc) = conexao(CHAVE_SFU) else { return };
+            if let Some(sdp) = sdp_local(&pc, pc.create_offer()).await {
+                enviar(json!({ "tipo": "sfu_oferta", "sdp": sdp }));
+            }
+        });
+    }
+
+    /// O SFU renegociou: aceita a oferta (desfazendo a minha, se houver) e responde.
+    fn responder_ao_sfu(sdp: String) {
+        spawn_local(async move {
+            let Some(pc) = CONEXOES.with(|c| c.borrow().get(CHAVE_SFU).cloned()) else {
+                return;
+            };
+            if pc.signaling_state() != web_sys::RtcSignalingState::Stable {
+                let desfazer = RtcSessionDescriptionInit::new(RtcSdpType::Rollback);
+                let _ = JsFuture::from(pc.set_local_description(&desfazer)).await;
+            }
+            let remota = descricao(RtcSdpType::Offer, &sdp);
+            if JsFuture::from(pc.set_remote_description(&remota))
+                .await
+                .is_err()
+            {
+                return;
+            }
+            if let Some(sdp) = sdp_local(&pc, pc.create_answer()).await {
+                enviar(json!({ "tipo": "sfu_resposta", "sdp": sdp }));
+            }
+        });
+    }
+
     fn tratar(tela: Tela, aviso: Aviso) {
         if let Some(g) = Gravacao::depois(&aviso) {
             if !g.em_andamento() {
@@ -407,6 +471,14 @@ mod navegador {
                 let cfg = json!({ "iceServers": servidores, "iceTransportPolicy": politica });
                 ICE.with(|i| *i.borrow_mut() = Some(cfg.to_string()));
             }
+            Aviso::Modo { sfu } => SFU.with(|s| s.set(sfu)),
+            Aviso::SfuOferta { sdp } => responder_ao_sfu(sdp),
+            Aviso::SfuResposta { sdp } => spawn_local(async move {
+                if let Some(pc) = CONEXOES.with(|c| c.borrow().get(CHAVE_SFU).cloned()) {
+                    let remota = descricao(RtcSdpType::Answer, &sdp);
+                    let _ = JsFuture::from(pc.set_remote_description(&remota)).await;
+                }
+            }),
             Aviso::Recusado => tela.fase.set(Fase::Recusado),
             Aviso::Erro { mensagem } if tela.fase.get_untracked() == Fase::NaChamada => {
                 tela.alerta.set(Some(mensagem));
@@ -438,8 +510,12 @@ mod navegador {
                         v.set_src_object(Some(local));
                     }
                 });
-                for p in participantes {
-                    oferecer(p.id);
+                if SFU.with(|s| s.get()) {
+                    entrar_no_sfu();
+                } else {
+                    for p in participantes {
+                        oferecer(p.id);
+                    }
                 }
             }
             Aviso::Entrou { id, nome } => tela.pessoas.update(|v| v.push((id, nome))),
@@ -448,6 +524,7 @@ mod navegador {
                     pc.close();
                 }
                 REMOTOS.with(|r| r.borrow_mut().remove(&id));
+                ligar_videos();
                 tela.pessoas.update(|v| v.retain(|(p, _)| *p != id));
             }
             Aviso::Oferta { de, sdp } => responder(de, sdp),

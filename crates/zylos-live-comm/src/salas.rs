@@ -685,6 +685,13 @@ impl Salas {
         }
     }
 
+    /// `quem` está na chamada (aprovado) desta sala.
+    pub fn aprovado(&self, sala: &str, quem: &str) -> bool {
+        self.salas
+            .get(sala)
+            .is_some_and(|s| s.participantes.iter().any(|p| p.id == quem && p.aprovado))
+    }
+
     /// A sala existe e é do tenant.
     pub fn existe(&self, sala: &str, tenant: &str) -> bool {
         self.salas.get(sala).is_some_and(|s| s.tenant == tenant)
@@ -974,6 +981,15 @@ mod tests {
             salas.pode_gravar(&sala),
             Err("ninguém pediu para gravar".into())
         );
+    }
+
+    #[test]
+    fn so_aprovado_conta_como_na_chamada() {
+        let (salas, sala, dono, conv) = dono_e_convidado();
+        assert!(salas.aprovado(&sala, &dono));
+        assert!(!salas.aprovado(&sala, &conv), "na espera");
+        assert!(!salas.aprovado(&sala, "outro"));
+        assert!(!salas.aprovado("sem-sala", &dono));
     }
 
     #[test]

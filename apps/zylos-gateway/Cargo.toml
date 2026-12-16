@@ -108,6 +108,7 @@ rand = { workspace = true }
 # F49.10: servidor TURN/STUN embutido para a sala (webrtc-rs, MIT/Apache-2.0).
 turn = "0.17.4"
 util = { package = "webrtc-util", version = "0.17.4", default-features = false, features = ["conn", "vnet"] }
+str0m = { version = "0.26.0", default-features = false, features = ["rust-crypto"] }
 base64 = "0.22"
 
 [dev-dependencies]

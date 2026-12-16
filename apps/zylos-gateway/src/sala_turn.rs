@@ -61,6 +61,9 @@ pub struct ConfigTurn {
     pub so_retransmissao: bool,
     /// TURN por TLS (porta 443), se configurado.
     pub tls: Option<ConfigTls>,
+    /// Porta UDP do SFU da sala (F49.6, `ZYLOS_SFU_PORTA`): quem só sai pelo TURN precisa
+    /// chegar até ela no próprio servidor.
+    pub porta_sfu: Option<u16>,
 }
 
 /// TURN por TLS: o navegador confere o certificado pelo nome, então precisa de domínio.
@@ -141,6 +144,7 @@ pub fn de_valores(ler: impl Fn(&str) -> Option<String>) -> Option<ConfigTurn> {
         portas_min,
         portas_max,
         so_retransmissao,
+        porta_sfu: ler("ZYLOS_SFU_PORTA").and_then(|v| v.trim().parse().ok()),
         tls,
     })
 }
@@ -166,7 +170,8 @@ pub fn destino_permitido(destino: SocketAddr, cfg: &ConfigTurn) -> bool {
         v4 => v4,
     };
     if ip == cfg.ip_publico {
-        return (cfg.portas_min..=cfg.portas_max).contains(&destino.port());
+        return (cfg.portas_min..=cfg.portas_max).contains(&destino.port())
+            || cfg.porta_sfu == Some(destino.port());
     }
     match ip {
         IpAddr::V4(v4) => !v4_interno(v4),
@@ -422,6 +427,7 @@ mod testes {
             portas_max: 49559,
             so_retransmissao: false,
             tls: None,
+            porta_sfu: None,
         }
     }
 
@@ -458,6 +464,13 @@ mod testes {
         assert!(pode("203.0.113.10:49160", &c));
         assert!(pode("203.0.113.10:49559", &c));
         assert!(!pode("203.0.113.10:49159", &c));
+        assert!(!pode("203.0.113.10:40100", &c));
+        let com_sfu = ConfigTurn {
+            porta_sfu: Some(40100),
+            ..cfg("203.0.113.10")
+        };
+        assert!(pode("203.0.113.10:40100", &com_sfu), "porta do SFU");
+        assert!(!pode("203.0.113.10:40101", &com_sfu));
         assert!(!pode("203.0.113.10:49560", &c));
         assert!(!pode("203.0.113.10:22", &c));
         // Mesmo num teste local (IP público = loopback), só as portas da faixa passam.

@@ -108,6 +108,7 @@ pub mod revisao;
 pub mod rotas_abas;
 /// F49.4: sala de reunião (criar sala, convites, WebSocket de sinalização).
 pub mod sala_api;
+pub mod sala_sfu;
 pub mod sala_turn;
 pub mod sandboxes_api;
 pub mod saude;

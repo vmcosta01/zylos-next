@@ -33,6 +33,7 @@ use tokio::sync::OnceCell;
 use zylos_live_comm::salas::{Aviso, Envios, ErroSala, Pedido, Salas};
 
 use crate::identidade::Identidade;
+use crate::sala_sfu::{Comando, ConfigSfu, Sfu};
 use crate::sala_turn::{ConfigTurn, Turn};
 
 /// Tamanho máximo de uma mensagem do WebSocket (um SDP cabe com folga).
@@ -52,7 +53,11 @@ pub struct SalasApi {
     salas: Arc<Mutex<Salas>>,
     conexoes: Arc<Mutex<Conexoes>>,
     turn: Arc<OnceCell<Option<Turn>>>,
+    sfu: Arc<std::sync::OnceLock<Option<Sfu>>>,
 }
+
+/// Maior SDP aceito pela sinalização do SFU.
+const MAX_SDP: usize = 64 * 1024;
 
 fn travar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -95,6 +100,20 @@ impl SalasApi {
             .as_ref()
     }
 
+    /// O SFU da sala (F49.6), se configurado; sobe na 1ª vez.
+    fn sfu(&self) -> Option<&Sfu> {
+        self.sfu
+            .get_or_init(|| {
+                let cfg = ConfigSfu::do_ambiente()?;
+                Sfu::iniciar(cfg)
+                    .map_err(|e| {
+                        tracing::warn!("SFU da sala não subiu: {e}; a sala segue em malha P2P")
+                    })
+                    .ok()
+            })
+            .as_ref()
+    }
+
     /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada e
     /// quem foi aprovado recebe antes os servidores ICE, com credencial só dele.
     fn entregar(&self, sala: &str, envios: Envios, turn: Option<&Turn>) {
@@ -106,6 +125,9 @@ impl SalasApi {
             if let (Aviso::Aprovado { voce, .. }, Some(turn)) = (&aviso, turn) {
                 let ice = turn.servidores_ice(&format!("{sala}/{voce}"), VIDA_CREDENCIAL);
                 let _ = tx.send(texto(&ice));
+            }
+            if matches!(aviso, Aviso::Aprovado { .. }) && self.sfu().is_some() {
+                let _ = tx.send(texto(&json!({ "tipo": "modo", "sfu": true })));
             }
             let _ = tx.send(texto(&aviso));
             if aviso == Aviso::Recusado {
@@ -193,6 +215,13 @@ async fn sinal(
 
 #[derive(Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
+enum SinalSfu {
+    SfuOferta { sdp: String },
+    SfuResposta { sdp: String },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
 enum Entrada {
     Entrar { convite: String, nome: String },
 }
@@ -236,7 +265,12 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
         }
     };
 
+    let mut no_sfu = false;
     while let Some(t) = proximo_texto(&mut do_cliente).await {
+        if let Ok(sinal) = serde_json::from_str::<SinalSfu>(&t) {
+            sinal_sfu(&api, &sala, &id, sinal, &tx, &mut no_sfu);
+            continue;
+        }
         let Ok(pedido) = serde_json::from_str::<Pedido>(&t) else {
             let _ = tx.send(erro("mensagem inválida: esperado um pedido em JSON"));
             continue;
@@ -255,9 +289,50 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
     }
 
     envio.abort();
+    if let (true, Some(sfu)) = (no_sfu, api.sfu()) {
+        sfu.enviar(Comando::Sair {
+            sala: sala.clone(),
+            pessoa: id.clone(),
+        });
+    }
     travar(&api.conexoes).remove(&(sala.clone(), id.clone()));
     let saida = api.salas().sair(&sala, &id);
     api.entregar(&sala, saida, None);
+}
+
+/// Oferta ou resposta para o SFU; só de quem está na chamada.
+fn sinal_sfu(
+    api: &SalasApi,
+    sala: &str,
+    id: &str,
+    sinal: SinalSfu,
+    tx: &mpsc::UnboundedSender<Message>,
+    no_sfu: &mut bool,
+) {
+    let Some(sfu) = api.sfu() else {
+        let _ = tx.send(erro("esta sala não tem servidor de mídia"));
+        return;
+    };
+    if !api.salas().aprovado(sala, id) {
+        let _ = tx.send(erro("só quem está na chamada fala com o servidor de mídia"));
+        return;
+    }
+    *no_sfu = true;
+    let (sala, pessoa) = (sala.to_string(), id.to_string());
+    let comando = match sinal {
+        SinalSfu::SfuOferta { sdp } | SinalSfu::SfuResposta { sdp } if sdp.len() > MAX_SDP => {
+            let _ = tx.send(erro("SDP grande demais"));
+            return;
+        }
+        SinalSfu::SfuOferta { sdp } => Comando::Oferta {
+            sala,
+            pessoa,
+            sdp,
+            tx: tx.clone(),
+        },
+        SinalSfu::SfuResposta { sdp } => Comando::Resposta { sala, pessoa, sdp },
+    };
+    sfu.enviar(comando);
 }
 
 /// Trata a 1ª mensagem: registra a conexão e entrega os avisos da entrada.
