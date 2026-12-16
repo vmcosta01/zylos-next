@@ -13,6 +13,10 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+zylos-egress = { workspace = true }
+zylos-prs = { workspace = true }
+
 [[bin]]
 name = "zylos-portao"
 path = "src/bin/zylos-portao.rs"

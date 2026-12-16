@@ -9,6 +9,7 @@ use std::fmt::Write as _;
 use zylos_agente::{Execucao, TipoPasso};
 
 pub mod compactacao_dura;
+pub mod matriz;
 pub mod nota_economia;
 pub mod receita_ab;
 
