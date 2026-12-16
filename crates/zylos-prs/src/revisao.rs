@@ -105,6 +105,57 @@ impl Parecer {
     }
 }
 
+/// F50.7: junta os pareceres das cópias independentes de um papel num só.
+fn juntar_copias(papel: Papel, modelo: String, mut copias: Vec<Parecer>) -> Parecer {
+    match copias.len() {
+        0 => {
+            let erro = MotivoPulo::Erro {
+                detalhe: "nenhuma cópia do revisor rodou".into(),
+            };
+            return pulado(papel, modelo, erro);
+        }
+        1 => return copias.remove(0),
+        _ => {}
+    }
+    // Uma cópia que não revisou não deixa a outra aprovar sozinha.
+    if let Some(p) = copias
+        .iter()
+        .find(|p| matches!(p.veredito, Veredito::Pulado { .. }))
+    {
+        return p.clone();
+    }
+    // Formato antigo, só `pontos` sem achados: sem achados estruturados em nenhuma cópia, a
+    // reprovação vale como veio (não perde os pontos).
+    let antiga = copias
+        .iter()
+        .find(|p| matches!(&p.veredito, Veredito::Reprova { achados, .. } if achados.is_empty()));
+    if let Some(p) = antiga {
+        if copias.iter().all(|c| c.achados().is_empty()) {
+            return p.clone();
+        }
+    }
+    let por_copia: Vec<(String, Vec<Achado>)> = copias
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (format!("{modelo}#{}", i + 1), p.achados().to_vec()))
+        .collect();
+    let achados = achados::sintetizar(&por_copia);
+    let mut resolvidos: Vec<String> = Vec::new();
+    for id in copias.iter().flat_map(|p| &p.resolvidos) {
+        if !resolvidos.contains(id) {
+            resolvidos.push(id.clone());
+        }
+    }
+    Parecer::de_leitura(
+        papel,
+        modelo,
+        Leitura::Revisado {
+            achados,
+            resolvidos,
+        },
+    )
+}
+
 /// Teto de caracteres do diff mandado aos revisores.
 pub const TETO_DIFF: usize = 150_000;
 
@@ -145,6 +196,10 @@ pub trait Revisor: Send + Sync {
     /// Modelo que este revisor usa para o papel (para conferir que autor ≠ auditor ANTES de gastar).
     fn modelo(&self, papel: Papel) -> String;
     fn custo_estimado(&self, papel: Papel) -> f64;
+    /// F50.7: quantas cópias independentes de cada papel revisam o mesmo pedido (1 = uma só).
+    fn copias(&self) -> u8 {
+        1
+    }
     /// Devolve o parecer e o custo real em dólares.
     async fn parecer(&self, papel: Papel, pedido: &PedidoRevisao) -> (Parecer, f64);
 }
@@ -510,8 +565,11 @@ async fn avaliar(
     teto_dia_usd: f64,
     hoje: &str,
 ) -> Parecer {
+    // O orçamento é conferido para todas as cópias antes da primeira chamada: nenhuma cópia
+    // paga fica sem par por falta de dinheiro.
+    let n = rev.copias().max(1);
     let gasto_atual = estado.gasto_do_dia(hoje);
-    if gasto_atual + rev.custo_estimado(papel) > teto_dia_usd {
+    if gasto_atual + rev.custo_estimado(papel) * f64::from(n) > teto_dia_usd {
         return pulado(
             papel,
             modelo,
@@ -521,9 +579,13 @@ async fn avaliar(
             },
         );
     }
-    let (parecer, custo_real) = rev.parecer(papel, pedido).await;
-    estado.gastar(hoje, custo_real);
-    parecer
+    let mut copias = Vec::new();
+    for _ in 0..n {
+        let (parecer, custo_real) = rev.parecer(papel, pedido).await;
+        estado.gastar(hoje, custo_real);
+        copias.push(parecer);
+    }
+    juntar_copias(papel, modelo, copias)
 }
 
 /// Texto do aviso ao Victor quando houve pulo por orçamento (None se não houve).
@@ -1175,5 +1237,135 @@ mod testes {
         assert!(estado.achados_abertos[&7].contains_key(&id));
         assert!(estado.licoes_revisao.is_empty());
         assert_eq!(estado.contestacoes[&7].len(), 1);
+    }
+
+    /// F50.7: cópias independentes por papel; cada chamada tira a próxima resposta da lista
+    /// (autor primeiro, depois auditor).
+    struct RevisorGemeo {
+        respostas: std::sync::Mutex<Vec<Veredito>>,
+    }
+
+    #[async_trait::async_trait]
+    impl Revisor for RevisorGemeo {
+        fn modelo(&self, papel: Papel) -> String {
+            match papel {
+                Papel::Autor => "modelo-a".into(),
+                Papel::Auditor => "modelo-b".into(),
+            }
+        }
+        fn custo_estimado(&self, _papel: Papel) -> f64 {
+            0.0
+        }
+        fn copias(&self) -> u8 {
+            2
+        }
+        async fn parecer(&self, papel: Papel, _pedido: &PedidoRevisao) -> (Parecer, f64) {
+            let veredito = self.respostas.lock().unwrap().remove(0);
+            let parecer = Parecer {
+                papel,
+                modelo: self.modelo(papel),
+                veredito,
+                resolvidos: vec![],
+            };
+            (parecer, 0.0)
+        }
+    }
+
+    async fn revisar_gemeo(respostas: Vec<Veredito>) -> (DecisaoRevisao, RegistroRevisao) {
+        let rev = RevisorGemeo {
+            respostas: std::sync::Mutex::new(respostas),
+        };
+        let mut estado = estado_vazio();
+        revisar(Some(&rev), &pedido_teste(), &mut estado, 1.0, "d", "t").await
+    }
+
+    #[tokio::test]
+    async fn uma_copia_que_reprova_bloqueia_e_aparece_como_fonte() {
+        let (d, reg) = revisar_gemeo(vec![
+            Veredito::Aprova,
+            Veredito::Aprova,
+            Veredito::Aprova,
+            reprova_com(achado_maior()),
+        ])
+        .await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert_eq!(reg.achados.len(), 1);
+        assert!(
+            reg.achados[0].fontes.iter().any(|f| f == "modelo-b#2"),
+            "{:?}",
+            reg.achados[0].fontes
+        );
+    }
+
+    #[tokio::test]
+    async fn duas_copias_com_o_mesmo_achado_viram_um_so_com_duas_fontes() {
+        let (_, reg) = revisar_gemeo(vec![
+            Veredito::Aprova,
+            Veredito::Aprova,
+            reprova_com(achado_maior()),
+            reprova_com(achado_maior()),
+        ])
+        .await;
+        assert_eq!(reg.achados.len(), 1);
+        assert_eq!(reg.achados[0].fontes.len(), 2);
+    }
+
+    #[test]
+    fn copia_pulada_nao_deixa_a_outra_aprovar() {
+        let aprova = Parecer {
+            papel: Papel::Auditor,
+            modelo: "modelo-b".into(),
+            veredito: Veredito::Aprova,
+            resolvidos: vec![],
+        };
+        let p = juntar_copias(
+            Papel::Auditor,
+            "modelo-b".into(),
+            vec![
+                pulado(Papel::Auditor, "modelo-b".into(), MotivoPulo::SemRevisor),
+                aprova,
+            ],
+        );
+        assert!(matches!(p.veredito, Veredito::Pulado { .. }));
+        assert!(matches!(
+            juntar_copias(Papel::Autor, "x".into(), vec![]).veredito,
+            Veredito::Pulado { .. }
+        ));
+    }
+
+    /// Duas cópias de cada papel sobre o RevisorFalso.
+    struct Dobro(RevisorFalso);
+
+    #[async_trait::async_trait]
+    impl Revisor for Dobro {
+        fn modelo(&self, papel: Papel) -> String {
+            self.0.modelo(papel)
+        }
+        fn custo_estimado(&self, papel: Papel) -> f64 {
+            self.0.custo_estimado(papel)
+        }
+        fn copias(&self) -> u8 {
+            2
+        }
+        async fn parecer(&self, papel: Papel, pedido: &PedidoRevisao) -> (Parecer, f64) {
+            self.0.parecer(papel, pedido).await
+        }
+    }
+
+    #[tokio::test]
+    async fn orcamento_que_nao_cobre_as_duas_copias_nao_chama_nenhuma() {
+        let dobro = Dobro(RevisorFalso::novo(
+            "modelo-a",
+            "modelo-b",
+            0.6,
+            0.6,
+            Veredito::Aprova,
+            Veredito::Aprova,
+        ));
+        let mut estado = estado_vazio();
+        let (d, reg) = revisar(Some(&dobro), &pedido_teste(), &mut estado, 1.0, "d", "t").await;
+        assert!(matches!(d, DecisaoRevisao::Bloqueado { .. }));
+        assert_eq!(dobro.0.total_chamadas(), 0);
+        assert!(matches!(reg.autor.veredito, Veredito::Pulado { .. }));
     }
 }
