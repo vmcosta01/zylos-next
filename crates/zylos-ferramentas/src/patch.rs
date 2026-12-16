@@ -630,8 +630,12 @@ fn aplicar_em(
 /// Analisa e aplica um patch direto no disco.
 pub fn aplicar(raiz: &Path, id_execucao: &str, texto: &str) -> Result<Resumo, String> {
     let ops = analisar(texto).map_err(|e| e.to_string())?;
+    // `resolver` quer a raiz canônica (no Windows a pasta temporária vem com nome curto).
+    let raiz = raiz
+        .canonicalize()
+        .map_err(|e| format!("pasta de trabalho inacessível: {e}"))?;
     let area = Disco {
-        raiz: raiz.to_path_buf(),
+        raiz,
         id_execucao: id_execucao.to_string(),
     };
     aplicar_em(&area, &ops, None)
@@ -888,7 +892,7 @@ mod testes {
 
     fn disco(d: &Path) -> Disco {
         Disco {
-            raiz: d.to_path_buf(),
+            raiz: d.canonicalize().unwrap(),
             id_execucao: "t".into(),
         }
     }
