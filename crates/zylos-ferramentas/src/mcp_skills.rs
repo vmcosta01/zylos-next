@@ -9,7 +9,6 @@
 //! `{"$ref": "sha256:<hex>"}` viram o conteúdo do arquivo só na hora de enviar ao servidor;
 //! o modelo vê apenas o aviso com tamanho e hash. A cópia fica em `.zylos/refs/<hex>`.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -87,6 +86,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 pub fn conferir(bytes: &[u8], digest: &str, size: u64) -> Result<(), String> {
     let hex = digest
         .strip_prefix("sha256:")
+        .map(str::to_ascii_lowercase)
         .filter(|h| hex_valido(h))
         .ok_or("digest malformado")?;
     if bytes.len() as u64 != size {
@@ -110,24 +110,21 @@ pub fn bytes_do_conteudo(r: &Value) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("blob inválido: {e}"))
 }
 
-/// Catálogo de skills por servidor, válido por `ttlMs` (ou [`CACHE_PADRAO`]).
+/// Catálogo de skills de um servidor, válido por `ttlMs` (ou [`CACHE_PADRAO`]).
 #[derive(Default)]
-pub struct Cache(Mutex<HashMap<String, (Instant, Vec<Value>)>>);
+pub struct Cache(Mutex<Option<(Instant, Vec<Value>)>>);
 
 impl Cache {
-    pub fn pegar(&self, servidor: &str) -> Option<Vec<Value>> {
+    pub fn pegar(&self) -> Option<Vec<Value>> {
         let m = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        m.get(servidor)
+        m.as_ref()
             .filter(|(ate, _)| Instant::now() < *ate)
             .map(|(_, v)| v.clone())
     }
 
-    pub fn guardar(&self, servidor: &str, entradas: Vec<Value>, ttl_ms: Option<u64>) {
+    pub fn guardar(&self, entradas: Vec<Value>, ttl_ms: Option<u64>) {
         let ttl = ttl_ms.map_or(CACHE_PADRAO, Duration::from_millis);
-        self.0
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .insert(servidor.to_string(), (Instant::now() + ttl, entradas));
+        *self.0.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now() + ttl, entradas));
     }
 }
 
@@ -198,7 +195,16 @@ fn expandir(
         ));
     }
     let bytes = std::fs::read(&caminho).map_err(|e| format!("{rotulo}: {e}"))?;
+    if bytes.len() as u64 > MAX_REF {
+        return Err(format!("{rotulo}: passou de {MAX_REF} bytes"));
+    }
     let hex = sha256_hex(&bytes);
+    // A cópia guardada pode ter sido trocada no disco: a referência vale pelo hash.
+    if let Some(esperado) = rotulo.strip_prefix("sha256:") {
+        if hex != esperado {
+            return Err(format!("{rotulo}: a cópia guardada não bate com o hash"));
+        }
+    }
     let refs = raiz.join(".zylos/refs");
     if !refs.join(&hex).exists() {
         std::fs::create_dir_all(&refs).map_err(|e| format!("refs: {e}"))?;

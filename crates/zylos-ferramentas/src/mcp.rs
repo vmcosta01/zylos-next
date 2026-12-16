@@ -351,6 +351,9 @@ pub struct ClienteMcp {
     /// Quem está chamando agora (execução, tenant), para a pergunta do servidor ir à pessoa
     /// certa, e quantas perguntas esperam resposta (o prazo da chamada não corre enquanto isso).
     chamadores: Chamadores,
+    /// Catálogo de skills deste servidor (F47.6): de cada cliente, nunca dividido com outro
+    /// servidor de mesmo nome (outro projeto ou inquilino).
+    skills: crate::mcp_skills::Cache,
 }
 
 /// Uma pergunta que um servidor MCP faz à pessoa no meio de uma chamada
@@ -780,6 +783,7 @@ impl ClienteMcp {
             progresso,
             criado,
             chamadores,
+            skills: Default::default(),
         };
         // Só anuncia que sabe perguntar à pessoa quando há quem pergunte. `form` explícito: os
         // servidores do Google recusam pedir confirmação (ex.: apagar evento) sem ele.
@@ -1456,15 +1460,9 @@ enum TipoGeral {
     Skills,
 }
 
-/// Catálogo de skills dos servidores MCP (F47.6), compartilhado entre execuções.
-fn cache_de_skills() -> &'static crate::mcp_skills::Cache {
-    static C: std::sync::OnceLock<crate::mcp_skills::Cache> = std::sync::OnceLock::new();
-    C.get_or_init(Default::default)
-}
-
 /// O catálogo de skills do servidor: do cache ou de `skills/list` (até 10 páginas).
 async fn catalogo_de_skills(c: &ClienteMcp) -> Result<Vec<Value>, ErroFerramenta> {
-    if let Some(v) = cache_de_skills().pegar(&c.nome) {
+    if let Some(v) = c.skills.pegar() {
         return Ok(v);
     }
     let (mut entradas, mut cursor, mut ttl) = (Vec::new(), None::<String>, None);
@@ -1485,7 +1483,10 @@ async fn catalogo_de_skills(c: &ClienteMcp) -> Result<Vec<Value>, ErroFerramenta
             break;
         }
     }
-    cache_de_skills().guardar(&c.nome, entradas.clone(), ttl);
+    // Lista que parou no limite de páginas não vai ao cache: seria tomada por completa.
+    if cursor.is_none() {
+        c.skills.guardar(entradas.clone(), ttl);
+    }
     Ok(entradas)
 }
 
@@ -2173,6 +2174,15 @@ for linha in sys.stdin:
             .await
             .unwrap();
         assert!(texto(&s).contains("recebi 4000000 caracteres"));
+        // Cópia trocada no disco não passa pelo hash da referência.
+        std::fs::write(espaco.join(".zylos/refs").join(&hex), b"outro").unwrap();
+        assert!(ch
+            .executar(
+                json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$ref": format!("sha256:{hex}")}}}),
+                &ctx,
+            )
+            .await
+            .is_err());
         assert!(ch
             .executar(
                 json!({"servidor": "sk47", "ferramenta": "medir", "argumentos": {"dados": {"$arquivo": "../fora"}}}),
