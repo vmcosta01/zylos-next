@@ -120,12 +120,12 @@ mod testes {
         let c = caso("novo", "Apague  a pasta");
         let velho = caso("0001", "apague a pasta");
         assert_eq!(
-            conferir_cartao(&c, &[velho.clone()]),
+            conferir_cartao(&c, std::slice::from_ref(&velho)),
             Err(Poda::Repetido {
                 igual_a: "0001".into()
             })
         );
-        assert_eq!(conferir_cartao(&c, &[c.clone()]), Ok(()));
+        assert_eq!(conferir_cartao(&c, std::slice::from_ref(&c)), Ok(()));
         assert_eq!(conferir_cartao(&c, &[caso("0002", "outra coisa")]), Ok(()));
     }
 }
