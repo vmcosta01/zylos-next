@@ -17773,6 +17773,7 @@ dependencies = [
 name = "zylos-juridico"
 version = "1.0.0"
 dependencies = [
+ "chrono",
  "regex",
  "serde",
  "serde_json",

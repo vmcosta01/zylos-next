@@ -1,7 +1,9 @@
 //! Rotinas jurídicas do zylos (F64).
 //!
-//! Por enquanto, a conferência de citações: dado um texto (peça, minuta, resposta de modelo),
-//! acha cada citação de lei ou súmula e confere contra um acervo local de normas em JSONL.
+//! - [`djen`]: o monitor do Diário de Justiça Eletrônico (lógica pura; a consulta fica no
+//!   `zylos djen`).
+//! - A conferência de citações: dado um texto (peça, minuta, resposta de modelo),
+//!   acha cada citação de lei ou súmula e confere contra um acervo local de normas em JSONL.
 //!
 //! - ✅ **confirmada**: o artigo existe no acervo. Só isso: não prova que a frase ao redor diz o
 //!   que o artigo diz.
@@ -20,6 +22,7 @@
 //! assert_eq!(r.confirmadas, 1);
 //! ```
 
+pub mod djen;
 pub mod extrair;
 pub mod normas;
 pub mod verificar;
