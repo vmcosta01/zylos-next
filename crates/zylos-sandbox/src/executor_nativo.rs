@@ -420,7 +420,7 @@ pub(crate) fn raiz_aceitavel(r: &Path) -> bool {
     if r.parent().is_none() {
         return false; // "/" ou "C:\"
     }
-    let casa = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+    let casa = std::env::var_os(zylos_egress::sistema::Sistema::ATUAL.var_casa())
         .map(PathBuf::from)
         .map(|c| canonico(&c).unwrap_or(c));
     let Some(casa) = casa else {
@@ -840,7 +840,7 @@ mod tests {
 
     #[test]
     fn pasta_pessoal_nunca_vira_raiz() {
-        let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+        let var = zylos_egress::sistema::Sistema::ATUAL.var_casa();
         let casa = canonico(&PathBuf::from(std::env::var_os(var).unwrap())).unwrap();
         assert!(!raiz_aceitavel(&casa));
         assert!(!raiz_aceitavel(casa.parent().unwrap()));

@@ -1721,13 +1721,14 @@ fn juntar_mods(
     let Some(gerente) = gerente else {
         return ganchos;
     };
-    let dos_mods = gerente.ganchos();
+    // F59.7: os mods ficam fixos nesta execução; recarregar um mod no meio dela não muda o
+    // que ela roda (a versão nova vale da próxima execução).
+    let fixo = gerente.fixar();
+    let dos_mods = fixo.ganchos();
     if dos_mods.is_empty() {
         return ganchos;
     }
-    ganchos
-        .juntar(dos_mods)
-        .com_wasm(Arc::new(zylos_mods::GerenteCompartilhado(gerente.clone())))
+    ganchos.juntar(dos_mods).com_wasm(Arc::new(fixo))
 }
 
 /// Para quem não é o tenant da instalação: o modelo escolhido no chat tem de ser um dos que
