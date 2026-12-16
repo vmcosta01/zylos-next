@@ -9,12 +9,14 @@
 //!
 //! O token diz a execução, o tenant, o id do link e o vencimento, assinado com uma chave
 //! derivada da dos links de aprovação, só para visitante (um token não vale no lugar de
-//! outro). A revogação fica num arquivo da pasta de dados, para valer depois de reiniciar.
-//! O visitante vê a tarefa, o estado, a resposta e a lista de passos com o nome da ferramenta;
-//! nunca os argumentos, as saídas das ferramentas, o sistema nem as mensagens.
+//! outro). Revogar tira o link do registro, gravado na pasta de dados para valer depois de
+//! reiniciar.
+//! O visitante vê a tarefa e a resposta como estão (quem cria o link escolhe mostrá-las), o
+//! estado e a lista de passos com o nome da ferramenta; nunca os argumentos, as saídas das
+//! ferramentas, o sistema nem as mensagens.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use axum::extract::{Path, Query, State};
 use axum::http::{header, StatusCode};
@@ -86,8 +88,6 @@ pub struct Emitido {
     pub tenant: String,
     pub dono: String,
     pub expira_em: i64,
-    #[serde(default)]
-    pub revogado: bool,
 }
 
 /// Os links emitidos, por id. Vencidos saem na próxima gravação.
@@ -97,11 +97,15 @@ pub struct Registro {
 }
 
 impl Registro {
+    /// Arquivo ilegível vira registro vazio: nenhum link abre (falha fechada), com aviso.
     fn ler(caminho: &std::path::Path) -> Registro {
-        std::fs::read(caminho)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+        let Ok(b) = std::fs::read(caminho) else {
+            return Registro::default();
+        };
+        serde_json::from_slice(&b).unwrap_or_else(|e| {
+            tracing::warn!(erro = %e, "visitantes.json ilegível; links de visitante antigos não abrem");
+            Registro::default()
+        })
     }
 
     fn gravar(&mut self, caminho: &std::path::Path, agora: i64) -> Result<(), String> {
@@ -115,21 +119,23 @@ impl Registro {
         std::fs::rename(&tmp, caminho).map_err(|e| e.to_string())
     }
 
-    /// O link vale: emitido aqui, não revogado, da mesma execução e tenant.
-    pub fn vale(&self, t: &Token) -> bool {
-        self.links
-            .get(&t.id)
-            .is_some_and(|l| !l.revogado && l.execucao == t.execucao && l.tenant == t.tenant)
+    /// O link vale: emitido aqui (revogar tira do registro), da mesma execução e tenant, e
+    /// ainda no prazo.
+    pub fn vale(&self, t: &Token, agora: i64) -> bool {
+        self.links.get(&t.id).is_some_and(|l| {
+            l.execucao == t.execucao && l.tenant == t.tenant && l.expira_em > agora
+        })
     }
 }
 
-/// Uma trava para o arquivo inteiro: as operações são raras e pequenas.
-static TRAVA: Mutex<()> = Mutex::new(());
+/// O registro fica na memória (lido do arquivo no primeiro uso): abrir o link não toca no
+/// disco; só criar e revogar gravam. Um gateway por pasta de dados.
+static REGISTRO: OnceLock<Mutex<Registro>> = OnceLock::new();
 
 fn com_registro<R>(f: impl FnOnce(&mut Registro, &std::path::Path) -> R) -> R {
-    let _g = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
     let caminho = crate::dados::caminho(ARQUIVO);
-    let mut r = Registro::ler(&caminho);
+    let m = REGISTRO.get_or_init(|| Mutex::new(Registro::ler(&caminho)));
+    let mut r = m.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut r, &caminho)
 }
 
@@ -189,7 +195,6 @@ pub async fn post_criar(
                 tenant,
                 dono,
                 expira_em: t.expira_em,
-                revogado: false,
             },
         );
         r.gravar(caminho, agora)
@@ -228,7 +233,7 @@ pub async fn get_lista(
         let mut v: Vec<Value> = r
             .links
             .iter()
-            .filter(|(_, l)| l.execucao == id && !l.revogado && l.expira_em > agora)
+            .filter(|(_, l)| l.execucao == id && l.expira_em > agora)
             .map(|(k, l)| json!({"id": k, "expira_em": l.expira_em}))
             .collect();
         v.sort_by_key(|l| l["expira_em"].as_i64());
@@ -241,7 +246,7 @@ pub async fn get_lista(
 pub async fn delete_revogar(quem: Identidade, Path(vid): Path<String>) -> Response {
     let agora = chrono::Utc::now().timestamp();
     let r = com_registro(|r, caminho| {
-        let Some(l) = r.links.get_mut(&vid) else {
+        let Some(l) = r.links.get(&vid) else {
             return Err(StatusCode::NOT_FOUND);
         };
         if !quem.pode_ver(&l.tenant) {
@@ -250,7 +255,7 @@ pub async fn delete_revogar(quem: Identidade, Path(vid): Path<String>) -> Respon
         if !quem.pode_alterar(&l.tenant, &l.dono) {
             return Err(StatusCode::FORBIDDEN);
         }
-        l.revogado = true;
+        r.links.remove(&vid);
         r.gravar(caminho, agora)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
     });
@@ -363,7 +368,7 @@ pub async fn get_ver(
     let Some(t) = conferir(&base, &token, chrono::Utc::now().timestamp()) else {
         return invalido();
     };
-    if !com_registro(|r, _| r.vale(&t)) {
+    if !com_registro(|r, _| r.vale(&t, chrono::Utc::now().timestamp())) {
         return invalido();
     }
     let Some(entrada) = st.execucoes.get(&t.execucao).map(|e| e.value().clone()) else {
@@ -431,26 +436,28 @@ mod tests {
     }
 
     #[test]
-    fn revogado_ou_de_outra_execucao_nao_vale() {
+    fn revogado_vencido_ou_de_outra_execucao_nao_vale() {
         let mut r = Registro::default();
         let t = token(100);
-        assert!(!r.vale(&t), "não emitido");
-        let mut l = Emitido {
-            execucao: "x1".into(),
-            tenant: "local".into(),
-            dono: "local:dono".into(),
-            expira_em: 100,
-            revogado: false,
-        };
-        r.links.insert("v1".into(), l.clone());
-        assert!(r.vale(&t));
-        assert!(!r.vale(&Token {
+        assert!(!r.vale(&t, 50), "não emitido");
+        r.links.insert(
+            "v1".into(),
+            Emitido {
+                execucao: "x1".into(),
+                tenant: "local".into(),
+                dono: "local:dono".into(),
+                expira_em: 100,
+            },
+        );
+        assert!(r.vale(&t, 50));
+        assert!(!r.vale(&t, 100), "venceu no registro");
+        let outra = Token {
             execucao: "x2".into(),
             ..t.clone()
-        }));
-        l.revogado = true;
-        r.links.insert("v1".into(), l);
-        assert!(!r.vale(&t));
+        };
+        assert!(!r.vale(&outra, 50));
+        r.links.remove("v1");
+        assert!(!r.vale(&t, 50), "revogado");
     }
 
     #[test]

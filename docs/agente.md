@@ -487,7 +487,8 @@ Para mostrar uma execução a alguém sem conta: `POST /api/v1/execucoes/:id/vis
 resposta e a lista de passos pelo nome da ferramenta (`?formato=json` dá o mesmo em JSON); os
 argumentos, as saídas das ferramentas, o sistema e as mensagens nunca aparecem.
 `GET /api/v1/execucoes/:id/visitantes` lista os links válidos e `DELETE /api/v1/visitantes/:id`
-revoga na hora. O token é assinado com uma chave só de visitante, derivada da dos links de
+revoga na hora (tira o link do registro). O token é assinado com uma chave só de visitante,
+derivada da dos links de
 aprovação, e a revogação fica em `visitantes.json` na pasta de dados (vale depois de
 reiniciar). Com `ZYLOS_URL_PUBLICA`, o link sai completo.
 

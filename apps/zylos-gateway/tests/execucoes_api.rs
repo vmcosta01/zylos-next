@@ -3000,11 +3000,35 @@ async fn link_de_visitante_mostra_so_leitura_e_revoga() {
     assert_eq!(s, StatusCode::OK, "{ver}");
     assert_eq!(ver["resposta"], "Dá 403.");
     assert_eq!(ver["passos"].as_array().map(|p| !p.is_empty()), Some(true));
-    let tudo = ver.to_string();
-    assert!(
-        !tudo.contains("argumentos") && !tudo.contains("mensagens") && !tudo.contains("sistema"),
-        "{tudo}"
+    // Só estes campos, e cada passo só com número, tipo e nome da ferramenta.
+    let mut chaves: Vec<&str> = ver
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    chaves.sort();
+    assert_eq!(
+        chaves,
+        [
+            "atualizada_em",
+            "bot",
+            "criada_em",
+            "estado",
+            "motivo_fim",
+            "passos",
+            "resposta",
+            "tarefa"
+        ]
     );
+    for p in ver["passos"].as_array().unwrap() {
+        for k in p.as_object().unwrap().keys() {
+            assert!(
+                ["numero", "tipo", "ferramenta", "erro"].contains(&k.as_str()),
+                "{p}"
+            );
+        }
+    }
     let r = app
         .clone()
         .oneshot(Request::builder().uri(caminho).body(Body::empty()).unwrap())
