@@ -16,7 +16,6 @@
 //! (`codigo.executar_wsl`) pede aprovação humana por padrão.
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -253,16 +252,9 @@ async fn comando(
     limite: Duration,
 ) -> Result<std::process::Output, String> {
     let mut c = tokio::process::Command::new(prog);
-    c.args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    match tokio::time::timeout(limite, c.output()).await {
-        Ok(Ok(o)) => Ok(o),
-        Ok(Err(e)) => Err(e.to_string()),
-        Err(_) => Err(format!("não respondeu em {} s", limite.as_secs())),
-    }
+    c.args(args);
+    // F65.1: filhos e netos morrem junto; a leitura não espera neto que segura a saída.
+    crate::arvore::saida(c, limite).await
 }
 
 #[async_trait]

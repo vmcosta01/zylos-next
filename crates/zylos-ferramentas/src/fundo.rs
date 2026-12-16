@@ -223,13 +223,54 @@ fn limpar_velhos(r: &mut HashMap<String, Arc<Processo>>) {
     r.retain(|_, p| p.fim().is_none_or(|f| agora - f.em < GUARDA_TERMINADO));
 }
 
+/// Quanto as linhas que faltam esperam depois de o processo principal sair (F65.1).
+const FECHO_ORFAOS: Duration = Duration::from_millis(150);
+
 /// Abre `c` em segundo plano, ligado à execução de `ctx`. Morre no `limite`, no cancelamento
 /// da execução ou em [`parar_todos`].
 pub fn iniciar(
+    c: Command,
+    comando: impl Into<String>,
+    ctx: &Contexto,
+    limite: Duration,
+) -> Result<Arc<Processo>, ErroFerramenta> {
+    iniciar_segurando(c, comando, ctx, limite, None)
+}
+
+/// Uma vaga de processo pesado (F65.2): fica com o processo até ele terminar.
+pub type Guarda = Box<dyn Send>;
+
+/// Espera uma vaga de processo pesado da máquina (F65.2), desistindo se a execução for
+/// cancelada. Sem a feature `codigo` não há limite.
+pub async fn vaga_pesada(rotulo: String, ctx: &Contexto) -> Result<Option<Guarda>, ErroFerramenta> {
+    #[cfg(feature = "codigo")]
+    {
+        tokio::select! {
+            v = zylos_sandbox::pesados::vaga(rotulo) => match v {
+                Ok(v) => Ok(Some(Box::new(v) as Guarda)),
+                // Pasta das vagas inacessível: não trava o trabalho por isso.
+                Err(e) => {
+                    tracing::warn!("sem vaga de processo pesado: {e}");
+                    Ok(None)
+                }
+            },
+            _ = ctx.cancelar.cancelled() => Err(ErroFerramenta::falhou("execução cancelada")),
+        }
+    }
+    #[cfg(not(feature = "codigo"))]
+    {
+        let _ = (rotulo, ctx);
+        Ok(None)
+    }
+}
+
+/// [`iniciar`] segurando `guarda` (uma vaga de processo pesado) até o processo terminar.
+pub fn iniciar_segurando(
     mut c: Command,
     comando: impl Into<String>,
     ctx: &Contexto,
     limite: Duration,
+    guarda: Option<Guarda>,
 ) -> Result<Arc<Processo>, ErroFerramenta> {
     let mut r = registro();
     limpar_velhos(&mut r);
@@ -246,9 +287,16 @@ pub fn iniciar(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
+    // F65.1: filhos e netos ficam presos numa árvore que morre junto (Job Object no Windows).
+    #[cfg(feature = "codigo")]
+    zylos_sandbox::arvore::preparar(&mut c);
     let mut filho = c
         .spawn()
         .map_err(|e| ErroFerramenta::falhou(format!("não deu para rodar o comando: {e}")))?;
+    #[cfg(feature = "codigo")]
+    let arvore = zylos_sandbox::arvore::Arvore::prender(&filho)
+        .map_err(|e| tracing::warn!("processo em segundo plano sem árvore: {e}"))
+        .ok();
     let n = r.values().filter(|p| p.execucao == ctx.id_execucao).count() + 1;
     let mut id = format!("p{n}");
     while r.contains_key(&chave(&ctx.id_execucao, &id)) {
@@ -275,8 +323,9 @@ pub fn iniciar(
         let lb = err.map(|e| tokio::spawn(ler_linhas(pp.clone(), e)));
         let espera = async {
             let st = filho.wait().await;
-            // Um neto pode segurar a saída aberta: as linhas que faltam têm 2 s para chegar.
-            let _ = tokio::time::timeout(Duration::from_secs(2), async {
+            // Um neto pode segurar a saída aberta: as linhas que faltam têm 150 ms para chegar
+            // (F65.1; antes eram 2 s, e no Windows a leitura chegava a esperar 25-60 s).
+            let _ = tokio::time::timeout(FECHO_ORFAOS, async {
                 if let Some(h) = la {
                     let _ = h.await;
                 }
@@ -301,7 +350,10 @@ pub fn iniciar(
             },
             _ = pp.parar.cancelled() => pp.terminar(None, "parado"),
         }
-        // Sair daqui solta o filho: `kill_on_drop` mata o que ainda roda.
+        // Sair daqui solta o filho: `kill_on_drop` mata o que ainda roda, e a árvore, os netos.
+        #[cfg(feature = "codigo")]
+        drop(arvore);
+        drop(guarda);
     });
     Ok(p)
 }

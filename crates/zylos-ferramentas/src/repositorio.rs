@@ -554,11 +554,11 @@ impl Ferramenta for EditarVarios {
                 .parent()
                 .map(std::fs::create_dir_all)
                 .unwrap_or(Ok(()))
-                .and_then(|_| std::fs::write(p, novo));
+                .and_then(|_| crate::arquivos::gravar(p, novo.as_bytes()));
             if let Err(err) = r {
                 for (q, o) in feitos {
                     let _ = match o {
-                        Some(t) => std::fs::write(q, t),
+                        Some(t) => crate::arquivos::gravar(q, t.as_bytes()),
                         None => std::fs::remove_file(q),
                     };
                 }

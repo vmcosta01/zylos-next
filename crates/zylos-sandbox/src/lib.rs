@@ -14,6 +14,7 @@
 
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+pub mod arvore;
 pub mod canario;
 pub mod cliente;
 pub mod docker_sandbox;
@@ -24,6 +25,7 @@ pub mod executor_wasm;
 pub mod executor_wsl;
 pub mod niveis;
 pub mod niveis_docker;
+pub mod pesados;
 pub mod plugin_skill;
 pub mod programa;
 pub mod sandboxes;

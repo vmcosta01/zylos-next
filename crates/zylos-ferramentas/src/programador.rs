@@ -694,7 +694,15 @@ impl Ferramenta for Testes {
         };
         let inicio = std::time::Instant::now();
         let comando = format!("{} {}", cr.programa, cr.args.join(" "));
-        let p = crate::fundo::iniciar(c, comando.clone(), ctx, Duration::from_secs(limite))?;
+        // F65.2: testes contam no orçamento de processos pesados da máquina.
+        let vaga = crate::fundo::vaga_pesada(format!("testes: {comando}"), ctx).await?;
+        let p = crate::fundo::iniciar_segurando(
+            c,
+            comando.clone(),
+            ctx,
+            Duration::from_secs(limite),
+            vaga,
+        )?;
         let terminou = tokio::select! {
             t = p.esperar(Duration::from_secs(esperar)) => t,
             _ = ctx.cancelar.cancelled() => {
