@@ -136,7 +136,7 @@ pub fn PainelF52() -> impl IntoView {
             <p>{resumo(&v)}</p>
             <table class="tabela-comparacao">
                 <thead><tr>
-                    <th scope="col">"Bot"</th>
+                    <th scope="col">{crate::t!("Bot", "Bot")}</th>
                     <th scope="col">{crate::t!("Execuções", "Runs")}</th>
                     <th scope="col">{crate::t!("Fatos ativos", "Active facts")}</th>
                     <th scope="col">{crate::t!("Candidatos", "Candidates")}</th>
