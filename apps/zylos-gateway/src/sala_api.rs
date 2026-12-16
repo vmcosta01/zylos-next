@@ -1,0 +1,239 @@
+//! F49.4: rotas da sala de reunião.
+//!
+//! - `POST /api/v1/salas` e `POST /api/v1/salas/:id/convites` (com login): criam a sala e os
+//!   convites. O token vai no fragmento `#` do link, que o navegador não manda ao servidor,
+//!   então não cai em log de acesso.
+//! - `GET /sala/:id/sinal` (WebSocket, sem login: o convite é a credencial): a 1ª mensagem é
+//!   `{"tipo":"entrar","convite":"…","nome":"…"}`; depois vêm os pedidos de
+//!   [`zylos_live_comm::salas::Pedido`]. A lógica (espera, aprovação do dono, sinalização só
+//!   entre aprovados, DTLS-SRTP obrigatório) fica em `zylos_live_comm::salas`; aqui só há
+//!   transporte. Nunca vão para o log o token nem o SDP.
+
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, Path, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::Utc;
+use futures_util::stream::SplitStream;
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::mpsc;
+use zylos_live_comm::salas::{Aviso, Envios, ErroSala, Pedido, Salas};
+
+use crate::identidade::Identidade;
+
+/// Tamanho máximo de uma mensagem do WebSocket (um SDP cabe com folga).
+pub const MAX_MENSAGEM: usize = 64 * 1024;
+
+/// Prazo para a mensagem de entrada chegar.
+const PRAZO_ENTRADA: Duration = Duration::from_secs(10);
+
+type Conexoes = HashMap<(String, String), mpsc::UnboundedSender<Message>>;
+
+/// Salas abertas e o canal de envio de cada participante conectado.
+#[derive(Clone, Default)]
+pub struct SalasApi {
+    salas: Arc<Mutex<Salas>>,
+    conexoes: Arc<Mutex<Conexoes>>,
+}
+
+fn travar<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn texto(valor: &impl serde::Serialize) -> Message {
+    Message::Text(serde_json::to_string(valor).unwrap_or_default())
+}
+
+fn erro(mensagem: impl std::fmt::Display) -> Message {
+    texto(&json!({ "tipo": "erro", "mensagem": mensagem.to_string() }))
+}
+
+impl SalasApi {
+    fn salas(&self) -> MutexGuard<'_, Salas> {
+        travar(&self.salas)
+    }
+
+    /// Manda cada aviso a quem está conectado; quem foi recusado tem a conexão fechada.
+    fn entregar(&self, sala: &str, envios: Envios) {
+        let conexoes = travar(&self.conexoes);
+        for (destino, aviso) in envios {
+            let Some(tx) = conexoes.get(&(sala.to_string(), destino)) else {
+                continue;
+            };
+            let _ = tx.send(texto(&aviso));
+            if aviso == Aviso::Recusado {
+                let _ = tx.send(Message::Close(None));
+            }
+        }
+    }
+}
+
+fn resposta_erro(e: ErroSala) -> Response {
+    let status = match e {
+        ErroSala::SalaInexistente => StatusCode::NOT_FOUND,
+        _ => StatusCode::BAD_REQUEST,
+    };
+    (status, Json(json!({ "error": e.to_string() }))).into_response()
+}
+
+fn link(sala: &str, token: &str) -> String {
+    format!("/sala/{sala}#convite={token}")
+}
+
+async fn criar_sala(State(api): State<SalasApi>, quem: Identidade) -> Response {
+    let criada = api.salas().criar(&quem.tenant, &quem.dono, Utc::now());
+    match criada {
+        Ok((sala, token)) => {
+            Json(json!({ "sala": sala, "link_dono": link(&sala, &token) })).into_response()
+        }
+        Err(e) => resposta_erro(e),
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct PedidoConvite {
+    #[serde(default)]
+    usos: Option<u32>,
+    #[serde(default)]
+    validade_min: Option<i64>,
+}
+
+async fn criar_convite(
+    State(api): State<SalasApi>,
+    Path(sala): Path<String>,
+    quem: Identidade,
+    corpo: Option<Json<PedidoConvite>>,
+) -> Response {
+    let pedido = corpo.map(|Json(p)| p).unwrap_or_default();
+    let usos = pedido.usos.unwrap_or(1);
+    let validade = chrono::Duration::minutes(pedido.validade_min.unwrap_or(60));
+    let convite = api
+        .salas()
+        .convidar(&sala, &quem.tenant, usos, validade, Utc::now());
+    match convite {
+        Ok(token) => Json(json!({ "link": link(&sala, &token) })).into_response(),
+        Err(e) => resposta_erro(e),
+    }
+}
+
+/// Rotas com login, para montar dentro de `/api/v1`.
+pub fn rotas_api(api: SalasApi) -> Router {
+    Router::new()
+        .route("/salas", post(criar_sala))
+        .route("/salas/:id/convites", post(criar_convite))
+        .with_state(api)
+}
+
+/// Rota pública do WebSocket de sinalização (fora de `/api/v1`).
+pub fn rotas_publicas(api: SalasApi) -> Router {
+    Router::new()
+        .route("/sala/:id/sinal", get(sinal))
+        .with_state(api)
+}
+
+async fn sinal(
+    State(api): State<SalasApi>,
+    Path(sala): Path<String>,
+    origem: Option<ConnectInfo<SocketAddr>>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let origem = origem.map_or("desconhecida".to_string(), |ConnectInfo(a)| {
+        a.ip().to_string()
+    });
+    ws.max_message_size(MAX_MENSAGEM)
+        .on_upgrade(move |socket| conexao(api, sala, origem, socket))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+enum Entrada {
+    Entrar { convite: String, nome: String },
+}
+
+/// Próxima mensagem de texto do cliente; `None` quando a conexão acaba.
+async fn proximo_texto(rx: &mut SplitStream<WebSocket>) -> Option<String> {
+    while let Some(Ok(msg)) = rx.next().await {
+        match msg {
+            Message::Text(t) => return Some(t),
+            Message::Close(_) => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
+async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket) {
+    let (mut para_cliente, mut do_cliente) = socket.split();
+    let (tx, mut fila) = mpsc::unbounded_channel::<Message>();
+    let envio = tokio::spawn(async move {
+        while let Some(msg) = fila.recv().await {
+            let fechar = matches!(msg, Message::Close(_));
+            if para_cliente.send(msg).await.is_err() || fechar {
+                break;
+            }
+        }
+    });
+
+    let id = match tokio::time::timeout(PRAZO_ENTRADA, proximo_texto(&mut do_cliente)).await {
+        Ok(Some(t)) => entrar(&api, &sala, &origem, &t, &tx),
+        _ => Err("a entrada não chegou a tempo".to_string()),
+    };
+    let id = match id {
+        Ok(id) => id,
+        Err(motivo) => {
+            let _ = tx.send(erro(motivo));
+            let _ = tx.send(Message::Close(None));
+            drop(tx);
+            let _ = envio.await;
+            return;
+        }
+    };
+
+    while let Some(t) = proximo_texto(&mut do_cliente).await {
+        let Ok(pedido) = serde_json::from_str::<Pedido>(&t) else {
+            let _ = tx.send(erro("mensagem inválida: esperado um pedido em JSON"));
+            continue;
+        };
+        let decidido = api.salas().decidir(&sala, &id, pedido);
+        match decidido {
+            Ok(envios) => api.entregar(&sala, envios),
+            Err(e) => {
+                let _ = tx.send(erro(e));
+            }
+        }
+    }
+
+    envio.abort();
+    travar(&api.conexoes).remove(&(sala.clone(), id.clone()));
+    let saida = api.salas().sair(&sala, &id);
+    api.entregar(&sala, saida);
+}
+
+/// Trata a 1ª mensagem: registra a conexão e entrega os avisos da entrada.
+fn entrar(
+    api: &SalasApi,
+    sala: &str,
+    origem: &str,
+    t: &str,
+    tx: &mpsc::UnboundedSender<Message>,
+) -> Result<String, String> {
+    let Ok(Entrada::Entrar { convite, nome }) = serde_json::from_str::<Entrada>(t) else {
+        return Err(r#"envie primeiro {"tipo":"entrar","convite":"…","nome":"…"}"#.to_string());
+    };
+    let entrou = api
+        .salas()
+        .entrar(sala, &convite, &nome, origem, Utc::now());
+    let (id, envios) = entrou.map_err(|e| e.to_string())?;
+    travar(&api.conexoes).insert((sala.to_string(), id.clone()), tx.clone());
+    api.entregar(sala, envios);
+    Ok(id)
+}
