@@ -179,4 +179,4 @@ leva junto o registro de verificação. A permissão de rede fica só nos sites 
 conectores chamam. Ficam de fora: conector não aprovado, conector que precisa de
 credencial (o mod não leva segredos) e site sem https. Para mandar cabeçalhos como
 `Content-Type`, o mod usa `http-cabecalhos`, que recusa `authorization`, `cookie`,
-`host`, `x-api-key` e `proxy-*`.
+`host`, `x-api-key`, `proxy-*` e os de controle da conexão.

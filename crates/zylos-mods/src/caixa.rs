@@ -179,10 +179,12 @@ fn resposta(status: u16, mut corpo: String) -> RespostaHttp {
     RespostaHttp { status, corpo }
 }
 
-/// Recusa cabeçalhos de credencial, mal formados ou em excesso.
-fn conferir_cabecalhos(cabecalhos: &[(String, String)]) -> Result<(), String> {
+/// Recusa cabeçalhos de credencial, de controle da conexão, mal formados ou em excesso.
+pub fn conferir_cabecalhos(cabecalhos: &[(String, String)]) -> Result<(), String> {
     if cabecalhos.len() > MAX_CABECALHOS {
-        return Err(format!("mais de {MAX_CABECALHOS} cabeçalhos não é permitido"));
+        return Err(format!(
+            "mais de {MAX_CABECALHOS} cabeçalhos não é permitido"
+        ));
     }
     for (nome, valor) in cabecalhos {
         let nome_ok = !nome.is_empty()
@@ -195,9 +197,19 @@ fn conferir_cabecalhos(cabecalhos: &[(String, String)]) -> Result<(), String> {
             return Err(format!("cabeçalho com valor inválido: {nome}"));
         }
         let minusculo = nome.to_lowercase();
-        if matches!(minusculo.as_str(), "authorization" | "cookie" | "host" | "x-api-key")
-            || minusculo.starts_with("proxy-")
-        {
+        let proibido = matches!(
+            minusculo.as_str(),
+            "authorization"
+                | "cookie"
+                | "host"
+                | "x-api-key"
+                | "content-length"
+                | "transfer-encoding"
+                | "connection"
+                | "te"
+                | "upgrade"
+        );
+        if proibido || minusculo.starts_with("proxy-") {
             return Err(format!("o mod não pode mandar o cabeçalho {nome}"));
         }
     }
@@ -520,6 +532,7 @@ mod testes_cabecalhos {
             ("PROXY-Authorization", "x"),
             ("cookie", "a=b"),
             ("Host", "outro.site"),
+            ("Transfer-Encoding", "chunked"),
             ("Nome Ruim", "x"),
             ("X-Teste", "linha1\nlinha2"),
         ] {

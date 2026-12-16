@@ -15,7 +15,8 @@ interface host {
     http: func(metodo: string, url: string, corpo: string) -> result<resposta-http, string>;
 
     /// Como `http`, com cabeçalhos. Recusa cabeçalhos de credencial (authorization, cookie,
-    /// proxy-*, host, x-api-key) e mais de 20.
+    /// proxy-*, x-api-key), de controle da conexão (host, content-length, transfer-encoding,
+    /// connection, te, upgrade) e mais de 20.
     http-cabecalhos: func(metodo: string, url: string, cabecalhos: list<tuple<string, string>>, corpo: string) -> result<resposta-http, string>;
 
     /// Lê um arquivo de texto dentro das pastas de `permissoes.ler`.

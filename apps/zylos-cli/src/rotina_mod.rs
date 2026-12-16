@@ -119,6 +119,11 @@ pub fn empacotar(
             ));
             continue;
         }
+        // Defesa: um conectores.json editado à mão pode trazer cabeçalho de segredo.
+        if let Err(e) = zylos_mods::conferir_cabecalhos(&c.cabecalhos) {
+            avisos.push(format!("{}: ficou de fora, {e}", c.nome));
+            continue;
+        }
         let host = reqwest::Url::parse(&c.url_modelo)
             .ok()
             .filter(|u| u.scheme() == "https")
@@ -289,7 +294,10 @@ mod testes {
         let mut segredo = pedido.clone();
         segredo.nome = "segredo".into();
         segredo.credenciais = vec!["authorization".into()];
-        vec![busca, pedido, rascunho, segredo]
+        let mut a_mao = busca.clone();
+        a_mao.nome = "a_mao".into();
+        a_mao.cabecalhos = vec![("Cookie".into(), "sessao=1".into())];
+        vec![busca, pedido, rascunho, segredo, a_mao]
     }
 
     #[test]
@@ -298,7 +306,8 @@ mod testes {
         let casa = dir.path();
         let (pasta, avisos) = empacotar("Fluxo_Demo", &conectores(), &casa.join("mods")).unwrap();
         assert_eq!(pasta, casa.join("mods").join("site-fluxo-demo"));
-        assert_eq!(avisos.len(), 2, "{avisos:?}");
+        assert_eq!(avisos.len(), 3, "{avisos:?}");
+        assert!(avisos[2].starts_with("a_mao:") && avisos[2].contains("Cookie"));
         assert!(avisos[0].starts_with("rascunho:") && avisos[0].contains("verificado"));
         assert!(avisos[1].starts_with("segredo:") && avisos[1].contains("credencial"));
 
