@@ -792,19 +792,12 @@ pub async fn conversar(
             cab,
             corpo: Some(bytes),
             tempo_limite: p.tempo_limite,
+            consentimento,
         },
-        |u, c| {
-            recibo::registrar(
-                &Destino::de_url(TipoDestino::ProvedorIa, u),
-                c,
-                consentimento.clone(),
-            )
-            .map_err(|e| ErroProvedor::Recusou {
-                status: 0,
-                trecho: format!("saída bloqueada antes do envio: {e:?}"),
-                espera_s: None,
-            })
-            .map(|_| ())
+        |trecho| ErroProvedor::Recusou {
+            status: 0,
+            trecho,
+            espera_s: None,
         },
         |e| erro_de_rede_com(e, p.chave, p.tempo_limite),
     )

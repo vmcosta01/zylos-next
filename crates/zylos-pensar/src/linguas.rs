@@ -261,8 +261,11 @@ pub async fn perguntar(
             cab,
             corpo: Some(bytes),
             tempo_limite: p.tempo_limite,
+            consentimento: zylos_egress::recibo::Consentimento::Configuracao {
+                chave: chave_recibo,
+            },
         },
-        |u, c| recibo_saida(u, c, &chave_recibo),
+        |motivo| ErroProvedor::Rede { motivo },
         |e| erro_de_rede(e, &p),
     )
     .await?;
@@ -362,8 +365,11 @@ pub async fn listar_modelos(
             cab,
             corpo: None,
             tempo_limite,
+            consentimento: zylos_egress::recibo::Consentimento::Configuracao {
+                chave: format!("provedor:{}", provedor.nome),
+            },
         },
-        |_, _| Ok(()),
+        |motivo| ErroProvedor::Rede { motivo },
         |e| erro_de_rede_com(e, chave, tempo_limite),
     )
     .await?;

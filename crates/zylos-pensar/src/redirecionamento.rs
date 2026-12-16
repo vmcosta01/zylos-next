@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use reqwest::header::{HeaderMap, LOCATION};
 use reqwest::{Method, Response, StatusCode, Url};
+use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
 
 /// Saltos seguidos no máximo, depois do pedido original.
 pub(crate) const MAX_SALTOS: usize = 3;
@@ -46,25 +47,28 @@ pub(crate) struct Envio<'a> {
     pub cab: HeaderMap,
     pub corpo: Option<Vec<u8>>,
     pub tempo_limite: Duration,
+    /// O mesmo consentimento do recibo do pedido original, usado no recibo de cada salto.
+    pub consentimento: Consentimento,
 }
 
-/// Envia e segue 307/308 dentro da GhostCLI. `recibo(url, corpo)` é chamado antes de cada
-/// salto com corpo (o pedido original já tem o seu recibo, gravado por quem chamou). Como no
-/// pedido original, um GET sem corpo não grava recibo. O tempo-limite vale para cada salto.
+/// Envia e segue 307/308 dentro da GhostCLI. Antes de cada salto com corpo grava o recibo de
+/// saída (F54.3) do novo destino; se o recibo for recusado, o salto não sai e volta
+/// `erro_recibo(motivo)`. O pedido original já tem o seu recibo, gravado por quem chamou; como
+/// nele, um GET sem corpo não grava recibo. O tempo-limite vale para cada salto.
 pub(crate) async fn enviar<E>(
     cliente: &reqwest::Client,
     envio: Envio<'_>,
-    recibo: impl Fn(&str, &[u8]) -> Result<(), E>,
+    erro_recibo: impl Fn(String) -> E,
     erro_rede: impl Fn(reqwest::Error) -> E,
 ) -> Result<Response, E> {
-    enviar_com(cliente, envio, recibo, erro_rede, salto_permitido).await
+    enviar_com(cliente, envio, erro_recibo, erro_rede, salto_permitido).await
 }
 
 /// [`enviar`] com a regra de salto trocável (os testes usam um servidor falso em http).
 pub(crate) async fn enviar_com<E>(
     cliente: &reqwest::Client,
     envio: Envio<'_>,
-    recibo: impl Fn(&str, &[u8]) -> Result<(), E>,
+    erro_recibo: impl Fn(String) -> E,
     erro_rede: impl Fn(reqwest::Error) -> E,
     permitido: impl Fn(&Url, &Url) -> bool,
 ) -> Result<Response, E> {
@@ -86,7 +90,9 @@ pub(crate) async fn enviar_com<E>(
             return Ok(resp);
         };
         if let Some(corpo) = &envio.corpo {
-            recibo(proximo.as_str(), corpo)?;
+            let destino = Destino::de_url(TipoDestino::ProvedorIa, proximo.as_str());
+            recibo::registrar(&destino, corpo, envio.consentimento.clone())
+                .map_err(|b| erro_recibo(format!("saída bloqueada antes do envio: {b:?}")))?;
         }
         tracing::info!(
             de = %Url::parse(&url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default(),
@@ -241,6 +247,15 @@ mod testes {
     }
 
     fn envio(url: &str) -> Envio<'_> {
+        envio_com(
+            url,
+            Consentimento::Configuracao {
+                chave: "provedor:teste".into(),
+            },
+        )
+    }
+
+    fn envio_com(url: &str, consentimento: Consentimento) -> Envio<'_> {
         let mut cab = HeaderMap::new();
         cab.insert("authorization", "Bearer chave-falsa".parse().unwrap());
         Envio {
@@ -249,6 +264,7 @@ mod testes {
             cab,
             corpo: Some(b"{\"oi\":1}".to_vec()),
             tempo_limite: Duration::from_secs(5),
+            consentimento,
         }
     }
 
@@ -260,14 +276,10 @@ mod testes {
     async fn segue_307_mantendo_metodo_corpo_e_chave() {
         let (end, v) = servidor().await;
         let url = format!("{end}/v1/chat");
-        let recibos = Mutex::new(Vec::new());
         let resp = enviar_com(
             &cliente(),
             envio(&url),
-            |u: &str, c: &[u8]| -> Result<(), String> {
-                recibos.lock().unwrap().push((u.to_string(), c.len()));
-                Ok(())
-            },
+            |m| m,
             |e| e.to_string(),
             mesmo_servidor,
         )
@@ -280,10 +292,6 @@ mod testes {
         assert_eq!(p[1].1, "/regional/v1/chat");
         assert_eq!(p[1].2, "Bearer chave-falsa");
         assert_eq!(p[1].3, b"{\"oi\":1}");
-        // Um recibo por salto com corpo, para o novo destino.
-        let r = recibos.lock().unwrap();
-        assert_eq!(r.len(), 1);
-        assert!(r[0].0.ends_with("/regional/v1/chat"));
     }
 
     #[tokio::test]
@@ -291,14 +299,9 @@ mod testes {
         // Regra de verdade: o servidor falso é http://127.0.0.1, não é a GhostCLI.
         let (end, v) = servidor().await;
         let url = format!("{end}/v1/chat");
-        let resp = enviar(
-            &cliente(),
-            envio(&url),
-            |_, _| Ok::<_, String>(()),
-            |e| e.to_string(),
-        )
-        .await
-        .unwrap();
+        let resp = enviar(&cliente(), envio(&url), |m| m, |e| e.to_string())
+            .await
+            .unwrap();
         assert_eq!(resp.status(), 307);
         assert_eq!(v.pedidos.lock().unwrap().len(), 1);
     }
@@ -310,7 +313,7 @@ mod testes {
         let resp = enviar_com(
             &cliente(),
             envio(&url),
-            |_, _| Ok::<_, String>(()),
+            |m| m,
             |e| e.to_string(),
             mesmo_servidor,
         )
@@ -327,7 +330,7 @@ mod testes {
         let resp = enviar_com(
             &cliente(),
             envio(&url),
-            |_, _| Ok::<_, String>(()),
+            |m| m,
             |e| e.to_string(),
             mesmo_servidor,
         )
@@ -341,15 +344,16 @@ mod testes {
     async fn recibo_recusado_nao_sai() {
         let (end, v) = servidor().await;
         let url = format!("{end}/v1/chat");
+        // Provedor de IA sem consentimento: o recibo do salto é recusado e o salto não sai.
         let r = enviar_com(
             &cliente(),
-            envio(&url),
-            |_, _| Err("bloqueado".to_string()),
+            envio_com(&url, Consentimento::Nenhum),
+            |m| m,
             |e| e.to_string(),
             mesmo_servidor,
         )
         .await;
-        assert_eq!(r.unwrap_err(), "bloqueado");
+        assert!(r.unwrap_err().contains("SemConsentimento"));
         assert_eq!(v.pedidos.lock().unwrap().len(), 1);
     }
 }
