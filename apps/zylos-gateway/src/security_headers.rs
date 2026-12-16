@@ -86,8 +86,13 @@ mod tests {
         let app = Router::new()
             .route("/x", get(|| async { "ok" }))
             .route("/sala/x", get(|| async { "ok" }))
+            .route("/salada", get(|| async { "ok" }))
             .layer(axum::middleware::from_fn(security_headers));
-        for (rota, esperado) in [("/sala/x", PERMISSOES_SALA), ("/x", PERMISSOES_PADRAO)] {
+        for (rota, esperado) in [
+            ("/sala/x", PERMISSOES_SALA),
+            ("/x", PERMISSOES_PADRAO),
+            ("/salada", PERMISSOES_PADRAO),
+        ] {
             let r = app
                 .clone()
                 .oneshot(Request::get(rota).body(Body::empty()).unwrap())

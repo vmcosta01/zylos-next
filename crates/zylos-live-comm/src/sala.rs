@@ -178,8 +178,14 @@ impl Convites {
             .is_some()
     }
 
-    /// Remove convites vencidos ou esgotados; devolve quantos saíram.
+    /// Remove convites vencidos ou esgotados (devolve quantos saíram) e esquece as
+    /// falhas já fora da janela, para o mapa de origens não crescer sem limite.
     pub fn limpar_vencidos(&mut self, agora: DateTime<Utc>) -> usize {
+        let janela = self.limite.janela;
+        self.falhas.retain(|_, lista| {
+            lista.retain(|f| *f > agora - janela);
+            !lista.is_empty()
+        });
         let antes = self.por_hash.len();
         self.por_hash
             .retain(|_, c| agora < c.expira_em && c.usos < c.usos_max);
@@ -325,6 +331,24 @@ mod tests {
             "outra origem passa"
         );
         assert_eq!(c.resgatar(&tk, "x", ate).unwrap(), "s1", "janela acabou");
+        assert_eq!(c.falhas.len(), 1);
+        c.limpar_vencidos(ate);
+        assert!(c.falhas.is_empty(), "falhas fora da janela são esquecidas");
+    }
+
+    #[test]
+    fn acerto_nao_zera_as_falhas() {
+        let mut c = Convites::default();
+        let tk = emitir(&mut c, 1, 30);
+        for _ in 0..4 {
+            c.resgatar("errado", "x", t0()).unwrap_err();
+        }
+        assert_eq!(c.resgatar(&tk, "x", t0()).unwrap(), "s1");
+        c.resgatar("errado", "x", t0()).unwrap_err();
+        assert!(matches!(
+            c.resgatar(&tk, "x", t0()),
+            Err(ErroConvite::Bloqueado { .. })
+        ));
     }
 
     #[test]

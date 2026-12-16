@@ -292,7 +292,7 @@ pub enum Evento<'a> {
         carga: &'a serde_json::Value,
     },
     /// Minuto atual para avaliação de crons: o instante com o deslocamento do servidor.
-    /// Gatilho com fuso é avaliado na hora desse fuso (F49.2).
+    /// Gatilho com fuso recebe o mesmo instante convertido para o fuso dele (F49.2).
     Minuto(DateTime<FixedOffset>),
     /// Webhook externo identificado por id.
     Webhook { id: &'a str, corpo: &'a str },
