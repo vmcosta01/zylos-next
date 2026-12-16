@@ -516,7 +516,7 @@ impl ExecucoesState {
             execucoes: Arc::new(DashMap::new()),
             banco: None,
             otlp: zylos_agente::rastro::ExportadorOtlp::do_ambiente(&crate::bots_api::ambiente)
-                .map(|x| Arc::new(zylos_agente::rastro::FilaOtlp::nova(Arc::new(x), FILA_OTLP))),
+                .map(fila_otlp),
             event_bus: None,
             deposito_ccr: Arc::new(zylos_agente::ccr::DepositoMemoria::novo()),
             seguranca: Seguranca {
@@ -663,10 +663,7 @@ impl ExecucoesState {
 
     /// Exporta o rastro de cada execução para este coletor OTLP, por uma fila (F46.5).
     pub fn com_otlp(mut self, x: zylos_agente::rastro::ExportadorOtlp) -> Self {
-        self.otlp = Some(Arc::new(zylos_agente::rastro::FilaOtlp::nova(
-            Arc::new(x),
-            FILA_OTLP,
-        )));
+        self.otlp = Some(fila_otlp(x));
         self
     }
 
@@ -843,6 +840,10 @@ impl Observador for Espelho {
 
 /// F46.5: quantos rastros esperam envio ao coletor OTLP; além disso, descarta e conta.
 const FILA_OTLP: usize = 64;
+
+fn fila_otlp(x: zylos_agente::rastro::ExportadorOtlp) -> Arc<zylos_agente::rastro::FilaOtlp> {
+    Arc::new(zylos_agente::rastro::FilaOtlp::nova(Arc::new(x), FILA_OTLP))
+}
 
 /// Espera a execução terminar (ou, com `para_em_espera`, parar pedindo alguém) até `limite`.
 pub(crate) async fn esperar_fim(

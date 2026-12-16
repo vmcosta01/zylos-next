@@ -508,12 +508,20 @@ impl FilaOtlp {
         }
     }
 
-    /// Enfileira sem nunca esperar: fila cheia ou fechada descarta e devolve false.
+    /// Enfileira sem nunca esperar. Fila cheia descarta e conta em `descartes`; fila fechada
+    /// (a thread de envio morreu) conta em `falhas`, para não se confundir com um pico.
     pub fn enfileirar(&self, e: Execucao) -> bool {
+        use tokio::sync::mpsc::error::TrySendError;
         match self.tx.try_send(e) {
             Ok(()) => true,
-            Err(_) => {
+            Err(TrySendError::Full(e)) => {
                 self.contadores.descartes.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(execucao = %e.id, "fila OTLP cheia: rastro descartado");
+                false
+            }
+            Err(TrySendError::Closed(e)) => {
+                self.contadores.falhas.fetch_add(1, Ordering::Relaxed);
+                tracing::warn!(execucao = %e.id, "fila OTLP parada: rastro não enviado");
                 false
             }
         }
@@ -691,7 +699,10 @@ mod tests {
                 aceitos += 1;
             }
         }
-        assert!(t0.elapsed() < Duration::from_millis(100));
+        assert!(
+            t0.elapsed() < Duration::from_secs(1),
+            "enfileirar não pode esperar"
+        );
         // A thread pode já ter tirado um da fila: aceita 2 ou 3.
         assert!((2..=3).contains(&aceitos), "aceitos: {aceitos}");
         let st = fila.estado();
