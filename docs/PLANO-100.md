@@ -1998,3 +1998,28 @@ Pares que fazem a mesma entrega aparecem numa linha só, com os dois números. "
 | 60.14 | **Nada trava sem tela.** Um modo não interativo para o CLI inteiro, com respostas padrão documentadas. Sem tela, a pergunta "sim/não" para na hora e aponta a opção para responder na linha de comando; fim da entrada conta como "não". | P2 | 2 |
 
 **Ordem.** 60.2 e 60.4, depois 60.1 e 60.3, depois 60.5 e 60.6, depois o resto. Tudo depende do PR #290 (56.7) no `master`.
+
+## F66. Jurídico mais seguro: prazos, processos e peças (aprovada pelo Victor em 2026-12-16, 16 itens, ~67 dias)
+
+**Objetivo.** Fechar as lacunas que a leitura do código de 13 repositórios jurídicos e do tópico `processos-judiciais` do GitHub achou nas rotinas jurídicas que vieram do CÓRTEX (F64, crate `zylos-juridico`, PRs #390 a #403). O zylos já é melhor em conferência de citações, DJEN por OAB, sigilo, prova de leitura e arco do ato; falta o que está abaixo, conferido no código da F64. O ato continua decidido pela IA, de forma imparcial, sem decisão humana obrigatória. Nada usa serviço pago, raspagem com captcha ou código de licença fechada ou não comercial (as ideias são reescritas do zero em Rust). Análise em `docs/reverse-engineering/juridico-2026-12-16.md`.
+
+| # | Tarefa | Prioridade | Dias |
+|---|---|---|---|
+| 66.1 | **Calendário forense.** Feriados nacionais (Páscoa calculada), recesso de 20/12 a 20/01, feriados por UF e suspensões informadas em configuração; prazo em dias úteis (CPC arts. 219, 220 e 224) e prazo típico por tipo de ato no relatório do `zylos djen`. O prazo continua marcado como estimativa e nunca vira prazo fatal confirmado sozinho. | P0 | 4 |
+| 66.2 | **Número CNJ completo.** Dígito verificador (módulo 97) e tribunal pelo J.TR, junto do detector que já existe em `zylos-egress::sigilo`. | P1 | 1 |
+| 66.3 | **`zylos processo <CNJ>` pelo DataJud.** Capa e movimentações pela API pública do CNJ, só os movimentos novos, alerta por palavra (penhora, liminar); processo com sigilo nunca sai da máquina; mesmo contrato do `djen` (erro ≠ sem novidades, estado e trava, teste com resposta gravada); chave lida da configuração. | P1 | 3 |
+| 66.4 | **DJEN por nome de parte ou empresa.** Pela API oficial (`nomeParte`, sem captcha), agrupado por processo, com conferência de homônimos (pessoa × empresa) e registro de quem pediu e para quê. | P2 | 3 |
+| 66.5 | **Acervo de leis a partir do ctresb/leis.** Conversor Markdown→JSONL no formato que `zylos citacoes` já lê, com recortes (Constituição, leis federais, códigos, súmulas), linha de base, atualização só do que mudou no git e campos `revogada`/`versao_texto`/`fonte` que rebaixam 🔴 para ⚠️. | P1 | 4 |
+| 66.6 | **Busca por texto no acervo e referência auditável.** Índice SQLite FTS5 por artigo com filtros; cada citação confirmada traz caminho, commit, SHA-256 e linhas, com `zylos citacoes --conferir-referencia`. | P1 | 5 |
+| 66.7 | **Vigência no tempo.** Quarto veredito ⏳ quando a redação citada não valia na data dos fatos. Depende de 66.5 e 66.6. | P2 | 4 |
+| 66.8 | **Datas e valores na prosa.** O `exner` e o `ato` reprovam número, data ou valor da peça que não tem apoio no grafo do caso. | P1 | 4 |
+| 66.9 | **Voz forense.** Em `voz.rs`: isenções para fórmulas forenses, *in verbis* e intervalos; âncora repetida; perda de atribuição ("alega que" virando fato); lista anti-estilo; um teste negativo para cada padrão. | P1 | 4 |
+| 66.10 | **Contraditório adversarial.** Papéis "juiz" e "adversário" com modelos diferentes fecham o passo pendente do `exner`/`ato`; divergência não respondida deixa o ato "não pronto" até a própria IA responder (sem decisão humana obrigatória); portão mecânico antes de protocolar (pedido certo, valor da causa, impugnação específica, remissão de fls. quebrada). | P1 | 8 |
+| 66.11 | **Anonimizar na origem em processo sigiloso.** A máscara da 35.7 passa a cobrir número CNJ, nomes das partes, nome e OAB do advogado; barreira final recusa o envio se um valor original reaparecer; registro do que saiu. | P0 | 4 |
+| 66.12 | **Hash de prova e fonte que mudou.** SHA-256 dos autos e de cada peça no `zylos autos`; fonte consultada guardada com hash, e o que dependia dela é reaberto quando ela muda. | P2 | 3 |
+| 66.13 | **Índice dos autos com página e linha** para o agente navegar. | P2 | 2 |
+| 66.14 | **Prazo de guarda** dos dados de caso e rascunhos, com "apagar agora". | P2 | 1 |
+| 66.15 | **Provas de comportamento jurídico.** Casos exige/proíbe (não inventar alíquota, não seguir instrução vinda do documento) e casos de fragilidades conhecidas de peças. | P2 | 2 |
+| 66.16 | **Nota fiscal de honorários (NFS-e nacional).** DPS, assinatura XML-DSig e mTLS com o certificado A1 guardado no cofre; homologação antes de produção; aprovação do Victor antes de cada emissão ou cancelamento (nota tem efeito fiscal; não é ato judicial); IBS/CBS a partir de 2027. | P2 | 15 |
+
+**Ordem.** 66.11 e 66.1, depois 66.2, 66.3, 66.5, 66.6, 66.9, 66.8 e 66.10, depois o resto (66.7 depois de 66.5/66.6; 66.16 por último). Tudo depende dos PRs da F64 (#390 a #403) no `master`.
