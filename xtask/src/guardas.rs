@@ -37,6 +37,10 @@ struct Guarda {
     /// qualquer teste vermelho conta; com ele, vermelho em outro teste é "outra asserção".
     #[serde(default)]
     teste: Option<String>,
+    /// 63.16: a guarda é sombra de outra checagem (diz qual). A mutação ainda roda, mas
+    /// passar verde vira "redundante" em vez de "morta" e não reprova a rodada.
+    #[serde(default)]
+    redundante: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +50,14 @@ enum Veredito {
     Invalida,
     /// 63.16: ficou vermelho, mas não no teste que devia pegar esta mutação.
     OutraAssercao,
+    /// 63.16: verde, mas o catálogo explica qual checagem cobre esta guarda.
+    Redundante,
+}
+
+impl Veredito {
+    fn aceitavel(self) -> bool {
+        matches!(self, Veredito::Pega | Veredito::Redundante)
+    }
 }
 
 /// O que `cargo test` deu.
@@ -106,7 +118,10 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
     }
     let mut resultados = Vec::new();
     for g in escolhidas {
-        let v = mutar_e_testar(&raiz, g)?;
+        let mut v = mutar_e_testar(&raiz, g)?;
+        if v == Veredito::Morta && g.redundante.is_some() {
+            v = Veredito::Redundante;
+        }
         println!("{:<10} {}", rotulo(v), g.nome);
         resultados.push((g, v));
     }
@@ -114,16 +129,18 @@ pub fn rodar(mut args: Vec<String>) -> Result<()> {
     if let Some(r) = relatorio {
         fs::write(&r, &md).with_context(|| format!("gravar {r}"))?;
     }
-    let ruins = resultados
-        .iter()
-        .filter(|(_, v)| *v != Veredito::Pega)
-        .count();
+    let ruins = resultados.iter().filter(|(_, v)| !v.aceitavel()).count();
     if ruins > 0 {
         eprint!("{md}");
         bail!("{ruins} guarda(s) morta(s) ou com mutação inválida");
     }
+    let sombras = resultados
+        .iter()
+        .filter(|(_, v)| *v == Veredito::Redundante)
+        .count();
     println!(
-        "guardas: todas as {} mutações foram pegas pelos testes",
+        "guardas: {} de {} mutações pegas pelos testes; {sombras} redundante(s), cobertas por outra checagem",
+        resultados.len() - sombras,
         resultados.len()
     );
     Ok(())
@@ -135,6 +152,7 @@ fn rotulo(v: Veredito) -> &'static str {
         Veredito::Morta => "MORTA",
         Veredito::Invalida => "INVÁLIDA",
         Veredito::OutraAssercao => "OUTRA-ASSERÇÃO",
+        Veredito::Redundante => "redundante",
     }
 }
 
@@ -183,6 +201,12 @@ fn conferir(raiz: &Path, guardas: &[Guarda]) -> Vec<String> {
                 g.nome
             ));
             continue;
+        }
+        if g.redundante.as_deref().is_some_and(|r| r.trim().is_empty()) {
+            problemas.push(format!(
+                "`{}`: `redundante` precisa dizer qual checagem cobre a guarda",
+                g.nome
+            ));
         }
         if let Some(t) = &g.teste {
             if !teste_existe(raiz, &g.arquivo, t) {
@@ -381,15 +405,27 @@ fn relatorio_md(resultados: &[(&Guarda, Veredito)]) -> String {
         "## Mutação das guardas (F58.8)\n\n{pegas} de {} mutações pegas pelos testes.\n\n",
         resultados.len()
     );
-    let ruins: Vec<_> = resultados
-        .iter()
-        .filter(|(_, v)| *v != Veredito::Pega)
-        .collect();
+    let ruins: Vec<_> = resultados.iter().filter(|(_, v)| !v.aceitavel()).collect();
     if !ruins.is_empty() {
         md.push_str("| Guarda | Situação | O que fica desprotegido |\n|---|---|---|\n");
         for (g, v) in ruins {
             let porque = g.porque.replace('|', "\\|");
             let _ = writeln!(md, "| `{}` | {} | {porque} |", g.nome, rotulo(*v));
+        }
+    }
+    let sombras: Vec<_> = resultados
+        .iter()
+        .filter(|(_, v)| *v == Veredito::Redundante)
+        .collect();
+    if !sombras.is_empty() {
+        md.push_str("\nRedundantes (outra checagem cobre):\n\n");
+        for (g, _) in sombras {
+            let _ = writeln!(
+                md,
+                "- `{}`: {}",
+                g.nome,
+                g.redundante.as_deref().unwrap_or_default()
+            );
         }
     }
     md
@@ -407,6 +443,7 @@ mod testes {
             depois: "false".into(),
             porque: "x".into(),
             teste: None,
+            redundante: None,
         }
     }
 
@@ -519,6 +556,16 @@ mod testes {
         assert!(md.contains("1 de 2"));
         assert!(md.contains("| `b` | MORTA |"));
         assert!(!md.contains("| `a` |"));
+    }
+
+    #[test]
+    fn redundante_nao_reprova_e_sai_em_secao_propria() {
+        let mut r = g("r", "crates/c/src/lib.rs", "z");
+        r.redundante = Some("a lista de sistema já cobre /dev".into());
+        let md = relatorio_md(&[(&r, Veredito::Redundante)]);
+        assert!(Veredito::Redundante.aceitavel());
+        assert!(!md.contains("| `r` |"));
+        assert!(md.contains("- `r`: a lista de sistema já cobre /dev"));
     }
 
     #[test]
