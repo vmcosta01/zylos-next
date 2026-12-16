@@ -298,11 +298,13 @@ impl Salas {
         Ok((id, token))
     }
 
-    /// Emite um convite de convidado. Sala de outro tenant responde como inexistente.
+    /// Emite um convite de convidado. Só quem criou a sala convida; sala de outro tenant
+    /// (ou de outra pessoa) responde como inexistente, para não dizer que existe.
     pub fn convidar(
         &mut self,
         sala: &str,
         tenant: &str,
+        dono: &str,
         usos: u32,
         validade: Duration,
         agora: DateTime<Utc>,
@@ -310,7 +312,7 @@ impl Salas {
         let sala = self
             .salas
             .get_mut(sala)
-            .filter(|s| s.tenant == tenant)
+            .filter(|s| s.tenant == tenant && s.dono == dono)
             .ok_or(ErroSala::SalaInexistente)?;
         Ok(sala.convites.emitir(&sala.id, usos, validade, agora)?)
     }
@@ -327,13 +329,15 @@ impl Salas {
     ) -> Result<(String, Envios), ErroSala> {
         let nome = limpar_nome(nome)?;
         let sala = self.salas.get_mut(sala).ok_or(ErroSala::SalaInexistente)?;
-        if sala.participantes.len() >= MAX_PARTICIPANTES {
+        // Quem espera não tranca o dono fora da própria sala: o limite vale para convidados.
+        let do_dono = hash_token(convite) == sala.hash_convite_dono;
+        if !do_dono && sala.participantes.len() >= MAX_PARTICIPANTES {
             return Err(ErroSala::Lotada);
         }
         sala.convites.resgatar(convite, origem, agora)?;
         let id = novo_id();
         let mut envios = Envios::new();
-        if hash_token(convite) == sala.hash_convite_dono {
+        if do_dono {
             envios.extend(sala.aos_aprovados(
                 &id,
                 &Aviso::Entrou {
@@ -497,7 +501,7 @@ mod tests {
         let (sala, link_dono) = salas.criar("t1", "dono", t0()).unwrap();
         let (dono, _) = salas.entrar(&sala, &link_dono, "Dono", "o1", t0()).unwrap();
         let convite = salas
-            .convidar(&sala, "t1", 1, Duration::hours(1), t0())
+            .convidar(&sala, "t1", "dono", 1, Duration::hours(1), t0())
             .unwrap();
         let (conv, _) = salas
             .entrar(&sala, &convite, "Cliente", "o2", t0())
@@ -523,7 +527,7 @@ mod tests {
         };
         assert_eq!(envios, vec![(dono.clone(), vazio)]);
         let convite = salas
-            .convidar(&sala, "t1", 1, Duration::hours(1), t0())
+            .convidar(&sala, "t1", "dono", 1, Duration::hours(1), t0())
             .unwrap();
         let (conv, envios) = salas
             .entrar(&sala, &convite, "Cliente", "o2", t0())
@@ -597,25 +601,29 @@ mod tests {
     #[test]
     fn outro_tenant_nao_ve_a_sala() {
         let (mut salas, sala, _, _) = dono_e_convidado();
-        let r = salas.convidar(&sala, "t2", 1, Duration::hours(1), t0());
+        let r = salas.convidar(&sala, "t2", "dono", 1, Duration::hours(1), t0());
         assert_eq!(r, Err(ErroSala::SalaInexistente));
+        let r = salas.convidar(&sala, "t1", "outra-pessoa", 1, Duration::hours(1), t0());
+        assert_eq!(r, Err(ErroSala::SalaInexistente), "só quem criou convida");
         assert!(!salas.existe(&sala, "t2"));
         assert!(salas.existe(&sala, "t1"));
     }
 
     #[test]
-    fn sala_lota() {
-        let (mut salas, sala, _, _) = dono_e_convidado();
+    fn convidados_lotam_a_sala_mas_o_dono_ainda_entra() {
+        let mut salas = Salas::default();
+        let (sala, link_dono) = salas.criar("t1", "dono", t0()).unwrap();
         let convite = salas
-            .convidar(&sala, "t1", 20, Duration::hours(1), t0())
+            .convidar(&sala, "t1", "dono", 20, Duration::hours(1), t0())
             .unwrap();
-        for i in 2..MAX_PARTICIPANTES {
+        for i in 0..MAX_PARTICIPANTES {
             salas
                 .entrar(&sala, &convite, "P", &format!("o{i}"), t0())
                 .unwrap();
         }
         let r = salas.entrar(&sala, &convite, "P", "ox", t0());
         assert_eq!(r, Err(ErroSala::Lotada));
+        salas.entrar(&sala, &link_dono, "Dono", "o1", t0()).unwrap();
     }
 
     #[test]
@@ -647,7 +655,7 @@ mod tests {
         let mut salas = Salas::default();
         let (sala, link_dono) = salas.criar("t1", "dono", t0()).unwrap();
         let convite = salas
-            .convidar(&sala, "t1", 1, Duration::hours(1), t0())
+            .convidar(&sala, "t1", "dono", 1, Duration::hours(1), t0())
             .unwrap();
         let (conv, _) = salas
             .entrar(&sala, &convite, "Cliente", "o2", t0())

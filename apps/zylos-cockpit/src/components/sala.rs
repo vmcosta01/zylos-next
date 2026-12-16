@@ -150,6 +150,20 @@ mod navegador {
         static LOCAL: RefCell<Option<MediaStream>> = const { RefCell::new(None) };
         /// Uma conexão por participante (malha P2P).
         static CONEXOES: RefCell<HashMap<String, RtcPeerConnection>> = RefCell::new(HashMap::new());
+        /// Vídeo de cada participante, guardado porque ele pode chegar antes da tela criar o
+        /// `<video>` dele.
+        static REMOTOS: RefCell<HashMap<String, MediaStream>> = RefCell::new(HashMap::new());
+    }
+
+    /// Põe no `<video>` de cada participante o vídeo que já chegou dele.
+    fn ligar_videos() {
+        REMOTOS.with(|r| {
+            for (id, fluxo) in r.borrow().iter() {
+                if let Some(v) = video(&format!("video-{id}")) {
+                    v.set_src_object(Some(fluxo));
+                }
+            }
+        });
     }
 
     /// Até 3 vídeos por linha em tela larga; 1 por linha no celular.
@@ -212,9 +226,8 @@ mod navegador {
             let Ok(fluxo) = e.streams().get(0).dyn_into::<MediaStream>() else {
                 return;
             };
-            if let Some(v) = video(&format!("video-{de}")) {
-                v.set_src_object(Some(&fluxo));
-            }
+            REMOTOS.with(|r| r.borrow_mut().insert(de.clone(), fluxo));
+            ligar_videos();
         });
         pc.set_ontrack(Some(na_faixa.as_ref().unchecked_ref()));
         na_faixa.forget();
@@ -288,6 +301,7 @@ mod navegador {
                 if let Some(pc) = CONEXOES.with(|c| c.borrow_mut().remove(&id)) {
                     pc.close();
                 }
+                REMOTOS.with(|r| r.borrow_mut().remove(&id));
                 tela.pessoas.update(|v| v.retain(|(p, _)| *p != id));
             }
             Aviso::Oferta { de, sdp } => responder(de, sdp),
@@ -380,6 +394,11 @@ mod navegador {
                 .into_any();
         };
         let url = super::url_sinal(&local.origin().unwrap_or_default(), &sala);
+        // Depois que a tela desenha um `<video>` novo, liga nele o vídeo que já chegou.
+        Effect::new(move |_| {
+            tela.pessoas.track();
+            ligar_videos();
+        });
 
         let entrar = move |_| {
             let nome = nome.get_untracked().trim().to_string();

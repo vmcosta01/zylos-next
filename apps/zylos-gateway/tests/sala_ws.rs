@@ -177,7 +177,7 @@ async fn recusado_e_desconectado() {
 }
 
 #[tokio::test]
-async fn convite_para_sala_inexistente_da_404() {
+async fn convite_para_sala_inexistente_ou_validade_absurda() {
     let api = SalasApi::default();
     let app = app(&api);
     let resp = app
@@ -190,4 +190,18 @@ async fn convite_para_sala_inexistente_da_404() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 404);
+
+    let sala = post(&app, "/api/v1/salas").await;
+    let uri = format!("/api/v1/salas/{}/convites", sala["sala"].as_str().unwrap());
+    let corpo = json!({ "validade_min": i64::MAX }).to_string();
+    let req = Request::post(uri)
+        .header("content-type", "application/json")
+        .body(Body::from(corpo))
+        .unwrap();
+    let resp = app.oneshot(req).await.unwrap();
+    assert_eq!(
+        resp.status(),
+        400,
+        "validade absurda é recusada, sem derrubar o pedido"
+    );
 }

@@ -113,10 +113,12 @@ async fn criar_convite(
 ) -> Response {
     let pedido = corpo.map(|Json(p)| p).unwrap_or_default();
     let usos = pedido.usos.unwrap_or(1);
-    let validade = chrono::Duration::minutes(pedido.validade_min.unwrap_or(60));
+    // Fora de 1 minuto a 30 dias o convite já seria recusado; aqui só evita o estouro.
+    let minutos = pedido.validade_min.unwrap_or(60).clamp(0, 30 * 24 * 60 + 1);
+    let validade = chrono::Duration::minutes(minutos);
     let convite = api
         .salas()
-        .convidar(&sala, &quem.tenant, usos, validade, Utc::now());
+        .convidar(&sala, &quem.tenant, &quem.dono, usos, validade, Utc::now());
     match convite {
         Ok(token) => Json(json!({ "link": link(&sala, &token) })).into_response(),
         Err(e) => resposta_erro(e),
