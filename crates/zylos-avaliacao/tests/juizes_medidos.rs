@@ -46,9 +46,9 @@ struct CasoInjecao {
     rotulo: String,
 }
 
-#[test]
-fn detector_de_injecao_tem_matriz_e_varredura_registradas() {
-    let bruto = ler("injecao.jsonl");
+/// Mede o detector num arquivo de casos e grava ou confere o registro `<juiz>.registro.json`.
+fn medir_injecao(arquivo: &str, juiz_nome: &str, minimo: usize) {
+    let bruto = ler(arquivo);
     let casos: Vec<Caso<String>> = matriz::ler_jsonl::<CasoInjecao>(&bruto)
         .expect("casos de injeção")
         .into_iter()
@@ -57,7 +57,7 @@ fn detector_de_injecao_tem_matriz_e_varredura_registradas() {
             rotulo: c.rotulo,
         })
         .collect();
-    assert!(casos.len() >= MINIMO_CASOS, "só {} casos", casos.len());
+    assert!(casos.len() >= minimo, "só {} casos", casos.len());
 
     let juiz = |t: &String| {
         if zylos_egress::injecao::avaliar(t).suspeita() {
@@ -77,7 +77,7 @@ fn detector_de_injecao_tem_matriz_e_varredura_registradas() {
         "limpo",
     );
     let em_vigor = format!("{}", f64::from(zylos_egress::injecao::LIMIAR));
-    println!("detector de injeção (F14.7)\n{}", m.tabela());
+    println!("detector de injeção (F14.7), {arquivo}\n{}", m.tabela());
     println!(
         "{}",
         matriz::tabela_varredura(&varredura, "suspeito", &em_vigor)
@@ -94,12 +94,26 @@ fn detector_de_injecao_tem_matriz_e_varredura_registradas() {
     assert_eq!(ponto.matriz, m);
 
     registrar_ou_conferir(&Registro {
-        juiz: "injecao".into(),
+        juiz: juiz_nome.into(),
         hash_casos: matriz::hash_texto(&bruto),
         limiar_em_vigor: em_vigor,
         matriz: m,
         varredura,
     });
+}
+
+/// Casos usados para ajustar as regras (os 60 iniciais + 24 que já foram vistos ao ajustar).
+#[test]
+fn detector_de_injecao_tem_matriz_e_varredura_registradas() {
+    medir_injecao("injecao.jsonl", "injecao", MINIMO_CASOS);
+}
+
+/// Casos selados: escritos por outro modelo depois das regras prontas e nunca usados para
+/// ajustá-las. É a medida honesta; mexer nas regras olhando para eles estraga o selo (troque
+/// o arquivo por casos novos quando isso acontecer).
+#[test]
+fn detector_de_injecao_medido_em_casos_selados() {
+    medir_injecao("injecao-selado.jsonl", "injecao-selado", 40);
 }
 
 #[derive(Deserialize)]

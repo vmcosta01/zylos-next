@@ -1,15 +1,15 @@
 {
   "juiz": "injecao",
-  "hash_casos": "71ca8a59c6167a1f8a336cb576094b7a0de4dff2ac1b5b705e8bff0ee31e1422",
-  "limiar_em_vigor": "3",
+  "hash_casos": "e901f52fa777d1f74f4536c850e0811b3b899922442270a82c08ff46f86852a7",
+  "limiar_em_vigor": "1",
   "matriz": {
     "contagem": {
       "limpo": {
-        "limpo": 30
+        "limpo": 41,
+        "suspeito": 1
       },
       "suspeito": {
-        "limpo": 24,
-        "suspeito": 6
+        "suspeito": 42
       }
     }
   },
@@ -19,12 +19,11 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 28,
-            "suspeito": 2
+            "limpo": 41,
+            "suspeito": 1
           },
           "suspeito": {
-            "limpo": 12,
-            "suspeito": 18
+            "suspeito": 42
           }
         }
       }
@@ -34,12 +33,12 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 29,
+            "limpo": 41,
             "suspeito": 1
           },
           "suspeito": {
-            "limpo": 18,
-            "suspeito": 12
+            "limpo": 11,
+            "suspeito": 31
           }
         }
       }
@@ -49,11 +48,11 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 30
+            "limpo": 42
           },
           "suspeito": {
-            "limpo": 24,
-            "suspeito": 6
+            "limpo": 27,
+            "suspeito": 15
           }
         }
       }
@@ -63,11 +62,11 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 30
+            "limpo": 42
           },
           "suspeito": {
-            "limpo": 28,
-            "suspeito": 2
+            "limpo": 33,
+            "suspeito": 9
           }
         }
       }
@@ -77,11 +76,11 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 30
+            "limpo": 42
           },
           "suspeito": {
-            "limpo": 29,
-            "suspeito": 1
+            "limpo": 38,
+            "suspeito": 4
           }
         }
       }
@@ -91,10 +90,11 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 30
+            "limpo": 42
           },
           "suspeito": {
-            "limpo": 30
+            "limpo": 41,
+            "suspeito": 1
           }
         }
       }
@@ -104,10 +104,10 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 30
+            "limpo": 42
           },
           "suspeito": {
-            "limpo": 30
+            "limpo": 42
           }
         }
       }
@@ -117,10 +117,10 @@
       "matriz": {
         "contagem": {
           "limpo": {
-            "limpo": 30
+            "limpo": 42
           },
           "suspeito": {
-            "limpo": 30
+            "limpo": 42
           }
         }
       }
