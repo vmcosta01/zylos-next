@@ -218,6 +218,45 @@ pub(crate) async fn get_resumo(
     .into_response()
 }
 
+/// Máximo de tarefas num mapa de automação.
+const MAX_TAREFAS: usize = 200;
+
+#[derive(Deserialize)]
+pub(crate) struct PedidoMapa {
+    tarefas: Vec<zylos_skills::automatizar::Tarefa>,
+}
+
+/// `POST /api/v1/automatizar/mapa` (F47.2 na tela): as 4 perguntas e o mapa ordenado por ganho.
+/// Só faz a conta (nada é gravado); `GET` devolve só as perguntas.
+pub(crate) async fn post_mapa(_quem: Identidade, Json(p): Json<PedidoMapa>) -> Response {
+    if p.tarefas.len() > MAX_TAREFAS || p.tarefas.iter().any(|t| t.nome.chars().count() > 200) {
+        return crate::execucoes_api::problema_simples(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            "mapa-grande-demais",
+            "Mapa grande demais",
+            format!("até {MAX_TAREFAS} tarefas, com nome de até 200 caracteres"),
+        );
+    }
+    match zylos_skills::automatizar::mapa(&p.tarefas) {
+        Ok(linhas) => Json(serde_json::json!({
+            "perguntas": zylos_skills::automatizar::PERGUNTAS,
+            "linhas": linhas,
+        }))
+        .into_response(),
+        Err(e) => crate::execucoes_api::problema_simples(
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            "tarefa-invalida",
+            "Tarefa inválida",
+            e,
+        ),
+    }
+}
+
+/// `GET /api/v1/automatizar/mapa`: as 4 perguntas da rubrica, para a tela.
+pub(crate) async fn get_perguntas(_quem: Identidade) -> Response {
+    Json(serde_json::json!({"perguntas": zylos_skills::automatizar::PERGUNTAS})).into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

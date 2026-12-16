@@ -2452,3 +2452,11 @@ body {
 .projeto-filtro { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
 .projeto-artefatos ul { margin: 4px 0; padding-left: 18px; }
 .projeto-artefatos li { margin: 2px 0; }
+/* F47.7 e F47.2: "Meu mês" e o mapa do que automatizar, na tela de Análises. */
+.meu-mes, .mapa-automacao { margin: .75rem 0; }
+.meu-mes-numeros { display: flex; flex-wrap: wrap; gap: 1rem; margin: .5rem 0; }
+.meu-mes-numeros dt { font-size: var(--text-xs); color: var(--color-text-secondary); }
+.meu-mes-numeros dd { margin: 0; font-size: var(--text-sm); color: var(--color-text-primary); }
+.meu-mes-barras li { display: grid; grid-template-columns: 8rem 1fr 4rem; align-items: center; gap: .5rem; }
+.meu-mes-barra { display: block; height: 8px; border-radius: var(--radius-md); background: var(--color-accent-primary); }
+.mapa-form td, .mapa-resultado td, .mapa-resultado th { padding: 2px 4px; font-size: var(--text-sm); }

@@ -967,3 +967,36 @@ async fn planilha_pela_tela_janela_escrita_desfazer_grafico_e_xlsx() {
     let (s, _) = pedir(&app, Method::GET, "/api/v1/projetos/outro/planilhas", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn meu_mes_e_mapa_de_automacao_pela_tela() {
+    // F47.7 e F47.2 na tela: o resumo do período e o mapa calculado pelo gateway.
+    let (_d, app) = montar();
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/resumo?meses=3", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["meses"], 3);
+    let (s, _) = pedir(&app, Method::GET, "/api/v1/resumo?meses=2", None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (s, v) = pedir(&app, Method::GET, "/api/v1/automatizar/mapa", None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(v["perguntas"].as_array().map(Vec::len), Some(4));
+    let t = |nome: &str, notas: [u8; 4], min: f64| {
+        json!({"nome": nome, "repete": notas[0], "regra": notas[1], "digital": notas[2],
+               "erro_barato": notas[3], "minutos_por_mes": min})
+    };
+    let corpo = json!({"tarefas": [t("Conciliar banco", [2, 2, 2, 0], 600.0), t("Relatório", [2, 2, 2, 2], 120.0)]});
+    let (s, v) = pedir(&app, Method::POST, "/api/v1/automatizar/mapa", Some(corpo)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    // A cara desce para depois da primeira segura, mesmo com mais ganho.
+    assert_eq!(v["linhas"][0]["nome"], "Relatório");
+    assert!(v["linhas"][1]["aviso"].as_str().unwrap().contains("caro"));
+    let (s, _) = pedir(
+        &app,
+        Method::POST,
+        "/api/v1/automatizar/mapa",
+        Some(json!({"tarefas": [t("x", [3, 0, 0, 0], 1.0)]})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+}
