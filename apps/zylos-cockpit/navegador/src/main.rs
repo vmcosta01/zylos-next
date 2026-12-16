@@ -14,10 +14,12 @@
 //! - `ZYLOS_NAV_GATEWAY`: binário do gateway (padrão `target/debug/zylos-gateway`);
 //! - `ZYLOS_NAV_SAIDA`: onde gravar capturas e relatório (padrão `target/navegador`);
 //! - `ZYLOS_NAV_ABAS`: só estas abas (classes separadas por vírgula, ex.: `tab-chat,tab-skills`);
+//! - `ZYLOS_NAV_DALTONISMO=0`: não grava as simulações de daltonismo (F61.12) em `daltonismo/`;
 //! - `CHROMEDRIVER` e `CHROME_BIN`: caminhos do driver e do navegador.
 
 #![forbid(unsafe_code)]
 
+mod daltonismo;
 mod relatorio;
 mod servidores;
 mod webdriver;
@@ -261,6 +263,17 @@ async fn rodar(s: &Sessao, site: &str, gateway: &str, saida: &std::path::Path) -
         let png = s.tela().await.unwrap_or_default();
         let slug = classe.trim_start_matches("tab-");
         if !png.is_empty() {
+            // F61.12: a mesma tela como quem tem daltonismo a veria (meia escala).
+            if var("ZYLOS_NAV_DALTONISMO", "1") != "0" {
+                let pasta = saida.join("daltonismo");
+                std::fs::create_dir_all(&pasta)?;
+                for t in daltonismo::Tipo::TODOS {
+                    match daltonismo::simular_png(&png, t) {
+                        Ok(b) => std::fs::write(pasta.join(format!("{slug}-{}.png", t.nome())), b)?,
+                        Err(e) => erros_teste.push(format!("daltonismo: {e:#}")),
+                    }
+                }
+            }
             std::fs::write(saida.join(format!("{slug}.png")), png)?;
         }
         let mut console = std::mem::take(&mut pendentes_console);
@@ -829,7 +842,9 @@ async fn esperar_painel(s: &Sessao) -> Result<()> {
     }
 }
 
-/// Violações WCAG 2 A/AA do axe-core no conteúdo principal e na barra lateral.
+/// Violações WCAG 2 A/AA do axe-core no conteúdo principal e na barra lateral. Inclui as da
+/// WCAG 2.2 AA (F61.12): alvo de toque menor que 24×24 px (`target-size`), além dos botões e
+/// links sem nome (`button-name`, `link-name`) que já vinham da 2.0.
 async fn acessibilidade(s: &Sessao, axe: &str) -> Result<Vec<String>> {
     let tem = s
         .script("return typeof window.axe !== 'undefined';", vec![])
@@ -841,7 +856,7 @@ async fn acessibilidade(s: &Sessao, axe: &str) -> Result<Vec<String>> {
     }
     let js = "const cb = arguments[arguments.length - 1];
               axe.run(document.querySelector('.shell-body') || document,
-                { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+                { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] },
                   resultTypes: ['violations'] })
                 .then(r => cb(r.violations.map(v => ({ id: v.id, impacto: v.impact, ajuda: v.help,
                     n: v.nodes.length, alvo: (v.nodes[0] && v.nodes[0].target || []).join(' ') }))))
