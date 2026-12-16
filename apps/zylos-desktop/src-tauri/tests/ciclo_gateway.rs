@@ -252,12 +252,21 @@ async fn versao_nova_que_nao_sobe_devolve_os_bancos_de_antes() {
     let mut op = rapidas();
     op.versao_gateway = "1.1.0".into();
     let g = GatewayControle::iniciar(embutido(&c, falso()), op, cliente_http());
-    // Simula a migração assim que a cópia existe.
+    // Simula a migração assim que a cópia termina. A pasta `backups` aparece antes de os
+    // bancos serem copiados (no Windows, mais lento, a "migração" chegava a entrar na cópia);
+    // o arquivo de versão dentro dela é a última coisa escrita.
     let copias = c.caminhos.dados.join("backups");
+    let copia_pronta = || {
+        std::fs::read_dir(&copias).is_ok_and(|it| {
+            it.filter_map(Result::ok)
+                .any(|e| e.path().join("versao-do-gateway").is_file())
+        })
+    };
     let inicio = Instant::now();
-    while !copias.exists() && inicio.elapsed() < Duration::from_secs(5) {
+    while !copia_pronta() && inicio.elapsed() < Duration::from_secs(5) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert!(copia_pronta(), "a cópia dos bancos não terminou em 5 s");
     std::fs::write(bancos.join("memory.db"), "migrado pela 1.1.0").unwrap();
     ate(&g, Fase::Falhou, Duration::from_secs(15)).await;
     let msg = g.situacao().mensagem.unwrap_or_default();
