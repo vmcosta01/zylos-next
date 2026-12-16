@@ -19,6 +19,7 @@ pub mod auditoria_externa;
 pub mod codigo;
 pub mod computador;
 pub(crate) mod corte;
+pub mod dados;
 pub mod design;
 pub mod diff;
 pub mod em_voo;
@@ -651,6 +652,9 @@ impl Registro {
         }
         for f in design::todas() {
             r.registrar_arc(f).expect("design é válida");
+        }
+        for f in dados::todas() {
+            r.registrar_arc(f).expect("dados é válida");
         }
         r
     }

@@ -5,14 +5,16 @@
 
 #![forbid(unsafe_code)]
 
+/// Mapa do que automatizar (F47.2).
+pub mod automatizar;
 /// Módulo contract — SkillContract formal (P,O,A,V,F) (T8.4.1).
 pub mod contract;
 /// Módulo debt.
 pub mod debt;
-/// Módulo eval.
 pub mod despedida;
 pub mod entrevista;
 pub mod escrita;
+/// Módulo eval.
 pub mod eval;
 /// Módulo evolution — SkillEvolutionGraph com merge/retire/add_validator (T8.4.2).
 pub mod evolution;
