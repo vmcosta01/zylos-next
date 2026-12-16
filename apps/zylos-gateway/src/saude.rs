@@ -53,6 +53,20 @@ struct Estado {
     aprovacoes: Arc<zylos_approval::ApprovalStore>,
 }
 
+/// Idade máxima do marcador do backup antes de virar alerta.
+pub const BACKUP_IDADE_MAXIMA_DIAS: i64 = 8;
+
+/// 63.18: situação de cada verificação que grava marcador.
+pub fn verificacoes(pasta: &Path, agora: chrono::DateTime<chrono::Utc>) -> Value {
+    let c = zylos_sentinel::marcador::checar(
+        &crate::backup::pasta_marcadores(pasta),
+        crate::backup::VERIFICACAO_BACKUP,
+        std::time::Duration::from_secs(BACKUP_IDADE_MAXIMA_DIAS as u64 * 86_400),
+        agora,
+    );
+    json!({ crate::backup::VERIFICACAO_BACKUP: c })
+}
+
 /// A trava fica na rota (`so_admin_da_instalacao`); a identidade aqui só confirma que há login.
 async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado>) -> Json<Value> {
     let amb = |n: &str| std::env::var(n).ok();
@@ -70,6 +84,11 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
     .await
     .unwrap_or_default();
     let pendentes = st.aprovacoes.list_pending().await.map(|v| v.len()).ok();
+    // 63.18: só conta como verificado o que deixou marcador recente dizendo que verificou.
+    let p = pasta.clone();
+    let verificacoes = tokio::task::spawn_blocking(move || verificacoes(&p, chrono::Utc::now()))
+        .await
+        .unwrap_or_default();
     Json(json!({
         "versao": env!("CARGO_PKG_VERSION"),
         "uptime_s": INICIO.get().map(|i| i.elapsed().as_secs()),
@@ -78,6 +97,7 @@ async fn detalhada(_quem: crate::identidade::Identidade, State(st): State<Estado
         "executores": executores,
         "provedores_configurados": provedores,
         "pendentes_aprovacao": pendentes,
+        "verificacoes": verificacoes,
     }))
 }
 
