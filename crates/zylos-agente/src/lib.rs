@@ -60,6 +60,7 @@ pub mod humano;
 pub mod instantaneos;
 pub mod instrucoes;
 pub mod juiz;
+pub mod juiz_imutavel;
 pub mod legendas;
 pub mod leitor_offline;
 pub mod limites_ambiente;

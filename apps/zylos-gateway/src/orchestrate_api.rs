@@ -231,6 +231,7 @@ async fn dispatch_verification(
                     refutacao_aterrada: (!valid).then(|| rationale.to_string()),
                     lente: zylos_panel::LenteCanonica::Funcionalidade,
                     vestigios,
+                    modelo: v.get("modelo").and_then(|m| m.as_str()).map(str::to_string),
                 };
                 votos.push((
                     voto,
@@ -252,6 +253,17 @@ async fn dispatch_verification(
                         .into(),
                 );
             }
+            // 63.5: duas rotas do mesmo modelo são um voto; com `freio: true`, voto da família
+            // do gerador não conta; uma família só não é consenso.
+            let (validos, repetidos) = zylos_panel::um_voto_por_modelo(&validos);
+            let freio = payload.get("freio") == Some(&serde_json::json!(true));
+            let (validos, mesma_familia) = if freio {
+                zylos_panel::filtrar_familia_do_gerador(&validos)
+            } else {
+                (validos, 0)
+            };
+            let familias = zylos_panel::familias(&validos);
+            let revisao_humana = familias.len() < 2;
             let falso_sucesso = zylos_panel::detector_falso_sucesso(&validos, 1);
             let exigir_vestigios =
                 payload.get("exigir_vestigios") == Some(&serde_json::json!(true));
@@ -263,7 +275,11 @@ async fn dispatch_verification(
 
             let result = panel.deliberate();
             Ok(serde_json::json!({
-                "agreed": result.agreed && !(exigir_vestigios && falso_sucesso),
+                "agreed": result.agreed && !(exigir_vestigios && falso_sucesso) && !revisao_humana,
+                "revisao_humana": revisao_humana,
+                "familias": familias,
+                "votos_repetidos_do_mesmo_modelo": repetidos,
+                "filtrados_mesma_familia_do_gerador": mesma_familia,
                 "consensus_ground": format!("{:?}", result.consensus_ground),
                 "valid_count": result.valid_count,
                 "filtrados_auto_julgamento": auto_julgados,
@@ -1636,7 +1652,10 @@ mod tests {
         assert!(erro.contains("próprio trabalho"), "{erro}");
 
         // Sem vestígios: avisa; com `exigir_vestigios`, veta.
-        let sem = json!([{"ground": "confirmed"}, {"ground": "observed"}]);
+        let sem = json!([
+            {"ground": "confirmed", "modelo": "claude-opus-5-5"},
+            {"ground": "observed", "modelo": "z-ai/glm-5.3"}
+        ]);
         let r = deliberar(sem.clone()).await.unwrap();
         assert_eq!(r["falso_sucesso_detectado"], true, "{r}");
         assert_eq!(r["agreed"], true, "{r}");
@@ -1649,8 +1668,9 @@ mod tests {
         assert_eq!(r["agreed"], false, "{r}");
 
         let com = json!([
-            {"ground": "confirmed", "vestigios": ["teste passou: cargo test -p x"]},
-            {"ground": "observed"}
+            {"ground": "confirmed", "modelo": "claude-opus-5-5",
+             "vestigios": ["teste passou: cargo test -p x"]},
+            {"ground": "observed", "modelo": "z-ai/glm-5.3"}
         ]);
         let r = dispatch_verification(
             "panel_deliberate",
@@ -1660,6 +1680,42 @@ mod tests {
         .unwrap();
         assert_eq!(r["falso_sucesso_detectado"], false, "{r}");
         assert_eq!(r["agreed"], true, "{r}");
+    }
+
+    /// 63.5: juízes da mesma família (ou duas rotas do mesmo modelo) não são consenso.
+    #[tokio::test]
+    async fn painel_de_uma_familia_so_sobe_para_revisao_humana() {
+        let r = deliberar(json!([
+            {"judge_id": "a", "modelo": "claude-opus-5-5", "ground": "confirmed"},
+            {"judge_id": "b", "modelo": "openrouter/anthropic/claude-sonnet-5-5", "ground": "confirmed"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], false, "{r}");
+        assert_eq!(r["revisao_humana"], true, "{r}");
+
+        let r = deliberar(json!([
+            {"judge_id": "a", "modelo": "gpt-6-astra", "ground": "confirmed"},
+            {"judge_id": "b", "modelo": "openrouter/openai/gpt-6-astra", "ground": "confirmed"},
+            {"judge_id": "c", "modelo": "z-ai/glm-5.3", "ground": "confirmed"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["votos_repetidos_do_mesmo_modelo"], 1, "{r}");
+        assert_eq!(r["agreed"], true, "{r}");
+
+        // Com freio, o voto da família do gerador sai e sobra uma família só.
+        let r = dispatch_verification(
+            "panel_deliberate",
+            &json!({"freio": true, "verdicts": [
+                {"judge_id": "a", "modelo": "claude-opus-5-5", "gerador_id": "claude-sonnet-5-5", "ground": "confirmed"},
+                {"judge_id": "c", "modelo": "z-ai/glm-5.3", "gerador_id": "claude-sonnet-5-5", "ground": "confirmed"}
+            ]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(r["filtrados_mesma_familia_do_gerador"], 1, "{r}");
+        assert_eq!(r["agreed"], false, "{r}");
     }
 
     /// Refutação conta como voto inválido: duas refutações não aprovam, e uma
@@ -1683,10 +1739,19 @@ mod tests {
 
     #[tokio::test]
     async fn painel_dois_validos_aprovam() {
+        let r = deliberar(json!([
+            {"ground": "confirmed", "modelo": "claude-opus-5-5"},
+            {"ground": "observed", "modelo": "XiaomiMiMo/MiMo-V2.6-Pro"}
+        ]))
+        .await
+        .unwrap();
+        assert_eq!(r["agreed"], true, "{r}");
+        assert_eq!(r["valid_count"], 2, "{r}");
+        // 63.5: sem dizer o modelo, os juízes não provam famílias diferentes.
         let r = deliberar(json!([{"ground": "confirmed"}, {"ground": "observed"}]))
             .await
             .unwrap();
-        assert_eq!(r["agreed"], true, "{r}");
-        assert_eq!(r["valid_count"], 2, "{r}");
+        assert_eq!(r["agreed"], false, "{r}");
+        assert_eq!(r["revisao_humana"], true, "{r}");
     }
 }

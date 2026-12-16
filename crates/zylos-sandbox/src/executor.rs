@@ -169,6 +169,9 @@ pub enum ErroExecucao {
     Runtime(String),
     #[error("falha ao executar: {0}")]
     Falha(String),
+    /// 63.7: o canário antes da execução mostrou que a trava não está contendo.
+    #[error("a contenção do sandbox falhou no canário, execução abortada: {0}")]
+    ContencaoFurou(String),
 }
 
 #[async_trait]

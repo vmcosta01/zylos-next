@@ -822,8 +822,8 @@ async fn e2e_27_orchestrate_panel_deliberation() {
             "action": "panel_deliberate",
             "payload": {
                 "verdicts": [
-                    { "judge_id": "j1", "ground": "confirmed", "rationale": "evidence-ok" },
-                    { "judge_id": "j2", "ground": "confirmed", "rationale": "cross-checked" }
+                    { "judge_id": "j1", "modelo": "claude-opus-5-5", "ground": "confirmed", "rationale": "evidence-ok" },
+                    { "judge_id": "j2", "modelo": "z-ai/glm-5.3", "ground": "confirmed", "rationale": "cross-checked" }
                 ]
             }
         }

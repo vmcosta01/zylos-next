@@ -174,17 +174,25 @@ pub enum DecisaoRevisao {
     Bloqueado { motivos: Vec<String> },
 }
 
-fn normalizar_modelo(s: &str) -> String {
-    s.to_lowercase().replace(' ', "")
-}
-
-/// Regra pura: Liberado só com Aprova + Aprova e modelos diferentes (comparação sem maiúsculas, ignorando espaços).
+/// Regra pura: Liberado só com Aprova + Aprova e modelos de famílias diferentes (63.5: duas
+/// rotas do mesmo modelo, ou Opus e Sonnet, são uma opinião só; aí sobe para a pessoa).
 /// Qualquer Pulado → Bloqueado com motivo em português. Reprova → motivo com os pontos.
 pub fn decidir(autor: &Parecer, auditor: &Parecer) -> DecisaoRevisao {
     let mut motivos = Vec::new();
 
-    if normalizar_modelo(&autor.modelo) == normalizar_modelo(&auditor.modelo) {
+    let (fa, fb) = (
+        zylos_panel::familia::familia_do_modelo(&autor.modelo),
+        zylos_panel::familia::familia_do_modelo(&auditor.modelo),
+    );
+    if zylos_panel::familia::modelo_normalizado(&autor.modelo)
+        == zylos_panel::familia::modelo_normalizado(&auditor.modelo)
+    {
         motivos.push("autor e auditor não podem ser o mesmo modelo".to_string());
+    } else if fa == fb {
+        motivos.push(format!(
+            "autor e auditor são da mesma família de modelo ({fa}): não é uma segunda opinião; \
+             precisa de revisão de uma pessoa ou de um modelo de outra família"
+        ));
     }
 
     for p in [autor, auditor] {
@@ -377,9 +385,12 @@ pub async fn revisar(
             let modelo_autor = rev.modelo(Papel::Autor);
             let modelo_auditor = rev.modelo(Papel::Auditor);
             // Mesma validação de modelo antes de gastar qualquer coisa
-            if normalizar_modelo(&modelo_autor) == normalizar_modelo(&modelo_auditor) {
+            if zylos_panel::familia::familia_do_modelo(&modelo_autor)
+                == zylos_panel::familia::familia_do_modelo(&modelo_auditor)
+            {
                 let erro = MotivoPulo::Erro {
-                    detalhe: "autor e auditor com o mesmo modelo".to_string(),
+                    detalhe: "autor e auditor com o mesmo modelo ou a mesma família de modelo"
+                        .to_string(),
                 };
                 (
                     pulado(Papel::Autor, modelo_autor, erro.clone()),
@@ -572,6 +583,51 @@ mod testes {
 
     fn estado_vazio() -> Estado {
         Estado::default()
+    }
+
+    /// 63.5: Opus e Sonnet (ou duas rotas do mesmo modelo) são uma família só: não libera e
+    /// não gasta.
+    #[tokio::test]
+    async fn mesma_familia_de_modelo_nao_libera() {
+        for (a, b) in [
+            ("claude-opus-5-5", "claude-sonnet-5-5"),
+            ("openrouter/openai/gpt-6-astra", "gpt-6-astra[1m]"),
+        ] {
+            let revisor = RevisorFalso::novo(a, b, 0.05, 0.05, Veredito::Aprova, Veredito::Aprova);
+            let mut estado = estado_vazio();
+            let (decisao, _) = revisar(
+                Some(&revisor),
+                &pedido_teste(),
+                &mut estado,
+                1.0,
+                "2026-12-16",
+                "agora",
+            )
+            .await;
+            assert!(
+                matches!(decisao, DecisaoRevisao::Bloqueado { .. }),
+                "{a} {b}"
+            );
+            assert_eq!(revisor.total_chamadas(), 0, "{a} {b}");
+        }
+        let p = |m: &str| {
+            Parecer::de_leitura(
+                Papel::Autor,
+                m.into(),
+                Leitura::Revisado {
+                    achados: vec![],
+                    resolvidos: vec![],
+                },
+            )
+        };
+        let mut aud = p("claude-sonnet-5-5");
+        aud.papel = Papel::Auditor;
+        match decidir(&p("claude-opus-5-5"), &aud) {
+            DecisaoRevisao::Bloqueado { motivos } => {
+                assert!(motivos[0].contains("mesma família"), "{motivos:?}")
+            }
+            outro => panic!("{outro:?}"),
+        }
     }
 
     #[tokio::test]
