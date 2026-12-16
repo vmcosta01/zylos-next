@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-999 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+1002 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -10,12 +10,12 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 
 | Família | Documentos | Tipos |
 |---|---|---|
-| Operacionais | 154 | runbook 59, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 42, POT 8, SOAR 14 |
+| Operacionais | 155 | runbook 60, runbook YAML 7, playbook 21, playbook SOAR (fluxo) 3, POP 42, POT 8, SOAR 14 |
 | Memória do projeto | 36 | tarefas 1, decisões (ADR) 5, memória 2, changelog 1, handoff 27 |
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 71 | plano 8, trackrecord 8, testes 1, avaliação 9, benchmark 8, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 712 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 714 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -28,14 +28,14 @@ Obrigatórios da camada 5: todos presentes.
 - [Testes, avaliação e benchmarks](#testes-avaliação-e-benchmarks) (13)
 - [Planos, tarefas, memória e trackrecord](#planos-tarefas-memória-e-trackrecord) (18)
 - [Handoffs e auditorias](#handoffs-e-auditorias) (82)
-- [Operação: runbooks](#operação-runbooks) (64)
+- [Operação: runbooks](#operação-runbooks) (65)
 - [Operação: playbooks e SOPs](#operação-playbooks-e-sops) (22)
 - [Operação: POPs e POTs](#operação-pops-e-pots) (45)
 - [Operação: SOAR](#operação-soar) (13)
 - [Guias por tema](#guias-por-tema) (35)
 - [Skills documentais](#skills-documentais) (32)
-- [Crates, apps e exemplos](#crates-apps-e-exemplos) (105)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (381)
+- [Crates, apps e exemplos](#crates-apps-e-exemplos) (106)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (382)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
 - [Outros documentos](#outros-documentos) (20)
@@ -128,7 +128,7 @@ O plano em vigor (fases F1 a F32), o board de tarefas e o histórico de entregas
 - [Plano Detalhado de Correção de Gaps — Zylos-Next v6](PLANO_CORRECAO_GAPS_FINAL.md) · `docs/PLANO_CORRECAO_GAPS_FINAL.md`
 - [Zylos-Next Retrospective (50 Weeks)](RETROSPECTIVE.md) · `docs/RETROSPECTIVE.md`
 - [Zylos-Next Roadmap v2.0 (Next 12 Months)](ROADMAP-v2.md) · `docs/ROADMAP-v2.md`
-- [TRACKRECORD — Plano zylos 100% (F13 a F60)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
+- [TRACKRECORD — Plano zylos 100% (F13 a F61)](TRACKRECORD.md) · `docs/TRACKRECORD.md`
 - [Track Record — Fase 10 (Evolução do Cockpit v2)](TRACKRECORD_FASE10.md) · `docs/TRACKRECORD_FASE10.md`
 - [TRACKRECORD_FASE11.md](TRACKRECORD_FASE11.md) · `docs/TRACKRECORD_FASE11.md`
 - [Track Record — Fase 9 (Cockpit v2)](TRACKRECORD_FASE9.md) · `docs/TRACKRECORD_FASE9.md`
@@ -275,6 +275,7 @@ Procedimentos técnicos passo a passo para operar e recuperar o sistema.
 - [Runbook: a porta do GitHub (rb-zylos-porta-github)](../runbooks/rb-zylos-porta-github.md) · `runbooks/rb-zylos-porta-github.md`
 - [Runbook: confiança verificável — provas e contratos (F58)](../runbooks/rb-zylos-provado.md) · `runbooks/rb-zylos-provado.md`
 - [Runbook — o zylos cuidando dos próprios PRs (fila de merge)](../runbooks/rb-zylos-prs.md) · `runbooks/rb-zylos-prs.md`
+- [RB-zylos-relogio-vigia: Vigia de travamento e testes com semente (F62.1 e F62.4)](../runbooks/rb-zylos-relogio-vigia.md) · `runbooks/rb-zylos-relogio-vigia.md`
 - [RB-zylos-servidor-mcp: o zylos como servidor MCP (F27A)](../runbooks/rb-zylos-servidor-mcp.md) · `runbooks/rb-zylos-servidor-mcp.md`
 - [RB-zylos-soar: SOAR como fluxo com gatilho de incidente (F21)](../runbooks/rb-zylos-soar.md) · `runbooks/rb-zylos-soar.md`
 - [Runbook: Sentinel do zylos — AIOps e detecção de anomalias](../runbooks/sentinel-aiops.md) · `runbooks/sentinel-aiops.md`
@@ -467,6 +468,7 @@ As skills que os bots carregam antes de escrever cada tipo de documento.
 README de cada pacote do workspace.
 
 - [zylos-cli](../apps/zylos-cli/README.md) · `apps/zylos-cli/README.md`
+- [Ciclo da especificação](../apps/zylos-cli/src/exportar_ciclo_da_spec.md) · `apps/zylos-cli/src/exportar_ciclo_da_spec.md`
 - [zylos-cockpit](../apps/zylos-cockpit/README.md) · `apps/zylos-cockpit/README.md`
 - [zylos-daemon](../apps/zylos-daemon/README.md) · `apps/zylos-daemon/README.md`
 - [Zylos desktop](../apps/zylos-desktop/README.md) · `apps/zylos-desktop/README.md`
@@ -820,6 +822,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Relatório de engenharia reversa por leitura: firecrawl/firecrawl](reverse-engineering/firecrawl-report.md) · `docs/reverse-engineering/firecrawl-report.md`
 - [Gemini CLI: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/gemini-cli-report.md) · `docs/reverse-engineering/gemini-cli-report.md`
 - [goose / oi-kit: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/goose-report.md) · `docs/reverse-engineering/goose-report.md`
+- [GPUI (zed-industries/gpui) para o zylos — análise de código, 15/12/2026](reverse-engineering/gpui-2026-12-15.md) · `docs/reverse-engineering/gpui-2026-12-15.md`
 - [graphify: relatório factual de engenharia reversa](reverse-engineering/graphify-report.md) · `docs/reverse-engineering/graphify-report.md`
 - [grok-build: descrição factual](reverse-engineering/grok-build-report.md) · `docs/reverse-engineering/grok-build-report.md`
 - [Ideias do gstack e do pstack para o zylos (proposta F54, 2026-12-11)](reverse-engineering/gstack-pstack-2026-12-11.md) · `docs/reverse-engineering/gstack-pstack-2026-12-11.md`
@@ -937,7 +940,6 @@ Engenharia reversa e comparação com os concorrentes.
 - [Rodada de repositórios urgentes e novos concorrentes (02/12/2026)](reverse-engineering/rodada-urgentes-2026-12-02.md) · `docs/reverse-engineering/rodada-urgentes-2026-12-02.md`
 - [Relatório de engenharia reversa por leitura: google-research/rrsi](reverse-engineering/rrsi-report.md) · `docs/reverse-engineering/rrsi-report.md`
 - [rscode → zylos: o que vale copiar (análise de 2026-12-14)](reverse-engineering/rscode-2026-12-14.md) · `docs/reverse-engineering/rscode-2026-12-14.md`
-- [GPUI do Zed → zylos: o que vale copiar e por que a tela não muda (análise de 2026-12-15)](reverse-engineering/gpui-2026-12-15.md) · `docs/reverse-engineering/gpui-2026-12-15.md`
 - [ruflo: relatório factual de engenharia reversa](reverse-engineering/ruflo-report.md) · `docs/reverse-engineering/ruflo-report.md`
 - [Relatório de engenharia reversa por leitura: RunMaestro/Maestro (AGPL-3.0: só ideias)](reverse-engineering/runmaestro-maestro-report.md) · `docs/reverse-engineering/runmaestro-maestro-report.md`
 - [Relatório de engenharia reversa por leitura: erkamyaman/rust-anything](reverse-engineering/rust-anything-report.md) · `docs/reverse-engineering/rust-anything-report.md`
