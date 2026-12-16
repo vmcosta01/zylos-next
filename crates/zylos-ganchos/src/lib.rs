@@ -19,6 +19,7 @@ pub mod config;
 pub mod diagnostico;
 pub mod prova;
 pub mod rodar;
+pub mod saude;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,6 +31,7 @@ use serde_json::Value;
 pub use aprovacoes::{estado, hash, normalizar, Aprovacoes, EstadoFonte, Situacao};
 pub use config::{casa_padrao, ler_toml, Evento, Gancho, SeFalhar, Tipo};
 pub use rodar::Saida;
+pub use saude::{arquivo_desligados, ler_desligados, Medida, TempoGancho, ARQUIVO_DESLIGADOS};
 
 /// O que o gancho recebe (JSON no stdin, corpo do POST ou dados para o modelo).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -167,6 +169,8 @@ pub struct Resultado {
     pub avisos: Vec<String>,
     /// Nomes dos ganchos que rodaram.
     pub rodados: Vec<String>,
+    /// 63.6 — Tempo de cada gancho que rodou, na ordem.
+    pub tempos: Vec<TempoGancho>,
 }
 
 /// Os tipos que dependem do agente: `modelo`, `verificador` e `wasm`. Devolvem o texto da resposta
@@ -192,6 +196,10 @@ pub struct Ganchos {
     /// Quanto um `fim_turno` sem pausa pode segurar o turno (F39.52).
     teto_fim_turno: std::time::Duration,
     wasm: Option<Arc<dyn ExecutorWasm>>,
+    /// 63.6 — Nomes desligados pelo arquivo `ganchos-desligados.txt`.
+    desligados: Arc<std::collections::HashSet<String>>,
+    /// 63.6 — Tempos e falhas por gancho (compartilhado entre as cópias da sessão).
+    painel: Arc<std::sync::Mutex<saude::Painel>>,
 }
 
 impl Default for Ganchos {
@@ -201,6 +209,8 @@ impl Default for Ganchos {
             avaliadores: None,
             teto_fim_turno: config::TETO_FIM_TURNO,
             wasm: None,
+            desligados: Arc::default(),
+            painel: Arc::default(),
         }
     }
 }
@@ -246,6 +256,24 @@ impl Ganchos {
             ganchos,
             ..Ganchos::default()
         }
+    }
+
+    /// 63.6 — Pula estes ganchos (lidos de [`ler_desligados`]).
+    pub fn com_desligados(mut self, nomes: std::collections::HashSet<String>) -> Self {
+        self.desligados = Arc::new(nomes);
+        self
+    }
+
+    /// 63.6 — Tempo e falhas de cada gancho nesta sessão, por nome.
+    pub fn medidas(&self) -> Vec<(String, Medida)> {
+        let p = self.painel.lock().unwrap_or_else(|e| e.into_inner());
+        let mut v: Vec<_> = p
+            .medidas
+            .iter()
+            .map(|(n, m)| (n.clone(), m.clone()))
+            .collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v
     }
 
     /// Troca o teto do fim de turno (testes).
@@ -349,8 +377,28 @@ impl Ganchos {
             .iter()
             .filter(|g| g.evento == ev && g.casa(entrada.ferramenta.as_deref()))
         {
+            if self.desligados.contains(&g.nome) || self.calado(&g.nome) {
+                continue;
+            }
             r.rodados.push(g.nome.clone());
+            let inicio = std::time::Instant::now();
             let saida = self.rodar_um(g, &atual, pasta).await;
+            let ms = u64::try_from(inicio.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let falhou = matches!(saida, Saida::Falhou(_));
+            r.tempos.push(TempoGancho {
+                nome: g.nome.clone(),
+                ms,
+                falhou,
+            });
+            // Só cala quem não barra ao falhar (no fim do turno, falha nunca barra).
+            let pode_calar = ev == Evento::FimTurno || !g.bloqueia_se_falhar();
+            if self.anotar(&g.nome, ms, falhou, pode_calar) {
+                r.avisos.push(format!(
+                    "o gancho '{}' falhou {} vezes seguidas e foi calado nesta sessão",
+                    g.nome,
+                    saude::FALHAS_PARA_CALAR
+                ));
+            }
             let resp = match saida {
                 Saida::Resposta(x) => x,
                 Saida::Falhou(m) => {
@@ -444,6 +492,20 @@ impl Ganchos {
             }
         }
         r
+    }
+
+    fn calado(&self, nome: &str) -> bool {
+        self.painel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .calado(nome)
+    }
+
+    fn anotar(&self, nome: &str, ms: u64, falhou: bool, pode_calar: bool) -> bool {
+        self.painel
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .anotar(nome, ms, falhou, pode_calar)
     }
 
     async fn rodar_um(&self, g: &Gancho, entrada: &Entrada, pasta: Option<&Path>) -> Saida {
@@ -907,5 +969,58 @@ mod tests {
         assert!(x.validar().unwrap_err().contains("pausa"));
         x.evento = Evento::FimTurno;
         assert!(x.validar().is_ok());
+    }
+
+    #[tokio::test]
+    async fn gancho_desligado_por_arquivo_nao_roda() {
+        let gs = Ganchos::de(vec![g("lento", Evento::AntesFerramenta, Tipo::Modelo)])
+            .com_desligados(["lento".to_string()].into());
+        let r = gs.disparar(&entrada(Evento::AntesFerramenta), None).await;
+        assert!(r.rodados.is_empty() && r.bloquear.is_none(), "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn falha_que_nao_barra_e_calada_e_a_que_barra_nunca() {
+        // Sem avaliadores, o tipo modelo sempre falha.
+        let solto = Gancho {
+            se_falhar: Some(SeFalhar::Seguir),
+            ..g("solto", Evento::AntesFerramenta, Tipo::Modelo)
+        };
+        let gs = Ganchos::de(vec![solto]);
+        let e = entrada(Evento::AntesFerramenta);
+        let mut calou = 0;
+        for _ in 0..saude::FALHAS_PARA_CALAR {
+            let r = gs.disparar(&e, None).await;
+            assert!(r.bloquear.is_none());
+            assert_eq!(r.tempos.len(), 1);
+            assert!(r.tempos[0].falhou);
+            calou += r.avisos.iter().filter(|a| a.contains("calado")).count();
+        }
+        assert_eq!(calou, 1, "um aviso só");
+        let r = gs.disparar(&e, None).await;
+        assert!(r.rodados.is_empty(), "calado no resto da sessão");
+        let m = &gs.medidas()[0].1;
+        assert!(m.calado && m.vezes == u64::from(saude::FALHAS_PARA_CALAR));
+
+        let firme = Ganchos::de(vec![g("firme", Evento::AntesFerramenta, Tipo::Modelo)]);
+        for _ in 0..saude::FALHAS_PARA_CALAR + 2 {
+            let r = firme.disparar(&e, None).await;
+            assert!(
+                r.bloquear.is_some(),
+                "regra que barra ao falhar nunca é calada"
+            );
+        }
+    }
+
+    #[test]
+    fn eventos_de_toda_mensagem_tem_tempo_padrao_curto() {
+        let mut x = g("x", Evento::EnviarMensagem, Tipo::Comando);
+        x.tempo_limite_s = None;
+        assert_eq!(x.tempo_limite().as_secs(), config::TEMPO_PADRAO_FREQUENTE_S);
+        x.evento = Evento::AntesFerramenta;
+        assert_eq!(x.tempo_limite().as_secs(), config::TEMPO_PADRAO_S);
+        x.evento = Evento::InicioTurno;
+        x.tempo_limite_s = Some(120);
+        assert_eq!(x.tempo_limite().as_secs(), 120);
     }
 }
