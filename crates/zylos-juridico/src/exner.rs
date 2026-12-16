@@ -11,9 +11,11 @@
 //! - **ida e volta**: o .docx gerado é lido de volta e cada objetivo, afirmação e fonte
 //!   verificada tem de estar lá.
 //!
-//! Este módulo **nunca** declara a peça pronta: a leitura humana da peça e o contraditório
-//! (alguém tentando derrubar os argumentos) ficam como `[pendente]` no certificado. O melhor
-//! estado que ele emite é `CONFERIDO`: tudo o que a máquina consegue provar, provado.
+//! Este módulo **nunca** declara a peça pronta sozinho: o espelho (o agente lê a peça gerada e
+//! confirma que ela diz o grafo) e o contraditório (agentes independentes tentando derrubar os
+//! argumentos), como no CÓRTEX, ficam como `[pendente]` no certificado até serem registrados.
+//! O melhor estado que este módulo emite é `CONFERIDO`: tudo o que ele prova mecanicamente,
+//! provado.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -470,13 +472,13 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
             .join(", "),
     ));
     for item in [
-        "leitura humana da peça (espelho)",
-        "contraditório: alguém tentou derrubar os argumentos",
+        "espelho: o agente leu a peça gerada e ela diz o grafo",
+        "contraditório: agentes independentes tentaram derrubar os argumentos",
     ] {
         provas.push(Prova {
             item: item.into(),
             estado: "pendente",
-            detalhe: "só uma pessoa faz".into(),
+            detalhe: "o agente faz e registra; ainda não registrado".into(),
         });
     }
     let estado = if provas
@@ -511,8 +513,8 @@ pub fn certificado(p: &Produto) -> String {
         s.push('\n');
     }
     s.push_str(
-        "\nCONFERIDO quer dizer que tudo o que a máquina consegue provar foi provado. A peça só \
-         fica pronta depois da leitura humana e do contraditório.\n",
+        "\nCONFERIDO quer dizer que tudo o que se prova mecanicamente foi provado. A peça só \
+         fica pronta depois do espelho e do contraditório, feitos pelo agente.\n",
     );
     s
 }
@@ -546,7 +548,8 @@ mod tests {
         let p = produzir(&grafo(), Some(&acervo()));
         assert_eq!(p.estado, "CONFERIDO", "{:?}", p.provas);
         let c = certificado(&p);
-        assert!(c.contains("[pendente] leitura humana"));
+        assert!(c.contains("[pendente] espelho"));
+        assert!(c.contains("[pendente] contraditório"));
         assert!(!c.contains("PRONTO"));
     }
 
