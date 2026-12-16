@@ -2,7 +2,7 @@
 
 Gerado por `cargo xtask indice` a partir de todos os `.md` do repositório. Não edite à mão: rode o comando de novo depois de criar, mover ou renomear um documento. A checagem de links (`cargo xtask links`, também rodada por `cargo test -p xtask` no CI) falha quando um link relativo aponta para um arquivo que não existe.
 
-991 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
+993 documentos. Por onde começar: [README](../README.md), [PRD](../PRD.md), [Arquitetura](../ARCHITECTURE.md), [Plano em vigor](PLANO-100.md), [Trackrecord](TRACKRECORD.md) e o [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md).
 
 ## Famílias do manifesto
 
@@ -15,7 +15,7 @@ Os documentos do [manifesto](CONCEITOS-DESENVOLVIMENTO-IA.md) em 5 famílias (cr
 | Contratos | 13 | PRD 1, arquitetura 2, design system 2, jornada (APP_FLOW) 1, segurança 2, spec 4, estrutura 1 |
 | Plano e prova | 69 | plano 8, trackrecord 8, testes 1, avaliação 7, benchmark 8, auditoria 37 |
 | Manifesto | 35 | manifesto 1, regras do agente 2, skill 32 |
-| Referência (fora das famílias) | 706 | guias, README de pacote, pesquisa, histórico |
+| Referência (fora das famílias) | 708 | guias, README de pacote, pesquisa, histórico |
 
 Obrigatórios da camada 5: todos presentes.
 
@@ -35,10 +35,10 @@ Obrigatórios da camada 5: todos presentes.
 - [Guias por tema](#guias-por-tema) (35)
 - [Skills documentais](#skills-documentais) (32)
 - [Crates, apps e exemplos](#crates-apps-e-exemplos) (105)
-- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (376)
+- [Pesquisa de concorrentes](#pesquisa-de-concorrentes) (377)
 - [Cockpit v2 (redesenho)](#cockpit-v2-redesenho) (30)
 - [Histórico (arquivado)](#histórico-arquivado) (106)
-- [Outros documentos](#outros-documentos) (19)
+- [Outros documentos](#outros-documentos) (20)
 
 ## Manifesto e regras do agente
 
@@ -888,6 +888,7 @@ Engenharia reversa e comparação com os concorrentes.
 - [Raven: relatório factual de engenharia reversa (lente de repositório)](reverse-engineering/raven-report.md) · `docs/reverse-engineering/raven-report.md`
 - [Relatório por leitura: rerun-build/rerun (rodada de 2026-12-02)](reverse-engineering/rerun-build-report.md) · `docs/reverse-engineering/rerun-build-report.md`
 - [Rodada de análise de 2026-12-03: comparação com o zylos e proposta F38](reverse-engineering/rodada-2026-12-03.md) · `docs/reverse-engineering/rodada-2026-12-03.md`
+- [Ideias de 35 links para o zylos (proposta F65, 2026-12-16)](reverse-engineering/rodada-35-links-2026-12-16.md) · `docs/reverse-engineering/rodada-35-links-2026-12-16.md`
 - [Ideias de 40 repositórios para o zylos (proposta F56, 2026-12-11)](reverse-engineering/rodada-40-repos-2026-12-11.md) · `docs/reverse-engineering/rodada-40-repos-2026-12-11.md`
 - [01-StartupHakk_OpenMonoAgent.ai.md](reverse-engineering/rodada-40-repos/01-StartupHakk_OpenMonoAgent.ai.md) · `docs/reverse-engineering/rodada-40-repos/01-StartupHakk_OpenMonoAgent.ai.md`
 - [02-agent-infra_sandbox.md](reverse-engineering/rodada-40-repos/02-agent-infra_sandbox.md) · `docs/reverse-engineering/rodada-40-repos/02-agent-infra_sandbox.md`
@@ -1120,3 +1121,4 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
+- [claude-project-thread-y7zqvq.md](trackrecord.d/claude-project-thread-y7zqvq.md) · `docs/trackrecord.d/claude-project-thread-y7zqvq.md`
