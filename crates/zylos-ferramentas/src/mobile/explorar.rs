@@ -125,6 +125,8 @@ pub enum Fim {
     Travou,
     LimiteDeAcoes,
     LimiteDeTelas,
+    /// Um toque levou para fora do app e o "voltar" não trouxe de volta.
+    SaiuDoApp,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -178,23 +180,59 @@ pub fn perigoso(e: &Elemento, extra: &[String]) -> bool {
                 && if p.contains(' ') {
                     junto.contains(p)
                 } else {
-                    palavras.iter().any(|w| w.starts_with(p))
+                    let r = radical(p);
+                    palavras.iter().any(|w| w.starts_with(r))
                 }
         })
+}
+
+/// Verbos longos valem pelo radical, para pegar as flexões ("excluir" acha "Excluído",
+/// "enviar" acha "Enviado"); palavras curtas ficam inteiras ("pagar" não pega "Página").
+fn radical(p: &str) -> &str {
+    if p.len() >= 6 && (p.ends_with("ar") || p.ends_with("er") || p.ends_with("ir")) {
+        &p[..p.len() - 2]
+    } else {
+        p
+    }
+}
+
+/// O app da tela: o pacote do primeiro elemento que diz qual é.
+fn pacote(tela: &[Elemento]) -> &str {
+    tela.iter()
+        .map(|e| e.pacote.as_str())
+        .find(|p| !p.is_empty())
+        .unwrap_or("")
+}
+
+/// Chave de um elemento na tela: o rótulo e, se outro clicável antes dele tem o mesmo
+/// rótulo, a ordem ("Ok", "Ok#2"), para que dois botões iguais sejam tocados os dois.
+fn chave(tela: &[Elemento], e: &Elemento) -> String {
+    let r = rotulo(e);
+    let n = tela
+        .iter()
+        .take_while(|o| o.numero != e.numero)
+        .filter(|o| tocavel(o) && rotulo(o) == r)
+        .count();
+    if n == 0 {
+        r
+    } else {
+        format!("{r}#{}", n + 1)
+    }
 }
 
 fn tocavel(e: &Elemento) -> bool {
     e.clicavel && e.ativo && e.visivel() && !e.editavel() && !e.senha
 }
 
-/// Assinatura da tela: tipo e id de todos os elementos e o rótulo dos clicáveis (textos que
-/// mudam sozinhos, como hora ou contadores fora de botões, não criam telas novas).
+/// Assinatura da tela: tipo e id dos elementos e o rótulo dos clicáveis sem id (textos que
+/// mudam sozinhos, como hora ou contadores fora de botões, e botões com id que trocam de
+/// texto, como "Ativar"/"Desativar", não criam telas novas).
 pub fn assinatura(tela: &[Elemento]) -> String {
     let mut v: BTreeSet<String> = BTreeSet::new();
     for e in tela.iter().filter(|e| e.visivel()) {
         let tipo = e.classe.rsplit('.').next().unwrap_or(&e.classe);
-        if e.clicavel {
-            v.insert(format!("{tipo}#{}:{}", e.id, rotulo(e)));
+        if e.clicavel && e.id.is_empty() {
+            v.insert(format!("{tipo}:{}", rotulo(e)));
         } else if !e.id.is_empty() {
             v.insert(format!("{tipo}#{}", e.id));
         }
@@ -270,6 +308,13 @@ pub async fn explorar(
         perguntadas: BTreeSet::new(),
     };
     let mut tela = ap.tela(c).await?;
+    // O app explorado; uma tela de outro pacote (o "voltar" saiu do app, ou um toque abriu
+    // o navegador) não entra no mapa.
+    let app = pacote(&tela).to_string();
+    let fora = |t: &[Elemento]| {
+        let p = pacote(t);
+        !app.is_empty() && !p.is_empty() && p != app
+    };
     let Some(mut atual) = st.tela(&tela, op.max_telas) else {
         st.mapa.fim = Fim::LimiteDeTelas;
         return Ok(st.mapa);
@@ -296,7 +341,7 @@ pub async fn explorar(
         let proximo = tela
             .iter()
             .filter(|e| tocavel(e) && !perigoso(e, &op.evitar))
-            .find(|e| !st.mapa.telas[atual].tocados.contains(&rotulo(e)))
+            .find(|e| !st.mapa.telas[atual].tocados.contains(&chave(&tela, e)))
             .cloned();
         let escolhido = match proximo {
             Some(e) => Some(e),
@@ -306,6 +351,15 @@ pub async fn explorar(
                 st.mapa.acoes += 1;
                 tokio::time::sleep(ap.intervalo()).await;
                 let depois = ap.tela(c).await?;
+                if fora(&depois) {
+                    // Voltar saiu do app: na tela de partida é o fim normal.
+                    st.mapa.fim = if atual == 0 && !st.mapa.telas[0].tocados.is_empty() {
+                        Fim::Completo
+                    } else {
+                        Fim::SaiuDoApp
+                    };
+                    break;
+                }
                 let Some(i) = st.tela(&depois, op.max_telas) else {
                     st.mapa.fim = Fim::LimiteDeTelas;
                     break;
@@ -318,7 +372,7 @@ pub async fn explorar(
                 let tudo_visto = depois
                     .iter()
                     .filter(|e| tocavel(e) && !perigoso(e, &op.evitar))
-                    .all(|e| st.mapa.telas[atual].tocados.contains(&rotulo(e)));
+                    .all(|e| st.mapa.telas[atual].tocados.contains(&chave(&depois, e)));
                 // Explorou tudo e é a tela de partida (o "voltar" sai do app ou não faz nada):
                 // terminou, sem gastar o modelo.
                 if tudo_visto && atual == 0 && !st.mapa.telas[0].tocados.is_empty() {
@@ -350,17 +404,29 @@ pub async fn explorar(
                     st.mapa.fim = Fim::Travou;
                     break;
                 }
+                tela = depois;
                 e
             }
         };
         let Some(e) = escolhido else { break };
-        let r = rotulo(&e);
+        let r = chave(&tela, &e);
         st.mapa.telas[atual].tocados.push(r.clone());
         let (x, y) = e.centro();
         ap.tocar_em(x, y, c).await?;
         st.mapa.acoes += 1;
         tokio::time::sleep(ap.intervalo()).await;
         tela = ap.tela(c).await?;
+        if fora(&tela) {
+            // O toque abriu outro app (um link, por exemplo): volta uma vez.
+            ap.tecla(VOLTAR, c).await?;
+            st.mapa.acoes += 1;
+            tokio::time::sleep(ap.intervalo()).await;
+            tela = ap.tela(c).await?;
+            if fora(&tela) {
+                st.mapa.fim = Fim::SaiuDoApp;
+                break;
+            }
+        }
         let Some(i) = st.tela(&tela, op.max_telas) else {
             st.mapa.fim = Fim::LimiteDeTelas;
             break;
@@ -396,6 +462,7 @@ mod tests {
             senha: false,
             focado: false,
             limites,
+            pacote: String::new(),
         }
     }
 
@@ -407,6 +474,9 @@ mod tests {
         telas: HashMap<&'static str, Botoes>,
         pilha: Mutex<Vec<&'static str>>,
         toques: Mutex<Vec<String>>,
+        /// "Voltar" na tela de partida vai para a tela "fora:inicio" (outro app), como no
+        /// Android de verdade. Telas "fora:..." são de outro pacote.
+        sai_na_raiz: bool,
     }
 
     impl AppFalso {
@@ -415,6 +485,7 @@ mod tests {
                 telas: telas.iter().cloned().collect(),
                 pilha: Mutex::new(vec![telas[0].0]),
                 toques: Mutex::new(Vec::new()),
+                sai_na_raiz: false,
             }
         }
         fn atual(&self) -> &'static str {
@@ -431,6 +502,14 @@ mod tests {
             for (i, (t, _)) in self.telas[nome].iter().enumerate() {
                 let y = 100 + i as i32 * 100;
                 v.push(el(i + 1, t, [0, y, 200, y + 80]));
+            }
+            let pacote = if nome.starts_with("fora:") {
+                "outro"
+            } else {
+                "app"
+            };
+            for e in &mut v {
+                e.pacote = pacote.into();
             }
             v
         }
@@ -472,6 +551,8 @@ mod tests {
             let mut p = self.pilha.lock().unwrap();
             if p.len() > 1 {
                 p.pop();
+            } else if self.sai_na_raiz {
+                p.push("fora:inicio");
             }
             Ok(())
         }
@@ -635,10 +716,18 @@ mod tests {
             "Sair",
             "Enviar mensagem",
             "Arquivar",
+            "Item excluído",
+            "Desinstalado",
         ] {
             assert!(p(t), "{t}");
         }
-        for t in ["Perfil", "Notificações", "Saiba mais", "Ajustes"] {
+        for t in [
+            "Perfil",
+            "Notificações",
+            "Saiba mais",
+            "Ajustes",
+            "Página 2",
+        ] {
             assert!(!p(t), "{t}");
         }
     }
@@ -657,5 +746,44 @@ mod tests {
         assert_eq!(assinatura(&a), s1);
         a[1].texto = "Cancelar".into();
         assert_ne!(assinatura(&a), s1);
+        // Botão com id que troca de texto ("Ativar"/"Desativar") é a mesma tela.
+        a[1].id = "app:id/alternar".into();
+        let s2 = assinatura(&a);
+        a[1].texto = "Desativar".into();
+        assert_eq!(assinatura(&a), s2);
+    }
+
+    #[tokio::test]
+    async fn nao_explora_fora_do_app() {
+        let mut ap = AppFalso::novo(&[
+            (
+                "inicio",
+                vec![("Site", Some("fora:navegador")), ("A", Some("a"))],
+            ),
+            ("a", vec![]),
+            ("fora:navegador", vec![("Link", None)]),
+            ("fora:inicio", vec![("Outro app", None)]),
+        ]);
+        ap.sai_na_raiz = true;
+        let m = explorar(&ap, &Opcoes::default(), None, &Cancelamento::new())
+            .await
+            .unwrap();
+        assert_eq!(m.fim, Fim::Completo, "{m:?}");
+        assert_eq!(m.telas.len(), 2, "{m:?}");
+        assert_eq!(*ap.toques.lock().unwrap(), vec!["Site", "A"]);
+    }
+
+    #[tokio::test]
+    async fn toca_os_dois_botoes_de_mesmo_nome() {
+        let ap = AppFalso::novo(&[
+            ("inicio", vec![("Ok", Some("a")), ("Ok", Some("b"))]),
+            ("a", vec![]),
+            ("b", vec![]),
+        ]);
+        let m = explorar(&ap, &Opcoes::default(), None, &Cancelamento::new())
+            .await
+            .unwrap();
+        assert_eq!(m.telas.len(), 3, "{m:?}");
+        assert_eq!(m.telas[0].tocados, vec!["Ok", "Ok#2"]);
     }
 }

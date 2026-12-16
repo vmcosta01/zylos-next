@@ -64,6 +64,9 @@ pub struct Elemento {
     pub focado: bool,
     /// x1, y1, x2, y2.
     pub limites: [i32; 4],
+    /// App dono do elemento (`package` do `uiautomator`; vazio quando não vem).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pacote: String,
 }
 
 impl Elemento {
@@ -178,6 +181,7 @@ pub fn ler_tela(xml: &str) -> Vec<Elemento> {
             senha: false,
             focado: false,
             limites: [0; 4],
+            pacote: String::new(),
         };
         for a in atr.captures_iter(&c[1]) {
             let v = des_entidades(&a[2]);
@@ -186,6 +190,7 @@ pub fn ler_tela(xml: &str) -> Vec<Elemento> {
                 "resource-id" => e.id = v,
                 "content-desc" => e.descricao = v.trim().to_string(),
                 "class" => e.classe = v,
+                "package" => e.pacote = v,
                 "clickable" => e.clicavel = v == "true",
                 "enabled" => e.ativo = v != "false",
                 "checked" => e.marcado = v == "true",
@@ -2051,6 +2056,8 @@ impl Ferramenta for Explorar {
             .telas
             .iter()
             .flat_map(|t| t.evitados.iter().map(String::as_str))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
             .collect();
         let mut t = format!(
             "Explorei {} tela(s) com {} ação(ões) e {} passagem(ns) entre telas.",
@@ -2066,6 +2073,7 @@ impl Ferramenta for Explorar {
             explorar::Fim::Completo => "Tudo o que era seguro foi tocado.",
             explorar::Fim::LimiteDeAcoes => "Parei no limite de ações.",
             explorar::Fim::LimiteDeTelas => "Parei no limite de telas.",
+            explorar::Fim::SaiuDoApp => "Parei porque um toque saiu do app e voltar não trouxe de volta.",
             explorar::Fim::Travou => "Travei nesta tela; escolha o próximo toque com mobile.tocar e rode mobile.explorar de novo:",
         });
         if m.fim == explorar::Fim::Travou {

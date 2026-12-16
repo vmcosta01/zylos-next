@@ -127,14 +127,18 @@ um contador que muda não vira tela nova.
   desinstalar, entre outros, com ou sem acento) nem em campos de texto. O argumento
   `evitar` junta palavras suas a essa lista.
 - Para em `max_acoes` (padrão 40, até 200) ou `max_telas` (padrão 30, até 100).
-- Termina sozinho quando tudo o que era seguro foi tocado e voltou à tela de partida.
+- Dois botões com o mesmo texto na mesma tela são tocados os dois.
+- Não sai do app: se um toque abre outro app (um link no navegador, por exemplo), volta
+  uma vez; se não voltar, para (`SaiuDoApp`). Telas de outros apps não entram no mapa.
+- Termina sozinho quando tudo o que era seguro foi tocado e voltou à tela de partida
+  (inclusive quando o "voltar" ali sai do app, como no Android).
 - Se travar (voltar não muda a tela e não há nada novo para tocar), devolve a tela travada.
   Só aí o agente pensa: escolhe o toque com `mobile.tocar` e chama `mobile.explorar` de
   novo.
 
 O resultado traz o mapa em `dados`: as telas, o que foi tocado e evitado em cada uma, as
 passagens entre telas (de, botão, para), o número de ações e como terminou (`Completo`,
-`Travou`, `LimiteDeAcoes`, `LimiteDeTelas`).
+`Travou`, `LimiteDeAcoes`, `LimiteDeTelas`, `SaiuDoApp`).
 
 ## Fluxos
 
