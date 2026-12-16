@@ -5243,7 +5243,8 @@ impl Agente {
             return;
         };
         let modo = f52_sombra::modo("poda");
-        if modo == f52_sombra::Modo::Desligado {
+        // A lista é decidida uma vez por execução (estável para o cache de prefixo).
+        if modo == f52_sombra::Modo::Desligado || !e.ferramentas_podadas.is_empty() {
             return;
         }
         let defs = self.ferramentas.definicoes();
@@ -5283,11 +5284,18 @@ impl Agente {
         if f52_sombra::modo("fatos") == f52_sombra::Modo::Desligado {
             return;
         }
-        let ofertadas: Vec<String> = self
+        // 52.3: só o que o modelo viu de fato (sem as podadas e, no modo preguiçoso, só as
+        // categorias abertas); `ABRIR` não conta.
+        let todas: Vec<_> = self
             .ferramentas
             .definicoes()
             .into_iter()
+            .filter(|d| !e.ferramentas_podadas.contains(&d.nome))
+            .collect();
+        let ofertadas: Vec<String> = economia::definicoes_da_volta(&todas, &e.categorias_abertas)
+            .into_iter()
             .map(|d| d.nome)
+            .filter(|n| n != economia::ABRIR)
             .collect();
         let p = f52_armazem::aprender_e_guardar(pasta, e, &ofertadas).await;
         if p.anuncios.is_empty() {
