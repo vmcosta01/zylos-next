@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 314 de 789 tarefas auditadas; 251 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 315 de 789 tarefas auditadas; 250 com código no master esperando teste real; 219 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 e 38 somaram a F62 e os itens das F46, F50, F51, F52, F57, F58 e F59 a F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -112,9 +112,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 0 | 2 | 9 | 🔵 | #298 (plano), #314 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
-| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 2 | 5 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
+| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 4 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **314** | **251** | **219** | | |
+| **Total** | **789** | **315** | **250** | **219** | | |
 
 ---
 
