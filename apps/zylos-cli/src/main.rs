@@ -23,6 +23,7 @@ mod autoinicio;
 mod avaliar;
 mod canais;
 mod contexto;
+mod desinstalar;
 mod doutor;
 mod evidencias;
 mod evolucao;
@@ -49,6 +50,7 @@ mod sem_tela;
 mod servico;
 mod sessao;
 mod spec;
+mod versao;
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
@@ -246,6 +248,17 @@ enum Commands {
         #[arg(long, requires = "economia")]
         banco: Option<std::path::PathBuf>,
     },
+    /// Tira o zylos desta máquina (57.4): desliga o daemon depois da resposta em curso, tira só
+    /// as entradas do zylos das configs de outros programas e, com --apagar-dados, apaga a
+    /// pasta de dados se ela for provadamente do zylos. Sem --sim só mostra o plano.
+    Desinstalar {
+        /// Aplica o plano (sem isto, nada muda)
+        #[arg(long)]
+        sim: bool,
+        /// Apaga também a pasta de dados (nunca a apontada por ZYLOS_DADOS)
+        #[arg(long)]
+        apagar_dados: bool,
+    },
     /// Saídas guardadas das execuções (`<<ccr:CHAVE>>`), inteiras e em ordem
     Contexto {
         #[command(subcommand)]
@@ -407,6 +420,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Logout
             | Commands::Doutor { .. }
             | Commands::Problema { .. }
+            | Commands::Desinstalar { .. }
             | Commands::Sandbox { .. }
             | Commands::Ganchos(_)
             | Commands::Portao(_)
@@ -692,6 +706,9 @@ async fn principal() -> Result<()> {
                 banco.as_deref(),
             )
             .await?
+        }
+        Commands::Desinstalar { sim, apagar_dados } => {
+            desinstalar::desinstalar(sim, apagar_dados, cli.format == "json").await?
         }
         Commands::Contexto { acao } => contexto::rodar(&gateway_url, acao).await?,
         Commands::Problema {
