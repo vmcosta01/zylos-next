@@ -23,9 +23,15 @@ fn colecao_de(a: &Value) -> String {
         .to_string()
 }
 
+/// O que a importação de um arquivo deixou: pedaços e se o documento era novo.
+type Importado = Arc<Result<(usize, bool), String>>;
+
 struct Importar {
     perfil: Perfil,
     indice: Arc<Indice>,
+    /// O mesmo arquivo pedido duas vezes ao mesmo tempo é lido e indexado uma vez (F62.7).
+    /// A chave é o caminho inteiro: o mesmo nome em outra pasta de trabalho é outro arquivo.
+    em_voo: crate::em_voo::EmVoo<(String, std::path::PathBuf), Importado>,
 }
 
 #[async_trait]
@@ -79,16 +85,27 @@ impl Ferramenta for Importar {
                 erros.push(format!("{rel}: grande demais"));
                 continue;
             }
-            let lido = std::fs::read(&p)
-                .map_err(|e| e.to_string())
-                .and_then(|b| zylos_rag::formatos::ler(&rel, &b));
-            match lido {
-                Ok(t) => match self.indice.adicionar(&col, &rel, "arquivo", &t).await {
-                    Ok(d) => {
-                        feitos.push(json!({"nome": rel, "pedacos": d.pedacos, "novo": d.novo}))
-                    }
-                    Err(e) => erros.push(format!("{rel}: {e}")),
-                },
+            let importado = self
+                .em_voo
+                .obter((col.clone(), p.clone()), || async {
+                    let lido = std::fs::read(&p)
+                        .map_err(|e| e.to_string())
+                        .and_then(|b| zylos_rag::formatos::ler(&rel, &b));
+                    Arc::new(match lido {
+                        Ok(t) => self
+                            .indice
+                            .adicionar(&col, &rel, "arquivo", &t)
+                            .await
+                            .map(|d| (d.pedacos, d.novo))
+                            .map_err(|e| e.to_string()),
+                        Err(e) => Err(e),
+                    })
+                })
+                .await;
+            match importado.as_ref() {
+                Ok((pedacos, novo)) => {
+                    feitos.push(json!({"nome": rel, "pedacos": pedacos, "novo": novo}))
+                }
                 Err(e) => erros.push(format!("{rel}: {e}")),
             }
         }
@@ -245,6 +262,7 @@ pub fn ferramentas(indice: Arc<Indice>) -> Vec<Arc<dyn Ferramenta>> {
             )
             .com_tempo_limite(std::time::Duration::from_secs(600)),
             indice: indice.clone(),
+            em_voo: Default::default(),
         }),
         Arc::new(Buscar {
             perfil: Perfil::novo(
@@ -326,6 +344,53 @@ mod tests {
             .executar(json!({"caminho": "../fora"}), &ctx)
             .await
             .is_err());
+    }
+
+    /// Embeddings lentos que contam quantos trechos viraram vetor.
+    struct Contados(std::sync::atomic::AtomicUsize);
+
+    #[async_trait]
+    impl zylos_rag::Embeddings for Contados {
+        fn nome(&self) -> String {
+            "contados".into()
+        }
+        async fn vetores(&self, textos: &[String]) -> Result<Vec<Vec<f32>>, String> {
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            self.0
+                .fetch_add(textos.len(), std::sync::atomic::Ordering::SeqCst);
+            Ok(textos
+                .iter()
+                .map(|t| zylos_rag::Hash::default().vetor(t))
+                .collect())
+        }
+    }
+
+    #[tokio::test]
+    async fn o_mesmo_arquivo_ao_mesmo_tempo_entra_uma_vez() {
+        let d = tempfile::tempdir().unwrap();
+        let w = d.path().join("w");
+        std::fs::create_dir_all(&w).unwrap();
+        let texto: String = (0..20)
+            .map(|i| format!("## Seção {i}\n\nParágrafo {i} do manual.\n\n"))
+            .collect();
+        std::fs::write(w.join("manual.md"), texto).unwrap();
+        let emb = Arc::new(Contados(Default::default()));
+        let ind = Arc::new(Indice::em_memoria(emb.clone()).unwrap());
+        let fs = ferramentas(ind.clone());
+        let ctx = Contexto {
+            pasta_trabalho: Some(w.clone()),
+            ..Default::default()
+        };
+        let a = json!({"caminho": "manual.md"});
+        let (x, y) = tokio::join!(fs[0].executar(a.clone(), &ctx), fs[0].executar(a, &ctx));
+        let doc = |s: &Saida| s.dados.as_ref().unwrap()["documentos"][0].clone();
+        let (x, y) = (doc(&x.unwrap()), doc(&y.unwrap()));
+        // Os dois pedidos recebem a mesma importação: o arquivo virou vetor uma vez só.
+        assert_eq!(x, y);
+        assert_eq!(x["novo"], true);
+        let pedacos = x["pedacos"].as_u64().unwrap() as usize;
+        assert_eq!(emb.0.load(std::sync::atomic::Ordering::SeqCst), pedacos);
+        assert_eq!(ind.documentos(COLECAO_PADRAO).unwrap().len(), 1);
     }
 
     fn texto_de(s: &Saida) -> String {

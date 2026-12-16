@@ -325,7 +325,7 @@ async fn executa_com_ferramenta_ate_o_fim() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(r["marcado"], false, "{r}");
     assert_eq!(r["recibos"][0]["ferramenta"], "matematica.calcular");
-    // F61.9: sem ação no celular não há roteiro; a resposta diz o motivo.
+    // F61.9: sem ação no celular nem no navegador não há roteiro; a resposta diz o motivo.
     let (s, r) = pedir(
         &app,
         Method::GET,
@@ -335,6 +335,10 @@ async fn executa_com_ferramenta_ate_o_fim() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{r}");
     assert!(r["erro"].as_str().unwrap_or("").contains("celular"), "{r}");
+    assert!(
+        r["erro"].as_str().unwrap_or("").contains("navegador"),
+        "{r}"
+    );
 
     let (s, lista) = pedir(&app, Method::GET, "/api/v1/execucoes?bot=calc", None).await;
     assert_eq!(s, StatusCode::OK);
