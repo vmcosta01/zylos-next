@@ -28,11 +28,15 @@ pub struct Questionario {
 
 impl Questionario {
     /// O questionário gravado na pasta do projeto, ou um vazio.
-    pub fn ler(pasta: &Path) -> Questionario {
-        std::fs::read(pasta.join(ARQUIVO))
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+    /// O questionário gravado na pasta, ou um vazio se ainda não existe. Arquivo que não se lê
+    /// é erro: tratá-lo como vazio faria a próxima gravação apagar as respostas.
+    pub fn ler(pasta: &Path) -> Result<Questionario, String> {
+        let caminho = pasta.join(ARQUIVO);
+        if !caminho.exists() {
+            return Ok(Questionario::default());
+        }
+        let bytes = std::fs::read(&caminho).map_err(|e| format!("ler {ARQUIVO}: {e}"))?;
+        serde_json::from_slice(&bytes).map_err(|e| format!("{ARQUIVO} ilegível: {e}"))
     }
 
     pub fn gravar(&self, pasta: &Path) -> Result<(), String> {
@@ -82,10 +86,8 @@ impl Questionario {
 
 impl crate::Loja {
     /// O questionário do projeto `nome` (vazio se nunca foi respondido ou o nome é inválido).
-    pub fn questionario(&self, nome: &str) -> Questionario {
-        self.pasta_de(nome)
-            .map(|p| Questionario::ler(&p))
-            .unwrap_or_default()
+    pub fn questionario(&self, nome: &str) -> Result<Questionario, String> {
+        Questionario::ler(&self.pasta_de(nome).ok_or("nome inválido")?)
     }
 
     pub fn gravar_questionario(&self, nome: &str, q: &Questionario) -> Result<(), String> {
@@ -142,7 +144,8 @@ fn excesso_em(raiz: &Path, pasta: &Path, achados: &mut Vec<String>) {
         achados.push(format!("{rel}: pasta só com _index.md"));
     }
     let tem_contrato = arquivos.iter().any(|a| a == "CONTEXT.md");
-    if nome_de_etapa(&nome) && !tem_contrato && !pasta.join("output").is_dir() {
+    let vazia = subpastas.is_empty() && arquivos.is_empty();
+    if nome_de_etapa(&nome) && !vazia && !tem_contrato && !pasta.join("output").is_dir() {
         achados.push(format!("{rel}: pasta de etapa sem CONTEXT.md nem output/"));
     }
     if pasta != raiz && niveis_de_filho_unico(pasta) >= 3 {
@@ -170,7 +173,7 @@ mod testes {
     fn responde_grava_e_nao_pergunta_de_novo() -> Result<(), String> {
         let d = tempfile::tempdir().map_err(|e| e.to_string())?;
         let loja = crate::Loja::nova(d.path());
-        let mut q = loja.questionario("acme");
+        let mut q = loja.questionario("acme")?;
         assert_eq!(
             q.proxima_pergunta(),
             Some(("voz", "Como os textos devem soar?"))
@@ -180,7 +183,10 @@ mod testes {
         }
         loja.gravar_questionario("acme", &q)?;
 
-        let relido = crate::Loja::nova(d.path()).questionario("acme");
+        let relido = crate::Loja::nova(d.path()).questionario("acme")?;
+        std::fs::write(d.path().join("acme").join(ARQUIVO), "{quebrado")
+            .map_err(|e| e.to_string())?;
+        assert!(loja.questionario("acme").is_err());
         assert!(relido.completo());
         assert_eq!(relido.proxima_pergunta(), None);
         assert!(relido.respondido_em.is_some());

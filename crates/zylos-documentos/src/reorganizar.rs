@@ -258,11 +258,12 @@ struct Desfazer {
 
 impl Desfazer {
     fn tudo(self) {
-        for (de, para) in self.renomeados.into_iter().rev() {
-            let _ = std::fs::rename(para, de);
-        }
+        // Os textos voltam antes dos nomes: o texto guardado é o do caminho já renomeado.
         for (caminho, texto) in self.textos_antigos {
             let _ = std::fs::write(caminho, texto);
+        }
+        for (de, para) in self.renomeados.into_iter().rev() {
+            let _ = std::fs::rename(para, de);
         }
         for copia in self.copias {
             let _ = std::fs::remove_file(copia);

@@ -51,7 +51,11 @@ fn chave(linha: &str) -> Option<String> {
     // Marcador de lista ou citação não faz parte do fato.
     let linha = linha.trim_start_matches(['-', '*', '>', ' ']);
     let normal: String = linha.to_lowercase().chars().map(sem_acento).collect();
-    let palavras: Vec<&str> = normal.split_whitespace().collect();
+    // Pontuação não muda o fato ("mês." e "mês" são a mesma frase).
+    let palavras: Vec<&str> = normal
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .collect();
     (palavras.len() >= MIN_PALAVRAS).then(|| palavras.join(" "))
 }
 
@@ -117,7 +121,7 @@ mod testes {
         std::fs::write(d.path().join("a.md"), format!("# A\n\n{FATO}\n"))?;
         std::fs::write(
             d.path().join("b.md"),
-            "- o PRAZO de entrega do relatorio mensal é o dia cinco de cada mês.\n",
+            "- o PRAZO de entrega do relatorio mensal é o dia cinco, de cada mês\n",
         )?;
         assert_eq!(
             fatos(d.path()),

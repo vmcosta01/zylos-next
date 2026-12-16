@@ -134,6 +134,9 @@ fn indice(pasta: &Path, so_conferir: bool) -> Result<()> {
 }
 
 fn impacto(pasta: &Path, alvo: &str, json_saida: bool) -> Result<()> {
+    if !pasta.join(alvo).exists() {
+        bail!("{alvo} não existe em {}", pasta.display());
+    }
     let i = zylos_grafo_codigo::impacto_docs::impacto(pasta, alvo);
     if json_saida {
         println!("{}", serde_json::to_string(&i)?);
