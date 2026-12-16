@@ -85,6 +85,10 @@ Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 
    `zylos_relogio::semente::para_cada`: na falha ele imprime `ZYLOS_SEED=<n>`, e
    `ZYLOS_SEED=<n> ITERATIONS=1 cargo test ...` repete exatamente o caso. Tempo em teste vem do
    `zylos_relogio::RelogioFalso` (ou do relógio pausado do tokio), não de `sleep` real.
+7. **Bytes por rota (F61.13):** `bytes_por_rota_dentro_do_orcamento` (`apps/zylos-gateway/tests/execucoes_api.rs`) mede o
+   tamanho da execução, da lista, do fluxo de eventos e dos recibos de uma execução de calculadora. Passar de
+   alvo × (1 + margem) de `apps/zylos-gateway/tests/orcamento_bytes.toml` reprova; aumento de propósito sobe o alvo no
+   mesmo PR, com o motivo na descrição.
 
 ## 5. Lacunas abertas (ordem sugerida)
 

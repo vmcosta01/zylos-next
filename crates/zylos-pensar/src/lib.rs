@@ -23,6 +23,7 @@ pub mod permissoes;
 pub mod precos;
 pub mod provedores;
 pub mod raciocinio;
+pub mod ritmo;
 pub mod rodizio;
 pub mod sse;
 pub mod texto;
