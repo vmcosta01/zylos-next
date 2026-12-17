@@ -114,20 +114,58 @@ const CODIGOS: &[(&str, &str, &str)] = &[
     ("lei", "8069", "eca"),
 ];
 
-// Tabela OUTRAS: (tipo, número) → id. Tipo "lei" = lei ordinária, "lc" = lei complementar.
-const OUTRAS: &[(&str, &str)] = &[("lei", "8245"), ("lei", "9099")];
-// (a lista completa de OUTRAS segue o mesmo par (tipo, numero) com ids:
-// lei 8245 lei-inquilinato; 9099 lei-9099; 6024 lei-6024; 8987 lei-8987; 7716 lei-7716;
-// 10259 lei-10259; 12153 lei-12153; 8212 lei-8212; 8213 lei-8213; 13709 lgpd;
-// 12965 marco-civil; 11340 maria-da-penha; 12016 mandado-seguranca; 7347 acao-civil-publica;
-// 9307 arbitragem; 8429 improbidade; 11343 lei-drogas; 7210 lep; 14133 licitacoes;
-// 9784 processo-administrativo; 6015 registros-publicos; 11101 falencias; 6404 sociedades-anonimas;
-// 13140 mediacao; 8906 estatuto-oab; 10741 estatuto-idoso; 13146 estatuto-pcd;
-// 10826 estatuto-desarmamento; 10257 estatuto-cidade; 12527 lai; 6830 execucao-fiscal;
-//  8036 fgts; 9656 planos-saude; 8072 crimes-hediondos; 9296 interceptacao; 9613 lavagem-dinheiro;
-// 12850 organizacao-criminosa; 7960 prisao-temporaria; 13869 abuso-autoridade; 4717 acao-popular;
-// 5478 alimentos; 8009 bem-familia; 11788 estagio; 8742 loas.
-// lc 101 lrf; 123 simples; 116 lc116-iss; 87 lc87-kandir; 150 trabalho-domestico.)
+// Tabela OUTRAS: (tipo, número, id). Tipo "lei" = lei ordinária, "lc" = lei complementar.
+const OUTRAS: &[(&str, &str, &str)] = &[
+    ("lei", "8245", "lei-inquilinato"),
+    ("lei", "9099", "lei-9099"),
+    ("lei", "6024", "lei-6024"),
+    ("lei", "8987", "lei-8987"),
+    ("lei", "7716", "lei-7716"),
+    ("lei", "10259", "lei-10259"),
+    ("lei", "12153", "lei-12153"),
+    ("lei", "8212", "lei-8212"),
+    ("lei", "8213", "lei-8213"),
+    ("lei", "13709", "lgpd"),
+    ("lei", "12965", "marco-civil"),
+    ("lei", "11340", "maria-da-penha"),
+    ("lei", "12016", "mandado-seguranca"),
+    ("lei", "7347", "acao-civil-publica"),
+    ("lei", "9307", "arbitragem"),
+    ("lei", "8429", "improbidade"),
+    ("lei", "11343", "lei-drogas"),
+    ("lei", "7210", "lep"),
+    ("lei", "14133", "licitacoes"),
+    ("lei", "9784", "processo-administrativo"),
+    ("lei", "6015", "registros-publicos"),
+    ("lei", "11101", "falencias"),
+    ("lei", "6404", "sociedades-anonimas"),
+    ("lei", "13140", "mediacao"),
+    ("lei", "8906", "estatuto-oab"),
+    ("lei", "10741", "estatuto-idoso"),
+    ("lei", "13146", "estatuto-pcd"),
+    ("lei", "10826", "estatuto-desarmamento"),
+    ("lei", "10257", "estatuto-cidade"),
+    ("lei", "12527", "lai"),
+    ("lei", "6830", "execucao-fiscal"),
+    ("lei", "8036", "fgts"),
+    ("lei", "9656", "planos-saude"),
+    ("lei", "8072", "crimes-hediondos"),
+    ("lei", "9296", "interceptacao"),
+    ("lei", "9613", "lavagem-dinheiro"),
+    ("lei", "12850", "organizacao-criminosa"),
+    ("lei", "7960", "prisao-temporaria"),
+    ("lei", "13869", "abuso-autoridade"),
+    ("lei", "4717", "acao-popular"),
+    ("lei", "5478", "alimentos"),
+    ("lei", "8009", "bem-familia"),
+    ("lei", "11788", "estagio"),
+    ("lei", "8742", "loas"),
+    ("lc", "101", "lrf"),
+    ("lc", "123", "simples"),
+    ("lc", "116", "lc116-iss"),
+    ("lc", "87", "lc87-kandir"),
+    ("lc", "150", "trabalho-domestico"),
+];
 
 // Algum recorte pedido está na lista?
 fn tem(recortes: &[Recorte], r: Recorte) -> bool {
@@ -192,8 +230,8 @@ pub fn destino(caminho: &str, recortes: &[Recorte]) -> Option<(&'static str, Str
         let chave = if lc { "lc" } else { "lei" };
         let id = OUTRAS
             .iter()
-            .find(|(t, num)| *t == chave && *num == n)
-            .map(|(_, id)| id.to_string())
+            .find(|(t, num, _)| *t == chave && *num == n)
+            .map(|(_, _, id)| id.to_string())
             .unwrap_or_else(|| format!("{}-{}", chave, n));
         return Some(("federal", id));
     }
