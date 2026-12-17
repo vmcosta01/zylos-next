@@ -1,6 +1,0 @@
-<!-- modelo: claude-opus-5-5 -->
-
-
-⚠️ resposta CORTADA no teto de max_tokens; aumente max_tokens se precisar do resto.
-
-— claude-opus-5-5 via GhostCLI · entrada 3114 / saída 6000 tokens
