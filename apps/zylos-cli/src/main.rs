@@ -548,7 +548,7 @@ async fn principal() -> Result<()> {
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),
         Commands::Caso(a) => std::process::exit(caso::rodar(a, cli.format == "json")?),
-        Commands::Autos(a) => autos::rodar(a, cli.format == "json")?,
+        Commands::Autos(a) => std::process::exit(autos::rodar(a, cli.format == "json")?),
         Commands::Djen(a) => std::process::exit(djen::rodar(a).await?),
         Commands::Login => login::login(&gateway_url).await?,
         Commands::Ganchos(a) => ganchos::rodar(a)?,

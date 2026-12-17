@@ -11,12 +11,24 @@ use serde::Serialize;
 use zylos_juridico::autos::{self, Confianca, Peca, Remissao, Sistema};
 use zylos_juridico::prova::{self, Revisao};
 
+use zylos_juridico::hashes::{comparar, hashes_dos_autos, Diferenca, HashesAutos};
+use zylos_juridico::indice_autos;
+use zylos_juridico::indice_autos::{Entrada, Local};
+
 #[derive(Args)]
 pub struct ArgsAutos {
     /// O PDF dos autos
     pub arquivo: PathBuf,
+    /// Grava os SHA-256 do PDF e de cada peça em <arquivo>.hashes.json; se já existe, compara e diz o que mudou
+    #[arg(long)]
+    pub hashes: bool,
+    /// Mostra o índice página a página
+    #[arg(long)]
+    pub indice: bool,
+    /// Acha um trecho e diz página, linha e peça
+    #[arg(long)]
+    pub achar: Option<String>,
 }
-
 #[derive(Serialize)]
 struct Saida {
     sistema: Sistema,
@@ -24,6 +36,110 @@ struct Saida {
     pecas: Vec<Peca>,
     remissoes: Vec<Remissao>,
     revisao: Revisao,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hashes: Option<HashesAutos>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diferenca: Option<Diferenca>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    indice: Vec<Entrada>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    achados: Vec<Local>,
+}
+/// Roda e devolve o código de saída (1 quando os autos mudaram desde o registro).
+pub fn rodar(a: ArgsAutos, json: bool) -> Result<i32> {
+    let bytes = std::fs::read(&a.arquivo)
+        .with_context(|| format!("não li o PDF {}", a.arquivo.display()))?;
+    let pags = paginas(&a.arquivo)?;
+    let (sistema, pecas) = autos::pecas(&pags);
+    let remissoes = autos::remissoes(&pecas, &pags);
+    let revisao = prova::forense_revisao(&bytes);
+    let mut hashes = None;
+    let mut diferenca = None;
+    let mut mudou = false;
+    if a.hashes {
+        let quando = chrono::Utc::now().to_rfc3339();
+        let novos = hashes_dos_autos(&bytes, &pags, &pecas, &quando);
+        let caminho = PathBuf::from(format!("{}.hashes.json", a.arquivo.display()));
+        if caminho.exists() {
+            let antes = std::fs::read_to_string(&caminho)
+                .with_context(|| format!("não li {}", caminho.display()))?;
+            let antes: HashesAutos =
+                serde_json::from_str(&antes).context("registro de hashes inválido")?;
+            diferenca = Some(comparar(&antes, &novos));
+            mudou = diferenca.as_ref().is_some_and(|d| !d.nenhuma());
+        } else {
+            let texto =
+                serde_json::to_string_pretty(&novos).context("falha ao serializar os hashes")?;
+            std::fs::write(&caminho, texto)
+                .with_context(|| format!("não gravei {}", caminho.display()))?;
+        }
+        hashes = Some(novos);
+    }
+    let indice = if a.indice {
+        indice_autos::indice(&pecas, &pags)
+    } else {
+        Vec::new()
+    };
+    let mut achados = Vec::new();
+    if let Some(t) = &a.achar {
+        achados = indice_autos::achar(&pecas, &pags, t);
+    }
+    let s = Saida {
+        sistema,
+        paginas: pags.len(),
+        pecas,
+        remissoes,
+        revisao,
+        hashes,
+        diferenca,
+        indice,
+        achados,
+    };
+    if json {
+        let t = serde_json::to_string(&s).context("falha ao serializar a saída")?;
+        println!("{t}");
+        return Ok(i32::from(mudou));
+    }
+    imprimir(&s);
+    if let Some(h) = &s.hashes {
+        println!(
+            "SHA-256 do PDF: {}",
+            h.arquivo_sha256.chars().take(16).collect::<String>()
+        );
+        for p in &h.pecas {
+            println!(
+                "  {}  {}",
+                p.id,
+                p.sha256.chars().take(16).collect::<String>()
+            );
+        }
+    }
+    if let Some(d) = &s.diferenca {
+        if mudou {
+            let arq = if d.arquivo_mudou { "sim" } else { "não" };
+            println!("⚠️ os autos mudaram desde o registro: arquivo {arq}; mudadas [{}]; novas [{}]; sumidas [{}]", d.pecas_mudadas.join(", "), d.pecas_novas.join(", "), d.pecas_sumidas.join(", "));
+        }
+    }
+    for e in &s.indice {
+        println!(
+            "  pág. {}  {}  {}",
+            e.pagina,
+            e.peca,
+            e.abertura.first().map_or("", |x| x.as_str())
+        );
+    }
+    if a.achar.is_some() {
+        if s.achados.is_empty() {
+            println!("  trecho não encontrado");
+        }
+        for l in &s.achados {
+            println!(
+                "  pág. {}, linha {} ({}): {}",
+                l.pagina, l.linha, l.peca, l.texto
+            );
+        }
+    }
+    Ok(i32::from(mudou))
 }
 
 /// O texto de cada página (o `pdftotext` separa as páginas com form feed).
@@ -49,23 +165,8 @@ fn paginas(arquivo: &Path) -> Result<Vec<String>> {
     Ok(v)
 }
 
-pub fn rodar(a: ArgsAutos, json: bool) -> Result<()> {
-    let bytes =
-        std::fs::read(&a.arquivo).with_context(|| format!("lendo {}", a.arquivo.display()))?;
-    let pags = paginas(&a.arquivo)?;
-    let (sistema, pecas) = autos::pecas(&pags);
-    let remissoes = autos::remissoes(&pecas, &pags);
-    let s = Saida {
-        sistema,
-        paginas: pags.len(),
-        pecas,
-        remissoes,
-        revisao: prova::forense_revisao(&bytes),
-    };
-    if json {
-        println!("{}", serde_json::to_string(&s)?);
-        return Ok(());
-    }
+/// O resumo de sempre: peças, remissões e sinais do PDF.
+fn imprimir(s: &Saida) {
     println!(
         "Autos: {:?}, {} páginas, {} peças",
         s.sistema,
@@ -108,5 +209,4 @@ pub fn rodar(a: ArgsAutos, json: bool) -> Result<()> {
             s.revisao.acoes_perigosas.join(", ")
         );
     }
-    Ok(())
 }
