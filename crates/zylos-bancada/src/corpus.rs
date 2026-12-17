@@ -89,15 +89,20 @@ impl Verificador {
                 .ok()
                 .or_else(|| primeiro_bloco(limpo).and_then(|b| serde_json::from_str(b).ok()))
             {
-                Some(serde_json::Value::Object(obj)) => campos
-                    .iter()
-                    .all(|campo| obj.get(campo.as_str()).is_some_and(|v| !v.is_null())),
+                Some(serde_json::Value::Object(obj)) => {
+                    !campos.is_empty()
+                        && campos
+                            .iter()
+                            .all(|campo| obj.get(campo.as_str()).is_some_and(|v| !v.is_null()))
+                }
                 _ => false,
             },
             Verificador::Escolha { certa } => {
                 let certa = certa.trim().to_uppercase();
                 match texto_apos_resposta(limpo) {
-                    Some(t) if !t.is_empty() => t.to_uppercase() == certa,
+                    Some(t) if !t.is_empty() => {
+                        t.trim_end_matches(['.', ')', ' ']).to_uppercase() == certa
+                    }
                     Some(_) => false,
                     None => {
                         letra_isolada(limpo).is_some_and(|l| l.to_uppercase().to_string() == certa)
@@ -193,7 +198,7 @@ fn primeiro_bloco(texto: &str) -> Option<&str> {
 /// Texto depois de "Resposta:", se houver (busca sem diferenciar maiúsculas).
 fn texto_apos_resposta(texto: &str) -> Option<&str> {
     let baixo = texto.to_ascii_lowercase();
-    baixo.find("resposta:").map(|i| texto[i + 9..].trim())
+    baixo.rfind("resposta:").map(|i| texto[i + 9..].trim())
 }
 
 /// Primeira letra A-Z isolada (não colada a letras, dígitos ou `_`).
@@ -286,6 +291,7 @@ mod testes {
         assert!(v.confere("Resposta: B"));
         assert!(v.confere("(B) está correta"));
         assert!(!v.confere("Opção C"));
+        assert!(v.confere("Pensei: resposta: A? Não. Resposta: B."));
     }
 
     #[test]

@@ -188,7 +188,7 @@ async fn cmd_medir(args: &ArgsMedir) -> Result<(), String> {
                     let ritmo = taxa(&medida);
                     medidas.push(medida);
                     eprintln!(
-                        "[{passo}/{total}] {} enchimento {}: {ritmo:.1} palavras/s",
+                        "[{passo}/{total}] {} enchimento {}: {ritmo:.1} tok/s",
                         tarefa.id, enchimento
                     );
                 }

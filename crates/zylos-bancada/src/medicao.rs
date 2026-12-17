@@ -36,7 +36,7 @@ pub fn contexto_de_agente(tokens_aprox: usize) -> String {
     let alvo = tokens_aprox * 4;
     let mut texto = String::from("### Conversa anterior, resumida automaticamente\n");
     let mut indice = 1usize;
-    while texto.len() < alvo {
+    while texto.chars().count() < alvo {
         texto.push_str(&format!(
             "[{indice:02}] ferramenta `ferramenta_{indice:03}`: consulta o registro interno e devolve uma linha curta em português.\n"
         ));
@@ -159,6 +159,9 @@ pub async fn medir(
         }
     }
     let tempos = leitor.terminar(milis(&desde));
+    if erro.is_none() && tempos.texto.trim().is_empty() && tempos.raciocinio.trim().is_empty() {
+        erro = Some("resposta vazia: o servidor fechou sem mandar texto".to_string());
+    }
     let acertou = erro.is_none() && tarefa.verificador.confere(&tempos.texto);
     Medida {
         tarefa: tarefa.id.clone(),
