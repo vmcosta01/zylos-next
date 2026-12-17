@@ -177,11 +177,7 @@ async fn sem_o_motor_o_binario_responde_o_motivo() {
         .expect("o binário do gateway sobe");
     let mut entrada = filho.stdin.take().unwrap();
     let mut saida = BufReader::new(filho.stdout.take().unwrap()).lines();
-    for m in [
-        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
-            "capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
-        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"matematica.calcular","arguments":{}}}),
-    ] {
+    async fn mandar(entrada: &mut tokio::process::ChildStdin, m: Value) {
         entrada
             .write_all(format!("{m}\n").as_bytes())
             .await
@@ -195,6 +191,14 @@ async fn sem_o_motor_o_binario_responde_o_motivo() {
             .expect("uma linha");
         serde_json::from_str::<Value>(&l).unwrap()
     }
+    // O MCP manda esperar a resposta do initialize antes do próximo pedido; mandando os dois
+    // juntos, o servidor pode responder a chamada primeiro (visto no CI).
+    mandar(
+        &mut entrada,
+        json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",
+            "capabilities":{},"clientInfo":{"name":"t","version":"1"}}}),
+    )
+    .await;
     let init = ler(&mut saida).await;
     assert!(
         init["result"]["instructions"]
@@ -203,7 +207,13 @@ async fn sem_o_motor_o_binario_responde_o_motivo() {
             .contains("ZYLOS_CONFIG"),
         "{init}"
     );
+    mandar(
+        &mut entrada,
+        json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"matematica.calcular","arguments":{}}}),
+    )
+    .await;
     let r = ler(&mut saida).await;
+    assert_eq!(r["id"], 2, "{r}");
     assert_eq!(r["result"]["isError"], true, "{r}");
     assert!(r["result"]["content"][0]["text"]
         .as_str()
