@@ -131,7 +131,7 @@ const OUTRAS: &[(&str, &str)] = &[("lei", "8245"), ("lei", "9099")];
 
 // Algum recorte pedido está na lista?
 fn tem(recortes: &[Recorte], r: Recorte) -> bool {
-    recortes.iter().any(|x| *x == r)
+    recortes.contains(&r)
 }
 
 // Tipo da norma e se é lei complementar, a partir da pasta no clone.
@@ -487,7 +487,103 @@ mod testes_converter {
     }
 }
 
-// PROVISORIO: substituido na etapa 3c.
-fn converter_constituicao(_caminho: &str, _md: &str) -> Vec<(String, Vec<Dispositivo>)> {
-    Vec::new()
+/// Converte o `constituicao.md` (sem cabeçalho YAML) nas duas normas:
+/// `constituicao-federal` (antes do ADCT) e `adct` (a partir do cabeçalho do ADCT).
+fn converter_constituicao(caminho: &str, md: &str) -> Vec<(String, Vec<Dispositivo>)> {
+    let sha256 = hex::encode(sha2::Sha256::digest(md.as_bytes()));
+    let linhas_md: Vec<&str> = md.lines().collect();
+    // Normalização mínima para comparar o título do ADCT sem acento e em maiúsculas.
+    let sem_acento = |texto: &str| -> String {
+        texto
+            .chars()
+            .map(|c| match c {
+                'Á' | 'À' | 'Â' | 'Ã' => 'A',
+                'É' | 'Ê' => 'E',
+                'Í' => 'I',
+                'Ó' | 'Ô' | 'Õ' => 'O',
+                'Ú' => 'U',
+                'Ç' => 'C',
+                outro => outro,
+            })
+            .collect()
+    };
+    let alvos = "ATO DAS DISPOSICOES CONSTITUCIONAIS TRANSITORIAS";
+    // Primeira linha que é cabeçalho de nível 1 com o título do ADCT.
+    let corte = linhas_md
+        .iter()
+        .position(|linha| {
+            let limpa = sem_acento(&linha.to_uppercase());
+            limpa.starts_with('#') && limpa.contains(alvos)
+        })
+        .unwrap_or(linhas_md.len());
+    let corpo_cf = linhas_md[..corte].join("\n");
+    let corpo_adct = linhas_md[corte..].join("\n");
+    let monta = |id: &str, corpo: &str, primeira_linha: usize| -> (String, Vec<Dispositivo>) {
+        let dispositivos = artigos(corpo, primeira_linha)
+            .into_iter()
+            .map(|(artigo, texto, linhas)| Dispositivo {
+                artigo,
+                texto,
+                revogada: false,
+                versao_texto: Some("compilada (texto vigente)".to_string()),
+                fonte: Some("planalto".to_string()),
+                caminho: Some(caminho.to_string()),
+                linhas: Some(linhas),
+                sha256: Some(sha256.clone()),
+            })
+            .collect();
+        (id.to_string(), dispositivos)
+    };
+    vec![
+        monta("constituicao-federal", &corpo_cf, 1),
+        monta("adct", &corpo_adct, corte + 1),
+    ]
+}
+#[cfg(test)]
+#[cfg(test)]
+mod testes_constituicao {
+    use super::*;
+    const MD: &str = concat!(
+        "# Constituicao Federal\n",
+        "\n",
+        "### TITULO I - DOS DIREITOS\n",
+        "\n",
+        "**Art. 5º** texto do art 5 da constituição\n",
+        "\n",
+        "**Art. 6º** artigo seguinte da constituição\n",
+        "\n",
+        "# ATO DAS DISPOSICOES CONSTITUCIONAIS TRANSITORIAS\n",
+        "\n",
+        "**Art. 5º** texto do art 5 do adct\n",
+    );
+    fn artigo<'a>(norma: &'a (String, Vec<Dispositivo>), chave: &str) -> &'a Dispositivo {
+        norma
+            .1
+            .iter()
+            .find(|d| d.artigo == chave)
+            .expect("artigo presente")
+    }
+    #[test]
+    fn constituinte_e_adct_sao_normas_distintas() {
+        let saida = converter("constituicao.md", MD);
+        assert_eq!(saida.len(), 2, "duas normas: CF e ADCT");
+        assert_eq!(saida[0].0, "constituicao-federal");
+        assert_eq!(saida[1].0, "adct");
+        let cf = artigo(&saida[0], "5");
+        let adct = artigo(&saida[1], "5");
+        assert!(
+            cf.texto.contains("art 5 da constituição"),
+            "art. 5 da CF mantém o próprio texto: {}",
+            cf.texto
+        );
+        assert!(adct.texto.contains("art 5 do adct"));
+        assert_ne!(cf.texto, adct.texto, "o ADCT não sobrescreve a CF");
+        assert!(artigo(&saida[0], "6").texto.contains("artigo seguinte"));
+        let esperado_sha = hex::encode(sha2::Sha256::digest(MD.as_bytes()));
+        assert_eq!(cf.sha256.as_deref(), Some(esperado_sha.as_str()));
+        assert_eq!(cf.linhas, Some((5, 5)), "número de linha no .md inteiro");
+        assert_eq!(adct.linhas, Some((11, 11)));
+        assert!(!cf.revogada);
+        assert_eq!(cf.fonte.as_deref(), Some("planalto"));
+    }
 }
