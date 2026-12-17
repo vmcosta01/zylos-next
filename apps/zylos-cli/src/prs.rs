@@ -367,7 +367,7 @@ pub async fn rodar(acao: PrsAcao, json: bool) -> Result<()> {
             } else {
                 println!("{}", r.texto());
             }
-            if jornadas && !simular {
+            if jornadas && !c.fila.simular {
                 jornadas_pendentes().await;
             }
         }
