@@ -67,7 +67,11 @@ async fn receber(ws: &mut Ws) -> Value {
             .expect("conexão fechou")
             .unwrap();
         if let Message::Text(t) = msg {
-            return serde_json::from_str(&t).unwrap();
+            let v: Value = serde_json::from_str(&t).unwrap();
+            // F49.12: o dono recebe os preços ao entrar; estes testes não olham custo.
+            if v["tipo"] != "precos" {
+                return v;
+            }
         }
     }
 }
@@ -204,4 +208,71 @@ async fn convite_para_sala_inexistente_ou_validade_absurda() {
         400,
         "validade absurda é recusada, sem derrubar o pedido"
     );
+}
+
+async fn post_corpo(app: &Router, uri: &str, corpo: Value) -> Value {
+    let req = Request::post(uri)
+        .header("content-type", "application/json")
+        .body(Body::from(corpo.to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert!(resp.status().is_success(), "{uri}: {}", resp.status());
+    let corpo = axum::body::to_bytes(resp.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    serde_json::from_slice(&corpo).unwrap()
+}
+
+/// F49.18: numa sala cifrada o servidor só repassa as mensagens do grupo de chaves
+/// e recusa o que precisaria ver ou ouvir a reunião.
+#[tokio::test]
+async fn sala_cifrada_repassa_grupo_e_recusa_gravar() {
+    let api = SalasApi::default();
+    let app = app(&api);
+    let ouvinte = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let porta = ouvinte.local_addr().unwrap().port();
+    let servico = app
+        .clone()
+        .into_make_service_with_connect_info::<std::net::SocketAddr>();
+    tokio::spawn(async move { axum::serve(ouvinte, servico).await });
+
+    let sala = post_corpo(&app, "/api/v1/salas", json!({ "cifrada": true })).await;
+    assert_eq!(sala["cifrada"], json!(true));
+    let id = sala["sala"].as_str().unwrap();
+    let convite = post(&app, &format!("/api/v1/salas/{id}/convites")).await;
+    let mut dono = entrar(porta, &sala["link_dono"], "Dono").await;
+    assert_eq!(receber(&mut dono).await["tipo"], "cifrada");
+    let aprovado = receber(&mut dono).await;
+    assert_eq!(aprovado["tipo"], "aprovado");
+    let id_dono = aprovado["voce"].clone();
+    let mut cliente = entrar(porta, &convite["link"], "Cliente").await;
+    assert_eq!(receber(&mut cliente).await["tipo"], "espera");
+    let na = receber(&mut dono).await;
+    assert_eq!(na["tipo"], "na_espera");
+    let id_cliente = na["id"].clone();
+    mandar(&mut dono, json!({ "tipo": "aprovar", "id": id_cliente })).await;
+    assert_eq!(receber(&mut dono).await["tipo"], "entrou");
+    assert_eq!(receber(&mut cliente).await["tipo"], "cifrada");
+    assert_eq!(receber(&mut cliente).await["tipo"], "aprovado");
+
+    mandar(
+        &mut cliente,
+        json!({ "tipo": "mls", "para": id_dono, "dados": "QUJD" }),
+    )
+    .await;
+    assert_eq!(
+        receber(&mut dono).await,
+        json!({ "tipo": "mls", "de": id_cliente, "dados": "QUJD" })
+    );
+    mandar(&mut dono, json!({ "tipo": "mls", "dados": "não é base64" })).await;
+    assert_eq!(receber(&mut dono).await["tipo"], "erro");
+    for pedido in ["pedir_gravacao", "gerar_ata"] {
+        mandar(&mut dono, json!({ "tipo": pedido })).await;
+        let erro = receber(&mut dono).await;
+        assert_eq!(erro["tipo"], "erro", "{pedido}");
+        assert!(
+            erro["mensagem"].as_str().unwrap().contains("cifrada"),
+            "{erro}"
+        );
+    }
 }

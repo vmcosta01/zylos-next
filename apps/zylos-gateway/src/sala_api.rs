@@ -64,6 +64,8 @@ pub struct SalasApi {
     controle: Option<Arc<crate::sala_controle::ControleDaSala>>,
     /// F49.14: salas com gravação em curso.
     gravando: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// F49.18: salas cifradas ponta a ponta (o servidor não vê nem ouve).
+    cifradas: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Falas transcritas de cada sala, para a ata (F49.8).
     transcricoes: Arc<Mutex<HashMap<String, Vec<FalaRegistrada>>>>,
     /// Quem escreve a ata (o modelo de um bot), se configurado.
@@ -114,6 +116,11 @@ impl Drop for VezDeResponder {
 }
 
 impl SalasApi {
+    /// F49.18: a sala é cifrada ponta a ponta?
+    pub(crate) fn cifrada(&self, sala: &str) -> bool {
+        travar(&self.cifradas).contains(sala)
+    }
+
     /// F49.8: a ata é escrita pelo modelo do bot `ZYLOS_SALA_ATA_BOT`.
     pub fn com_modelo(mut self, cfg: Arc<zylos_pensar::Config>, cliente: reqwest::Client) -> Self {
         self.respondedor = crate::sala_voz::bot_do_agente().map(|bot| {
@@ -680,6 +687,10 @@ impl SalasApi {
                 let ice = turn.servidores_ice(&format!("{sala}/{voce}"), VIDA_CREDENCIAL);
                 let _ = tx.send(texto(&ice));
             }
+            // F49.18: quem entra numa sala cifrada monta o grupo de chaves antes da mídia.
+            if matches!(aviso, Aviso::Aprovado { .. }) && self.cifrada(sala) {
+                let _ = tx.send(texto(&json!({ "tipo": "cifrada" })));
+            }
             if matches!(aviso, Aviso::Aprovado { .. }) && self.sfu().is_some() {
                 let _ = tx.send(texto(&json!({ "tipo": "modo", "sfu": true })));
             }
@@ -752,15 +763,90 @@ fn link(sala: &str, token: &str) -> String {
     format!("/sala/{sala}#convite={token}")
 }
 
-async fn criar_sala(State(api): State<SalasApi>, quem: Identidade) -> Response {
+#[derive(Deserialize, Default)]
+struct PedidoSala {
+    /// F49.18: sala cifrada ponta a ponta.
+    #[serde(default)]
+    cifrada: bool,
+}
+
+async fn criar_sala(
+    State(api): State<SalasApi>,
+    quem: Identidade,
+    corpo: Option<Json<PedidoSala>>,
+) -> Response {
+    let pedido = corpo.map(|Json(p)| p).unwrap_or_default();
     let criada = api.salas().criar(&quem.tenant, &quem.dono, Utc::now());
     match criada {
         Ok((sala, token)) => {
-            Json(json!({ "sala": sala, "link_dono": link(&sala, &token) })).into_response()
+            if pedido.cifrada {
+                travar(&api.cifradas).insert(sala.clone());
+            }
+            Json(json!({
+                "sala": sala,
+                "link_dono": link(&sala, &token),
+                "cifrada": pedido.cifrada,
+            }))
+            .into_response()
         }
         Err(e) => resposta_erro(e),
     }
 }
+
+/// F49.18: mensagem do grupo de chaves (MLS), repassada sem ser lida.
+#[derive(Deserialize)]
+#[serde(tag = "tipo", rename_all = "snake_case")]
+enum PedidoMls {
+    Mls { para: Option<String>, dados: String },
+}
+
+/// Maior mensagem do grupo de chaves aceita.
+const MAX_MLS: usize = 256 * 1024;
+
+/// F49.18: repassa uma mensagem do grupo de chaves a um destinatário (ou a todos
+/// os outros na chamada). O servidor não abre `dados`.
+fn repassar_mls(
+    api: &SalasApi,
+    sala: &str,
+    de: &str,
+    para: Option<String>,
+    dados: String,
+) -> Result<(), String> {
+    if !api.cifrada(sala) {
+        return Err("esta sala não é cifrada".into());
+    }
+    let base64 = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=');
+    if dados.is_empty() || dados.len() > MAX_MLS || !dados.bytes().all(base64) {
+        return Err("mensagem do grupo inválida".into());
+    }
+    let destinos: Vec<String> = {
+        let salas = api.salas();
+        if !salas.aprovado(sala, de) {
+            return Err("só quem está na chamada".into());
+        }
+        match para {
+            Some(p) if salas.aprovado(sala, &p) => vec![p],
+            Some(_) => return Err("destinatário não está na chamada".into()),
+            None => salas
+                .participantes(sala)
+                .into_iter()
+                .filter(|p| p.id != de)
+                .map(|p| p.id)
+                .collect(),
+        }
+    };
+    let msg = texto(&json!({ "tipo": "mls", "de": de, "dados": dados }));
+    let conexoes = travar(&api.conexoes);
+    for d in destinos {
+        if let Some(tx) = conexoes.get(&(sala.to_string(), d)) {
+            let _ = tx.send(msg.clone());
+        }
+    }
+    Ok(())
+}
+
+/// F49.18: o que o servidor não faz numa sala cifrada (ele não vê nem ouve a mídia).
+const SALA_CIFRADA: &str = "sala cifrada: o servidor não vê nem ouve a reunião, então não grava, não transcreve, não faz ata e o agente não participa";
 
 #[derive(Deserialize, Default)]
 struct PedidoConvite {
@@ -908,7 +994,9 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
         if let Ok(crate::sala_tela::PedidoTela::TelaParte { n, total, dados }) =
             serde_json::from_str(&t)
         {
-            let pronta = if api.salas().aprovado(&sala, &id) {
+            let pronta = if api.cifrada(&sala) {
+                Err(SALA_CIFRADA.into())
+            } else if api.salas().aprovado(&sala, &id) {
                 montagem.por(n, total, dados)
             } else {
                 Err("só quem está na chamada mostra a tela".into())
@@ -943,8 +1031,18 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
             }
             continue;
         }
+        if let Ok(PedidoMls::Mls { para, dados }) = serde_json::from_str(&t) {
+            if let Err(e) = repassar_mls(&api, &sala, &id, para, dados) {
+                let _ = tx.send(erro(e));
+            }
+            continue;
+        }
         if serde_json::from_str::<PedidoAta>(&t).is_ok() {
-            api.gerar_ata(&sala, &id, &tx);
+            if api.cifrada(&sala) {
+                let _ = tx.send(erro(SALA_CIFRADA));
+            } else {
+                api.gerar_ata(&sala, &id, &tx);
+            }
             continue;
         }
         if let Ok(sinal) = serde_json::from_str::<SinalSfu>(&t) {
@@ -955,6 +1053,15 @@ async fn conexao(api: SalasApi, sala: String, origem: String, socket: WebSocket)
             let _ = tx.send(erro("mensagem inválida: esperado um pedido em JSON"));
             continue;
         };
+        if api.cifrada(&sala)
+            && matches!(
+                pedido,
+                Pedido::PedirGravacao | Pedido::Escuta { ligada: true }
+            )
+        {
+            let _ = tx.send(erro(SALA_CIFRADA));
+            continue;
+        }
         let aprovar = matches!(pedido, Pedido::Aprovar { .. });
         let decidido = api.salas().decidir(&sala, &id, pedido);
         match decidido {
