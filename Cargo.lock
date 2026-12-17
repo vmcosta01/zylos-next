@@ -18400,6 +18400,7 @@ dependencies = [
  "web-sys",
  "yrs",
  "zylos-contrato",
+ "zylos-sala-cripto",
 ]
 
 [[package]]
