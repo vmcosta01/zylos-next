@@ -1,0 +1,45 @@
+# F68: lista de tarefas pequenas (itens 68.1 a 68.3)
+
+Fonte: relatório de pesquisa de 2026-12-17 (motor local próprio) e seção F68 do `docs/PLANO-100.md` (PR #421).
+Regras: o motor usa GPU, CPU e RAM juntas sem derrubar o PC (decisão do Victor, 2026-12-17 13:20Z, que substitui a regra antiga de GPU desligada): a medição começa só na CPU e depois liga a GPU aos poucos, vigiando a memória de vídeo; cada tarefa é escrita pelo GPTAstra (GhostCLI) e revisada por outro modelo antes da próxima; tudo em Rust.
+
+## 68.1 Bancada de medição (`crates/zylos-bancada`)
+
+| # | Tarefa | Arquivo |
+|---|---|---|
+| 1 | Estatística: mediana, percentil, bootstrap da mediana, McNemar exato, alerta de piora > 2% | `src/estatistica.rs` |
+| 2 | Corpus: formato JSONL e verificadores (contém, não contém, regex, número, JSON, escolha), ignorando `<think>` | `src/corpus.rs` |
+| 3 | Planejador cabe/não cabe (pesos + KV + folga contra RAM livre; teto de palavras/s pela banda da RAM e parâmetros ATIVOS) | `src/planejador.rs` |
+| 4 | Leitura pura do stream SSE: tempo até a primeira palavra, `timings` do llama.cpp, raciocínio separado | `src/leitura.rs` |
+| 5 | Corpus dourado: 36 tarefas inventadas e anônimas em 6 categorias | `corpus/dourado-pt.jsonl` |
+| 6 | Medição com rede: `cache_prompt: false`, enchimento de contexto de agente, erros sem pânico | `src/medicao.rs` |
+| 7 | Relatório: resumo por enchimento e categoria, comparação A/B com McNemar e bootstrap | `src/relatorio.rs` |
+| 8 | Comando `zylos-bancada` (`planejar`, `medir`, `comparar`, `vigiar-cpu`) | `src/bin/zylos-bancada.rs` |
+
+## 68.2 Qwen 35B-A3B só na CPU (PC)
+
+1. Inventário do PC (i5-13420H 8 núcleos, 23,7 GB de RAM a 5200 MT/s, RTX 3050 6 GB) e builds CPU e CUDA do llama.cpp.
+2. Baixar Qwen3.6-35B-A3B UD-Q2_K_XL (~12,3 GB, unsloth, Apache-2.0). O UD-Q4_K_M (22 GB) não cabe com folga em 23,7 GB de RAM.
+   O Qwen4-35B-A3B tem 56,8 B de parâmetros no total (o nome engana) e não cabe bem: fica fora.
+3. `llama-server` primeiro só na CPU (`-ngl 0`), depois com atenção e parte comum na GPU e experts na RAM (`--n-cpu-moe`), subindo devagar; medir com o corpus, enchimento 0 / 2k / 8k / 16k palavras, 3 rodadas + 1 de aquecimento descartada.
+4. Sessão longa (30-60 min) vigiando a frequência da CPU para ver se ela esquenta e reduz.
+5. Registrar a ficha `llamacpp` local no zylos e anotar os números em `docs/motor-local/medicoes-68-2.md`.
+
+## 68.3 Compressão para ~2,5 bits
+
+Decidida com os números da 68.2. Caminho previsto: começar pelas quantizações prontas (UD-Q2_K_XL, IQ2_M) como linha de base,
+depois a nossa mistura no estilo RTAQ/ProQuant (camadas e partes sensíveis em mais bits), com calibração só em textos públicos,
+portão de qualidade = o corpus dourado + McNemar contra o Q4, e arquivos versionados com SHA-256 e volta atrás.
+
+## 68.10 Proteção da placa (agora P1, anda junto com a 68.2)
+
+Vigiar temperatura, energia e memória de vídeo; limite de carga; devolver a placa sob comando; cair para a CPU sem perder a resposta; teste de horas.
+A medição da 68.2 com a GPU só roda com essa proteção ligada.
+
+## Decisões do Victor (2026-12-17)
+
+- 13:48Z: o modelo alvo é o **Qwen4-35B-A3B a 4 bits**, que nós vamos quantizar e melhorar. Antes, analisar todas as variações dele (299 com mais de 5 mil downloads) e os repositórios lookatmyquant e qwen4-phone.
+- 14:00Z: o objetivo é fazer uma versão melhor que todas as pesquisadas. "Melhor" só vale se ganhar na mesma bancada (68.1), contra as 5 melhores.
+- 14:01Z: o "decompilador" são as duas coisas:
+  1. **Rascunho rápido** (68.8): um modelo pequeno adivinha as próximas palavras e o grande só confere (ex.: DFlash2 e MTP, que já vêm com várias variações).
+  2. **Abrir e reescrever o modelo** (junto do 68.4): uma ferramenta em Rust que lê GGUF e safetensors, mapeia cada tensor e expert (tamanho, tipo, importância medida) e regrava tudo no nosso formato de "armário de experts", ou de volta em GGUF.
