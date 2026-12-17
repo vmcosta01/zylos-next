@@ -47,3 +47,4 @@ A medição da 68.2 com a GPU só roda com essa proteção ligada.
 ## Notas para itens futuros
 
 - **68.11 (dados dos professores):** incluir um passo no estilo "IA constitucional" (arXiv 2212.08073). Os professores da GhostCLI criticam e corrigem as respostas do nosso modelo seguindo uma lista escrita de regras do zylos, e o par (resposta original, resposta corrigida) vira dado de preferência para o DPO do 68.12 (arXiv 2305.18290). Não muda prazo nem escopo.
+- **Revisão da bancada (68.1):** corpus, medicao, planejador e o binário foram revisados por outro modelo (Opus e Fable via GhostCLI) e os achados reais corrigidos. estatistica, leitura e relatorio ainda esperam revisão: Opus e Fable estouraram o tempo e o GLM-5.3 devolveu "sessão expirou" em 17/12. Refazer antes de marcar o PR como pronto.
