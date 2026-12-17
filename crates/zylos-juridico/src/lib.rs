@@ -45,6 +45,7 @@ pub mod extrair;
 pub mod importar;
 pub mod normas;
 pub mod prosa;
+pub mod protocolo;
 pub mod prova;
 pub mod verificar;
 pub mod voz;
