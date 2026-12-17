@@ -76,6 +76,21 @@ impl Redator for RedatorDoBot {
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())?;
+        let mut saida = format!("{sistema}\n{pedido}").into_bytes();
+        if let Some(b) = jpeg_base64 {
+            saida.extend_from_slice(b.as_bytes());
+        }
+        zylos_egress::recibo::registrar(
+            &zylos_egress::recibo::Destino::de_url(
+                zylos_egress::recibo::TipoDestino::ProvedorIa,
+                &pronto.provedor.endereco,
+            ),
+            &saida,
+            zylos_egress::recibo::Consentimento::Configuracao {
+                chave: format!("bot:{}", self.bot),
+            },
+        )
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
         let cerebro = zylos_agente::CerebroProvedor::novo(self.cliente.clone(), &pronto);
         let mut partes = vec![Parte::texto(pedido.to_string())];
         if let Some(b) = jpeg_base64 {

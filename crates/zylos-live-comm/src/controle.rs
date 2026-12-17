@@ -217,8 +217,7 @@ impl Controle {
 /// Ponto normalizado (0..=1 na imagem da tela) para pixels de uma tela `largura`×`altura`.
 /// Fora do intervalo ou não finito: `None`.
 pub fn ponto_na_tela(x: f64, y: f64, largura: u32, altura: u32) -> Option<(i32, i32)> {
-    if !(x.is_finite() && y.is_finite()) || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y)
-    {
+    if !(x.is_finite() && y.is_finite()) || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
         return None;
     }
     if largura == 0 || altura == 0 {
@@ -260,7 +259,10 @@ mod tests {
         let mut c = Controle::default();
         c.pedir("b", t0).unwrap();
         let (_, ate) = c.responder(true, 0, t0).unwrap().unwrap();
-        assert_eq!(ate, t0 + Duration::from_secs(u64::from(MINUTOS_PADRAO) * 60));
+        assert_eq!(
+            ate,
+            t0 + Duration::from_secs(u64::from(MINUTOS_PADRAO) * 60)
+        );
         c.devolver("b", false, t0).unwrap();
         c.pedir("b", t0).unwrap();
         let (_, ate) = c.responder(true, 999, t0).unwrap().unwrap();

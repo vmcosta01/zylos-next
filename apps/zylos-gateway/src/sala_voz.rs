@@ -107,6 +107,18 @@ impl Falador for FaladorHttp {
             "input": texto,
             "response_format": "mp3",
         });
+        let saida = serde_json::to_vec(&corpo).map_err(|e| e.to_string())?;
+        zylos_egress::recibo::registrar(
+            &zylos_egress::recibo::Destino::de_url(
+                zylos_egress::recibo::TipoDestino::ProvedorIa,
+                &self.cfg.url,
+            ),
+            &saida,
+            zylos_egress::recibo::Consentimento::Configuracao {
+                chave: "ZYLOS_FALA_URL".into(),
+            },
+        )
+        .map_err(|b| format!("saída bloqueada antes do envio: {b:?}"))?;
         let mut req = self
             .cliente
             .post(format!("{}/audio/speech", self.cfg.url))
