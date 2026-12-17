@@ -43,3 +43,7 @@ A medição da 68.2 com a GPU só roda com essa proteção ligada.
 - 14:01Z: o "decompilador" são as duas coisas:
   1. **Rascunho rápido** (68.8): um modelo pequeno adivinha as próximas palavras e o grande só confere (ex.: DFlash2 e MTP, que já vêm com várias variações).
   2. **Abrir e reescrever o modelo** (junto do 68.4): uma ferramenta em Rust que lê GGUF e safetensors, mapeia cada tensor e expert (tamanho, tipo, importância medida) e regrava tudo no nosso formato de "armário de experts", ou de volta em GGUF.
+
+## Notas para itens futuros
+
+- **68.11 (dados dos professores):** incluir um passo no estilo "IA constitucional" (arXiv 2212.08073). Os professores da GhostCLI criticam e corrigem as respostas do nosso modelo seguindo uma lista escrita de regras do zylos, e o par (resposta original, resposta corrigida) vira dado de preferência para o DPO do 68.12 (arXiv 2305.18290). Não muda prazo nem escopo.
