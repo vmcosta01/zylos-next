@@ -88,6 +88,15 @@ pub enum Aviso {
     },
     /// O dono não aprovou.
     Recusado,
+    /// F49.18: a sala é cifrada ponta a ponta (chega antes do `aprovado`).
+    Cifrada,
+    /// F49.18: mensagem do grupo de chaves, que o servidor só repassa.
+    Mls {
+        /// Quem mandou.
+        de: String,
+        /// Bytes em base64.
+        dados: String,
+    },
     /// (Só para donos) alguém espera aprovação.
     NaEspera {
         /// Id de quem espera.
@@ -651,16 +660,132 @@ mod navegador {
         static SFU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         /// Configuração WebRTC (JSON) com o STUN/TURN que o servidor mandou.
         static ICE: RefCell<Option<String>> = const { RefCell::new(None) };
+        /// F49.18: sala cifrada ponta a ponta.
+        static CIFRADA: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        /// F49.18: grupo de chaves e cifra dos quadros.
+        static CIFRA: RefCell<Option<crate::components::sala_cifra::Cifra>> = const { RefCell::new(None) };
+    }
+
+    /// F49.18: manda as mensagens do grupo de chaves pelo servidor.
+    fn mandar_mls(envios: Vec<crate::components::sala_cifra::Envio>) {
+        for (para, dados) in envios {
+            enviar(json!({ "tipo": "mls", "para": para, "dados": dados }));
+        }
+    }
+
+    fn atualizar_codigo(tela: Tela) {
+        let codigo = CIFRA.with(|c| c.borrow().as_ref().and_then(|c| c.codigo()));
+        tela.codigo.set(codigo);
+    }
+
+    /// F49.18: ao entrar numa sala cifrada, o dono cria o grupo e os outros pedem para
+    /// entrar nele (o id do grupo é o id do dono).
+    fn cifra_ao_entrar(tela: Tela, eu: &str, sou_dono: bool, id_dono: &str) {
+        if !CIFRADA.with(|c| c.get()) {
+            return;
+        }
+        let Some(mut cifra) = crate::components::sala_cifra::Cifra::nova(eu) else {
+            return;
+        };
+        let envios = cifra.aprovado(id_dono, sou_dono, id_dono);
+        CIFRA.with(|c| *c.borrow_mut() = Some(cifra));
+        mandar_mls(envios);
+        atualizar_codigo(tela);
+    }
+
+    fn cifra_mensagem(tela: Tela, de: &str, dados: &str) {
+        let envios = CIFRA.with(|c| c.borrow_mut().as_mut().map(|c| c.mensagem(de, dados)));
+        mandar_mls(envios.unwrap_or_default());
+        atualizar_codigo(tela);
+    }
+
+    fn cifra_saiu(tela: Tela, id: &str) {
+        let envios = CIFRA.with(|c| c.borrow_mut().as_mut().map(|c| c.saiu(id)));
+        mandar_mls(envios.unwrap_or_default());
+        atualizar_codigo(tela);
+    }
+
+    /// F49.18: põe a cifra (ou decifra) no caminho dos quadros de um `RTCRtpSender` ou
+    /// `RTCRtpReceiver` (Chromium, com `encodedInsertableStreams`). Sem chave, o quadro
+    /// é descartado: nada sai nem entra em claro.
+    fn transformar(alvo: &JsValue, enviar: bool, video: bool) {
+        let campo = |o: &JsValue, nome: &str| js_sys::Reflect::get(o, &JsValue::from_str(nome));
+        let Ok(criar) =
+            campo(alvo, "createEncodedStreams").and_then(|f| f.dyn_into::<js_sys::Function>())
+        else {
+            return;
+        };
+        let Ok(fluxos) = criar.call0(alvo) else {
+            return;
+        };
+        let (Ok(leitura), Ok(escrita)) = (campo(&fluxos, "readable"), campo(&fluxos, "writable"))
+        else {
+            return;
+        };
+        let passo = Closure::<dyn FnMut(JsValue, JsValue)>::new(
+            move |quadro: JsValue, controle: JsValue| {
+                let Ok(dados) = campo(&quadro, "data") else {
+                    return;
+                };
+                let bytes = js_sys::Uint8Array::new(&dados).to_vec();
+                let chave = campo(&quadro, "type").ok().and_then(|t| t.as_string())
+                    == Some("key".to_string());
+                let saida = CIFRA.with(|c| {
+                    let mut c = c.borrow_mut();
+                    let cifra = c.as_mut()?;
+                    if enviar {
+                        cifra.cifrar(video, chave, &bytes)
+                    } else {
+                        cifra.decifrar(video, chave, &bytes)
+                    }
+                });
+                let Some(v) = saida else { return };
+                let novo = js_sys::Uint8Array::from(&v[..]).buffer();
+                let _ = js_sys::Reflect::set(&quadro, &JsValue::from_str("data"), &novo);
+                if let Ok(f) =
+                    campo(&controle, "enqueue").and_then(|f| f.dyn_into::<js_sys::Function>())
+                {
+                    let _ = f.call1(&controle, &quadro);
+                }
+            },
+        );
+        let transformador = js_sys::Object::new();
+        let _ = js_sys::Reflect::set(
+            &transformador,
+            &JsValue::from_str("transform"),
+            passo.as_ref(),
+        );
+        passo.forget();
+        let Ok(meio) = web_sys::TransformStream::new_with_transformer(&transformador) else {
+            return;
+        };
+        let atravessar = campo(&leitura, "pipeThrough")
+            .and_then(|f| f.dyn_into::<js_sys::Function>())
+            .and_then(|f| f.call1(&leitura, &meio));
+        if let Ok(saida) = atravessar {
+            if let Ok(f) = campo(&saida, "pipeTo").and_then(|f| f.dyn_into::<js_sys::Function>()) {
+                let _ = f.call1(&saida, &escrita);
+            }
+        }
     }
 
     /// `RtcConfiguration` com os servidores ICE recebidos (vazia se o servidor não tem TURN).
     fn configuracao() -> RtcConfiguration {
-        ICE.with(|i| {
+        let cfg: RtcConfiguration = ICE.with(|i| {
             i.borrow()
                 .as_deref()
                 .and_then(|json| js_sys::JSON::parse(json).ok())
                 .map_or_else(RtcConfiguration::new, |v| v.unchecked_into())
-        })
+        });
+        // F49.18: na sala cifrada, cada quadro passa pela cifra antes de sair.
+        if CIFRADA.with(|c| c.get()) {
+            let _ = js_sys::Reflect::set(
+                &cfg,
+                &JsValue::from_str("encodedInsertableStreams"),
+                &JsValue::TRUE,
+            );
+        }
+        cfg
     }
 
     /// Põe no `<video>` de cada participante o vídeo que já chegou dele.
@@ -711,6 +836,10 @@ mod navegador {
         pedido_controle: RwSignal<Option<(String, String)>>,
         /// F49.15: quem está com o controle (id, nome, segundos).
         controle: RwSignal<Option<(String, String, u64)>>,
+        /// F49.18: a sala é cifrada ponta a ponta.
+        cifrada: RwSignal<bool>,
+        /// F49.18: código de segurança do grupo (todos comparam em voz alta).
+        codigo: RwSignal<Option<String>>,
     }
 
     fn enviar(valor: serde_json::Value) {
@@ -842,7 +971,10 @@ mod navegador {
             if let Some(local) = l.borrow().as_ref() {
                 for faixa in local.get_tracks().iter() {
                     if let Ok(faixa) = faixa.dyn_into::<web_sys::MediaStreamTrack>() {
-                        pc.add_track_0(&faixa, local);
+                        let envio = pc.add_track_0(&faixa, local);
+                        if CIFRADA.with(|c| c.get()) {
+                            transformar(&envio, true, faixa.kind() == "video");
+                        }
                     }
                 }
             }
@@ -866,6 +998,9 @@ mod navegador {
         no_candidato.forget();
         let de = id.to_string();
         let na_faixa = Closure::<dyn FnMut(RtcTrackEvent)>::new(move |e: RtcTrackEvent| {
+            if CIFRADA.with(|c| c.get()) {
+                transformar(&e.receiver(), false, e.track().kind() == "video");
+            }
             let Ok(fluxo) = e.streams().get(0).dyn_into::<MediaStream>() else {
                 return;
             };
@@ -983,6 +1118,11 @@ mod navegador {
                 }
             }),
             Aviso::Recusado => tela.fase.set(Fase::Recusado),
+            Aviso::Cifrada => {
+                CIFRADA.with(|c| c.set(true));
+                tela.cifrada.set(true);
+            }
+            Aviso::Mls { de, dados } => cifra_mensagem(tela, &de, &dados),
             Aviso::Erro { mensagem } if tela.fase.get_untracked() == Fase::NaChamada => {
                 tela.alerta.set(Some(mensagem));
             }
@@ -1082,6 +1222,9 @@ mod navegador {
                         .find(|p| p.papel == "dono")
                         .map(|p| p.id.clone())
                 });
+                if let Some(dono) = tela.dono_id.get_untracked() {
+                    cifra_ao_entrar(tela, &voce, papel == "dono", &dono);
+                }
                 tela.eu.set(voce);
                 tela.pessoas.set(
                     participantes
@@ -1113,6 +1256,7 @@ mod navegador {
                 REMOTOS.with(|r| r.borrow_mut().remove(&id));
                 ligar_videos();
                 tela.pessoas.update(|v| v.retain(|(p, _)| *p != id));
+                cifra_saiu(tela, &id);
             }
             Aviso::Oferta { de, sdp } => responder(de, sdp),
             Aviso::Resposta { de, sdp } => spawn_local(async move {
@@ -1195,6 +1339,8 @@ mod navegador {
             controle_disponivel: RwSignal::new(false),
             pedido_controle: RwSignal::new(None),
             controle: RwSignal::new(None),
+            cifrada: RwSignal::new(false),
+            codigo: RwSignal::new(None),
             sou_dono: RwSignal::new(false),
             gravacao: RwSignal::new(Gravacao::Nenhuma),
             pedido_gravacao: RwSignal::new(None),
@@ -1275,6 +1421,13 @@ mod navegador {
                 <Show when=move || celular>
                     <p class="sala-aviso-celular">{super::AVISO_CELULAR}</p>
                 </Show>
+                <Show when=move || tela.cifrada.get()>
+                    <p class="sala-cifrada">
+                        "Sala cifrada ponta a ponta: o servidor não vê nem ouve a reunião. Código de segurança: "
+                        <strong class="sala-codigo">{move || tela.codigo.get().unwrap_or_else(|| "preparando…".into())}</strong>
+                        " (confiram em voz alta: tem que ser igual para todos)."
+                    </p>
+                </Show>
                 <Show when=move || tela.fase.get() == Fase::Inicio>
                     <label>"Seu nome " <input prop:value=nome on:input=move |e| nome.set(event_target_value(&e))/></label>
                     <button on:click=entrar.clone()>"Entrar"</button>
@@ -1288,7 +1441,7 @@ mod navegador {
                 }}</p>
                 <Show when=move || tela.fase.get() == Fase::NaChamada>
                     <p class="sala-gravacao" role="status">{move || tela.gravacao.get().texto()}</p>
-                    <Show when=move || tela.sou_dono.get()>
+                    <Show when=move || tela.sou_dono.get() && !tela.cifrada.get()>
                         <button on:click=gravacao>{move || if tela.gravacao.get().em_andamento() { "Parar gravação" } else { "Pedir para gravar" }}</button>
                     </Show>
                     {move || tela.pedido_gravacao.get().map(|por| view! {
@@ -1334,7 +1487,7 @@ mod navegador {
                             </p>
                         }
                     })}
-                    <Show when=move || tela.sou_dono.get()>
+                    <Show when=move || tela.sou_dono.get() && !tela.cifrada.get()>
                         <button on:click=move |_| {
                             tela.alerta.set(None);
                             enviar(json!({ "tipo": "escuta", "ligada": !tela.escuta.get_untracked() }));
