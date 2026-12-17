@@ -282,9 +282,7 @@ mod testes {
         let idx = Indice::em_memoria_de(dir.path())?;
         assert_eq!(idx.quantos()?, 3);
         let achados = idx.buscar("dano moral", &Filtro::default(), 20)?;
-        assert!(achados
-            .iter()
-            .any(|a| a.norma == "cc" && a.artigo == "186"));
+        assert!(achados.iter().any(|a| a.norma == "cc" && a.artigo == "186"));
         Ok(())
     }
 

@@ -189,10 +189,11 @@ pub fn sem_apoio(peca: &str, apoios: &[String]) -> Vec<Numero> {
         .collect();
 
     let texto = match isencoes() {
-        Some(r) => r.replace_all(peca, |c: &regex::Captures| {
-            " ".repeat(c.get(0).map_or(0, |m| m.as_str().len()))
-        })
-        .into_owned(),
+        Some(r) => r
+            .replace_all(peca, |c: &regex::Captures| {
+                " ".repeat(c.get(0).map_or(0, |m| m.as_str().len()))
+            })
+            .into_owned(),
         None => peca.to_string(),
     };
 

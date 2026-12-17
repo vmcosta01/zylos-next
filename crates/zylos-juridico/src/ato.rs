@@ -491,8 +491,14 @@ mod tests {
         // F66.10: sem juiz e adversário o contraditório segura o ato.
         assert!(!manifesto(&a, DOC, &acervo()).contraditorio_fechado);
         use crate::contraditorio::Papel;
-        assert!(a.contraditorio.registrar(Papel::Juiz, "modelo-a", &[]).is_ok());
-        assert!(a.contraditorio.registrar(Papel::Adversario, "modelo-b", &[]).is_ok());
+        assert!(a
+            .contraditorio
+            .registrar(Papel::Juiz, "modelo-a", &[])
+            .is_ok());
+        assert!(a
+            .contraditorio
+            .registrar(Papel::Adversario, "modelo-b", &[])
+            .is_ok());
         let m = manifesto(&a, DOC, &acervo());
         assert!(m.pronto, "{:?}", m.falta);
         Ok(())

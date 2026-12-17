@@ -290,6 +290,8 @@ pub enum Veredito {
     Inexistente { motivo: String },
     /// Não dá para afirmar nem negar: conferir na fonte.
     ForaDoCorpus { motivo: String },
+    /// A redação citada é posterior à data dos fatos: conferir a que valia na época.
+    ForaDaVigencia { motivo: String },
 }
 
 /// Uma citação e o seu veredito.
@@ -312,6 +314,8 @@ pub struct Relatorio {
     pub confirmadas: usize,
     pub inexistentes: usize,
     pub fora: usize,
+    /// Citações com ⏳ (redação posterior aos fatos).
+    pub fora_da_vigencia: usize,
     /// Menções com cara de citação que o extrator não leu: não foram conferidas.
     pub nao_classificadas: Vec<String>,
     pub acervo_degradado: bool,
@@ -381,6 +385,7 @@ fn veredito_do_artigo(
     c: &Citacao,
     acervo: &Acervo,
     abaixo: &[(String, usize, usize)],
+    ano_fatos: Option<i32>,
 ) -> (Option<String>, Veredito) {
     let bruto = c.norma.as_deref().unwrap_or_default();
     let Some(id) = resolver_alias(bruto) else {
@@ -394,6 +399,9 @@ fn veredito_do_artigo(
     };
     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
     if let Some(t) = variantes_milhar(&chave).iter().find_map(|v| mapa.get(v)) {
+        if let Some(motivo) = ano_fatos.and_then(|a| crate::vigencia::fora_da_vigencia(t, a)) {
+            return (Some(id), Veredito::ForaDaVigencia { motivo });
+        }
         return (
             Some(id),
             Veredito::Confirmada {
@@ -463,6 +471,11 @@ fn veredito_do_artigo(
 
 /// Confere todas as citações do texto contra o acervo.
 pub fn verificar(texto: &str, acervo: &Acervo) -> Relatorio {
+    verificar_na_data(texto, acervo, None)
+}
+
+/// Como [`verificar`], e com o ano dos fatos marca ⏳ a redação posterior a ele.
+pub fn verificar_na_data(texto: &str, acervo: &Acervo, ano_fatos: Option<i32>) -> Relatorio {
     let abaixo = acervo.abaixo_da_base();
     let citacoes = extrair_citacoes(texto);
     let nao_classificadas = mencoes_nao_classificadas(texto, &citacoes);
@@ -482,7 +495,7 @@ pub fn verificar(texto: &str, acervo: &Acervo) -> Relatorio {
                     (None, referencia, veredito)
                 }
                 Tipo::Artigo => {
-                    let (norma_id, veredito) = veredito_do_artigo(&c, acervo, &abaixo);
+                    let (norma_id, veredito) = veredito_do_artigo(&c, acervo, &abaixo, ano_fatos);
                     let chave = normalizar_artigo(c.artigo.as_deref().unwrap_or_default());
                     let referencia = norma_id.as_deref().and_then(|id| {
                         variantes_milhar(&chave)
@@ -505,6 +518,7 @@ pub fn verificar(texto: &str, acervo: &Acervo) -> Relatorio {
         confirmadas: conta(|v| matches!(v, Veredito::Confirmada { .. })),
         inexistentes: conta(|v| matches!(v, Veredito::Inexistente { .. })),
         fora: conta(|v| matches!(v, Veredito::ForaDoCorpus { .. })),
+        fora_da_vigencia: conta(|v| matches!(v, Veredito::ForaDaVigencia { .. })),
         itens,
         nao_classificadas,
         acervo_degradado: acervo.degradado(),
@@ -524,6 +538,7 @@ pub fn relatorio_texto(r: &Relatorio) -> String {
             Veredito::Confirmada { trecho } => ("✅", trecho),
             Veredito::Inexistente { motivo } => ("🔴", motivo),
             Veredito::ForaDoCorpus { motivo } => ("⚠️", motivo),
+            Veredito::ForaDaVigencia { motivo } => ("⏳", motivo),
         };
         out.push_str(&format!("{marca} {}\n   └─ {detalhe}\n", i.citacao.texto));
     }
@@ -553,13 +568,14 @@ pub fn relatorio_texto(r: &Relatorio) -> String {
         ));
     }
     out.push_str(&format!(
-        "\n{} citações: {} ✅ · {} 🔴 · {} ⚠️\n",
+        "\n{} citações: {} ✅ · {} 🔴 · {} ⚠️ · {} ⏳\n",
         r.itens.len(),
         r.confirmadas,
         r.inexistentes,
-        r.fora
+        r.fora,
+        r.fora_da_vigencia
     ));
-    if r.confirmadas + r.inexistentes + r.fora != r.itens.len() {
+    if r.confirmadas + r.inexistentes + r.fora + r.fora_da_vigencia != r.itens.len() {
         out.push_str("   🔴 A SOMA NÃO FECHA: não confie neste resumo.\n");
     }
     if !r.nao_classificadas.is_empty() {
@@ -603,6 +619,7 @@ mod tests {
             Veredito::Confirmada { .. } => "confirmada",
             Veredito::Inexistente { .. } => "inexistente",
             Veredito::ForaDoCorpus { .. } => "fora",
+            Veredito::ForaDaVigencia { .. } => "vigencia",
         }
     }
 
@@ -717,6 +734,28 @@ mod tests {
         let r = verificar("art. 999 do CDC", &pequeno);
         assert!(!r.tem_inexistente());
         assert!(r.acervo_degradado);
+    }
+
+    #[test]
+    fn redacao_posterior_aos_fatos_vira_ampulheta() {
+        let a = Acervo::de_memoria(vec![(
+            "cdc",
+            vec![(
+                "6",
+                "São direitos... (Redação dada pela Lei nº 14.181, de 2021)",
+            )],
+        )]);
+        let r = verificar_na_data("art. 6º do CDC", &a, Some(2019));
+        assert!(matches!(
+            r.itens[0].veredito,
+            Veredito::ForaDaVigencia { .. }
+        ));
+        assert_eq!(r.fora_da_vigencia, 1);
+        assert!(relatorio_texto(&r).contains("⏳"));
+        let r = verificar_na_data("art. 6º do CDC", &a, Some(2022));
+        assert!(matches!(r.itens[0].veredito, Veredito::Confirmada { .. }));
+        let r = verificar("art. 6º do CDC", &a);
+        assert!(matches!(r.itens[0].veredito, Veredito::Confirmada { .. }));
     }
 
     #[test]
