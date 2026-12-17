@@ -42,7 +42,7 @@ async function trabalhador(n) {
       const t0 = Date.now();
       const r = await c.chamar('tools/call', { name: 'perguntar', arguments: { prompt, modelo, max_tokens: ped.max_tokens || 3000 } });
       const txt = r?.result?.content?.[0]?.text || r?.error?.message || '';
-      const ruim = r?.result?.isError || r?.error || txt.trim().length < 80;
+      const ruim = r?.result?.isError || r?.error || txt.trim().length < 80 || txt.includes('resposta CORTADA');
       console.log(`[${n}] ${f} ${modelo} ${((Date.now() - t0) / 1000).toFixed(0)}s ${ruim ? 'FALHOU ' + txt.slice(0, 120).replace(/\n/g, ' ') : 'ok'}`);
       if (!ruim) { writeFileSync(join(respostas, f.replace(/\.json$/, '.md')), `<!-- modelo: ${modelo} -->\n${txt}\n`); feito = true; break; }
     }
