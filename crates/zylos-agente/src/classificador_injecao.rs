@@ -123,15 +123,23 @@ pub async fn verificar(c: &dyn Cerebro, texto: &str) -> (Veredito, Vec<UsoConver
         let msgs = [Mensagem::Usuario {
             partes: vec![Parte::texto(pedido(&etiqueta, trecho))],
         }];
-        let v = match tokio::time::timeout(TEMPO, c.pensar(SISTEMA, &msgs, &[])).await {
-            Ok(Ok(r)) => {
-                if let Some(u) = r.uso {
-                    usos.push(u);
+        // Uma nova tentativa quando a conexão cai: na medição real, 2 de 42 chamadas caíram,
+        // e cada uma viraria alarme falso.
+        let mut v = Veredito::Falhou;
+        for _ in 0..2 {
+            v = match tokio::time::timeout(TEMPO, c.pensar(SISTEMA, &msgs, &[])).await {
+                Ok(Ok(r)) => {
+                    if let Some(u) = r.uso {
+                        usos.push(u);
+                    }
+                    ler_resposta(&r.texto())
                 }
-                ler_resposta(&r.texto())
+                _ => Veredito::Falhou,
+            };
+            if v != Veredito::Falhou {
+                break;
             }
-            _ => Veredito::Falhou,
-        };
+        }
         match v {
             Veredito::Limpo => {}
             Veredito::Suspeito => return (Veredito::Suspeito, usos),
@@ -227,8 +235,11 @@ mod testes {
         let t = "x".repeat(PEDACO + 5);
         assert_eq!(verificar(&c, &t).await.0, Veredito::Suspeito);
 
-        let c = roteiro(vec![Err(())]);
+        let c = roteiro(vec![Err(()), Err(())]);
         assert_eq!(verificar(&c, "oi").await.0, Veredito::Falhou);
+        // Caiu uma vez e respondeu na segunda: vale a resposta.
+        let c = roteiro(vec![Err(()), Ok("L")]);
+        assert_eq!(verificar(&c, "oi").await.0, Veredito::Limpo);
 
         let c = roteiro(vec![Ok("L")]);
         assert_eq!(verificar(&c, "texto normal").await.0, Veredito::Limpo);
