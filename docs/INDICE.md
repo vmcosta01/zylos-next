@@ -1120,5 +1120,5 @@ Arquivos que ainda não têm seção própria.
 - [Pós-incidentes](pos-incidentes/README.md) · `docs/pos-incidentes/README.md`
 - [Rodada do red-team — 2026-12-13 (F58.15)](redteam/rodada-2026-12-13.md) · `docs/redteam/rodada-2026-12-13.md`
 - [PR #321: F59.3 (telas comparadas com a foto aprovada) e F59.2 (orçamento de desempenho)](trackrecord.d/321.md) · `docs/trackrecord.d/321.md`
+- [423.md](trackrecord.d/423.md) · `docs/trackrecord.d/423.md`
 - [Registros de trilha por PR](trackrecord.d/README.md) · `docs/trackrecord.d/README.md`
-- [claude-f62-medidas.md](trackrecord.d/claude-f62-medidas.md) · `docs/trackrecord.d/claude-f62-medidas.md`
