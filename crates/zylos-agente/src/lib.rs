@@ -36,6 +36,7 @@ pub mod condicao;
 pub mod conselheiro;
 pub mod contaminacoes;
 pub mod contexto;
+pub mod contrato;
 pub mod coordenacao;
 pub mod cuidadoso;
 pub mod decisao_forma;
@@ -1138,6 +1139,7 @@ impl Agente {
             ganchos: self.ganchos.clone(),
             base: self.entrada_gancho(e, zylos_ganchos::Evento::AntesFerramenta),
             pasta: self.pasta_da(e),
+            nao_carregar: e.limites.nao_carregar.clone(),
         })
     }
 
@@ -5611,6 +5613,8 @@ fn subagentes_orcamento(e: &Execucao, n: usize, segundos: f64) -> LimitesPedidos
             .max_custo_usd
             .map(|m| ((m - gasto) / n as f64).max(0.0)),
         sem_juiz_objetivo: e.limites.sem_juiz_objetivo,
+        // F45.2: o subagente também não lê o que a etapa exclui.
+        nao_carregar: e.limites.nao_carregar.clone(),
     }
 }
 

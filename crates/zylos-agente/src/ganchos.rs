@@ -286,6 +286,8 @@ pub struct GovernancaComGanchos {
     pub ganchos: Option<Arc<GanchosAgente>>,
     pub base: Entrada,
     pub pasta: Option<PathBuf>,
+    /// F45.2: padrões absolutos do que esta etapa não carrega.
+    pub nao_carregar: Vec<String>,
 }
 
 #[async_trait]
@@ -308,6 +310,22 @@ impl Governanca for GovernancaComGanchos {
             return Decisao {
                 veredito: Veredito::Bloquear {
                     motivo: crate::piso_caminhos::mensagem(&b),
+                },
+                ..d
+            };
+        }
+        // F45.2: o que o contrato da etapa manda não carregar não entra por nenhuma ferramenta,
+        // em qualquer modo de permissão.
+        let pasta = self.pasta.as_deref();
+        if let Some(caminho) =
+            crate::contrato::chamada_bloqueada(&self.nao_carregar, &chamada.argumentos, pasta)
+        {
+            return Decisao {
+                veredito: Veredito::Bloquear {
+                    motivo: format!(
+                        "{PREFIXO_BLOQUEIO} {caminho} está na lista do que esta etapa não \
+                         carrega (contrato da etapa)"
+                    ),
                 },
                 ..d
             };
