@@ -29,6 +29,7 @@ mod caso;
 mod citacoes;
 mod contexto;
 mod djen;
+mod djen_parte;
 mod doutor;
 mod evidencias;
 mod evolucao;
@@ -281,6 +282,8 @@ enum Commands {
     Citacoes(citacoes::ArgsCitacoes),
     /// Acompanha um processo pelo DataJud: movimentações novas e alertas
     Processo(processo::ArgsProcesso),
+    /// Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
+    DjenParte(djen_parte::ArgsDjenParte),
     /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
@@ -430,7 +433,8 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Ganchos(_)
             | Commands::Portao(_)
             | Commands::Citacoes(_)
-            | Commands::Processo(_)
+ | Commands::Processo(_)
+  | Commands::DjenParte(_)
             | Commands::Audiencia(_)
             | Commands::Exner(_)
             | Commands::Ato(_)
@@ -537,6 +541,9 @@ async fn principal() -> Result<()> {
         Commands::Portao(a) => portao::rodar(a, &gateway_url, cli.format == "json").await?,
         Commands::Citacoes(a) => std::process::exit(citacoes::rodar(a, cli.format == "json")?),
         Commands::Processo(a) => std::process::exit(processo::rodar(a).await?),
+        Commands::DjenParte(a) => {
+            std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
+        }
         Commands::Audiencia(a) => audiencia::rodar(a)?,
         Commands::Exner(a) => std::process::exit(exner::rodar(a, cli.format == "json")?),
         Commands::Ato(a) => std::process::exit(ato::rodar(a, cli.format == "json")?),

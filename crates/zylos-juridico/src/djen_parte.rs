@@ -192,10 +192,11 @@ fn link_seguro(l: &str) -> Option<String> {
 /// Agrupa por processo os itens em que o alvo é destinatário; mais recentes primeiro.
 pub fn agrupar(itens: &[ItemParte], alvo: &str, tipo: TipoAlvo) -> Agrupado {
     let mut out = Agrupado::default();
+    // Páginas da API podem repetir a mesma comunicação.
+    let mut vistas = std::collections::HashSet::new();
     for item in itens {
         let c = &item.comunicacao;
-        if c.texto.as_deref().is_some_and(sigiloso) {
-            out.descartadas_sigilo += 1;
+        if c.id.is_some_and(|id| !vistas.insert(id)) {
             continue;
         }
         let Some(d) = item
@@ -206,6 +207,11 @@ pub fn agrupar(itens: &[ItemParte], alvo: &str, tipo: TipoAlvo) -> Agrupado {
             out.descartadas_homonimo += 1;
             continue;
         };
+        // Só conta como sigilo o que seria do alvo.
+        if c.texto.as_deref().is_some_and(sigiloso) {
+            out.descartadas_sigilo += 1;
+            continue;
+        }
         let Some(chave) = c
             .numeroprocessocommascara
             .as_deref()
