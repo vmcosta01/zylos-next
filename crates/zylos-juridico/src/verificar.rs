@@ -586,6 +586,67 @@ pub fn relatorio_texto(r: &Relatorio) -> String {
 mod tests {
     use super::*;
 
+    fn montar(cdc: &str) -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("jsonl/codigos")).unwrap();
+        std::fs::write(d.path().join("jsonl/codigos/cdc.jsonl"), cdc).unwrap();
+        let cc: String = (1..=150)
+            .map(|i| format!("{{\"artigo\":\"{i}\",\"texto\":\"t{i}\"}}\n"))
+            .collect();
+        std::fs::write(d.path().join("jsonl/codigos/cc.jsonl"), cc).unwrap();
+        std::fs::write(d.path().join("ctresb-commit.txt"), "abc1234\n").unwrap();
+        d
+    }
+
+    fn classe(it: &Item) -> &'static str {
+        match &it.veredito {
+            Veredito::Confirmada { .. } => "confirmada",
+            Veredito::Inexistente { .. } => "inexistente",
+            Veredito::ForaDoCorpus { .. } => "fora",
+        }
+    }
+
+    fn checar(texto: &str, d: &tempfile::TempDir) -> Item {
+        let acervo = Acervo::carregar(d.path()).expect("acervo");
+        let rel = verificar(texto, &acervo);
+        rel.itens.into_iter().next().expect("1 item")
+    }
+
+    #[test]
+    fn revogada_abaixo_do_piso_vira_fora_do_corpus() {
+        let d = montar("{\"artigo\":\"1\",\"texto\":\"x\",\"revogada\":true}\n");
+        let it = checar("art. 999 do CDC", &d);
+        assert_eq!(classe(&it), "fora", "citacao {:?}", it.citacao);
+    }
+
+    #[test]
+    fn versao_texto_original_rebaixa() {
+        let d = montar("{\"artigo\":\"1\",\"texto\":\"x\",\"versao_texto\":\"original\"}\n");
+        let it = checar("art. 999 do CDC", &d);
+        assert_eq!(classe(&it), "fora", "citacao {:?}", it.citacao);
+    }
+
+    #[test]
+    fn confirmada_traz_caminho_linhas_sha256_e_commit() {
+        let arts: String = (1..=150)
+            .map(|i| format!("{{\"artigo\":\"{i}\",\"texto\":\"t{i}\"}}\n"))
+            .collect();
+        let cdc = format!(
+  "{arts}{{\"artigo\":\"999\",\"texto\":\"x\",\"caminho\":\"jsonl/codigos/cdc.jsonl\",\"linhas\":[999,1000],\"sha256\":\"ab12\"}}\n"
+ );
+        let d = montar(&cdc);
+        let it = checar("art. 999 do CDC", &d);
+        assert_eq!(classe(&it), "confirmada", "citacao {:?}", it.citacao);
+        let r = format!("{:?}", it.referencia);
+        assert!(
+            r.contains("cdc.jsonl")
+                && r.contains("999")
+                && r.contains("ab12")
+                && r.contains("abc1234"),
+            "referencia: {r}"
+        );
+    }
+
     /// O Código Civil com os arts. 1 a 120: acima do piso.
     fn acervo() -> Acervo {
         let nums: Vec<String> = (1..=120).map(|i| i.to_string()).collect();
