@@ -183,6 +183,21 @@ impl Contraditorio {
         {
             faltas.push("o adversário ainda não rodou".to_string());
         }
+        // O estado vem de JSON editável: as regras de `registrar` são conferidas de novo aqui.
+        let mesmo = self.rodadas.iter().any(|j| {
+            j.papel == Papel::Juiz
+                && self
+                    .rodadas
+                    .iter()
+                    .any(|a| a.papel == Papel::Adversario && mesmo_modelo(&j.modelo, &a.modelo))
+        });
+        if mesmo {
+            faltas.push("juiz e adversário rodaram no mesmo modelo".to_string());
+        }
+        let mut ids = std::collections::HashSet::new();
+        if self.divergencias.iter().any(|d| !ids.insert(d.id.as_str())) {
+            faltas.push("divergências com id repetido".to_string());
+        }
         let pend = self.pendentes();
         if !pend.is_empty() {
             let ids: Vec<String> = pend.iter().map(|d| d.id.clone()).collect();
@@ -220,6 +235,18 @@ mod testes {
         );
         if r.is_ok() {
             return Err("esperado erro: mesmo modelo com caixa/espaços diferentes".to_string());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn estado_editado_a_mao_nao_fecha() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        c.registrar(Papel::Juiz, "modelo-a", &[])?;
+        c.registrar(Papel::Adversario, "modelo-b", &[])?;
+        c.rodadas[1].modelo = " MODELO-A".into();
+        if c.fechado() {
+            return Err("mesmo modelo nos dois papéis não pode fechar".into());
         }
         Ok(())
     }

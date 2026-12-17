@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
-use zylos_juridico::ato::{self, Ato, Secao, Tese};
+use zylos_juridico::ato::{self, Ato, ErroAto, Secao, Tese};
 use zylos_juridico::verificar::Acervo;
 
 #[derive(Args)]
@@ -67,6 +67,24 @@ pub enum AcaoAto {
         por: String,
         #[arg(long)]
         nota: String,
+    },
+    /// Registra uma rodada do contraditório (F66.10): papel juiz ou adversario, o modelo que rodou e cada objeção como "alvo::objeção" (sem objeção = nada a opor)
+    Rodada {
+        papel: String,
+        #[arg(long)]
+        modelo: String,
+        #[arg(long = "objecao")]
+        objecoes: Vec<String>,
+    },
+    /// Responde uma divergência do contraditório: acolhe (corrigiu a peça) ou rebate
+    Responder {
+        id: String,
+        #[arg(long)]
+        acolhida: bool,
+        #[arg(long)]
+        texto: String,
+        #[arg(long)]
+        por: String,
     },
     /// O mapa: questões, teses, decisões e o que falta decidir
     Mapa,
@@ -145,6 +163,46 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
         AcaoAto::Conferir { citacao, por, nota } => {
             ato.conferir(&citacao, &por, &nota).map(|_| true)
         }
+        AcaoAto::Rodada {
+            papel,
+            modelo,
+            objecoes,
+        } => (|| -> Result<bool, ErroAto> {
+            let papel_enum = match papel.as_str() {
+                "juiz" => Ok(zylos_juridico::contraditorio::Papel::Juiz),
+                "adversario" | "adversário" => {
+                    Ok(zylos_juridico::contraditorio::Papel::Adversario)
+                }
+                _ => Err(ErroAto(format!("papel desconhecido: {papel}"))),
+            }?;
+            let mut pares: Vec<(String, String)> = Vec::new();
+            for obj in objecoes {
+                let (alvo, texto) = obj
+                    .split_once("::")
+                    .ok_or_else(|| ErroAto("objeção sem alvo: use alvo::objeção".to_string()))?;
+                pares.push((alvo.to_string(), texto.to_string()));
+            }
+            let ids = ato
+                .contraditorio
+                .registrar(papel_enum, &modelo, &pares)
+                .map_err(ErroAto)?;
+            if ids.is_empty() {
+                println!("nada a opor");
+            } else {
+                println!("divergências: {}", ids.join(", "));
+            }
+            Ok(true)
+        })(),
+        AcaoAto::Responder {
+            id,
+            acolhida,
+            texto,
+            por,
+        } => ato
+            .contraditorio
+            .responder(&id, acolhida, &texto, &por)
+            .map(|_| true)
+            .map_err(ErroAto),
         AcaoAto::Mapa => {
             if json {
                 println!("{}", serde_json::to_string(&ato)?);
