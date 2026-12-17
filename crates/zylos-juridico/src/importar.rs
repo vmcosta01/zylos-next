@@ -105,9 +105,6 @@ fn escrever(
     }
     arquivo.flush()?;
     drop(arquivo);
-    if alvo.exists() {
-        fs::remove_file(&alvo)?;
-    }
     fs::rename(&tmp, &alvo)?;
     Ok(dispositivos.len())
 }
@@ -130,30 +127,91 @@ fn gravar_baseline(acervo: &Path, baseline: &Baseline) -> Result<(), ErroImporta
     let alvo = acervo.join("corpus-baseline.json");
     let tmp = acervo.join("corpus-baseline.json.tmp");
     fs::write(&tmp, texto)?;
-    if alvo.exists() {
-        fs::remove_file(&alvo)?;
-    }
     fs::rename(&tmp, &alvo)?;
+    Ok(())
+}
+
+/// Grava um texto no acervo de forma atômica (tmp + rename).
+fn gravar_texto(acervo: &Path, nome: &str, texto: &str) -> Result<(), ErroImportar> {
+    let tmp = acervo.join(format!("{nome}.tmp"));
+    fs::write(&tmp, texto)?;
+    fs::rename(&tmp, acervo.join(nome))?;
+    Ok(())
+}
+
+/// Commit antigo válido: de 7 a 40 caracteres hexadecimais.
+fn commit_valido(texto: &str) -> bool {
+    let texto = texto.trim();
+    (7..=40).contains(&texto.len()) && texto.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Na importação completa, apaga o jsonl das normas do baseline (vindas do ctresb) que não
+/// foram reescritas; arquivos do acervo que não estão no baseline nunca são tocados.
+fn apagar_orfaos(
+    acervo: &Path,
+    baseline: &mut Baseline,
+    escritos: &BTreeSet<String>,
+) -> Result<(), ErroImportar> {
+    let raiz = acervo.join("jsonl");
+    let Ok(categorias) = fs::read_dir(&raiz) else {
+        return Ok(());
+    };
+    for categoria in categorias.flatten() {
+        let dir = categoria.path();
+        if !dir.is_dir() {
+            continue;
+        }
+        let Ok(arquivos) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for arquivo in arquivos.flatten() {
+            let Some(nome) = arquivo.file_name().to_str().map(str::to_string) else {
+                continue;
+            };
+            let Some(id) = nome.strip_suffix(".jsonl") else {
+                continue;
+            };
+            // Só normas que vieram do ctresb (estão no baseline): o resto do acervo não é nosso.
+            if escritos.contains(id) || !baseline.normas.contains_key(id) {
+                continue;
+            }
+            fs::remove_file(arquivo.path())?;
+            baseline.normas.remove(id);
+        }
+    }
     Ok(())
 }
 
 pub fn importar(clone: &Path, acervo: &Path, recortes: &[Recorte]) -> Result<Resumo, ErroImportar> {
     let mut resumo = Resumo::default();
     fs::create_dir_all(acervo.join("jsonl"))?;
-    let arquivo_commit = acervo.join("ctresb-commit.txt");
+    let arquivo_commit = "ctresb-commit.txt";
     let mut alterados: Option<BTreeSet<String>> = None;
     if eh_repo(clone) {
         let head = git(clone, &["rev-parse", "HEAD"])?;
-        let antigo = fs::read_to_string(&arquivo_commit).unwrap_or_default();
-        if !antigo.trim().is_empty() {
-            let diff = git(clone, &["diff", "--name-only", antigo.trim(), "HEAD"])?;
-            alterados = Some(
-                diff.lines()
-                    .map(|l| l.trim().replace('\\', "/"))
-                    .filter(|l| l.ends_with(".md"))
-                    .collect(),
+        let antigo = fs::read_to_string(acervo.join(arquivo_commit)).unwrap_or_default();
+        if commit_valido(&antigo) {
+            let diff = git(
+                clone,
+                &[
+                    "-c",
+                    "core.quotepath=off",
+                    "diff",
+                    "--name-only",
+                    "-z",
+                    antigo.trim(),
+                    "HEAD",
+                ],
             );
-            resumo.incremental = true;
+            if let Ok(diff) = diff {
+                alterados = Some(
+                    diff.split('\0')
+                        .map(|l| l.trim().replace('\\', "/"))
+                        .filter(|l| l.ends_with(".md"))
+                        .collect(),
+                );
+                resumo.incremental = true;
+            }
         }
         resumo.commit = Some(head);
     }
@@ -162,6 +220,7 @@ pub fn importar(clone: &Path, acervo: &Path, recortes: &[Recorte]) -> Result<Res
     percorrer(clone, &mut achados);
     achados.sort();
     let mut baseline = ler_baseline(acervo);
+    let mut escritos: BTreeSet<String> = BTreeSet::new();
     for caminho in &achados {
         let Some(rel) = relativo(clone, caminho) else {
             continue;
@@ -182,14 +241,19 @@ pub fn importar(clone: &Path, acervo: &Path, recortes: &[Recorte]) -> Result<Res
                 continue;
             }
             let quantidade = escrever(acervo, categoria, &id_arquivo, &dispositivos)?;
-            baseline.normas.insert(id_arquivo, quantidade);
+            baseline.normas.insert(id_arquivo.clone(), quantidade);
+            escritos.insert(id_arquivo);
             resumo.normas_escritas += 1;
             resumo.dispositivos += quantidade;
         }
     }
+    if !resumo.incremental {
+        apagar_orfaos(acervo, &mut baseline, &escritos)?;
+    }
+    baseline.normas.retain(|id, _| escritos.contains(id));
     gravar_baseline(acervo, &baseline)?;
     if let Some(head) = resumo.commit.clone() {
-        fs::write(&arquivo_commit, format!("{head}\n"))?;
+        gravar_texto(acervo, arquivo_commit, &format!("{head}\n"))?;
     }
     Ok(resumo)
 }
