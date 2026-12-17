@@ -30,6 +30,7 @@ mod citacoes;
 mod contexto;
 mod djen;
 mod djen_parte;
+mod nfse;
 mod doutor;
 mod evidencias;
 mod evolucao;
@@ -287,6 +288,8 @@ enum Commands {
     ProvasJuridicas(provas_juridicas::ArgsProvasJuridicas),
     /// Busca no DJEN por nome de parte ou empresa (com finalidade e registro)
     DjenParte(djen_parte::ArgsDjenParte),
+    /// NFS-e nacional de honorários: emite e cancela, sempre com a sua confirmação no terminal
+    Nfse(nfse::ArgsNfse),
     /// Transcreve uma audiência com o whisper.cpp, só no processador e só nesta máquina
     Audiencia(audiencia::ArgsAudiencia),
     /// Do grafo de argumentos à peça em .docx, com o certificado do que foi provado
@@ -439,6 +442,7 @@ fn precisa_gateway(c: &Commands) -> bool {
  | Commands::Processo(_)
             | Commands::ProvasJuridicas(_)
   | Commands::DjenParte(_)
+            | Commands::Nfse(_)
             | Commands::Audiencia(_)
             | Commands::Exner(_)
             | Commands::Ato(_)
@@ -548,6 +552,7 @@ async fn principal() -> Result<()> {
         Commands::ProvasJuridicas(a) => {
             std::process::exit(provas_juridicas::rodar(a, cli.format == "json")?)
         }
+        Commands::Nfse(a) => std::process::exit(nfse::rodar(a).await?),
         Commands::DjenParte(a) => {
             std::process::exit(djen_parte::rodar(a, cli.format == "json").await?)
         }
