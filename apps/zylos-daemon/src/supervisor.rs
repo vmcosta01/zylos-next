@@ -228,8 +228,12 @@ struct Gateway {
     iniciado_em: DateTime<Utc>,
 }
 
+/// O prazo de conectar é metade do total e tem o seu próprio erro: no Windows a porta fechada
+/// só recusa depois de ~2 s de novas tentativas, e sem isso o prazo total estourava no meio da
+/// conexão e "ninguém ouvindo" virava "ocupado" (54.5).
 fn cliente(timeout: Duration) -> reqwest::Client {
     reqwest::Client::builder()
+        .connect_timeout(timeout / 2)
         .timeout(timeout)
         .build()
         .unwrap_or_default()
