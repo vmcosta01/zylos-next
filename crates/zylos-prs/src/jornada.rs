@@ -189,7 +189,10 @@ pub fn prova(numero_pr: u64, sha: &str, passos: &[Passo], rodados: &[Rodado]) ->
         match conferir(p, r) {
             Veredito::Passou => {
                 passaram += 1;
-                t.push_str(&format!("{n}. `{}` ✅ (código {})\n", p.comando, r.codigo_saida));
+                t.push_str(&format!(
+                    "{n}. `{}` ✅ (código {})\n",
+                    p.comando, r.codigo_saida
+                ));
             }
             Veredito::Falhou(motivo) => {
                 quebrou = true;
@@ -206,7 +209,9 @@ pub fn prova(numero_pr: u64, sha: &str, passos: &[Passo], rodados: &[Rodado]) ->
     if passaram == total {
         t.push_str(&format!("Resultado: passou ({total} de {total})\n"));
     } else {
-        t.push_str(&format!("Resultado: falhou ({passaram} de {total} passaram)\n"));
+        t.push_str(&format!(
+            "Resultado: falhou ({passaram} de {total} passaram)\n"
+        ));
     }
     t
 }
@@ -243,7 +248,8 @@ mod tests {
 
     #[test]
     fn le_os_tres_tipos_de_passo() {
-        let corpo = format!("{INICIO}\n### t\n- `a` → `x`\n1. `b`\n- `c` ✗ -> `y`\n{FIM}\n- `fora`");
+        let corpo =
+            format!("{INICIO}\n### t\n- `a` → `x`\n1. `b`\n- `c` ✗ -> `y`\n{FIM}\n- `fora`");
         let ps = ler(&corpo).unwrap().unwrap();
         assert_eq!(ps.len(), 3);
         assert_eq!(ps[0], passo("a", Some("x"), false));
@@ -272,14 +278,32 @@ mod tests {
     #[test]
     fn conferir_cada_caso() {
         let p = passo("a", Some("x"), false);
-        assert_eq!(conferir(&p, &rodado(0, "tem x", "", false)), Veredito::Passou);
-        assert_eq!(conferir(&p, &rodado(0, "", "x no stderr", false)), Veredito::Passou);
-        assert!(matches!(conferir(&p, &rodado(1, "x", "", false)), Veredito::Falhou(_)));
-        assert!(matches!(conferir(&p, &rodado(0, "nada", "", false)), Veredito::Falhou(_)));
-        assert!(matches!(conferir(&p, &rodado(0, "x", "", true)), Veredito::Falhou(_)));
+        assert_eq!(
+            conferir(&p, &rodado(0, "tem x", "", false)),
+            Veredito::Passou
+        );
+        assert_eq!(
+            conferir(&p, &rodado(0, "", "x no stderr", false)),
+            Veredito::Passou
+        );
+        assert!(matches!(
+            conferir(&p, &rodado(1, "x", "", false)),
+            Veredito::Falhou(_)
+        ));
+        assert!(matches!(
+            conferir(&p, &rodado(0, "nada", "", false)),
+            Veredito::Falhou(_)
+        ));
+        assert!(matches!(
+            conferir(&p, &rodado(0, "x", "", true)),
+            Veredito::Falhou(_)
+        ));
         let f = passo("a", None, true);
         assert_eq!(conferir(&f, &rodado(2, "", "", false)), Veredito::Passou);
-        assert!(matches!(conferir(&f, &rodado(0, "", "", false)), Veredito::Falhou(_)));
+        assert!(matches!(
+            conferir(&f, &rodado(0, "", "", false)),
+            Veredito::Falhou(_)
+        ));
     }
 
     #[test]
@@ -295,7 +319,11 @@ mod tests {
 
     #[test]
     fn prova_de_pr_quebrado() {
-        let ps = vec![passo("a", None, false), passo("b", Some("x"), false), passo("c", None, false)];
+        let ps = vec![
+            passo("a", None, false),
+            passo("b", Some("x"), false),
+            passo("c", None, false),
+        ];
         let rs = vec![rodado(0, "", "", false), rodado(1, "", "boom", false)];
         let t = prova(9, "0123456789abcdef", &ps, &rs);
         assert!(t.contains("2. `b` ❌ saiu com código 1"));
@@ -339,7 +367,12 @@ mod tests {
     fn saida_longa_e_cortada_sem_quebrar_caractere() {
         let longa = "ç".repeat(3000);
         assert_eq!(cauda(&longa), "ç".repeat(1000));
-        let t = prova(1, "sha", &[passo("a", None, false)], &[rodado(0, &longa, "", false)]);
+        let t = prova(
+            1,
+            "sha",
+            &[passo("a", None, false)],
+            &[rodado(0, &longa, "", false)],
+        );
         assert!(t.len() < 2300);
     }
 }

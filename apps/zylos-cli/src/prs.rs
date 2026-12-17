@@ -94,9 +94,8 @@ pub enum PrsAcao {
 /// 48.6 na rodada da fila: repete a jornada dos PRs prontos que ainda não têm prova no
 /// commit atual. Cada falha vira uma linha; a rodada não para por causa dela.
 async fn jornadas_pendentes() {
-    let montado = ler_config().and_then(|c| {
-        arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg)
-    });
+    let montado = ler_config()
+        .and_then(|c| arquivo::montar(&c, &pasta(), &token()?).map_err(anyhow::Error::msg));
     let (forja, _) = match montado {
         Ok(x) => x,
         Err(e) => return eprintln!("jornadas: {e:#}"),
@@ -145,7 +144,10 @@ async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
     }
     let passos = match jornada::ler(&corpo) {
         None => {
-            println!("O PR #{numero} não descreve uma jornada (bloco {}).", jornada::INICIO);
+            println!(
+                "O PR #{numero} não descreve uma jornada (bloco {}).",
+                jornada::INICIO
+            );
             return Ok(0);
         }
         Some(Err(e)) => bail!("jornada do PR #{numero}: {e}"),
@@ -166,7 +168,16 @@ async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
     }
     // Registro de uma worktree apagada à mão travaria o `worktree add`.
     let _ = git(&["-C", &clone_s, "worktree", "prune"]);
-    git(&["-C", &clone_s, "worktree", "add", "--force", "--detach", &caminho_wt, &pr.sha])?;
+    git(&[
+        "-C",
+        &clone_s,
+        "worktree",
+        "add",
+        "--force",
+        "--detach",
+        &caminho_wt,
+        &pr.sha,
+    ])?;
     if let Err(motivo) = zylos_repo_armadilha::exigir_seguro(&pasta_jornada) {
         bail!("o PR #{numero} tem armadilhas e não será rodado:\n{motivo}");
     }
@@ -226,7 +237,11 @@ async fn jornada(numero: u64, sem_comentar: bool, tempo: u64) -> Result<i32> {
         f.comentar(numero, &texto).await?;
         println!("Prova comentada no PR #{numero}.");
     }
-    Ok(if jornada::passou(&passos, &rodados) { 0 } else { 2 })
+    Ok(if jornada::passou(&passos, &rodados) {
+        0
+    } else {
+        2
+    })
 }
 
 fn pasta() -> PathBuf {
