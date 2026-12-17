@@ -1,0 +1,25 @@
+item | cartoes | paginas | repos | web | total
+pesos-quant | 168 | 24 | 66 | 10 | 268
+kv-quant | 8 | 8 | 2 | 2 | 20
+kv-transfer | 0 | 2 | 6 | 0 | 8
+kv-offload | 0 | 0 | 2 | 2 | 4
+prefix-cache | 50 | 6 | 36 | 4 | 96
+atencao-hibrida | 87 | 18 | 30 | 7 | 142
+engram | 171 | 16 | 44 | 5 | 236
+experts-offload | 50 | 12 | 20 | 6 | 88
+experts-poda | 11 | 0 | 6 | 7 | 24
+rascunho | 229 | 19 | 64 | 11 | 323
+decisao-roteador | 1 | 5 | 4 | 5 | 15
+kernels-cpu | 6 | 1 | 40 | 6 | 53
+kernels-cuda-6gb | 4 | 1 | 20 | 3 | 28
+ssd-io | 38 | 14 | 50 | 5 | 107
+windows-memoria | 48 | 9 | 62 | 7 | 126
+avaliacao | 93 | 14 | 36 | 9 | 152
+recuperacao-treino | 56 | 13 | 26 | 13 | 108
+decompilador-modelo | 2 | 0 | 0 | 0 | 2
+decompilador-binario | 0 | 0 | 0 | 3 | 3
+batch-servidor | 59 | 27 | 66 | 12 | 164
+multimodal | 253 | 24 | 64 | 11 | 352
+contexto-longo | 37 | 21 | 50 | 11 | 119
+
+fracos: kv-quant, kv-transfer, kv-offload, experts-poda, decisao-roteador, decompilador-modelo, decompilador-binario
