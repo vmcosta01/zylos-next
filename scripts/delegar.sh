@@ -5,8 +5,10 @@
 #
 #   scripts/delegar.sh chave DIR
 #       cria DIR/privada.pem (fica só com você) e DIR/publica.b64 (vai no disparo)
-#   scripts/delegar.sh disparar PASTA_DE_PEDIDOS DIR [MODELO] [PARALELO]
-#       empacota os *.md da pasta, dispara o workflow e imprime o id da execução
+#   scripts/delegar.sh disparar PASTA_DE_PEDIDOS DIR [MODELO] [PARALELO] [PROVEDOR]
+#       empacota os *.md da pasta, dispara o workflow e imprime o id da execução.
+#       PROVEDOR: ghostcli (padrão) ou nvidia (alternativa quando a GhostCLI está instável;
+#       sem MODELO, usa nvidia/nemotron-3.5-super-vl-120b-a12b). Quem escreve ≠ quem revisa.
 #   scripts/delegar.sh abrir RUN_ID DIR DESTINO
 #       baixa o log da execução, confere o sha256 e decifra as respostas em DESTINO
 #
@@ -27,8 +29,10 @@ chave() {
 }
 
 disparar() {
-  local pasta="${1:?uso: disparar PASTA DIR [MODELO] [PARALELO]}" dir="${2:?falta DIR}"
-  local modelo="${3:-claude-sonnet-5-5}" paralelo="${4:-4}"
+  local pasta="${1:?uso: disparar PASTA DIR [MODELO] [PARALELO] [PROVEDOR]}" dir="${2:?falta DIR}"
+  local provedor="${5:-ghostcli}" padrao="claude-sonnet-5-5"
+  [ "$provedor" = "nvidia" ] && padrao="nvidia/nemotron-3.5-super-vl-120b-a12b"
+  local modelo="${3:-$padrao}" paralelo="${4:-4}"
   [ -f "$dir/publica.b64" ] || erro "rode antes: $0 chave $dir"
   ls "$pasta"/*.md >/dev/null 2>&1 || erro "nenhum .md em $pasta"
   local pedidos desde rotulo
@@ -42,6 +46,7 @@ disparar() {
     -f "inputs[chave_publica]=$(cat "$dir/publica.b64")" \
     -f "inputs[modelo]=$modelo" \
     -f "inputs[paralelo]=$paralelo" \
+    -f "inputs[provedor]=$provedor" \
     -f "inputs[rotulo]=$rotulo" >/dev/null
   # O dispatch não devolve o id. Cada disparo leva um rótulo aleatório que vira o nome da
   # execução (run-name); com várias frentes disparando juntas, "a mais nova" seria a de outra.
@@ -96,5 +101,5 @@ case "$cmd" in
   chave) chave "$@" ;;
   disparar) disparar "$@" ;;
   abrir) abrir "$@" ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
 esac
