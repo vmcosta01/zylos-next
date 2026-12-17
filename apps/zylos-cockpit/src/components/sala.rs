@@ -392,6 +392,7 @@ pub fn texto_controle(nome: &str, eu: bool, segundos: u64) -> String {
 }
 
 /// F49.14: o aviso ao dono quando a gravação é guardada.
+#[cfg(any(target_arch = "wasm32", test))]
 fn texto_gravacao(trilhas: usize, cortada: bool) -> String {
     let base = format!(
         "Gravação guardada: {trilhas} trilhas, uma de áudio e uma de vídeo por pessoa, na pasta da sala."

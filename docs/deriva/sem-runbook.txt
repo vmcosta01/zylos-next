@@ -7,4 +7,5 @@ zylos-grafo-codigo # pendente: escrever runbook
 zylos-memory-sync # pendente: escrever runbook
 zylos-modelo-falso # só para testes: modelo de IA falso usado pelos testes, não roda na operação
 zylos-rastreador # pendente: escrever runbook
+zylos-sala-cripto # pendente: runbook da sala de reunião (F49) inteira, que cobre também a sala cifrada
 zylos-visual-qa # pendente: escrever runbook
