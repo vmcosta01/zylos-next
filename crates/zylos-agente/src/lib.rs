@@ -41,6 +41,7 @@ pub mod contexto;
 pub mod coordenacao;
 pub mod cuidadoso;
 pub mod decisao_forma;
+pub mod diario_recusas;
 pub mod dobras;
 pub mod duravel;
 pub mod economia;

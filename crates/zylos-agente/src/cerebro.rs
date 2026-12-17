@@ -6,7 +6,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use zylos_pensar::chaves::Segredo;
 use zylos_pensar::conversa::{
-    conversar, DefinicaoFerramenta, EscolhaFerramenta, Mensagem, PedidoConversa, RespostaConversa,
+    conversar, DefinicaoFerramenta, EscolhaFerramenta, Mensagem, MotivoParada, PedidoConversa,
+    RespostaConversa,
 };
 use zylos_pensar::linguas::ErroProvedor;
 use zylos_pensar::provedores::{Provedor, SuporteFerramentas};
@@ -741,6 +742,36 @@ impl Cerebro for CerebroProvedor {
     }
 
     async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        // F39.95: conteúdo que este provedor e modelo já recusaram não vai de novo à rede.
+        let diario = crate::diario_recusas::global();
+        if let Some(r) = diario.and_then(|d| {
+            d.ja_recusado(
+                mensagens,
+                &self.provedor.endereco,
+                &self.modelo,
+                chrono::Utc::now().timestamp(),
+            )
+        }) {
+            tracing::info!(registro = %r.id, "conteúdo já recusado pelo provedor; não reenviado");
+            return Ok(crate::diario_recusas::resposta_bloqueada(&r));
+        }
+        let resposta = self.pensar_na_rede(sistema, mensagens, ferramentas).await;
+        if let (Some(d), Ok(r)) = (diario, &resposta) {
+            if r.motivo_parada == MotivoParada::Recusa {
+                d.registrar(mensagens, &self.provedor.endereco, &self.modelo);
+            }
+        }
+        resposta
+    }
+}
+
+impl CerebroProvedor {
+    async fn pensar_na_rede(
         &self,
         sistema: &str,
         mensagens: &[Mensagem],

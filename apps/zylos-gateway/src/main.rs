@@ -28,6 +28,10 @@ async fn main() -> anyhow::Result<()> {
         std::process::exit(codigo);
     }
 
+    // F39.95: o diário de recusas do provedor fica na pasta de dados.
+    zylos_agente::diario_recusas::usar_arquivo(
+        zylos_pensar::casa_zylos(&zylos_gateway::bots_api::ambiente).join("recusas.jsonl"),
+    );
     // `--mcp-stdio` (F27.2): servidor MCP por stdin/stdout, sem porta. A saída padrão é só
     // do protocolo, então o log vai para o stderr.
     let mcp_stdio = mcp_stdio_dos_args(args.clone());
