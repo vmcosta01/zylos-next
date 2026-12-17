@@ -40,6 +40,7 @@ pub mod cnj;
 pub mod contraditorio;
 pub mod datajud;
 pub mod djen;
+pub mod djen_parte;
 pub mod exner;
 pub mod extrair;
 pub mod importar;

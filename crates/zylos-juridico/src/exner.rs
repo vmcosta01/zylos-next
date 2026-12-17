@@ -43,6 +43,12 @@ pub struct Grafo {
     pub fontes: Vec<Fonte>,
     #[serde(default)]
     pub contraditorio: crate::contraditorio::Contraditorio,
+    /// A peça vai ser protocolada (F66.10): liga o portão mecânico de protocolo.
+    #[serde(default)]
+    pub protocolar: bool,
+    /// Páginas dos autos, para conferir as remissões a fls.
+    #[serde(default)]
+    pub paginas_dos_autos: Option<u32>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -485,6 +491,14 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
             .join(", "),
     ));
 
+    if g.protocolar {
+        let p = crate::protocolo::portao(&texto(&blocos), g.paginas_dos_autos);
+        provas.push(prova(
+            "portão antes de protocolar",
+            p.is_empty(),
+            p.join("; "),
+        ));
+    }
     let voz = crate::voz::avaliar(&texto(&blocos));
     provas.push(prova(
         "voz sem marca de máquina",
