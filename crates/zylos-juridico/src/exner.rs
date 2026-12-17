@@ -463,7 +463,7 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
     }
     let mut apoios: Vec<String> = Vec::new();
     for a in &g.afirmacoes {
-        apoios.push(a.texto.clone());
+        // A afirmação em si não apoia o próprio número: só a evidência dela.
         if let Some(e) = &a.evidencia {
             if !e.detalhe.is_empty() {
                 apoios.push(e.detalhe.clone());

@@ -17,7 +17,7 @@ fn valores(texto: &str) -> Vec<(usize, Numero)> {
     let Some(re) = RE_VALOR
     .get_or_init(|| {
       regex::Regex::new(
-        r"(?i)R\$\s?\d{1,3}(?:\.\d{3})*(?:,\d{2})?|\b\d+(?:,\d+)?\s?(?:mil|milh(?:ão|ões))\s+(?:de\s+)?reais\b|\b\d+(?:,\d+)?\s?%",
+        r"(?i)R\$\s?(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?|\b\d+(?:,\d+)?\s?(?:mil|milh(?:ão|ões))\s+(?:de\s+)?reais\b|\b\d+(?:,\d+)?\s?%",
       )
       .ok()
     })
@@ -175,7 +175,7 @@ pub fn sem_apoio(peca: &str, apoios: &[String]) -> Vec<Numero> {
         static R: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
         R.get_or_init(|| {
            regex::Regex::new(
-               r#"(?i)"[^"]*"|“[^”]*”|\bart(?:igo)?s?\.?\s*\d[\d.]*º?|§+\s*\d+º?|\bfls?\.\s*\d+(?:\s*[–-]\s*\d+)?|\b(?:lei|decreto|súmula|sumula)(?:\s+complementar)?\s*(?:n[º°o.]*\s*)?\d[\d.]*(?:/\d{2,4})?|\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b"#,
+               r#"(?i)"[^"\n]*"|“[^”]*”|\bart(?:igo)?s?\.?\s*\d[\d.]*º?|§+\s*\d+º?|\bfls?\.\s*\d+(?:\s*[–-]\s*\d+)?|\b(?:lei|decreto|súmula|sumula)(?:\s+complementar)?\s*(?:n[º°o.]*\s*)?\d[\d.]*(?:/\d{2,4})?|\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b"#,
            )
            .ok()
        })
@@ -226,6 +226,13 @@ mod testes {
     #[test]
     fn data_coberta_por_apoio() {
         assert!(sem_apoio("em 13 de agosto de 2026", &apoios(&["13/08/2026"])).is_empty());
+    }
+
+    #[test]
+    fn valor_sem_milhar_e_aspa_aberta() {
+        let r = sem_apoio("cobra R$ 10000 e diz \"isto\nR$ 7,00", &apoios(&["R$ 100"]));
+        let brutos: Vec<&str> = r.iter().map(|n| n.bruto.as_str()).collect();
+        assert_eq!(brutos, ["R$ 10000", "R$ 7,00"]);
     }
 
     #[test]
