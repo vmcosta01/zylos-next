@@ -47,6 +47,8 @@ pub struct Cifra {
     cifrador: Option<Cifrador>,
     decifrador: Decifrador,
     indice_de: HashMap<String, u32>,
+    /// Chaves aceitas: (época, kid). Só ficam a época atual e a anterior.
+    kids: Vec<(u64, u64)>,
 }
 
 impl Cifra {
@@ -58,6 +60,7 @@ impl Cifra {
             cifrador: None,
             decifrador: Decifrador::default(),
             indice_de: HashMap::new(),
+            kids: Vec::new(),
         })
     }
 
@@ -84,7 +87,8 @@ impl Cifra {
             return Vec::new();
         };
         match tipo {
-            PACOTE if self.dono => {
+            // Um pacote por pessoa: um repetido (ou reenviado pelo servidor) é ignorado.
+            PACOTE if self.dono && !self.indice_de.contains_key(de) => {
                 let antes = self.membro.indices();
                 let Ok((commit, welcome)) = self.membro.adicionar(&bytes) else {
                     return Vec::new();
@@ -135,18 +139,36 @@ impl Cifra {
     }
 
     /// Chaves da época: cifrador com o meu índice; decifrador com todos os índices.
-    /// As chaves das épocas anteriores ficam (o `kid` leva a época), para os quadros
-    /// que ainda estavam a caminho na troca.
+    /// As chaves da época anterior ficam (o `kid` leva a época), para os quadros que
+    /// ainda estavam a caminho na troca; as mais velhas saem.
     fn atualizar(&mut self) {
         self.cifrador = self.membro.meu_indice().and_then(|i| {
             let kid = self.membro.kid(i)?;
             Some(Cifrador::novo(&self.membro.chave_base(i).ok()?, kid))
         });
+        let epoca = self.membro.epoca().unwrap_or(0);
         for i in self.membro.indices() {
-            if let (Some(kid), Ok(chave)) = (self.membro.kid(i), self.membro.chave_base(i)) {
+            let Some(kid) = self.membro.kid(i) else {
+                continue;
+            };
+            if self.kids.iter().any(|&(_, k)| k == kid) {
+                continue;
+            }
+            if let Ok(chave) = self.membro.chave_base(i) {
                 self.decifrador.incluir(&chave, kid);
+                self.kids.push((epoca, kid));
             }
         }
+        let limite = epoca.saturating_sub(1);
+        for &(_, kid) in self.kids.iter().filter(|&&(e, _)| e < limite) {
+            self.decifrador.remover(kid);
+        }
+        self.kids.retain(|&(e, _)| e >= limite);
+    }
+
+    /// Quantas pessoas estão no grupo de chaves (tem que bater com quem está na chamada).
+    pub fn membros(&self) -> usize {
+        self.membro.indices().len()
     }
 
     /// `None` = descartar o quadro (ainda sem chave: nunca manda em claro).

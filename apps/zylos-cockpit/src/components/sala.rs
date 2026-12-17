@@ -674,7 +674,11 @@ mod navegador {
     }
 
     fn atualizar_codigo(tela: Tela) {
-        let codigo = CIFRA.with(|c| c.borrow().as_ref().and_then(|c| c.codigo()));
+        let codigo = CIFRA.with(|c| {
+            let c = c.borrow();
+            let c = c.as_ref()?;
+            Some(format!("{} ({} no grupo)", c.codigo()?, c.membros()))
+        });
         tela.codigo.set(codigo);
     }
 
