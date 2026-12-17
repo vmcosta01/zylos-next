@@ -7,6 +7,7 @@
 //!   (permissão, arquivos, terminal); [`cliente::AnfitriaoPasta`] é o pronto, preso a uma
 //!   pasta.
 //! - [`fichas`]: `~/.zylos/agentes_acp.toml` e as fichas de fábrica.
+//! - [`rastro`]: rastro do fio por sessão (`ZYLOS_RASTRO_FIO`) e contagem dos métodos que faltam.
 //! - [`rpc`]: JSON-RPC 2.0 nos dois sentidos, uma mensagem por linha.
 //! - [`terminal`]: saída de terminal em pedaços (UTF-8 cortado, marcas OSC 633/133 do shell).
 //!
@@ -19,6 +20,7 @@
 pub mod agente;
 pub mod cliente;
 pub mod fichas;
+pub mod rastro;
 pub mod rpc;
 pub mod terminal;
 
