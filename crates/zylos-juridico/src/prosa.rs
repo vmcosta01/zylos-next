@@ -164,3 +164,93 @@ pub fn numeros(texto: &str) -> Vec<Numero> {
     }
     out
 }
+
+/// Os números da peça sem apoio em nenhum texto do caso (pelo canônico).
+/// Nunca reprovam: o que está entre aspas (citação), número de
+/// artigo/parágrafo/inciso ("art. 5º", "§ 2º"), "fls. 12", número de
+/// lei/súmula/decreto ("Lei nº 8.078/90", "Súmula 7"), número de
+/// processo CNJ e anos soltos. Duplicatas saem uma vez.
+pub fn sem_apoio(peca: &str, apoios: &[String]) -> Vec<Numero> {
+    fn isencoes() -> Option<&'static regex::Regex> {
+        static R: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
+        R.get_or_init(|| {
+           regex::Regex::new(
+               r#"(?i)"[^"]*"|“[^”]*”|\bart(?:igo)?s?\.?\s*\d[\d.]*º?|§+\s*\d+º?|\bfls?\.\s*\d+(?:\s*[–-]\s*\d+)?|\b(?:lei|decreto|súmula|sumula)(?:\s+complementar)?\s*(?:n[º°o.]*\s*)?\d[\d.]*(?:/\d{2,4})?|\b\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}\b"#,
+           )
+           .ok()
+       })
+       .as_ref()
+    }
+
+    let conhecido: std::collections::HashSet<String> = apoios
+        .iter()
+        .flat_map(|a| numeros(a))
+        .map(|n| n.canonico)
+        .collect();
+
+    let texto = match isencoes() {
+        Some(r) => r.replace_all(peca, |c: &regex::Captures| {
+            " ".repeat(c.get(0).map_or(0, |m| m.as_str().len()))
+        })
+        .into_owned(),
+        None => peca.to_string(),
+    };
+
+    let mut vistos = std::collections::HashSet::new();
+    let mut fora: Vec<Numero> = Vec::new();
+    for n in numeros(&texto) {
+        if conhecido.contains(&n.canonico) {
+            continue;
+        }
+        if !vistos.insert(n.canonico.clone()) {
+            continue;
+        }
+        fora.push(n);
+    }
+    fora
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn apoios(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn valor_coberto_por_apoio() {
+        assert!(sem_apoio("cobra R$ 1.000,00", &apoios(&["1 mil reais"])).is_empty());
+    }
+
+    #[test]
+    fn data_coberta_por_apoio() {
+        assert!(sem_apoio("em 13 de agosto de 2026", &apoios(&["13/08/2026"])).is_empty());
+    }
+
+    #[test]
+    fn valor_sem_apoio() {
+        let r = sem_apoio("cobra R$ 5.000,00", &[]);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].bruto, "R$ 5.000,00");
+    }
+
+    #[test]
+    fn isencoes_de_artigo_lei_fls_e_processo() {
+        assert!(sem_apoio(
+            "art. 1.001, Lei nº 8.078/90, fls. 12 e processo 0000000-00.2026.8.26.0100",
+            &[]
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn citacao_ignorada() {
+        assert!(sem_apoio("o laudo diz \"R$ 9.999,00\"", &[]).is_empty());
+    }
+
+    #[test]
+    fn quantidade_coberta_por_apoio() {
+        assert!(sem_apoio("prazo de 30 dias", &apoios(&["prazo de 30 (trinta) dias"])).is_empty());
+    }
+}

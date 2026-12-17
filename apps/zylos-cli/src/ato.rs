@@ -76,6 +76,9 @@ pub enum AcaoAto {
         /// Pasta do acervo de normas
         #[arg(long, env = "ZYLOS_CORPUS_LEIS")]
         acervo: PathBuf,
+        /// Banco do caso (F64.5): reprova número, data ou valor sem apoio nele
+        #[arg(long)]
+        caso: Option<PathBuf>,
     },
 }
 
@@ -163,11 +166,24 @@ pub fn rodar(a: ArgsAto, json: bool) -> Result<i32> {
             }
             return Ok(0);
         }
-        AcaoAto::Pronto { documento, acervo } => {
+        AcaoAto::Pronto {
+            documento,
+            acervo,
+            caso,
+        } => {
             let doc = std::fs::read_to_string(&documento)
                 .with_context(|| format!("lendo {}", documento.display()))?;
             let acervo = Acervo::carregar(&acervo).context("lendo o acervo de normas")?;
-            let m = ato::manifesto(&ato, &doc, &acervo);
+            let m = match caso {
+                Some(c) => {
+                    let apoios = zylos_juridico::caso::Caso::abrir(&c)
+                        .context("abrindo o caso")?
+                        .apoios()
+                        .context("lendo o caso")?;
+                    ato::manifesto_com_apoios(&ato, &doc, &acervo, Some(&apoios))
+                }
+                None => ato::manifesto(&ato, &doc, &acervo),
+            };
             if json {
                 println!("{}", serde_json::to_string(&m)?);
             } else if m.pronto {

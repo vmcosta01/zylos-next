@@ -284,6 +284,8 @@ pub struct Manifesto {
     pub mencoes_nao_lidas: usize,
     pub acervo_degradado: bool,
     pub voz_pontos: u32,
+    /// Números, datas e valores da peça sem apoio no caso (F66.8); vazio sem caso.
+    pub numeros_sem_apoio: Vec<String>,
     /// Tudo verde.
     pub pronto: bool,
     /// O que falta, em frases.
@@ -292,6 +294,16 @@ pub struct Manifesto {
 
 /// Monta o manifesto do documento contra o estado do ato e o acervo de normas.
 pub fn manifesto(ato: &Ato, documento: &str, acervo: &Acervo) -> Manifesto {
+    manifesto_com_apoios(ato, documento, acervo, None)
+}
+
+/// Como `manifesto`, e com `apoios` (textos do caso) reprova número, data ou valor sem apoio.
+pub fn manifesto_com_apoios(
+    ato: &Ato,
+    documento: &str,
+    acervo: &Acervo,
+    apoios: Option<&[String]>,
+) -> Manifesto {
     let questoes_pendentes = ato.pendencias();
     let teses_orfas = ato.teses_orfas();
     let secoes_sem_ancora: Vec<String> = ato
@@ -364,6 +376,21 @@ pub fn manifesto(ato: &Ato, documento: &str, acervo: &Acervo) -> Manifesto {
             voz.pontos
         ));
     }
+    let numeros_sem_apoio: Vec<String> = apoios
+        .map(|a| {
+            crate::prosa::sem_apoio(documento, a)
+                .into_iter()
+                .map(|n| n.bruto)
+                .collect()
+        })
+        .unwrap_or_default();
+    if !numeros_sem_apoio.is_empty() {
+        falta.push(format!(
+            "{} número(s), data(s) ou valor(es) sem apoio no caso: {}",
+            numeros_sem_apoio.len(),
+            numeros_sem_apoio.join(", ")
+        ));
+    }
     Manifesto {
         portao_aberto: ato.portao_aberto(),
         pronto: falta.is_empty(),
@@ -375,6 +402,7 @@ pub fn manifesto(ato: &Ato, documento: &str, acervo: &Acervo) -> Manifesto {
         mencoes_nao_lidas: r.nao_classificadas.len(),
         acervo_degradado: r.acervo_degradado,
         voz_pontos: voz.pontos,
+        numeros_sem_apoio,
         falta,
     }
 }
@@ -489,6 +517,15 @@ mod tests {
         // Voz de máquina.
         let voz = DOC.replace("Julgo procedente", "Em conclusão, julgo procedente");
         assert!(manifesto(&a, &voz, &acervo()).voz_pontos > 0);
+        // Valor sem apoio no caso (F66.8).
+        let valor = format!("{doc}\nCondeno ao pagamento de R$ 7.777,00.");
+        let mut apoios = vec![doc.clone()];
+        let m = manifesto_com_apoios(&a, &valor, &acervo(), Some(&apoios));
+        assert_eq!(m.numeros_sem_apoio, ["R$ 7.777,00"]);
+        assert!(!m.pronto);
+        apoios.push("R$ 7.777,00".into());
+        let m = manifesto_com_apoios(&a, &valor, &acervo(), Some(&apoios));
+        assert!(m.numeros_sem_apoio.is_empty());
         Ok(())
     }
 

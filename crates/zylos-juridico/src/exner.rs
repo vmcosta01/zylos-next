@@ -461,6 +461,28 @@ pub fn produzir(g: &Grafo, acervo: Option<&Acervo>) -> Produto {
             detalhe: ruins.join(" | "),
         });
     }
+    let mut apoios: Vec<String> = Vec::new();
+    for a in &g.afirmacoes {
+        apoios.push(a.texto.clone());
+        if let Some(e) = &a.evidencia {
+            if !e.detalhe.is_empty() {
+                apoios.push(e.detalhe.clone());
+            }
+        }
+    }
+    for f in &g.fontes {
+        apoios.push(f.citacao.clone());
+    }
+    let sem = crate::prosa::sem_apoio(&texto(&blocos), &apoios);
+    provas.push(prova(
+        "datas e valores com apoio no grafo",
+        sem.is_empty(),
+        sem.iter()
+            .map(|n| n.bruto.clone())
+            .collect::<Vec<_>>()
+            .join(", "),
+    ));
+
     let voz = crate::voz::avaliar(&texto(&blocos));
     provas.push(prova(
         "voz sem marca de máquina",
