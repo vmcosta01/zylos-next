@@ -50,7 +50,10 @@ impl MessageRole {
         }
     }
 
-    #[allow(dead_code)]
+    #[allow(
+        dead_code,
+        reason = "classe CSS das bolhas pronta, ainda não aplicada no CSS"
+    )]
     pub fn css_class(&self) -> &'static str {
         match self {
             Self::User => "msg-user",

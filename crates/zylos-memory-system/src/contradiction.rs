@@ -155,6 +155,27 @@ impl ContradictionDetector {
         })
     }
 
+    /// F61.5: o fato `novo` troca o `velho` — mesma `claim_key`, `texto` diferente e `novo`
+    /// criado depois (ou no mesmo instante). A recência decide (`KeepNewer`); o velho vai
+    /// para o histórico do nó, com as provas que tinha (veja `forca::trocar`).
+    pub fn detect_replaced(velho: &ContextNode, novo: &ContextNode) -> Option<Contradiction> {
+        let key_a = velho.content.get("claim_key")?.as_str()?;
+        let key_b = novo.content.get("claim_key")?.as_str()?;
+        let texto_a = velho.content.get("texto")?.as_str()?;
+        let texto_b = novo.content.get("texto")?.as_str()?;
+        if key_a != key_b || texto_a == texto_b || novo.created_at < velho.created_at {
+            return None;
+        }
+        Some(Contradiction {
+            kind: ContradictionType::Temporal,
+            node_a: velho.id,
+            node_b: novo.id,
+            confidence: 0.95,
+            detected_at: Utc::now(),
+            resolution: Some(Resolution::KeepNewer),
+        })
+    }
+
     // -- resolution ----------------------------------------------------------
 
     /// Resolve a contradiction using political-decay weighting.
@@ -423,5 +444,25 @@ mod tests {
         let wa = ContradictionDetector::political_weight(&a);
         let wb = ContradictionDetector::political_weight(&b);
         assert!(wb > wa, "verified node should weigh more");
+    }
+
+    #[test]
+    fn detect_replaced_mesma_chave_texto_novo() {
+        let no = |texto: &str, quando: &str| {
+            let mut n = ContextNode::new(
+                json!({"claim_key": "deploy", "texto": texto}),
+                MemoryScope::Agent,
+                "bot",
+            );
+            n.created_at = quando.to_string();
+            n
+        };
+        let velho = no("deploy às 22h", "2026-12-01T00:00:00Z");
+        let novo = no("deploy às 23h", "2026-12-10T00:00:00Z");
+        let c = ContradictionDetector::detect_replaced(&velho, &novo).unwrap();
+        assert_eq!(c.resolution, Some(Resolution::KeepNewer));
+        assert!(ContradictionDetector::detect_replaced(&novo, &velho).is_none());
+        let igual = no("deploy às 22h", "2026-12-10T00:00:00Z");
+        assert!(ContradictionDetector::detect_replaced(&velho, &igual).is_none());
     }
 }

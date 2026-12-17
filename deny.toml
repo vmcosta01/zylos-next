@@ -45,6 +45,21 @@ ignore = true
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"
+# F62.13: dublê de teste nunca entra em programa de verdade (gateway, daemon, CLI, bancadas).
+# Os "wrappers" só podem usá-lo como dev-dependency; o teste `dubles_so_em_teste` do
+# xtask confere isso, e qualquer outro crate que o puxar (direto ou de tabela) reprova aqui.
+deny = [
+    { crate = "zylos-modelo-falso", wrappers = ["zylos-pensar", "zylos-gateway"], reason = "provedor falso só para testes (F62.13)" },
+]
+
+# Features que ligam dublês: proibidas no grafo normal (só `cargo test --features ...`).
+[[bans.features]]
+crate = "zylos-search-mcp"
+deny = ["simulado"]
+
+[[bans.features]]
+crate = "zylos-desktop-app"
+deny = ["teste"]
 
 [sources]
 unknown-registry = "deny"

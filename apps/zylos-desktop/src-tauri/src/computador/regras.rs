@@ -213,6 +213,33 @@ pub fn janela_no_ponto(js: &[Janela], x: i32, y: i32) -> Option<&Janela> {
     js.iter().filter(|j| j.contem(x, y)).max_by_key(|j| j.z)
 }
 
+/// F61.11: acima desta fração de pontos mudados, a tela "mudou" depois do clique.
+pub const MUDANCA_MINIMA: f64 = 0.0005;
+
+/// F61.11 (ideia do genericagent, MIT): fração (0..=1) dos pontos de uma grade de 4 px cujo
+/// maior desvio de canal RGB passa de 24. Tamanhos diferentes contam como mudança total. É um
+/// sinal barato de que o clique fez efeito, sem modelo.
+pub fn mudanca_na_tela(antes: &image::RgbaImage, depois: &image::RgbaImage) -> f64 {
+    if antes.dimensions() != depois.dimensions() {
+        return 1.0;
+    }
+    let mut pontos = 0u32;
+    let mut mudados = 0u32;
+    for y in (0..antes.height()).step_by(4) {
+        for x in (0..antes.width()).step_by(4) {
+            let (a, d) = (antes.get_pixel(x, y), depois.get_pixel(x, y));
+            pontos += 1;
+            if (0..3).any(|c| a[c].abs_diff(d[c]) > 24) {
+                mudados += 1;
+            }
+        }
+    }
+    if pontos == 0 {
+        return 0.0;
+    }
+    f64::from(mudados) / f64::from(pontos)
+}
+
 /// Escala da imagem que o modelo vê: telas largas encolhem para no máximo 1568 px de largura
 /// (o tamanho que os modelos de visão aproveitam). A mesma conta volta as coordenadas.
 pub const LARGURA_MAXIMA: u32 = 1568;
@@ -252,6 +279,24 @@ mod tests {
             minimizada: false,
             z: 1,
         }
+    }
+
+    #[test]
+    fn mudanca_na_tela_conta_os_pontos_que_mudaram() {
+        let base = image::RgbaImage::new(400, 400);
+        assert_eq!(mudanca_na_tela(&base, &base), 0.0);
+        let mut quadrado = base.clone();
+        for y in 0..40 {
+            for x in 0..40 {
+                quadrado.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
+            }
+        }
+        // 10x10 dos 100x100 pontos da grade.
+        assert_eq!(mudanca_na_tela(&base, &quadrado), 0.01);
+        assert_eq!(
+            mudanca_na_tela(&base, &image::RgbaImage::new(500, 400)),
+            1.0
+        );
     }
 
     fn regras() -> ControleComputador {

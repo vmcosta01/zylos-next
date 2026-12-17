@@ -985,7 +985,10 @@ async fn rodar_laco(
     Ok(saida)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "rodar_no recebe nó, carga, dependências e saídas do DAG"
+)]
 async fn rodar_no(
     state: Option<&AppState>,
     motor: Option<&ExecucoesState>,

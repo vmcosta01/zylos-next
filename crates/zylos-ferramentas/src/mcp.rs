@@ -320,7 +320,10 @@ type Progresso = Arc<std::sync::Mutex<HashMap<String, u64>>>;
 // mas a variante maior é a quente (99% dos servidores MCP são stdio) e boxar pioraria a
 // legibilidade sem ganho real de stack. Mantido após a mudança de memória_prompt porque
 // o build com `-D warnings` exige o allow explícito.
-#[allow(clippy::large_enum_variant)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a variante Stdio é a usada sempre; um Box só piora a leitura"
+)]
 enum Transporte {
     Stdio {
         _filho: tokio::process::Child,
@@ -453,7 +456,10 @@ pub fn resposta_confere(esquema: &Value, conteudo: &Value) -> Result<(), String>
     if !conteudo.is_object() {
         return Err("a resposta tem de ser um objeto".into());
     }
-    #[allow(clippy::let_and_return)] // o resultado empresta `v`: precisa sair antes dele
+    #[allow(
+        clippy::let_and_return,
+        reason = "o resultado empresta v e precisa sair antes dele"
+    )]
     let r = match v.validate(conteudo) {
         Ok(()) => Ok(()),
         Err(erros) => Err(erros

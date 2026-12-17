@@ -28,10 +28,10 @@ const ATUAL: &str =
 #### Cenário: nome exato\n- QUANDO busca \"ana\"\n- ENTÃO mostra Ana\n";
 
 const DELTA: &str = "## ACRESCENTA Requisitos\n\n### Requisito: Buscar sem acento\n\
-O sistema DEVE ignorar acentos.\n\n#### Cenário: sem acento\n- QUANDO busca \"jose\"\n\
+O sistema DEVE ignorar acentos.\nAceito: erro — busca sem resultado não é erro\n\n#### Cenário: sem acento\n- QUANDO busca \"jose\"\n\
 - ENTÃO mostra José\n- TESTE: busca::sem_acento\n\n## ALTERA Requisitos\n\n\
-### Requisito: Buscar por nome\nO sistema DEVE achar pelo nome, sem diferenciar maiúsculas.\n\n\
-#### Cenário: nome exato\n- QUANDO busca \"ANA\"\n- ENTÃO mostra Ana\n- TESTE: busca::maiusculas\n";
+### Requisito: Buscar por nome\nO sistema DEVE achar pelo nome, sem diferenciar maiúsculas.\n\
+Aceito: erro — busca sem resultado não é erro\n\n#### Cenário: nome exato\n- QUANDO busca \"ANA\"\n- ENTÃO mostra Ana\n- TESTE: busca::maiusculas\n";
 
 #[test]
 fn ciclo_completo_com_bloqueios() {

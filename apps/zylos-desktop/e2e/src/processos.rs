@@ -158,7 +158,10 @@ pub fn memoria_da_arvore(raiz: u32) -> Arvore {
 
 /// A memória privada do processo (o "private bytes" do Windows).
 #[cfg(windows)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "estrutura zerada com cb do próprio tamanho e handle fechado logo depois"
+)]
 pub fn memoria_privada(pid: u32) -> Option<u64> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::ProcessStatus::{

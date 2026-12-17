@@ -2,7 +2,7 @@
 //!
 //! Sobe um servidor em `127.0.0.1:0`, responde JSON canned por path e
 //! registra cada requisição (método, path, headers relevantes, body) para asserts.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "auxiliares comuns que nem todo teste usa")]
 
 use axum::{
     body::Bytes,

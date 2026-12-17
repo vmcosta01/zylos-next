@@ -8,7 +8,10 @@
 //! - `FALSO_ROTA_ENCERRAR=1`: aceita `POST /api/v1/sistema/encerrar` e sai com código 0;
 //! - `FALSO_IGNORA_SINAL=1`: ignora SIGINT (Unix), para testar o "mata depois do prazo".
 
-#![deny(clippy::undocumented_unsafe_blocks)]
+#![allow(
+    unsafe_code,
+    reason = "signal do libc para testar o sinal ignorado; o bloco tem SAFETY"
+)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;

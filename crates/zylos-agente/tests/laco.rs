@@ -3650,6 +3650,96 @@ async fn sem_testes_rodar_ou_com_testar_desligado_encerra_normal() {
 }
 
 #[tokio::test]
+async fn objetivo_exige_testes_verdes_mesmo_com_testar_desligado() {
+    use condicao::EstadoCondicao::*;
+    let c = Roteiro::com(vec![
+        chamadas(&[("w", "arquivos.escrever", json!({"texto": "a.rs"}))]),
+        texto("Pronto."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Pronto, testes verdes."),
+    ]);
+    let desligado = pre_parada::Config {
+        testar: false,
+        exigir_mudanca: false,
+        simplificar: false,
+        podar_testes: false,
+    };
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![true])))
+        .com_pre_parada(desligado)
+        .com_avaliador_condicao(Arc::new(condicao::AvaliadorFixo::novo(
+            "fixo",
+            vec![aval(Cumprida, "ok")],
+        )));
+    let mut e = Execucao::nova(pedido("mude a.rs"));
+    e.pedir_condicao("a.rs mudado").unwrap();
+    a.executar_existente(&mut e, CancellationToken::new()).await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Pronto, testes verdes."));
+    assert_eq!(e.pre_parada.avisos, 1);
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos.last().unwrap().iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.contains("inclui compilar e testar"))
+    )));
+}
+
+// ---- F61.2: promete e não faz ----
+
+#[tokio::test]
+async fn promessa_sem_ferramenta_volta_ao_modelo() {
+    let c = Roteiro::com(vec![
+        texto("Entendi. Vou rodar os testes agora."),
+        chamadas(&[("t1", "testes.rodar", json!({}))]),
+        texto("Rodei: tudo verde."),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![true])));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Concluida, "{:?}", e.erro);
+    assert_eq!(e.resposta.as_deref(), Some("Rodei: tudo verde."));
+    let vistos = c.vistos.lock().unwrap();
+    assert!(vistos[1].iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.starts_with(reforcos::NOTA_PROMESSA))
+    )));
+}
+
+#[tokio::test]
+async fn promessas_repetidas_refazem_a_visao_e_depois_param() {
+    let c = Roteiro::com(vec![
+        texto("Entendi o pedido. Vou rodar os testes agora para conferir."),
+        texto("Certo. Vou rodar os testes agora para conferir tudo."),
+        texto("Entendido. Vou rodar os testes agora e conferir."),
+        texto("Ok, vou rodar os testes agora."),
+    ]);
+    let a = Agente::novo(c.clone(), com_escrita_e_testes(Some(vec![])));
+    let e = a
+        .executar(pedido("rode os testes"), CancellationToken::new())
+        .await;
+    assert_eq!(e.estado, EstadoExecucao::Falhou);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::SemProgresso));
+    let vistos = c.vistos.lock().unwrap();
+    let depois_da_recuperacao = &vistos[3];
+    assert!(depois_da_recuperacao.iter().any(|m| matches!(
+        m,
+        Mensagem::Usuario { partes } if matches!(&partes[0], Parte::Texto { texto }
+            if texto.starts_with("[visão refeita]"))
+    )));
+    let retiradas = depois_da_recuperacao
+        .iter()
+        .filter(|m| matches!(
+            m,
+            Mensagem::Assistente { partes, .. } if matches!(&partes[..], [Parte::Texto { texto }]
+                if texto == reforcos::PROMESSA_RETIRADA)
+        ))
+        .count();
+    assert_eq!(retiradas, 3);
+}
+
+#[tokio::test]
 async fn exigir_mudanca_recusa_terminei_sem_mudar_nada() {
     let c = Roteiro::com(vec![
         texto("Já está feito."),
@@ -4924,4 +5014,93 @@ async fn leitura_repetida_depois_de_paginar_vem_inteira_so_nesta_execucao() {
     );
     let e = a.executar(pedido("leia"), CancellationToken::new()).await;
     assert!(resultados(&e)[0].1.contains("<<ccr:"));
+}
+
+/// F61.6: o mesmo roteiro com outro nome de modelo (o "econômico").
+struct Nomeado(Arc<Roteiro>, &'static str);
+
+#[async_trait]
+impl Cerebro for Nomeado {
+    fn provedor(&self) -> &str {
+        "falso"
+    }
+    fn modelo(&self) -> &str {
+        self.1
+    }
+    async fn pensar(
+        &self,
+        sistema: &str,
+        mensagens: &[Mensagem],
+        ferramentas: &[DefinicaoFerramenta],
+    ) -> Result<RespostaConversa, ErroProvedor> {
+        self.0.pensar(sistema, mensagens, ferramentas).await
+    }
+}
+
+/// Principal a US$ 0,0045 por volta; o econômico custa um décimo.
+struct PrecoPorModelo;
+impl Precificador for PrecoPorModelo {
+    fn custo_usd(&self, _provedor: &str, modelo: &str, u: &UsoConversa) -> Option<f64> {
+        let base = (u.entrada as f64 * 3.0 + u.saida as f64 * 15.0) / 1e6;
+        Some(if modelo == "barato" {
+            base / 10.0
+        } else {
+            base
+        })
+    }
+}
+
+/// F61.6: perto do teto, troca para o modelo barato (no rastro) em vez de parar.
+#[tokio::test]
+async fn perto_do_teto_troca_para_o_modelo_economico() {
+    let calc = |i: u32| {
+        chamadas(&[(
+            "x",
+            "matematica.calcular",
+            json!({"expressao": format!("{i}")}),
+        )])
+    };
+    let principal = Roteiro::com(vec![calc(1), calc(2), calc(3)]);
+    let barato = Roteiro::com(vec![calc(4), calc(5), texto("pronto")]);
+    let a = Agente::novo(principal.clone(), Registro::com_embutidas())
+        .com_precificador(Arc::new(PrecoPorModelo))
+        .com_cerebro_economico(Arc::new(Nomeado(barato.clone(), "barato")));
+    let mut p = pedido("gasta");
+    // Duas voltas do principal (0,009) passam de 80% de 0,01: a terceira já vai ao barato.
+    p.limites.max_custo_usd = Some(0.01);
+    let e = a.executar(p, CancellationToken::new()).await;
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Resposta), "{:?}", e.erro);
+    assert!(e.modelo_economico);
+    assert_eq!(principal.vistos.lock().unwrap().len(), 2);
+    assert_eq!(barato.vistos.lock().unwrap().len(), 3);
+    let troca = e
+        .passos
+        .iter()
+        .find(|p| p.detalhe["aviso"] == "modelo_economico")
+        .expect("troca no rastro");
+    let trocas = e
+        .passos
+        .iter()
+        .filter(|p| p.detalhe["aviso"] == "modelo_economico")
+        .count();
+    assert_eq!(trocas, 1, "troca uma vez só");
+    assert_eq!(troca.detalhe["de"], "falso/modelo-falso");
+    assert_eq!(troca.detalhe["para"], "falso/barato");
+    let modelos: Vec<&str> = e
+        .passos
+        .iter()
+        .filter_map(|p| p.detalhe["modelo"].as_str())
+        .collect();
+    assert_eq!(modelos.last(), Some(&"barato"));
+    // Sem econômico, o mesmo gasto não troca nada (e o teto segue valendo).
+    let sem = Agente::novo(
+        Roteiro::com(vec![calc(1), calc(2), calc(3), calc(4)]),
+        Registro::com_embutidas(),
+    )
+    .com_precificador(Arc::new(PrecoPorModelo));
+    let mut p = pedido("gasta");
+    p.limites.max_custo_usd = Some(0.01);
+    let e = sem.executar(p, CancellationToken::new()).await;
+    assert!(!e.modelo_economico);
+    assert_eq!(e.motivo_fim, Some(MotivoFim::Orcamento));
 }

@@ -26,7 +26,13 @@ thread_local! {
 
 /// Estado de conexão exibido no cabeçalho.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+#[cfg_attr(
+    not(target_arch = "wasm32"),
+    allow(
+        dead_code,
+        reason = "só usado no build wasm; no alvo nativo fica sem chamador"
+    )
+)]
 enum Conn {
     Disconnected,
     Connecting,

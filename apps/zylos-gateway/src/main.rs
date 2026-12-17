@@ -50,6 +50,9 @@ async fn main() -> anyhow::Result<()> {
         .with(camada)
         .init();
 
+    // F62.4: vigia de travamento do laço (aparece em /api/v1/health/detalhada).
+    zylos_gateway::saude::iniciar_vigia();
+
     // F18.1: bancos de versões antigas (`./data/<nome antigo>`) vêm para a pasta de dados.
     zylos_gateway::dados::migrar_legado_do_ambiente();
 

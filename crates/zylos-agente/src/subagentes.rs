@@ -150,7 +150,10 @@ impl Delegacao {
 
     /// Cria a filha, avisa (para o cockpit desenhar a árvore), espera e devolve o resultado
     /// com `dados` {execucao_id, estado, custo_usd, segundos_parado, falhou}.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "delegar precisa de chamada, argumentos, pai, orçamento e registro"
+    )]
     pub async fn delegar(
         &self,
         id_chamada: &str,

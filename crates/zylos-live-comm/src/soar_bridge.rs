@@ -25,7 +25,10 @@ fn severity_label(severity: &str) -> &'static str {
 ///
 /// Accepts individual fields rather than a `ZylosSecurityEvent` struct
 /// to avoid depending on `zylos-soar` (which would create a cycle).
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "campos soltos para não depender do zylos-soar"
+)]
 pub fn publish_soar_event(
     bus: &EventBus,
     event_id: &str,

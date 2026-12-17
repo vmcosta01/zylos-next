@@ -11,6 +11,7 @@ mod casos;
 mod cobertura;
 mod deriva;
 mod docs;
+mod dubles;
 mod guardas;
 mod icones;
 mod manifesto;
@@ -20,6 +21,7 @@ mod provas;
 mod quarentena;
 mod skills;
 mod telas_mobile;
+mod trackrecord;
 mod travas;
 mod wasm_peso;
 
@@ -66,6 +68,12 @@ cargo xtask <comando>
       Auditor de deriva entre documento e código (F33, 33.16): caminhos, linhas, pacotes,
       binários, comandos do xtask, rotas do gateway e referências dos runbooks YAML. Falha se
       aparecer erro que não está em docs/deriva/base.txt; --base regrava a linha de base.
+
+  trackrecord [--gerar] [--base]
+      Confere o docs/TRACKRECORD.md (F59, 59.1): linha quebrada, status fora da lista, 🟡 sem
+      local do código ou sem «aceite:», ✅ sem evidência, ⬜ mexido sem bloqueio, resumo diferente
+      da soma das linhas. Linhas antigas em docs/deriva/trackrecord-base.txt (catraca). --gerar
+      regrava o resumo a partir das linhas; --base regrava a lista.
 
   cobertura [--base]
       Todo pacote de crates/ e apps/ precisa ser citado por um documento de runbooks/,
@@ -157,6 +165,7 @@ fn main() -> Result<()> {
         "indice" => docs::rodar_indice(args),
         "deriva" => deriva::rodar(args),
         "cobertura" => cobertura::rodar(args),
+        "trackrecord" => trackrecord::rodar(args),
         "casos" => casos::rodar(args),
         "quarentena" => quarentena::rodar(args),
         "aneis" => aneis::rodar(args),

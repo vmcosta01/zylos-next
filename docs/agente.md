@@ -38,6 +38,16 @@ recusado como malformado (400, 413, 422) não troca, porque outro provedor recus
 Cada passo do rastro diz quem respondeu, e o custo usa o preço desse modelo. Uma reserva
 mal configurada fica de fora com um aviso no log.
 
+### Modelo econômico no fim do orçamento (F61.6)
+
+Com `max_custo_usd` e um modelo mais barato, o bot não gasta o fim do orçamento no principal:
+quando o gasto passa de 80% do teto, as próximas voltas vão ao modelo econômico, e o rastro
+ganha um passo `{"aviso": "modelo_economico", "de", "para", "gasto_usd", "teto_usd"}`. O
+modelo vem de `[modelos] economico = "provedor/modelo"`; sem ele, é a reserva mais barata que o
+principal pela tabela de preços (sem preços, não troca). A troca acontece uma vez por execução,
+o aviso de "termine agora" por custo passa a vir só aos 95%, e o teto segue valendo: passou
+dele, a execução para como antes.
+
 ### Roteador (`rotear`)
 
 Com `rotear = "ordem" | "custo" | "latencia" | "tarefa"` em `[modelos]`, o roteador escolhe a
@@ -380,6 +390,8 @@ Login (sucesso e falha), criar e revogar token pessoal, decisões de aprovação
 
 `memoria.lembrar {texto, etiquetas?}` guarda um fato; `memoria.buscar {consulta, etiqueta?, limite?}` procura por palavras (sem acento, por começo de palavra); `memoria.esquecer {id}` apaga. Cada bot tem a sua memória, e um bot não vê nem apaga a de outro. Fica em `~/.zylos/memoria/memoria.db` (ou em `ZYLOS_MEMORIA_DIR`) e sobrevive a reinícios. A busca também acha por significado com o modelo local (`zylos modelos baixar`, ver [documentos.md](documentos.md)): "locação da sala comercial" acha o que foi guardado sobre o aluguel. Só entram lembranças perto da melhor, para não trazer fatos sem relação.
 
+Força e histórico (F61.4 e F61.5, `zylos-memory-system/src/forca.rs`): cada lembrança tem uma força, `(1 + 0,5·usos + repetições) · 0,5^(dias sem uso / 30)`. Achar a lembrança numa busca com consulta conta um uso; guardar de novo o mesmo fato (ou quase o mesmo: 80% das palavras iguais, sem "não" nem número na diferença) conta mais uma prova em vez de duplicar. Abaixo de 0,25 (uns 60 dias sem uso nem repetição) ela fica arquivada: some da busca normal e do prompt automático, mas não é apagada; `memoria.buscar {incluir_arquivadas: true}` traz de volta, e usar a reaquece. No empate de palavras a mais forte vem antes, e o prompt automático põe as mais fortes primeiro. Quando um fato muda, `memoria.lembrar {texto, chave}` com a mesma `chave` (o assunto, ex. "horário do deploy") ou `{texto, substitui: id}` troca o texto no mesmo nó e guarda o antigo no histórico com as provas dele; a busca mostra `agora (1 prova); antes: "…" (3 provas, até 2026-12-10)`. Voltar a uma versão antiga soma as provas dela. Um resumo guardado com `origem: resumo` e `fontes: [ids]` fica marcado como desatualizado quando uma dessas fontes é apagada, e `memoria.esquecer` avisa o agente para refazê-lo (com `substitui` = id do resumo). A troca usa `ContradictionDetector::detect_replaced` (mesma `claim_key`, texto novo, mais recente vence).
+
 ### Memória de trabalho e memória experiencial (F40.4)
 
 São duas memórias separadas, ligadas na seção `[contexto]` do `bot.toml`:
@@ -695,6 +707,8 @@ Quando o agente muda arquivos (`arquivos.escrever`, `arquivos.editar`, `arquivos
 
 Quem roda os testes é o próprio modelo, pela ferramenta de sempre: `testes.rodar` roda fora da sandbox e continua pedindo aprovação. Se a pessoa nega (ou uma regra barra) `testes.rodar`, a regra respeita e deixa encerrar.
 
+F61.1: `testes.rodar` que termina com código 0 mas cujo log mostra que **nenhum teste rodou** (`test result: ... 0 passed; 0 failed` do cargo, ou o resumo do nextest) conta como falha, com o aviso "nenhum teste rodou (zero casos)"; os dados trazem `testes` (quantos rodaram) e `zero_testes`. Vale para esta regra e para o laço de testes do modo programador (F25.1l). E com `/objetivo` (F37.8) a condição de término inclui testes verdes depois da última mudança **mesmo com `testar = false`**: enquanto os arquivos estão sujos, o avaliador da condição nem é chamado; o modelo recebe a nota (até 3 avisos, contados junto com os desta regra) e depois a execução falha com `sem_verificacao`.
+
 ```toml
 [encerrar]
 testar = true            # padrão
@@ -722,6 +736,15 @@ Cada passo `ferramenta` que deu erro guarda o começo do erro (`erro_texto`). Co
   encerram o turno com uma resposta honesta (`motivo_fim = ids_inventados`), em vez de o
   modelo continuar chutando identificadores. O aviso de mudar de abordagem (F40.1) vem antes,
   aos 3 erros seguidos.
+- **Promete e não faz (F61.2, ideia do teaql-agent-kit):** uma resposta final sem ferramenta
+  que termina prometendo agir ("vou rodar os testes", "deixe-me olhar", "let me check") não
+  encerra: volta ao modelo com o aviso `[promessa sem ação]`. Na 3ª promessa seguida sem usar
+  ferramenta, a conversa é refeita: o texto das promessas vira "(resposta retirada: prometia
+  agir sem agir)", as mensagens da pessoa ficam e entra a nota `[visão refeita]`. Prometer de
+  novo depois disso, sem usar ferramenta, encerra com `sem_progresso`. Pergunta à pessoa
+  ("se quiser, vou criar o arquivo?") não conta, nem promessa no meio de um relatório (só os
+  últimos ~300 caracteres). Só vale para bots com ferramentas; cada aviso é um passo
+  `verificacao` com `promessa_sem_acao`.
 - **Busca sem fato novo:** voltas só de leitura (`Leitura` ou `Rede`) cujo resultado já foi
   visto (espaços não contam) avisam na 2ª seguida e encerram na 4ª (`sem_progresso`). Uma
   volta que escreve zera a conta.

@@ -81,6 +81,10 @@ Outros workflows: `desktop-e2e.yml` (app instalado, Windows x64 e ARM64, F19.F2 
    [TRACKRECORD](./docs/TRACKRECORD.md) (regra 2).
 5. **Mordida:** a suíte tem de ficar vermelha na asserção certa. Antes de concluir, confira o sha256 do alvo antes e
    depois.
+6. **Teste instável se reproduz pela semente, nunca com mais repetições** (F62.1). Teste com sorteio usa
+   `zylos_relogio::semente::para_cada`: na falha ele imprime `ZYLOS_SEED=<n>`, e
+   `ZYLOS_SEED=<n> ITERATIONS=1 cargo test ...` repete exatamente o caso. Tempo em teste vem do
+   `zylos_relogio::RelogioFalso` (ou do relógio pausado do tokio), não de `sleep` real.
 
 ## 5. Lacunas abertas (ordem sugerida)
 

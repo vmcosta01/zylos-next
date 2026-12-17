@@ -13,6 +13,7 @@ pub mod chaves;
 pub mod ciclo_local;
 pub mod conversa;
 pub mod descoberta;
+pub mod donos;
 pub mod escrita_segura;
 pub mod espera;
 pub mod falhas;

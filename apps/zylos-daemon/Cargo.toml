@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 zylos-contrato = { workspace = true }
+zylos-relogio = { workspace = true, features = ["tokio"] }
 tokio = { workspace = true, features = ["full"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

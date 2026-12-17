@@ -81,3 +81,6 @@ required-features = ["teste"]
 [[test]]
 name = "ciclo_gateway"
 required-features = ["teste"]
+
+[lints]
+workspace = true

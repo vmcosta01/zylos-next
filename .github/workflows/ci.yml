@@ -19,18 +19,78 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.head_ref || github.run_id }}
   cancel-in-progress: true
 
+# Só leitura por padrão (F62.3); job que precisa de mais pede no próprio job.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-Dwarnings"
 
 jobs:
+  mudancas:
+    # F62.2: decide se o PR precisa da bateria Rust. A lista de motivos para pular é
+    # explícita e curta (só documentação); na dúvida, roda tudo. O job "CI concluído"
+    # confere depois que cada pulo foi de propósito.
+    name: O que mudou
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A lista de arquivos vem da API do PR: sem checkout nem histórico, roda em segundos.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      rust: ${{ steps.decisao.outputs.rust }}
+      motivo: ${{ steps.decisao.outputs.motivo }}
+    steps:
+      - name: Decidir o que roda
+        id: decisao
+        env:
+          EVENTO: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          decide() {
+            echo "rust=$1" >> "$GITHUB_OUTPUT"
+            echo "motivo=$2" >> "$GITHUB_OUTPUT"
+            printf '## O que mudou\n\nDecisão: rust=%s (%s)\n' "$1" "$2" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          [ "$EVENTO" = "pull_request" ] || decide true "evento $EVENTO: roda tudo"
+          arquivos="$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" --jq '.[].filename')" \
+            || decide true "não consegui listar os arquivos do PR: roda tudo"
+          [ -n "$arquivos" ] || decide true "lista vazia: roda tudo"
+          # A API devolve no máximo 3000 arquivos; PR desse tamanho roda tudo.
+          total="$(wc -l <<< "$arquivos")"
+          [ "$total" -lt 3000 ] || decide true "PR com 3000 arquivos ou mais: roda tudo"
+          { echo '### Arquivos alterados'; sed 's/.*/- `&`/' <<< "$arquivos"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r f; do
+            case "$f" in
+              # docs/: plano e guias, conferidos pelo job "aneis" (xtask), que sempre roda.
+              # analises/ e reports/: relatórios que nenhum código lê.
+              docs/* | analises/* | reports/*) ;;
+              */*) decide true "mudou $f" ;;
+              *.md | LICENSE) ;;  # só na raiz: dentro de crates/apps um .md pode virar doc
+              *) decide true "mudou $f" ;;
+            esac
+          done <<< "$arquivos"
+          decide false "só documentação: $total arquivos"
+
   check:
     name: Check
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - run: cargo check --workspace --all-targets --exclude zylos-desktop-app
@@ -46,17 +106,20 @@ jobs:
       BASE_REF: ${{ github.base_ref }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Cargo.lock mudou?
         id: mudou
         run: |
           git fetch --depth=1 origin "$BASE_REF"
           git show FETCH_HEAD:Cargo.lock > "$RUNNER_TEMP/base.lock"
           if cmp -s Cargo.lock "$RUNNER_TEMP/base.lock"; then echo "sim=nao" >> "$GITHUB_OUTPUT"; else echo "sim=sim" >> "$GITHUB_OUTPUT"; fi
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         if: steps.mudou.outputs.sim == 'sim'
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: steps.mudou.outputs.sim == 'sim'
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: xtask
       - name: Install system dependencies
         if: steps.mudou.outputs.sim == 'sim'
@@ -72,9 +135,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: xtask
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
@@ -100,10 +166,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          persist-credentials: false
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: xtask
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
@@ -119,12 +187,47 @@ jobs:
       - name: A especificação formal não fica mais fraca (F58.14)
         run: cargo xtask provas --base FETCH_HEAD
 
+  fluxos:
+    # F62.3: os workflows passam por actionlint (erros de sintaxe e expressões) e zizmor
+    # (injeção por template, permissões largas, ações sem SHA, cache envenenável).
+    # Roda sempre, inclusive em PR só de documentação: é barato e pega workflow quebrado.
+    name: Workflows (actionlint e zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Instalar o actionlint (versão e soma fixas)
+        env:
+          VERSAO: "1.7.12"
+          SOMA: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          arquivo="actionlint_${VERSAO}_linux_amd64.tar.gz"
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/$arquivo" "https://github.com/rhysd/actionlint/releases/download/v${VERSAO}/$arquivo"
+          echo "$SOMA  $RUNNER_TEMP/$arquivo" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$arquivo" -C "$RUNNER_TEMP" actionlint
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: zizmor@1.33.1
+      - name: actionlint
+        # O shellcheck do runner confere os scripts; avisos de estilo ("info") não reprovam.
+        env:
+          SHELLCHECK_OPTS: "-S warning"
+        run: '"$RUNNER_TEMP/actionlint" -color'
+      - name: zizmor
+        # --offline: sem chamadas à API do GitHub (resultado estável). Achados só informativos
+        # não reprovam; os de severidade baixa para cima, sim.
+        run: zizmor --offline --min-severity low .github/workflows
+
   rag-modelo:
     # F22: a busca com os modelos locais de verdade (multilingual-e5-large int8, 562 MB, e
     # o reordenador jina-reranker-v2 int8, 280 MB, guardados em cache). Baixa e confere o
     # SHA-256 pelo próprio zylos-rag (Rust), roda a avaliação de 200 perguntas e os testes
     # que precisam do modelo. Sem modelo, falha.
     name: RAG com modelo local
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -132,15 +235,25 @@ jobs:
       ZYLOS_EXIGIR_MODELO: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: rag-modelo
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - id: cache1
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .modelos
           key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8
       - run: cargo run --release -p zylos-rag --example baixar_modelo
+      # Cache só é gravado no master (F62.3): PR só lê, para um PR não envenenar o cache.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: github.ref == 'refs/heads/master' && steps.cache1.outputs.cache-hit != 'true'
+        with:
+          path: .modelos
+          key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8
       # A velocidade do runner varia muito (o mesmo passo levou 19 min e mais de 70 min):
       # o processador fica registrado para comparar.
       - name: Processador do runner
@@ -186,6 +299,8 @@ jobs:
     # ~12 MB guardados em cache e conferidos pelo SHA-256). Só a árvore acha 14 de 20; com o
     # OCR precisa achar 19 ou mais e 3 a mais que a árvore. Sem modelo, falha.
     name: OCR do celular
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -193,11 +308,15 @@ jobs:
       ZYLOS_EXIGIR_OCR: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: ocr-celular
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - id: cache2
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .modelos-ocr
           key: modelos-ocrs-a917b23d-86c145c2
@@ -211,6 +330,12 @@ jobs:
           a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe  text-detection.onnx
           86c145c2edb96c8caed5b1ebb8f44d706408922211451c309c625157dd6061c5  text-recognition.onnx
           SOMAS
+      # Cache só é gravado no master (F62.3): PR só lê, para um PR não envenenar o cache.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: github.ref == 'refs/heads/master' && steps.cache2.outputs.cache-hit != 'true'
+        with:
+          path: .modelos-ocr
+          key: modelos-ocrs-a917b23d-86c145c2
       - run: cargo test --release -p zylos-ferramentas --features ocr --test localizacao_telas -- --nocapture
         timeout-minutes: 30
 
@@ -218,6 +343,8 @@ jobs:
     # F22 no Windows: tract, tokenizers (onig) e sqlite-vec compilam com MSVC e o modelo
     # local roda (sem DLL do ONNX Runtime).
     name: RAG com modelo local (Windows)
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: windows-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -225,15 +352,25 @@ jobs:
       ZYLOS_EXIGIR_MODELO: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: rag-windows
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      - id: cache3
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .modelos
           key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8-win
       - run: cargo run --release -p zylos-rag --example baixar_modelo
+      # Cache só é gravado no master (F62.3): PR só lê, para um PR não envenenar o cache.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: github.ref == 'refs/heads/master' && steps.cache3.outputs.cache-hit != 'true'
+        with:
+          path: .modelos
+          key: modelos-e5-large-0a8d65db-jina-v2-c5220cf8-win
       # Só os testes do modelo real (embeddings + reordenador). A avaliação completa
       # de 200 perguntas roda no Linux: no runner Windows ela passou de 2 h.
       - run: cargo test --release -p zylos-rag --lib --test modelo_local --test reordenador
@@ -241,29 +378,41 @@ jobs:
 
   fmt:
     name: Rustfmt
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
 
   clippy:
     name: Clippy
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - run: cargo clippy --workspace --all-targets --exclude zylos-desktop-app -- -D warnings
 
   test:
     name: Test Suite
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       # Sem depuração nem incremental: um build do zero do workspace inteiro (a versão do
@@ -279,8 +428,12 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           df -h /
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev
       - run: cargo test --workspace --all-features --exclude zylos-desktop-app
@@ -291,6 +444,8 @@ jobs:
     # F13.1: o usuário principal está no Windows. Sem Docker no runner, os testes de
     # Docker pulam com mensagem (zylos_sandbox::exige_docker!).
     name: Test Suite (Windows)
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: windows-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -299,14 +454,20 @@ jobs:
       RUSTFLAGS: "--cap-lints warn"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - run: cargo test --no-fail-fast -p zylos-pensar -p zylos-agente -p zylos-ferramentas -p zylos-sandbox -p zylos-gateway -p zylos-cli -p zylos-daemon
 
   test-docker:
     # F13.3: os testes de sandbox e de codigo.executar rodam com Docker de verdade.
     # ZYLOS_EXIGIR_DOCKER=1 transforma o "pulando: Docker indisponível" em falha.
     name: Test Docker
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -314,8 +475,12 @@ jobs:
       RUSTFLAGS: "--cap-lints warn"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - name: Docker responde
@@ -356,6 +521,8 @@ jobs:
   caos:
     # F13.8: kill -9 do binário do gateway em 5 pontos do laço, 10 vezes cada.
     name: Testes de caos
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -363,8 +530,12 @@ jobs:
       RUSTFLAGS: "--cap-lints warn"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - run: cargo test -p zylos-gateway --test caos
@@ -376,6 +547,8 @@ jobs:
     # modelo e das ferramentas gravadas. Sem chave, sem rede, custo zero. Caso que volta a
     # falhar deixa o PR vermelho.
     name: Portão de regressão
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -383,8 +556,12 @@ jobs:
       RUSTFLAGS: "--cap-lints warn"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - run: cargo build -p zylos-cli
@@ -399,6 +576,8 @@ jobs:
   examples:
     # F13.4: os exemplos de examples/ compilam E rodam (cada um confere o próprio resultado).
     name: Exemplos
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -406,8 +585,12 @@ jobs:
       RUSTFLAGS: "--cap-lints warn"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - run: cargo check --workspace --examples --exclude zylos-desktop-app
@@ -424,6 +607,8 @@ jobs:
     # F17: num Windows sem Docker (o Docker do runner está no modo de contêineres Windows e
     # é recusado), o executor WASM roda Python e JavaScript. É o teste que prova a fase.
     name: Executores de código (Windows, sem Docker)
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: windows-latest
     env:
       CARGO_INCREMENTAL: "0"
@@ -437,21 +622,31 @@ jobs:
       ZYLOS_EXIGIR_NATIVO: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: executores-windows
       - name: Python e Node do runner (o nativo usa os instalados)
         run: |
           python -c "import sys; print(sys.version, sys.executable)"
           node --version
       - name: Runtimes WASM em cache (hash conferido no código)
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: cache4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: target/zylos-runtimes/*.wasm
           key: zylos-runtimes-python-3.12.0-qjs-0.10.1
       - name: Testes dos executores (12 casos no WASM e no nativo)
         run: cargo test -p zylos-sandbox --test executores --lib -- --nocapture
+      # Cache só é gravado no master (F62.3): PR só lê, para um PR não envenenar o cache.
+      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: github.ref == 'refs/heads/master' && steps.cache4.outputs.cache-hit != 'true'
+        with:
+          path: target/zylos-runtimes/*.wasm
+          key: zylos-runtimes-python-3.12.0-qjs-0.10.1
       - name: Fugas do sandbox nativo (AppContainer + Job Object)
         run: cargo test -p zylos-sandbox --test sandbox_nativo -- --nocapture --test-threads 1
       - name: Ferramentas codigo.* (média com Python, executar_wasm, diagnóstico)
@@ -463,6 +658,8 @@ jobs:
     # F17.11 e 17.12: o mesmo executor nativo no Linux (Landlock + seccomp) e no macOS
     # (Seatbelt), com os 12 casos do F17 e as tentativas de fuga. Sem Docker de propósito.
     name: Sandbox nativo (${{ matrix.os }})
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -476,9 +673,12 @@ jobs:
       ZYLOS_TESTE_EXECUTORES: "nativo"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: sandbox-nativo
       - name: Travas do sistema
         run: |
@@ -499,6 +699,8 @@ jobs:
     # volta sozinho depois de um kill, encerra limpo). No Windows também instala como serviço
     # do sistema com uma conta comum (não LocalSystem), que é o aceite da fase.
     name: Serviço do sistema (${{ matrix.os }})
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -512,9 +714,12 @@ jobs:
       RUSTFLAGS: "--cap-lints warn"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: servico
       - name: Dependências do gateway (Linux)
         if: runner.os == 'Linux'
@@ -533,11 +738,17 @@ jobs:
 
   docs:
     name: Documentation
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - run: cargo doc --workspace --no-deps --document-private-items --exclude zylos-desktop-app
@@ -546,13 +757,19 @@ jobs:
 
   coverage:
     name: Code Coverage
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       - name: Liberar disco do runner
@@ -562,7 +779,9 @@ jobs:
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           df -h /
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-llvm-cov
       - name: Generate code coverage
         # Sem debuginfo nem incremental: o workspace cresceu e o disco do runner acabava.
         env:
@@ -571,28 +790,40 @@ jobs:
           CARGO_INCREMENTAL: "0"
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info --exclude zylos-desktop-app
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v4
+        uses: codecov/codecov-action@b9fd7d16f6d7d1b5d2bec1a2887e65ceed900238 # v4
         with:
           files: lcov.info
           fail_ci_if_error: false
 
   security-audit:
     name: Licenças e vulnerabilidades (cargo deny)
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: taiki-e/install-action@cargo-deny
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: cargo-deny
       # Bloqueia. Exceções só em deny.toml, com motivo e tarefa no TRACKRECORD.
       - run: cargo deny check licenses advisories bans sources
 
   msrv:
     name: MSRV Check (Rust 1.95)
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@1.95.0
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@79536f047a033aa558f358128a1e991ee36b3583 # 1.95.0
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       # O E2E do desktop (fantoccini, sysinfo) acompanha o Rust estável, como o app.
@@ -602,6 +833,8 @@ jobs:
     # F19.F1: o app desktop (Tauri) com clippy e testes, no Linux e no Windows. Os testes do
     # ciclo de vida sobem um gateway falso de verdade (feature `teste`).
     name: Desktop (${{ matrix.os }})
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -612,11 +845,14 @@ jobs:
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
           key: desktop
       - name: Dependências do Tauri e do controle do computador (Linux)
         if: runner.os == 'Linux'
@@ -632,11 +868,16 @@ jobs:
   build-release:
     name: Build Release
     runs-on: ubuntu-latest
-    needs: [check, fmt, clippy, test, docs]
+    needs: [mudancas, check, fmt, clippy, test, docs]
+    if: needs.mudancas.outputs.rust == 'true'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies (GTK/GLib for desktop crate)
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libglib2.0-dev libappindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev libjavascriptcoregtk-4.1-dev libsoup-3.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev
       # O release usa LTO completo; os binários grandes (exemplos, daemon, cli, gateway)
@@ -662,11 +903,15 @@ jobs:
 
   docker:
     name: Imagem Docker
+    needs: [mudancas]
+    if: needs.mudancas.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/build-push-action@v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           load: true
@@ -676,7 +921,7 @@ jobs:
       - name: O container sobe e responde
         run: |
           docker run -d --name zylos -p 8080:8080 zylos-gateway:ci
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/api/v1/health; then exit 0; fi
             sleep 2
           done
@@ -688,15 +933,22 @@ jobs:
   wasm-build:
     name: WASM Build (Cockpit)
     runs-on: ubuntu-latest
-    needs: [check, clippy]
+    needs: [mudancas, check, clippy]
+    if: needs.mudancas.outputs.rust == 'true'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install trunk
-        uses: taiki-e/install-action@trunk
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: trunk
       - name: Install wasm-opt dependencies
         run: sudo apt-get update && sudo apt-get install -y binaryen
       - name: Build cockpit WASM (release)
@@ -721,15 +973,20 @@ jobs:
     # no console ou requisição 4xx/5xx. Capturas e relatório ficam no artefato.
     name: Cockpit no navegador (todas as abas)
     runs-on: ubuntu-latest
-    needs: [wasm-build]
+    needs: [mudancas, wasm-build]
+    if: needs.mudancas.outputs.rust == 'true'
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       RUSTFLAGS: "--cap-lints warn"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install system dependencies
         run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev protobuf-compiler libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libgbm-dev libegl-dev libxdo-dev libxkbcommon-dev libwayland-dev
       - name: Cockpit compilado (do job WASM Build)
@@ -739,7 +996,7 @@ jobs:
           path: apps/zylos-cockpit/dist/
       - name: Chrome e chromedriver da mesma versão
         id: chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1
         with:
           # Versão fixa (Chrome for Testing): com "stable", em dia de lançamento o Chrome
           # vinha 159 e o chromedriver 160, e a sessão não abria (2026-12-09).
@@ -770,7 +1027,8 @@ jobs:
   wasm-size-check:
     name: WASM Size Check (<5MB gzipped)
     runs-on: ubuntu-latest
-    needs: [wasm-build]
+    needs: [mudancas, wasm-build]
+    if: needs.mudancas.outputs.rust == 'true'
     steps:
       - name: Download WASM artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -803,17 +1061,24 @@ jobs:
   e2e-tests:
     name: E2E Tests (Chrome Headless)
     runs-on: ubuntu-latest
-    needs: [wasm-build]
+    needs: [mudancas, wasm-build]
+    if: needs.mudancas.outputs.rust == 'true'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: dtolnay/rust-toolchain@stable
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/master' }}
       - name: Install wasm-pack
-        uses: taiki-e/install-action@wasm-pack
+        uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2
+        with:
+          tool: wasm-pack
       - name: Setup Chrome for headless testing
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@c785b87e244131f27c9f19c1a33e2ead956ab7ce # v1
         with:
           chrome-version: stable
       - name: Run E2E tests (headless Chrome)
@@ -825,3 +1090,40 @@ jobs:
           WASM_BINDGEN_TEST_TIMEOUT: "300"
         run: wasm-pack test --headless --chrome
         timeout-minutes: 15
+
+  ci-ok:
+    # F62.2: o único check que a fila de merge precisa exigir. Passa se todo job passou ou
+    # pulou de propósito; qualquer outro pulo, falha ou cancelamento deixa vermelho.
+    name: CI concluído
+    if: always()
+    needs: [mudancas, check, quarentena, aneis, olhar, fluxos, rag-modelo, ocr-celular, rag-windows, fmt, clippy, test, test-windows, test-docker, caos, portao, examples, executores-windows, sandbox-nativo, servico, docs, coverage, security-audit, msrv, desktop, build-release, docker, wasm-build, navegador, wasm-size-check, e2e-tests]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Conferir cada job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          RUST: ${{ needs.mudancas.outputs.rust }}
+          EVENTO: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          falhas=""
+          printf '## CI concluído\n\n| job | resultado | veredito |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+          while read -r job resultado; do
+            veredito=falha
+            case "$resultado" in
+              success) veredito=ok ;;
+              skipped)
+                case "$job" in
+                  mudancas | aneis | fluxos) ;;  # nunca podem pular
+                  quarentena | olhar) [ "$EVENTO" = "pull_request" ] || veredito="pulou: não é PR" ;;
+                  *) [ "$RUST" != "false" ] || veredito="pulou: só documentação" ;;
+                esac ;;
+            esac
+            echo "| $job | $resultado | $veredito |" >> "$GITHUB_STEP_SUMMARY"
+            if [ "$veredito" = falha ]; then falhas="$falhas $job"; fi
+          done < <(jq -r 'to_entries[] | "\(.key) \(.value.result)"' <<< "$NEEDS")
+          if [ -n "$falhas" ]; then
+            echo "::error::falhou ou pulou sem motivo:$falhas"
+            exit 1
+          fi

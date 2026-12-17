@@ -29,7 +29,10 @@ pub struct HealthResponse {
 
 /// Dashboard state machine (APP_FLOW.md mandatory states)
 #[derive(Debug, Clone, PartialEq)]
-#[allow(dead_code)]
+#[allow(
+    dead_code,
+    reason = "estados do APP_FLOW.md; nem todos são exibidos hoje, mas todos são contrato"
+)]
 pub enum DashboardState {
     Loading,
     Empty,

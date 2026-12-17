@@ -249,3 +249,25 @@ Use o aparelho normalmente e aperte Ctrl+C no fim. O zylos lê os toques crus
 Espere a tela reagir entre um toque e outro, e revise o arquivo no fim: acrescente `ver:` e
 `esperar:` no que precisa ser conferido.
 
+
+## Roteiro de uma tarefa que deu certo (F61.9)
+
+Quando o bot resolve uma tarefa no celular uma vez, `GET /api/v1/execucoes/:id/roteiro`
+devolve `{yaml, avisos}`: as chamadas `mobile.*` que deram certo, na ordem, como fluxo que roda
+com `mobile.fluxo` (ou `zylos-cli mobile`) sem modelo entre os passos.
+
+- Os alvos ficam pelo nome: texto ou `id`, como o bot usou. O `esperar_ver` de cada ação vira
+  `esperar:`, para o roteiro conferir a tela no mesmo ponto.
+- Toque pelo número de `mobile.tela` não entra: o número muda a cada leitura, e a resposta é
+  422 com a chamada e o motivo. Toque por coordenada entra com aviso.
+- O que foi digitado num campo de senha, PIN, token ou código sai como `TROQUE-PELA-SENHA`.
+- Quando um passo do fluxo falha, o relatório diz o passo e o motivo, sem a lista de textos
+  da tela (que pode ter saldo, nome ou mensagem da pessoa).
+
+O mesmo pedido cobre o navegador: se a execução usou `navegador.*`, a resposta traz também
+`navegador: {url, acoes}`, no formato das `acoes` de `POST /api/v1/crawl` (veja
+[rastreador.md](rastreador.md)). A primeira página aberta vira a `url`; cliques, digitação e
+teclas viram ações pelo seletor CSS ou pelo texto visível do botão, como o bot usou. Clique pela
+ref `@eN` do retrato dá 422 (a ref muda a cada retrato), assim como abrir outra página no meio.
+O que foi digitado num campo de senha sai como `{{cofre:SENHA}}`: troque `SENHA` pelo nome no
+cofre e rode como login de um perfil (`POST /api/v1/crawl/perfis`), que é onde o cofre vale.

@@ -29,6 +29,7 @@ mod evolucao;
 mod execucao;
 mod executar;
 mod experimento;
+mod exportar;
 mod ganchos;
 mod http;
 mod instrucoes;
@@ -38,6 +39,7 @@ mod mcp_inscrever;
 mod mcp_login;
 mod mobile;
 mod mods;
+mod pergunta;
 mod portao;
 mod problema;
 mod prs;
@@ -213,6 +215,8 @@ enum Commands {
         #[command(subcommand)]
         action: spec::SpecAcao,
     },
+    /// Exporta as skills para outro agente de código (60.6): claude-code, codex, copilot, gemini
+    Exportar(exportar::ExportarArgs),
     /// Fila de merge dos PRs do próprio zylos (37.1): rodar, sim, estado
     Prs {
         #[command(subcommand)]
@@ -411,6 +415,7 @@ fn precisa_gateway(c: &Commands) -> bool {
             | Commands::Mobile(_)
             | Commands::Execucao { .. }
             | Commands::Spec { .. }
+            | Commands::Exportar(_)
             // F56.5: linha de base e conferência do candidato rodam só no repositório local.
             | Commands::Evolucao {
                 action: evolucao::EvolucaoAcao::LinhaBase { .. }
@@ -671,6 +676,7 @@ async fn principal() -> Result<()> {
         }
         Commands::Prs { action } => prs::rodar(action, cli.format == "json").await?,
         Commands::Spec { action } => spec::rodar(action, cli.format == "json")?,
+        Commands::Exportar(args) => exportar::rodar(args, cli.format == "json")?,
         Commands::Rastros { action } => {
             avaliar::rastros(&gateway_url, cli.format == "json", action).await?
         }
@@ -1065,7 +1071,8 @@ async fn cmd_task_submit(client: &reqwest::Client, base: &str, spec_path: &str) 
         let corpo: Value = serde_json::from_str(&texto).unwrap_or(Value::Null);
         if let Some((resumo, ha_parte_valida)) = resumo_dag_invalido(&corpo) {
             println!("{resumo}");
-            if ha_parte_valida {
+            // Sem tela (F60.14) vale o padrão da pergunta: não.
+            if ha_parte_valida && pergunta::ha_tela() {
                 print!("Executar só a parte válida? (s/N) ");
                 std::io::Write::flush(&mut std::io::stdout()).ok();
                 let mut linha = String::new();
@@ -1074,6 +1081,10 @@ async fn cmd_task_submit(client: &reqwest::Client, base: &str, spec_path: &str) 
                     let resp = enviar_dag(client, base, &com_parte_valida(&payload)).await?;
                     return handle_response(resp, "task submitted (parte válida)").await;
                 }
+            } else if ha_parte_valida {
+                println!(
+                    "Sem tela: não perguntei se roda só a parte válida (a resposta padrão é não)."
+                );
             }
             println!("Nada foi executado.");
         } else {
@@ -1129,13 +1140,7 @@ fn resumo_dag_invalido(corpo: &Value) -> Option<(String, bool)> {
     Some((texto, !nomes.is_empty()))
 }
 
-/// Só "s"/"sim" (ou "y"/"yes") confirmam; o padrão é não.
-fn resposta_e_sim(linha: &str) -> bool {
-    matches!(
-        linha.trim().to_lowercase().as_str(),
-        "s" | "sim" | "y" | "yes"
-    )
-}
+use pergunta::resposta_e_sim;
 
 /// O mesmo pedido sem a marcação de parte válida.
 fn sem_parte_valida(payload: &Value) -> Value {

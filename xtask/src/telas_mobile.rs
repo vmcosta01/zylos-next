@@ -29,9 +29,9 @@ pub(crate) struct Tela {
     pub nome: String,
     // Lidos pela medida (crates/zylos-ferramentas/tests/localizacao_telas.rs), não aqui.
     #[serde(default)]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "campo lido por quem consome a tela, não aqui")]
     pub descricao: String,
-    #[allow(dead_code)] // idem
+    #[allow(dead_code, reason = "campo lido por quem consome a tela, não aqui")]
     pub alvo: String,
     pub caixa: [i32; 4],
     #[serde(default)]
@@ -149,7 +149,10 @@ fn escapar(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-#[allow(clippy::too_many_arguments)] // um atributo do XML por argumento
+#[allow(
+    clippy::too_many_arguments,
+    reason = "cada argumento vira um atributo do XML da tela"
+)]
 fn no(
     index: usize,
     texto: &str,

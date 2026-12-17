@@ -1,5 +1,9 @@
 //! Peças comuns aos testes do servidor MCP do gateway (`mcp_servidor.rs`, `mcp_prazo.rs`).
-#![allow(dead_code, unused_imports)]
+#![allow(
+    dead_code,
+    unused_imports,
+    reason = "auxiliares comuns que nem todo teste usa"
+)]
 pub use std::sync::Arc;
 pub use std::time::Duration;
 

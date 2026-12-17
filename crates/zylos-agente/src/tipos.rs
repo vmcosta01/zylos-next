@@ -554,6 +554,9 @@ pub struct Execucao {
     /// F56.16: chamadas que deram erro de "id que não existe" nesta execução.
     #[serde(default, skip_serializing_if = "contador_zero")]
     pub ids_inventados: u32,
+    /// F61.2: respostas que prometiam agir sem agir (detector "promete e não faz").
+    #[serde(default, skip_serializing_if = "crate::reforcos::Promessas::vazio")]
+    pub promessas: crate::reforcos::Promessas,
     /// F56.16: resultados de leitura já vistos, para parar a busca sem fato novo.
     #[serde(skip)]
     pub progresso: crate::reforcos::Progresso,
@@ -705,6 +708,9 @@ pub struct Execucao {
     /// `contexto.recuperar`. A mesma saída de novo nesta execução vem inteira.
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub apostas_perdidas: std::collections::BTreeSet<String>,
+    /// F61.6: perto do teto de gasto o agente passou para o modelo econômico.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub modelo_economico: bool,
     /// F39.19: prefixo do cache de prompt da última chamada e taxa de acerto.
     #[serde(
         default,

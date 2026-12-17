@@ -609,7 +609,7 @@ fn coordenada(r: &str) -> Option<(u64, u64)> {
     Some((linha, col))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "os parâmetros espelham os campos do XML da célula")]
 pub fn valor_da_celula(
     tipo: String,
     estilo: usize,

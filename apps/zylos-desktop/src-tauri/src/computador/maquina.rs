@@ -229,6 +229,10 @@ impl Maquina for Real {
 }
 
 #[cfg(windows)]
+#[allow(
+    unsafe_code,
+    reason = "API Win32 de janelas e teclado por FFI; cada bloco tem SAFETY"
+)]
 mod sistema {
     use super::Janela;
     use windows_sys::Win32::Foundation::HWND;

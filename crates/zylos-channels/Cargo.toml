@@ -16,3 +16,6 @@ sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite", "chrono"] }
 [dev-dependencies]
 tokio = { workspace = true, features = ["full"] }
 tempfile = { workspace = true }
+
+[lints]
+workspace = true
