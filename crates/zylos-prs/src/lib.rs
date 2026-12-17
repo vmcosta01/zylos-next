@@ -40,6 +40,7 @@ pub mod fila;
 pub mod forja;
 pub mod git;
 pub mod instrucoes;
+pub mod jornada;
 pub mod licoes;
 pub mod marcador;
 pub mod modelo;
