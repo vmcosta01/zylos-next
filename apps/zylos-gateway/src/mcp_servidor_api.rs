@@ -384,7 +384,7 @@ impl Zylos {
                         Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
                         Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
                         // Raciocínio do modelo não sai pelo MCP.
-                        Parte::Raciocinio { .. } => None,
+                        Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
                     })
                     .collect(),
                 estruturado: None,
@@ -919,7 +919,7 @@ impl Zylos {
                     Parte::Texto { texto } => Some(Conteudo::Texto(texto)),
                     Parte::Imagem { mime, base64 } => Some(Conteudo::Imagem { mime, base64 }),
                     // Raciocínio do modelo não sai pelo MCP.
-                    Parte::Raciocinio { .. } => None,
+                    Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
                 })
                 .collect(),
             estruturado: None,

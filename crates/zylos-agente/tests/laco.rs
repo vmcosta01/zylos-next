@@ -409,6 +409,7 @@ async fn erro_do_provedor_falha_com_mensagem() {
             status: 401,
             trecho: "chave errada".into(),
             espera_s: None,
+            repetir: None,
         })])),
         ..Default::default()
     });
@@ -3408,6 +3409,7 @@ fn contexto_cheio() -> Result<RespostaConversa, ErroProvedor> {
         status: 400,
         trecho: "context_length_exceeded: too many tokens".into(),
         espera_s: None,
+        repetir: None,
     })
 }
 
@@ -3466,6 +3468,7 @@ async fn limite_de_uso_falha_com_classe_na_mensagem() {
             status: 429,
             trecho: "rate limit".into(),
             espera_s: None,
+            repetir: None,
         })])),
         ..Default::default()
     });

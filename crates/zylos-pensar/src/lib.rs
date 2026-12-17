@@ -12,6 +12,7 @@ pub mod cache;
 pub mod chaves;
 pub mod ciclo_local;
 pub mod conversa;
+mod corpo;
 pub mod descoberta;
 pub mod donos;
 pub mod escrita_segura;

@@ -244,6 +244,7 @@ mod testes {
             status,
             trecho: trecho.into(),
             espera_s: None,
+            repetir: None,
         })
     }
 

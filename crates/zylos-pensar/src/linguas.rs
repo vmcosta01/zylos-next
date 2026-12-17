@@ -39,6 +39,8 @@ pub enum ErroProvedor {
         status: u16,
         trecho: String,
         espera_s: Option<u64>,
+        /// O provedor disse se vale repetir (cabeçalho `x-should-retry`); `None` = não disse.
+        repetir: Option<bool>,
     },
     Rede {
         motivo: String,
@@ -253,7 +255,7 @@ pub async fn perguntar(
     recibo_saida(&url, &bytes, &chave_recibo)?;
     let mut cab = cab;
     cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    let resp = redirecionamento::enviar(
+    let mut resp = redirecionamento::enviar(
         &cliente,
         Envio {
             metodo: Method::POST,
@@ -272,12 +274,17 @@ pub async fn perguntar(
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let cab_resp = resp.headers().clone();
-    let texto = resp.text().await.map_err(|e| erro_de_rede(e, &p))?;
+    let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
+        Ok(t) => t,
+        Err(crate::corpo::Falha::Rede(e)) => return Err(erro_de_rede(e, &p)),
+        Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
+    };
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: crate::falhas::trecho_com_pedido(&texto, p.chave, &cab_resp),
             espera_s,
+            repetir: crate::espera::repetir_dito(&cab_resp),
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {
@@ -358,7 +365,7 @@ pub async fn listar_modelos(
 ) -> Result<Vec<String>, ErroProvedor> {
     let (url, cab) = montar_listagem(provedor, chave)?;
     let cliente = cliente_da_ficha(cliente, provedor).await?;
-    let resp = redirecionamento::enviar(
+    let mut resp = redirecionamento::enviar(
         &cliente,
         Envio {
             metodo: Method::GET,
@@ -377,15 +384,17 @@ pub async fn listar_modelos(
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let cab_resp = resp.headers().clone();
-    let texto = resp
-        .text()
-        .await
-        .map_err(|e| erro_de_rede_com(e, chave, tempo_limite))?;
+    let texto = match crate::corpo::ler_resposta(&mut resp, status.is_success()).await {
+        Ok(t) => t,
+        Err(crate::corpo::Falha::Rede(e)) => return Err(erro_de_rede_com(e, chave, tempo_limite)),
+        Err(crate::corpo::Falha::Grande(mb)) => return Err(crate::corpo::grande_demais(mb)),
+    };
     if !status.is_success() {
         return Err(ErroProvedor::Recusou {
             status: status.as_u16(),
             trecho: crate::falhas::trecho_com_pedido(&texto, chave, &cab_resp),
             espera_s,
+            repetir: crate::espera::repetir_dito(&cab_resp),
         });
     }
     let v: Value = serde_json::from_str(&texto).map_err(|_| ErroProvedor::RespostaEstranha {

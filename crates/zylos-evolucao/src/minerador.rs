@@ -61,7 +61,9 @@ pub fn texto_da_falha(e: &Execucao) -> String {
                     .iter()
                     .filter_map(|p| match p {
                         Parte::Texto { texto } => Some(texto.as_str()),
-                        Parte::Imagem { .. } | Parte::Raciocinio { .. } => None,
+                        Parte::Imagem { .. } | Parte::Raciocinio { .. } | Parte::Bloco { .. } => {
+                            None
+                        }
                     })
                     .collect::<Vec<_>>()
                     .join("\n"),

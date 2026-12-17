@@ -19,6 +19,8 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
     let mut fim: Option<Value> = None;
     let mut uso: Option<Value> = None;
     let mut algum = false;
+    // Sinal de que a ligação terminou de verdade: o `[DONE]` do provedor.
+    let mut done = false;
 
     // Um evento SSE pode ter várias linhas `data:`; elas se juntam com `\n` até a linha vazia.
     let mut eventos: Vec<String> = Vec::new();
@@ -52,6 +54,7 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
             continue;
         }
         if dado == "[DONE]" {
+            done = true;
             break;
         }
         match serde_json::from_str::<Value>(dado) {
@@ -62,6 +65,7 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
             Err(_) => {
                 for l in dado.lines().map(str::trim).filter(|l| !l.is_empty()) {
                     if l == "[DONE]" {
+                        done = true;
                         break 'eventos;
                     }
                     pedacos.push(
@@ -129,6 +133,15 @@ pub fn juntar_sse_openai(texto: &str) -> Result<Value, String> {
     }
     if !algum {
         return Err("resposta em stream vazia".into());
+    }
+    // Nenhum dos dois sinais de fim: a ligação foi cortada no meio (Cloudflare derruba a
+    // ~100 s) e o que juntamos é só metade da resposta. Metade não passa como "Ok": melhor
+    // erro do que resposta boa pela metade. Basta um dos dois sinais para aceitar.
+    if !done && fim.is_none() && algum {
+        return Err(
+"a resposta em stream chegou cortada no meio (sem finish_reason nem [DONE]); tente de novo"
+  .into(),
+);
     }
 
     let mut msg = json!({"role": "assistant", "content": conteudo});
@@ -242,8 +255,11 @@ data: [DONE]
     #[test]
     fn uso_estimado_so_quando_falta() {
         let pedido = json!({"messages": [{"role": "user", "content": "x".repeat(400)}]});
+        // O stream leva `[DONE]`: sem sinal de fim a `juntar_sse_openai` passa a devolver
+        // erro de stream cortado, e aqui o que se quer ver é só a estimativa de uso.
         let mut v = juntar_sse_openai(
-            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"abcdefgh\"}}]}\n",
+            "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"abcdefgh\"}}]}\n\n\
+  data: [DONE]\n",
         )
         .unwrap();
         estimar_uso_se_faltar(&pedido, &mut v);
@@ -278,5 +294,35 @@ data: [DONE]
         assert_eq!(juntar_sse_openai(s).unwrap_err(), "sobrecarga");
         assert!(juntar_sse_openai(": só comentário\n\ndata: [DONE]\n").is_err());
         assert!(juntar_sse_openai("data: {quebrado\n").is_err());
+        // Só comentário + `[DONE]`: nada de conteúdo, continua sendo "vazia" (não "cortada").
+        assert_eq!(
+            juntar_sse_openai(": ping\n\ndata: [DONE]\n").unwrap_err(),
+            "resposta em stream vazia"
+        );
+    }
+
+    #[test]
+    fn cortada_sem_finish_reason_nem_done() {
+        // É o caso do Cloudflare cortando a ligação a ~100 s: vieram pedaços, nada de fim.
+        let s = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"boa parte da resposta\"}}]}\n\n";
+        let e = juntar_sse_openai(s).unwrap_err();
+        assert!(e.contains("cortada"), "erro obtido: {e}");
+    }
+
+    #[test]
+    fn done_sem_finish_reason_aceita() {
+        let s = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"olá\"}}]}\n\ndata: [DONE]\n\n";
+        let v = juntar_sse_openai(s).unwrap();
+        assert_eq!(v["choices"][0]["message"]["content"], "olá");
+        assert_eq!(v["choices"][0]["finish_reason"], Value::Null);
+    }
+
+    #[test]
+    fn finish_reason_sem_done_aceita() {
+        // Servidor que avisa o fim no `finish_reason` e fecha a ligação sem `[DONE]`.
+        let s = "data: {\"choices\":[{\"index\":0,\"delta\":{\"content\":\"olá\"},\"finish_reason\":\"length\"}]}\n\n";
+        let v = juntar_sse_openai(s).unwrap();
+        assert_eq!(v["choices"][0]["message"]["content"], "olá");
+        assert_eq!(v["choices"][0]["finish_reason"], "length");
     }
 }

@@ -137,7 +137,8 @@ fn texto_das(partes: &[zylos_pensar::conversa::Parte]) -> String {
         .filter_map(|p| match p {
             zylos_pensar::conversa::Parte::Texto { texto } => Some(texto.as_str()),
             zylos_pensar::conversa::Parte::Imagem { .. }
-            | zylos_pensar::conversa::Parte::Raciocinio { .. } => None,
+            | zylos_pensar::conversa::Parte::Raciocinio { .. }
+            | zylos_pensar::conversa::Parte::Bloco { .. } => None,
         })
         .collect::<Vec<_>>()
         .join("\n")

@@ -127,6 +127,7 @@ pub fn volta_leve(mensagens: &[Mensagem]) -> bool {
                     Parte::Texto { texto } => texto.len(),
                     Parte::Imagem { .. } => 1_000,
                     Parte::Raciocinio { texto, .. } => texto.len(),
+                    Parte::Bloco { bruto } => bruto.to_string().len(),
                 })
                 .sum(),
             Mensagem::ResultadoFerramenta { .. } => usize::MAX / 4,
@@ -298,6 +299,7 @@ mod tests {
                     status: 503,
                     trecho: "fora".into(),
                     espera_s: None,
+                    repetir: None,
                 });
             }
             Ok(RespostaConversa {

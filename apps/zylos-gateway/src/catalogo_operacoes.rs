@@ -541,7 +541,7 @@ async fn post_operacao(
                         Some(json!({"tipo": "imagem", "mime": mime, "base64": base64}))
                     }
                     // Raciocínio de modelo não sai pela API.
-                    Parte::Raciocinio { .. } => None,
+                    Parte::Raciocinio { .. } | Parte::Bloco { .. } => None,
                 })
                 .collect();
             Json(json!({
