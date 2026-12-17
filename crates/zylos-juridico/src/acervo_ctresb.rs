@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use sha2::Digest;
 
 /// Cabecalho YAML simples: so `chave: valor` numa linha; aspas duplas tiradas;
 /// booleano fica como texto. Sem `---` inicial, devolve mapa vazio e o texto
@@ -355,4 +356,138 @@ mod testes_artigos {
         let d2 = artigos(&corpo(), 11);
         assert_eq!(d2[0].2, (12, 13));
     }
+}
+
+/// Converte um .md do acervo ctresb/leis para o par (id da norma, dispositivos).
+/// A Constituição devolve duas normas (`constituicao-federal` e `adct`).
+pub fn converter(caminho: &str, md: &str) -> Vec<(String, Vec<Dispositivo>)> {
+    let sha = hex::encode(sha2::Sha256::digest(md.as_bytes()));
+    let ultimo = caminho.rsplit('/').next().unwrap_or(caminho);
+    // A divisão em duas normas (preâmbulo + ADCT) fica em converter_constituicao.
+    if ultimo == "constituicao.md" {
+        return converter_constituicao(caminho, md);
+    }
+    let (cab, corpo) = cabecalho(md);
+    // Linha 1-based do corpo no.md inteiro.
+    let primeira_linha = md[..md.len() - corpo.len()].matches('\n').count() + 1;
+    let revogada = cab.get("revogada").map(|v| v == "true").unwrap_or(false);
+    let versao = cab.get("versao_texto").cloned();
+    let fonte = cab.get("fonte").cloned();
+
+    // Súmulas: um arquivo vira um único dispositivo.
+    if caminho.contains("stj/sumulas")
+        || caminho.contains("stf/sumulas-vinculantes")
+        || caminho.contains("tst/sumulas")
+    {
+        let numero = cab
+            .get("numero")
+            .cloned()
+            .unwrap_or_else(|| "0".to_string());
+        let (id, prefixo) = if caminho.contains("stj/sumulas") {
+            ("stj-sumulas-anotadas", "SUM")
+        } else if caminho.contains("stf/sumulas-vinculantes") {
+            ("stf-sumulas-vinculantes-pdf", "SV")
+        } else {
+            ("tst-livro-completo", "SUM")
+        };
+        // Corpo sem o título "#" e com linhas vazias compactadas.
+        let texto = corpo
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .filter(|l| !l.trim().is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let artigo = format!("{}-{}", prefixo, numero);
+        let ds = vec![Dispositivo {
+            artigo,
+            texto,
+            revogada,
+            versao_texto: versao.clone(),
+            fonte: fonte.clone(),
+            caminho: Some(caminho.to_string()),
+            linhas: Some((
+                primeira_linha,
+                primeira_linha + corpo.lines().count().saturating_sub(1),
+            )),
+            sha256: Some(sha),
+        }];
+        return vec![(id.to_string(), ds)];
+    }
+
+    // Leis e demais: só entra se o recorte pedido inclui o destino.
+    let recortes = [
+        Recorte::Constituicao,
+        Recorte::Codigos,
+        Recorte::LeisFederais,
+        Recorte::Sumulas,
+    ];
+    let Some((_categoria, id)) = destino(caminho, &recortes) else {
+        return Vec::new();
+    };
+    let ds = artigos(corpo, primeira_linha)
+        .into_iter()
+        .map(|(artigo, texto, linhas)| Dispositivo {
+            artigo,
+            texto,
+            revogada,
+            versao_texto: versao.clone(),
+            fonte: fonte.clone(),
+            caminho: Some(caminho.to_string()),
+            linhas: Some(linhas),
+            sha256: Some(sha.clone()),
+        })
+        .collect();
+    vec![(id, ds)]
+}
+
+#[cfg(test)]
+mod testes_converter {
+    use super::*;
+
+    #[test]
+    fn sumula_stj_vira_sum_1() {
+        let md = "---\nnumero: \"1\"\nrevogada: false\nversao_texto: \"compilada\"\nfonte: \"https://x/1\"\n---\n# Súmula 1 do STJ\n\nTexto curto da súmula.\n";
+        let saida = converter("jurisprudencia/stj/sumulas/sumula-1.md", md);
+        assert_eq!(saida.len(), 1);
+        assert_eq!(saida[0].0, "stj-sumulas-anotadas");
+        assert_eq!(saida[0].1.len(), 1);
+        assert_eq!(saida[0].1[0].artigo, "SUM-1");
+        assert!(saida[0].1[0].texto.contains("Texto curto"));
+    }
+
+    #[test]
+    fn linhas_e_sha256_preenchidos() {
+        let md = "---\nnumero: \"8078\"\ntipo: \"Lei Ordinária\"\n---\n# Lei\n\n**Art. 1º** Primeiro artigo.\n\n**Art. 2º** Segundo artigo.\n";
+        let saida = converter("federal/leis-ordinarias/1990/lei-8078-1990-09-11.md", md);
+        assert_eq!(saida[0].0, "cdc");
+        let a = &saida[0].1[0];
+        let b = &saida[0].1[1];
+        let (i1, f1) = a.linhas.unwrap();
+        let (i2, _) = b.linhas.unwrap();
+        assert!(i1 >= 5 && f1 >= i1);
+        assert!(i2 > f1);
+        assert_eq!(
+            a.caminho.as_deref(),
+            Some("federal/leis-ordinarias/1990/lei-8078-1990-09-11.md")
+        );
+        assert_eq!(
+            a.sha256.as_deref(),
+            Some(hex::encode(sha2::Sha256::digest(md.as_bytes())).as_str())
+        );
+    }
+
+    #[test]
+    fn revogada_true_vira_bool() {
+        let md =
+            "---\nnumero: \"9999\"\nrevogada: true\n---\n# Lei revogada\n\n**Art. 1º** Texto.\n";
+        let saida = converter("federal/leis-ordinarias/1999/lei-9999-1999-01-01.md", md);
+        assert_eq!(saida[0].0, "lei-9999");
+        assert!(saida[0].1[0].revogada);
+        assert_eq!(saida[0].1[0].texto, "Texto.");
+    }
+}
+
+// PROVISORIO: substituido na etapa 3c.
+fn converter_constituicao(_caminho: &str, _md: &str) -> Vec<(String, Vec<Dispositivo>)> {
+    Vec::new()
 }

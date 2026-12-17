@@ -11,6 +11,8 @@ chrono = { workspace = true }
 rusqlite = { workspace = true }
 regex = "1"
 serde = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
