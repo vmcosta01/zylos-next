@@ -11,4 +11,4 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 toml = "0.8"
 chrono = { workspace = true }
-chrono-tz = "0.10"
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }

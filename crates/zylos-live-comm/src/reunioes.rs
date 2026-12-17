@@ -10,8 +10,8 @@
 //! perdido com o gateway desligado é pulado em silêncio (lembrete atrasado mais confunde do
 //! que ajuda); os agentes ainda são acordados se a reunião não acabou.
 
-use chrono::{DateTime, Duration, Utc};
-use chrono_tz::Tz;
+use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
+use jiff::tz::{AmbiguousOffset, TimeZone};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -182,7 +182,7 @@ fn nome_de_bot_ok(b: &str) -> bool {
 /// Lê o início no horário local do fuso. Hora que não existe (pulo do horário de verão) é
 /// recusada; hora repetida fica com a primeira.
 pub fn ler_inicio(inicio: &str, fuso: &str) -> Result<DateTime<Utc>, ErroAgenda> {
-    let Ok(tz) = fuso.parse::<Tz>() else {
+    let Ok(tz) = TimeZone::get(fuso) else {
         return invalida(format!("fuso desconhecido: {fuso}"));
     };
     let local = chrono::NaiveDateTime::parse_from_str(inicio, "%Y-%m-%dT%H:%M")
@@ -190,10 +190,32 @@ pub fn ler_inicio(inicio: &str, fuso: &str) -> Result<DateTime<Utc>, ErroAgenda>
     let Ok(local) = local else {
         return invalida("início deve ser AAAA-MM-DDTHH:MM, no horário do fuso");
     };
-    match local.and_local_timezone(tz).earliest() {
-        Some(t) => Ok(t.with_timezone(&Utc)),
-        None => invalida("esse horário não existe nesse fuso (mudança de horário)"),
-    }
+    let Ok(civil) = jiff::civil::DateTime::new(
+        i16::try_from(local.year()).unwrap_or(i16::MAX),
+        local.month() as i8,
+        local.day() as i8,
+        local.hour() as i8,
+        local.minute() as i8,
+        local.second() as i8,
+        0,
+    ) else {
+        return invalida("início deve ser AAAA-MM-DDTHH:MM, no horário do fuso");
+    };
+    let segundos = match tz.to_ambiguous_timestamp(civil).offset() {
+        AmbiguousOffset::Unambiguous { offset } => offset.seconds(),
+        // Hora repetida: fica com a primeira (o deslocamento de antes da mudança).
+        AmbiguousOffset::Fold { before, .. } => before.seconds(),
+        AmbiguousOffset::Gap { .. } => {
+            return invalida("esse horário não existe nesse fuso (mudança de horário)")
+        }
+    };
+    Ok((local - Duration::seconds(i64::from(segundos))).and_utc())
+}
+
+/// Deslocamento do fuso naquele instante (horário de verão incluído).
+fn deslocamento(tz: &TimeZone, t: DateTime<Utc>) -> Option<chrono::FixedOffset> {
+    let ts = jiff::Timestamp::from_second(t.timestamp()).ok()?;
+    chrono::FixedOffset::east_opt(tz.to_offset(ts).seconds())
 }
 
 impl ReuniaoMarcada {
@@ -214,13 +236,16 @@ impl ReuniaoMarcada {
 
     /// Hora do início no fuso da reunião (`14:00`), para o texto dos avisos.
     pub fn hora_local(&self) -> String {
-        match self.fuso.parse::<Tz>() {
-            Ok(tz) => self
+        match TimeZone::get(&self.fuso)
+            .ok()
+            .and_then(|tz| deslocamento(&tz, self.inicio))
+        {
+            Some(off) => self
                 .inicio
-                .with_timezone(&tz)
+                .with_timezone(&off)
                 .format("%d/%m %H:%M")
                 .to_string(),
-            Err(_) => self.inicio.format("%d/%m %H:%M UTC").to_string(),
+            None => self.inicio.format("%d/%m %H:%M UTC").to_string(),
         }
     }
 

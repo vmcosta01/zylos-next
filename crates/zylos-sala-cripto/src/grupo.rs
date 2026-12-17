@@ -10,8 +10,9 @@
 
 use openmls::prelude::tls_codec::*;
 use openmls::prelude::*;
-use openmls_basic_credential::SignatureKeyPair;
-use openmls_rust_crypto::OpenMlsRustCrypto;
+use openmls_libcrux_crypto::Provider;
+use openmls_traits::random::OpenMlsRand;
+use openmls_traits::signatures::{Signer, SignerError};
 
 use crate::sframe::ChaveBase;
 
@@ -35,21 +36,37 @@ fn codec(e: impl std::fmt::Debug) -> ErroGrupo {
     ErroGrupo::Codec(format!("{e:?}"))
 }
 
+/// Chave de assinatura Ed25519 do membro. Feita aqui, no lugar do `openmls_basic_credential`,
+/// porque aquele traz P-256/P-384 (e o `crypto-bigint` 0.5, com falha conhecida) que a sala
+/// não usa: a suíte é X25519/AES-128-GCM/Ed25519.
+struct Assinatura(ed25519_dalek::SigningKey);
+
+impl Signer for Assinatura {
+    fn sign(&self, payload: &[u8]) -> Result<Vec<u8>, SignerError> {
+        use ed25519_dalek::Signer as _;
+        Ok(self.0.sign(payload).to_bytes().to_vec())
+    }
+
+    fn signature_scheme(&self) -> SignatureScheme {
+        SignatureScheme::ED25519
+    }
+}
+
 pub struct Membro {
-    provedor: OpenMlsRustCrypto,
-    assinatura: SignatureKeyPair,
+    provedor: Provider,
+    assinatura: Assinatura,
     credencial: CredentialWithKey,
     grupo: Option<MlsGroup>,
 }
 
 impl Membro {
     pub fn novo(nome: &str) -> Result<Membro, ErroGrupo> {
-        let provedor = OpenMlsRustCrypto::default();
-        let assinatura = SignatureKeyPair::new(SUITE.signature_algorithm()).map_err(mls)?;
-        assinatura.store(provedor.storage()).map_err(mls)?;
+        let provedor = Provider::new().map_err(mls)?;
+        let semente: [u8; 32] = provedor.rand().random_array().map_err(mls)?;
+        let assinatura = Assinatura(ed25519_dalek::SigningKey::from_bytes(&semente));
         let credencial = CredentialWithKey {
             credential: BasicCredential::new(nome.as_bytes().to_vec()).into(),
-            signature_key: assinatura.to_public_vec().into(),
+            signature_key: assinatura.0.verifying_key().to_bytes().to_vec().into(),
         };
         Ok(Membro {
             provedor,
@@ -180,7 +197,7 @@ impl Membro {
         let grupo = self.grupo.as_ref().ok_or(ErroGrupo::SemGrupo)?;
         let segredo = grupo
             .export_secret(
-                &self.provedor,
+                self.provedor.crypto(),
                 "zylos sala sframe",
                 &indice.to_be_bytes(),
                 32,

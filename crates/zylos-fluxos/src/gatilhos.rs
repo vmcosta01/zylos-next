@@ -487,14 +487,14 @@ pub fn segredo_confere(certo: &str, recebido: &str) -> bool {
 /// F49.2: erro de validação se `fuso` não for um nome IANA conhecido.
 fn fuso_invalido(prefixo: &str, fuso: Option<&str>) -> Option<String> {
     let f = fuso?;
-    f.parse::<chrono_tz::Tz>()
+    jiff::tz::TimeZone::get(f)
         .is_err()
         .then(|| format!("{prefixo}: fuso inválido '{f}' (use nome IANA, ex.: America/Sao_Paulo)"))
 }
 
 /// F49.2: fuso efetivo do gatilho (o dele, senão o do arquivo); `None` = hora do servidor.
-fn fuso_do(arq: &ArquivoGatilhos, g: &Gatilho) -> Option<chrono_tz::Tz> {
-    g.fuso.as_deref().or(arq.fuso.as_deref())?.parse().ok()
+fn fuso_do(arq: &ArquivoGatilhos, g: &Gatilho) -> Option<jiff::tz::TimeZone> {
+    jiff::tz::TimeZone::get(g.fuso.as_deref().or(arq.fuso.as_deref())?).ok()
 }
 
 /// Avalia gatilhos ligados contra um evento e produz disparos com prompts seguros.
@@ -507,8 +507,16 @@ pub fn disparos(arq: &ArquivoGatilhos, ev: &Evento) -> Vec<Disparo> {
         let ev_no_fuso;
         let ev = match (ev, fuso_do(arq, g)) {
             (Evento::Minuto(t), Some(tz)) => {
-                ev_no_fuso = Evento::Minuto(t.with_timezone(&tz).fixed_offset());
-                &ev_no_fuso
+                let off = jiff::Timestamp::from_second(t.timestamp())
+                    .ok()
+                    .and_then(|ts| chrono::FixedOffset::east_opt(tz.to_offset(ts).seconds()));
+                match off {
+                    Some(off) => {
+                        ev_no_fuso = Evento::Minuto(t.with_timezone(&off));
+                        &ev_no_fuso
+                    }
+                    None => ev,
+                }
             }
             _ => ev,
         };
