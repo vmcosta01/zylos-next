@@ -1367,7 +1367,7 @@ Aprovada pelo Victor em 2026-12-17 (15 itens). Plano: `docs/PLANO-100.md`, seç�
 | 68.7 | Menos experts quando dá: palavra fácil usa metade dos experts e a importante usa… | ⬜ | — | — | — |
 | 68.8 | Rascunho rápido com o próprio modelo (versão menor ou só os experts já em cache)… | ⬜ | — | — | — |
 | 68.9 | Memória de conversa paginada com prefixo compartilhado e compactação para o SSD… | ⬜ | — | — | — |
-| 68.10 | Caminho de GPU opcional: só com a trava térmica e de energia (D.10) e o ok do Vi… | ⬜ | — | — | — |
+| 68.10 | Placa de vídeo sem derrubar o PC: o motor vigia temperatura, energia e memória… | ⬜ | — | — | — |
 | 68.11 | Esteira de dados dos professores da GhostCLI: gerar e auditar em chamadas separa… | ⬜ | — | — | — |
 | 68.12 | Treino só dos experts do assunto (5 a 15%), com travas contra esquecer (replay g… | ⬜ | — | — | — |
 | 68.13 | Controles de pensamento na geração: orçamento de pensamento, penalidade de troca… | ⬜ | — | — | — |
@@ -4025,6 +4025,7 @@ Alvo real (2026-12-15, PC): `exemplo-rag-e5.toml` com 3 tentativas (opus-5-5 pro
 
 - ✅ Leitura do código de 32 repositórios e de 70 artigos pela GhostCLI (Opus, Fable, GPTAstra e Sonnet em rodízio, um pacote por pedido); relatório revisado pelo Opus (contas de memória a 2,5 e 4 bits, prefill na CPU, riscos de privacidade, custo e aquecimento corrigidos).
 - ✅ 2026-12-17: Victor aprovou os 15 itens. F68 no fim do PLANO-100 e no TRACKRECORD (total 804, 234 ⬜). Só documentação.
+- ✅ 2026-12-17: Victor decidiu que o motor usa SSD, RAM e placa de vídeo juntos desde o início, com a proteção contra queda dentro do motor (68.10 sobe para P1 e anda junto com o 68.2).
 - ❌ Nenhum item implementado ainda (68.1, 68.2 e 68.3 primeiro).
 
 ### 2026-12-15 — F62: aprender com o GPUI do Zed (PR #311)
