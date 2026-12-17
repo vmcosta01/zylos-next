@@ -1,0 +1,8 @@
+<!-- modelo: gpt-6-astra -->
+¦ {"id": "codigo_rust-01", "categoria": "codigo_rust", "sistema": null, "pedido": "Em Rust, qual macro imprime o texto na tela e pula uma linha no final? Responda só com o nome da macro, incluindo o ponto de exclamação.", "max_tokens": 64, "verificador": {"tipo": "contem", "termos": ["println!"]}}
+¦ {"id": "codigo_rust-02", "categoria": "codigo_rust", "sistema": null, "pedido": "Em Rust, qual macro imprime o texto SEM pular linha no final? Responda só com o nome da macro, incluindo o ponto de exclamação.", "max_tokens": 64, "verificador": {"tipo": "regex", "padrao": "\\bprint!"}}¦ {"id": "codigo_rust-03", "categoria": "codigo_rust", "sistema": null, "pedido": "Qual palavra-chave você usa para declarar uma constante imutável em Rust? Responda com uma única palavra.", "max_tokens": 64, "verificador": {"tipo": "regex", "padrao": "\\bconst\\b"}}
+¦ {"id": "codigo_rust-04", "categoria": "codigo_rust", "sistema": null, "pedido": "Qual palavra-chave torna uma variável mutável em Rust? Responda com uma única palavra.", "max_tokens": 64, "verificador": {"tipo": "regex", "padrao": "\\bmut\\b"}}
+¦ {"id": "codigo_rust-05", "categoria": "codigo_rust", "sistema": null, "pedido": "Qual trait precisa ser implementada (ou derivada) para que um tipo possa ser impresso com {:?} e {:#?}? Responda só com o nome da trait.", "max_tokens": 64, "verificador": {"tipo": "contem", "termos": ["debug"]}}
+¦ {"id": "codigo_rust-06", "categoria": "codigo_rust", "sistema": null, "pedido": "Qual atributo você coloca antes da função principal de um executável em Rust? Responda só com o atributo, entre colchetes.", "max_tokens": 64, "verificador": {"tipo": "regex", "padrao": "#\\[main\\]"}}
+
+— gpt-6-astra via GhostCLI · entrada 630 / saída 1660 tokens
