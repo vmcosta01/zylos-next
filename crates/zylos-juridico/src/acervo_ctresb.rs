@@ -444,10 +444,11 @@ pub fn converter(caminho: &str, md: &str) -> Vec<(String, Vec<Dispositivo>)> {
         || caminho.contains("stf/sumulas-vinculantes")
         || caminho.contains("tst/sumulas")
     {
-        let numero = cab
-            .get("numero")
-            .cloned()
-            .unwrap_or_else(|| "0".to_string());
+        // Sem numero valido (ausente, vazio ou nao numerico) a sumula fica de fora.
+        let numero = match cab.get("numero").map(|v| v.trim()) {
+            Some(v) if !v.is_empty() && v.chars().all(|c| c.is_ascii_digit()) => v.to_string(),
+            _ => return Vec::new(),
+        };
         let (id, prefixo) = if caminho.contains("stj/sumulas") {
             ("stj-sumulas-anotadas", "SUM")
         } else if caminho.contains("stf/sumulas-vinculantes") {
@@ -599,10 +600,13 @@ fn converter_constituicao(caminho: &str, md: &str) -> Vec<(String, Vec<Dispositi
             .collect();
         (id.to_string(), dispositivos)
     };
-    vec![
-        monta("constituicao-federal", &corpo_cf, 1),
-        monta("adct", &corpo_adct, corte + 1),
-    ]
+    let mut saida = vec![monta("constituicao-federal", &corpo_cf, 1)];
+    // O ADCT so entra se houver dispositivos de fato no arquivo.
+    let adct = monta("adct", &corpo_adct, corte + 1);
+    if !adct.1.is_empty() {
+        saida.push(adct);
+    }
+    saida
 }
 #[cfg(test)]
 #[cfg(test)]

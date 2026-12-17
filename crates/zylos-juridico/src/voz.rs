@@ -171,3 +171,119 @@ mod tests {
         );
     }
 }
+
+/// Normaliza para comparação: minúsculas e sem acentos (á à â ã é ê í ó ô õ ú ç).
+fn normaliza(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars().flat_map(char::to_lowercase) {
+        out.push(match c {
+            'á' | 'à' | 'â' | 'ã' => 'a',
+            'é' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ô' | 'õ' => 'o',
+            'ú' => 'u',
+            'ç' => 'c',
+            outro => outro,
+        });
+    }
+    out
+}
+
+const ATRIBUICOES: [&str; 5] = ["alega", "afirma", "sustenta", "aduz", "narra"];
+const VIZINHOS: [&str; 8] = [
+    "alega",
+    "afirma",
+    "sustenta",
+    "aduz",
+    "narra",
+    "segundo",
+    "conforme",
+    "de acordo com",
+];
+const JANELA: usize = 60;
+const PALAVRAS: usize = 6;
+
+fn eh_atribuicao(vizinho: &str) -> bool {
+    VIZINHOS.iter().any(|v| vizinho.contains(v))
+}
+
+fn conteudo_da_frase(frase_norm: &str) -> Option<&str> {
+    ATRIBUICOES.iter().find_map(|v| {
+        frase_norm
+            .split_once(&format!("{v} que "))
+            .map(|(_, resto)| resto.trim())
+            .filter(|c| !c.is_empty())
+    })
+}
+
+/// Achados do tipo "atribuicao": a alegação da fonte virou fato na peça.
+pub fn perda_de_atribuicao(fonte: &str, peca: &str) -> Vec<Achado> {
+    let peca_norm = normaliza(peca);
+    let peca_chars: Vec<char> = peca_norm.chars().collect();
+    let mut achados: Vec<Achado> = Vec::new();
+    for bruta in fonte.split(['.', '!', '?', ';', '\n']) {
+        let frase = bruta.trim();
+        if frase.is_empty() {
+            continue;
+        }
+        let frase_norm = normaliza(frase);
+        let Some(conteudo) = conteudo_da_frase(&frase_norm) else {
+            continue;
+        };
+        let chave: String = conteudo
+            .split_whitespace()
+            .take(PALAVRAS)
+            .map(|w| normaliza(w.trim_end_matches(['.', ',', ';', ':'])))
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+            .join(" ");
+        if chave.is_empty() {
+            continue;
+        }
+        let Some(idx) = peca_norm.find(&chave) else {
+            continue;
+        };
+        let vizinho: String = peca_chars[idx.saturating_sub(JANELA)..idx].iter().collect();
+        if eh_atribuicao(&vizinho) {
+            continue;
+        }
+        if !achados.iter().any(|a| a.trecho == frase) {
+            achados.push(Achado {
+                tipo: "atribuicao",
+                trecho: frase.to_string(),
+            });
+        }
+    }
+    achados
+}
+
+#[cfg(test)]
+mod testes_atribuicao {
+    use super::*;
+
+    #[test]
+    fn funcao_alegacao_vira_fato() {
+        let fonte = "A autora alega que pagou todas as parcelas do contrato em dia.";
+        let peca = "A autora pagou todas as parcelas do contrato em dia.";
+        let achados = perda_de_atribuicao(fonte, peca);
+        assert_eq!(achados.len(), 1);
+        assert_eq!(achados[0].tipo, "atribuicao");
+        assert_eq!(
+            achados[0].trecho,
+            "A autora alega que pagou todas as parcelas do contrato em dia"
+        );
+    }
+
+    #[test]
+    fn funcao_mantem_atribuicao() {
+        let frase = "A autora alega que pagou todas as parcelas do contrato em dia.";
+        assert!(perda_de_atribuicao(frase, frase).is_empty());
+    }
+
+    #[test]
+    fn funcao_segundo_ainda_e_atribuicao() {
+        let peca = "Segundo a testemunha, o réu pagou todas as parcelas do contrato.";
+        let achados = perda_de_atribuicao("O réu sustenta que pagou todas as parcelas.", peca);
+        assert!(achados.is_empty());
+    }
+}
