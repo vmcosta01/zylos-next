@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 /// Limites a partir dos quais a tarefa é grande.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Config {
     /// Caracteres da tarefa.
     pub limite_caracteres: usize,
@@ -54,12 +55,18 @@ fn item_de_lista(linha: &str) -> bool {
 
 fn parece_arquivo(palavra: &str) -> bool {
     let p = palavra.trim_matches(|c: char| !(c.is_alphanumeric() || "/._-".contains(c)));
-    if p.is_empty() || p.contains("://") {
+    if p.is_empty() || p.contains("://") || p.starts_with("www.") {
         return false;
     }
     let ext = p.rsplit_once('.').map(|(base, e)| (!base.is_empty(), e));
-    matches!(ext, Some((true, e)) if EXTENSOES.contains(&e))
-        || (p.contains('/') && p.chars().any(char::is_alphabetic) && !p.ends_with('/'))
+    if matches!(ext, Some((true, e)) if EXTENSOES.iter().any(|x| x.eq_ignore_ascii_case(e))) {
+        return true;
+    }
+    // Caminho sem extensão conhecida: barra no meio e um pedaço de 3+ letras ("e/ou" não).
+    p.contains('/')
+        && !p.ends_with('/')
+        && p.split('/')
+            .any(|seg| seg.chars().filter(|c| c.is_alphabetic()).count() >= 3)
 }
 
 /// Mede a tarefa.
@@ -123,9 +130,10 @@ pub fn teste_rapido(tarefa: &str) -> bool {
         .split(|c: char| !c.is_alphanumeric())
         .filter(|p| !p.is_empty())
         .collect();
-    palavras
-        .windows(2)
-        .any(|w| matches!(w[0], "teste" | "testes") && matches!(w[1], "rapido" | "rapidos"))
+    palavras.windows(2).enumerate().any(|(i, w)| {
+        let negado = i > 0 && matches!(palavras[i - 1], "sem" | "nao" | "nada");
+        !negado && matches!(w[0], "teste" | "testes") && matches!(w[1], "rapido" | "rapidos")
+    })
 }
 
 /// O que fazer no começo da tarefa.
@@ -194,6 +202,8 @@ mod testes {
         let cinco = "mude a.rs b.rs c.toml d.md src/e.rs e a.rs";
         assert!(grande(&Config::default(), &medir(cinco)).is_none());
         assert_eq!(medir("veja https://x.com/a/b.md e 3.5").arquivos, 0);
+        assert_eq!(medir("e/ou isto, www.site.com/x").arquivos, 0);
+        assert_eq!(medir("README.MD main.RS").arquivos, 2);
     }
 
     #[test]
@@ -207,5 +217,6 @@ mod testes {
         assert!(teste_rapido("TESTE RAPIDO"));
         assert!(!teste_rapido("rápido teste"));
         assert!(!teste_rapido("teste completo, rápido depois"));
+        assert!(!teste_rapido("tarefa grande, mas sem teste rápido"));
     }
 }
