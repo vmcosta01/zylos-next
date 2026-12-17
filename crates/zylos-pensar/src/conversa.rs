@@ -775,22 +775,33 @@ pub async fn conversar(
     let consentimento = Consentimento::Configuracao {
         chave: format!("provedor:{}", p.provedor.nome),
     };
-    if let Err(e) = recibo::registrar(&destino, &bytes, consentimento) {
+    if let Err(e) = recibo::registrar(&destino, &bytes, consentimento.clone()) {
         return Err(ErroProvedor::Recusou {
             status: 0,
             trecho: format!("saída bloqueada antes do envio: {e:?}"),
             espera_s: None,
         });
     }
-    let resp = cliente
-        .post(&url)
-        .headers(cab)
-        .timeout(p.tempo_limite)
-        // Exatamente os bytes do recibo (o cabeçalho JSON já vem de `montar_conversa`).
-        .body(bytes)
-        .send()
-        .await
-        .map_err(|e| erro_de_rede_com(e, p.chave, p.tempo_limite))?;
+    // Exatamente os bytes do recibo (o cabeçalho JSON já vem de `montar_conversa`).
+    // Um 307/308 dentro da GhostCLI é seguido com recibo novo para o novo destino.
+    let resp = crate::redirecionamento::enviar(
+        &cliente,
+        crate::redirecionamento::Envio {
+            metodo: reqwest::Method::POST,
+            url: &url,
+            cab,
+            corpo: Some(bytes),
+            tempo_limite: p.tempo_limite,
+            consentimento,
+        },
+        |trecho| ErroProvedor::Recusou {
+            status: 0,
+            trecho,
+            espera_s: None,
+        },
+        |e| erro_de_rede_com(e, p.chave, p.tempo_limite),
+    )
+    .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp

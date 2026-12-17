@@ -7,6 +7,8 @@ use serde_json::{json, Value};
 
 use crate::chaves::Segredo;
 use crate::provedores::{Lingua, Provedor};
+use crate::redirecionamento::{self, Envio};
+use reqwest::Method;
 
 /// Versão da API da Anthropic enviada no cabeçalho `anthropic-version`.
 pub const VERSAO_ANTHROPIC: &str = "2023-06-01";
@@ -247,16 +249,26 @@ pub async fn perguntar(
     let bytes = serde_json::to_vec(&corpo).map_err(|e| ErroProvedor::Rede {
         motivo: e.to_string(),
     })?;
-    recibo_saida(&url, &bytes, &format!("provedor:{}", p.provedor.nome))?;
-    let resp = cliente
-        .post(&url)
-        .headers(cab)
-        .timeout(p.tempo_limite)
-        .header("content-type", "application/json")
-        .body(bytes)
-        .send()
-        .await
-        .map_err(|e| erro_de_rede(e, &p))?;
+    let chave_recibo = format!("provedor:{}", p.provedor.nome);
+    recibo_saida(&url, &bytes, &chave_recibo)?;
+    let mut cab = cab;
+    cab.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    let resp = redirecionamento::enviar(
+        &cliente,
+        Envio {
+            metodo: Method::POST,
+            url: &url,
+            cab,
+            corpo: Some(bytes),
+            tempo_limite: p.tempo_limite,
+            consentimento: zylos_egress::recibo::Consentimento::Configuracao {
+                chave: chave_recibo,
+            },
+        },
+        |motivo| ErroProvedor::Rede { motivo },
+        |e| erro_de_rede(e, &p),
+    )
+    .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp.text().await.map_err(|e| erro_de_rede(e, &p))?;
@@ -345,13 +357,22 @@ pub async fn listar_modelos(
 ) -> Result<Vec<String>, ErroProvedor> {
     let (url, cab) = montar_listagem(provedor, chave)?;
     let cliente = cliente_da_ficha(cliente, provedor).await?;
-    let resp = cliente
-        .get(&url)
-        .headers(cab)
-        .timeout(tempo_limite)
-        .send()
-        .await
-        .map_err(|e| erro_de_rede_com(e, chave, tempo_limite))?;
+    let resp = redirecionamento::enviar(
+        &cliente,
+        Envio {
+            metodo: Method::GET,
+            url: &url,
+            cab,
+            corpo: None,
+            tempo_limite,
+            consentimento: zylos_egress::recibo::Consentimento::Configuracao {
+                chave: format!("provedor:{}", provedor.nome),
+            },
+        },
+        |motivo| ErroProvedor::Rede { motivo },
+        |e| erro_de_rede_com(e, chave, tempo_limite),
+    )
+    .await?;
     let status = resp.status();
     let espera_s = crate::espera::espera_s(resp.headers());
     let texto = resp
