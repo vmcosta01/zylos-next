@@ -1,23 +1,28 @@
 <!-- modelo: claude-opus-5-5 -->
-**Aviso:** o trecho colado é README/marketing, não código. Não há implementação, só CLI e dois imports. Dá para extrair *design*, não *comportamento*.**1. O que ele faz (só pelos identificadores)**
-- CLI: `lamq download|run|bench|serve`; `MLXRuntime`/`CUDARuntime` (`runtime_mlx.deepseek_v41`, `runtime_cuda.deepseek_v41`), `model.stream_generate()`.
-- Flags que revelam a arquitetura: `--router-mode stock|balanced|fast`, `--memory-preset 0.6gb…all`, `--global-kv auto|k2v1|k2v1_disk`, `--prefill-chunk`, `--cache-mb`, `--hot-fraction`, `--head-topk`, `--cpu-cold-compute`, `--engram fp4`, `--drafter rtr2`.
-- Arquivos: `manifest.json["ple_table_repo"]`, `.safetensors`, `steering.safetensors`, `accuracy_quant.py`, `qad_spine`.
+## 0) Aviso importante: isto não é código
+Esta parte (1/4) é **README**, não implementação. Não há nenhuma função ou classe definida aqui — só tabelas, links de Hugging Face, CLI e dois trechos de uso. O que dá para verificar é a **superfície de API**, não o algoritmo.
 
-**2. Métodos declarados (não auditáveis)**
-- Compilador mede KL por peça e aloca bits sob orçamento de bytes: RCO de 3 estágios, alocação exata por byte, Fisher information por linha, Hadamard aleatório em blocos de 128, trellis 3-bit (`rtr3`), calibração com trace de raciocínio (dígitos 10×), QAD "zero-byte" 160 passos + QAT 640 micro-steps.
-- Qualidade: KL em nats vs. teacher BF16, top-1 agreement, WikiText-2 PPL, holdout de 1.206/1.419 itens, PopQA/SimpleQA, AIME/GPQA/LiveCodeBench.
-- Formato: safetensors + manifesto + tabela n-gram avulsa; sem GGUF.
-**3. CPU vs GPU**
-- CPU/SSD: streaming de experts frios e da embedding via `os.pread`, LRU de experts frios (256 MB), `--cpu-cold-compute`, KV em disco.
-- GPU: kernels de decode (`Machete/Marlin`, SM90), NVFP4 nativo, "Metal 4 hardware 4-bit", MTP. Tudo otimizado para Apple/H100/A10G/5090.**4. Números que aparecem**
-- Qwen4-35B-A3B: 69,06 GB de pesos; tiers 3,5 / 5,3 / 11,8 / 14,0 / 18,6 GB; compacto 19,93–26,49 GB em disco; 1.956 hot experts em 4,59 GB (5,3) vs. 644 em 2,79 GB (3,5).
-- Split 3,5 GB: 9,8–13,2 tok/s no M5 Max, **2,4–3,7 tok/s no H100** — split derruba desempenho em GPU rápida.- Turbo4: 368,9 e 1.175,7 tok/s; Qwen3.8-27B: 7,2 GB a 2,1 bpw, 401/540 vs. 348 da base.
+## 1) O que existe de verdade (API visível)
+- Classes `MLXRuntime` e `CUDARuntime` (backend Apple/NVIDIA), método `stream_generate(..., reasoning_effort=...)`, parâmetro `engram_format="fp4"`.
+- CLI `lamq download|run|bench|serve|generate` com flags reais: `--memory-preset`, `--router-mode stock|balanced|fast`, `--cache-mb`, `--hot-fraction`, `--head-topk`, `--global-kv fp16|k2v1|k2v1_disk`, `--cpu-cache-mb`, `--cpu-cold-compute`, `--full-table`, `--drafter rtr2`, `--vision`.
+- Empacotamento: `.safetensors` + `manifest.json` (chave `ple_table_repo`), shards 8×5,12 GB, streaming por `os.pread`.
+- O compilador/quantizador (o interessante) **não aparece**; só é citado `accuracy_quant.py`.
+## 2) Algoritmos e medição
+- **Objetivo:** divergência KL vs. professor BF16 (não perplexidade sozinha).
+- **Alocação de bits:** RCO (*Rate-Constrained Optimization*) sob **orçamento exato de bytes**; RCO orçado-por-orçamento; Hessian/Fisher **por linha**; RHT bloco-128; códigos trellis/row-trellis (`rtr2`, `rtr3`), escalas por linha em FP16, `NVFP4` em baldes sensíveis.
+- **Calibração:** thinking-traces ponderadas (tokens dígito ×10); pós-treino com 4.000 passos de destilação (5,4 GPU-h); QAD 160 passos zero-byte; QAT 640 micro-passos.
+- **Qualidade:** KL em nats, *top-1 agreement* (10.518 tokens), PopQA/SimpleQA (300 perguntas), AIME/GPQA/LiveCodeBench, WikiText-2.
 
-**5. Zylos**
-- **Copiar:** o padrão "residente = denso + head + experts quentes; frio = SSD via pread" com LRU e `--hot-fraction`; orçamento de bytes por peça com alocação exata; prefill em chunks de 512–2048; protocolo de avaliação (KL vs. teacher + holdout de dezenas de itens + agregação de próximo-token), não só PPL; offload de compute para CPU quando falta VRAM.
-- **Não serve:** NVFP4 (só Blackwell), Machete (SM89/90), Metal (Apple), MTP `rtr3`, tabelas Engram de 203 GB, Sovereign/QAT. Na sua máquina (~30 GB somando 6 GB VRAM + 23,7 GB RAM), 56,8 B a 4 bits dá ~28 GB de pesos: não sobra KV. Espere
+## 3) CPU vs GPU
+- **CPU/IO:** leitura de experts frios e da tabela n-gram por `pread`, cache LRU 256 MB, `--cpu-cache-mb`, `--cpu-cold-compute` (expert ausente calculado na CPU).
+- **GPU:** dequant, matmul, atenção, vision encoder. **Compilar/medir KL exige o professor BF16 residente** — impossível em 6 GB.
 
-⚠️ resposta CORTADA no teto de max_tokens; aumente max_tokens se precisar do resto.
+## 4) Números que interessam ao alvo
+- Split `3.5+17.1 GB`: 3,50 GB residente (644 experts quentes = 2,79 GB + LRU), 19,93 GB em disco; 83,50% (stock) vs 71,99% (fast); 78–79 MB/token; **9,8–13,2 tok/s no M5 Max, 2,4–3,7 tok/s no H100**.
+- `Turbo4`: 4,125 bpw, KL 0,02988 nats, 92,43% top-1, 368,9 tok/s (M5 Max) / 1.175,7 (H100).
+## 5) Zylos: copiar vs. não copiar
+**Copiar:** (a) o padrão **split residente + LRU + streaming** com hot-fraction e router modes — é exatamente o orçamento RAM+VRAM+SSD; (b) **orçamento de bytes exato** como problema de otimização determinístico; (c) RHT antes de quantizar; (d) manter embedding/cabeça/experts quentes em precisão maior; (e) o **protocolo de holdout barato** (KL + top-1 + 300 perguntas) — roda no seu PC.
 
-— claude-opus-5-5 via GhostCLI · entrada 9585 / saída 3000 tokens
+**Não serve:** destilação/QAT para "melhorar" (precisa do professor residente, 5,4 GPU-h); a tabela n-gram de 40,96 GB; tiers de 27–297 GB; os números de H100/M5 Max (no seu i5-13420H + RTX 3050 6 GB, espere **1–5 tok/s** com prefill limitado pelo SSD); e claims sem código ("12× menos KL que Q4_K_M") — só conte se reproduzir.
+
+— claude-opus-5-5 via GhostCLI · entrada 9585 / saída 3993 tokens
