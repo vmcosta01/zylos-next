@@ -12,6 +12,7 @@ use sha2::Digest;
 /// inteiro como corpo.
 pub fn cabecalho(md: &str) -> (BTreeMap<String, String>, &str) {
     let mut mapa = BTreeMap::new();
+    let md = md.strip_prefix('\u{FEFF}').unwrap_or(md);
     let Some(resto) = md
         .strip_prefix("---\n")
         .or_else(|| md.strip_prefix("---\r\n"))
@@ -191,13 +192,12 @@ fn tipo_pasta(caminho: &str) -> Option<(&'static str, bool)> {
 fn numero_arquivo(caminho: &str) -> Option<String> {
     let nome = caminho.rsplit('/').next().unwrap_or("");
     let base = nome.strip_suffix(".md").unwrap_or(nome);
-    let resto = base.split_once('-').map(|(_, r)| r).unwrap_or("");
-    let n: String = resto.chars().take_while(|c| c.is_ascii_digit()).collect();
-    if n.is_empty() {
-        None
-    } else {
-        Some(n)
+    for parte in base.split('-') {
+        if !parte.is_empty() && parte.chars().all(|c| c.is_ascii_digit()) {
+            return Some(parte.to_string());
+        }
     }
+    None
 }
 
 /// Para onde vai um arquivo do ctresb: (categoria, id da norma), ou None se fica de fora.
@@ -271,6 +271,33 @@ mod testes_destino {
             ),
             None
         );
+        assert_eq!(
+            destino(
+                "federal/decretos-lei/1943/decreto-lei-5452-1943-05-01.md",
+                &[Recorte::Codigos]
+            ),
+            Some(("codigos", "clt".to_string()))
+        );
+        assert_eq!(
+            destino(
+                "federal/leis-ordinarias/2018/lei-13709-2018-08-14.md",
+                &[Recorte::LeisFederais]
+            ),
+            Some(("federal", "lgpd".to_string()))
+        );
+    }
+
+    #[test]
+    fn cabecalho_ignora_bom() {
+        let md = "\u{FEFF}---\ntipo: lei-complementar\nnumero: 101\n---\n\nCorpo\n";
+        let (mapa, corpo) = cabecalho(md);
+        assert_eq!(
+            mapa.get("tipo").map(String::as_str),
+            Some("lei-complementar")
+        );
+        assert_eq!(mapa.get("numero").map(String::as_str), Some("101"));
+        assert_eq!(corpo, "\nCorpo\n");
+        assert!(!corpo.contains('\u{FEFF}'));
     }
 }
 
