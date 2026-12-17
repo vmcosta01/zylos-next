@@ -160,3 +160,218 @@ impl Contraditorio {
         Ok(())
     }
 }
+
+impl Contraditorio {
+    /// Divergências sem resposta.
+    pub fn pendentes(&self) -> Vec<&Divergencia> {
+        self.divergencias
+            .iter()
+            .filter(|d| d.resposta.is_none())
+            .collect()
+    }
+
+    /// O que falta, em frases. Vazio = contraditório fechado.
+    pub fn falta(&self) -> Vec<String> {
+        let mut faltas: Vec<String> = Vec::new();
+        if !self.rodadas.iter().any(|r| matches!(r.papel, Papel::Juiz)) {
+            faltas.push("o juiz ainda não rodou".to_string());
+        }
+        if !self
+            .rodadas
+            .iter()
+            .any(|r| matches!(r.papel, Papel::Adversario))
+        {
+            faltas.push("o adversário ainda não rodou".to_string());
+        }
+        let pend = self.pendentes();
+        if !pend.is_empty() {
+            let ids: Vec<String> = pend.iter().map(|d| d.id.clone()).collect();
+            faltas.push(format!(
+                "{} divergência(s) sem resposta: {}",
+                pend.len(),
+                ids.join(", ")
+            ));
+        }
+        faltas
+    }
+
+    /// Juiz e adversário rodaram e toda divergência foi respondida.
+    pub fn fechado(&self) -> bool {
+        self.falta().is_empty()
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    fn obj(a: &str, o: &str) -> (String, String) {
+        (a.to_string(), o.to_string())
+    }
+
+    #[test]
+    fn modelos_iguais_nos_dois_papeis() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        c.registrar(Papel::Juiz, "gpt-6", &[obj("alvo", "objeção do juiz")])?;
+        let r = c.registrar(
+            Papel::Adversario,
+            " GPT-6 ",
+            &[obj("alvo2", "outra objeção")],
+        );
+        if r.is_ok() {
+            return Err("esperado erro: mesmo modelo com caixa/espaços diferentes".to_string());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn rodada_sem_objecoes_conta() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        c.registrar(Papel::Juiz, "gpt-6", &[])?;
+        c.registrar(Papel::Adversario, "gpt-5", &[])?;
+        if !c.fechado() {
+            return Err(format!(
+                "esperado fechado(); falta(): {}",
+                c.falta().join(" | ")
+            ));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn divergencia_sem_resposta_mantem_aberto() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        let ids = c.registrar(Papel::Juiz, "gpt-6", &[obj("alvo", "objeção do juiz")])?;
+        if ids.len() != 1 || ids[0] != "d1" {
+            return Err(format!("ids inesperados: {:?}", ids));
+        }
+        c.registrar(Papel::Adversario, "gpt-5", &[])?;
+        if c.fechado() {
+            return Err("não deveria fechar com divergência sem resposta".to_string());
+        }
+        let faltas = c.falta().join(" | ");
+        if !faltas.contains("d1") {
+            return Err(format!("falta() sem d1: {}", faltas));
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resposta_curta_e_erro() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        c.registrar(
+            Papel::Juiz,
+            "modelo-a",
+            &[obj("alvo-1", "objeção fundamentada ao juiz")],
+        )?;
+        if c.responder("d1", true, "curto", "modelo-b").is_ok() {
+            return Err("esperava erro: texto menor que 20 caracteres".to_string());
+        }
+        assert_eq!(
+            c.divergencias.len(),
+            1,
+            "nenhuma resposta deveria ter sido gravada"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn quem_objetou_nao_rebate() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        c.registrar(
+            Papel::Juiz,
+            "modelo-a",
+            &[obj("tese-x", "objeção válida e fundamentada")],
+        )?;
+        if c.responder(
+            "d1",
+            false,
+            "texto de trinta ou mais caracteres para rebater",
+            "modelo-a",
+        )
+        .is_ok()
+        {
+            return Err("esperava erro: quem objetou não pode rebater".to_string());
+        }
+        c.responder(
+            "d1",
+            true,
+            "objeção acolhida e respondida ao juiz agora",
+            "modelo-a",
+        )?;
+        assert_eq!(
+            c.divergencias[0].resposta.as_ref().map(|r| r.acolhida),
+            Some(true),
+            "acolhida gravada"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn fechado_com_tudo_respondido() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        let ids = c.registrar(
+            Papel::Juiz,
+            "modelo-a",
+            &[
+                obj("a1", "objeção um qualquer"),
+                obj("a2", "objeção dois quaisquer"),
+            ],
+        )?;
+        assert_eq!(
+            ids,
+            vec!["d1".to_string(), "d2".to_string()],
+            "ids sequenciais"
+        );
+        c.registrar(
+            Papel::Adversario,
+            "modelo-b",
+            &[obj("a1", "réplica registrada pelo adversário")],
+        )?;
+        c.responder(
+            "d1",
+            true,
+            "resposta longa suficiente do modelo-c aqui 1",
+            "modelo-c",
+        )?;
+        c.responder(
+            "d2",
+            false,
+            "resposta longa suficiente do modelo-c aqui 2",
+            "modelo-c",
+        )?;
+        c.responder(
+            "d3",
+            false,
+            "resposta longa suficiente do modelo-c aqui 3",
+            "modelo-c",
+        )?;
+        assert!(c.fechado(), "contraditório deveria estar fechado");
+        Ok(())
+    }
+
+    #[test]
+    fn serde_ida_e_volta() -> Result<(), String> {
+        let mut c = Contraditorio::default();
+        c.registrar(
+            Papel::Juiz,
+            "modelo-a",
+            &[obj("alvo-1", "objeção de exemplo para serde")],
+        )?;
+        c.registrar(
+            Papel::Adversario,
+            "modelo-b",
+            &[obj("alvo-2", "réplica registrada para serde")],
+        )?;
+        c.responder(
+            "d1",
+            true,
+            "resposta escrita para teste de serialização",
+            "modelo-c",
+        )?;
+        let bruto = serde_json::to_string(&c).map_err(|e| e.to_string())?;
+        let volta: Contraditorio = serde_json::from_str(&bruto).map_err(|e| e.to_string())?;
+        assert_eq!(volta, c, "ida e volta devem ser idênticas");
+        Ok(())
+    }
+}

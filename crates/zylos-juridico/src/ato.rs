@@ -12,6 +12,8 @@
 //! 4. **Citações**: nenhuma 🔴; cada ⚠️ conferida na fonte, com nota; nenhuma menção que o
 //!    verificador não leu; acervo em ordem.
 //! 5. **Voz**: sem marca de texto de máquina ([`crate::voz`]).
+//! 6. **Contraditório** (F66.10): juiz e adversário, em modelos diferentes, tentam derrubar o ato;
+//!    toda divergência precisa de resposta ([`crate::contraditorio`]).
 //!
 //! O estado é um JSON simples, para o agente e a pessoa lerem e versionarem.
 
@@ -96,6 +98,8 @@ pub struct Ato {
     pub enfrentamentos: Vec<(String, String)>,
     #[serde(default)]
     pub conferencias: Vec<Conferencia>,
+    #[serde(default)]
+    pub contraditorio: crate::contraditorio::Contraditorio,
 }
 
 /// Quem registrou está identificado (o modelo, o agente ou uma pessoa): só não pode ser vazio.
@@ -286,6 +290,8 @@ pub struct Manifesto {
     pub voz_pontos: u32,
     /// Números, datas e valores da peça sem apoio no caso (F66.8); vazio sem caso.
     pub numeros_sem_apoio: Vec<String>,
+    /// Juiz e adversário rodaram e toda divergência foi respondida.
+    pub contraditorio_fechado: bool,
     /// Tudo verde.
     pub pronto: bool,
     /// O que falta, em frases.
@@ -376,6 +382,10 @@ pub fn manifesto_com_apoios(
             voz.pontos
         ));
     }
+    for f in ato.contraditorio.falta() {
+        falta.push(format!("contraditório: {f}"));
+    }
+
     let numeros_sem_apoio: Vec<String> = apoios
         .map(|a| {
             crate::prosa::sem_apoio(documento, a)
@@ -403,6 +413,7 @@ pub fn manifesto_com_apoios(
         acervo_degradado: r.acervo_degradado,
         voz_pontos: voz.pontos,
         numeros_sem_apoio,
+        contraditorio_fechado: ato.contraditorio.fechado(),
         falta,
     }
 }
@@ -477,6 +488,11 @@ mod tests {
         assert!(!m.pronto);
         assert_eq!(m.questoes_pendentes, ["q1"]);
         a.decidir("q1", "procedente", "Juíza Fulana")?;
+        // F66.10: sem juiz e adversário o contraditório segura o ato.
+        assert!(!manifesto(&a, DOC, &acervo()).contraditorio_fechado);
+        use crate::contraditorio::Papel;
+        assert!(a.contraditorio.registrar(Papel::Juiz, "modelo-a", &[]).is_ok());
+        assert!(a.contraditorio.registrar(Papel::Adversario, "modelo-b", &[]).is_ok());
         let m = manifesto(&a, DOC, &acervo());
         assert!(m.pronto, "{:?}", m.falta);
         Ok(())
@@ -510,6 +526,15 @@ mod tests {
             "Juíza Fulana",
             "conferido na redação vigente",
         )?;
+        assert!(!manifesto(&a, &doc, &acervo()).contraditorio_fechado);
+        assert!(a
+            .contraditorio
+            .registrar(crate::contraditorio::Papel::Juiz, "modelo-a", &[])
+            .is_ok());
+        assert!(a
+            .contraditorio
+            .registrar(crate::contraditorio::Papel::Adversario, "modelo-b", &[])
+            .is_ok());
         assert!(manifesto(&a, &doc, &acervo()).pronto);
         // Seção que não está no documento.
         let sem = DOC.replace("II - FUNDAMENTAÇÃO", "II. FUNDAMENTOS");
