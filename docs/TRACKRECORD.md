@@ -2,7 +2,7 @@
 
 **Plano:** [docs/PLANO-100.md](./PLANO-100.md) (cópia fiel de `analises/plano-zylos-100-2026-11-29.md`)
 **Início:** 2026-11-29 · **Base:** `master` em `caf7c22` (v1.0.0 + PR #55)
-**Status geral:** 🟡 EM ANDAMENTO — 319 de 789 tarefas auditadas; 281 com código no master esperando teste real; 184 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 40 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62 que ganharam código)
+**Status geral:** 🟡 EM ANDAMENTO — 319 de 789 tarefas auditadas; 283 com código no master esperando teste real; 182 não começaram (tabela conferida contra o master em 2026-12-16; lotes 37 a 40 somaram a F62 e os itens das F43, F44, F46, F47, F50 a F52, F54, F57, F58 e F59 a F62 que ganharam código)
 
 Este arquivo é a fonte única de verdade do andamento. **Regras (seguir à risca):**
 
@@ -112,9 +112,9 @@ O Victor pediu para seguir sem responder às 13 decisões; valem as recomendaç�
 | F59 Método do rscode (registro e réguas que o CI confere) | 11 | 1 | 10 | 0 | 🔵 | #298 (plano), #321, #377, #380, #381, #383, #386, #387 |
 | F60 Especificar antes de programar (ideias do spec-kit do GitHub) | 14 | 0 | 8 | 6 | 🟡 | #299 (plano), #310, #316, #318, #322 |
 | F61 Terminar direito e lembrar melhor (rodada de 26 repositórios) | 16 | 2 | 9 | 5 | 🟡 | #308 (plano), #312, #317, #320, #325 |
-| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 4 | 6 | 🟡 | #311 (plano), #315, #319, #323 |
+| F62 Aprender com o GPUI do Zed (testes, CI e travamentos) | 13 | 3 | 6 | 4 | 🟡 | #311 (plano), #315, #319, #323, #375 |
 | Itens do CÓRTEX | 16 | 0 | 1 | 15 | 🔵 | — |
-| **Total** | **789** | **319** | **281** | **184** | | |
+| **Total** | **789** | **319** | **283** | **182** | | |
 
 ---
 
@@ -1344,8 +1344,8 @@ Aprovada pelo Victor em 2026-12-15 (13 itens). Plano: `docs/PLANO-100.md`, seç�
 | 62.5 | Atalhos por contexto no cockpit: o atalho depende de onde está o foco, com prece… | ⬜ | — | — | — |
 | 62.6 | Conversa longa sem travar e sem pular: lista que só desenha o que aparece, para… | ⬜ | — | — | — |
 | 62.7 | Uma busca por vez para o mesmo pedido: pedidos iguais simultâneos (documento, pá… | ✅ | #323 | `crates/zylos-ferramentas/src/em_voo.rs` (`EmVoo`) ligado em `web.ler`, `documentos.importar` e `apps/zylos-gateway/src/modelos_api.rs`; 6 testes | — |
-| 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e aloca… | ⬜ | — | — | — |
-| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | ⬜ | — | — | — |
+| 62.8 | Medir desempenho sem ruído: contadores de instruções, trocas de contexto e aloca… | 🟡 | #375 | `xtask/src/orcamento.rs` (`--antes PASTA --depois PASTA`: média, variação e diferença com piso de ruído de 10%; trocas de contexto do gateway parado no Linux); aceite: contar instruções (`perf_event`) e alocações (alocador contador no gateway) | — |
+| 62.9 | Fotos de tela com procedência: cada captura guarda commit e imagem da máquina do… | 🟡 | #375 | `xtask/src/capturas/procedencia.rs` (`procedencia.json` com commit, imagem do runner, Chrome e sistema; `--aprovar`/`--do-log` exigem `--execucao N`; teste `fotos_aprovadas_tem_procedencia`); aceite: primeira promoção real das fotos-base a partir de uma execução do CI | — |
 | 62.10 | Ouvintes que podem se descadastrar no meio do disparo sem pular ninguém nem disp… | ✅ | #323 | barramento (`crates/zylos-live-comm/src/event_bus.rs`) e ganchos conferidos; teste `ouvinte_que_sai_no_meio_nao_atrapalha_os_outros` | — |
 | 62.11 | Documentação que roda: exemplos citados nos guias viram testes executados no CI… | ⬜ | — | — | — |
 | 62.12 | Detector de vazamento nos testes do gateway e do daemon: ao fim do teste, sessõe… | ⬜ | — | — | — |
