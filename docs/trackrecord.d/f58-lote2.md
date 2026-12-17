@@ -7,3 +7,17 @@
 Rascunho: GLM-5.3 pela GhostCLI (3 conversas novas). Simplificador: DeepSeek V4.1 Flash (1 sugestão aplicada; a outra quebrava a compilação). Revisão: MiMo V2.6 Pro, 4 achados: 2 reais e consertados (item que cita o arquivo com `./` ou pelo nome passava como fonte; `Err(` no código de produção do mesmo arquivo valia como caso de falha do teste); 2 descartados (sem corpo pedir o sim é de propósito; `+++` com data não acontece no `git diff`).
 
 Testes: `cargo test -p zylos-prs --lib`, `-p zylos-sandbox --lib segredos`, `-p xtask guardas`, clippy sem erros em zylos-prs, zylos-sandbox e zylos-approval; `cargo xtask guardas` e `cargo xtask manifesto` ok.
+
+### 2026-12-17 — F65, segunda metade (65.15 a 65.21)
+
+- **65.15** 🟡 Extração presa à página: `zylos_rastreador::ancoragem::ancorar` troca por nulo todo valor extraído pelo modelo que não aparece no título nem no texto da página (números aceitam sinal, decimais e milhar com ponto, vírgula ou espaço). `desafio_anti_robo` reconhece página de desafio (Cloudflare, captcha) e a busca devolve `ERRO_DESAFIO` no lugar de "conteúdo"; ligado em `buscar` e no re-render com JS. Fica 🟡 até rodar em páginas reais.
+- **65.16** 🟡 `zylos_grafo_codigo::atualizar`: um símbolo só sai do grafo quando o nome some do texto novo; se o texto parece cortado, relê uma vez e, se continuar, mantém a versão antiga e anota em `mantidos`. Ainda não ligado ao indexador.
+- **65.17** 🟡 `zylos_computer_view::roteiro_gravacao`: pausas, marcas de tela e roteiro em Markdown a partir de uma transcrição (trait `Transcritor`). Falta o whisper local (64.7) para ligar à gravação.
+- **65.18** 🟡 `zylos_agente::modo_direto`: instrução do modo direto, `conferir` (abertura de cortesia, despedida, passos sem número) e `aparar` (corta a abertura e a despedida, respeitando blocos de código). Ainda não ligado ao chat nem ao Telegram.
+- **65.19** ✅ Skill `skills/web-moderna` (escrita própria, crédito ao GoogleChrome/modern-web-guidance, CC-BY-4.0); `docs/skills-lint.md` e `skills/skills.lock` atualizados.
+- **65.20** 🟡 Preset MCP `zword` (`zylos-cli mcp preset zword --sha256 <hash>`) e `sha256_comando` no servidor MCP: o binário é conferido antes de iniciar. Fica 🟡 até ter o hash da versão real no PC.
+- **65.21** 🟡 `zylos_visual_qa::zonas::comparar_png`: compara foto e referência por grade de zonas (luz, cor, percentis) com tolerância e relatório. Falta ligar ao fluxo de QA visual.
+
+Rascunho: MiMo V2.6 Pro e DeepSeek V4.1 Flash pela GhostCLI. Revisão: Hy4 (65.15, 65.16, 65.18) e Sonnet 5.5 (65.21), 9 achados reais consertados (números com milhar/sinal, `mantidos` velho, abertura que apagava o resto da linha, despedida longa, blocos de código, mediana fora da diferença). 65.17 e as ligações em `rastrear.rs`/`mcp.rs` ainda sem revisão de outro modelo (GhostCLI instável).
+
+Testes: `cargo test` em zylos-rastreador, zylos-ferramentas (348), zylos-grafo-codigo, zylos-agente (`modo_direto`), zylos-computer-view, zylos-visual-qa, zylos-skills (`escrita_skills`), zylos-cli (`mcp_login`).
