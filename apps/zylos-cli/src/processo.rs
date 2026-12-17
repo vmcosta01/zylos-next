@@ -29,6 +29,17 @@ pub struct ArgsProcesso {
 }
 
 async fn consultar(indice: &str, chave: &str, numero_20: &str) -> Result<String> {
+    {
+        use zylos_egress::recibo::{self, Consentimento, Destino, TipoDestino};
+        recibo::registrar(
+            &Destino::de_url(TipoDestino::Conector, datajud::URL_BASE),
+            numero_20.as_bytes(),
+            Consentimento::Aprovacao {
+                id: "zylos processo".into(),
+            },
+        )
+        .map_err(|b| anyhow::anyhow!("saída bloqueada antes do envio: {b:?}"))?;
+    }
     let r = reqwest::Client::builder()
         .timeout(Duration::from_secs(60))
         .user_agent("zylos-processo")
